@@ -10,6 +10,12 @@ inputs:
 runs:
     using: composite
     steps:
+        # The mise action adds --locked only when mise.lock exists, so a missing lock must fail here.
+        - name: Require mise.lock
+          shell: bash
+          run: |
+              test -f mise.lock || { echo "::error::mise.lock is missing, so osv-scanner cannot be installed locked."; exit 1; }
+
         # install_args keeps the install to osv-scanner; the action adds --locked because mise.lock exists.
         # No cache, so every run downloads the scanner and checks it against mise.lock.
         - name: Install mise and osv-scanner
