@@ -1,0 +1,362 @@
+# Spec Delta
+
+## ADDED Requirements
+
+### Requirement: Update check before the loop starts
+
+Before the questions, `/autonomous:loop --apply` SHALL execute the step runner with `--update-check --apply` once, show its outcome line, and start the loop's process from the directory it printed after `root:`. The questions and the waits for notices SHALL run from the session's own copy. When the mode does not finish within the command's time limit, the command SHALL say so and start the loop from the session's own copy.
+
+#### Scenario: Release published before the start
+
+- **WHEN** the session runs 2.7.0, 2.8.0 is released, and the user runs `/autonomous:loop --apply`
+- **THEN** the command shows the line of the install, asks the questions with 2.7.0, and starts the loop's process from the directory of 2.8.0
+
+#### Scenario: Check failed at the start
+
+- **WHEN** `--update-check --apply` reports that the marketplace cannot be refreshed
+- **THEN** the command shows that line and starts the loop from the session's own copy
+
+#### Scenario: Dry iteration
+
+- **WHEN** the user runs `/autonomous:loop` without `--apply`
+- **THEN** `--update-check` is not executed, and the dry iteration's report shows `update available` when the marketplace offers another version
+
+### Requirement: A hold at the start
+
+When the start's update check carries a hold question, `/autonomous:loop --apply` SHALL ask it before the questions of the tasks marked `triage-me`, verbatim, as a handoff's question is asked. On `Use`, it SHALL run `--update-check --apply --accept-hold <value>` and start from the root it prints. On `Later`, any other answer, or no way to ask, it SHALL end without starting the loop.
+
+#### Scenario: Start after a reboot
+
+- **WHEN** the session loaded 2.8.0, which declares the pending hold `qa-stage`, and the user runs `/autonomous:loop --apply`
+- **THEN** the command shows the hold's reason and asks whether to use 2.8.0 before anything else
+
+#### Scenario: Hold accepted at the start
+
+- **WHEN** the user answers `Use 2.8.0`
+- **THEN** `qa-stage` is recorded as accepted, the triage questions are asked, and the loop starts from 2.8.0
+
+#### Scenario: Hold left for later at the start
+
+- **WHEN** the user answers `Later`
+- **THEN** nothing is recorded, no triage question is asked, and no loop starts
+
+### Requirement: Update check between iterations
+
+After an iteration and before its wait, the loop SHALL run an update check with `--apply` when none has run since the loop started, or when `runner.updateCheckMinutes` minutes have passed since the last one. It SHALL never run one during an iteration, and SHALL record the check's lines in the same record as that iteration's lines, after them.
+
+#### Scenario: First iteration
+
+- **WHEN** the first iteration of a loop ends
+- **THEN** the loop runs an update check before it waits
+
+#### Scenario: Not due
+
+- **WHEN** an iteration ends 30 minutes after the last update check and `runner.updateCheckMinutes` is 60
+- **THEN** the loop waits without running an update check
+
+#### Scenario: One record per iteration
+
+- **WHEN** an iteration launches a session and the update check after it finds a new version
+- **THEN** a wait for notices receives the iteration's lines and the check's lines together
+
+### Requirement: The restart line
+
+When an update check finds an installed version other than the one the loop runs, and no hold, the loop SHALL record `<time> ↻ update <running> → <installed>: restarting the loop · /reload-plugins to load it here` and keep iterating on its own version. It SHALL record that line again only when the installed version changes, or 24 hours after it last recorded it.
+
+#### Scenario: New release
+
+- **WHEN** the loop runs 2.7.0 and its update check at 11:00 installs 2.8.0
+- **THEN** the loop records `11:00 ↻ update 2.7.0 → 2.8.0: restarting the loop · /reload-plugins to load it here` and its next iteration runs on 2.7.0
+
+#### Scenario: Next check, same version
+
+- **WHEN** the loop was not restarted and its next update check finds 2.8.0 installed again
+- **THEN** no restart line is recorded
+
+#### Scenario: A day without a restart
+
+- **WHEN** the loop still runs 2.7.0 24 hours after it recorded the restart line for 2.8.0
+- **THEN** its next update check records the restart line again
+
+#### Scenario: Second release
+
+- **WHEN** the loop still runs 2.7.0 and an update check installs 2.9.0
+- **THEN** the loop records the restart line `↻ update 2.7.0 → 2.9.0`
+
+### Requirement: A held update
+
+When the update check reports a pending hold, the loop SHALL record `<time> ⚠ update <running> → <installed> waits for you: <reason> · /autonomous:loop-restart when ready` instead of the restart line, with the reasons of the pending holds joined by a semicolon, under the same repetition rule, and keep iterating on its own version.
+
+#### Scenario: Release that waits for a person
+
+- **WHEN** the loop runs 2.7.0 and its update check installs 2.8.0, which declares the hold `qa-stage` that nobody accepted
+- **THEN** the loop records the `⚠ update 2.7.0 → 2.8.0 waits for you:` line with that hold's reason, records no restart line, and keeps iterating on 2.7.0
+
+### Requirement: Failed update checks in the loop
+
+Every failed update check SHALL be recorded in the iteration log. Only a failure that is the loop's first update check, or that follows a check that did not fail, SHALL record the detail line `⚠ update check failed: <reason>`. The loop SHALL keep iterating on its version.
+
+#### Scenario: Outage across five checks
+
+- **WHEN** five update checks in a row cannot refresh the marketplace
+- **THEN** the first records the detail line `⚠ update check failed:` followed by the reason, the other four record none, and all five are in the iteration log
+
+#### Scenario: Failure after a recovery
+
+- **WHEN** a check succeeds after an outage and a later check fails
+- **THEN** the later check records the detail line again
+
+### Requirement: A loop that does not run from an installed copy
+
+At its first update check, a loop that does not run from an installed copy SHALL record the detail line `↻ update check skipped: <reason>` once. It SHALL never install a version or record a restart line.
+
+#### Scenario: Loop from a checkout
+
+- **WHEN** the loop is started from a shell with the step runner of a repository checkout
+- **THEN** its first update check records `↻ update check skipped: not an installed copy (` followed by the checkout's plugin directory and `)`, and later checks record nothing
+
+### Requirement: Stopping before the loop's files are removed
+
+A loop whose own directory was replaced 13 days ago SHALL stop when its iteration ends, as a stop request does, recording `<time> ■ loop stopped: autonomous <running> was replaced 13 days ago and its files are removed tomorrow; run /autonomous:loop --apply`. The replacement time SHALL be the one Claude Code marked on the loop's directory, or without that mark the first update check that found another version.
+
+#### Scenario: Thirteen days without a restart
+
+- **WHEN** Claude Code marked the loop's directory as replaced 13 days ago and nobody restarted the loop
+- **THEN** the loop stops after its next iteration with that stop line
+
+#### Scenario: No mark on the directory
+
+- **WHEN** the loop's directory carries no replacement mark and the loop's first update check that found another version ran 13 days ago
+- **THEN** the loop stops after its next iteration with that stop line
+
+#### Scenario: Update checks turned off
+
+- **WHEN** `runner.updateCheckMinutes` is `0` and Claude Code marked the loop's directory as replaced 13 days ago
+- **THEN** the loop stops after its next iteration with that stop line
+
+### Requirement: Recorded loop arguments
+
+When the loop takes its lock, it SHALL record in the state directory the arguments it was started with, replacing those of an earlier loop.
+
+#### Scenario: Arguments of the live loop
+
+- **WHEN** the loop is started with `--loop --apply --parallel 3`
+- **THEN** the state directory records `--apply --parallel 3` as the arguments of the live loop
+
+### Requirement: Restart when no loop is alive
+
+When no loop is alive, `--restart-loop` SHALL print `loop stopped: not running` and exit with code 2, without installing, signalling or starting anything.
+
+#### Scenario: Nothing to restart
+
+- **WHEN** `--restart-loop` is invoked and the state directory has no live loop
+- **THEN** it prints `loop stopped: not running`, exits with code 2, and runs no update check
+
+### Requirement: Restart arguments
+
+A restart SHALL use the arguments the live loop recorded, with each flag given to `--restart-loop` replacing that flag's recorded value. A restarted loop SHALL always run with `--apply`.
+
+#### Scenario: Recorded arguments
+
+- **WHEN** the live loop recorded `--apply --parallel 3` and `--restart-loop` is invoked with no flag
+- **THEN** the loop starts again with `--loop --apply --parallel 3`
+
+#### Scenario: A flag replaced
+
+- **WHEN** the live loop recorded `--apply --parallel 3` and `--restart-loop --parallel 1` is invoked
+- **THEN** the loop starts again with `--loop --apply --parallel 1`
+
+### Requirement: A restart that meets a hold
+
+When its update check reports a pending hold, `--restart-loop` SHALL print the held update's line and `loop restart: waiting for you; nothing stopped`, and exit with code 2, without signalling the loop.
+
+#### Scenario: Hold not accepted
+
+- **WHEN** `--restart-loop` runs and the installed 2.8.0 declares the pending hold `qa-stage`
+- **THEN** it prints the held line and `loop restart: waiting for you; nothing stopped`, exits with code 2, and the loop keeps running
+
+### Requirement: Restarting the loop
+
+`--restart-loop` SHALL run an update check with `--apply` and print its outcome line, then send the live loop one termination signal, never a second, and wait up to 9 minutes for it to end. When the loop does not end within that time, it SHALL print `loop restart: the loop did not stop within 9 minutes; nothing started` and exit with code 1.
+
+#### Scenario: Loop waiting between iterations
+
+- **WHEN** `--restart-loop` is invoked while the loop waits between two iterations
+- **THEN** the loop records its stop line and ends, and the restart goes on to its start line
+
+#### Scenario: Iteration in progress
+
+- **WHEN** `--restart-loop` is invoked during an iteration that launches a session
+- **THEN** the launch completes, the loop ends after that iteration, and the restart sends no second signal
+
+#### Scenario: Loop that does not end
+
+- **WHEN** the loop is still alive 9 minutes after the signal
+- **THEN** `--restart-loop` prints `loop restart: the loop did not stop within 9 minutes; nothing started` and exits with code 1
+
+### Requirement: The restart's start line
+
+Once the loop has ended, `--restart-loop` SHALL print `start: <command>`, the command line that runs the step runner with `--loop` and the restart arguments from the installed copy's directory, or from its own directory when the check found no other version, and exit with code 0. It SHALL start nothing itself.
+
+#### Scenario: Restart on a new version
+
+- **WHEN** `--restart-loop` runs from 2.7.0, installs 2.8.0 and the loop ends
+- **THEN** it prints `start:` and a command that runs the step runner of 2.8.0 with `--loop` and the restart arguments, and exits with code 0
+
+### Requirement: The restart command
+
+The plugin SHALL expose `/autonomous:loop-restart`, taking the flags of `--restart-loop` and `--no-handoff`. After the hold at a restart, it SHALL execute the step runner once with `--restart-loop` and the other flags, and show its output except the start line. On any exit code other than 0 it SHALL end there. Otherwise it SHALL start the start line's command in the background and relay its notices as `/autonomous:loop --apply` does.
+
+#### Scenario: Restart by the person
+
+- **WHEN** the user runs `/autonomous:loop-restart` while a loop is alive and two tasks are marked `triage-me`
+- **THEN** the command stops the loop, asks the two questions, then starts the loop again in the background and relays its notices
+
+#### Scenario: Unattended restart
+
+- **WHEN** `/autonomous:loop-restart --no-handoff` is run while a loop is alive
+- **THEN** the command asks nothing, starts the loop again in the background and relays its notices
+
+#### Scenario: No loop to restart
+
+- **WHEN** the user runs `/autonomous:loop-restart` and no loop is alive
+- **THEN** the session shows `loop stopped: not running` and exit code 2, and nothing else
+
+### Requirement: A hold at a restart
+
+`/autonomous:loop-restart` SHALL first execute the step runner with `--update-check --apply --json` and show its outcome line. When it carries a hold question and the command was not given `--no-handoff`, it SHALL ask it as `/autonomous:loop --apply` does; on `Use` it SHALL accept the hold and go on. On `Later`, any other answer, no way to ask, or `--no-handoff`, it SHALL end, leaving the loop running.
+
+#### Scenario: Restart of a held loop
+
+- **WHEN** the loop recorded a held line for 2.8.0 and the user runs `/autonomous:loop-restart` and answers `Use 2.8.0`
+- **THEN** the hold is recorded as accepted and the loop restarts on 2.8.0
+
+#### Scenario: Held restart left for later
+
+- **WHEN** the user runs `/autonomous:loop-restart`, the hold question is asked, and the user answers `Later`
+- **THEN** nothing is recorded, `--restart-loop` is not run, and the loop keeps running
+
+#### Scenario: Unattended restart meets a hold
+
+- **WHEN** `/autonomous:loop-restart --no-handoff` runs and the update check carries a hold question
+- **THEN** nothing is asked, `--restart-loop` is not run, and the loop keeps running
+
+### Requirement: Questions before a restart
+
+Unless given `--no-handoff`, `/autonomous:loop-restart` SHALL ask the questions of the tasks marked `triage-me` after the loop has ended and before it starts the loop again, as `/autonomous:loop --apply` does before it starts the loop. With `--no-handoff` it SHALL ask nothing.
+
+#### Scenario: Questions waiting at a restart
+
+- **WHEN** the user runs `/autonomous:loop-restart` and three marked tasks each lack one group
+- **THEN** the command asks three questions in one round after the loop has ended, applies the answers, and then starts the loop
+
+#### Scenario: Restart answering a restart line
+
+- **WHEN** the relay runs `/autonomous:loop-restart --no-handoff` and two tasks are marked `triage-me`
+- **THEN** no question is asked
+
+### Requirement: Restart and update check flags
+
+`--restart-loop` SHALL combine only with `--apply`, `--force`, `--json`, `--grills`, `--parallel` and `--interval`. `--update-check` SHALL combine only with `--apply`, `--json` and `--accept-hold`, and `--accept-hold` SHALL require `--update-check` and `--apply`. A broken combination SHALL be a usage error with exit code 1.
+
+#### Scenario: Restart with a supplied task
+
+- **WHEN** the step runner is invoked with `--restart-loop --task linear:DOT-120`
+- **THEN** it prints a usage message and exits with code 1
+
+#### Scenario: Update check with a loop flag
+
+- **WHEN** the step runner is invoked with `--update-check --parallel 2`
+- **THEN** it prints a usage message and exits with code 1
+
+### Requirement: The relay answers a restart line
+
+While it relays notices, `/autonomous:loop --apply` and `/autonomous:loop-restart` SHALL, after showing a batch that holds a restart line, run `/autonomous:loop-restart --no-handoff` once instead of waiting again. A held update's line SHALL NOT start a restart.
+
+#### Scenario: Restart line relayed
+
+- **WHEN** the wait prints `11:00 ↻ update 2.7.0 → 2.8.0: restarting the loop · /reload-plugins to load it here` and `next: 7`
+- **THEN** the agent shows that line, does not wait again with `--notices 7`, and runs `/autonomous:loop-restart --no-handoff`
+
+#### Scenario: Held update relayed
+
+- **WHEN** the wait prints a `⚠ update 2.7.0 → 2.8.0 waits for you:` line and `next: 7`
+- **THEN** the agent shows that line and waits again with `--notices 7`
+
+### Requirement: A new version that does not start
+
+When the loop's process that `/autonomous:loop` or `/autonomous:loop-restart` started exits at once with code 1 or 3, the command SHALL show its standard error in a code block and end, without starting another version.
+
+#### Scenario: New version fails at its start
+
+- **WHEN** a restart starts the loop's process of 2.8.0 and it exits at once with code 1
+- **THEN** the command shows its standard error and ends, and no loop is alive
+
+## MODIFIED Requirements
+
+### Requirement: The command relays only notices
+
+`/autonomous:loop --apply` SHALL start the loop in the background, wait for notices in the background, show each notice verbatim and wait again from the new count. Once the loop has started it SHALL NOT read the iteration log or add any text of its own, and SHALL stop waiting after a stop notice. The update check and the rounds of questions before the loop starts, and the restart that answers a restart line, are the only other things the command does.
+
+#### Scenario: Quiet day
+
+- **WHEN** the loop runs for a day and no iteration launches, finalises, retains, marks or tells anything
+- **THEN** the agent that started it receives one summary line per iteration and nothing else
+
+#### Scenario: Notice relayed
+
+- **WHEN** the wait prints the detail line `✔ linear:DOT-98 grill-me → proposal`, indented by two spaces, and `next: 4`
+- **THEN** the agent shows that line, with its indentation, and waits again with `--notices 4`
+
+#### Scenario: Restart after a release
+
+- **WHEN** the wait prints a restart line
+- **THEN** the agent shows it and runs `/autonomous:loop-restart --no-handoff` instead of waiting again
+
+### Requirement: Loop flags
+
+`--loop` SHALL combine only with `--apply`, `--force`, `--json`, `--grills`, `--parallel` and `--interval`. `--grills`, `--parallel` and `--interval` SHALL require `--loop` or `--restart-loop`. `--notices` SHALL combine with nothing. `--stop-loop` SHALL combine with nothing. A broken combination or a value that is not an integer in range SHALL be a usage error with exit code 1.
+
+#### Scenario: Limit flag on a run
+
+- **WHEN** `/autonomous:run --parallel 3` is invoked
+- **THEN** the run prints a usage message and exits with code 1
+
+#### Scenario: Loop with a supplied task
+
+- **WHEN** the step runner is invoked with `--loop --task linear:DOT-120`
+- **THEN** it prints a usage message and exits with code 1
+
+#### Scenario: Interval of zero
+
+- **WHEN** the loop is started with `--interval 0`
+- **THEN** it prints a usage message and exits with code 1
+
+#### Scenario: Stop with another flag
+
+- **WHEN** the step runner is invoked with `--stop-loop --apply`
+- **THEN** it prints a usage message and exits with code 1
+
+#### Scenario: Limit flag on a restart
+
+- **WHEN** the step runner is invoked with `--restart-loop --parallel 1`
+- **THEN** the flag is accepted and replaces the recorded `--parallel`
+
+### Requirement: Notice symbols
+
+Each line SHALL start, after its time when it has one, with the symbol of its kind: `▶` a launch, `⏸` nothing to launch, `✖` not evaluable, `✔` an attempt finalised, `⚠` something that needs the person, `■` the loop stopped, `↻` an update check that the person need not act on. A stage named in a launch SHALL be preceded by the emoji that stage declares. Lines SHALL carry no colour or other terminal control sequence.
+
+#### Scenario: No control sequences
+
+- **WHEN** any notice is recorded
+- **THEN** it holds no escape character
+
+#### Scenario: One symbol per kind
+
+- **WHEN** an iteration retains an attempt and tells a stuck task
+- **THEN** both detail lines start with `⚠`
+
+#### Scenario: Update lines
+
+- **WHEN** an update check records a restart line, and a later one fails
+- **THEN** the restart line starts with `↻` after its time, and the failure's detail line starts with `⚠`
