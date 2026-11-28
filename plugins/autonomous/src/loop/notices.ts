@@ -57,9 +57,13 @@ function newlyMarked(report: RunReport): string[] {
     return [`${DETAIL}⚠ triage-me +${applied.length}: ${names.join(", ")}`];
 }
 
-// A reason can quote an error of several lines; a notice is one line.
+// A reason can quote an error of several lines or with escape sequences; a notice is one plain line.
 function oneLine(line: string): string {
-    return line.replace(/\s*[\r\n]\s*/g, " ").trimEnd();
+    return line
+        .replace(/\s*[\r\n]\s*/g, " ")
+        .replace(/\t/g, " ")
+        .replace(/\p{Cc}/gu, "")
+        .trimEnd();
 }
 
 function stepData<D>(report: RunReport, step: string): D | undefined {

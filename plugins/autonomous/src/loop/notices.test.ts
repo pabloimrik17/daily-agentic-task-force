@@ -516,6 +516,16 @@ describe("a notice is one line", () => {
         expect(detail).toBe("  ⚠ retained linear:DOT-98:grill-me:1: session exited with code 1");
     });
 
+    it("drops the control characters of a reason, so no escape sequence reaches the relay", () => {
+        const reason = "cannot read \x1b[31m/repo\x1b[0m\tprerequisites\x07";
+        const unread = stopStep("select", "not-evaluable", [reason]);
+        const [summary] = iterationNotices(report("not-evaluable", [unread]), [], TIMES);
+        expect(summary).toBe(
+            "10:40 ✖ not evaluable: select: cannot read [31m/repo[0m prerequisites · next 10:50",
+        );
+        expect(summary).not.toMatch(/\p{Cc}/u);
+    });
+
     it("flattens the line breaks of the stop reason", () => {
         expect(stopNotice("11:02", "runner error: boom\n    at run\n")).toBe(
             "11:02 ■ loop stopped: runner error: boom at run",
