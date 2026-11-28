@@ -93,7 +93,7 @@ A task SHALL be a candidate, whatever its scope, unless an exclusion applies. Ea
 4. **unsupported stage**: its next stage is not supported;
 5. **blocked**: an open blocker;
 6. **split**: an open child, or, for a task whose next stage is `proposal`, any child, open or closed;
-7. **waiting for review bots**: its next stage is `external-review` and its pull request is not settled, or cannot be read, as the review bots define. This exclusion SHALL NOT apply to a task supplied with `--task`.
+7. **waiting for review bots**: its next stage is `external-review` and its pull request is not settled, or cannot be read, as the review bots define. It SHALL apply after the repository and repository prerequisites exclusions and before no free slot. This exclusion SHALL NOT apply to a task supplied with `--task`.
 
 #### Scenario: Small task that unblocks others
 
@@ -184,3 +184,8 @@ A task SHALL be a candidate, whatever its scope, unless an exclusion applies. Ea
 
 - **WHEN** a task carries `external-review` and `taken`
 - **THEN** it is excluded as taken, and its pull request is not read
+
+#### Scenario: Task in external-review without a repository
+
+- **WHEN** a task carries `personal`, `AFK` and `external-review`, and repository inference finds no repository for it
+- **THEN** it is excluded as repository, and its pull request is not read

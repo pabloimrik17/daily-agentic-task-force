@@ -53,6 +53,25 @@ A stage SHALL declare: its id, its emoji, its prerequisites, its prompt for a ta
 - **WHEN** the `external-review` stage is registered
 - **THEN** its contract declares both the completion check and the check of an ended round
 
+### Requirement: Repository prerequisites of a stage
+
+A stage MAY declare repository prerequisites: checks that read only the repository, never the task or its tracker. `select` SHALL use them to exclude tasks, and they SHALL also hold as part of the stage's prerequisites that `launch` checks. A stage that declares none SHALL have none checked.
+
+#### Scenario: OpenSpec stages
+
+- **WHEN** the repository of a task in `proposal`, `implement`, `verify`, `code-review` or `external-review` has no OpenSpec root
+- **THEN** the stage's repository prerequisites fail with a reason naming the repository and the missing OpenSpec root
+
+#### Scenario: Stage with no repository prerequisites
+
+- **WHEN** the `test` or the `grill-me` stage is asked for its repository prerequisites
+- **THEN** they hold without any check
+
+#### Scenario: Supplied task in a repository that fails them
+
+- **WHEN** a task is supplied with `--task` for `proposal` and its repository has no OpenSpec root
+- **THEN** `launch` waits with the same reason, and nothing is written
+
 ## ADDED Requirements
 
 ### Requirement: An ended round completes its attempt

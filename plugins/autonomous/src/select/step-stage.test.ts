@@ -2,7 +2,7 @@
 
 import { rmSync } from "node:fs";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ALL_PASSED } from "../review-bots/test-fixtures.ts";
 import { stateWithWorkspace } from "../transition/test-fixtures.ts";
@@ -10,17 +10,32 @@ import { selectStep } from "./step.ts";
 import {
     fakeChezmoi,
     fakePullRequests,
-    fakeReader,
+    locatedReader,
     fakeSelection,
     selectContext,
     workTask,
+    holdPrerequisites,
+    selectWorkspace,
+    type SelectWorkspace,
 } from "./test-fixtures.ts";
+
+let workspace: SelectWorkspace;
+
+beforeEach(() => {
+    workspace = selectWorkspace();
+    holdPrerequisites();
+});
+
+afterEach(async () => {
+    vi.restoreAllMocks();
+    await workspace.remove();
+});
 
 const GRILL = ["personal", "grill-me"];
 const PROPOSAL = ["personal", "AFK", "proposal"];
 
 function readers(calls: string[], tasks: ReturnType<typeof workTask>[]) {
-    return [fakeReader("linear", tasks, calls)];
+    return [locatedReader("linear", tasks, calls)];
 }
 
 const kept: string[] = [];
@@ -37,6 +52,7 @@ describe("select: most advanced stage first", () => {
         const selection = fakeSelection(() => ({ ok: false, error: "not expected" }));
         const result = await selectStep.run(
             selectContext({
+                workspace,
                 calls,
                 readers: readers(calls, [
                     workTask("linear", "G-1", GRILL),
@@ -61,6 +77,7 @@ describe("select: most advanced stage first", () => {
         const selection = fakeSelection(() => ({ ok: false, error: "not expected" }));
         const result = await selectStep.run(
             selectContext({
+                workspace,
                 calls,
                 readers: readers(calls, [
                     workTask("linear", "P-1", PROPOSAL),
@@ -78,10 +95,14 @@ describe("select: most advanced stage first", () => {
     it("External review before code review: selects the external-review candidate and sets the code-review one aside", async () => {
         const calls: string[] = [];
         // E-1's pull request is settled, so it is not waiting for its review bots.
-        const { state, workspace } = await stateWithWorkspace({ source: "linear", id: "E-1" });
-        kept.push(state, workspace);
+        const { state, workspace: path } = await stateWithWorkspace({
+            source: "linear",
+            id: "E-1",
+        });
+        kept.push(state, path);
         const result = await selectStep.run(
             selectContext({
+                workspace,
                 calls,
                 readers: readers(calls, [
                     workTask("linear", "C-1", ["personal", "AFK", "code-review"]),
@@ -104,6 +125,7 @@ describe("select: most advanced stage first", () => {
         }));
         const result = await selectStep.run(
             selectContext({
+                workspace,
                 calls,
                 readers: readers(calls, [
                     workTask("linear", "P-1", PROPOSAL),
@@ -126,6 +148,7 @@ describe("select: most advanced stage first", () => {
         const selection = fakeSelection(() => ({ ok: false, error: "not expected" }));
         const result = await selectStep.run(
             selectContext({
+                workspace,
                 calls,
                 chezmoi: fakeChezmoi({ machineType: "work" }, calls),
                 readers: readers(calls, [
@@ -152,6 +175,7 @@ describe("select: most advanced stage first", () => {
         }));
         const result = await selectStep.run(
             selectContext({
+                workspace,
                 calls,
                 readers: readers(calls, [
                     workTask("linear", "G-1", GRILL),
@@ -169,6 +193,7 @@ describe("select: most advanced stage first", () => {
         const calls: string[] = [];
         const result = await selectStep.run(
             selectContext({
+                workspace,
                 calls,
                 readers: readers(calls, [
                     workTask("linear", "G-1", GRILL),
@@ -204,6 +229,7 @@ describe("select: slots in a loop", () => {
         const calls: string[] = [];
         const result = await selectStep.run(
             selectContext({
+                workspace,
                 calls,
                 readers: readers(calls, [
                     workTask("linear", "G-1", GRILL),
@@ -223,6 +249,7 @@ describe("select: slots in a loop", () => {
         const calls: string[] = [];
         const result = await selectStep.run(
             selectContext({
+                workspace,
                 calls,
                 readers: readers(calls, [
                     workTask("linear", "G-1", GRILL),
@@ -242,6 +269,7 @@ describe("select: slots in a loop", () => {
         const calls: string[] = [];
         const result = await selectStep.run(
             selectContext({
+                workspace,
                 calls,
                 readers: readers(calls, [workTask("linear", "G-1", GRILL)]),
                 results: [capacity(true)],
@@ -256,6 +284,7 @@ describe("select: slots in a loop", () => {
         const calls: string[] = [];
         const result = await selectStep.run(
             selectContext({
+                workspace,
                 calls,
                 readers: readers(calls, [workTask("linear", "G-1", GRILL)]),
                 results: [{ ...capacity(true), outcome: "not-evaluable", data: null }],

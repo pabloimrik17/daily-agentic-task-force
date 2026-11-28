@@ -1,6 +1,6 @@
 import { rmSync } from "node:fs";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { buildReport, renderJson } from "../report.ts";
 import { run } from "../review-bots/test-fixtures.ts";
@@ -10,17 +10,33 @@ import { selectStep } from "./step.ts";
 import {
     fakeChezmoi,
     fakePullRequests,
+    locatedReader,
     fakeReader,
     fakeSelection,
     selectContext,
     workTask,
+    holdPrerequisites,
+    selectWorkspace,
+    type SelectWorkspace,
 } from "./test-fixtures.ts";
 import type { ReviewBotsWait, SelectData, SelectionAnswer } from "./types.ts";
+
+let workspace: SelectWorkspace;
+
+beforeEach(() => {
+    workspace = selectWorkspace();
+    holdPrerequisites();
+});
+
+afterEach(async () => {
+    vi.restoreAllMocks();
+    await workspace.remove();
+});
 
 // Two candidates of either scope and one task excluded under each of three reasons.
 function readers(calls: string[]) {
     return [
-        fakeReader(
+        locatedReader(
             "beads",
             [
                 workTask("beads", "B-7", ["work", "grill-me"], { title: "Rotate the API keys" }),
@@ -28,7 +44,7 @@ function readers(calls: string[]) {
             ],
             calls,
         ),
-        fakeReader(
+        locatedReader(
             "linear",
             [
                 workTask("linear", "DOT-120", ["personal", "HITL", "grill-me"], {
@@ -50,7 +66,7 @@ async function renderWith(answer: SelectionAnswer): Promise<string> {
     const calls: string[] = [];
     const selection = fakeSelection(() => ({ ok: true, answer }));
     const result = await selectStep.run(
-        selectContext({ calls, readers: readers(calls), selection }),
+        selectContext({ workspace, calls, readers: readers(calls), selection }),
     );
     return selectStep.render(result);
 }
@@ -98,8 +114,9 @@ describe("renderSelect", () => {
         const calls: string[] = [];
         const result = await selectStep.run(
             selectContext({
+                workspace,
                 calls,
-                readers: [fakeReader("github", [workTask("github", "owner/repo#1")], calls)],
+                readers: [locatedReader("github", [workTask("github", "owner/repo#1")], calls)],
             }),
         );
         const lines = selectStep.render(result).split("\n");
@@ -114,9 +131,10 @@ describe("renderSelect", () => {
         const calls: string[] = [];
         const result = await selectStep.run(
             selectContext({
+                workspace,
                 calls,
                 readers: [
-                    fakeReader(
+                    locatedReader(
                         "linear",
                         [workTask("linear", "DOT-1", ["personal", "grill-me"])],
                         calls,
@@ -170,16 +188,17 @@ describe("renderSelect", () => {
         const calls: string[] = [];
         const result = await selectStep.run(
             selectContext({
+                workspace,
                 calls,
                 readers: [
-                    fakeReader(
+                    locatedReader(
                         "beads",
                         ["B-1", "B-2", "B-3"].map((id) =>
                             workTask("beads", id, ["personal", "AFK", "qa"]),
                         ),
                         calls,
                     ),
-                    fakeReader(
+                    locatedReader(
                         "linear",
                         [workTask("linear", "DOT-4", ["personal", "grill-me", "taken"])],
                         calls,
@@ -210,9 +229,10 @@ describe("renderSelect", () => {
         const calls: string[] = [];
         const result = await selectStep.run(
             selectContext({
+                workspace,
                 calls,
                 readers: [
-                    fakeReader(
+                    locatedReader(
                         "linear",
                         [
                             workTask("linear", "DOT-8", ["personal", "AFK", "proposal"], {
@@ -254,6 +274,7 @@ describe("renderSelect", () => {
         const calls: string[] = [];
         const result = await selectStep.run(
             selectContext({
+                workspace,
                 calls,
                 chezmoi: fakeChezmoi("chezmoi CLI not found on PATH", calls),
                 readers: readers(calls),
@@ -285,10 +306,21 @@ describe("renderSelect: candidates set aside", () => {
         setAside: [
             { source: "beads", id: "G-1", title: "Think it", scope: "personal", stage: "grill-me" },
         ],
-        excluded: [{ source: "linear", id: "T-1", title: "Busy", reason: "taken" }],
+        excluded: [
+            {
+                source: "linear",
+                id: "T-1",
+                title: "Busy",
+                reason: "taken",
+                detail: null,
+                stuck: false,
+                scope: "personal",
+            },
+        ],
         readyToClose: [],
         notEvaluated: [],
         comparison: null,
+        unreadable: null,
     };
 
     it("lists a set-aside candidate with its stage, apart from the excluded tasks", () => {
@@ -329,9 +361,33 @@ describe("renderSelect: candidates set aside", () => {
             data: {
                 ...data,
                 excluded: [
-                    { source: "linear", id: "M-1", title: "Doubtful", reason: "triage-me" },
-                    { source: "linear", id: "T-1", title: "Busy", reason: "taken" },
-                    { source: "linear", id: "L-1", title: "Done now", reason: "labelled-this-run" },
+                    {
+                        source: "linear",
+                        id: "M-1",
+                        title: "Doubtful",
+                        reason: "triage-me",
+                        detail: null,
+                        stuck: false,
+                        scope: "personal",
+                    },
+                    {
+                        source: "linear",
+                        id: "T-1",
+                        title: "Busy",
+                        reason: "taken",
+                        detail: null,
+                        stuck: false,
+                        scope: "personal",
+                    },
+                    {
+                        source: "linear",
+                        id: "L-1",
+                        title: "Done now",
+                        reason: "labelled-this-run",
+                        detail: null,
+                        stuck: false,
+                        scope: "personal",
+                    },
                 ],
             },
         });
@@ -350,8 +406,24 @@ describe("renderSelect: candidates set aside", () => {
             data: {
                 ...data,
                 excluded: [
-                    { source: "linear", id: "N-1", title: "Full", reason: "no-free-slot" },
-                    { source: "linear", id: "T-1", title: "Busy", reason: "taken" },
+                    {
+                        source: "linear",
+                        id: "N-1",
+                        title: "Full",
+                        reason: "no-free-slot",
+                        detail: null,
+                        stuck: false,
+                        scope: "personal",
+                    },
+                    {
+                        source: "linear",
+                        id: "T-1",
+                        title: "Busy",
+                        reason: "taken",
+                        detail: null,
+                        stuck: false,
+                        scope: "personal",
+                    },
                 ],
             },
         });
@@ -372,8 +444,11 @@ describe("renderSelect: waiting for review bots", () => {
     // Greptile has no check run 18 minutes after the head commit, and main is running.
     async function waiting() {
         const calls: string[] = [];
-        const { state, workspace } = await stateWithWorkspace({ source: "linear", id: "DOT-7" });
-        kept.push(state, workspace);
+        const { state, workspace: path } = await stateWithWorkspace({
+            source: "linear",
+            id: "DOT-7",
+        });
+        kept.push(state, path);
         const checkRuns = [
             run("CodeRabbit"),
             run("pullfrog", { conclusion: "cancelled", title: "Review was cancelled" }),
@@ -381,9 +456,10 @@ describe("renderSelect: waiting for review bots", () => {
         ];
         return selectStep.run(
             selectContext({
+                workspace,
                 calls,
                 readers: [
-                    fakeReader(
+                    locatedReader(
                         "linear",
                         [workTask("linear", "DOT-7", ["personal", "AFK", "external-review"])],
                         calls,
@@ -445,19 +521,17 @@ describe("renderSelect: waiting for review bots", () => {
             outcome: "wait",
             reasons: [],
             data: {
+                ...EMPTY_DATA,
                 machineScope: null,
-                selected: null,
-                candidates: [],
-                setAside: [],
-                readyToClose: [],
-                notEvaluated: [],
-                comparison: null,
                 excluded: [
                     {
                         source: "linear",
                         id: "DOT-7",
                         title,
                         reason: "waiting-for-review-bots",
+                        detail: null,
+                        stuck: false,
+                        scope: "personal",
                         wait,
                     },
                 ],
@@ -493,3 +567,88 @@ describe("renderSelect: waiting for review bots", () => {
         );
     });
 });
+
+describe("renderSelect: stuck tasks", () => {
+    it("Stuck task in the text report: Beads X-12 excluded as repository is listed under the stuck tasks with its signals", async () => {
+        const calls: string[] = [];
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: [
+                    fakeReader(
+                        "beads",
+                        [
+                            workTask("beads", "X-12", ["personal", "grill-me", "datf"], {
+                                title: "Sync the dotfiles",
+                            }),
+                            workTask("beads", "X-13", ["personal", "grill-me", "taken"]),
+                        ],
+                        calls,
+                    ),
+                ],
+            }),
+        );
+
+        expect(selectStep.render(result)).toBe(
+            [
+                "[select] wait (code)",
+                "  machine scope  personal",
+                "  stuck: 1 task",
+                "    beads → X-12 → Sync the dotfiles (personal, repository)",
+                "      no repository under the workspace root matches beads signals [datf]",
+                "  excluded: 1 task",
+                "    taken: 1",
+                "      beads → X-13 → Task X-13",
+                "  not evaluated: github: dependencies",
+                "  reasons:",
+                "    - 1 taken",
+                "    - 1 repository",
+            ].join("\n"),
+        );
+    });
+
+    it("names a retained attempt's id and state as the reason of a stuck task", () => {
+        const text = selectStep.render({
+            step: "select",
+            tier: "code",
+            outcome: "wait",
+            reasons: [],
+            data: {
+                ...EMPTY_DATA,
+                excluded: [
+                    {
+                        source: "github",
+                        id: "o/r#228",
+                        title: "Fix it",
+                        reason: "open-attempt",
+                        detail: "attempt github:o/r#228:proposal:1 is retained",
+                        stuck: true,
+                        scope: "work",
+                    },
+                ],
+            },
+        });
+
+        expect(text).toContain(
+            [
+                "  stuck: 1 task",
+                "    github → o/r#228 → Fix it (work, open attempt)",
+                "      attempt github:o/r#228:proposal:1 is retained",
+            ].join("\n"),
+        );
+        expect(text).not.toContain("excluded:");
+    });
+});
+
+const EMPTY_DATA: SelectData = {
+    machineScope: "personal",
+    selected: null,
+    candidates: [],
+    setAside: [],
+    excluded: [],
+    readyToClose: [],
+    notEvaluated: [],
+    comparison: null,
+    unreadable: null,
+};

@@ -10,6 +10,7 @@ import {
     checkAll,
     leftStage,
     openspecChecks,
+    openspecRepository,
     pluginSkillCheck,
 } from "../openspec-stage.ts";
 import { ADVERSARIAL_REVIEW_SKILL } from "../plugin-skill.ts";
@@ -29,6 +30,7 @@ export const externalReviewStage: Stage = {
     id: "external-review",
     emoji: "🤖",
     prerequisites: checkAll(CHECKS),
+    repositoryPrerequisites: openspecRepository,
     agentArgs: opusHighArgs,
     prompt: externalReviewPrompt,
     completed: leftStage("external-review"),
