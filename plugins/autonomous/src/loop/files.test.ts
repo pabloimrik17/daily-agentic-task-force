@@ -1,10 +1,17 @@
-import { appendFile, mkdtemp, rm } from "node:fs/promises";
+import { appendFile, mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { appendStuck, readStuck, startFiles, type StuckEntry } from "./files.ts";
+import {
+    appendNotices,
+    appendStuck,
+    readNotices,
+    readStuck,
+    startFiles,
+    type StuckEntry,
+} from "./files.ts";
 
 describe("loop.stuck", () => {
     let state = "";
@@ -65,5 +72,47 @@ describe("loop.stuck", () => {
         await appendStuck(state, second);
 
         expect(await readStuck(state)).toEqual([first, second]);
+    });
+});
+
+describe("loop.notices", () => {
+    let state = "";
+
+    beforeEach(async () => {
+        state = await mkdtemp(join(tmpdir(), "loop-files-"));
+    });
+
+    afterEach(async () => {
+        await rm(state, { recursive: true, force: true });
+    });
+
+    it("keeps the earlier lines and adds the new ones in order", async () => {
+        await startFiles(state);
+        await appendNotices(state, ["10:40 ⏸ nothing to launch · next 10:50"]);
+        await appendNotices(state, ["10:50 ▶ launched · next 11:00", "  ✔ linear:DOT-98 done"]);
+
+        expect(await readNotices(state)).toEqual([
+            "10:40 ⏸ nothing to launch · next 10:50",
+            "10:50 ▶ launched · next 11:00",
+            "  ✔ linear:DOT-98 done",
+        ]);
+    });
+
+    it("replaces the file, so a reader never sees part of an iteration", async () => {
+        await startFiles(state);
+        const before = await stat(join(state, "loop.notices"));
+        await appendNotices(state, ["10:40 ⏸ nothing to launch · next 10:50"]);
+        const after = await stat(join(state, "loop.notices"));
+
+        expect(after.ino).not.toBe(before.ino);
+        expect(await readdir(state)).not.toContain("loop.notices.tmp");
+    });
+
+    it("writes the first lines when the file is missing, and nothing for no lines", async () => {
+        await appendNotices(state, []);
+        expect(await readdir(state)).toEqual([]);
+
+        await appendNotices(state, ["11:02 ■ loop stopped: received SIGTERM"]);
+        expect(await readNotices(state)).toEqual(["11:02 ■ loop stopped: received SIGTERM"]);
     });
 });

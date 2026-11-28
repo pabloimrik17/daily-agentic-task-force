@@ -29,9 +29,11 @@ See proposal.md - Why. After `exclude-stuck-tasks-from-selection`:
 
 Between two iterations the loop only sleeps, so the one fact to tell is when it wakes, and the summary line's `next` time says it. Each batch of notices costs the relay session one turn; a countdown would multiply that for no information. Alternative rejected: a notice only when something changed since the last iteration. It brings back the silence this change removes: the person cannot tell a quiet loop from a dead one.
 
-### D2. Summary and detail are appended in one write
+### D2. Summary and detail are recorded in one replacement of the file
 
-`iterationNotices` returns the summary line first and the detail lines after it, and `appendNotices` already writes its lines in one `appendFile`. A wait for notices therefore sees the whole iteration or none of it, and the relay spends one turn per iteration.
+`iterationNotices` returns the summary line first and the detail lines after it. `appendNotices` writes the file's content plus the new lines to a temporary file and renames it over `loop.notices`. An append in place would not do: a reader in another process can see part of it. A rename is atomic, so a wait for notices sees the whole iteration or none of it, and the relay spends one turn per iteration. The loop holds the loop lock, so it is the file's only writer.
+
+Every line has its line breaks turned into a space before it is recorded: a reason can quote an error of several lines, and a notice is one line.
 
 ### D3. What the summary says comes from the report, by code
 

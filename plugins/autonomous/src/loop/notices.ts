@@ -57,6 +57,11 @@ function newlyMarked(report: RunReport): string[] {
     return [`${DETAIL}⚠ triage-me +${applied.length}: ${names.join(", ")}`];
 }
 
+// A reason can quote an error of several lines; a notice is one line.
+function oneLine(line: string): string {
+    return line.replace(/\s*[\r\n]\s*/g, " ").trimEnd();
+}
+
 function stepData<D>(report: RunReport, step: string): D | undefined {
     return report.steps.find((result) => result.step === step)?.data as D | undefined;
 }
@@ -128,7 +133,7 @@ export function iterationNotices(
         ...attempts.flatMap((attempt) => [...finalised(attempt), ...retained(attempt)]),
         ...newlyMarked(report),
         ...stuck,
-    ];
+    ].map(oneLine);
 }
 
 // A changed exclusion, reason or scope is a new entry, so it is told again.
@@ -208,5 +213,5 @@ export function stuckNotices(report: RunReport, recorded: readonly StuckEntry[])
 }
 
 export function stopNotice(time: string, reason: string): string {
-    return `${time} ■ loop stopped: ${reason}`;
+    return oneLine(`${time} ■ loop stopped: ${reason}`);
 }

@@ -35,10 +35,27 @@ export function appendLog(state: string, entry: string): Promise<void> {
     return appendFile(logPath(state), `${entry}\n`);
 }
 
-export async function appendNotices(state: string, notices: readonly string[]): Promise<void> {
-    if (notices.length > 0) {
-        await appendFile(noticesPath(state), notices.map((line) => `${line}\n`).join(""));
+async function readOrEmpty(file: string): Promise<string> {
+    try {
+        return await readFile(file, "utf8");
+    } catch (error) {
+        if (isMissing(error)) {
+            return "";
+        }
+        throw error;
     }
+}
+
+// The file is replaced, never appended in place: a reader sees it before or after these lines,
+// not in between. The loop is its only writer.
+export async function appendNotices(state: string, notices: readonly string[]): Promise<void> {
+    if (notices.length === 0) {
+        return;
+    }
+    const file = noticesPath(state);
+    const lines = notices.map((line) => `${line}\n`).join("");
+    await writeFile(`${file}.tmp`, (await readOrEmpty(file)) + lines);
+    await rename(`${file}.tmp`, file);
 }
 
 // A file last written before `since` belongs to an earlier loop and counts as empty.

@@ -497,3 +497,28 @@ describe("stopNotice", () => {
         );
     });
 });
+
+describe("a notice is one line", () => {
+    const TIMES = { ended: "10:40", next: "10:50" };
+
+    it("flattens the line breaks of a step's reason in the summary line", () => {
+        const failed = stopStep("launch", "not-evaluable", [
+            "aoe add failed:\n  exit 1\r\ntimeout",
+        ]);
+        expect(iterationNotices(report("not-evaluable", [failed]), [], TIMES)).toEqual([
+            "10:40 ✖ not evaluable: launch: aoe add failed: exit 1 timeout · next 10:50",
+        ]);
+    });
+
+    it("flattens the line breaks of a detail line and keeps its indent", () => {
+        const kept = attempt({ state: "retained", detail: "session exited\nwith code 1" });
+        const [, detail] = iterationNotices(report("advance", [reconciled([kept])]), [], TIMES);
+        expect(detail).toBe("  ⚠ retained linear:DOT-98:grill-me:1: session exited with code 1");
+    });
+
+    it("flattens the line breaks of the stop reason", () => {
+        expect(stopNotice("11:02", "runner error: boom\n    at run\n")).toBe(
+            "11:02 ■ loop stopped: runner error: boom at run",
+        );
+    });
+});
