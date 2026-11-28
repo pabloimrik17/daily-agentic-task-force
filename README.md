@@ -72,10 +72,10 @@ bun install
 brew install mise && mise install
 ```
 
-mise (2026.10.0 or newer) is required. It manages only the security binaries
-the git hooks run: gitleaks, osv-scanner, zizmor and actionlint. Their versions
-are pinned in `mise.toml`, with checksums in `mise.lock`, and the hooks call
-them with `mise x`.
+mise (2026.10.0 or newer) is required. It holds the security binaries the
+git hooks run: gitleaks, osv-scanner, zizmor and actionlint. CI also installs
+osv-scanner from it. Their versions are pinned in `mise.toml`, with checksums in
+`mise.lock`, and the hooks call them with `mise x`.
 
 To scan the lockfile by hand, run:
 
