@@ -120,8 +120,8 @@ When `bun.lock` changed, pre-push needs network access for the OSV advisory
 database. In an emergency, `git push --no-verify` skips it; CI is the authority.
 
 To fix an osv-scanner advisory, upgrade the dependency first. Suppress it only in
-`osv-scanner.toml`, with an `ignoreUntil` date no more than 90 days after you add
-it, a reason, `Owner: pfe` and a follow-up task. The CI gate blocks CVSS 7 and
+`osv-scanner.toml`, with an expiry date no more than 90 days after you add it,
+a reason, `Owner: pfe` and a follow-up task. The CI gate blocks CVSS 7 and
 above, and unscored advisories unless every one is LOW or MODERATE. When the
 date passes, the advisory counts again. The field is `ignoreUntil` while
 osv-scanner is 2.7.0 and `effectiveUntil` from 2.7.1; rename it in the Renovate
