@@ -83,8 +83,8 @@ To scan the lockfile by hand, run:
 mise x -- osv-scanner scan source -L bun.lock --config osv-scanner.toml
 ```
 
-Exit 0 means no unfiltered advisories. Exit 1 means advisories were found; CI
-decides whether they block. Any other exit is a scan error.
+Exit 0 means no advisories remain after the acceptances in `osv-scanner.toml`
+are applied. Exit 1 means advisories were found; CI decides whether they block. Any other exit is a scan error.
 
 | Command                     | What it checks                                                     |
 | --------------------------- | ------------------------------------------------------------------ |
