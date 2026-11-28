@@ -23,7 +23,7 @@ Alternatives considered:
 
 When the caller passes no input, the helper ends the child's stdin right after spawning it, as it already does after writing input. The child then reads end of input at once. aoe is expected to read end of input at its `[y/N]` prompt as "no" and exit non-zero (task 3.2 confirms it), so the call fails in seconds with aoe's own message, which `toExecResult` already puts in the error.
 
-Scope: the change is in the shared helper, so it applies to every CLI call that sends no input, not only to aoe. None of the plugin's CLI calls is meant to be interactive: each either takes its arguments or receives its input through the helper. A call that would wait for stdin today can only end as a 120 s timeout, so closing stdin changes no call that succeeds today. The ticket names only the aoe calls; the alternative is an `ExecOptions` flag set only where aoe's `Exec` is built. This scope is the human's decision, asked in the Inbox; the tasks follow the answer.
+Scope: the change is in the shared helper, so it applies to every CLI call that sends no input, not only to aoe. None of the plugin's CLI calls is meant to be interactive: each either takes its arguments or receives its input through the helper. A call that would wait for stdin today can only end as a 120 s timeout, so closing stdin changes no call that succeeds today. The ticket names only the aoe calls; the alternative was an `ExecOptions` flag set only where aoe's `Exec` is built. The human chose every call that sends no input.
 
 Alternatives considered:
 

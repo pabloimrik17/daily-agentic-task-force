@@ -31,6 +31,6 @@ None.
 ## Impact
 
 - `plugins/autonomous/src/sessions/aoe.ts` (`createArgs`) and `src/sessions/aoe.test.ts`.
-- `plugins/autonomous/src/exec.ts` (`execCommand`) and `src/exec.test.ts`. The helper is shared by every CLI the plugin calls; design D2 covers the scope.
+- `plugins/autonomous/src/exec.ts` (`execCommand`) and `src/exec.test.ts`. The helper is shared by every CLI the plugin calls, so every call that sends no input gets end of input (design D2).
 - `plugins/autonomous/README.md`.
 - No change to configuration, state records or trackers.
