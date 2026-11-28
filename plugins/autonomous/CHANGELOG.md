@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.7.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.6.0...autonomous--v2.7.0) (2026-11-28)
+
+
+### Features
+
+* **autonomous:** add the external review stage (DOT-157) ([#121](https://github.com/pabloimrik17/daily-agentic-task-force/issues/121)) ([cc2a858](https://github.com/pabloimrik17/daily-agentic-task-force/commit/cc2a85803441e9684cfeaaa5b448b56e8e6b4903))
+* **autonomous:** keep stuck tasks out of selection (DOT-174) ([#117](https://github.com/pabloimrik17/daily-agentic-task-force/issues/117)) ([2e4b805](https://github.com/pabloimrik17/daily-agentic-task-force/commit/2e4b805ac8b199e1cf991ac3377d20b015cab88f))
+* **autonomous:** record one notice per iteration of the loop (DOT-174) ([#118](https://github.com/pabloimrik17/daily-agentic-task-force/issues/118)) ([10fa78e](https://github.com/pabloimrik17/daily-agentic-task-force/commit/10fa78e38f6632d9b4362c22c224891e08681dc0))
+
 ## [2.6.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.5.0...autonomous--v2.6.0) (2026-11-27)
 
 
