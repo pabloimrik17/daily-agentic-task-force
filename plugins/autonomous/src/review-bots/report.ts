@@ -110,16 +110,33 @@ type Sorted =
     | { kind: "finding"; finding: ThreadFinding }
     | { kind: "accounted"; thread: AccountedThread };
 
-function accountedReason(thread: ReviewThread): AccountedThread["reason"] | null {
+// A contested answer is judged once more (design D16): a review bot's thread that holds the replies
+// of two external review attempts is accounted for whatever follows them. Attempts are counted
+// from the replies' markers, so a reply posted twice or continued by its attempt counts once.
+const JUDGED_ATTEMPTS = 2;
+
+function judgedTwice(comments: readonly ThreadComment[]): boolean {
+    const attempts = new Set(
+        comments.flatMap(({ body }) => externalReviewReply(body)?.attempt ?? []),
+    );
+    return attempts.size >= JUDGED_ATTEMPTS;
+}
+
+function accountedReason(thread: ReviewThread, byBot: boolean): AccountedThread["reason"] | null {
     if (thread.resolved) {
         return thread.outdated ? "outdated-and-resolved" : "resolved";
+    }
+    if (byBot && judgedTwice(thread.comments)) {
+        return "answered";
     }
     const last = thread.comments.at(-1);
     return last !== undefined && externalReviewReply(last.body) !== null ? "answered" : null;
 }
 
 // A thread nobody marked: a review bot's or a human reviewer's. It is accounted for when it is
-// resolved or its last comment is an external review reply, and a finding otherwise.
+// resolved, its last comment is an external review reply, or it is a review bot's judged twice,
+// and a finding otherwise. A human reviewer's thread stays a finding while a comment follows the
+// last reply, however many attempts replied.
 function sortThread(
     thread: ReviewThread,
     first: ThreadComment,
@@ -128,7 +145,7 @@ function sortThread(
     const bot = botOf(first.author, bots);
     const reporter = bot?.id ?? "human";
     const location = locationOf(thread);
-    const reason = accountedReason(thread);
+    const reason = accountedReason(thread, bot !== null);
     if (reason !== null) {
         return {
             kind: "accounted",

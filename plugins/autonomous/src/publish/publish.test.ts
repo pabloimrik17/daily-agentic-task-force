@@ -1266,6 +1266,40 @@ describe("runPublish: a reply may mention its review bot", () => {
         expect((await publish(harness, EXTERNAL)).outcome).toBe("advance");
         expect(lastBody(port.threads[0])).not.toContain("@coderabbitai");
     });
+
+    it("Second answer: the reply in a Pullfrog thread that holds an earlier attempt's reply holds no mention", async () => {
+        const rejudging = "linear:DOT-121:external-review:2" as AttemptId;
+        const bots = BOTS.map((bot) =>
+            bot.id === "pullfrog" ? { ...bot, mention: "@pullfrog" } : bot,
+        );
+        const entry = refutedBy("pullfrog", { id: "p1", thread: "P1" });
+        const port = fakePort({
+            threads: [
+                botThread(
+                    "P1",
+                    "pullfrog",
+                    [
+                        "The loop never stops.",
+                        `@pullfrog\n\n${replyOf(EXTERNAL, entry)}`,
+                        "The check runs after the first send.",
+                    ],
+                    {},
+                    [0, 2],
+                ),
+            ],
+        });
+        const blocked = refutedBy("pullfrog", {
+            id: "p1",
+            thread: "P1",
+            refutation: { outcome: "survived", reproduction: null },
+            publication: { state: "blocked", reason: "refuted twice; left for a person" },
+        });
+        const harness = await setup({ id: rejudging, port, entries: [blocked], bots });
+        expect((await publish(harness, rejudging)).outcome).toBe("advance");
+        expect(posts(port.calls)).toEqual(["reply P1"]);
+        expect(lastBody(port.threads[0])).not.toContain("@pullfrog");
+        expect(lastBody(port.threads[0]).startsWith("Status: blocked")).toBe(true);
+    });
 });
 
 describe("runPublish: the record may mark a quiet round", () => {
@@ -1365,6 +1399,38 @@ describe("runPublish: the quiet round resolves the answered threads", () => {
         const harness = await quietRound(port);
         expect((await publish(harness, QUIET)).outcome).toBe("advance");
         expect(posts(port.calls)).toEqual([]);
+    });
+
+    it("leaves open a bot thread the bot answered after the second attempt's reply, and keeps its request for changes", async () => {
+        const refuted = refutedBy("pullfrog", { id: "p1", thread: "P1" });
+        const blocked = refutedBy("pullfrog", {
+            id: "p1",
+            thread: "P1",
+            refutation: { outcome: "survived", reproduction: null },
+            publication: { state: "blocked", reason: "refuted twice; left for a person" },
+        });
+        const twice = botThread(
+            "P1",
+            "pullfrog",
+            [
+                "The loop never stops.",
+                replyOf(EXTERNAL, refuted),
+                "The check runs after the first send.",
+                replyOf(QUIET, blocked),
+                "Agreed, a person should decide.",
+            ],
+            {},
+            [0, 2, 4],
+        );
+        const port = fakePort({
+            threads: [twice],
+            reviews: [changesRequested("R7", "pullfrog[bot]")],
+        });
+        const harness = await quietRound(port);
+        expect((await publish(harness, QUIET)).outcome).toBe("advance");
+        expect(posts(port.calls)).toEqual([]);
+        expect(port.threads[0]?.resolved).toBe(false);
+        expect(port.prReviews[0]?.state).toBe("CHANGES_REQUESTED");
     });
 });
 

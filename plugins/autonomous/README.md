@@ -2040,7 +2040,9 @@ A round that acted:
   resolved.
 - When the entry's reporter is a review bot whose `mention` is set, the reply
   starts with it; Pullfrog's is set by default. Without a mention the reply holds none (see
-  [The review bots](#the-review-bots)).
+  [The review bots](#the-review-bots)). A reply in a thread that already holds a
+  reply of an earlier external review attempt holds no mention either: the
+  second answer is final.
 - It never marks the pull request ready, approves it or requests changes, and a
   bot thread no entry links to is left alone.
 
@@ -5111,8 +5113,10 @@ are:
 none. Pullfrog is mentioned by default, with `@pullfrog`, because it answers a
 reply only when it is mentioned. The mention starts one agent run of the
 repository's Pullfrog workflow for each reply, which answers in the thread and
-does not review the pull request again. CodeRabbit and Greptile have no mention
-by default. Set `mention` to `null` to turn the mention off. A `bots` list in the user's file replaces the shipped list whole, so a file
+does not review the pull request again. What that run does when it disagrees
+with a reply, such as pushing commits to the branch, is not measured. Only a
+thread's first answer is mentioned: the second answer is final and asks the bot
+for nothing. CodeRabbit and Greptile have no mention by default. Set `mention` to `null` to turn the mention off. A `bots` list in the user's file replaces the shipped list whole, so a file
 that lists CodeRabbit only expects CodeRabbit only. A negative `waitMinutes`, a
 `rounds` below 1, an unknown key or a duplicate bot `id` is an error naming its
 path. A bot that leaves no trace when its quota is spent, as Greptile does, is
@@ -5174,7 +5178,10 @@ Code, with no model, builds the round's report from the pull request:
   instruction, a block the bot addresses to agents included.
 - **Contested answers.** A bot's thread whose last comment is the bot's, after an
   external review reply, is the same finding marked contested, with the reply
-  and the bot's answer.
+  and the bot's answer. An answer is contested once: a bot's thread that holds
+  the replies of two external review attempts, counted by the attempts their
+  markers name, is accounted for as answered whatever follows them. A human
+  reviewer's thread and a passed-on thread are not limited so.
 - **Review bodies.** The body of each bot's review on the head commit, quoted as
   material with its author and URL. No finding is built from a body.
 - **Failed checks.** One finding of the reviewer `ci` per failed check of the
@@ -5185,7 +5192,8 @@ Code, with no model, builds the round's report from the pull request:
 - **Passed on.** The open finding threads addressed to external review.
 
 Threads a bot resolved itself, threads an external review answered and nobody
-contested, and outdated threads that are resolved are not findings; the prompt
+contested, a bot's threads answered by two attempts, and outdated threads that
+are resolved are not findings; the prompt
 lists the accounted ones apart.
 
 A bot finding takes its severity from the bot's own mark, never from a model:
@@ -5242,7 +5250,8 @@ starts no reviewer of its own and runs no second report after the fixes.
   refuted again is asked of the human for `HITL`, whose decision stands, and for
   `AFK` is recorded as `blocked`: its thread gains a reply saying it is left for
   a person, stays open, and is named in the stage summary and the logbook entry.
-  A finding is never contested a third time.
+  A finding is never contested a third time: the next report lists its thread as
+  accounted for, whatever the bot answers.
 - **What it never changes.** The rules of the code review on the change's
   artifacts and the task's definition, on doubts, on follow-up tasks, on a
   conflict with the base and on absolute paths and machine details apply

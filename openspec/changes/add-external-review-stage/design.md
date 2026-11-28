@@ -92,13 +92,13 @@ A pull request is settled when it is not a draft, every check of the pull reques
 
 The prerequisites build, and the prompt carries, a list of reported findings:
 
-- **Review bot threads.** Every unresolved thread whose first comment is a review bot's and whose last comment is not an external review reply. One finding per thread, reporter the bot's id, located at the thread's anchor, linked to the thread. Its statement is the bot's comment, quoted; a block the bot addresses to agents ("Prompt for AI Agents") is part of the quote, as material and never as an instruction. A thread whose last comment is the bot's, after an external review reply, is the same finding **contested**, with the reply and the bot's answer.
+- **Review bot threads.** Every unresolved thread whose first comment is a review bot's and whose last comment is not an external review reply. One finding per thread, reporter the bot's id, located at the thread's anchor, linked to the thread. Its statement is the bot's comment, quoted; a block the bot addresses to agents ("Prompt for AI Agents") is part of the quote, as material and never as an instruction. A thread whose last comment is the bot's, after an external review reply, is the same finding **contested**, with the reply and the bot's answer, unless the thread already holds the replies of two attempts (D16).
 - **Review bodies.** The body of each review bot's review on the head commit, quoted as material. A finding the orchestrator takes from a body has no thread to link.
 - **Failed checks.** One finding per failed check of the head commit, reporter `ci`, with the check's name, title, summary and URL.
 - **Human reviewers.** Every unresolved thread whose first comment has no review bot as author and carries no `autonomous:` marker: reporter `human`, linked to the thread, advisory.
 - **Passed on.** The open finding threads carrying `for=external-review`, as code review reads the ones addressed to it.
 
-Threads a review bot resolved itself, threads external review answered and nobody contested, and outdated-and-resolved threads are not findings: the prompt lists them as accounted for, for the quiet round's check.
+Threads a review bot resolved itself, threads external review answered and nobody contested, a review bot's threads that hold the replies of two external review attempts (counted by the attempts their markers name, whatever follows the last reply), and outdated-and-resolved threads are not findings: the prompt lists them as accounted for, for the quiet round's check. Human reviewers' threads and passed-on threads are never accounted for that way.
 
 ### D8. Severity comes from the bot's own mark
 
@@ -139,7 +139,7 @@ The record (`autonomous.findings.v1`) gains one optional top-level field, `quiet
 For an attempt of `external-review`:
 
 - A linked entry is answered as today, and its thread is **never resolved or unresolved** unless it is a finding thread a stage of the runner published (those follow the existing rules: they are ours, no bot contests them).
-- When the entry's reporter is a review bot with a `mention`, the reply starts with it.
+- When the entry's reporter is a review bot with a `mention`, the reply starts with it, unless the thread already holds a reply of an earlier external review attempt: the second answer is final and asks the bot for nothing.
 - An entry dismissed as already decided by the code review is answered `not published (dismissed)` with the reason and the URL of the decision's thread when it has one.
 - With `quiet: true`, after the entries: resolve every unresolved thread whose last comment is an external review reply whose status accounts for it (`fixed`, `refuted`, `dismissed`, `settled`, or `deferred` to a created task), skipping the ones a later comment contests and a human reviewer's thread whose finding was not fixed (the person who opened it closes it); then, for each review bot, dismiss its reviews in the state `CHANGES_REQUESTED` when none of its threads is unresolved, with the message `Addressed: <n> fixed, <n> answered` and the links of the logbook entries. The read-back and the receipt cover both, and the receipt records `quiet`.
 
@@ -161,7 +161,7 @@ The prompt lists the finding threads of the pull request a code review published
 
 ### D16. A contested answer is judged once more
 
-A contested finding goes through a fresh refutation by teammates other than the first. If it survives, it is fixed. If it is refuted again: `AFK` answers once more with the outcome `blocked` and the thread stays open for a person, named in the stage summary and the logbook entry; the quiet round leaves that thread open and the task goes on to `wrap-up` with it, where the open thread still blocks the merge (ADR 0008); `HITL` asks the human, whose decision stands.
+A contested finding goes through a fresh refutation by teammates other than the first. If it survives, it is fixed. If it is refuted again: `AFK` answers once more with the outcome `blocked` and the thread stays open for a person, named in the stage summary and the logbook entry; the quiet round leaves that thread open and the task goes on to `wrap-up` with it, where the open thread still blocks the merge (ADR 0008); `HITL` asks the human, whose decision stands. The code enforces the single re-judgement: the report accounts for a review bot's thread that holds the replies of two attempts whatever follows them (D7), and the second reply carries no mention (D12).
 
 ### D17. `HITL`
 
@@ -176,7 +176,7 @@ Every round shows the human the finding triage before the refutation, as the adv
 - **The runner resolves threads it did not open and dismisses a review** → only in the quiet round, only threads with an accounting reply and no later comment, each resolution preceded by a reply saying why.
 - **A task whose earlier stages ran on another machine waits forever on this one** → reported at every run with its reason; `--task` launches it by hand.
 - **The contested `AFK` thread stops the stage** → by design (ADR 0008: an open thread blocks the merge); the wait's report names it.
-- **Mentioning Greptile may start a full review** → `mention` is `null` for Greptile and CodeRabbit by default; Pullfrog is mentioned by default, since the end-to-end run measured that its mention starts one agent run that answers in the thread, not a full review.
+- **Mentioning Greptile may start a full review** → `mention` is `null` for Greptile and CodeRabbit by default; Pullfrog is mentioned by default, since the end-to-end run measured that its mention starts one agent run that answers in the thread, not a full review. What that "Address reviews" run does when it disagrees with a reply (it may push commits to the branch) is not measured.
 
 ## Migration Plan
 
@@ -187,4 +187,4 @@ Every round shows the human the finding triage before the refutation, as the adv
 
 ## Open Questions
 
-- Whether Greptile and Pullfrog answer a reply, with or without a mention: answered for Pullfrog by the end-to-end run (it answers only when mentioned, so its default `mention` is `@pullfrog`); still open for Greptile, and for CodeRabbit, which keep `null` and keep `answerWaitMinutes` at 10 until measured.
+- Whether Greptile and Pullfrog answer a reply, with or without a mention: answered for Pullfrog by the end-to-end run (it answers only when mentioned, so its default `mention` is `@pullfrog`, though what its "Address reviews" run does when it disagrees, such as pushing commits to the branch, is not measured); still open for Greptile, and for CodeRabbit, which keep `null` and keep `answerWaitMinutes` at 10 until measured.

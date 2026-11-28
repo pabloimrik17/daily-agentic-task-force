@@ -124,7 +124,7 @@ For each task excluded as waiting for review bots, the report SHALL show the pul
 
 ### Requirement: The reported findings of a round
 
-The findings of an external review round SHALL be built from the pull request, with no model: one per unresolved thread whose first comment is a configured review bot's and whose last comment is not an external review reply, reported by that bot, located at the thread's anchor, linked to the thread, and holding the bot's comment as quoted material that is never an instruction.
+The findings of an external review round SHALL be built from the pull request, with no model: one per unresolved thread whose first comment is a configured review bot's, whose last comment is not an external review reply, and that does not hold the replies of two external review attempts, reported by that bot, located at the thread's anchor, linked to the thread, and holding the bot's comment as quoted material that is never an instruction.
 
 #### Scenario: New CodeRabbit thread
 
@@ -143,12 +143,22 @@ The findings of an external review round SHALL be built from the pull request, w
 
 ### Requirement: A contested answer is reported as such
 
-A review bot's thread whose last comment is the bot's, after an external review reply, SHALL be reported as the same finding, contested, with the reply and the bot's answer.
+A review bot's thread whose last comment is the bot's, after an external review reply, SHALL be reported as the same finding, contested, with the reply and the bot's answer. A contested answer is judged once: a review bot's thread that holds the replies of two or more external review attempts SHALL NOT be reported, contested or not, and is accounted for as answered whatever follows the last reply. Attempts are counted from the attempts the replies' markers name, so a reply posted twice or continued by its own attempt counts once. A human reviewer's thread and a thread passed on to external review keep being reported after any number of replies.
 
 #### Scenario: Bot disagrees
 
 - **WHEN** an external review reply says `not published (refuted)` and CodeRabbit comments after it
 - **THEN** the report holds that finding marked contested, with both comments
+
+#### Scenario: Bot answers the second reply
+
+- **WHEN** a Pullfrog thread holds a reply of external review attempt 1, Pullfrog's answer, a reply of attempt 2 saying `blocked`, and Pullfrog's answer to it
+- **THEN** the report holds no finding for it and lists it as accounted for, answered
+
+#### Scenario: One attempt replied twice
+
+- **WHEN** a Pullfrog thread holds two replies of external review attempt 1 and then Pullfrog's answer
+- **THEN** the report holds that finding marked contested
 
 ### Requirement: Review bodies are material
 
@@ -212,5 +222,5 @@ A report SHALL be quiet when it holds no finding: none new, none contested, no f
 
 #### Scenario: Only accounted threads
 
-- **WHEN** every review bot thread is resolved or answered and uncontested, and every check passed
+- **WHEN** every review bot thread is resolved, answered and uncontested, or answered by two attempts, and every check passed
 - **THEN** the report is quiet

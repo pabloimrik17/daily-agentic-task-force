@@ -130,6 +130,53 @@ describe("A contested answer is reported as such", () => {
         expect(result.findings).toEqual([]);
         expect(result.accounted.map(({ reason }) => reason)).toEqual(["answered"]);
     });
+
+    it("Bot answers the second reply: a Pullfrog thread holding the replies of two attempts is accounted for as answered, and the report is quiet", () => {
+        const twice = thread([
+            comment("pullfrog", "The citation is wrong."),
+            comment("someone", externalReply(1, "f1", "none")),
+            comment("pullfrog", "The citation still points at D4."),
+            comment("someone", externalReply(2, "f1", "blocked")),
+            comment("pullfrog", "Agreed, a person should decide."),
+        ]);
+        const result = report([twice]);
+        expect(result.findings).toEqual([]);
+        expect(result.accounted).toEqual([
+            {
+                reporter: "pullfrog",
+                thread: { id: twice.id, url: twice.comments[0]?.url },
+                location: "`src/a.ts`, line 12, new side",
+                reason: "answered",
+            },
+        ]);
+        expect(result.quiet).toBe(true);
+    });
+
+    it("counts attempts, not replies: two replies of one attempt and the bot's answer are still contested", () => {
+        const once = thread([
+            comment("pullfrog", "The citation is wrong."),
+            comment("someone", externalReply(1, "f1", "none")),
+            comment("someone", externalReply(1, "f1", "none")),
+            comment("pullfrog", "The citation still points at D4."),
+        ]);
+        const result = report([once]);
+        expect(result.findings.map(({ contested }) => contested?.answer.length)).toEqual([1]);
+        expect(result.accounted).toEqual([]);
+    });
+
+    it("keeps a human reviewer's thread a finding when it comments after the replies of two attempts", () => {
+        const person = thread([
+            comment("someone", "issue: this drops the cache"),
+            comment("me", externalReply(1, "h1", "none")),
+            comment("someone", "It still does."),
+            comment("me", externalReply(2, "h1", "none")),
+            comment("someone", "Still."),
+        ]);
+        const result = report([person]);
+        expect(result.human.map(({ thread: { id } }) => id)).toEqual([person.id]);
+        expect(result.accounted).toEqual([]);
+        expect(result.quiet).toBe(false);
+    });
 });
 
 describe("Review bodies are material", () => {
@@ -244,6 +291,19 @@ describe("Failed checks, human reviewers and passed-on threads are reported", ()
             expect(result.passedOn.map(({ thread: { id } }) => id)).toEqual([contested.id]);
             expect(result.accounted).toEqual([]);
             expect(result.quiet).toBe(false);
+        });
+
+        it("is passed on again when a comment follows the replies of two attempts", () => {
+            const twice = thread([
+                statement,
+                reply,
+                comment("someone", "Still unbounded."),
+                comment("someone", externalReply(2, "f2", "none")),
+                comment("someone", "Still."),
+            ]);
+            const result = report([twice]);
+            expect(result.passedOn.map(({ thread: { id } }) => id)).toEqual([twice.id]);
+            expect(result.accounted).toEqual([]);
         });
     });
 });

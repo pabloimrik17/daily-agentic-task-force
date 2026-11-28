@@ -89,7 +89,8 @@ _Avoid_: external agent, bot reviewer
 
 **Quiet round**:
 The review round of an external review in which no review bot brings a new
-finding or contests an answer, and the pull request's checks pass. It is the
+finding or contests an answer not already judged twice, and the pull request's
+checks pass. It is the
 only one that resolves the review bots' threads and ends with the transition.
 _Avoid_: final round, clean round
 

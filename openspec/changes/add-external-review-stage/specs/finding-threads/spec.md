@@ -60,7 +60,7 @@ For an attempt of external review, publish mode SHALL answer each linked entry i
 
 ### Requirement: A reply may mention its review bot
 
-When an entry's reporter is a review bot whose settings give a mention, publish mode SHALL start the reply in that bot's thread with the mention. Without one, the reply SHALL hold no mention of the bot.
+When an entry's reporter is a review bot whose settings give a mention, publish mode SHALL start the reply in that bot's thread with the mention, unless the thread already holds a reply of an earlier external review attempt: the second answer is final, so it and every later reply SHALL hold no mention. Without a mention in the settings, the reply SHALL hold no mention of the bot.
 
 #### Scenario: No mention configured
 
@@ -71,6 +71,11 @@ When an entry's reporter is a review bot whose settings give a mention, publish 
 
 - **WHEN** CodeRabbit's `mention` is `@coderabbitai`
 - **THEN** the reply in a CodeRabbit thread starts with `@coderabbitai`
+
+#### Scenario: Second answer
+
+- **WHEN** Pullfrog's `mention` is `@pullfrog` and a reply is posted in a Pullfrog thread that holds a reply of an earlier external review attempt
+- **THEN** the reply's body holds no `@pullfrog`
 
 ### Requirement: The record may mark a quiet round
 

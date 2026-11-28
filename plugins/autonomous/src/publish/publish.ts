@@ -13,7 +13,7 @@ import type { Exec } from "../exec.ts";
 import type { ReviewThread } from "../pull-request/port.ts";
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
-import { botOf } from "../review-bots/identify.ts";
+import { botOf, externalReviewReply } from "../review-bots/identify.ts";
 import { guideAvailability } from "../review-team/availability.ts";
 import { continuingReply, firstComment, reviewBody, stateReply } from "./format.ts";
 import { threadMarker } from "./markers.ts";
@@ -324,12 +324,22 @@ async function reply(publishing: Publishing, planned: Threaded): Promise<string 
 }
 
 // Spec finding-threads, "A reply may mention its review bot": in the thread of a review bot that
-// reported the entry, when its settings give a mention.
-function mentionOf({ deps }: Publishing, { entry, target }: Threaded): string | null {
+// reported the entry, when its settings give a mention, and only with the thread's first answer:
+// the second is final (design D16), so it asks the bot for nothing.
+function mentionOf({ deps, findings }: Publishing, { entry, target }: Threaded): string | null {
     const author = target.thread.comments[0]?.author ?? "";
     const bot = botOf(author, deps.config.review.external.bots);
     const reported = entry.reporters.some(({ reviewer }) => reviewer === bot?.id);
-    return bot !== null && reported ? bot.mention : null;
+    const first = !answeredBefore(target.thread, findings.attempt);
+    return bot !== null && reported && first ? bot.mention : null;
+}
+
+// True when another external review attempt, so an earlier one, already replied in the thread.
+function answeredBefore(thread: ReviewThread, attempt: string): boolean {
+    return thread.comments.some(({ body }) => {
+        const reply = externalReviewReply(body);
+        return reply !== null && reply.attempt !== attempt;
+    });
 }
 
 async function settle(

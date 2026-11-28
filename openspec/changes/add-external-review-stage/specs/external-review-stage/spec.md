@@ -114,12 +114,12 @@ The prompt SHALL tell the agent to link each finding in the record to its thread
 
 ### Requirement: A contested answer is judged once more
 
-The prompt SHALL tell the agent to send a contested finding to a fresh refutation by teammates other than the first. One that survives is fixed. One refuted again SHALL be asked of the human for `HITL`, and for `AFK` recorded as blocked, so its thread stays open, and named in the stage summary and the logbook entry. It SHALL NOT be contested a third time.
+The prompt SHALL tell the agent to send a contested finding to a fresh refutation by teammates other than the first. One that survives is fixed. One refuted again SHALL be asked of the human for `HITL`, and for `AFK` recorded as blocked, so its thread stays open, and named in the stage summary and the logbook entry. It SHALL NOT be contested a third time: once a review bot's thread holds the replies of two attempts, the report lists it as accounted for, whatever the bot answers.
 
 #### Scenario: AFK, refuted twice
 
 - **WHEN** an `AFK` external review refutes a contested Greptile finding again
-- **THEN** the thread gains a reply saying it is left for a person, stays open, and the stage summary names it
+- **THEN** the thread gains a reply saying it is left for a person, stays open, and the stage summary names it, and the next report lists it as accounted for even when Greptile answers that reply
 
 #### Scenario: Contested and right
 
