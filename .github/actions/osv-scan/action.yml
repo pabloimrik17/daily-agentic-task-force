@@ -37,6 +37,11 @@ runs:
                   exit 1
               }
 
+        # TEMPORARY (task 8.3): feed a blocking fixture to the gate; reverted in the next commit.
+        - name: Use blocking fixture
+          shell: bash
+          run: cp .github/cve-gate-fixture.json "$RUNNER_TEMP/osv.json"
+
         # GitHub shows only some annotations per step; the job summary lists every finding.
         - name: Report findings
           shell: bash
