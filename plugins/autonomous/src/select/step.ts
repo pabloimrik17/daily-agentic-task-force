@@ -37,6 +37,7 @@ import type {
     WorkReader,
     WorkTask,
 } from "./types.ts";
+import { reviewBotsCheck } from "./wait.ts";
 
 const SELECT = "select";
 
@@ -154,7 +155,10 @@ async function readChecks(
         const records = await listRecords(ctx.io.state);
         const repositories = await listRepositories(config.workspace.root);
         const remembered = rememberedTasks(ctx.args.loop ? await readStuck(ctx.io.state) : []);
-        return { ok: true, value: { io: ctx.io, config, records, repositories, remembered } };
+        return {
+            ok: true,
+            value: { io: ctx.io, now: ctx.now, config, records, repositories, remembered },
+        };
     } catch (error) {
         return { ok: false, error: messageOf(error) };
     }
@@ -178,6 +182,13 @@ async function selectAmong(
         ...slots(ctx),
         records: read.value.records,
         workspace: repositoryChecks(read.value.repositories),
+        wait: reviewBotsCheck({
+            config: config.review.external,
+            state: ctx.io.state,
+            pullRequests: ctx.io.pullRequests,
+            apply: ctx.args.apply,
+            now: ctx.now,
+        }),
     });
     if (!found.ok) {
         return result("not-evaluable", [found.error], known);

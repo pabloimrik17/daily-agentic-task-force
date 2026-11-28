@@ -26,6 +26,7 @@ export function rememberedTasks(entries: readonly StuckEntry[]): Remembered {
 
 export interface PrerequisiteEnv {
     io: RunContext["io"];
+    now: Date; // the run's clock, which the external review's prerequisites read
     config: AutonomousConfig;
     records: readonly AttemptRecord[];
     repositories: readonly string[];
@@ -52,9 +53,10 @@ async function check(env: PrerequisiteEnv, { task, stage }: Candidate): Promise<
         return { kind: "hold" };
     }
     try {
-        const { io, config, records } = env;
+        const { io, now, config, records } = env;
+        const repository = inferred.repository;
         return verdict(
-            await found.prerequisites(stageEnv(io, config, task, inferred.repository, records)),
+            await found.prerequisites(stageEnv({ io, now }, config, task, repository, records)),
         );
     } catch (error) {
         return {

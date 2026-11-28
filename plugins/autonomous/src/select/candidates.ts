@@ -16,7 +16,16 @@ import { isStageId, type RepositoryPrerequisites, type StageId } from "../stages
 import { inferRepository } from "../workspace/infer.ts";
 import { type ExclusionVerdict, excludedTask, scopeOf } from "./excluded.ts";
 import { isSupported, nextStage } from "./stage.ts";
-import type { Candidate, Excluded, Exclusion, SelectData, StageName, WorkTask } from "./types.ts";
+import type {
+    Candidate,
+    Excluded,
+    Exclusion,
+    ReviewBotsWait,
+    SelectData,
+    StageName,
+    WorkTask,
+} from "./types.ts";
+import type { ReviewBotsCheck } from "./wait.ts";
 
 // `records` and `workspace` are given by the select step only: `launch` keeps its own checks for
 // them, with their own reasons and order (design D5).
@@ -28,6 +37,7 @@ interface CandidateDeps {
     full?: SlotsFull; // set only in a loop iteration; absent, no task is excluded for a slot
     records?: readonly AttemptRecord[]; // absent, no task is excluded for an open attempt
     workspace?: RepositoryChecks; // absent, no task is excluded for its repository
+    wait?: ReviewBotsCheck; // set only by the select step: launch, and so a supplied task, never waits
 }
 
 export interface RepositoryChecks {
@@ -190,6 +200,15 @@ async function repositoryExclusion(
         : { ok: true, value: { reason: "repository-prerequisites", detail: held.reason } };
 }
 
+// Design D5: after split and the repository checks, so only a task that would otherwise be a
+// candidate pays the GitHub reads.
+async function reviewBotsWait(
+    { task, stage }: Candidate,
+    { wait }: CandidateDeps,
+): Promise<ReviewBotsWait | null> {
+    return stage === "external-review" && wait !== undefined ? wait(task) : null;
+}
+
 async function afterDetail(task: WorkTask, deps: CandidateDeps): Promise<TrackerResult<Verdict>> {
     if (isSplit(task)) {
         return { ok: true, value: { reason: "split", readyToClose: !hasOpenChild(task) } };
@@ -204,6 +223,10 @@ async function afterDetail(task: WorkTask, deps: CandidateDeps): Promise<Tracker
     }
     if (repository.value !== null) {
         return { ok: true, value: repository.value };
+    }
+    const wait = await reviewBotsWait(found, deps);
+    if (wait !== null) {
+        return { ok: true, value: { reason: "waiting-for-review-bots", wait } };
     }
     return { ok: true, value: hasNoFreeSlot(found, deps) ? { reason: "no-free-slot" } : { found } };
 }

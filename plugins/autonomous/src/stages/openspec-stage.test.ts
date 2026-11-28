@@ -12,6 +12,7 @@ import type { PullRequest, PullRequests } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
 import { workTask } from "../select/test-fixtures.ts";
 import { codeReviewStage } from "./code-review/stage.ts";
+import { externalReviewStage } from "./external-review/stage.ts";
 import { implementStage } from "./implement/stage.ts";
 import {
     afkTransition,
@@ -80,7 +81,13 @@ describe("repository prerequisites of the OpenSpec stages", () => {
         await rm(repository, { recursive: true, force: true });
     });
 
-    const OPENSPEC_STAGES = [proposalStage, implementStage, verifyStage, codeReviewStage];
+    const OPENSPEC_STAGES = [
+        proposalStage,
+        implementStage,
+        verifyStage,
+        codeReviewStage,
+        externalReviewStage,
+    ];
 
     it.each(OPENSPEC_STAGES.map((stage) => [stage.id, stage] as const))(
         "OpenSpec stages: %s fails naming the repository and the missing OpenSpec root",

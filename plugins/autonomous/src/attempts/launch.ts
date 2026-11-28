@@ -263,7 +263,7 @@ async function preconditions(
     if (!records.ok) {
         return records;
     }
-    const env = stageEnv(ctx.io, config, task, repository.value.path, records.value);
+    const env = stageEnv(ctx, config, task, repository.value.path, records.value);
     const ready = await stage.prerequisites(env);
     if (!ready.ok) {
         return wait(ready.reason);

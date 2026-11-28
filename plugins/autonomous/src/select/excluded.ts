@@ -1,6 +1,6 @@
 import type { HoldingAttempt } from "../attempts/open-attempt.ts";
 import type { Scope } from "../config.ts";
-import type { Excluded, Exclusion, WorkTask } from "./types.ts";
+import type { Excluded, Exclusion, ReviewBotsWait, WorkTask } from "./types.ts";
 
 const STUCK: readonly Exclusion[] = [
     "repository",
@@ -23,13 +23,14 @@ export interface ExclusionVerdict {
     reason: Exclusion;
     detail?: string;
     attempt?: HoldingAttempt;
+    wait?: ReviewBotsWait;
 }
 
 export function excludedTask(
     task: WorkTask,
-    { reason, detail, attempt }: ExclusionVerdict,
+    { reason, detail, attempt, wait }: ExclusionVerdict,
 ): Excluded {
-    return {
+    const excluded: Excluded = {
         source: task.source,
         id: task.id,
         title: task.title,
@@ -38,4 +39,5 @@ export function excludedTask(
         stuck: isStuck(reason, attempt ?? null),
         scope: reason === "classification" ? null : scopeOf(task),
     };
+    return wait === undefined ? excluded : { ...excluded, wait };
 }

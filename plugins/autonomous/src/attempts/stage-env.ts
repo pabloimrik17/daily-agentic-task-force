@@ -18,7 +18,7 @@ export function branchOf(records: readonly AttemptRecord[], task: WorkTask): str
 }
 
 export function stageEnv(
-    io: RunContext["io"],
+    { io, now }: Pick<RunContext, "io" | "now">,
     config: AutonomousConfig,
     task: WorkTask,
     repository: string,
@@ -36,5 +36,6 @@ export function stageEnv(
             openspec: io.openspec,
             git: io.git,
         },
+        externalReview: { config: config.review.external, now },
     };
 }
