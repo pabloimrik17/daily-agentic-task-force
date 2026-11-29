@@ -1,23 +1,23 @@
 [
     {
         "isCrossRepository": false,
-        "number": 81,
-        "title": "build(markdownlint): normalize config, ignore list and wiring",
-        "url": "https://github.com/pabloimrik17/daily-agentic-task-force/pull/81",
-        "state": "OPEN"
+        "number": 128,
+        "state": "MERGED",
+        "title": "chore: release main",
+        "url": "https://github.com/demo/repo/pull/128"
     },
     {
         "isCrossRepository": false,
-        "number": 80,
-        "title": "chore(deps): update dependency markdownlint-cli to v0.50.0",
-        "url": "https://github.com/pabloimrik17/daily-agentic-task-force/pull/80",
-        "state": "CLOSED"
+        "number": 127,
+        "state": "OPEN",
+        "title": "feat(autonomous): keep only trusted authors' tracker comments in stage prompts (agentic-task-v748)",
+        "url": "https://github.com/demo/repo/pull/127"
     },
     {
         "isCrossRepository": false,
-        "number": 79,
-        "title": "chore(deps): update dependency oxfmt to v0.76.0",
-        "url": "https://github.com/pabloimrik17/daily-agentic-task-force/pull/79",
-        "state": "MERGED"
+        "number": 120,
+        "state": "CLOSED",
+        "title": "chore(datf-lab): review bot reply probe (do not merge)",
+        "url": "https://github.com/demo/repo/pull/120"
     }
 ]

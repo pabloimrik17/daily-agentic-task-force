@@ -228,6 +228,14 @@ export function loggingReaders(
             calls.push(`find:${branch}`);
             return Promise.resolve({ ok: true, value: pullRequest });
         },
+        // The ready to merge stage's merge guards look the branch's pull request up in any state.
+        findAny: (branch) => {
+            calls.push(`findAny:${branch}`);
+            return Promise.resolve({
+                ok: true,
+                value: pullRequest === null ? null : { ...pullRequest, state: "OPEN" },
+            });
+        },
         defaultBranch: () => {
             calls.push("defaultBranch");
             return Promise.resolve({ ok: true, value: "main" });

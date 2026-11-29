@@ -16,17 +16,17 @@
 
 ## 4. Merge guards
 
-- [ ] 4.1 Implement `merge/guards.ts` (design D2): the reading, the first failure with its reason, and `unreadable`. Verify with unit tests on a fake port, one per scenario of "Merge guards" and "Ready to merge prerequisites".
+- [x] 4.1 Implement `merge/guards.ts` (design D2): the reading, the first failure with its reason, and `unreadable`. Verify with unit tests on a fake port, one per scenario of "Merge guards" and "Ready to merge prerequisites".
 
 ## 5. Slots and selection
 
 - [ ] 5.1 Add the merge kind to `capacity/step.ts` and its report, and document the three kinds in the README's slot section. Verify with `capacity/step.test.ts` and `render.test.ts`, one test per scenario of the slot-limits deltas "Kinds of slot", "Slot limits" and "Only the loop is bound", every existing test unchanged.
-- [ ] 5.2 Support `ready-to-merge` in `select/stage.ts`. Verify with `stage.test.ts`, `step-stage.test.ts` and `candidates.test.ts`, one test per changed or new scenario of the work-selection deltas "Next stage of a task" and "Most advanced stage first".
+- [x] 5.2 Support `ready-to-merge` in `select/stage.ts`. Verify with `stage.test.ts`, `step-stage.test.ts` and `candidates.test.ts`, one test per changed or new scenario of the work-selection deltas "Next stage of a task" and "Most advanced stage first".
 
 ## 6. The stage
 
 - [x] 6.1 Add `ready-to-merge` to `STAGE_IDS` and the attempt schema, and the optional `deferred` check to the stage contract. Verify with `attempts/record.test.ts` and `stages.test.ts`, one test per scenario of the stage-sessions delta "An attempt".
-- [ ] 6.2 Implement `stages/ready-to-merge/` (design D12): prerequisites, the change reading, the agent arguments, the completion checks and the prompt, and register it. Verify with `ready-to-merge.test.ts`, one test per scenario of "The ready to merge stage", "What the prerequisites read reaches the question", "The ready to merge prompt", "The stage never merges by hand and never changes the branch" and "Ready to merge completion".
+- [x] 6.2 Implement `stages/ready-to-merge/` (design D12): prerequisites, the change reading, the agent arguments, the completion checks and the prompt, and register it. Verify with `ready-to-merge.test.ts`, one test per scenario of "The ready to merge stage", "What the prerequisites read reaches the question", "The ready to merge prompt", "The stage never merges by hand and never changes the branch" and "Ready to merge completion".
 - [x] 6.3 Accept the marker outcome `deferred` in `attempts/result.ts` and reconcile (design D6). Verify with `result.test.ts` and `reconcile.test.ts`, one test per scenario of the stage-sessions delta "Completion needs two proofs" and of "A deferred merge completes its attempt".
 
 ## 7. The merge
@@ -37,7 +37,7 @@
 
 ## 8. After the answer
 
-- [ ] 8.1 Remove a clean workspace when a merged attempt is finalised (design D10). Verify with `reconcile.test.ts` and a test on a temporary repository that drops the `GIT_*` environment, one per scenario of the stage-sessions delta "Finalisation" and of "The workspace is removed after a merge".
+- [x] 8.1 Remove a clean workspace when a merged attempt is finalised (design D10). Verify with `reconcile.test.ts` and a test on a temporary repository that drops the `GIT_*` environment, one per scenario of the stage-sessions delta "Finalisation" and of "The workspace is removed after a merge".
 - [ ] 8.2 Add the exclusion `asked-later` and its report line (design D7). Verify with `candidates.test.ts`, `step.test.ts` and `render.test.ts`, one test per scenario of "A task asked later waits".
 - [ ] 8.3 Add the exclusion `merged` and, with `--apply`, finish the task (design D9). Verify with `candidates.test.ts` and `step.test.ts` on fakes, one test per scenario of "A pull request merged by hand finishes the task" and of the work-selection delta "The select step".
 

@@ -3,24 +3,20 @@
         "repository": {
             "pullRequest": {
                 "state": "CLOSED",
-                "mergeStateStatus": "UNKNOWN",
+                "mergeStateStatus": "BLOCKED",
                 "isDraft": false,
                 "commits": {
                     "nodes": [
                         {
                             "commit": {
-                                "oid": "ae801318e07587f58ed3ab73392d79a4a80281b5",
-                                "committedDate": "2026-11-20T18:35:41Z"
+                                "oid": "74b19c3dd6149731eac8606bedfa4c4235f33cbf",
+                                "committedDate": "2026-11-28T15:23:05Z"
                             }
                         }
                     ]
                 },
                 "timelineItems": {
-                    "nodes": [
-                        {
-                            "createdAt": "2026-11-20T18:04:11Z"
-                        }
-                    ]
+                    "nodes": []
                 }
             }
         }

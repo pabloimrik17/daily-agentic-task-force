@@ -340,7 +340,19 @@ describe("selectCandidates", () => {
         });
     });
 
-    it.each(["qa", "wrap-up", "ready-to-merge"])(
+    it("Task ready to merge: is a candidate, not excluded as an unsupported stage", async () => {
+        const task = workTask("linear", "TEST-1", ["personal", "AFK", "ready-to-merge"]);
+
+        expect(await evaluate([task])).toMatchObject({
+            ok: true,
+            value: {
+                candidates: [{ task, autonomy: "AFK", stage: "ready-to-merge" }],
+                excluded: [],
+            },
+        });
+    });
+
+    it.each(["qa", "wrap-up"])(
         "Task in a stage declared later: %s is excluded as an unsupported stage",
         async (stage) => {
             const task = workTask("linear", "TEST-1", ["personal", "AFK", stage]);

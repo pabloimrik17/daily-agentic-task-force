@@ -9,6 +9,8 @@ const GRILL_2 = "linear:DOT-121:grill-me:1";
 const TEST = "linear:DOT-109:test:1";
 const TEST_2 = "beads:B-7:test:1";
 const TEST_3 = "beads:B-8:test:1";
+const MERGE = "linear:DOT-121:ready-to-merge:1";
+const MERGE_2 = "linear:DOT-122:ready-to-merge:1";
 
 describe("capacity: what occupies a slot", () => {
     it("counts a retained attempt", async () => {
@@ -77,11 +79,12 @@ describe("capacity: what occupies a slot", () => {
     });
 });
 
-describe("capacity: two kinds of slot", () => {
+describe("capacity: kinds of slot", () => {
     it("counts a grill-me attempt as a grill slot only", async () => {
         const result = await capacityStep.run(capacityContext({ attempts: [attempt(GRILL)] }));
         expect(result.data?.grill.occupied).toBe(1);
         expect(result.data?.work.occupied).toBe(0);
+        expect(result.data?.merge.occupied).toBe(0);
     });
 
     it("counts a test attempt as a work slot", async () => {
@@ -96,6 +99,13 @@ describe("capacity: two kinds of slot", () => {
         );
         expect(result.data?.work.occupied).toBe(1);
     });
+
+    it("Ready to merge attempt: counts it as a merge slot and no work slot", async () => {
+        const result = await capacityStep.run(capacityContext({ attempts: [attempt(MERGE)] }));
+        expect(result.data?.merge).toMatchObject({ occupied: 1, attempts: [MERGE] });
+        expect(result.data?.work.occupied).toBe(0);
+        expect(result.data?.grill.occupied).toBe(0);
+    });
 });
 
 describe("capacity: limits", () => {
@@ -104,6 +114,7 @@ describe("capacity: limits", () => {
         expect(result.data).toEqual({
             grill: { occupied: 0, limit: 1, source: "file", attempts: [], full: false },
             work: { occupied: 0, limit: 2, source: "file", attempts: [], full: false },
+            merge: { occupied: 0, limit: 2, source: "file", attempts: [], full: false },
         });
     });
 
@@ -125,6 +136,13 @@ describe("capacity: limits", () => {
         expect(result.outcome).toBe("advance");
     });
 
+    it("takes the merge limit from the file or the default, and no flag replaces it", async () => {
+        const result = await capacityStep.run(
+            capacityContext({ args: { loop: true }, defaulted: ["runner.merges"] }),
+        );
+        expect(result.data?.merge).toMatchObject({ limit: 2, source: "default" });
+    });
+
     it("is full at the limit and over it", async () => {
         const result = await capacityStep.run(
             capacityContext({ attempts: [attempt(TEST), attempt(TEST_2), attempt(TEST_3)] }),
@@ -134,29 +152,40 @@ describe("capacity: limits", () => {
 });
 
 describe("capacity: only the loop is bound", () => {
-    const FULL = [attempt(GRILL), attempt(TEST), attempt(TEST_2)];
+    const FULL = [attempt(GRILL), attempt(TEST), attempt(TEST_2), attempt(MERGE), attempt(MERGE_2)];
 
-    it("waits in an iteration with every kind full, naming both kinds", async () => {
+    it("Iteration with every kind full: waits, naming the three kinds", async () => {
         const result = await capacityStep.run(
             capacityContext({ attempts: FULL, args: { loop: true } }),
         );
         expect(result.outcome).toBe("wait");
         expect(result.reasons).toEqual([
-            "every kind of slot is full: grill slots 1/1, work slots 2/2",
+            "every kind of slot is full: grill slots 1/1, work slots 2/2, merge slots 2/2",
         ]);
     });
 
     it("waits when a kind with limit zero and the other kind are full", async () => {
         const result = await capacityStep.run(
             capacityContext({
-                attempts: [attempt(TEST), attempt(TEST_2)],
+                attempts: [attempt(TEST), attempt(TEST_2), attempt(MERGE), attempt(MERGE_2)],
                 args: { loop: true, grills: 0 },
             }),
         );
         expect(result.outcome).toBe("wait");
     });
 
-    it("advances in an iteration with one kind free", async () => {
+    it("Iteration with only merge slots free: advances", async () => {
+        const result = await capacityStep.run(
+            capacityContext({
+                attempts: [attempt(GRILL), attempt(TEST), attempt(TEST_2), attempt(MERGE)],
+                args: { loop: true },
+            }),
+        );
+        expect(result.outcome).toBe("advance");
+        expect(result.data?.merge).toMatchObject({ occupied: 1, limit: 2, full: false });
+    });
+
+    it("Iteration with one kind free: advances", async () => {
         const result = await capacityStep.run(
             capacityContext({ attempts: [attempt(GRILL), attempt(TEST)], args: { loop: true } }),
         );
@@ -169,6 +198,7 @@ describe("capacity: only the loop is bound", () => {
         expect(result.outcome).toBe("advance");
         expect(result.data?.grill.full).toBe(true);
         expect(result.data?.work.full).toBe(true);
+        expect(result.data?.merge.full).toBe(true);
     });
 
     it("advances a manual run over the limit and counts the launch", async () => {
@@ -206,7 +236,7 @@ describe("capacity: not evaluable", () => {
             runner: {
                 grills: 3,
                 parallel: 4,
-                merges: 2,
+                merges: 3,
                 intervalMinutes: 5,
                 updateCheckMinutes: 60,
             },
@@ -214,5 +244,6 @@ describe("capacity: not evaluable", () => {
         const result = await capacityStep.run(capacityContext({ config: settings }));
         expect(result.data?.grill.limit).toBe(3);
         expect(result.data?.work.limit).toBe(4);
+        expect(result.data?.merge.limit).toBe(3);
     });
 });

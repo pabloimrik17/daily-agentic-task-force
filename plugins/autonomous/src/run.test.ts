@@ -2741,7 +2741,7 @@ describe("main --loop", () => {
                 ...loop.overrides,
                 env: {
                     AUTONOMOUS_STATE: stateDir,
-                    AUTONOMOUS_CONFIG: configFile({ grills: 0, parallel: 0 }),
+                    AUTONOMOUS_CONFIG: configFile({ grills: 0, parallel: 0, merges: 0 }),
                 },
             },
         );
@@ -2753,7 +2753,7 @@ describe("main --loop", () => {
         expect(entries).toHaveLength(2);
         expect(entries[0]).toContain("outcome: wait");
         expect(entries[0]).toContain("every kind of slot is full: grill slots 0/0, work slots 0/0");
-        const summary = `${clock(0)} ⏸ nothing to launch: capacity: every kind of slot is full: grill slots 0/0, work slots 0/0 · next ${clock(10)}`;
+        const summary = `${clock(0)} ⏸ nothing to launch: capacity: every kind of slot is full: grill slots 0/0, work slots 0/0, merge slots 0/0 · next ${clock(10)}`;
         expect(read(stateDir, "loop.notices")).toBe(
             `${[summary, summary, `${clock(0)} ■ loop stopped: received SIGTERM`].join("\n")}\n`,
         );
@@ -2919,7 +2919,7 @@ describe("main --loop", () => {
         const { d } = deps([named("reconcile", "advance", [], RECONCILED), capacityStep], {
             env: {
                 AUTONOMOUS_STATE: stateDir,
-                AUTONOMOUS_CONFIG: configFile({ grills: 0, parallel: 0 }),
+                AUTONOMOUS_CONFIG: configFile({ grills: 0, parallel: 0, merges: 0 }),
             },
         });
         expect(await main(["--loop"], d)).toBe(2);

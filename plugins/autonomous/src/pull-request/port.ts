@@ -18,6 +18,10 @@ interface MergeRequest {
     head: string; // the full sha the human saw; `--match-head-commit` refuses any other
 }
 
+interface StateOptions {
+    settleMergeState?: boolean;
+}
+
 interface OpenRequest {
     base: string;
     branch: string;
@@ -88,7 +92,9 @@ export interface PullRequests {
     reply(thread: string, body: string): Promise<Result<void>>;
     resolve(thread: string): Promise<Result<void>>;
     unresolve(thread: string): Promise<Result<void>>;
-    state(number: number): Promise<Result<PullRequestState>>;
+    // `settleMergeState`: retry UNKNOWN of an open pull request (only the merge guards ask);
+    // without it the merge state is returned as read, at once.
+    state(number: number, options?: StateOptions): Promise<Result<PullRequestState>>;
     ready(number: number): Promise<Result<void>>; // marks a draft ready for review
     // Never `--delete-branch`, `--auto` or `--admin`.
     merge(number: number, request: MergeRequest): Promise<Result<void>>;
@@ -100,8 +106,9 @@ export interface PullRequests {
 // What the wait and the quiet round of external review read (design D2 of add-external-review-stage).
 export interface PullRequestState {
     state: PullRequestLifecycle;
-    // GitHub's own verdict (CLEAN, BLOCKED, BEHIND, UNSTABLE, ...). The port settles UNKNOWN of an
-    // open pull request with the read-back delays and reports it unreadable when it stays.
+    // GitHub's own verdict (CLEAN, BLOCKED, BEHIND, UNSTABLE, ...). Asked to, the port settles
+    // UNKNOWN of an open pull request with the read-back delays and reports it unreadable when it
+    // stays.
     mergeStateStatus: string;
     draft: boolean;
     head: { sha: string; committedAt: string }; // the head commit's id and committer time, ISO 8601

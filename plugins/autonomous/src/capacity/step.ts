@@ -19,6 +19,7 @@ export interface KindCapacity {
 export interface CapacityData {
     grill: KindCapacity; // open attempts at the grill-me stage
     work: KindCapacity; // open attempts at any other stage
+    merge: KindCapacity; // open attempts at the ready-to-merge stage
 }
 
 const CAPACITY = "capacity";
@@ -53,7 +54,10 @@ function openIds({ attempts, cleanups }: ReconcileData): AttemptId[] {
         .map(({ id }) => id);
 }
 
-const isGrill = (id: AttemptId) => parseAttemptId(id)?.stage === "grill-me";
+// Spec "Kinds of slot": grill-me is a grill slot, ready-to-merge a merge slot, any other a work slot.
+const stageOf = (id: AttemptId) => parseAttemptId(id)?.stage;
+const isGrill = (id: AttemptId) => stageOf(id) === "grill-me";
+const isMerge = (id: AttemptId) => stageOf(id) === "ready-to-merge";
 
 function summary(label: string, kind: KindCapacity): string {
     return `${label} ${kind.occupied}/${kind.limit}`;
@@ -76,12 +80,17 @@ export const capacityStep: Step<CapacityData | null> = {
         const data = {
             grill: kindOf(open.filter(isGrill), settings.grills),
             work: kindOf(
-                open.filter((id) => !isGrill(id)),
+                open.filter((id) => !isGrill(id) && !isMerge(id)),
                 settings.parallel,
             ),
+            merge: kindOf(open.filter(isMerge), settings.merges),
         };
-        const sums = [summary("grill slots", data.grill), summary("work slots", data.work)];
-        if (ctx.args.loop && data.grill.full && data.work.full) {
+        const sums = [
+            summary("grill slots", data.grill),
+            summary("work slots", data.work),
+            summary("merge slots", data.merge),
+        ];
+        if (ctx.args.loop && data.grill.full && data.work.full && data.merge.full) {
             return Promise.resolve(
                 result("wait", [`every kind of slot is full: ${sums.join(", ")}`], data),
             );

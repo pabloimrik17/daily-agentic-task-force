@@ -130,7 +130,7 @@ function capacityResult(full: { grill: boolean; work: boolean }): StepResult<Cap
         tier: "code",
         outcome: "advance",
         reasons: [],
-        data: { grill: kind(full.grill), work: kind(full.work) },
+        data: { grill: kind(full.grill), work: kind(full.work), merge: kind(false) },
     };
 }
 

@@ -3,7 +3,7 @@
         "repository": {
             "pullRequest": {
                 "state": "OPEN",
-                "mergeStateStatus": "DRAFT",
+                "mergeStateStatus": "DIRTY",
                 "isDraft": true,
                 "commits": {
                     "nodes": [

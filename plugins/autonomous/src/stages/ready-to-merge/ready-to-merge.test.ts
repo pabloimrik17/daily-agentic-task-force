@@ -1,0 +1,411 @@
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import { launchStep } from "../../attempts/launch.ts";
+import type { MergeReading } from "../../merge/guards.ts";
+import { ATTEMPT_SCHEMA, type AttemptId, type AttemptRecord } from "../../attempts/record.ts";
+import { attemptDir, promptPath } from "../../attempts/state.ts";
+import { tempState } from "../../attempts/test-fixtures.ts";
+import type { AutonomyLabel } from "../../label-contract/contract.ts";
+import { task } from "../../label-triage/test-fixtures.ts";
+import type { PullRequest } from "../../pull-request/port.ts";
+import { CONFIG, run } from "../../review-bots/test-fixtures.ts";
+import { workTask } from "../../select/test-fixtures.ts";
+import type { SessionSpec } from "../../sessions/manager.ts";
+import type { StageEnv, StagePromptInput } from "../stage.ts";
+import {
+    changeFiles,
+    gitSync,
+    loggingReaders,
+    repositoryAdding,
+    selectedLaunch,
+    stageEnv,
+    temporaryDirectories,
+} from "../test-fixtures.ts";
+import { READY_TO_MERGE_KEY, type ReadyToMergeContext, readyToMergeOf } from "./read.ts";
+import { readyToMergeStage } from "./stage.ts";
+
+const CHANGE = "add-ready-to-merge-stage";
+const BRANCH = "feature/DOT-121-read-github-blockers";
+const ATTEMPT: AttemptId = "linear:DOT-121:ready-to-merge:1";
+// The head commit of loggingReaders' pull request.
+const HEAD = "0ddba11";
+
+const PULL_REQUEST: PullRequest = {
+    number: 90,
+    url: "https://github.com/demo/repo/pull/90",
+    title: "feat: read GitHub blockers (DOT-121)",
+};
+
+const READING: MergeReading = { ...PULL_REQUEST, state: "OPEN", head: HEAD };
+
+const workItem = (autonomy: AutonomyLabel = "AFK") =>
+    workTask("linear", "DOT-121", ["personal", autonomy, "ready-to-merge"], {
+        title: "Read GitHub blockers",
+        description: "Read the blockers GitHub reports.",
+    });
+
+const dirs = temporaryDirectories("ready-to-merge");
+
+afterEach(async () => {
+    await dirs.removeAll();
+});
+
+function commitFile(repository: string, file: string, content: string): void {
+    mkdirSync(dirname(join(repository, file)), { recursive: true });
+    writeFileSync(join(repository, file), content);
+    gitSync(["-C", repository, "add", file]);
+    gitSync(["-C", repository, "commit", "-m", `add ${file}`]);
+}
+
+function repository(
+    files: readonly string[] = changeFiles(CHANGE),
+    directory = dirs.make("repo"),
+): string {
+    return repositoryAdding({ directory, origin: dirs.make("origin"), branch: BRANCH }, files);
+}
+
+// A repository with no OpenSpec root, whose branch adds one source file.
+function plainRepository(): string {
+    const directory = dirs.make("plain");
+    const origin = dirs.make("origin");
+    gitSync(["-C", origin, "init", "--bare", "-b", "main"]);
+    gitSync(["-C", directory, "init", "-b", "main"]);
+    gitSync(["-C", directory, "remote", "add", "origin", origin]);
+    commitFile(directory, "README.md", "x\n");
+    gitSync(["-C", directory, "push", "-u", "origin", "main"]);
+    gitSync(["-C", directory, "checkout", "-b", BRANCH]);
+    commitFile(directory, "src/a.ts", "export {};\n");
+    return directory;
+}
+
+async function prerequisites(repo: string, env: Partial<StageEnv> = {}) {
+    const calls: string[] = [];
+    const ready = await readyToMergeStage.prerequisites(
+        stageEnv({
+            task: workItem(),
+            repository: repo,
+            branch: BRANCH,
+            readers: loggingReaders(calls, PULL_REQUEST),
+            externalReview: { config: CONFIG, now: new Date("2026-01-01T01:00:00Z") },
+            ...env,
+        }),
+    );
+    return { ready, calls };
+}
+
+function readOf(ready: Awaited<ReturnType<typeof prerequisites>>["ready"]): ReadyToMergeContext {
+    if (!ready.ok) {
+        throw new Error(`expected the prerequisites to hold: ${ready.reason}`);
+    }
+    return readyToMergeOf(ready.context);
+}
+
+function attempt(): AttemptRecord {
+    return {
+        schema: ATTEMPT_SCHEMA,
+        id: ATTEMPT,
+        task: { source: "linear", id: "DOT-121", title: "Read GitHub blockers" },
+        stage: "ready-to-merge",
+        attempt: 1,
+        state: "started",
+        history: [{ state: "started", at: "2026-11-29T10:00:00Z" }],
+        taken: { added: "2026-11-29T10:00:00Z", removed: null },
+        workspace: {
+            manager: "worktrunk",
+            repository: "/home/me/repo",
+            inferredFrom: "project",
+            branch: BRANCH,
+            path: "/home/me/repo-worktrees/feature-DOT-121",
+        },
+        session: null,
+        observed: null,
+        cleanup: null,
+        retained: null,
+        agentArgs: null,
+    };
+}
+
+function promptInput(autonomy: AutonomyLabel = "AFK"): StagePromptInput {
+    const read: ReadyToMergeContext = {
+        pullRequest: { ...READING, head: "4f2a9c1e0b7d" },
+        change: { name: CHANGE, archived: false, unchecked: ["9.1 Write the README"] },
+    };
+    return {
+        attempt: attempt(),
+        task: workItem(autonomy),
+        resultPath: `${attemptDir("/state", ATTEMPT)}/result.json`,
+        context: { [READY_TO_MERGE_KEY]: JSON.stringify(read) },
+    };
+}
+
+const prompt = (autonomy: AutonomyLabel = "AFK") => readyToMergeStage.prompt(promptInput(autonomy));
+
+function launch(root: string, readers = loggingReaders([], PULL_REQUEST)) {
+    const state = dirs.track(tempState());
+    const specs: SessionSpec[] = [];
+    const ctx = selectedLaunch({
+        calls: [],
+        task: workItem(),
+        stage: "ready-to-merge",
+        autonomy: "AFK",
+        root,
+        state,
+        home: dirs.make("home"),
+        worktree: dirs.make("worktree"),
+        readers,
+        specs,
+    });
+    return { ctx, state, specs };
+}
+
+function launchRoot(): string {
+    const root = dirs.make("root");
+    const repo = join(root, "dotfiles");
+    mkdirSync(repo);
+    repository(changeFiles(CHANGE), repo);
+    return root;
+}
+
+describe("The ready to merge stage", () => {
+    it("has its id and emoji, and passes sonnet at low effort to claude and nothing to codex", () => {
+        expect(readyToMergeStage.id).toBe("ready-to-merge");
+        expect(readyToMergeStage.emoji).toBe("🚢");
+        expect(readyToMergeStage.agentArgs("claude")).toEqual([
+            "--model",
+            "sonnet",
+            "--effort",
+            "low",
+        ]);
+        expect(readyToMergeStage.agentArgs("codex")).toEqual([]);
+    });
+
+    it("Launch: an AFK task whose prerequisites hold gets the attempt ready-to-merge:1 with sonnet at low effort", async () => {
+        const root = launchRoot();
+        const { ctx, state, specs } = launch(root);
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "advance",
+            data: { stage: "ready-to-merge", attempt: { id: ATTEMPT } },
+        });
+        expect(specs).toMatchObject([
+            { tool: "claude", args: ["--model", "sonnet", "--effort", "low"] },
+        ]);
+        expect(specs[0]?.title).toMatch(/^auto 🚢 .+ \(DOT-121\)$/);
+        const written = readFileSync(promptPath(attemptDir(state, ATTEMPT)), "utf8");
+        expect(written).toContain(`--transition linear:DOT-121 --from ready-to-merge`);
+    });
+
+    it("Repository without OpenSpec: no repository prerequisites, and the prerequisites hold with no change", async () => {
+        expect("repositoryPrerequisites" in readyToMergeStage).toBe(false);
+        const { ready } = await prerequisites(plainRepository());
+        expect(readOf(ready)).toEqual({ pullRequest: READING, change: null });
+    });
+});
+
+describe("Ready to merge prerequisites", () => {
+    it("Guards hold: the stage can be launched, with the merge guards' reading in its context", async () => {
+        const { ready, calls } = await prerequisites(repository());
+        expect(readOf(ready)).toEqual({
+            pullRequest: READING,
+            change: { name: CHANGE, archived: false, unchecked: [] },
+        });
+        expect(calls).toEqual([
+            `findAny:${BRANCH}`,
+            "state:90",
+            `checkRuns:${HEAD}`,
+            "threads:90",
+            "defaultBranch",
+            "git diff",
+            "git show",
+        ]);
+    });
+
+    it("Failed check: no session is launched, and launch waits with the check's name", async () => {
+        const root = launchRoot();
+        const failing = loggingReaders([], PULL_REQUEST, undefined, {
+            checkRuns: { ok: true, value: [run("typecheck", { conclusion: "failure" })] },
+        });
+        const { ctx, state, specs } = launch(root, failing);
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "wait",
+            reasons: [`the check typecheck concluded failure on ${HEAD}`],
+        });
+        expect(specs).toEqual([]);
+        expect(readdirSync(state)).toEqual([]);
+    });
+
+    it("Pull request closed without a merge: the prerequisites fail, saying so, not as unreadable", async () => {
+        const closed = {
+            ok: true as const,
+            value: {
+                state: "CLOSED" as const,
+                mergeStateStatus: "BLOCKED",
+                draft: false,
+                head: { sha: HEAD, committedAt: "2026-01-01T00:00:00Z" },
+                readyAt: null,
+            },
+        };
+        const { ready } = await prerequisites(repository(), {
+            readers: loggingReaders([], PULL_REQUEST, undefined, { state: closed }),
+        });
+        expect(ready).toEqual({
+            ok: false,
+            reason: `pull request #90 of ${BRANCH} was closed without being merged`,
+        });
+    });
+
+    it("fails for a branch whose pull request is already merged, naming it", async () => {
+        const merged = {
+            ok: true as const,
+            value: {
+                state: "MERGED" as const,
+                mergeStateStatus: "UNKNOWN",
+                draft: false,
+                head: { sha: HEAD, committedAt: "2026-01-01T00:00:00Z" },
+                readyAt: null,
+            },
+        };
+        const { ready } = await prerequisites(repository(), {
+            readers: loggingReaders([], PULL_REQUEST, undefined, { state: merged }),
+        });
+        expect(ready).toEqual({
+            ok: false,
+            reason: `pull request #90 of ${BRANCH} is already merged`,
+        });
+    });
+
+    it("fails for a branch with no pull request", async () => {
+        const { ready } = await prerequisites(repository(), { readers: loggingReaders([], null) });
+        expect(ready).toEqual({ ok: false, reason: `the branch ${BRANCH} has no pull request` });
+    });
+
+    it("is unreadable when GitHub cannot be read", async () => {
+        const { ready } = await prerequisites(repository(), {
+            readers: loggingReaders([], PULL_REQUEST, undefined, {
+                state: { ok: false, error: "gh failed: offline" },
+            }),
+        });
+        expect(ready).toEqual({
+            ok: false,
+            reason: "cannot read the state of pull request #90: gh failed: offline",
+            unreadable: true,
+        });
+    });
+});
+
+describe("What the prerequisites read reaches the question", () => {
+    it("Change not archived: the reading says it is not archived and lists its two unchecked tasks", async () => {
+        const repo = repository();
+        commitFile(
+            repo,
+            `openspec/changes/${CHANGE}/tasks.md`,
+            "# Tasks\n\n- [x] 1.1 Baseline\n- [ ] 9.1 Write the README\n  - [ ] 9.2 Update the glossary\n",
+        );
+        const { ready } = await prerequisites(repo);
+        expect(readOf(ready).change).toEqual({
+            name: CHANGE,
+            archived: false,
+            unchecked: ["9.1 Write the README", "9.2 Update the glossary"],
+        });
+    });
+
+    it("an archived change is read from the archive, as archived", async () => {
+        const dated = `openspec/changes/archive/2026-11-29-${CHANGE}`;
+        const repo = repository([`${dated}/proposal.md`]);
+        commitFile(repo, `${dated}/tasks.md`, "- [x] 1.1 Done\n- [ ] 10.2 Dry check\n");
+        const { ready } = await prerequisites(repo);
+        expect(readOf(ready).change).toEqual({
+            name: CHANGE,
+            archived: true,
+            unchecked: ["10.2 Dry check"],
+        });
+    });
+
+    it("Branch without a change: the reading holds no change", async () => {
+        const { ready } = await prerequisites(repository(["src/a.ts"]));
+        expect(readOf(ready).change).toBeNull();
+    });
+
+    it("fails for a branch that adds more than one change, naming them", async () => {
+        const { ready } = await prerequisites(
+            repository([...changeFiles("one"), ...changeFiles("two")]),
+        );
+        expect(ready).toEqual({
+            ok: false,
+            reason: `${BRANCH} adds more than one OpenSpec change compared with origin/main: one, two`,
+        });
+    });
+});
+
+describe("The ready to merge prompt", () => {
+    it("names the pull request and its head commit, and requests the transition from ready-to-merge", () => {
+        const text = prompt();
+        expect(text).toContain(
+            '#90 "feat: read GitHub blockers (DOT-121)", https://github.com/demo/repo/pull/90',
+        );
+        expect(text).toContain("`4f2a9c1e0b7d`");
+        expect(text).toContain(
+            "`/autonomous:run --apply --transition linear:DOT-121 --from ready-to-merge`",
+        );
+    });
+
+    it("AFK task: it tells the agent to ask the human, as for a task carrying HITL", () => {
+        expect(prompt("AFK")).toBe(prompt("HITL"));
+        expect(prompt("AFK")).toContain(
+            "with the question tool (AskUserQuestion), exactly as it was handed off, whatever the task's autonomy",
+        );
+    });
+
+    it("Nobody answers: the agent waits for as long as it takes and writes no marker", () => {
+        const text = prompt();
+        expect(text).toContain("Wait for the answer for as long as it takes.");
+        expect(text).toContain("with no answer, write no result marker and stay");
+    });
+
+    it("passes the choice to answer mode unchanged, and writes completed after a merge, deferred after Later, nothing after a failure", () => {
+        const text = prompt();
+        expect(text).toContain("Pass the human's choice to answer mode unchanged");
+        expect(text).toContain("`/autonomous:run --apply --answer '<question id>=<value>'`");
+        expect(text).toContain("after an applied `merge@…`, with its `outcome` left `completed`");
+        expect(text).toContain("after an applied `later`, with its `outcome` set to `deferred`");
+        expect(text).toContain(
+            "write no result marker: tell the human the reason answer mode reported, and stop",
+        );
+    });
+});
+
+describe("The stage never merges by hand and never changes the branch", () => {
+    it("Merge command: the only command for the merge is the answer mode invocation; edits, commits and pushes are forbidden", () => {
+        const text = prompt();
+        expect(text).toContain(
+            "The answer mode invocation of step 3 is the only command you run for the merge.",
+        );
+        expect(text).toContain("no `gh pr merge`");
+        expect(text).toContain("Never edit, commit or push anything on the task's branch");
+    });
+});
+
+describe("Ready to merge completion", () => {
+    it("Merged and closed: the completion check holds for a closed task", () => {
+        expect(readyToMergeStage.completed(task("linear", "DOT-121", [], { closed: true }))).toBe(
+            true,
+        );
+    });
+
+    it("Marker without the merge: the completion check fails while the task is open", () => {
+        expect(readyToMergeStage.completed(task("linear", "DOT-121", ["ready-to-merge"]))).toBe(
+            false,
+        );
+    });
+
+    it("the check of a deferred merge holds when the task carries ready-to-merge", () => {
+        expect(readyToMergeStage.deferred?.(task("linear", "DOT-121", ["ready-to-merge"]))).toBe(
+            true,
+        );
+        expect(readyToMergeStage.deferred?.(task("linear", "DOT-121", ["wrap-up"]))).toBe(false);
+    });
+});

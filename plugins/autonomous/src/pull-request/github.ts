@@ -93,13 +93,17 @@ function readDefaultBranch(json: unknown): string {
 }
 
 // `--head` matches the branch name alone, so a pull request from a fork with the same branch name
-// is skipped.
-function readFirstPullRequest(json: unknown): PullRequest | null {
-    const list = array(json, "output");
-    const own = list.findIndex((item, index) => {
+// is skipped: the first one listed whose head is in this repository, or -1.
+function ownIndex(list: unknown[]): number {
+    return list.findIndex((item, index) => {
         const path = `output[${index}]`;
         return !boolean(object(item, path), "isCrossRepository", path);
     });
+}
+
+function readFirstPullRequest(json: unknown): PullRequest | null {
+    const list = array(json, "output");
+    const own = ownIndex(list);
     return own === -1 ? null : readPullRequest(list[own], `output[${own}]`);
 }
 
@@ -111,10 +115,7 @@ function readFirstAnyPullRequest(
     json: unknown,
 ): (PullRequest & { state: PullRequestLifecycle }) | null {
     const list = array(json, "output");
-    const own = list.findIndex((item, index) => {
-        const path = `output[${index}]`;
-        return !boolean(object(item, path), "isCrossRepository", path);
-    });
+    const own = ownIndex(list);
     if (own === -1) {
         return null;
     }
@@ -695,15 +696,19 @@ function isSettled(state: PullRequestState): boolean {
     return state.state !== "OPEN" || state.mergeStateStatus !== "UNKNOWN";
 }
 
+// Only the merge guards wait for a merge state; every other reader takes UNKNOWN as read.
 async function readPullRequestState(
     gh: Exec,
     pullNumber: number,
-    wait: Wait | undefined,
+    settle: { wait: Wait | undefined } | null, // null: one read
 ): Promise<Result<PullRequestState>> {
     const label = `gh api graphql state ${pullNumber}`;
     const variables = pullRequestVariables(pullNumber);
     const read = () => graphql(gh, label, STATE_QUERY, variables, readState);
-    const state = await readUntil(read, isSettled, wait);
+    if (settle === null) {
+        return read();
+    }
+    const state = await readUntil(read, isSettled, settle.wait);
     return !state.ok || isSettled(state.value)
         ? state
         : {
@@ -714,7 +719,12 @@ async function readPullRequestState(
 
 function externalReview(gh: Exec, wait: Wait | undefined): ExternalReviewMethods {
     return {
-        state: (pullNumber) => readPullRequestState(gh, pullNumber, wait),
+        state: (pullNumber, options) =>
+            readPullRequestState(
+                gh,
+                pullNumber,
+                options?.settleMergeState === true ? { wait } : null,
+            ),
         ready: (pullNumber) =>
             runVoid(gh, `gh pr ready ${pullNumber}`, ["pr", "ready", String(pullNumber)]),
         // No `--delete-branch`, `--auto` or `--admin`: the head is the commit the human saw.

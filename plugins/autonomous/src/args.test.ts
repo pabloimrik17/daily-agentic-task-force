@@ -323,7 +323,7 @@ describe("parseArgs", () => {
         ],
         [
             ["--task", "linear:A-1", "--stage", "qa"],
-            "--stage qa is not a registered stage (test, grill-me, proposal, implement, verify, code-review, external-review)",
+            "--stage qa is not a registered stage (test, grill-me, proposal, implement, verify, code-review, external-review, ready-to-merge)",
         ],
         [["--stage", "test"], "--stage requires --task"],
         [

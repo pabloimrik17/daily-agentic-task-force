@@ -8,11 +8,13 @@ import { basename } from "node:path";
 import { isStageLabel, type StageLabel } from "../label-contract/contract.ts";
 import { plural } from "../label-triage/render.ts";
 import type { TrackerTask, Trackers } from "../label-triage/trackers/tracker.ts";
+import type { Exec } from "../exec.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
 import type { Observed, SessionManager } from "../sessions/manager.ts";
 import { FINDINGS_FILE, PUBLISH_RECEIPT_FILE, readPublishReceipt } from "../publish/receipt.ts";
 import { answeredLater } from "../merge/deferred.ts";
+import { removeCleanWorkspace } from "../workspace/clean.ts";
 import { STAGES } from "../stages/registry.ts";
 import type { Stage, StageId } from "../stages/stage.ts";
 import { exists, isCurrentFindings } from "../transition/receipt.ts";
@@ -93,6 +95,7 @@ interface Reconciler {
     state: string;
     sessions: SessionManager;
     trackers: Trackers;
+    git: Exec;
 }
 
 function result(
@@ -129,6 +132,7 @@ export const reconcileStep: Step<ReconcileData> = {
             state: ctx.io.state,
             sessions: ctx.io.sessions(config),
             trackers: ctx.io.trackers(config),
+            git: ctx.io.git,
         };
         const done: Reconciled[] = [];
         for (const record of records) {
@@ -288,6 +292,7 @@ async function reconcileCreated(r: Reconciler, record: AttemptRecord): Promise<R
 
 interface Proofs {
     marker: { ok: true } | { ok: false; reason: string };
+    outcome: MarkerOutcome | null; // the marker's, when it was read
     holds: boolean;
     failure: string | null; // why the proofs do not hold
     stageNow: ReconciledAttempt["stageNow"]; // read from the task the check passed on
@@ -312,16 +317,24 @@ async function checkProofs(r: Reconciler, record: AttemptRecord): Promise<Proofs
     const read = await readMarker(resultPath(attemptDir(r.state, record.id)), record.id, accepted);
     if (!read.ok) {
         const marker = { ok: false as const, reason: read.reason };
-        return { marker, holds: false, failure: read.reason, stageNow: null, error: null };
+        return {
+            marker,
+            outcome: null,
+            holds: false,
+            failure: read.reason,
+            stageNow: null,
+            error: null,
+        };
     }
     const marker = { ok: true as const };
+    const { outcome } = read.marker;
     const task = await r.trackers[record.task.source].readTask(record.task.id);
     if (!task.ok) {
-        return { marker, holds: false, failure: null, stageNow: null, error: task.error };
+        return { marker, outcome, holds: false, failure: null, stageNow: null, error: task.error };
     }
-    const failure = await completionFailure(r, record, read.marker.outcome, task.value);
+    const failure = await completionFailure(r, record, outcome, task.value);
     const stageNow = failure === null ? stageOf(task.value) : null;
-    return { marker, holds: failure === null, failure, stageNow, error: null };
+    return { marker, outcome, holds: failure === null, failure, stageNow, error: null };
 }
 
 function stageOf({ closed, labels }: TrackerTask): ReconciledAttempt["stageNow"] {
@@ -463,7 +476,7 @@ async function reconcileStarted(r: Reconciler, record: AttemptRecord): Promise<R
     if (!r.apply || decision === "completing" || decision === "observe") {
         return reported(record, current, { ...parts, action: DRY_ACTIONS[decision] });
     }
-    const target = { record, current, id, observed, parts };
+    const target = { record, current, id, observed, parts, outcome: proofs.outcome };
     return decision === "finalise" ? finalise(r, target) : retain(r, target, proofs.failure);
 }
 
@@ -487,6 +500,7 @@ interface Target {
     id: string;
     observed: Observed;
     parts: Partial<ReconciledAttempt>;
+    outcome: MarkerOutcome | null; // the marker's
 }
 
 async function saveCapture(
@@ -560,11 +574,30 @@ async function finalise(r: Reconciler, target: Target): Promise<Reconciled> {
     const completed = await save(r, current, { state: "completed" });
     const after = await releaseTaken(r, completed);
     const action = after.cleanup === null ? "finalised" : "cleanup-pending";
+    const kept = await removeMergedWorkspace(r, record, target.outcome);
     return reported(record, after, {
         ...parts,
         action,
-        detail: joined([...notes, ...(after.cleanup === null ? [] : [after.cleanup.error])]),
+        detail: joined([
+            ...notes,
+            ...(after.cleanup === null ? [] : [after.cleanup.error]),
+            ...kept,
+        ]),
     });
+}
+
+// Design D10, last of the finalisation: only an attempt of the merge stage whose marker is
+// `completed` (never `deferred`) loses its workspace; a worktree that stays is a note.
+async function removeMergedWorkspace(
+    r: Reconciler,
+    { stage, workspace }: AttemptRecord,
+    outcome: MarkerOutcome | null,
+): Promise<string[]> {
+    if (stage !== "ready-to-merge" || outcome !== "completed") {
+        return [];
+    }
+    const removal = await removeCleanWorkspace(r.git, workspace);
+    return removal.removed ? [] : [removal.note];
 }
 
 // Written before the session is removed, so a crash after the removal still
