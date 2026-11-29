@@ -23,6 +23,9 @@ the code review has changed it.
 
 - External review sees only code that has passed every review stage, and its
   fixes are the only ones no review stage has judged.
+- QA does not run the fixes external review makes after it. Its QA evidence
+  names the commit it tested, and wrap-up is expected to replay the QA
+  scenarios whose behaviour later commits touched.
 - Until QA exists, a task leaves `code-review` straight for `external-review`.
   The transition that reaches `external-review` marks the pull request ready
   for review, and external review takes it from there

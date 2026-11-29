@@ -63,9 +63,43 @@ threads on the pull request (see the README's
 _Avoid_: review, verification, external review, self review
 
 **QA**:
-The stage that runs what a task delivers, when it can be run, as its end user
-would, to see that it works. It does not exist yet.
+The review stage that runs what a task changes as its end user would, and
+leaves the QA evidence that it works: what the task adds and what it could have
+broken. Its purpose is the confidence of having been tried that way, since tests
+and checks catch most defects earlier. It does not exist yet.
 _Avoid_: acceptance, testing, end-to-end
+
+**QA evidence**:
+What a QA captures from a scenario so that a person can confirm its verdict at
+a glance, such as an annotated screenshot, a recording or the transcript of an
+exchange, shown before and after when that comparison is what proves it.
+_Avoid_: proof, artifacts, screenshots (alone)
+
+**QA skip**:
+A QA that runs no scenario and says why: the change cannot reach its end user,
+or what it reaches cannot be run on this machine, which it names. A change is
+never skipped for adding no new behaviour, since it can still break the old.
+_Avoid_: no-op, skipped stage
+
+**Verdict check**:
+The phase of a QA in which a teammate who ran no scenario tries to refute each
+passing verdict from its QA evidence alone. A verdict it refutes is run again or
+becomes a finding.
+_Avoid_: pass review, evidence review
+
+**End user**:
+Whoever uses what a task's repository delivers, through what it exposes: a
+person in a UI, a client of an API, an agent using a skill, someone running a
+CLI or a developer importing a package. It is not the human who answers a
+handoff.
+_Avoid_: user (alone), customer
+
+**QA plan**:
+The scenarios a QA writes before it runs anything, each with the steps its end
+user would take, the expected result and, once run, its evidence and verdict.
+They come from the definition and the proposal, plus an exploratory pass around
+the change.
+_Avoid_: test plan, test cases
 
 **Review stage**:
 A stage that judges what a task's implementation produced, each from its own
@@ -171,8 +205,9 @@ comprehension: what it cannot explain, it reports.
 _Avoid_: guide, explainer, tour
 
 **Reproduction**:
-The evidence that a finding holds: a test that fails because of it, or the
-exact text the work contradicts or misses beside the place that does so.
+The evidence that a finding holds: a test that fails because of it, the
+exact text the work contradicts or misses beside the place that does so, or the
+steps and QA evidence of a QA scenario that someone else can repeat.
 
 **Follow-up task**:
 A task proposed from a finding that is real but deferred: not for this task,
