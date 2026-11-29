@@ -159,6 +159,17 @@ async function updatePlugin(claude: Exec, id: string): Promise<Result<null>> {
     return okOutcome(step, run.value);
 }
 
+// Design D5: with too little time left before the --update-check deadline, nothing is installed.
+async function updateInTime(
+    claude: Exec,
+    id: string,
+    timeToInstall: () => boolean,
+): Promise<Result<null>> {
+    return timeToInstall()
+        ? updatePlugin(claude, id)
+        : fail("plugin update", "not run: too little time left before the check's deadline");
+}
+
 async function readInstalled(claude: Exec, id: string): Promise<Result<CopyVersion>> {
     const listed = await readUserInstall(claude, id);
     if (!listed.ok) {
@@ -223,6 +234,7 @@ export async function readVersions(
     claude: Exec,
     install: UserInstall,
     apply: boolean,
+    timeToInstall: () => boolean = () => true,
 ): Promise<Result<Versions>> {
     const refreshed = await refreshMarketplace(claude, install.id);
     if (!refreshed.ok) {
@@ -233,7 +245,7 @@ export async function readVersions(
         const installed = { version: install.version, directory: install.installPath };
         return offered.ok ? { ok: true, value: { installed, offered: offered.value } } : offered;
     }
-    const updated = await updatePlugin(claude, install.id);
+    const updated = await updateInTime(claude, install.id, timeToInstall);
     if (!updated.ok) {
         return updated;
     }

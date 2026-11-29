@@ -456,7 +456,12 @@ failed check included, otherwise the one the runner runs from. It exits with 0
 whatever the outcome, and with 1 for a usage error. With `--apply`, when another
 process holds the run lock, as the loop does during an iteration, it waits for
 the lock, looking every 250 ms for up to 8 minutes, and is skipped only when the
-lock is still held then. It combines only with
+lock is still held then. The whole mode ends within 9 minutes, inside the Bash
+tool's 10-minute limit: each `claude` call gets what is left of them as its
+timeout, at most 2 minutes, and with less than 30 s left it does not install;
+the check fails with `update check failed: plugin update: not run: too little
+time left before the check's deadline` and shows the pending holds of its root.
+It combines only with
 `--apply`, `--json` and `--accept-hold`, and `--accept-hold` needs `--apply`.
 
 ```text

@@ -97,6 +97,21 @@ describe("Installing the latest version", () => {
     });
 });
 
+describe("An install without the time for it", () => {
+    it("runs no plugin update when too little time is left before the deadline", async () => {
+        const claude = fakeClaude(await applyAnswers(home, "2.7.0", "2.8.0"));
+
+        const check = await checkForUpdate({ ...deps(claude), timeToInstall: () => false }, APPLY);
+
+        expect(claude.calls).toEqual([LIST, MARKETPLACE_UPDATE]);
+        expect(check.outcome).toBe("failed");
+        expect(check.line).toBe(
+            "update check failed: plugin update: not run: too little time left before the check's deadline",
+        );
+        expect(check.root).toBe(running);
+    });
+});
+
 describe("A check without apply", () => {
     it("Dry check", async () => {
         await writeMarketplace(home, "2.8.0");

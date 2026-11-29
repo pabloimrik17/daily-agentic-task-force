@@ -46,4 +46,5 @@ export interface UpdateCheckDeps {
     claude: Exec; // the `claude` CLI, with its output kept on a non-zero exit
     copyDir: string; // the plugin directory of the copy that runs: the parent of src/
     state: string; // the state directory, where accepted holds are recorded
+    timeToInstall?: () => boolean; // whether enough time is left to run `claude plugin update`; absent, always
 }

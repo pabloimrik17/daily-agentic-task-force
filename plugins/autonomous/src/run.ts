@@ -151,6 +151,7 @@ export interface MainDeps {
     stopSignal: () => AbortSignal; // the loop's stop request
     signalLoop: (pid: number) => void; // the one SIGTERM of --stop-loop and --restart-loop; throws like process.kill
     claude: Exec; // the update check's `claude plugin` calls, with their output kept on a non-zero exit
+    claudeWithin?: (timeoutMs: number) => Exec; // the same calls with their own timeout, for --update-check's deadline; absent, `claude`
     copyDir: string; // the plugin directory of the copy that runs
     steps?: readonly Step[];
 }
@@ -248,6 +249,14 @@ async function withLock<T>(
     }
 }
 
+// How a check takes the run lock and reaches `claude`: the --update-check mode waits for the lock
+// and bounds its calls by its deadline.
+interface CheckBounds {
+    acquire: (state: string) => Promise<LockResult>;
+    claude: Exec;
+    timeToInstall?: () => boolean;
+}
+
 // Spec update-check, "The cadence setting": 0 turns every check off. Design D5: a check with
 // --apply installs, so it holds the run lock, unless its caller already holds it. An off or
 // refused check still reports the pending holds of its root (design D8).
@@ -256,14 +265,22 @@ async function updateCheck(
     options: UpdateCheckOptions,
     locked = false,
     refused = (error: string) => skippedCheck(deps.copyDir, error),
-    acquire: (state: string) => Promise<LockResult> = acquireLock,
+    within: CheckBounds = { acquire: acquireLock, claude: deps.claude },
 ): Promise<UpdateCheck> {
     const state = resolveStateDir(deps.env);
     if (updateCheckMinutes(loadConfig(deps.env)) === 0) {
         return withRootHolds(await offCheck(deps.copyDir), state, options);
     }
     const check = () =>
-        checkForUpdate({ claude: deps.claude, copyDir: deps.copyDir, state }, options);
+        checkForUpdate(
+            {
+                claude: within.claude,
+                timeToInstall: within.timeToInstall,
+                copyDir: deps.copyDir,
+                state,
+            },
+            options,
+        );
     if (!options.apply || locked) {
         return check();
     }
@@ -271,7 +288,7 @@ async function updateCheck(
         state,
         check,
         async (error) => withRootHolds(await refused(error), state, options),
-        acquire,
+        within.acquire,
     );
 }
 
@@ -279,24 +296,54 @@ const APPLY_CHECK: UpdateCheckOptions = { apply: true, accept: [] };
 
 const UPDATE_CHECK_LOCK_WAIT_MS = 8 * 60_000;
 
+// Design D5: the whole mode ends within 9 minutes of its start, inside the Bash tool's 10-minute
+// limit with a minute to spare, and starts `claude plugin update` only with 30 s left.
+const UPDATE_CHECK_DEADLINE_MS = 9 * 60_000;
+const INSTALL_MIN_MS = 30_000;
+
 // Design D5: polls from the first refusal on, as a restart waits for the loop; the last try is at
-// the full wait, and its refusal is the one reported.
-async function lockWhenFree(state: string, wait: Wait): Promise<LockResult> {
+// the full wait, by the polls or by the clock, and its refusal is the one reported.
+async function lockWhenFree(state: string, deps: MainDeps, until: number): Promise<LockResult> {
     for (let waited = 0; ; waited += RESTART_POLL_MS) {
         const lock = await acquireLock(state);
-        if (lock.ok || waited >= UPDATE_CHECK_LOCK_WAIT_MS) {
+        if (lock.ok || waited >= UPDATE_CHECK_LOCK_WAIT_MS || deps.now().getTime() >= until) {
             return lock;
         }
-        await wait(RESTART_POLL_MS);
+        await deps.wait(RESTART_POLL_MS);
     }
 }
 
+// Each call gets what is left before the deadline, at most CLI_TIMEOUT_MS; none runs after it.
+function claudeBefore(deps: MainDeps, deadline: number): Exec {
+    return (args, input) => {
+        const left = deadline - deps.now().getTime();
+        if (left <= 0) {
+            return Promise.resolve({
+                ok: false,
+                error: "claude not run: the update check's 9 minutes ran out",
+            });
+        }
+        const within = deps.claudeWithin?.(Math.min(left, CLI_TIMEOUT_MS)) ?? deps.claude;
+        return within(args, input);
+    };
+}
+
+function deadlineBounds(deps: MainDeps): CheckBounds {
+    const started = deps.now().getTime();
+    const deadline = started + UPDATE_CHECK_DEADLINE_MS;
+    return {
+        acquire: (state) => lockWhenFree(state, deps, started + UPDATE_CHECK_LOCK_WAIT_MS),
+        claude: claudeBefore(deps, deadline),
+        timeToInstall: () => deadline - deps.now().getTime() >= INSTALL_MIN_MS,
+    };
+}
+
 // Spec update-check, "The update check mode": exits 0 whatever the check found. It waits for the
-// run lock, so a check asked during an iteration still runs and carries the installed copy's hold.
+// run lock, so a check asked during an iteration still runs and carries the installed copy's hold,
+// and it ends before the Bash tool's timeout.
 async function runUpdateCheckMode(args: RunArgs, deps: MainDeps): Promise<number> {
     const options = { apply: args.apply, accept: args.acceptHold ?? [] };
-    const acquire = (state: string) => lockWhenFree(state, deps.wait);
-    const check = await updateCheck(deps, options, false, undefined, acquire);
+    const check = await updateCheck(deps, options, false, undefined, deadlineBounds(deps));
     deps.stdout(args.json ? renderUpdateJson(check) : renderUpdateText(check));
     return 0;
 }
@@ -753,6 +800,7 @@ if (import.meta.main) {
         stopSignal: stopOnSignals,
         signalLoop: (pid) => process.kill(pid, "SIGTERM"),
         claude: execCommand("claude", CLI_TIMEOUT_MS, { keepOutputOnExit: true }),
+        claudeWithin: (ms) => execCommand("claude", ms, { keepOutputOnExit: true }),
         copyDir: OWN_COPY_DIR,
     });
 }

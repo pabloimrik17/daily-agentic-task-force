@@ -214,6 +214,15 @@ With `--apply`, when another process holds the run lock, `--update-check` SHALL 
 - **WHEN** `--update-check --apply` runs while the loop's iteration holds the run lock, and the iteration ends within 8 minutes
 - **THEN** it waits for the iteration to end and runs the check, which reports the installed copy's pending holds
 
+### Requirement: The update check mode ends within 9 minutes
+
+`--update-check` SHALL end within 9 minutes of its start, its wait for the run lock included, inside the Bash tool's 10-minute limit. Each `claude` call SHALL get what is left of the 9 minutes as its timeout, at most the shared CLI timeout. With less than 30 s left before `claude plugin update`, the check SHALL NOT run it, SHALL fail with the line `update check failed: plugin update: not run: too little time left before the check's deadline`, and SHALL report the pending holds of its root.
+
+#### Scenario: No time left to install
+
+- **WHEN** `--update-check --apply` runs from 2.7.0, which declares the pending `state-v2`, the run lock frees just before 8 minutes, and the CLI calls before the update leave less than 30 s of the 9 minutes
+- **THEN** it does not run `claude plugin update`, reports a failed check with the pending `state-v2`, and prints it within 9 minutes of its start
+
 ### Requirement: The update check report
 
 With `--json`, `--update-check` SHALL print one document identified by `schema: "autonomous.update.v1"`, holding the running version and directory, the installed version and directory (null when none was read), the outcome (`current`, `installed`, `held`, `available`, `skipped`, `failed` or `off`), the pending holds, the outcome line and the hold question when there is one, whatever the outcome.

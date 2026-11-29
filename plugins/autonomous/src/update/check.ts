@@ -233,7 +233,7 @@ async function runCheck(deps: UpdateCheckDeps, options: UpdateCheckOptions): Pro
         const line = `update check skipped: not an installed copy (${copyDir})`;
         return plainCheck("skipped", copyDir, running.value, null, line);
     }
-    const versions = await readVersions(deps.claude, install, options.apply);
+    const versions = await readVersions(deps.claude, install, options.apply, deps.timeToInstall);
     if (!versions.ok) {
         const installed = { version: install.version, directory: install.installPath };
         return failedCheck(copyDir, running.value, installed, versions.error);
