@@ -7,6 +7,7 @@
 
 import { acquireLoopLock } from "../attempts/lock.ts";
 import { exitCodeFor, type RunReport } from "../report.ts";
+import { rootHeldLine } from "../update/check.ts";
 import type { UpdateCheck } from "../update/types.ts";
 import {
     appendLog,
@@ -143,9 +144,23 @@ const ANNOUNCED: Partial<Record<UpdateCheck["outcome"], Announcement["kind"]>> =
     held: "held",
 };
 
+// A pending hold waits for a person whatever the outcome: an off, skipped or failed check that
+// carries one is told with its root's held text.
+function unsettledHold(check: UpdateCheck): boolean {
+    return check.outcome !== "held" && check.holds.length > 0;
+}
+
+function kindOf(check: UpdateCheck): Announcement["kind"] | undefined {
+    return unsettledHold(check) ? "held" : ANNOUNCED[check.outcome];
+}
+
+function heldText(check: UpdateCheck): string {
+    return unsettledHold(check) ? rootHeldLine(check) : check.line;
+}
+
 // Told again only for another kind or installed version, or a day after the last time.
 function announcement(check: UpdateCheck, memory: UpdateMemory, at: Date, time: string): string[] {
-    const kind = ANNOUNCED[check.outcome];
+    const kind = kindOf(check);
     if (kind === undefined) {
         return [];
     }
@@ -155,7 +170,7 @@ function announcement(check: UpdateCheck, memory: UpdateMemory, at: Date, time: 
     }
     memory.announced = next;
     if (kind === "held") {
-        return [heldNotice(time, check.line)];
+        return [heldNotice(time, heldText(check))];
     }
     return [restartNotice(time, check.running.version ?? "unknown", next.installed ?? "unknown")];
 }

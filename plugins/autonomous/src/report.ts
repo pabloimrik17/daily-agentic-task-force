@@ -1,5 +1,6 @@
 import type { RunArgs } from "./args.ts";
 import type { HandoffQuestion, RunResult, Step, StepOutcome, StepResult } from "./runner.ts";
+import { rootHeldLine } from "./update/check.ts";
 import type { UpdateCheck, UpdateHold, UpdateOutcome } from "./update/types.ts";
 
 // What the run asks the agent that ran the command to do next. Transition mode emits one
@@ -17,6 +18,7 @@ export interface RunUpdate {
     installed: string | null;
     holds: UpdateHold[];
     line: string;
+    held?: string; // the held text of an off, skipped or failed check with pending holds; absent otherwise
 }
 
 export interface RunReport {
@@ -54,9 +56,10 @@ export function buildReport(
     return report;
 }
 
-// Null for a check turned off: a run report says no check ran.
+// Null for a check turned off without pending holds: a run report says no check ran. A pending
+// hold waits for a person whatever the outcome, so an off check that carries one is kept.
 export function runUpdate(check: UpdateCheck): RunUpdate | null {
-    if (check.outcome === "off") {
+    if (check.outcome === "off" && check.holds.length === 0) {
         return null;
     }
     return {
@@ -65,7 +68,12 @@ export function runUpdate(check: UpdateCheck): RunUpdate | null {
         installed: check.installed?.version ?? null,
         holds: check.holds,
         line: check.line,
+        ...heldOf(check),
     };
+}
+
+function heldOf(check: UpdateCheck): Pick<RunUpdate, "held"> {
+    return check.outcome !== "held" && check.holds.length > 0 ? { held: rootHeldLine(check) } : {};
 }
 
 export function buildHandoff(questions: readonly HandoffQuestion[]): Handoff {
@@ -101,11 +109,12 @@ export function renderText(report: RunReport, steps: readonly Step[]): string {
     return [header, ...updateSection(report.update), ...lock, ...sections, ...handoff].join("\n\n");
 }
 
-// A current version says nothing.
+// A current version says nothing; a held text goes before the check's line.
 function updateSection(update: RunUpdate | null | undefined): string[] {
-    return update === null || update === undefined || update.outcome === "current"
-        ? []
-        : [update.line];
+    if (update === null || update === undefined || update.outcome === "current") {
+        return [];
+    }
+    return update.held === undefined ? [update.line] : [update.held, update.line];
 }
 
 function renderGeneric(result: StepResult): string {

@@ -33,7 +33,7 @@ A run in its pipeline mode, with or without `--task`, SHALL run one update check
 
 ### Requirement: The update in the run report
 
-A run report SHALL carry the outcome of its update check as `update`, with the running and installed versions, the holds and the outcome line, or null when no check ran. The text report SHALL show the outcome line unless the version that runs is current. A failed check SHALL NOT change the run's outcome or exit code.
+A run report SHALL carry the outcome of its update check as `update`, with the running and installed versions, the holds and the outcome line, or null when no check ran and no hold is pending. The text report SHALL show the outcome line unless the version that runs is current. A failed check SHALL NOT change the run's outcome or exit code.
 
 #### Scenario: Current version
 
@@ -52,8 +52,17 @@ A run report SHALL carry the outcome of its update check as `update`, with the r
 
 #### Scenario: Checks turned off
 
-- **WHEN** `runner.updateCheckMinutes` is `0`
+- **WHEN** `runner.updateCheckMinutes` is `0` and no hold is pending
 - **THEN** the JSON report's `update` is null and the text report shows no update line
+
+### Requirement: A hold on an unsettled check in the run report
+
+When a run's update check is off, skipped or failed and carries a pending hold, its `update` SHALL also carry `held`, the text `autonomous <version> waits for you: <reasons>` with the version of the copy at its root, and the text report SHALL show it before the outcome line.
+
+#### Scenario: Pending hold on a failed check
+
+- **WHEN** a run's update check fails, and the copy at its root declares the pending hold `qa-stage`
+- **THEN** the text report shows `autonomous <version> waits for you:` with that hold's reason, then `update check failed:` followed by the reason
 
 ## MODIFIED Requirements
 

@@ -477,9 +477,11 @@ pending holds of the copy at its `root`.
 before its steps, with `--apply` when the run has it. Its steps run on the copy
 the run started from, whatever the check finds. The report carries the outcome as
 `update`: the running and installed versions, the holds and the outcome line, or
-null when no check ran. The text report shows the outcome line unless the
-version that runs is current. A pending hold shows its line and the run asks
-nothing about it.
+null when no check ran and no hold is pending. The text report shows the outcome
+line unless the version that runs is current. A pending hold shows its line and
+the run asks nothing about it. An off, skipped or failed check with a pending
+hold also carries `held`, `autonomous <version> waits for you: <reasons>` for
+the copy at its root, shown before its own line.
 
 The check runs in no other mode: not in answer, discard, bootstrap-labels,
 triage-questions, transition, persist, pull-request, log or publish mode, and not
@@ -620,6 +622,10 @@ nothing restarts the loop:
 ```text
 11:00 ⚠ update 2.7.0 → 2.8.0 waits for you: <reasons> · /autonomous:loop-restart when ready
 ```
+
+A skipped or failed check with a pending hold records
+`⚠ autonomous <version> waits for you: <reasons>`, for the copy at its root, in
+the same form.
 
 Either line records again only when the installed version changes, or 24 hours
 after it was last recorded. Both are own lines, after the iteration's summary and

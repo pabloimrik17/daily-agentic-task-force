@@ -97,6 +97,15 @@ When the update check reports a pending hold, the loop SHALL record `<time> ⚠ 
 - **WHEN** the loop runs 2.8.0, which is also the installed version, and its update check finds a pending hold
 - **THEN** the loop records `⚠ autonomous 2.8.0 waits for you: <reason> · /autonomous:loop-restart when ready` instead of the `update <running> → <installed>` form
 
+### Requirement: A hold on a skipped or failed check in the loop
+
+When an update check that is skipped or failed carries a pending hold, the loop SHALL record `<time> ⚠ autonomous <version> waits for you: <reasons> · /autonomous:loop-restart when ready`, with the version of the copy at its root, after the check's detail line, under the held update's repetition rule.
+
+#### Scenario: Hold on a failed check
+
+- **WHEN** Claude Code's auto-update installed 2.8.0, which declares the pending hold `qa-stage`, and the loop's update check fails
+- **THEN** the loop records the failure's detail line, then `⚠ autonomous 2.8.0 waits for you:` with that hold's reason, and keeps iterating on its own version
+
 ### Requirement: Failed update checks in the loop
 
 Every failed update check SHALL be recorded in the iteration log. Only a failure that is the loop's first update check, or that follows a check that did not fail, SHALL record the detail line `⚠ update check failed: <reason>`. The loop SHALL keep iterating on its version.
