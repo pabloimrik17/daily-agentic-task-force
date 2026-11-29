@@ -337,7 +337,7 @@ The stage's session SHALL leave the task's pull request a draft: neither the pro
 
 #### Scenario: Code review complete
 
-- **WHEN** an attempt of the code review stage completes on a machine that holds the task's workspace
+- **WHEN** an attempt of the code review stage completes through its transition, on a machine that holds the task's workspace
 - **THEN** the task carries `external-review` and its pull request is ready for review
 
 ### Requirement: Public repositories in the code review

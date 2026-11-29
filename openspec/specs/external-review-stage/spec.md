@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-external-review-stage. Update Purpose after archive.
+The external review stage: its prerequisites, its prompt, the review round an attempt runs, how a round ends, the quiet round that ends the stage, the round limit and its completion.
 
 ## Requirements
 
@@ -167,7 +167,7 @@ When the report is quiet, the prompt SHALL tell the agent to write a record mark
 #### Scenario: Nothing new
 
 - **WHEN** an attempt is launched on a quiet report for an `AFK` task
-- **THEN** the answered threads are resolved, the task carries `wrap-up`, and the attempt completes
+- **THEN** the answered threads are resolved as the finding threads' quiet round defines, so one with a later comment stays open, the task carries `wrap-up`, and the attempt completes
 
 #### Scenario: First report already quiet
 

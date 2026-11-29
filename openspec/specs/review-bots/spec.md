@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change add-external-review-stage. Update Purpose after archive.
+The configured review bots: how each is classified for a pull request's head commit, when a task in `external-review` waits for them, and the deterministic report built from what the bots, the checks and the human reviewers left on a pull request.
 
 ## Requirements
 

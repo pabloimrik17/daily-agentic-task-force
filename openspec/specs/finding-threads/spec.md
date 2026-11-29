@@ -215,6 +215,7 @@ A record entry linked to no thread whose anchor and title match, exactly, an ope
 ### Requirement: Only the stage's own threads are touched
 
 Publish mode SHALL change only threads a stage of the runner published, threads addressed to the attempt's stage, and the threads the record links to. In a quiet round of external review it SHALL also resolve the threads an external review attempt answered, as the quiet round defines. It SHALL NOT reply in, resolve or unresolve any other thread.
+
 #### Scenario: Bot thread
 
 - **WHEN** the pull request holds an open CodeRabbit thread that no record entry links to
