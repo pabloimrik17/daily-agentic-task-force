@@ -49,8 +49,8 @@
 ## 10. Integration
 
 - [x] 10.1 Run the whole toolchain: `bun run lint:oxfmt`, `lint:eslint`, `lint:markdownlint`, `lint:knip`, `lint:fallow`, `lint:marketplace`, `typecheck` and `test`, and `openspec validate add-ready-to-merge-stage`. Verify that each exits 0.
-- [ ] 10.2 Dry check on a real task, with the loop stopped and the user's go-ahead: run `--apply --transition` for a task whose label was set to `ready-to-merge` by hand and record the merge question in `evidence/ready-to-merge-verification.md`; answer `later` and record the attempt's record and the next run's asked-later line. Verify that nothing was merged and no label changed.
-- [ ] 10.3 Real merge, with the user's explicit go-ahead for that task: launch the stage for it, answer `Merge`, and record in the same file the merged pull request, the logbook entry, the closed task and its labels, the finalised attempt and the removed workspace. Verify each against its requirement.
+- [x] 10.2 Dry check on a real task, with the loop stopped and the user's go-ahead: run `--apply --transition` for a task whose label was set to `ready-to-merge` by hand and record the merge question in `evidence/ready-to-merge-verification.md`; answer `later` and record the attempt's record and the next run's asked-later line. Verify that nothing was merged and no label changed.
+- [x] 10.3 Real merge, with the user's explicit go-ahead for that task: launch the stage for it, answer `Merge`, and record in the same file the merged pull request, the logbook entry, the closed task and its labels, the finalised attempt and the removed workspace. Verify each against its requirement.
 
 ## Workflow follow-up
 
