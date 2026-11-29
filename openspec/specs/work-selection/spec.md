@@ -88,7 +88,7 @@ For Beads and Linear, the step SHALL read each task's open blockers, the tasks i
 
 ### Requirement: Next stage of a task
 
-The next stage of a task SHALL be the stage label it carries: `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up` or `ready-to-merge`. A task without a stage label has no next stage and is excluded under classification. The supported stages SHALL be `grill-me`, `proposal`, `implement`, `verify` and `code-review`; a task whose next stage is any other is excluded as an unsupported stage.
+The next stage of a task SHALL be the stage label it carries: `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up` or `ready-to-merge`. A task without a stage label has no next stage and is excluded under classification. The supported stages SHALL be `grill-me`, `proposal`, `implement`, `verify`, `code-review` and `external-review`; a task whose next stage is any other is excluded as an unsupported stage.
 
 #### Scenario: grill-me task
 
@@ -118,11 +118,11 @@ The next stage of a task SHALL be the stage label it carries: `grill-me`, `propo
 #### Scenario: Task waiting for external review
 
 - **WHEN** a task carries `personal`, `HITL` and `external-review`
-- **THEN** its next stage is `external-review`, which is not supported
+- **THEN** its next stage is `external-review`, which is supported
 
 #### Scenario: Task in a stage declared later
 
-- **WHEN** a task carries `personal`, `AFK` and one of `qa`, `external-review`, `wrap-up` or `ready-to-merge`
+- **WHEN** a task carries `personal`, `AFK` and one of `qa`, `wrap-up` or `ready-to-merge`
 - **THEN** its next stage is that label, which is not supported
 
 ### Requirement: Candidates and exclusions
@@ -134,7 +134,8 @@ A task SHALL be a candidate, whatever its scope, unless an exclusion applies. Ea
 3. **labelled this run**: `label-triage` labelled it, or tried to, this run;
 4. **unsupported stage**: its next stage is not supported;
 5. **blocked**: an open blocker;
-6. **split**: an open child, or, for a task whose next stage is `proposal`, any child, open or closed.
+6. **split**: an open child, or, for a task whose next stage is `proposal`, any child, open or closed;
+7. **waiting for review bots**: its next stage is `external-review` and its pull request is not settled, or cannot be read, as the review bots define. It SHALL apply after the repository and repository prerequisites exclusions and before no free slot. This exclusion SHALL NOT apply to a task supplied with `--task`.
 
 #### Scenario: Small task that unblocks others
 
@@ -163,8 +164,8 @@ A task SHALL be a candidate, whatever its scope, unless an exclusion applies. Ea
 
 #### Scenario: Task ready for code review
 
-- **WHEN** a task carries `personal`, `AFK` and `code-review`
-- **THEN** it is excluded as unsupported stage
+- **WHEN** a task carries `personal`, `AFK` and `code-review`, and nothing else excludes it
+- **THEN** it is not excluded as unsupported stage
 
 #### Scenario: Labelled by triage in this run
 
@@ -210,6 +211,26 @@ A task SHALL be a candidate, whatever its scope, unless an exclusion applies. Ea
 
 - **WHEN** a task carries `work` and `grill-me` and nothing else excludes it
 - **THEN** it is a candidate
+
+#### Scenario: Review bot still reviewing
+
+- **WHEN** a task carries `personal`, `AFK` and `external-review`, nothing earlier excludes it, and a review bot is reviewing its pull request's head commit
+- **THEN** it is excluded as waiting for review bots
+
+#### Scenario: Settled pull request
+
+- **WHEN** the same task's pull request is settled
+- **THEN** it is a candidate
+
+#### Scenario: Taken task in external-review
+
+- **WHEN** a task carries `external-review` and `taken`
+- **THEN** it is excluded as taken, and its pull request is not read
+
+#### Scenario: Task in external-review without a repository
+
+- **WHEN** a task carries `personal`, `AFK` and `external-review`, and repository inference finds no repository for it
+- **THEN** it is excluded as repository, and its pull request is not read
 
 ### Requirement: Tracker status does not make a task taken
 
@@ -377,7 +398,7 @@ In an iteration of the loop, a candidate whose slot kind is full SHALL be exclud
 
 ### Requirement: Most advanced stage first
 
-Before the choice, the step SHALL keep only the candidates whose next stage is the most advanced among the candidates, in the order of the stage labels of the label contract: `grill-me`, then `proposal`, then `implement`, then `verify`, then `code-review`. The other candidates SHALL be set aside for this run and reported as such. The rule SHALL apply whatever the scope of the candidates, in a run and in an iteration.
+Before the choice, the step SHALL keep only the candidates whose next stage is the most advanced among the candidates, in the order of the stage labels of the label contract: `grill-me`, then `proposal`, then `implement`, then `verify`, then `code-review`, then `external-review`. The other candidates SHALL be set aside for this run and reported as such. The rule SHALL apply whatever the scope of the candidates, in a run and in an iteration.
 
 #### Scenario: Proposal over grill
 
@@ -408,6 +429,16 @@ Before the choice, the step SHALL keep only the candidates whose next stage is t
 
 - **WHEN** one candidate is in `verify` and one in `code-review`, and both stages are supported
 - **THEN** only the `code-review` candidate is kept, and the `verify` candidate is set aside
+
+#### Scenario: External review before code review
+
+- **WHEN** one candidate is in `code-review` and one in `external-review`
+- **THEN** only the `external-review` candidate is kept, and the `code-review` candidate is set aside
+
+#### Scenario: Waiting task does not hold the others back
+
+- **WHEN** a task in `external-review` is excluded as waiting for its review bots and a candidate is in `implement`
+- **THEN** the `implement` candidate is kept
 
 ### Requirement: A marked task is excluded
 
