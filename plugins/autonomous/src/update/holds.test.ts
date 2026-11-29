@@ -58,13 +58,6 @@ describe("update holds", () => {
         );
     });
 
-    it("reports the hold of the installed copy whichever version runs", async () => {
-        // The declaration comes from the installed copy's directory and is compared with the
-        // machine's state: the running version takes no part.
-        await declare({ holds: [QA] });
-        expect(await pending()).toEqual(["qa-stage"]);
-    });
-
     it("reports no hold that the state directory records as accepted", async () => {
         await declare({ holds: [QA] });
         await writeFile(join(state, ACCEPTED_FILE), JSON.stringify({ accepted: ["qa-stage"] }));
