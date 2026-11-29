@@ -88,6 +88,9 @@ function args(discard: string, releaseWorkspace = false): RunArgs {
         notices: undefined,
         triageQuestions: false,
         stopLoop: false,
+        updateCheck: false,
+        acceptHold: undefined,
+        restartLoop: false,
     };
 }
 
@@ -140,6 +143,11 @@ function fakePullRequests(script: Partial<PullRequests>, calls: string[]): PullR
         reply: unexpected("reply"),
         resolve: unexpected("resolve"),
         unresolve: unexpected("unresolve"),
+        state: unexpected("state"),
+        ready: unexpected("ready"),
+        checkRuns: unexpected("checkRuns"),
+        reviews: unexpected("reviews"),
+        dismiss: unexpected("dismiss"),
     };
 }
 

@@ -1,17 +1,25 @@
-import { describe, expect, it, vi } from "vitest";
+import { rmSync } from "node:fs";
 
-import { taskKey } from "../attempts/record.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { type AttemptRecord, taskKey } from "../attempts/record.ts";
+import { record as attemptRecord, tempState } from "../attempts/test-fixtures.ts";
 import type { Exec } from "../exec.ts";
 import { LABEL_TRIAGE } from "../label-triage/question-id.ts";
 import type { LabelTriageData } from "../label-triage/step.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import type { TriageRecord } from "../label-triage/write.ts";
+import { NOW } from "../quota-gate/test-fixtures.ts";
+import { ALL_PASSED, CONFIG, run } from "../review-bots/test-fixtures.ts";
 import type { StepResult } from "../runner.ts";
-import { labelledThisRun, selectCandidates } from "./candidates.ts";
+import { proposalStage } from "../stages/proposal/stage.ts";
+import { labelledThisRun, repositoryChecks, selectCandidates } from "./candidates.ts";
 import subIssues from "./readers/fixtures/github-subissues.json";
 import { githubWorkReader } from "./readers/github.ts";
-import { workTask } from "./test-fixtures.ts";
+import { BRANCH, stateWithWorkspace } from "../transition/test-fixtures.ts";
+import { fakePullRequests, type PullRequestFacts, workTask } from "./test-fixtures.ts";
 import type { WorkTask } from "./types.ts";
+import { reviewBotsCheck } from "./wait.ts";
 
 function evaluate(
     tasks: WorkTask[],
@@ -104,7 +112,17 @@ describe("selectCandidates", () => {
             ok: true,
             value: {
                 candidates: [],
-                excluded: [{ source: "linear", id: "TEST-1", title: task.title, reason: "taken" }],
+                excluded: [
+                    {
+                        source: "linear",
+                        id: "TEST-1",
+                        title: task.title,
+                        reason: "taken",
+                        detail: null,
+                        stuck: false,
+                        scope: "personal",
+                    },
+                ],
             },
         });
     });
@@ -118,7 +136,15 @@ describe("selectCandidates", () => {
             value: {
                 candidates: [],
                 excluded: [
-                    { source: "linear", id: "TEST-1", title: task.title, reason: "triage-me" },
+                    {
+                        source: "linear",
+                        id: "TEST-1",
+                        title: task.title,
+                        reason: "triage-me",
+                        detail: null,
+                        stuck: false,
+                        scope: "personal",
+                    },
                 ],
             },
         });
@@ -254,7 +280,7 @@ describe("selectCandidates", () => {
         { labels: ["grill-me", "taken"], reason: "classification" },
         { labels: ["personal", "grill-me", "taken"], reason: "taken" },
         { labels: ["personal", "grill-me"], reason: "labelled-this-run", labelled: true },
-        { labels: ["personal", "AFK", "external-review"], reason: "unsupported-stage" },
+        { labels: ["personal", "AFK", "qa"], reason: "unsupported-stage" },
         { labels: ["personal", "grill-me"], reason: "blocked", blocked: true },
     ])("never reads detail for $reason", async ({ labels, reason, labelled, blocked }) => {
         const task = workTask("linear", "TEST-1", labels, {
@@ -302,16 +328,19 @@ describe("selectCandidates", () => {
         });
     });
 
-    it("Task waiting for external review: is excluded as an unsupported stage", async () => {
+    it("Task waiting for external review: is a candidate, not excluded as an unsupported stage", async () => {
         const task = workTask("linear", "TEST-1", ["personal", "HITL", "external-review"]);
 
         expect(await evaluate([task])).toMatchObject({
             ok: true,
-            value: { candidates: [], excluded: [{ reason: "unsupported-stage" }] },
+            value: {
+                candidates: [{ task, autonomy: "HITL", stage: "external-review" }],
+                excluded: [],
+            },
         });
     });
 
-    it.each(["qa", "external-review", "wrap-up", "ready-to-merge"])(
+    it.each(["qa", "wrap-up", "ready-to-merge"])(
         "Task in a stage declared later: %s is excluded as an unsupported stage",
         async (stage) => {
             const task = workTask("linear", "TEST-1", ["personal", "AFK", stage]);
@@ -357,6 +386,9 @@ describe("selectCandidates", () => {
                         id: task.id,
                         title: task.title,
                         reason: "classification",
+                        detail: null,
+                        stuck: false,
+                        scope: null,
                     },
                 ],
                 readyToClose: [],
@@ -387,6 +419,9 @@ describe("selectCandidates", () => {
                         id: "owner/repo#1",
                         title: "Synthetic issue",
                         reason: "split",
+                        detail: null,
+                        stuck: false,
+                        scope: "personal",
                     },
                 ],
                 readyToClose: [],
@@ -404,7 +439,17 @@ describe("selectCandidates", () => {
             ok: true,
             value: {
                 candidates: [],
-                excluded: [{ source: "linear", id: "TEST-1", title: task.title, reason: "split" }],
+                excluded: [
+                    {
+                        source: "linear",
+                        id: "TEST-1",
+                        title: task.title,
+                        reason: "split",
+                        detail: null,
+                        stuck: false,
+                        scope: "personal",
+                    },
+                ],
                 readyToClose: [{ source: "linear", id: "TEST-1", title: task.title }],
             },
         });
@@ -549,7 +594,15 @@ describe("selectCandidates: no free slot", () => {
             value: {
                 candidates: [expect.objectContaining({ task: proposal, stage: "proposal" })],
                 excluded: [
-                    { source: "linear", id: "G-1", title: "Task G-1", reason: "no-free-slot" },
+                    {
+                        source: "linear",
+                        id: "G-1",
+                        title: "Task G-1",
+                        reason: "no-free-slot",
+                        detail: null,
+                        stuck: false,
+                        scope: "personal",
+                    },
                 ],
                 readyToClose: [],
             },
@@ -617,6 +670,188 @@ describe("selectCandidates: no free slot", () => {
     });
 });
 
+describe("selectCandidates: waiting for review bots", () => {
+    const kept: string[] = [];
+    const task = workTask("linear", "DOT-7", ["personal", "AFK", "external-review"]);
+
+    afterEach(() => {
+        for (const directory of kept.splice(0)) {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    });
+
+    // The task's attempt record names an existing workspace unless `state` is given.
+    async function waitDeps(calls: string[], facts: PullRequestFacts, state?: string) {
+        const directories =
+            state === undefined
+                ? await stateWithWorkspace({ source: task.source, id: task.id })
+                : { state, workspace: state };
+        kept.push(directories.state, directories.workspace);
+        return {
+            wait: reviewBotsCheck({
+                config: CONFIG,
+                state: directories.state,
+                pullRequests: fakePullRequests(calls, facts),
+                apply: false,
+                now: NOW,
+            }),
+        };
+    }
+
+    it("Review bot still reviewing: excludes the task as waiting for review bots", async () => {
+        const calls: string[] = [];
+        const checkRuns = [...ALL_PASSED.slice(1), run("CodeRabbit", { status: "in_progress" })];
+        const result = await evaluate([task], await waitDeps(calls, { checkRuns }));
+
+        expect(result).toMatchObject({
+            ok: true,
+            value: {
+                candidates: [],
+                excluded: [
+                    {
+                        id: "DOT-7",
+                        reason: "waiting-for-review-bots",
+                        wait: {
+                            pullRequest: { number: 12, url: "https://example.test/pull/12" },
+                            draft: null,
+                            running: [],
+                            reasons: ["coderabbit is reviewing"],
+                        },
+                    },
+                ],
+            },
+        });
+        expect(calls).toEqual([
+            `pr find ${BRANCH}`,
+            "pr state 12",
+            "pr checkRuns a1b2c3d",
+            "pr threads 12",
+            "pr reviews 12",
+        ]);
+    });
+
+    it("Settled pull request: is a candidate", async () => {
+        const result = await evaluate([task], await waitDeps([], { checkRuns: ALL_PASSED }));
+
+        expect(result).toMatchObject({
+            ok: true,
+            value: { candidates: [{ task, stage: "external-review" }], excluded: [] },
+        });
+    });
+
+    it("Taken task in external-review: is excluded as taken, and its pull request is not read", async () => {
+        const calls: string[] = [];
+        const taken = workTask("linear", "DOT-7", ["personal", "AFK", "external-review", "taken"]);
+        const result = await evaluate([taken], await waitDeps(calls, {}));
+
+        expect(result).toMatchObject({ ok: true, value: { excluded: [{ reason: "taken" }] } });
+        expect(calls).toEqual([]);
+    });
+
+    it("No attempt record: excludes the task as waiting, because this machine holds no workspace of it", async () => {
+        const calls: string[] = [];
+        const result = await evaluate([task], await waitDeps(calls, {}, tempState()));
+
+        expect(result).toMatchObject({
+            ok: true,
+            value: {
+                excluded: [
+                    {
+                        reason: "waiting-for-review-bots",
+                        wait: {
+                            pullRequest: null,
+                            bots: [],
+                            reasons: ["there is no workspace to check: the task has no attempt"],
+                        },
+                    },
+                ],
+            },
+        });
+        expect(calls).toEqual([]);
+    });
+
+    it("excludes a task whose branch has no open pull request as waiting, naming the branch", async () => {
+        const result = await evaluate([task], await waitDeps([], { found: null }));
+
+        expect(result).toMatchObject({
+            ok: true,
+            value: {
+                excluded: [
+                    {
+                        reason: "waiting-for-review-bots",
+                        wait: { reasons: [`the branch ${BRANCH} has no open pull request`] },
+                    },
+                ],
+            },
+        });
+    });
+
+    it("excludes a task whose pull request cannot be found as waiting, with the error", async () => {
+        const result = await evaluate([task], await waitDeps([], { found: "gh: offline" }));
+
+        expect(result).toMatchObject({
+            ok: true,
+            value: {
+                excluded: [
+                    {
+                        wait: {
+                            reasons: [
+                                `cannot find the pull request of the branch ${BRANCH}: gh: offline`,
+                            ],
+                        },
+                    },
+                ],
+            },
+        });
+    });
+
+    it("excludes a split task in external-review as split, without reading its pull request", async () => {
+        const calls: string[] = [];
+        const parent = workTask("linear", "DOT-7", ["personal", "AFK", "external-review"], {
+            children: ["DOT-8"],
+        });
+        const result = await evaluate([parent], await waitDeps(calls, {}));
+
+        expect(result).toMatchObject({ ok: true, value: { excluded: [{ reason: "split" }] } });
+        expect(calls).toEqual([]);
+    });
+
+    it("excludes a task in external-review without a repository as repository, without reading its pull request", async () => {
+        const calls: string[] = [];
+        const deps = await waitDeps(calls, {});
+        const result = await evaluate([task], { ...deps, workspace: repositoryChecks([]) });
+
+        expect(result).toMatchObject({ ok: true, value: { excluded: [{ reason: "repository" }] } });
+        expect(calls).toEqual([]);
+    });
+
+    it("excludes a waiting task as waiting for review bots, not as no free slot", async () => {
+        const deps = await waitDeps([], { checkRuns: [] });
+        const result = await evaluate([task], { ...deps, full: { grill: false, work: true } });
+
+        expect(result).toMatchObject({
+            ok: true,
+            value: { excluded: [{ reason: "waiting-for-review-bots" }] },
+        });
+    });
+
+    it("reads no pull request for a task in another stage", async () => {
+        const calls: string[] = [];
+        const implement = workTask("linear", "DOT-7", ["personal", "AFK", "implement"]);
+        const result = await evaluate([implement], await waitDeps(calls, {}));
+
+        expect(result).toMatchObject({ ok: true, value: { candidates: [{ stage: "implement" }] } });
+        expect(calls).toEqual([]);
+    });
+
+    it("keeps an unsettled task as a candidate without a wait check, as launch checks a supplied task", async () => {
+        expect(await evaluate([task])).toMatchObject({
+            ok: true,
+            value: { candidates: [{ task, stage: "external-review" }], excluded: [] },
+        });
+    });
+});
+
 describe("labelledThisRun", () => {
     it("takes applied and failed records from label-triage and deduplicates task keys", () => {
         const results: StepResult[] = [
@@ -656,5 +891,224 @@ describe("labelledThisRun", () => {
         expect(labelledThisRun([triageResult([record({ status: "proposed" })])])).toEqual(
             new Set(),
         );
+    });
+});
+
+describe("selectCandidates: an open attempt", () => {
+    const retained = record228("retained");
+
+    function record228(state: AttemptRecord["state"]): AttemptRecord {
+        return attemptRecord({
+            id: "github:o/r#228:proposal:1",
+            task: { source: "github", id: "o/r#228", title: "Task o/r#228" },
+            stage: "proposal",
+            state,
+        });
+    }
+
+    const github228 = (labels: string[]) => workTask("github", "o/r#228", labels);
+
+    it("Retained attempt: excluded as open attempt with the attempt's id and retained, and stuck", async () => {
+        const task = github228(["personal", "AFK", "proposal"]);
+
+        expect(await evaluate([task], { records: [retained] })).toMatchObject({
+            ok: true,
+            value: {
+                candidates: [],
+                excluded: [
+                    {
+                        id: "o/r#228",
+                        reason: "open-attempt",
+                        detail: "attempt github:o/r#228:proposal:1 is retained",
+                        stuck: true,
+                        scope: "personal",
+                    },
+                ],
+            },
+        });
+    });
+
+    it("Running attempt that also carries taken: excluded as open attempt, not as taken, and not stuck", async () => {
+        const task = github228(["personal", "AFK", "proposal", "taken"]);
+
+        expect(await evaluate([task], { records: [record228("started")] })).toMatchObject({
+            ok: true,
+            value: {
+                excluded: [
+                    {
+                        reason: "open-attempt",
+                        detail: "attempt github:o/r#228:proposal:1 is started",
+                        stuck: false,
+                        scope: "personal",
+                    },
+                ],
+            },
+        });
+    });
+
+    it("Discarded attempt: not excluded as open attempt", async () => {
+        const task = github228(["personal", "AFK", "proposal"]);
+
+        expect(await evaluate([task], { records: [record228("discarded")] })).toMatchObject({
+            ok: true,
+            value: { candidates: [{ task: { id: "o/r#228" } }], excluded: [] },
+        });
+    });
+
+    it("checks no attempt when no records are given, as launch does", async () => {
+        const task = github228(["personal", "AFK", "proposal"]);
+
+        expect(await evaluate([task])).toMatchObject({ ok: true, value: { excluded: [] } });
+    });
+});
+
+describe("selectCandidates: the repository", () => {
+    const REPOSITORIES = ["/w/dotfiles", "/w/monolab"];
+    const workspace = () => repositoryChecks(REPOSITORIES);
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it("No signal: excluded as repository with launch's reason, and stuck", async () => {
+        const task = workTask("beads", "B-1", ["personal", "grill-me"]);
+
+        expect(await evaluate([task], { workspace: workspace() })).toEqual({
+            ok: true,
+            value: {
+                candidates: [],
+                excluded: [
+                    {
+                        source: "beads",
+                        id: "B-1",
+                        title: "Task B-1",
+                        reason: "repository",
+                        detail: "no repository under the workspace root matches beads signals [none]",
+                        stuck: true,
+                        scope: "personal",
+                    },
+                ],
+                readyToClose: [],
+            },
+        });
+    });
+
+    it("Signal that names no directory: the reason lists the signal", async () => {
+        const task = workTask("beads", "B-1", ["personal", "grill-me", "datf"]);
+
+        expect(await evaluate([task], { workspace: workspace() })).toMatchObject({
+            ok: true,
+            value: {
+                excluded: [
+                    {
+                        reason: "repository",
+                        detail: "no repository under the workspace root matches beads signals [datf]",
+                    },
+                ],
+            },
+        });
+    });
+
+    it("Several repositories: the reason names both", async () => {
+        const task = workTask("beads", "B-1", ["personal", "grill-me", "dotfiles", "monolab"]);
+
+        expect(await evaluate([task], { workspace: workspace() })).toMatchObject({
+            ok: true,
+            value: {
+                excluded: [
+                    {
+                        reason: "repository",
+                        detail: "several repositories match: /w/dotfiles (dotfiles), /w/monolab (monolab)",
+                    },
+                ],
+            },
+        });
+    });
+
+    it("Blocked task without a repository: excluded as blocked, not as repository, and not stuck", async () => {
+        const task = workTask("beads", "B-1", ["personal", "grill-me"], { blockedBy: ["B-0"] });
+
+        expect(await evaluate([task], { workspace: workspace() })).toMatchObject({
+            ok: true,
+            value: { excluded: [{ reason: "blocked", detail: null, stuck: false }] },
+        });
+    });
+
+    it("infers a Linear task's repository from the project detail() reads", async () => {
+        const task = workTask("linear", "DOT-1", ["personal", "grill-me"]);
+        const detail = (listed: WorkTask) =>
+            Promise.resolve({ ok: true as const, value: { ...listed, project: "Dotfiles" } });
+
+        expect(await evaluate([task], { workspace: workspace(), detail })).toMatchObject({
+            ok: true,
+            value: { candidates: [{ task: { id: "DOT-1", project: "Dotfiles" } }], excluded: [] },
+        });
+    });
+
+    it("comes before no free slot", async () => {
+        const task = workTask("beads", "B-1", ["personal", "grill-me"]);
+
+        expect(
+            await evaluate([task], { workspace: workspace(), full: { grill: true, work: true } }),
+        ).toMatchObject({ ok: true, value: { excluded: [{ reason: "repository" }] } });
+    });
+
+    it("No free slot: the task is not stuck", async () => {
+        const task = workTask("beads", "B-1", ["personal", "grill-me", "dotfiles"]);
+
+        expect(
+            await evaluate([task], { workspace: workspace(), full: { grill: true, work: false } }),
+        ).toMatchObject({
+            ok: true,
+            value: { excluded: [{ reason: "no-free-slot", detail: null, stuck: false }] },
+        });
+    });
+
+    it("Repository without an OpenSpec root: two proposal tasks are excluded, the repository checked once", async () => {
+        const check = vi.spyOn(proposalStage, "repositoryPrerequisites");
+        const tasks = ["B-1", "B-2"].map((id) =>
+            workTask("beads", id, ["personal", "AFK", "proposal", "dotfiles"]),
+        );
+        const reason =
+            "the repository /w/dotfiles has no OpenSpec root: /w/dotfiles/openspec is not a directory";
+
+        expect(await evaluate(tasks, { workspace: workspace() })).toMatchObject({
+            ok: true,
+            value: {
+                candidates: [],
+                excluded: [
+                    { id: "B-1", reason: "repository-prerequisites", detail: reason, stuck: true },
+                    { id: "B-2", reason: "repository-prerequisites", detail: reason, stuck: true },
+                ],
+            },
+        });
+        expect(check).toHaveBeenCalledTimes(1);
+        expect(check).toHaveBeenCalledWith("/w/dotfiles");
+    });
+
+    it("OpenSpec root cannot be read: an error with the read error, and no task excluded", async () => {
+        const reason = "the OpenSpec root /w/dotfiles/openspec of /w/dotfiles cannot be read: EIO";
+        vi.spyOn(proposalStage, "repositoryPrerequisites").mockResolvedValue({
+            ok: false,
+            reason,
+            unreadable: true,
+        });
+        const tasks = ["B-1", "B-2"].map((id) =>
+            workTask("beads", id, ["personal", "AFK", "proposal", "dotfiles"]),
+        );
+
+        expect(await evaluate(tasks, { workspace: workspace() })).toEqual({
+            ok: false,
+            error: reason,
+        });
+    });
+
+    it("Grill in the same repository: not excluded as repository prerequisites", async () => {
+        const task = workTask("beads", "B-1", ["personal", "grill-me", "dotfiles"]);
+
+        expect(await evaluate([task], { workspace: workspace() })).toMatchObject({
+            ok: true,
+            value: { candidates: [{ task: { id: "B-1" } }], excluded: [] },
+        });
     });
 });

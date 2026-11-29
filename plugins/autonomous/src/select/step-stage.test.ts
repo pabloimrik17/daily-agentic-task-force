@@ -1,22 +1,50 @@
 // Stage order in the step (spec work-selection, "Most advanced stage first").
 
-import { describe, expect, it } from "vitest";
+import { rmSync } from "node:fs";
 
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ALL_PASSED } from "../review-bots/test-fixtures.ts";
+import { stateWithWorkspace } from "../transition/test-fixtures.ts";
 import { selectStep } from "./step.ts";
 import {
     fakeChezmoi,
-    fakeReader,
+    fakePullRequests,
+    locatedReader,
     fakeSelection,
     selectContext,
     workTask,
+    holdPrerequisites,
+    selectWorkspace,
+    type SelectWorkspace,
 } from "./test-fixtures.ts";
+
+let workspace: SelectWorkspace;
+
+beforeEach(() => {
+    workspace = selectWorkspace();
+    holdPrerequisites();
+});
+
+afterEach(async () => {
+    vi.restoreAllMocks();
+    await workspace.remove();
+});
 
 const GRILL = ["personal", "grill-me"];
 const PROPOSAL = ["personal", "AFK", "proposal"];
 
 function readers(calls: string[], tasks: ReturnType<typeof workTask>[]) {
-    return [fakeReader("linear", tasks, calls)];
+    return [locatedReader("linear", tasks, calls)];
 }
+
+const kept: string[] = [];
+
+afterEach(() => {
+    for (const directory of kept.splice(0)) {
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
 
 describe("select: most advanced stage first", () => {
     it("selects the only proposal candidate by code and sets the grill-me ones aside", async () => {
@@ -24,6 +52,7 @@ describe("select: most advanced stage first", () => {
         const selection = fakeSelection(() => ({ ok: false, error: "not expected" }));
         const result = await selectStep.run(
             selectContext({
+                workspace,
                 calls,
                 readers: readers(calls, [
                     workTask("linear", "G-1", GRILL),
@@ -48,6 +77,7 @@ describe("select: most advanced stage first", () => {
         const selection = fakeSelection(() => ({ ok: false, error: "not expected" }));
         const result = await selectStep.run(
             selectContext({
+                workspace,
                 calls,
                 readers: readers(calls, [
                     workTask("linear", "P-1", PROPOSAL),
@@ -62,6 +92,31 @@ describe("select: most advanced stage first", () => {
         expect(result.data.setAside.map((c) => c.id)).toEqual(["P-1"]);
     });
 
+    it("External review before code review: selects the external-review candidate and sets the code-review one aside", async () => {
+        const calls: string[] = [];
+        // E-1's pull request is settled, so it is not waiting for its review bots.
+        const { state, workspace: path } = await stateWithWorkspace({
+            source: "linear",
+            id: "E-1",
+        });
+        kept.push(state, path);
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: readers(calls, [
+                    workTask("linear", "C-1", ["personal", "AFK", "code-review"]),
+                    workTask("linear", "E-1", ["personal", "HITL", "external-review"]),
+                ]),
+                pullRequests: fakePullRequests(calls, { checkRuns: ALL_PASSED }),
+                state,
+            }),
+        );
+
+        expect(result.data.selected).toMatchObject({ id: "E-1", stage: "external-review" });
+        expect(result.data.setAside.map((c) => c.id)).toEqual(["C-1"]);
+    });
+
     it("gives the LLM the two proposal candidates only", async () => {
         const calls: string[] = [];
         const selection = fakeSelection(() => ({
@@ -70,6 +125,7 @@ describe("select: most advanced stage first", () => {
         }));
         const result = await selectStep.run(
             selectContext({
+                workspace,
                 calls,
                 readers: readers(calls, [
                     workTask("linear", "P-1", PROPOSAL),
@@ -92,6 +148,7 @@ describe("select: most advanced stage first", () => {
         const selection = fakeSelection(() => ({ ok: false, error: "not expected" }));
         const result = await selectStep.run(
             selectContext({
+                workspace,
                 calls,
                 chezmoi: fakeChezmoi({ machineType: "work" }, calls),
                 readers: readers(calls, [
@@ -118,6 +175,7 @@ describe("select: most advanced stage first", () => {
         }));
         const result = await selectStep.run(
             selectContext({
+                workspace,
                 calls,
                 readers: readers(calls, [
                     workTask("linear", "G-1", GRILL),
@@ -135,6 +193,7 @@ describe("select: most advanced stage first", () => {
         const calls: string[] = [];
         const result = await selectStep.run(
             selectContext({
+                workspace,
                 calls,
                 readers: readers(calls, [
                     workTask("linear", "G-1", GRILL),
@@ -170,6 +229,7 @@ describe("select: slots in a loop", () => {
         const calls: string[] = [];
         const result = await selectStep.run(
             selectContext({
+                workspace,
                 calls,
                 readers: readers(calls, [
                     workTask("linear", "G-1", GRILL),
@@ -189,6 +249,7 @@ describe("select: slots in a loop", () => {
         const calls: string[] = [];
         const result = await selectStep.run(
             selectContext({
+                workspace,
                 calls,
                 readers: readers(calls, [
                     workTask("linear", "G-1", GRILL),
@@ -208,6 +269,7 @@ describe("select: slots in a loop", () => {
         const calls: string[] = [];
         const result = await selectStep.run(
             selectContext({
+                workspace,
                 calls,
                 readers: readers(calls, [workTask("linear", "G-1", GRILL)]),
                 results: [capacity(true)],
@@ -222,6 +284,7 @@ describe("select: slots in a loop", () => {
         const calls: string[] = [];
         const result = await selectStep.run(
             selectContext({
+                workspace,
                 calls,
                 readers: readers(calls, [workTask("linear", "G-1", GRILL)]),
                 results: [{ ...capacity(true), outcome: "not-evaluable", data: null }],

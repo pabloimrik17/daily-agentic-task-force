@@ -1,4 +1,4 @@
-import type { RunArgs } from "../args.ts";
+import { parseArgs, type RunArgs } from "../args.ts";
 import {
     type AutonomousConfig,
     CONFIG_SCHEMA,
@@ -36,7 +36,7 @@ export function config(): AutonomousConfig {
         sessions: { tool: "claude", profile: null, binary: null },
         workspace: { root: "/home/me/WebstormProjects" },
         naming: { model: "haiku", effort: "low" },
-        runner: { grills: 1, parallel: 2, intervalMinutes: 10 },
+        runner: { grills: 1, parallel: 2, intervalMinutes: 10, updateCheckMinutes: 60 },
         review: shippedReview(),
     };
 }
@@ -174,6 +174,15 @@ export function fakeJudgement(
 
 const noJudgement = () => fakeJudgement(() => ({ ok: false, error: "judgement was not expected" }));
 
+// The arguments of a run given no flag, as the parser builds them.
+function defaultArgs(): RunArgs {
+    const parsed = parseArgs([]);
+    if (!parsed.ok) {
+        throw new Error(parsed.error);
+    }
+    return parsed.args;
+}
+
 export function triageContext(options: {
     config?: ConfigLoad | AutonomousConfig;
     trackers: Trackers;
@@ -191,33 +200,7 @@ export function triageContext(options: {
               }
             : given;
     return {
-        args: {
-            task: undefined,
-            stage: undefined,
-            discard: undefined,
-            releaseWorkspace: false,
-            force: false,
-            json: false,
-            apply: false,
-            bootstrapLabels: false,
-            noHandoff: false,
-            answers: [],
-            transition: undefined,
-            from: undefined,
-            persist: undefined,
-            pullRequest: undefined,
-            title: undefined,
-            log: undefined,
-            publish: undefined,
-            loop: false,
-            grills: undefined,
-            parallel: undefined,
-            interval: undefined,
-            notices: undefined,
-            triageQuestions: false,
-            stopLoop: false,
-            ...options.args,
-        },
+        args: { ...defaultArgs(), ...options.args },
         now: NOW,
         config: load,
         results: [],

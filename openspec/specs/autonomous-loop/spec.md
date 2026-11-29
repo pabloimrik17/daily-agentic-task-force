@@ -108,45 +108,6 @@ The loop SHALL append the report of every iteration to a log in the state direct
 - **WHEN** an iteration ends in `wait` because every slot kind is full
 - **THEN** the log gains that iteration's report and the loop's standard output gains nothing
 
-### Requirement: Notices
-
-The loop SHALL record a notice, one line each, only when: an iteration finalises an attempt, naming the task, the stage it completed and the stage label the task now carries, or `closed`; an iteration newly retains an attempt, naming the attempt and the reason; an iteration adds `triage-me` to one or more tasks, naming how many and at most five of them; the loop stops, naming the reason. A session that waits for the person SHALL NOT produce a notice. A task that already carried `triage-me` SHALL NOT produce a notice.
-
-#### Scenario: Stage completed
-
-- **WHEN** an iteration finalises `linear:DOT-98:grill-me:1` and the task now carries `proposal`
-- **THEN** one notice says `linear:DOT-98 grill-me → proposal`
-
-#### Scenario: Attempt retained
-
-- **WHEN** an iteration retains `linear:DOT-77:grill-me:1` because its session exited
-- **THEN** one notice names that attempt as retained, with the reason
-
-#### Scenario: Tasks newly marked
-
-- **WHEN** an iteration adds `triage-me` to `linear:DOT-130` and `beads:X-12`
-- **THEN** one notice says `triage-me +2: linear:DOT-130, beads:X-12`
-
-#### Scenario: Many tasks newly marked
-
-- **WHEN** an iteration adds `triage-me` to eight tasks
-- **THEN** one notice says `triage-me +8:`, names five of them and ends with `…`
-
-#### Scenario: Marked in an earlier iteration
-
-- **WHEN** an iteration reads two tasks that already carry `triage-me` and marks none
-- **THEN** no notice is recorded for them
-
-#### Scenario: Iteration with nothing to tell
-
-- **WHEN** an iteration launches a session and finalises, retains or marks nothing
-- **THEN** no notice is recorded
-
-#### Scenario: Session waiting for the person
-
-- **WHEN** an iteration observes a session that needs a person
-- **THEN** no notice is recorded
-
 ### Requirement: Waiting for notices
 
 The step runner SHALL accept `--notices <n>`, which prints the notices recorded after the first `n` of the current loop, one per line, followed by a line `next: <m>` with the new count, and exits with code 0. While there is none and the loop is alive it SHALL wait.
@@ -181,13 +142,13 @@ When `--notices <n>` finds no live loop, it SHALL first wait up to 10 seconds fo
 
 #### Scenario: Quiet day
 
-- **WHEN** the loop runs for a day and records no notice
-- **THEN** the agent that started it receives nothing
+- **WHEN** the loop runs for a day and no iteration launches, finalises, retains, marks or tells anything
+- **THEN** the agent that started it receives one summary line per iteration and nothing else
 
 #### Scenario: Notice relayed
 
-- **WHEN** the wait prints `linear:DOT-98 grill-me → proposal` and `next: 4`
-- **THEN** the agent shows that line and waits again with `--notices 4`
+- **WHEN** the wait prints the detail line `✔ linear:DOT-98 grill-me → proposal`, indented by two spaces, and `next: 4`
+- **THEN** the agent shows that line, with its indentation, and waits again with `--notices 4`
 
 ### Requirement: Loop flags
 
@@ -340,3 +301,193 @@ The loop SHALL read the active account again in every iteration. It SHALL NOT ke
 
 - **WHEN** an iteration evaluates `ana@example.com`, and Claude Code is logged in as `luis@example.com` when the next iteration runs
 - **THEN** the next iteration evaluates `luis@example.com`
+
+### Requirement: Stuck task notices
+
+An iteration SHALL record, as detail lines, one notice per stuck task of the machine scope that the loop has not yet told with that reason, as `⚠ stuck <source>:<id>: <reason>`. When more than five are new in one iteration, it SHALL record the first five and one more line with the count of the rest and where the full list is. A stuck task outside the machine scope SHALL NOT produce a notice.
+
+#### Scenario: First time
+
+- **WHEN** an iteration excludes `beads:X-12`, of the machine scope, as repository
+- **THEN** one detail line says `⚠ stuck beads:X-12:` followed by the reason
+
+#### Scenario: Same task and reason in the next iteration
+
+- **WHEN** the next iteration excludes `beads:X-12` for the same reason
+- **THEN** no detail line is recorded for it
+
+#### Scenario: Reason changed
+
+- **WHEN** `beads:X-12` gains a repository label and is then excluded as repository prerequisites
+- **THEN** one detail line names it with the new reason
+
+#### Scenario: Many stuck tasks
+
+- **WHEN** the first iteration finds 56 stuck tasks of the machine scope
+- **THEN** five detail lines name one task each, and one says that 51 more are stuck and names the iteration log
+
+#### Scenario: Other scope
+
+- **WHEN** the machine scope is `personal` and a `work` task is excluded as repository
+- **THEN** no detail line is recorded for it, and the iteration's report still lists it as stuck
+
+#### Scenario: Scope changed
+
+- **WHEN** the machine scope is `personal` and `beads:X-12`, a `work` task excluded as repository, gains `personal` with the same reason
+- **THEN** one detail line names it
+
+#### Scenario: New loop
+
+- **WHEN** the loop is stopped and started again, and `beads:X-12` is still stuck for the same reason
+- **THEN** the first iteration of the new loop records its detail line again
+
+### Requirement: Order of the stuck task notices
+
+The stuck task notices of an iteration SHALL be ordered before the first five are taken: tasks stuck for a retained attempt, for prerequisites or for unreadable prerequisites, then for repository prerequisites, then for repository. Inside each group the order SHALL be the order of the report.
+
+#### Scenario: Most actionable first
+
+- **WHEN** an iteration finds, new and of the machine scope, six tasks stuck as repository and then one stuck as prerequisites
+- **THEN** the first notice names the task stuck as prerequisites, four name tasks stuck as repository, and one says that 2 more are stuck
+
+### Requirement: Unreadable prerequisites are remembered
+
+When an iteration's selection is `not-evaluable` and names a task whose prerequisites could not be read, the loop SHALL remember that task and reason for the rest of the loop and SHALL record no notice for it. A new loop SHALL start with nothing remembered.
+
+#### Scenario: Remembered without a notice
+
+- **WHEN** an iteration's selection is `not-evaluable` because the prerequisites of `linear:DOT-1` cannot be read
+- **THEN** no notice is recorded for it, and the next iteration's selection is given that the task was named
+
+#### Scenario: Told when set aside
+
+- **WHEN** the next iteration excludes `linear:DOT-1` as unreadable prerequisites and the task is of the machine scope
+- **THEN** one notice says `stuck linear:DOT-1:` followed by the read error
+
+### Requirement: Iteration summary line
+
+Every iteration SHALL record exactly one summary line, whatever its outcome, in the form `<time> <symbol> <what happened> · next <time>`. What happened SHALL be the launch, naming the stage and the task; or that nothing was launched, naming the step that waited and its first reason; or that the iteration was not evaluable, naming the step and its first reason. The loop SHALL record nothing between iterations.
+
+#### Scenario: Launch
+
+- **WHEN** an iteration that ends at 10:40 launches `beads:X-12` for `proposal` and the interval is 10 minutes
+- **THEN** its summary line is `10:40 ▶ launched 📝 proposal beads:X-12 · next 10:50`, with the emoji the `proposal` stage declares
+
+#### Scenario: Slots full
+
+- **WHEN** an iteration waits at `capacity` because every slot kind is full
+- **THEN** its summary line carries `⏸ nothing to launch: capacity:` and that step's first reason
+
+#### Scenario: Not evaluable
+
+- **WHEN** an iteration finds the run lock held by another process
+- **THEN** its summary line carries `✖ not evaluable:` and the reason
+
+#### Scenario: Between iterations
+
+- **WHEN** the loop waits out its interval
+- **THEN** no line is recorded
+
+### Requirement: Stuck count in the summary line
+
+When the iteration's selection found stuck tasks of the machine scope, the summary line SHALL carry `· <n> need you` before the next iteration's time, counting all of them, told or not. With none, or when selection did not run, it SHALL carry no count.
+
+#### Scenario: Three stuck tasks already told
+
+- **WHEN** an iteration launches a session and its selection excluded three stuck tasks of the machine scope, all told by an earlier iteration
+- **THEN** the summary line carries `· 3 need you` and no detail line names them
+
+#### Scenario: Selection did not run
+
+- **WHEN** an iteration waits at the quota gate
+- **THEN** the summary line carries no count
+
+### Requirement: Detail lines
+
+After its summary line, an iteration SHALL record one detail line, indented by two spaces, for each of: an attempt it finalised, with the task, the stage it completed and the stage label the task now carries, or `closed`; an attempt it newly retained, with the reason; the tasks it newly marked `triage-me`, as a count and at most five names; each stuck task notice. A session that waits for the person and a task that already carried `triage-me` SHALL produce no line.
+
+#### Scenario: Stage completed
+
+- **WHEN** an iteration finalises `linear:DOT-98:grill-me:1` and the task now carries `proposal`
+- **THEN** a detail line says `✔ linear:DOT-98 grill-me → proposal`
+
+#### Scenario: Attempt retained
+
+- **WHEN** an iteration retains `linear:DOT-77:grill-me:1` because its session exited
+- **THEN** a detail line starts with `⚠ retained linear:DOT-77:grill-me:1:` and gives the reason
+
+#### Scenario: Tasks newly marked
+
+- **WHEN** an iteration adds `triage-me` to `linear:DOT-130` and `beads:X-12`
+- **THEN** a detail line says `⚠ triage-me +2: linear:DOT-130, beads:X-12`
+
+#### Scenario: Many tasks newly marked
+
+- **WHEN** an iteration adds `triage-me` to eight tasks
+- **THEN** the detail line says `⚠ triage-me +8:`, names five of them and ends with `…`
+
+#### Scenario: Stuck task
+
+- **WHEN** an iteration tells `beads:X-12` as stuck for the first time
+- **THEN** a detail line says `⚠ stuck beads:X-12:` followed by the reason
+
+#### Scenario: Nothing beyond the summary
+
+- **WHEN** an iteration launches a session and finalises, retains, marks and newly tells nothing
+- **THEN** it records its summary line and no detail line
+
+#### Scenario: Session waiting for the person
+
+- **WHEN** an iteration observes a session that needs a person
+- **THEN** no detail line is recorded for it
+
+### Requirement: An iteration's lines are recorded together
+
+The summary line of an iteration and its detail lines SHALL be recorded in one write, the summary line first.
+
+#### Scenario: Recorded together
+
+- **WHEN** an iteration has a summary line and three detail lines
+- **THEN** a wait for notices that ends because of this iteration prints all four lines
+
+### Requirement: Stop line
+
+When the loop stops, it SHALL record one line `<time> ■ loop stopped: <reason>`, with no next iteration's time.
+
+#### Scenario: Stopped by the person
+
+- **WHEN** the loop receives a stop request at 11:02
+- **THEN** the last line of its notices is `11:02 ■ loop stopped:` followed by the reason
+
+### Requirement: Notice symbols
+
+Each line SHALL start, after its time when it has one, with the symbol of its kind: `▶` a launch, `⏸` nothing to launch, `✖` not evaluable, `✔` an attempt finalised, `⚠` something that needs the person, `■` the loop stopped. A stage named in a launch SHALL be preceded by the emoji that stage declares. Lines SHALL carry no colour or other terminal control sequence.
+
+#### Scenario: No control sequences
+
+- **WHEN** any notice is recorded
+- **THEN** it holds no escape character
+
+#### Scenario: One symbol per kind
+
+- **WHEN** an iteration retains an attempt and tells a stuck task
+- **THEN** both detail lines start with `⚠`
+
+### Requirement: Notice times
+
+Every time in a notice SHALL be the hour and minute in the time zone and the locale of the user who runs the loop, in that locale's short time format. The time of a summary line SHALL be when the iteration ended, and its next time SHALL be when the following iteration is due.
+
+#### Scenario: Spanish locale in Madrid
+
+- **WHEN** the loop runs with locale `es-ES` and time zone `Europe/Madrid`, and an iteration ends at 09:40 UTC in winter
+- **THEN** its summary line starts with `10:40`
+
+#### Scenario: Twelve-hour locale
+
+- **WHEN** the loop runs with locale `en-US` and the same iteration ends at 15:40 local time
+- **THEN** its summary line starts with `3:40 PM`
+
+#### Scenario: Interval changed
+
+- **WHEN** the configured interval is 5 minutes and an iteration ends at 10:40
+- **THEN** its summary line ends with `next 10:45`
