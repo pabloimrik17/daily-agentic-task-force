@@ -92,7 +92,7 @@ A file that exists and does not validate counts as one pending hold, which canno
 
 `--restart-loop` runs these steps in order:
 
-1. Read the loop lock. With no live owner, print `loop stopped: not running` and exit with 2.
+1. Read the loop lock. With no live owner, print `loop stopped: not running` and `start one with /autonomous:loop --apply`, and exit with 2.
 2. Read the recorded arguments and overlay the given flags (`grills`, `parallel`, `interval` by value; `force`, `json` when given). A recorded `--force` or `--json` cannot be dropped by a restart: starting a new loop does that.
 3. Run the update check with `--apply`.
 4. Send one SIGTERM through `deps.signalLoop`.

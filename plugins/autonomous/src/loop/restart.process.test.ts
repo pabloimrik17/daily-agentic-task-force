@@ -105,6 +105,9 @@ describe("--restart-loop against a real loop process", () => {
             (error: unknown) => error as { code: number; stdout: string },
         );
 
-        expect(failed).toMatchObject({ code: 2, stdout: "loop stopped: not running\n" });
+        expect(failed).toMatchObject({
+            code: 2,
+            stdout: "loop stopped: not running\nstart one with /autonomous:loop --apply\n",
+        });
     }, 30_000);
 });

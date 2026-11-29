@@ -41,6 +41,7 @@ function failed(io: RestartIo, message: string): number {
 
 function notRunning(io: RestartIo): number {
     io.stdout("loop stopped: not running");
+    io.stdout("start one with /autonomous:loop --apply");
     return NOT_RUNNING_EXIT_CODE;
 }
 

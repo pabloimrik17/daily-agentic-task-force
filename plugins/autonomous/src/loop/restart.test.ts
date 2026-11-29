@@ -101,7 +101,10 @@ describe("restartLoop without a live loop", () => {
         const dir = state();
         const h = harness(dir);
         expect(await restartLoop(h.io)).toBe(2);
-        expect(h.out).toEqual(["loop stopped: not running"]);
+        expect(h.out).toEqual([
+            "loop stopped: not running",
+            "start one with /autonomous:loop --apply",
+        ]);
         expect(h.err).toEqual([]);
         expect(h.checks).toEqual([]);
         expect(h.signals).toEqual([]);
@@ -112,7 +115,10 @@ describe("restartLoop without a live loop", () => {
         loopLock(dir, DEAD);
         const h = harness(dir);
         expect(await restartLoop(h.io)).toBe(2);
-        expect(h.out).toEqual(["loop stopped: not running"]);
+        expect(h.out).toEqual([
+            "loop stopped: not running",
+            "start one with /autonomous:loop --apply",
+        ]);
         expect(h.checks).toEqual([]);
         expect(h.signals).toEqual([]);
     });

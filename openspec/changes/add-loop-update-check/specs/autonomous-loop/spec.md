@@ -145,12 +145,12 @@ When the loop takes its lock, it SHALL record in the state directory the argumen
 
 ### Requirement: Restart when no loop is alive
 
-When no loop is alive, `--restart-loop` SHALL print `loop stopped: not running` and exit with code 2, without installing, signalling or starting anything.
+When no loop is alive, `--restart-loop` SHALL print `loop stopped: not running` and then `start one with /autonomous:loop --apply`, exit with code 2, without installing, signalling or starting anything.
 
 #### Scenario: Nothing to restart
 
 - **WHEN** `--restart-loop` is invoked and the state directory has no live loop
-- **THEN** it prints `loop stopped: not running`, exits with code 2, and runs no update check
+- **THEN** it prints `loop stopped: not running` and `start one with /autonomous:loop --apply`, exits with code 2, and runs no update check
 
 ### Requirement: Restart arguments
 

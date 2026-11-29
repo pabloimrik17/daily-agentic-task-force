@@ -835,8 +835,8 @@ command does these in order:
 bun plugins/autonomous/src/run.ts --restart-loop
 ```
 
-With no live loop it prints `loop stopped: not running`, exits with 2 and runs no
-check. Otherwise it overlays the flags given on the recorded arguments, runs an
+With no live loop it prints `loop stopped: not running` and
+`start one with /autonomous:loop --apply`, exits with 2 and runs no check. Otherwise it overlays the flags given on the recorded arguments, runs an
 update check with `--apply` and prints its line. A pending hold stops it there.
 Otherwise it sends the loop one SIGTERM, never a second, and waits up to 9
 minutes for it to end: an iteration in progress, a launch included, completes
@@ -860,7 +860,7 @@ start: bun '/home/user/.claude/plugins/cache/daily-agentic-task-force/autonomous
 | Output                                                                                                          | Exit code | Meaning                                                                         |
 | --------------------------------------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------- |
 | `loop stopped`, then `start: …`                                                                                 | 0         | The loop ended; the command starts the line                                     |
-| `loop stopped: not running`                                                                                     | 2         | No live loop; nothing was installed or signalled                                |
+| `loop stopped: not running`, then `start one with /autonomous:loop --apply`                                     | 2         | No live loop; nothing was installed or signalled                                |
 | The held line, then `loop restart: waiting for you; nothing stopped`                                            | 2         | A hold is pending; the loop keeps running                                       |
 | `loop stopped`, the held line, then `start: …`                                                                  | 0         | A hold found after the loop ended; the previous version starts                  |
 | `loop stopped`, the held line, then `loop restart: waiting for you; the loop stopped and nothing started`       | 2         | A hold found after the loop ended, the previous copy holds too; nothing started |
