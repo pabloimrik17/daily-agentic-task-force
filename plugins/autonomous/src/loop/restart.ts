@@ -24,7 +24,8 @@ export const RESTART_WAIT_MS = 9 * 60_000;
 // The longest second check: an --apply check makes at most four `claude` calls.
 const RECHECK_MS = 4 * CLI_TIMEOUT_MS;
 
-const NOT_RUNNING_EXIT_CODE = 2;
+// The runner's "wait" code: the command stopped or started nothing; the loop may still be running.
+const WAIT_EXIT_CODE = 2;
 const FAILED_EXIT_CODE = 1;
 
 export interface RestartIo {
@@ -48,7 +49,7 @@ function failed(io: RestartIo, message: string): number {
 function notRunning(io: RestartIo): number {
     io.stdout("loop stopped: not running");
     io.stdout("start one with /autonomous:loop --apply");
-    return NOT_RUNNING_EXIT_CODE;
+    return WAIT_EXIT_CODE;
 }
 
 function ownerless(io: RestartIo): number {
@@ -171,7 +172,7 @@ async function startPrevious(check: UpdateCheck, flags: LoopFlags, io: RestartIo
     const root = (await readLoopRoot(io.state)) ?? check.running.directory;
     if (await declaresPendingHold(io.state, root)) {
         io.stdout("loop restart: waiting for you; the loop stopped and nothing started");
-        return NOT_RUNNING_EXIT_CODE;
+        return WAIT_EXIT_CODE;
     }
     io.stdout(startLine(root, flags));
     return 0;
@@ -213,7 +214,7 @@ async function restartOwner(pid: number, io: RestartIo): Promise<number> {
     printCheck(check, io);
     if (waitsForYou(check)) {
         io.stdout("loop restart: waiting for you; nothing stopped");
-        return NOT_RUNNING_EXIT_CODE;
+        return WAIT_EXIT_CODE;
     }
     return stopAndStart(pid, check, flags, io, started + RESTART_WAIT_MS);
 }
