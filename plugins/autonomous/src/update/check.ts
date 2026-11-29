@@ -77,20 +77,39 @@ export async function skippedCheck(copyDir: string, reason: string): Promise<Upd
     return plainCheck("skipped", copyDir, running, null, `update check skipped: ${reason}`);
 }
 
+interface PendingHolds {
+    holds: UpdateHold[];
+    // Why the accepted ids could not be recorded; they stay pending.
+    unrecorded: string | null;
+}
+
 // Holds are read from the installed copy and compared with this machine's acceptances
 // (design D8), whatever version runs. An accepted id is recorded only by --apply.
 async function pendingOf(
     state: string,
     directory: string,
     options: UpdateCheckOptions,
-): Promise<UpdateHold[]> {
+): Promise<PendingHolds> {
     const declared = await readDeclaredHolds(directory);
     const pending = pendingHolds(declared, await readAcceptedHolds(state));
     if (!options.apply || options.accept.length === 0) {
-        return pending;
+        return { holds: pending, unrecorded: null };
     }
-    await acceptHolds(state, options.accept, pending);
-    return pendingHolds(declared, await readAcceptedHolds(state));
+    try {
+        await acceptHolds(state, options.accept, pending);
+    } catch (error) {
+        return { holds: pending, unrecorded: errorText(error) };
+    }
+    return { holds: pendingHolds(declared, await readAcceptedHolds(state)), unrecorded: null };
+}
+
+// A Use answer that cannot be recorded asks again, so the line says why.
+function withUnrecorded(check: UpdateCheck, unrecorded: string | null): UpdateCheck {
+    if (unrecorded === null) {
+        return check;
+    }
+    const line = `${check.line} · the accepted hold could not be recorded: ${unrecorded}`;
+    return { ...check, line: oneLine(line) };
 }
 
 // Any difference of version strings counts, a lower one included.
@@ -110,7 +129,6 @@ function outcomeOf(
 }
 
 const UNSETTLED: ReadonlySet<UpdateOutcome> = new Set(["off", "skipped", "failed"]);
-const NO_ACCEPT: UpdateCheckOptions = { apply: false, accept: [] };
 
 // The version of the copy at a check's root: the installed one when the root is its directory.
 function rootVersion(check: UpdateCheck): string {
@@ -120,7 +138,7 @@ function rootVersion(check: UpdateCheck): string {
 
 // Off, skipped and failed checks keep a copy that will start, so they report the pending holds
 // of the copy at their root, and the question (design D8): a file read, never a CLI call. A
-// hold that cannot be recorded stays pending.
+// hold that cannot be recorded stays pending, and the line says why.
 export async function withRootHolds(
     check: UpdateCheck,
     state: string,
@@ -129,13 +147,12 @@ export async function withRootHolds(
     if (!UNSETTLED.has(check.outcome)) {
         return check;
     }
-    const holds = await pendingOf(state, check.root, options).catch(() =>
-        pendingOf(state, check.root, NO_ACCEPT),
-    );
+    const { holds, unrecorded } = await pendingOf(state, check.root, options);
     if (holds.length === 0) {
         return check;
     }
-    return { ...check, holds, question: holdQuestion(rootVersion(check), holds) };
+    const question = holdQuestion(rootVersion(check), holds);
+    return withUnrecorded({ ...check, holds, question }, unrecorded);
 }
 
 function heldLine(running: string, installed: string, holds: readonly UpdateHold[]): string {
@@ -221,8 +238,15 @@ async function runCheck(deps: UpdateCheckDeps, options: UpdateCheckOptions): Pro
         const installed = { version: install.version, directory: install.installPath };
         return failedCheck(copyDir, running.value, installed, versions.error);
     }
-    const holds = await pendingOf(deps.state, versions.value.installed.directory, options);
-    return settledCheck(copyDir, running.value, versions.value, holds, options.apply);
+    const pending = await pendingOf(deps.state, versions.value.installed.directory, options);
+    const check = settledCheck(
+        copyDir,
+        running.value,
+        versions.value,
+        pending.holds,
+        options.apply,
+    );
+    return withUnrecorded(check, pending.unrecorded);
 }
 
 async function guardedCheck(

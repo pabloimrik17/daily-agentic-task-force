@@ -129,6 +129,11 @@ A hold SHALL be accepted only through `--update-check --apply --accept-hold <id>
 - **WHEN** `runner.updateCheckMinutes` is `0`, `--update-check --apply --accept-hold qa-stage` runs and the copy it runs from declares the pending `qa-stage`
 - **THEN** the state directory records `qa-stage` as accepted, and the check reports outcome `off` and no hold
 
+#### Scenario: Acceptance that cannot be recorded
+
+- **WHEN** `--update-check --apply --accept-hold qa-stage` runs, `qa-stage` is pending and the state directory cannot be written
+- **THEN** the check reports `qa-stage` pending with its question, its line says the acceptance could not be recorded and why, and a check that read the installed version keeps it
+
 #### Scenario: Accept without the hold
 
 - **WHEN** `--update-check --apply --accept-hold qa-stage` runs and no installed hold has the id `qa-stage`
