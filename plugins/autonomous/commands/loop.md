@@ -41,7 +41,8 @@ installing, and carries the update line. Then end the command.
       `root`.
     - The Bash tool stops it at the timeout, or its output is not the document:
       say so in one line, use `${CLAUDE_PLUGIN_ROOT}` as the root, and go to
-      step 2.
+      step 2. A hold that copy declares is not asked here: the loop's process
+      refuses it in step 3.
     - The document has no `question`: go to step 2.
     - Otherwise ask the document's `question` now, before the triage
       questions, as a handoff's question is asked: one AskUserQuestion call
@@ -119,8 +120,10 @@ installing, and carries the update line. Then end the command.
     bun "<root>/src/run.ts" --loop $ARGUMENTS
     ```
 
-    If it exits at once with code 1 or 3 (another loop is alive), show its
-    stderr in a code block and end the command. Start no other version.
+    If it exits at once with code 1 or 3 (another loop is alive, or the root
+    declares a hold nobody accepted), show its stderr in a code block and end
+    the command. Start no other version. For a hold, its stderr tells the person
+    to run `/autonomous:loop --apply` again, which asks it.
 
 4. Start this in the background:
 

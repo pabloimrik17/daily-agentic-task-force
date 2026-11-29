@@ -4,7 +4,7 @@
 
 ### Requirement: Update check before the loop starts
 
-Before the questions, `/autonomous:loop --apply` SHALL execute the step runner with `--update-check --apply` once, show its outcome line, and start the loop's process from the directory it printed after `root:`. The questions and the waits for notices SHALL run from the session's own copy. When the mode does not finish within the command's time limit, the command SHALL say so and start the loop from the session's own copy.
+Before the questions, `/autonomous:loop --apply` SHALL execute the step runner with `--update-check --apply` once, show its outcome line, and start the loop's process from the directory it printed after `root:`. The questions and the waits for notices SHALL run from the session's own copy. When the mode does not finish within the command's time limit, the command SHALL say so and start the loop from the session's own copy, protected by the loop's own hold check.
 
 #### Scenario: Release published before the start
 
@@ -39,6 +39,15 @@ When the start's update check carries a hold question, `/autonomous:loop --apply
 
 - **WHEN** the user answers `Later`
 - **THEN** nothing is recorded, no triage question is asked, and no loop starts
+
+### Requirement: A loop started from a held copy
+
+Before its first iteration, `--loop --apply` SHALL read the holds the copy it runs from declares and compare them with this machine's acceptances, a file read as for an off check. When one is pending, it SHALL print `autonomous <version> waits for you: <reasons>` and `loop not started: run /autonomous:loop --apply to answer its hold` to standard error, run no iteration, write none of the loop's files, and exit with code 3.
+
+#### Scenario: Start after a check that timed out
+
+- **WHEN** the session loaded 2.8.0, which declares the pending hold `qa-stage`, the start's update check does not finish within the command's time limit, and the command starts the loop's process from the session's own copy
+- **THEN** the process prints `autonomous 2.8.0 waits for you:` with that hold's reason and `loop not started: run /autonomous:loop --apply to answer its hold`, runs no iteration, and exits with code 3, and the command shows that standard error and ends
 
 ### Requirement: Update check between iterations
 

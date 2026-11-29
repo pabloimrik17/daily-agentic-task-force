@@ -94,7 +94,13 @@ import {
     runTransition,
     unconfiguredTransition,
 } from "./transition/mode.ts";
-import { checkForUpdate, offCheck, skippedCheck, withRootHolds } from "./update/check.ts";
+import {
+    checkForUpdate,
+    offCheck,
+    rootHeldLine,
+    skippedCheck,
+    withRootHolds,
+} from "./update/check.ts";
 import { OWN_COPY_DIR, readOrphanedAt, readRunningVersion } from "./update/copy.ts";
 import { renderUpdateJson, renderUpdateText } from "./update/report.ts";
 import type { UpdateCheck, UpdateCheckOptions } from "./update/types.ts";
@@ -347,9 +353,24 @@ function loopUpdateCheck(deps: MainDeps): Promise<LoopUpdate> {
     );
 }
 
+// Design D8: the held text of the holds the loop's own copy declares and this machine has not
+// accepted, else null; a file read, as for an off check.
+async function startHold(deps: MainDeps): Promise<string | null> {
+    const own = await offCheck(deps.copyDir);
+    const check = await withRootHolds(own, resolveStateDir(deps.env), { apply: false, accept: [] });
+    return check.holds.length > 0 ? rootHeldLine(check) : null;
+}
+
 // Design D5: every iteration is a run with the limits enforced and no handoff, and no update
-// check: the loop runs its own between iterations.
+// check: the loop runs its own between iterations. Design D8: a copy with a pending hold runs no
+// iteration, so a start whose update check timed out cannot pass it.
 async function runLoopMode(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
+    const held = await startHold(deps);
+    if (held !== null) {
+        deps.stderr(held);
+        deps.stderr("loop not started: run /autonomous:loop --apply to answer its hold");
+        return exitCodeFor("not-evaluable");
+    }
     const iterationArgs = { ...args, noHandoff: true };
     const version = await readRunningVersion(deps.copyDir);
     return runLoop({

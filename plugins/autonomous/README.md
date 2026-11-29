@@ -509,7 +509,11 @@ its line (see [The update check](#the-update-check)). It starts the loop's
 process from the directory printed after `root:`, so the loop begins on the
 installed version, while the questions and the waits for notices run from the
 session's own copy. When the mode does not finish within the command's time
-limit, the command says so and starts the loop from the session's own copy. A
+limit, the command says so and starts the loop from the session's own copy.
+The loop's process runs no iteration from a copy that declares a pending
+[update hold](#update-holds): it prints the held line and
+`loop not started: run /autonomous:loop --apply to answer its hold`, and exits
+with 3, so running the command again asks the hold. A
 dry `/autonomous:loop` skips this step: it runs no `--update-check`. Its
 iteration's report still checks, without installing.
 
@@ -534,8 +538,9 @@ bun plugins/autonomous/src/run.ts --loop --apply
 ```
 
 The loop prints nothing to standard output. It exits with 0 when stopped, 1 on
-a runner error, and 3 when another loop is alive; the message on standard error
-names that loop. Only one loop runs per state directory. A manual
+a runner error, and 3 when another loop is alive or the copy it runs from
+declares a pending update hold; the message on standard error names that loop
+or the hold. Only one loop runs per state directory. A manual
 `/autonomous:run` may run between two iterations, and an iteration that starts
 while a manual run holds the run lock is `not-evaluable`.
 
