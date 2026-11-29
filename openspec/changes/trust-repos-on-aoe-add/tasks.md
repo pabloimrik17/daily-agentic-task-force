@@ -11,7 +11,7 @@
 
 ## 3. End of input on stdin
 
-- [ ] 3.1 In `execCommand` (`plugins/autonomous/src/exec.ts`), end the child's stdin whenever the call sends no input, for every CLI (design D2). Add a test to `src/exec.test.ts`: `sh -c 'read line; echo "read exited $?"'` with no input and a 5 s timeout returns `{ ok: true }` with `read exited 1`, not a timeout. Keep the existing stdin tests green. Verify with `bunx vitest run plugins/autonomous/src/exec.test.ts`.
+- [x] 3.1 In `execCommand` (`plugins/autonomous/src/exec.ts`), end the child's stdin whenever the call sends no input, for every CLI (design D2). Add a test to `src/exec.test.ts`: `sh -c 'read line; echo "read exited $?"'` with no input and a 5 s timeout returns `{ ok: true }` with `read exited 1`, not a timeout. Keep the existing stdin tests green. Verify with `bunx vitest run plugins/autonomous/src/exec.test.ts`.
 - [ ] 3.2 Confirm aoe's behaviour by hand, in a scratch git repository with a `.mcp.json` that aoe has never trusted, using a throwaway aoe profile: `aoe add` with stdin closed and no `--trust-hooks` exits non-zero within seconds; with `--trust-hooks` it exits 0 and prints the ID line. Remove the scratch sessions and the profile afterwards, and record the result in the stage summary.
 
 ## 4. Checks
