@@ -61,11 +61,11 @@ function isMissing(error: unknown): boolean {
     return error instanceof Error && "code" in error && error.code === "ENOENT";
 }
 
-function unreadable(detail: string): UpdateHold[] {
+function unreadable(copyDir: string, detail: string): UpdateHold[] {
     return [
         {
             id: UNREADABLE_HOLD_ID,
-            reason: `the update holds of the installed copy cannot be read: ${detail}`,
+            reason: `the update holds of the copy at ${copyDir} cannot be read: ${detail}`,
         },
     ];
 }
@@ -79,7 +79,7 @@ export async function readDeclaredHolds(copyDir: string): Promise<UpdateHold[]> 
         if (isMissing(error)) {
             return [];
         }
-        return unreadable(error instanceof Error ? error.message : String(error));
+        return unreadable(copyDir, error instanceof Error ? error.message : String(error));
     }
 }
 

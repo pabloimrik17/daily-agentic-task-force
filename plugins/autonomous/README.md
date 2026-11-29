@@ -901,7 +901,7 @@ asks. An installed copy without the file declares no
 hold: it is a version released before holds existed, which a rollback or a restart
 onto it must still reach. A file that exists and cannot be read or does not
 validate counts as one pending hold, `unreadable-holds`, whose reason says the
-update holds of the installed copy cannot be read. It is never accepted: an
+update holds of the copy at the directory it names cannot be read. It is never accepted: an
 unreadable declaration is never taken as permission.
 
 **What a pending hold does.**

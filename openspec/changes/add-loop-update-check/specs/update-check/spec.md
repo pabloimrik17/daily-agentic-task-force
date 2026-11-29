@@ -98,8 +98,8 @@ A release SHALL be able to declare update holds, each an id and the reason a per
 
 #### Scenario: Unreadable holds
 
-- **WHEN** the installed copy's update holds file exists and cannot be read or does not validate
-- **THEN** the check reports one pending hold whose reason says the update holds of the installed copy cannot be read
+- **WHEN** the update holds file of the copy read exists and cannot be read or does not validate
+- **THEN** the check reports one pending hold whose reason names that copy's directory and says its update holds cannot be read
 
 ### Requirement: Holds of a check that does not settle
 

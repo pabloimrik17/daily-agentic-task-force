@@ -84,7 +84,7 @@ describe("update holds", () => {
     it("reports one hold when the declaration cannot be read", async () => {
         await declare("{ nope");
         expect(await unreadableReason()).toMatch(
-            /^the update holds of the installed copy cannot be read: .+/,
+            new RegExp(`^the update holds of the copy at ${copy} cannot be read: .+`),
         );
         expect(await pending()).toEqual([UNREADABLE_HOLD_ID]);
     });
