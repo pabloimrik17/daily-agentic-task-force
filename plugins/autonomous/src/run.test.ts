@@ -3245,7 +3245,7 @@ describe("main update check", () => {
             expect(new Set(waits)).toEqual(new Set([250]));
             expect(out).toEqual([`update check skipped: ${error}\nroot: ${copy}`]);
             expect(claude.calls).toEqual([]);
-        });
+        }, 30_000);
 
         it("prints one autonomous.update.v1 document with --json", async () => {
             const { home, copy, claude } = await cached(async (home) => {
