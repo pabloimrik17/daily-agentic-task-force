@@ -11,7 +11,7 @@ The stage SHALL leave the task's pull request a draft: neither the prompt, nor p
 
 #### Scenario: Code review complete
 
-- **WHEN** an attempt of the code review stage completes on a machine that holds the task's workspace
+- **WHEN** an attempt of the code review stage completes through its transition, on a machine that holds the task's workspace
 - **THEN** the task carries `qa` and its pull request is still a draft
 
 ### Requirement: Code review completion
