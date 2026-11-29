@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.8.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.7.0...autonomous--v2.8.0) (2026-11-29)
+
+
+### Features
+
+* **autonomous:** restart the loop on the latest plugin version (DOT-182) ([#126](https://github.com/pabloimrik17/daily-agentic-task-force/issues/126)) ([58c2c6e](https://github.com/pabloimrik17/daily-agentic-task-force/commit/58c2c6e0442e0a7590e8e267593843cbd3cd5b89))
+
 ## [2.7.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.6.0...autonomous--v2.7.0) (2026-11-28)
 
 
