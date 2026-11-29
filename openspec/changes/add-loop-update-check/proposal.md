@@ -17,7 +17,7 @@ The loop runs as its own process from the plugin version that was installed when
 - New command `/autonomous:loop-restart` and runner mode `--restart-loop`:
     - It stops the live loop between two iterations and starts it again from the installed version, with the arguments the loop recorded. Arguments given to the restart replace the recorded ones.
     - It refuses when no loop is alive.
-    - A manual restart with `--apply` asks the triage questions first; `--no-handoff` asks nothing.
+    - A manual restart with `--apply` asks the update-hold question, when one is pending, before the stop (`Later` leaves the loop running), then the triage questions after the stop and before the new start; `--no-handoff` asks nothing.
 - The loop records its arguments in the state directory.
 - A release can declare an **update hold** in `update-holds.json`: an id and the reason a person must act first. A hold stays pending on a machine until a person accepts it.
     - A loop that finds a pending hold records `⚠ update <old> → <new> waits for you: <reason> · /autonomous:loop-restart when ready` instead of the restart line, and nothing restarts it.
