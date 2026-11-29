@@ -192,17 +192,23 @@ async function iteration(io: LoopIo, stop: AbortSignal, memory: UpdateMemory): P
 }
 
 // Design D11: a mark that cannot be read counts as none.
-async function replacedAt(io: LoopIo, memory: UpdateMemory): Promise<Date | null> {
+async function readMark(io: LoopIo): Promise<Date | null> {
     try {
-        return (await io.orphanedAt()) ?? memory.firstOther;
+        return await io.orphanedAt();
     } catch {
-        return memory.firstOther;
+        return null;
     }
 }
 
-async function isRemovedSoon(io: LoopIo, memory: UpdateMemory): Promise<boolean> {
-    const replaced = await replacedAt(io, memory);
-    return replaced !== null && io.now().getTime() - replaced.getTime() >= REPLACED_STOP_MS;
+// The stop reason once the loop's directory is 13 days replaced, else null. Without a mark the
+// date is the loop's own first sighting of another version, so the reason is hedged.
+async function removalReason(io: LoopIo, memory: UpdateMemory): Promise<string | null> {
+    const mark = await readMark(io);
+    const replaced = mark ?? memory.firstOther;
+    if (replaced === null || io.now().getTime() - replaced.getTime() < REPLACED_STOP_MS) {
+        return null;
+    }
+    return replacedReason(io.version, mark !== null);
 }
 
 // A stop request ends the wait at once; during an iteration it is seen when the iteration ends.
@@ -219,8 +225,9 @@ async function repeat(io: LoopIo, stop: AbortSignal): Promise<string> {
         if (stop.aborted) {
             break;
         }
-        if (await isRemovedSoon(io, memory)) {
-            return replacedReason(io.version);
+        const removal = await removalReason(io, memory);
+        if (removal !== null) {
+            return removal;
         }
         await io.wait(interval, stop);
     }

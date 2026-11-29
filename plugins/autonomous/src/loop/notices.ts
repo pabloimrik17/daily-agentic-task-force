@@ -242,8 +242,12 @@ export function updateSkippedDetail(line: string): string {
     return oneLine(`${DETAIL}↻ ${line}`);
 }
 
-// The stop before Claude Code removes the loop's directory (design D11).
-export function replacedReason(version: string | null): string {
+// The stop before Claude Code removes the loop's directory (design D11). Without a mark the date
+// is only the loop's first sighting of another version, so the reason does not state it as fact.
+export function replacedReason(version: string | null, marked: boolean): string {
     const copy = version === null ? "autonomous" : `autonomous ${version}`;
+    if (!marked) {
+        return `${copy} may have been replaced 13 days ago, so its files may be removed soon; run /autonomous:loop --apply`;
+    }
     return `${copy} was replaced 13 days ago and its files are removed tomorrow; run /autonomous:loop --apply`;
 }

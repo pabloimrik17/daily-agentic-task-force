@@ -122,17 +122,17 @@ At its first update check, a loop that does not run from an installed copy SHALL
 
 ### Requirement: Stopping before the loop's files are removed
 
-A loop whose own directory was replaced 13 days ago SHALL stop when its iteration ends, as a stop request does, recording `<time> ■ loop stopped: autonomous <running> was replaced 13 days ago and its files are removed tomorrow; run /autonomous:loop --apply`. The replacement time SHALL be the one Claude Code marked on the loop's directory, or without that mark the first update check that found another version that a later check has not cleared by finding the running version installed.
+A loop whose own directory was replaced 13 days ago SHALL stop when its iteration ends, as a stop request does, naming the running version and telling the person to run `/autonomous:loop --apply`. The replacement time SHALL be the mark Claude Code left on the directory, or without it the first update check that found another version, unless a later check found the running version installed. Without the mark the stop line SHALL hedge the date and the removal.
 
 #### Scenario: Thirteen days without a restart
 
 - **WHEN** Claude Code marked the loop's directory as replaced 13 days ago and nobody restarted the loop
-- **THEN** the loop stops after its next iteration with that stop line
+- **THEN** the loop stops after its next iteration, recording `<time> ■ loop stopped: autonomous <running> was replaced 13 days ago and its files are removed tomorrow; run /autonomous:loop --apply`
 
 #### Scenario: No mark on the directory
 
 - **WHEN** the loop's directory carries no replacement mark and the loop's first update check that found another version ran 13 days ago
-- **THEN** the loop stops after its next iteration with that stop line
+- **THEN** the loop stops after its next iteration, hedging the date and the removal instead of stating them as fact, recording `<time> ■ loop stopped: autonomous <running> may have been replaced 13 days ago, so its files may be removed soon; run /autonomous:loop --apply`
 
 #### Scenario: The install returns to the running version
 
@@ -142,7 +142,7 @@ A loop whose own directory was replaced 13 days ago SHALL stop when its iteratio
 #### Scenario: Update checks turned off
 
 - **WHEN** `runner.updateCheckMinutes` is `0` and Claude Code marked the loop's directory as replaced 13 days ago
-- **THEN** the loop stops after its next iteration with that stop line
+- **THEN** the loop stops after its next iteration with the marked stop line
 
 ### Requirement: Recorded loop arguments
 

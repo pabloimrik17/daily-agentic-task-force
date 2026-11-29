@@ -800,6 +800,9 @@ describe("runLoop stop before its files are removed", () => {
     const REPLACED =
         "autonomous 2.7.0 was replaced 13 days ago and its files are removed tomorrow; run /autonomous:loop --apply";
 
+    const HEDGED =
+        "autonomous 2.7.0 may have been replaced 13 days ago, so its files may be removed soon; run /autonomous:loop --apply";
+
     it("stops after its next iteration when the mark is 13 days old (thirteen days without a restart)", async () => {
         const dir = state();
         const mark = new Date(NOW.getTime() - 13 * DAY_MS + 5 * MINUTE_MS);
@@ -821,7 +824,7 @@ describe("runLoop stop before its files are removed", () => {
         const h = checking(dir, answers, 9, { intervalMs: () => 13 * DAY_MS });
         await runLoop(h.io);
         expect(h.iterations()).toBe(3);
-        expect(notices(dir).at(-1)).toBe(`09:00 ■ loop stopped: ${REPLACED}`);
+        expect(notices(dir).at(-1)).toBe(`09:00 ■ loop stopped: ${HEDGED}`);
     });
 
     it("stops with checks turned off (update checks turned off)", async () => {
@@ -847,7 +850,7 @@ describe("runLoop stop before its files are removed", () => {
         await runLoop(h.io);
         expect(h.iterations()).toBe(2);
         expect(notices(dir).at(-1)).toBe(
-            "09:00 ■ loop stopped: autonomous was replaced 13 days ago and its files are removed tomorrow; run /autonomous:loop --apply",
+            "09:00 ■ loop stopped: autonomous may have been replaced 13 days ago, so its files may be removed soon; run /autonomous:loop --apply",
         );
     });
 });

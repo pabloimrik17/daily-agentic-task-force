@@ -651,8 +651,14 @@ checks are on or off, and records:
 
 The replacement time is the mark Claude Code left on the loop's directory, or,
 without it, the first check that found another version, unless a later
-check found the loop's own version installed again. A loop nobody
-restarts therefore ends with a stop line that says why, not with a runner error.
+check found the loop's own version installed again. Without the mark that date
+is only the loop's own sighting, so the line is hedged:
+
+```text
+11:02 ■ loop stopped: autonomous 2.7.0 may have been replaced 13 days ago, so its files may be removed soon; run /autonomous:loop --apply
+```
+
+A loop nobody restarts therefore ends with a stop line that says why, not with a runner error.
 
 ### Notices
 

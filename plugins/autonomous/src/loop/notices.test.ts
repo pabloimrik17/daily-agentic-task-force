@@ -578,11 +578,17 @@ describe("update notices", () => {
     });
 
     it("names the version that was replaced, or autonomous alone when it is not known", () => {
-        expect(stopNotice("09:00", replacedReason("2.7.0"))).toBe(
+        expect(stopNotice("09:00", replacedReason("2.7.0", true))).toBe(
             "09:00 ■ loop stopped: autonomous 2.7.0 was replaced 13 days ago and its files are removed tomorrow; run /autonomous:loop --apply",
         );
-        expect(replacedReason(null)).toBe(
+        expect(replacedReason(null, true)).toBe(
             "autonomous was replaced 13 days ago and its files are removed tomorrow; run /autonomous:loop --apply",
+        );
+    });
+
+    it("hedges the date and the removal when no mark gave the replacement time", () => {
+        expect(replacedReason("2.7.0", false)).toBe(
+            "autonomous 2.7.0 may have been replaced 13 days ago, so its files may be removed soon; run /autonomous:loop --apply",
         );
     });
 });
