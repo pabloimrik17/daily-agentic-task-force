@@ -192,3 +192,25 @@ Recorded as observed. The spec defines none of them as a defect.
   fix when it is stamped.
 - **A watcher failed.** The operator's `watch-3.sh` needs `timeout`, which macOS lacks
   (`watch-3.log`); the question was found by reading the pane instead (log, 20:26:21).
+
+## Closing a task in Linear and Beads
+
+Run on 2026-11-29 at 21:51 UTC, after 10.3, because the sandbox exercised only GitHub issues. The
+user approved it in the Inbox thread: "Sí, en Linear y en Beads" (orchestrator only). The code is
+this worktree at `cec4ec1`, with the real configuration. One throwaway task was created in each
+tracker with the label `ready-to-merge` (`close-created.txt`): `linear:DOT-188` and
+`beads:agentic-task-whba`. A script called the production trackers (`cliTrackers`) directly, not
+the runner: `readTask`, `finishMergedTask`, `readTask`, `closeTask` again, `finishMergedTask`
+again, `readTask`. The script is not in the evidence directory. The raw files are in the same
+directory as the sandbox's, `~/.local/state/autonomous/verification-sandbox/evidence-10`.
+
+- **Linear** (`close-linear.json`, `close-linear.exit`: 0). Before: state `Backlog`, labels
+  `ready-to-merge`, not closed. `finishMergedTask`: ok. After: state `Done`, no labels, closed.
+  `closeTask` on the closed task: ok. `finishMergedTask` again: ok. The team's first state of type
+  `completed` is `Done`.
+- **Beads** (`close-beads.json`, `close-beads.exit`: 0). Before: status `open`, labels
+  `ready-to-merge`, not closed. `finishMergedTask`: ok. After: status `closed`, no labels, closed.
+  `closeTask` on the closed task: ok. `finishMergedTask` again: ok.
+
+Not covered: a merge answer that reaches these trackers through the runner, and a failed close.
+`linear:DOT-188` stays in Linear as a completed issue until it is archived by hand.
