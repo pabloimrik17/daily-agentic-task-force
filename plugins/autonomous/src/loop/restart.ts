@@ -92,13 +92,13 @@ function send(pid: number, io: RestartIo): number | undefined {
     return undefined;
 }
 
-// Polls from the signal on; the last look is at the full wait.
-async function ended(io: RestartIo): Promise<boolean> {
+// Polls from the signal on; the last look is at what is left of the wait.
+async function ended(io: RestartIo, left: number): Promise<boolean> {
     for (let waited = 0; ; waited += RESTART_POLL_MS) {
         if (!(await loopIsAlive(io.state, io.now()))) {
             return true;
         }
-        if (waited >= RESTART_WAIT_MS) {
+        if (waited >= left) {
             return false;
         }
         await io.wait(RESTART_POLL_MS);
@@ -110,12 +110,19 @@ function startLine(root: string, flags: LoopFlags): string {
     return `start: bun ${script} --loop ${loopFlags(flags).join(" ")}`;
 }
 
-async function stopAndStart(pid: number, check: UpdateCheck, flags: LoopFlags, io: RestartIo) {
+// The wait counts from the restart's start: `left` is what the update check did not use.
+async function stopAndStart(
+    pid: number,
+    check: UpdateCheck,
+    flags: LoopFlags,
+    io: RestartIo,
+    left: number,
+) {
     const sent = send(pid, io);
     if (sent !== undefined) {
         return sent;
     }
-    if (!(await ended(io))) {
+    if (!(await ended(io, left))) {
         io.stdout("loop restart: the loop did not stop within 9 minutes; nothing started");
         return FAILED_EXIT_CODE;
     }
@@ -173,6 +180,7 @@ async function startAfterStop(check: UpdateCheck, flags: LoopFlags, io: RestartI
 }
 
 async function restartOwner(pid: number, io: RestartIo): Promise<number> {
+    const started = io.now().getTime();
     const flags = mergedFlags(await recordedFlags(io.state), io.given);
     const check = await io.updateCheck();
     printCheck(check, io);
@@ -180,7 +188,7 @@ async function restartOwner(pid: number, io: RestartIo): Promise<number> {
         io.stdout("loop restart: waiting for you; nothing stopped");
         return NOT_RUNNING_EXIT_CODE;
     }
-    return stopAndStart(pid, check, flags, io);
+    return stopAndStart(pid, check, flags, io, RESTART_WAIT_MS - (io.now().getTime() - started));
 }
 
 export async function restartLoop(io: RestartIo): Promise<number> {

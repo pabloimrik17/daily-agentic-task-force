@@ -96,7 +96,7 @@ A file that exists and does not validate counts as one pending hold, which canno
 2. Read the recorded arguments and overlay the given flags (`grills`, `parallel`, `interval` by value; `force`, `json` when given). A recorded `--force` or `--json` cannot be dropped by a restart: starting a new loop does that.
 3. Run the update check with `--apply`.
 4. Send one SIGTERM through `deps.signalLoop`.
-5. Poll `loopIsAlive` every 250 ms for up to 9 minutes, so the whole command fits within the Bash tool's 10-minute limit.
+5. Poll `loopIsAlive` every 250 ms until 9 minutes after the restart began, its update check included, so the whole command fits within the Bash tool's 10-minute limit.
 6. When step 3 found the run lock held, as it is during an iteration, run the update check with `--apply` again, print its line and take the root from it. If that check reports a pending hold, start the loop again on its previous version instead: take the root the loop recorded (D10), or this copy's directory when none is recorded, and go to step 7. When that copy declares a pending hold too (a file read, as for an off check), print `loop restart: waiting for you; the loop stopped and nothing started` and exit with 2: `/autonomous:loop --apply` asks the hold.
 7. Print `start: bun '<root>/src/run.ts' --loop <args>`, quoted with the same single-quote escaping `exec` uses, and exit with 0.
 

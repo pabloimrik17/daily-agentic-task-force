@@ -819,7 +819,8 @@ command does these in order:
    on. `Later`, any other answer, no way to ask or `--no-handoff` ends the
    command and leaves the loop running.
 2. It runs `--restart-loop` with the other flags and shows its output except the
-   `start:` line. Any exit code other than 0 ends the command.
+   `start:` line. It waits for the loop to end until 9 minutes after it began,
+   its own update check included. Any exit code other than 0 ends the command.
 3. Unless given `--no-handoff`, it asks the questions of the marked tasks, now
    that the loop has ended (see
    [Questions before the loop starts](#questions-before-the-loop-starts)).

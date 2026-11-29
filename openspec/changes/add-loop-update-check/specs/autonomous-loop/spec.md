@@ -182,7 +182,7 @@ When its update check reports a pending hold, whatever its outcome, `--restart-l
 
 ### Requirement: Restarting the loop
 
-`--restart-loop` SHALL run an update check with `--apply` and print its outcome line, then send the live loop one termination signal, never a second, and wait up to 9 minutes for it to end. When the loop does not end within that time, it SHALL print `loop restart: the loop did not stop within 9 minutes; nothing started` and exit with code 1.
+`--restart-loop` SHALL run an update check with `--apply` and print its outcome line, then send the live loop one termination signal, never a second, and wait for it to end until 9 minutes after the restart began, the update check's time included. When the loop does not end within that time, it SHALL print `loop restart: the loop did not stop within 9 minutes; nothing started` and exit with code 1.
 
 #### Scenario: Loop waiting between iterations
 
@@ -196,7 +196,7 @@ When its update check reports a pending hold, whatever its outcome, `--restart-l
 
 #### Scenario: Loop that does not end
 
-- **WHEN** the loop is still alive 9 minutes after the signal
+- **WHEN** the loop is still alive 9 minutes after `--restart-loop` began
 - **THEN** `--restart-loop` prints `loop restart: the loop did not stop within 9 minutes; nothing started` and exits with code 1
 
 ### Requirement: The restart's start line
