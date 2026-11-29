@@ -18,7 +18,7 @@ The session SHALL be created trusting the workspace's session manager hooks and 
 
 ### Requirement: Session and workspace commands are bounded
 
-Every session manager command SHALL be bounded by the plugin's CLI time limit, and workspace preparation by 120 s. A command that exceeds its limit SHALL count as failed. No session manager or workspace command SHALL wait for input: a command given no input SHALL read end of input, so a command that asks a question fails at once rather than at its limit.
+Every session manager command SHALL be bounded by the plugin's CLI time limit, and workspace preparation by 120 s. A command that exceeds its limit SHALL count as failed. No session manager or workspace command SHALL wait for input: a command given no input SHALL read end of input, so it never waits on input until its limit.
 
 #### Scenario: Worktree preparation hangs
 
@@ -28,4 +28,4 @@ Every session manager command SHALL be bounded by the plugin's CLI time limit, a
 #### Scenario: The session manager asks a question
 
 - **WHEN** a session manager command asks a question on its standard input
-- **THEN** it reads end of input, the command fails without waiting for the CLI time limit, and the failure reason carries the command's own message rather than a timeout
+- **THEN** it reads end of input and finishes, whatever it does with it, without waiting for the CLI time limit

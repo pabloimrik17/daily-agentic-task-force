@@ -5,7 +5,7 @@ The launch step fails with `aoe add: aoe timed out after 120 s` whenever the wor
 ## What Changes
 
 - **`aoe add` trusts the workspace.** Session creation passes `--trust-hooks`, so aoe trusts the workspace's hooks and project MCP servers without asking. The manual aoe launch recipe already does this.
-- **CLI calls get end of input on stdin.** A CLI call that sends no input closes the child's stdin at once. A future interactive prompt then reads end of input and fails within seconds, with its own message, instead of waiting for the 120 s limit and failing as a timeout.
+- **CLI calls get end of input on stdin.** A CLI call that sends no input closes the child's stdin at once. No such call waits for input: a prompt reads end of input, and the CLI decides what to do with it. This does not grant trust. Trust comes from `--trust-hooks`.
 - **Tests** cover both: the `aoe add` arguments, and a child that reads stdin when the call sends no input.
 - **README**: the section on how sessions are created says that the workspace's hooks and project MCP servers are trusted.
 - **Release**: a `fix(autonomous):` patch, with no configuration change.
