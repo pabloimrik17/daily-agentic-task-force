@@ -2,7 +2,8 @@
 
 ## 1. Before any code
 
-- [ ] 1.1 Confirm `bun run test`, `bun run typecheck` and `bun run lint:fallow` pass before any code change, and that the branch holds the grill's documents (glossary terms End user, QA, QA plan, QA evidence, QA skip, Verdict check, Reproduction; ADR 0011; the amended consequence of ADR 0007). Verify by running the three commands and `bun run lint:markdownlint`.
+- [ ] 1.1 Rebase on `main` once the archive of `add-external-review-stage` is there (pull request #129), dropping this branch's own archive commit, and copy again every MODIFIED block of this change from the main specs as they then stand. `add-ready-to-merge-stage` (DOT-186) modifies the same requirements of `autonomous-run`, `label-contract`, `work-selection` and `stage-sessions`: whichever change reaches `main` second rewrites its blocks over the first's text before it is archived. Verify with `openspec validate add-qa-stage --strict`.
+- [ ] 1.2 Confirm `bun run test`, `bun run typecheck` and `bun run lint:fallow` pass before any code change, and that the branch holds the grill's documents (glossary terms End user, QA, QA plan, QA evidence, QA skip, Verdict check, Reproduction; ADR 0011; the amended consequence of ADR 0007). Verify by running the three commands and `bun run lint:markdownlint`.
 
 ## 2. Transitions
 
