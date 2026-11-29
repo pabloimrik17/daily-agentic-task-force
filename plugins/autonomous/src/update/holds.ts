@@ -142,7 +142,7 @@ export function holdQuestion(installed: string, pending: readonly UpdateHold[]):
             {
                 label: "Later",
                 value: null,
-                description: "Stay on the current version and ask again at the next check",
+                description: "Do not move to this version now; nothing is recorded",
             },
         ],
         multiSelect: false,
