@@ -78,6 +78,7 @@ import type {
 } from "./runner.ts";
 import { fakeChezmoi, fakeReader, fakeSelection, workTask } from "./select/test-fixtures.ts";
 import type { SelectData } from "./select/types.ts";
+import { ACCEPTED_FILE } from "./update/holds.ts";
 import {
     applyAnswers,
     copyPath,
@@ -3263,6 +3264,26 @@ describe("main update check", () => {
                 outcome: "installed",
                 running: { version: "2.7.0", directory: copy },
                 installed: { version: "2.8.0", directory: copyPath(home, "2.8.0") },
+            });
+        });
+
+        it("records the hold --accept-hold names and reports no hold", async () => {
+            const { copy, claude } = await cached(async (home) => {
+                await writeCopy(home, "2.8.0", [QA]);
+                return applyAnswers(home, "2.7.0", "2.8.0");
+            });
+            const stateDir = state();
+            const { d, out } = checking(claude, copy, undefined, {
+                env: { AUTONOMOUS_STATE: stateDir },
+            });
+
+            expect(
+                await main(["--update-check", "--apply", "--accept-hold", QA.id, "--json"], d),
+            ).toBe(0);
+
+            expect(JSON.parse(out[0] as string)).toMatchObject({ outcome: "installed", holds: [] });
+            expect(JSON.parse(readFileSync(join(stateDir, ACCEPTED_FILE), "utf8"))).toEqual({
+                accepted: [QA.id],
             });
         });
     });
