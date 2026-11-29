@@ -134,10 +134,12 @@ command.
    change nothing in it.
     - A line is a restart line when its text after the time starts with
       `↻ update` and holds `: restarting the loop`. After showing a batch that
-      holds one, do not wait again: run `/autonomous:loop-restart --no-handoff`
-      once (the Skill tool with `autonomous:loop-restart` and args
-      `--no-handoff`; failing that, follow the steps of that command's file),
-      and let it relay from there.
+      holds one, do not wait again: run
+      `/autonomous:loop-restart --no-handoff --next <m>` once, with the `<m>`
+      that batch printed (the Skill tool with `autonomous:loop-restart` and
+      args `--no-handoff --next <m>`; failing that, follow the steps of that
+      command's file with them), and let it relay from there, also when it
+      restarts nothing.
     - A held line (`⚠ update … waits for you`) starts nothing.
     - Otherwise start `--notices <m>` in the background with the `<m>` it
       printed. Repeat.

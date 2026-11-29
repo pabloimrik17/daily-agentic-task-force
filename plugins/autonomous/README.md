@@ -176,7 +176,7 @@ adding the Linear CLI there is tracked as DOT-82 sub-issue 7.
 /autonomous:run --apply --publish <attempt-id> [--json]
 /autonomous:loop [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>]
 /autonomous:loop-stop
-/autonomous:loop-restart [--no-handoff] [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>]
+/autonomous:loop-restart [--no-handoff] [--next <m>] [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>]
 bun src/run.ts --update-check [--apply] [--accept-hold <id>[,<id>]...] [--json]
 bun src/run.ts --restart-loop [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>]
 bun src/run.ts --notices <n>
@@ -626,8 +626,10 @@ after it was last recorded. Both are own lines, after the iteration's summary an
 detail lines, in the same record. `/autonomous:loop` and
 `/autonomous:loop-restart` recognise a restart line as a line whose text after
 its time starts with `↻ update` and holds `: restarting the loop`. After
-showing a batch with one, they run `/autonomous:loop-restart --no-handoff`
-instead of waiting again. A held line starts no restart: the command shows it and
+showing a batch with one, they run
+`/autonomous:loop-restart --no-handoff --next <m>`, with the count that batch
+printed, instead of waiting again; when it restarts nothing, it goes on relaying
+the same loop. A held line starts no restart: the command shows it and
 waits again.
 
 A check that fails is recorded in `loop.log` every time. Only a failure that is
@@ -804,7 +806,7 @@ pending attempt" in [The reconcile step](#the-reconcile-step)).
 From any session:
 
 ```text
-/autonomous:loop-restart [--no-handoff]
+/autonomous:loop-restart [--no-handoff] [--next <m>]
 ```
 
 It stops the live loop between two iterations and starts it again from the
@@ -828,6 +830,11 @@ command does these in order:
    notices as `/autonomous:loop --apply` does. When that process exits at once
    with 1 or 3, it shows its standard error in a code block and ends, without
    starting another version.
+
+The relay passes `--next <m>`, the count of notices it has shown. With it, where
+step 1 or 2 would end the command, the loop may still be alive, so the command
+waits for its notices again with `--notices <m>` and relays them as before. It
+accepts no hold and stops nothing for that.
 
 `--restart-loop` is the runner's part:
 

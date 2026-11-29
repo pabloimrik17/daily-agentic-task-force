@@ -247,7 +247,7 @@ When the check `--restart-loop` runs once the loop has ended reports a pending h
 
 ### Requirement: The restart command
 
-The plugin SHALL expose `/autonomous:loop-restart`, taking the flags of `--restart-loop` and `--no-handoff`. After the hold at a restart, it SHALL execute the step runner once with `--restart-loop` and the other flags, and show its output except the start line. On any exit code other than 0 it SHALL end there. Otherwise it SHALL start the start line's command in the background and relay its notices as `/autonomous:loop --apply` does.
+The plugin SHALL expose `/autonomous:loop-restart`, taking the flags of `--restart-loop`, `--no-handoff` and `--next <m>`. After the hold at a restart, it SHALL execute the step runner once with `--restart-loop` and the other flags, and show its output except the start line. On any exit code other than 0 it SHALL end there, or with `--next <m>` keep relaying the loop. Otherwise it SHALL start the start line's command in the background and relay its notices as `/autonomous:loop --apply` does.
 
 #### Scenario: Restart by the person
 
@@ -266,7 +266,7 @@ The plugin SHALL expose `/autonomous:loop-restart`, taking the flags of `--resta
 
 ### Requirement: A hold at a restart
 
-`/autonomous:loop-restart` SHALL first execute the step runner with `--update-check --apply --json` and show its outcome line. When it carries a hold question and the command was not given `--no-handoff`, it SHALL ask it as `/autonomous:loop --apply` does; on `Use` it SHALL accept the hold and go on. On `Later`, any other answer, no way to ask, or `--no-handoff`, it SHALL end, leaving the loop running.
+`/autonomous:loop-restart` SHALL first execute the step runner with `--update-check --apply --json` and show its outcome line. When it carries a hold question and the command was not given `--no-handoff`, it SHALL ask it as `/autonomous:loop --apply` does; on `Use` it SHALL accept the hold and go on. On `Later`, any other answer, no way to ask, or `--no-handoff`, it SHALL end, leaving the loop running, or with `--next <m>` keep relaying it.
 
 #### Scenario: Restart of a held loop
 
@@ -280,8 +280,22 @@ The plugin SHALL expose `/autonomous:loop-restart`, taking the flags of `--resta
 
 #### Scenario: Unattended restart meets a hold
 
-- **WHEN** `/autonomous:loop-restart --no-handoff` runs and the update check carries a hold question
-- **THEN** nothing is asked, `--restart-loop` is not run, and the loop keeps running
+- **WHEN** the relay runs `/autonomous:loop-restart --no-handoff --next 7` and the update check carries a hold question
+- **THEN** nothing is asked or accepted, `--restart-loop` is not run, the loop keeps running, and the command waits for its notices with `--notices 7`
+
+### Requirement: Relaying a loop a restart left running
+
+`--next <m>` SHALL be the count of notices the relay that runs `/autonomous:loop-restart` has shown. Given it, where the command would end before starting a loop, it SHALL wait for the loop's notices with `--notices <m>` and relay them as `/autonomous:loop --apply` does, accepting no hold and stopping nothing.
+
+#### Scenario: Unattended restart that stops nothing
+
+- **WHEN** the relay runs `/autonomous:loop-restart --no-handoff --next 7` and `--restart-loop` prints `loop restart: waiting for you; nothing stopped` and exits with code 2
+- **THEN** the command starts no loop and waits for the live loop's notices with `--notices 7`
+
+#### Scenario: Unattended restart whose loop does not stop
+
+- **WHEN** the relay runs `/autonomous:loop-restart --no-handoff --next 7` and `--restart-loop` prints `loop restart: the loop did not stop within 9 minutes; nothing started` and exits with code 1
+- **THEN** the command starts no loop and waits for the loop's notices with `--notices 7`
 
 ### Requirement: Questions before a restart
 
@@ -313,12 +327,12 @@ Unless given `--no-handoff`, `/autonomous:loop-restart` SHALL ask the questions 
 
 ### Requirement: The relay answers a restart line
 
-While it relays notices, `/autonomous:loop --apply` and `/autonomous:loop-restart` SHALL, after showing a batch that holds a restart line, run `/autonomous:loop-restart --no-handoff` once instead of waiting again. A held update's line SHALL NOT start a restart.
+While it relays notices, `/autonomous:loop --apply` and `/autonomous:loop-restart` SHALL, after showing a batch that holds a restart line, run `/autonomous:loop-restart --no-handoff --next <m>` once, with the count that batch printed, instead of waiting again. A held update's line SHALL NOT start a restart.
 
 #### Scenario: Restart line relayed
 
 - **WHEN** the wait prints `11:00 ↻ update 2.7.0 → 2.8.0: restarting the loop · /reload-plugins to load it here` and `next: 7`
-- **THEN** the agent shows that line, does not wait again with `--notices 7`, and runs `/autonomous:loop-restart --no-handoff`
+- **THEN** the agent shows that line, does not wait again with `--notices 7`, and runs `/autonomous:loop-restart --no-handoff --next 7`
 
 #### Scenario: Held update relayed
 
