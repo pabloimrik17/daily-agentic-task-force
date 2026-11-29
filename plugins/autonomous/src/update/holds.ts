@@ -70,14 +70,14 @@ function unreadable(detail: string): UpdateHold[] {
     ];
 }
 
-// A missing or invalid file is one hold that cannot be accepted: an unreadable declaration is
-// never taken as permission.
+// A missing file declares no hold (a release from before holds); any other failure is one hold
+// that cannot be accepted: an unreadable declaration is never taken as permission.
 export async function readDeclaredHolds(copyDir: string): Promise<UpdateHold[]> {
     try {
         return parseHolds(await readFile(join(copyDir, HOLDS_FILE), "utf8"));
     } catch (error) {
         if (isMissing(error)) {
-            return unreadable(`${HOLDS_FILE} is missing`);
+            return [];
         }
         return unreadable(error instanceof Error ? error.message : String(error));
     }

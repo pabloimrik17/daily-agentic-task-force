@@ -879,10 +879,12 @@ A hold is pending while the installed copy declares it and the state directory
 does not record its acceptance. The comparison is with the machine, not with the
 copy that runs: after a reboot, Claude Code has already installed the held
 version and a new session loads it. An update check reports every pending hold
-whichever version it runs from. A file that is missing or invalid counts as one
-pending hold, `unreadable-holds`, whose reason says the update holds of the
-installed copy cannot be read. It is never accepted: an unreadable declaration is
-never taken as permission.
+whichever version it runs from. An installed copy without the file declares no
+hold: it is a version released before holds existed, which a rollback or a restart
+onto it must still reach. A file that exists and cannot be read or does not
+validate counts as one pending hold, `unreadable-holds`, whose reason says the
+update holds of the installed copy cannot be read. It is never accepted: an
+unreadable declaration is never taken as permission.
 
 **What a pending hold does.**
 
@@ -925,6 +927,10 @@ it. Restart each running loop by hand once:
 
 From then on, restarts follow each release. To keep the old behaviour, set
 `runner.updateCheckMinutes` to `0`.
+
+A version from before this release does not know `runner.updateCheckMinutes`
+and rejects a configuration that sets it. Before going back to such a version,
+remove the key from the configuration file.
 
 ## Triage questions mode
 

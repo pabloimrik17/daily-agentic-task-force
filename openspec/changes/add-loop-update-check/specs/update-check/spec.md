@@ -69,7 +69,7 @@ An update check SHALL compare the version of the copy it runs from with the inst
 
 ### Requirement: Update holds
 
-A release SHALL be able to declare update holds, each an id and the reason a person must act before a loop moves to that release. A hold SHALL be pending while the installed copy declares it and the state directory records no acceptance of it. An update check SHALL report every pending hold, whichever version the copy it runs from has.
+A release SHALL be able to declare update holds, each an id and the reason a person must act before a loop moves to that release. A hold SHALL be pending while the installed copy declares it and the state directory records no acceptance of it. An installed copy without an update holds file SHALL declare no hold; a file that cannot be read or does not validate SHALL count as one pending hold. An update check SHALL report every pending hold, whichever version the copy it runs from has.
 
 #### Scenario: Release that waits for a person
 
@@ -91,9 +91,14 @@ A release SHALL be able to declare update holds, each an id and the reason a per
 - **WHEN** the installed 2.9.0 no longer declares `qa-stage`, which was never accepted
 - **THEN** the check reports no hold
 
+#### Scenario: Release from before holds
+
+- **WHEN** the installed copy has no update holds file, as a version released before update holds existed
+- **THEN** the check reports no hold
+
 #### Scenario: Unreadable holds
 
-- **WHEN** the installed copy's update holds cannot be read
+- **WHEN** the installed copy's update holds file exists and cannot be read or does not validate
 - **THEN** the check reports one pending hold whose reason says the update holds of the installed copy cannot be read
 
 ### Requirement: Accepting a hold

@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -111,7 +111,7 @@ describe("outcomes and lines", () => {
 
     it("held: unreadable holds of the installed copy", async () => {
         await writeCopy(home, "2.8.0");
-        await rm(join(copyPath(home, "2.8.0"), "update-holds.json"));
+        await writeFile(join(copyPath(home, "2.8.0"), "update-holds.json"), "{ nope");
 
         const check = await applyCheck("2.8.0");
 

@@ -76,7 +76,13 @@ describe("update holds", () => {
         expect(await pending()).toEqual([]);
     });
 
+    it("declares no hold for a release from before holds", async () => {
+        expect(await readDeclaredHolds(copy)).toEqual([]);
+        expect(await pending()).toEqual([]);
+    });
+
     it("reports one hold when the declaration cannot be read", async () => {
+        await declare("{ nope");
         expect(await unreadableReason()).toMatch(
             /^the update holds of the installed copy cannot be read: .+/,
         );
@@ -104,6 +110,7 @@ describe("update holds", () => {
     });
 
     it("keeps the unreadable hold pending even when the accepted file lists it", async () => {
+        await declare("{ nope");
         await writeFile(
             join(state, ACCEPTED_FILE),
             JSON.stringify({ accepted: [UNREADABLE_HOLD_ID] }),

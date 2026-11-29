@@ -84,7 +84,7 @@ The state directory keeps `update-holds.accepted.json` (`{ "accepted": ["<id>", 
 
 Only `--update-check --apply --accept-hold <ids>` writes the file, and the commands run it only on a person's `Use` answer. The loop's process and `--no-handoff` never do. The question is composed by the runner, with the same shape as a handoff's question, so the command copies it verbatim.
 
-A file that is missing or does not validate counts as one pending hold, which cannot be accepted: an unreadable declaration is never taken as permission. A test validates the shipped file. The README's upgrade notes say when to add an entry, in place of "Stop the loop before installing".
+A file that exists and does not validate counts as one pending hold, which cannot be accepted: an unreadable declaration is never taken as permission. A missing file declares no hold: every release from this one on ships the file, so a copy without it is a version released before holds existed, which a rollback or a restart onto it must reach. A test validates the shipped file. The README's upgrade notes say when to add an entry, in place of "Stop the loop before installing".
 
 ### D9. The restart
 
@@ -128,4 +128,4 @@ After every iteration, whether checks are on or off, the loop reads `.orphaned_a
 
 ## Migration Plan
 
-The release that ships this change runs no check in loops started before it. Those loops are restarted by hand once (`/autonomous:loop-stop`, then `/autonomous:loop --apply`), and the README's upgrade note for this release says so. From that release on, restarts are automatic. Rolling back means reverting the release. A loop on this version then finds a lower installed version and restarts onto it, which a person who reverted wants.
+The release that ships this change runs no check in loops started before it. Those loops are restarted by hand once (`/autonomous:loop-stop`, then `/autonomous:loop --apply`), and the README's upgrade note for this release says so. From that release on, restarts are automatic. Rolling back means reverting the release. A loop on this version then finds a lower installed version and restarts onto it, which a person who reverted wants. A version from before this change rejects `runner.updateCheckMinutes` as an unknown key, so a configuration that sets it must drop it first.
