@@ -248,7 +248,7 @@ The plugin SHALL expose `/autonomous:loop-restart`, taking the flags of `--resta
 #### Scenario: No loop to restart
 
 - **WHEN** the user runs `/autonomous:loop-restart` and no loop is alive
-- **THEN** the session shows `loop stopped: not running` and exit code 2, and nothing else
+- **THEN** after the update check of the first step (its line, and its hold question when one is pending), the session shows `loop stopped: not running`, then `start one with /autonomous:loop --apply`, and exit code 2, and no loop starts
 
 ### Requirement: A hold at a restart
 
