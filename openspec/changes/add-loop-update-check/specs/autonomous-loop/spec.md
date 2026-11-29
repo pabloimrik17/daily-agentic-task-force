@@ -234,12 +234,21 @@ When its update check reports a pending hold, whatever its outcome, `--restart-l
 
 ### Requirement: The restart's start line
 
-Once the loop has ended, `--restart-loop` SHALL print `start: <command>`, the command line that runs the step runner with `--loop` and the restart arguments from the installed copy's directory, or from its own directory when the check found no other version, and exit with code 0. It SHALL start nothing itself.
+Once the loop has ended, `--restart-loop` SHALL print `start: <command>`, the command line that runs the step runner with `--loop` and the restart arguments from the installed copy's directory, or from the copy the next requirement names when the check read no installed version, and exit with code 0. It SHALL start nothing itself.
 
 #### Scenario: Restart on a new version
 
 - **WHEN** `--restart-loop` runs from 2.7.0, installs 2.8.0 and the loop ends
 - **THEN** it prints `start:` and a command that runs the step runner of 2.8.0 with `--loop` and the restart arguments, and exits with code 0
+
+### Requirement: A restart whose check read no installed version
+
+When the check that gives the start line is off, skipped, or failed before it read the install, `--restart-loop` SHALL start the loop again on its previous version: it SHALL print the start line of the directory the loop recorded, or of its own directory when none is recorded, and exit with code 0. When that copy declares a pending hold, it SHALL print `loop restart: waiting for you; the loop stopped and nothing started` instead of a start line and exit with code 2.
+
+#### Scenario: Restart with checks off
+
+- **WHEN** `runner.updateCheckMinutes` is 0, the loop recorded that it runs from 2.8.0, and `--restart-loop` runs from 2.7.0 and the loop ends
+- **THEN** it prints `update check off`, `loop stopped` and `start:` with a command that runs the step runner of 2.8.0, and exits with code 0
 
 ### Requirement: A restart after an iteration
 

@@ -1,9 +1,9 @@
 // `--restart-loop` (spec autonomous-loop, "Restarting the loop"; design D9): checks for an
 // update, sends the live loop one SIGTERM, waits for it to end, checks again when the run lock
 // kept the first check from running, and prints the line that starts it again, on the loop's
-// previous copy when that check found a hold or the 9 minutes leave no room for it. It starts
-// nothing itself: the command runs the `start:` line. Like `--stop-loop` it signals once, never
-// twice, and leaves a stale lock for the next loop.
+// previous copy when that check found a hold, read no installed version, or the 9 minutes leave
+// no room for it. It starts nothing itself: the command runs the `start:` line. Like
+// `--stop-loop` it signals once, never twice, and leaves a stale lock for the next loop.
 
 import { join } from "node:path";
 
@@ -178,6 +178,18 @@ async function startPrevious(check: UpdateCheck, flags: LoopFlags, io: RestartIo
     return 0;
 }
 
+const READ_NO_INSTALL: ReadonlySet<UpdateCheck["outcome"]> = new Set(["off", "skipped", "failed"]);
+
+// An off or skipped check, or one that failed before it read the install, saw no other version:
+// the loop starts again on the copy it recorded, not on this one, which can be older.
+async function startFrom(check: UpdateCheck, flags: LoopFlags, io: RestartIo) {
+    if (READ_NO_INSTALL.has(check.outcome) && check.installed === null) {
+        return startPrevious(check, flags, io);
+    }
+    io.stdout(startLine(check.root, flags));
+    return 0;
+}
+
 function recheckDue(check: UpdateCheck, io: RestartIo): boolean {
     return io.recheck !== undefined && (io.recheckDue?.() ?? check.outcome === "skipped");
 }
@@ -203,8 +215,7 @@ async function startAfterStop(
     if (again !== null && waitsForYou(again)) {
         return startPrevious(check, flags, io);
     }
-    io.stdout(startLine((again ?? check).root, flags));
-    return 0;
+    return startFrom(again ?? check, flags, io);
 }
 
 async function restartOwner(pid: number, io: RestartIo): Promise<number> {

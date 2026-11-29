@@ -868,13 +868,15 @@ update check with `--apply` and prints its line. A pending hold stops it there.
 Otherwise it sends the loop one SIGTERM, never a second, and waits up to 9
 minutes for it to end: an iteration in progress, a launch included, completes
 first. It then prints `loop stopped` and `start: <command>`, the command that
-runs the step runner of the installed copy with `--loop` and the arguments, or
-of its own copy when the check found no other version. When the first check was
+runs the step runner of the installed copy with `--loop` and the arguments.
+When the check read no installed version (off, skipped, or failed before it
+read the install), it starts the loop again on its previous version instead, as
+below. When the first check was
 skipped because an iteration held the run lock, it checks again after
 `loop stopped`, prints that line and takes the copy from it. That check runs
 only when 8 minutes of the 9 are left, its longest run; otherwise it prints
 `loop restart: no time left to check again; starting the previous version`.
-Either a pending hold or no time left starts the loop again on its previous
+A pending hold, no time left, or a check that read no installed version starts the loop again on its previous
 version, the copy recorded in `loop.args.json` or, when none is recorded, its
 own. When that copy declares a
 pending hold too, nothing starts, and `/autonomous:loop --apply` asks it. It

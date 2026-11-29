@@ -176,7 +176,7 @@ describe("restartLoop second check within the 9 minutes", () => {
         expect(r.clock.elapsed()).toBeLessThan(BASH_TIMEOUT_MS);
     });
 
-    it("starts its own copy when the first check was skipped for another reason and no second is due", async () => {
+    it("starts the recorded copy when the first check was skipped for another reason and no second is due", async () => {
         const first = updateResult("skipped"); // not an installed copy: the run lock was free
         const r = await lateRestart(RESTART_WAIT_MS - 10_000, first, {
             recheck: () => Promise.resolve(null),
@@ -185,6 +185,6 @@ describe("restartLoop second check within the 9 minutes", () => {
 
         expect(r.code).toBe(0);
         expect(r.out).not.toContain(NO_TIME);
-        expect(r.out.at(-1)).toBe(startOf(first.root));
+        expect(r.out.at(-1)).toBe(startOf(r.recorded));
     });
 });
