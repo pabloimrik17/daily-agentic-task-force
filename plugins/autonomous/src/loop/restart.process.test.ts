@@ -10,6 +10,7 @@ import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { config } from "../label-triage/test-fixtures.ts";
+import { ACCEPTED_FILE, readDeclaredHolds } from "../update/holds.ts";
 
 const run = promisify(execFile);
 const PLUGIN = join(import.meta.dirname, "..", "..");
@@ -44,14 +45,20 @@ function tempDir(prefix: string): string {
     return dir;
 }
 
-// The state and configuration of one test: checks turned off.
-function environment(): { state: string; env: NodeJS.ProcessEnv } {
+// The state and configuration of one test: checks turned off, and every hold the shipped
+// update-holds.json declares already accepted, so a declared hold cannot change the output.
+async function environment(): Promise<{ state: string; env: NodeJS.ProcessEnv }> {
     const state = tempDir("autonomous-restart-process-");
     const configPath = join(state, "config.json");
     const base = config();
     writeFileSync(
         configPath,
         JSON.stringify({ ...base, runner: { ...base.runner, updateCheckMinutes: 0 } }),
+    );
+    const declared = await readDeclaredHolds(PLUGIN);
+    writeFileSync(
+        join(state, ACCEPTED_FILE),
+        JSON.stringify({ accepted: declared.map((hold) => hold.id) }),
     );
     return {
         state,
@@ -78,7 +85,7 @@ function holdLoop(env: NodeJS.ProcessEnv): Promise<void> {
 
 describe("--restart-loop against a real loop process", () => {
     it("stops the loop and prints the line that starts it with its recorded flags", async () => {
-        const { state, env } = environment();
+        const { state, env } = await environment();
         await holdLoop(env);
         writeFileSync(
             join(state, "loop.args.json"),
@@ -99,7 +106,7 @@ describe("--restart-loop against a real loop process", () => {
     }, 30_000);
 
     it("says the loop is not running, with code 2, when none is alive", async () => {
-        const { env } = environment();
+        const { env } = await environment();
 
         const failed = await run("bun", [RUN, "--restart-loop"], { env }).catch(
             (error: unknown) => error as { code: number; stdout: string },
