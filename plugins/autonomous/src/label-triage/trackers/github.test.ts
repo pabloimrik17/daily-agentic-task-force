@@ -455,6 +455,55 @@ describe("githubTracker", () => {
         });
     });
 
+    describe("closeTask", () => {
+        it("closes the issue as completed with the exact argv", async () => {
+            const exec = fakeExec(() => ({ ok: true, stdout: "" }));
+            const result = await githubTracker(exec, CONFIG).closeTask("pabloimrik17/monolab#296");
+
+            expect(exec.calls).toEqual([
+                [
+                    "issue",
+                    "close",
+                    "296",
+                    "--repo",
+                    "pabloimrik17/monolab",
+                    "--reason",
+                    "completed",
+                ],
+            ]);
+            expect(result).toEqual({ ok: true, value: undefined });
+        });
+
+        it("succeeds for an issue that is already closed, as gh exits 0 on it", async () => {
+            const exec = fakeExec(() => ({
+                ok: true,
+                stdout: "Issue pabloimrik17/monolab#296 (oxfmt: fix things) is already closed",
+            }));
+            const result = await githubTracker(exec, CONFIG).closeTask("pabloimrik17/monolab#296");
+
+            expect(exec.calls).toHaveLength(1);
+            expect(result).toEqual({ ok: true, value: undefined });
+        });
+
+        it("reports a CLI error naming the command", async () => {
+            const exec = fakeExec(() => ({ ok: false, error: "gh failed: HTTP 403" }));
+            const result = await githubTracker(exec, CONFIG).closeTask("pabloimrik17/monolab#296");
+
+            expect(result).toEqual({
+                ok: false,
+                error: "gh issue close 296 --repo pabloimrik17/monolab --reason completed: gh failed: HTTP 403",
+            });
+        });
+
+        it("errors on a malformed id", async () => {
+            const exec = fakeExec(() => ({ ok: true, stdout: "" }));
+            const result = await githubTracker(exec, CONFIG).closeTask("no-hash");
+
+            expect(exec.calls).toEqual([]);
+            expect(result).toEqual({ ok: false, error: "no-hash is not a valid GitHub task id" });
+        });
+    });
+
     describe("listLabels", () => {
         it("lists labels per repo with the exact argv", async () => {
             const exec = fakeExec(() => ({

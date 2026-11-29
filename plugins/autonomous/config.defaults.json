@@ -2,7 +2,13 @@
     "sessions": { "tool": "claude", "profile": null, "binary": null },
     "workspace": { "root": "~/WebstormProjects" },
     "naming": { "model": "haiku", "effort": "low" },
-    "runner": { "grills": 1, "parallel": 2, "intervalMinutes": 10, "updateCheckMinutes": 60 },
+    "runner": {
+        "grills": 1,
+        "parallel": 2,
+        "merges": 2,
+        "intervalMinutes": 10,
+        "updateCheckMinutes": 60
+    },
     "review": {
         "tiers": {
             "S": { "maxLines": 150, "maxFiles": 5 },
@@ -73,5 +79,6 @@
                 }
             ]
         }
-    }
+    },
+    "merge": { "method": "squash", "askAgainIterations": 10 }
 }

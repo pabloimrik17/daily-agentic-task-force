@@ -381,6 +381,58 @@ describe("beadsTracker", () => {
         });
     });
 
+    describe("closeTask", () => {
+        it("closes the task with the exact argv", async () => {
+            const exec = fakeExec(() => ({ ok: true, stdout: "" }));
+            const result = await beadsTracker(exec, CONFIG).closeTask("agentic-task-kc2.29");
+
+            expect(exec.calls).toEqual([["-C", "/repo/.beads", "close", "agentic-task-kc2.29"]]);
+            expect(result).toEqual({ ok: true, value: undefined });
+        });
+
+        it("succeeds for a task that is already closed, even when bd refuses to close it again", async () => {
+            const exec = fakeExec((args) =>
+                args.includes("close")
+                    ? { ok: false, error: "bd failed: issue is already closed" }
+                    : {
+                          ok: true,
+                          stdout: JSON.stringify([{ ...LIST_FIXTURE[0], status: "closed" }]),
+                      },
+            );
+            const result = await beadsTracker(exec, CONFIG).closeTask("agentic-task-kc2.29");
+
+            expect(exec.calls).toEqual([
+                ["-C", "/repo/.beads", "close", "agentic-task-kc2.29"],
+                ["-C", "/repo/.beads", "show", "agentic-task-kc2.29", "--json"],
+            ]);
+            expect(result).toEqual({ ok: true, value: undefined });
+        });
+
+        it("reports the close failure naming its command when the task is still open", async () => {
+            const exec = fakeExec((args) =>
+                args.includes("close")
+                    ? { ok: false, error: "bd failed: boom" }
+                    : { ok: true, stdout: JSON.stringify([LIST_FIXTURE[0]]) },
+            );
+            const result = await beadsTracker(exec, CONFIG).closeTask("agentic-task-kc2.29");
+
+            expect(result).toEqual({
+                ok: false,
+                error: "bd close agentic-task-kc2.29: bd failed: boom",
+            });
+        });
+
+        it("reports the close failure when the task cannot be read back either", async () => {
+            const exec = fakeExec(() => ({ ok: false, error: "bd CLI not found on PATH" }));
+            const result = await beadsTracker(exec, CONFIG).closeTask("agentic-task-kc2.29");
+
+            expect(result).toEqual({
+                ok: false,
+                error: "bd close agentic-task-kc2.29: bd CLI not found on PATH",
+            });
+        });
+    });
+
     describe("createLabel", () => {
         it("always refuses: beads needs no label creation", async () => {
             const exec = fakeExec(() => ({ ok: true, stdout: "" }));

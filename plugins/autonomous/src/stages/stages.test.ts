@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { launchStep } from "../attempts/launch.ts";
-import { ATTEMPT_SCHEMA, type AttemptRecord } from "../attempts/record.ts";
+import { ATTEMPT_SCHEMA, type AttemptRecord, parseAttemptId } from "../attempts/record.ts";
 import { tempState } from "../attempts/test-fixtures.ts";
 import { workTask } from "../select/test-fixtures.ts";
 import type { SessionSpec } from "../sessions/manager.ts";
@@ -16,7 +16,7 @@ import { implementStage } from "./implement/stage.ts";
 import { proposalStage } from "./proposal/stage.ts";
 import { expectedMarker } from "./prompt.ts";
 import { STAGES, stageFor } from "./registry.ts";
-import type { StagePromptInput } from "./stage.ts";
+import { isStageId, STAGE_IDS, type StagePromptInput } from "./stage.ts";
 import { selectedLaunch, stageEnv } from "./test-fixtures.ts";
 import { testStage } from "./test.ts";
 import { verifyStage } from "./verify/stage.ts";
@@ -85,6 +85,22 @@ describe("the stage registry", () => {
         expect([...STAGES.values()].filter((stage) => "roundEnded" in stage)).toEqual([
             externalReviewStage,
         ]);
+    });
+});
+
+describe("the declared stages", () => {
+    it("Record naming ready-to-merge: the stage is declared, so a record naming it is read whether or not a build implements it", () => {
+        expect(isStageId("ready-to-merge")).toBe(true);
+        expect(STAGE_IDS.at(-1)).toBe("ready-to-merge");
+        expect(parseAttemptId("linear:DOT-121:ready-to-merge:1")).toMatchObject({
+            stage: "ready-to-merge",
+            attempt: 1,
+        });
+    });
+
+    it("Stage that asks no merge: only ready-to-merge may declare the check of a deferred merge", () => {
+        const declaring = [...STAGES.values()].filter((stage) => "deferred" in stage);
+        expect(declaring.every((stage) => stage.id === "ready-to-merge")).toBe(true);
     });
 });
 

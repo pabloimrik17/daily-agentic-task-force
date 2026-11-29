@@ -2,7 +2,7 @@
 
 ## 1. Baseline
 
-- [ ] 1.1 Verify the starting point: `bun run test`, `bun run typecheck`, `bun run lint:fallow` and `bun run lint:markdownlint` pass before any code change, and the branch already holds the grill's documents (glossary terms Ready to merge, Merge slot, Work slot, Wrap-up and Stage label; the consequence added to ADR 0004). Verify by running the four commands and reading the two files.
+- [x] 1.1 Verify the starting point: `bun run test`, `bun run typecheck`, `bun run lint:fallow` and `bun run lint:markdownlint` pass before any code change, and the branch already holds the grill's documents (glossary terms Ready to merge, Merge slot, Work slot, Wrap-up and Stage label; the consequence added to ADR 0004). Verify by running the four commands and reading the two files.
 - [ ] 1.2 Confirm with the user that `add-external-review-stage` is archived, or will be before this change (design D13). Verify that `openspec/specs/` holds its requirements, or record the user's answer in the stage summary.
 
 ## 2. Configuration
@@ -11,8 +11,8 @@
 
 ## 3. Ports
 
-- [ ] 3.1 Add `findAny` and `merge` to the pull-request port and its GitHub adapter, and the pull request's state and `mergeStateStatus` to `state`, retrying `UNKNOWN` with the read-back delays (design D2, D3). Verify with `github.test.ts` on a fake `Exec`: the command or query of each operation, an open, a merged and a closed pull request, each merge state, `UNKNOWN` settling on a retry and staying unreadable, and a failed call reported with its label. Fixtures come from real responses with every machine and account detail removed.
-- [ ] 3.2 Add `closeTask` to the tracker port and its Linear, Beads and GitHub adapters (design D3). Verify with each adapter's test on a fake `Exec`: the command, the Linear completed state read from the team, an already closed task, and a failed call naming its command.
+- [x] 3.1 Add `findAny` and `merge` to the pull-request port and its GitHub adapter, and the pull request's state and `mergeStateStatus` to `state`, retrying `UNKNOWN` with the read-back delays (design D2, D3). Verify with `github.test.ts` on a fake `Exec`: the command or query of each operation, an open, a merged and a closed pull request, each merge state, `UNKNOWN` settling on a retry and staying unreadable, and a failed call reported with its label. Fixtures come from real responses with every machine and account detail removed.
+- [x] 3.2 Add `closeTask` to the tracker port and its Linear, Beads and GitHub adapters (design D3). Verify with each adapter's test on a fake `Exec`: the command, the Linear completed state read from the team, an already closed task, and a failed call naming its command.
 
 ## 4. Merge guards
 
@@ -25,9 +25,9 @@
 
 ## 6. The stage
 
-- [ ] 6.1 Add `ready-to-merge` to `STAGE_IDS` and the attempt schema, and the optional `deferred` check to the stage contract. Verify with `attempts/record.test.ts` and `stages.test.ts`, one test per scenario of the stage-sessions delta "An attempt".
+- [x] 6.1 Add `ready-to-merge` to `STAGE_IDS` and the attempt schema, and the optional `deferred` check to the stage contract. Verify with `attempts/record.test.ts` and `stages.test.ts`, one test per scenario of the stage-sessions delta "An attempt".
 - [ ] 6.2 Implement `stages/ready-to-merge/` (design D12): prerequisites, the change reading, the agent arguments, the completion checks and the prompt, and register it. Verify with `ready-to-merge.test.ts`, one test per scenario of "The ready to merge stage", "What the prerequisites read reaches the question", "The ready to merge prompt", "The stage never merges by hand and never changes the branch" and "Ready to merge completion".
-- [ ] 6.3 Accept the marker outcome `deferred` in `attempts/result.ts` and reconcile (design D6). Verify with `result.test.ts` and `reconcile.test.ts`, one test per scenario of the stage-sessions delta "Completion needs two proofs" and of "A deferred merge completes its attempt".
+- [x] 6.3 Accept the marker outcome `deferred` in `attempts/result.ts` and reconcile (design D6). Verify with `result.test.ts` and `reconcile.test.ts`, one test per scenario of the stage-sessions delta "Completion needs two proofs" and of "A deferred merge completes its attempt".
 
 ## 7. The merge
 

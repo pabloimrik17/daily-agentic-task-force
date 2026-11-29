@@ -11,8 +11,7 @@ import type { ExternalReviewConfig } from "../review-bots/types.ts";
 import type { WorkTask } from "../select/types.ts";
 import type { SessionTool } from "../sessions/manager.ts";
 
-// Every stage an attempt may name: `test` and the stage labels, except `ready-to-merge`,
-// where no session ever runs.
+// Every stage an attempt may name: `test` and the stage labels.
 export const STAGE_IDS = [
     "test",
     "grill-me",
@@ -23,6 +22,7 @@ export const STAGE_IDS = [
     "qa",
     "external-review",
     "wrap-up",
+    "ready-to-merge",
 ] as const;
 
 export type StageId = (typeof STAGE_IDS)[number];
@@ -94,6 +94,10 @@ export interface Stage {
     // The tracker check of an attempt whose marker reports `round-ended`; a stage without it never
     // accepts that outcome.
     roundEnded?(task: TrackerTask): boolean;
+    // The tracker check of an attempt whose marker reports `deferred` (a merge answered Later);
+    // reconcile also needs the attempt's record of that answer. A stage without it never accepts
+    // that outcome.
+    deferred?(task: TrackerTask): boolean;
 }
 
 // The model and effort of grill-me and the OpenSpec stages; DOT-119 replaces the fixed model. No

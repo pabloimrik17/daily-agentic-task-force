@@ -30,6 +30,7 @@ import {
     writeJsonAtomic,
     writeRecord,
 } from "./state.ts";
+import { writeTransitioned } from "../transition/transitioned.ts";
 import { fakeSessions, record, tempState } from "./test-fixtures.ts";
 
 const AT = NOW.toISOString();
@@ -540,6 +541,115 @@ describe("reconcile: an ended round completes its attempt", () => {
             marker: {
                 ok: false,
                 reason: 'result marker outcome is "round-ended", expected "completed"',
+            },
+            action: "observed",
+        });
+    });
+});
+
+describe("reconcile: a deferred merge completes its attempt", () => {
+    const MERGE: AttemptId = "linear:DOT-121:ready-to-merge:1";
+
+    // A stage that declares the check of a deferred merge: reconcile reads the registry, which holds
+    // no ready-to-merge stage until that stage registers one.
+    const mergeStage: Stage = {
+        ...testStage,
+        id: "ready-to-merge",
+        completed: ({ closed }) => closed,
+        deferred: ({ labels }) => labels.includes("ready-to-merge"),
+    };
+    let registered: Stage | undefined;
+
+    beforeEach(() => {
+        registered = STAGES.get("ready-to-merge");
+        (STAGES as Map<string, Stage>).set("ready-to-merge", mergeStage);
+    });
+
+    afterEach(() => {
+        const stages = STAGES as Map<string, Stage>;
+        if (registered === undefined) {
+            stages.delete("ready-to-merge");
+        } else {
+            stages.set("ready-to-merge", registered);
+        }
+    });
+
+    async function deferred(answer: string[] | null, labels = ["taken", "ready-to-merge"]) {
+        await given(
+            record({
+                id: MERGE,
+                stage: "ready-to-merge",
+                task: { source: "linear", id: "DOT-121", title: "Ready to merge" },
+            }),
+        );
+        await marker(MERGE, MERGE, "deferred");
+        if (answer !== null) {
+            await writeTransitioned(attemptDir(state, MERGE), answer, NOW, "human");
+        }
+        return trackers([], { linear: [task("linear", "DOT-121", labels)] });
+    }
+
+    const run = (fakes: Trackers, status = "idle") =>
+        reconcileStep.run(
+            context({
+                sessions: fakeSessions({
+                    observe: () => ok(seen(status)),
+                    capture: () => ok("pane"),
+                    remove: () => ok(undefined),
+                }),
+                trackers: fakes,
+            }),
+        );
+
+    it("Merge deferred: finalises the attempt, frees the slot and keeps ready-to-merge", async () => {
+        const fakes = await deferred(["later"]);
+        const result = await run(fakes);
+        expect(result.data.attempts[0]).toMatchObject({
+            marker: { ok: true },
+            state: "completed",
+            action: "finalised",
+            stageNow: "ready-to-merge",
+        });
+        expect((await stored(MERGE)).taken.removed).toBe(AT);
+        const after = await fakes.linear.readTask("DOT-121");
+        expect(after.ok && after.value.labels).toEqual(["ready-to-merge"]);
+    });
+
+    it("Deferred without a recorded answer: is not completed and is retained when its session ends", async () => {
+        const open = await deferred(null);
+        const waiting = await run(open);
+        expect(waiting.data.attempts[0]).toMatchObject({
+            marker: { ok: true },
+            action: "observed",
+        });
+        expect((await stored(MERGE)).state).toBe("started");
+        const stopped = await run(open, "stopped");
+        expect(stopped.data.attempts[0]).toMatchObject({ state: "retained", action: "retained" });
+        expect((await stored(MERGE)).retained?.reason).toBe(
+            "session stopped; deferred merge has no record of the answer later",
+        );
+    });
+
+    it("Deferred with a record of another answer: is not completed", async () => {
+        const result = await run(await deferred(["merge@4f2a9c1"]));
+        expect(result.data.attempts[0]).toMatchObject({ state: "started", action: "observed" });
+    });
+
+    it("Deferred after the task left ready-to-merge: is not completed", async () => {
+        const result = await run(await deferred(["later"], ["taken", "wrap-up"]));
+        expect(result.data.attempts[0]).toMatchObject({ state: "started", action: "observed" });
+    });
+
+    it("Deferred in a stage that asks no merge: counts the marker as absent and reports it", async () => {
+        const verify = record({ id: "linear:DOT-109:verify:1", stage: "verify" });
+        await given(verify);
+        await marker(verify.id, verify.id, "deferred");
+        const result = await run(trackers([], { linear: [task("linear", "DOT-109", ["verify"])] }));
+        expect(result.data.attempts[0]).toMatchObject({
+            state: "started",
+            marker: {
+                ok: false,
+                reason: 'result marker outcome is "deferred", expected "completed"',
             },
             action: "observed",
         });

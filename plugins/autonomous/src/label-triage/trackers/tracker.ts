@@ -33,6 +33,8 @@ export interface Tracker {
     // it leaves and the autonomy it replaces; label triage removes `triage-me` and only
     // that. Removing a label the task does not carry is tracker-defined: read the task first.
     removeLabel(id: string, label: string): Promise<TrackerResult<void>>;
+    // Closes the task as done; a task that is already closed succeeds.
+    closeTask(id: string): Promise<TrackerResult<void>>;
     updateDescription(id: string, file: string): Promise<TrackerResult<void>>; // file: path of the new description
     addComment(id: string, file: string): Promise<TrackerResult<void>>; // file: path of the comment body
     readComments(id: string): Promise<TrackerResult<string[]>>; // comment bodies, oldest first

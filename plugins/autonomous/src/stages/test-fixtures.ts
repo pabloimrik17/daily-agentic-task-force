@@ -200,6 +200,8 @@ interface ExternalFacts {
 }
 
 const READY_STATE: PullRequestState = {
+    state: "OPEN",
+    mergeStateStatus: "CLEAN",
     draft: false,
     head: { sha: "0ddba11", committedAt: "2026-01-01T00:00:00Z" },
     readyAt: null,

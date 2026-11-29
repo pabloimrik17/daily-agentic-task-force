@@ -12,6 +12,7 @@ import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
 import type { Observed, SessionManager } from "../sessions/manager.ts";
 import { FINDINGS_FILE, PUBLISH_RECEIPT_FILE, readPublishReceipt } from "../publish/receipt.ts";
+import { answeredLater } from "../merge/deferred.ts";
 import { STAGES } from "../stages/registry.ts";
 import type { Stage, StageId } from "../stages/stage.ts";
 import { exists, isCurrentFindings } from "../transition/receipt.ts";
@@ -293,9 +294,17 @@ interface Proofs {
     error: string | null; // the tracker read that failed
 }
 
-// Only a stage that declares the check of an ended round accepts that outcome (design D11).
+// Only a stage that declares the check of an ended round accepts that outcome (design D11), and
+// only one that declares the check of a deferred merge accepts `deferred` (design D6).
 function acceptedOutcomes(stage: Stage | undefined): MarkerOutcome[] {
-    return stage?.roundEnded === undefined ? ["completed"] : ["completed", "round-ended"];
+    const accepted: MarkerOutcome[] = ["completed"];
+    if (stage?.roundEnded !== undefined) {
+        accepted.push("round-ended");
+    }
+    if (stage?.deferred !== undefined) {
+        accepted.push("deferred");
+    }
+    return accepted;
 }
 
 async function checkProofs(r: Reconciler, record: AttemptRecord): Promise<Proofs> {
@@ -324,7 +333,8 @@ function stageOf({ closed, labels }: TrackerTask): ReconciledAttempt["stageNow"]
 }
 
 // null when the stage's own tracker check holds, and for an ended round when both receipts do
-// too; an unregistered stage never holds.
+// too, and for a deferred merge when the attempt holds the answer `later`; an unregistered stage
+// never holds.
 async function completionFailure(
     r: Reconciler,
     record: AttemptRecord,
@@ -335,19 +345,36 @@ async function completionFailure(
     if (failure !== null || outcome === "completed") {
         return failure;
     }
-    return receiptsFailure(attemptDir(r.state, record.id));
+    const dir = attemptDir(r.state, record.id);
+    return outcome === "round-ended" ? receiptsFailure(dir) : laterFailure(dir);
 }
+
+// The check each outcome needs of the tracker, and its name for the reason.
+const TRACKER_CHECKS: Record<
+    MarkerOutcome,
+    [string, (stage: Stage, task: TrackerTask) => boolean]
+> = {
+    completed: ["check", (stage, task) => stage.completed(task)],
+    "round-ended": ["ended-round check", (stage, task) => stage.roundEnded?.(task) === true],
+    deferred: ["deferred check", (stage, task) => stage.deferred?.(task) === true],
+};
 
 function stageCheck(stage: StageId, task: TrackerTask, outcome: MarkerOutcome): string | null {
     const implementation = STAGES.get(stage);
     if (implementation === undefined) {
         return `stage ${stage} has no implementation`;
     }
-    if (outcome === "round-ended") {
-        const ended = implementation.roundEnded?.(task) === true;
-        return ended ? null : `stage ${stage} ended-round check does not hold`;
+    const [name, holds] = TRACKER_CHECKS[outcome];
+    return holds(implementation, task) ? null : `stage ${stage} ${name} does not hold`;
+}
+
+// Design D6: the deferred merge counts only with the record of the answer `later` in the attempt.
+async function laterFailure(dir: string): Promise<string | null> {
+    const later = await answeredLater(dir);
+    if (!later.ok) {
+        return later.error;
     }
-    return implementation.completed(task) ? null : `stage ${stage} check does not hold`;
+    return later.value ? null : "deferred merge has no record of the answer later";
 }
 
 // Design D11: an ended round needs the persistence receipt and a publish receipt whose digest is

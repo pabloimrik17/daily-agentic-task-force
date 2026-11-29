@@ -28,6 +28,8 @@ export function minutesAfter(iso: string, minutes: number): Date {
 
 export function prState(change: Partial<PullRequestState> = {}): PullRequestState {
     return {
+        state: "OPEN",
+        mergeStateStatus: "CLEAN",
         draft: false,
         head: { sha: HEAD, committedAt: COMMITTED_AT },
         readyAt: null,

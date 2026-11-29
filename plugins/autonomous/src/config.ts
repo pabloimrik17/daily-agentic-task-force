@@ -3,7 +3,7 @@
 // the plugin, validated strictly. A missing file, a missing required field, a
 // mistyped field or an unknown field is an error naming the path, never a
 // default. The one exception is the optional `sessions`, `workspace`,
-// `naming`, `runner` and `review` blocks: a key absent from the file takes the shipped
+// `naming`, `runner`, `review` and `merge` blocks: a key absent from the file takes the shipped
 // default, and the load records which keys did (design D13; review-team design D12).
 
 import { readFileSync } from "node:fs";
@@ -99,9 +99,17 @@ interface WorkspaceConfig {
 
 type NamingConfig = SelectionConfig;
 
+export type MergeMethod = "merge" | "squash" | "rebase";
+
+export interface MergeConfig {
+    method: MergeMethod; // how a pull request is merged
+    askAgainIterations: number; // iterations of the loop a task asked later waits
+}
+
 export interface RunnerConfig {
     grills: number; // grill slots: open attempts at the grill-me stage
     parallel: number; // work slots: open attempts at any other stage
+    merges: number; // merge slots: open attempts at the ready-to-merge stage
     intervalMinutes: number; // time between two iterations of the loop
     updateCheckMinutes: number; // time between two update checks of the loop; 0 turns them off
 }
@@ -116,6 +124,7 @@ export interface AutonomousConfig {
     naming: NamingConfig;
     runner: RunnerConfig;
     review: ReviewConfig;
+    merge: MergeConfig;
 }
 
 // The shipped values of the optional blocks, as the JSON file holds them.
@@ -125,6 +134,7 @@ interface ConfigDefaults {
     naming: Json;
     runner: Json;
     review: Json;
+    merge: Json;
 }
 
 // `missing` marks the failure of a file that does not exist, for the one consumer that
@@ -211,6 +221,7 @@ function config(
             "naming",
             "runner",
             "review",
+            "merge",
         ],
         "$",
     );
@@ -246,7 +257,9 @@ function config(
 const SESSIONS_KEYS = ["tool", "profile", "binary"];
 const WORKSPACE_KEYS = ["root"];
 const NAMING_KEYS = ["model", "effort"];
-const RUNNER_KEYS = ["grills", "parallel", "intervalMinutes", "updateCheckMinutes"];
+const RUNNER_KEYS = ["grills", "parallel", "merges", "intervalMinutes", "updateCheckMinutes"];
+const MERGE_KEYS = ["method", "askAgainIterations"];
+const MERGE_METHODS: readonly string[] = ["merge", "squash", "rebase"];
 const REVIEW_KEYS = ["tiers", "team", "security", "external"];
 const EXTERNAL_KEYS = ["waitMinutes", "answerWaitMinutes", "rounds", "bots"];
 
@@ -307,7 +320,7 @@ function optionalConfig(
     root: Json,
     defaults: ConfigDefaults,
     home: string,
-): Pick<AutonomousConfig, "sessions" | "workspace" | "naming" | "runner" | "review"> & {
+): Pick<AutonomousConfig, "sessions" | "workspace" | "naming" | "runner" | "review" | "merge"> & {
     defaulted: string[];
 } {
     const defaulted: string[] = [];
@@ -317,12 +330,14 @@ function optionalConfig(
     const runner = overlay(root, "runner", RUNNER_KEYS, defaults, defaulted);
     const review = overlay(root, "review", REVIEW_KEYS, defaults, defaulted);
     const external = "review" in root ? overlayExternal(root, review, defaults, defaulted) : review;
+    const merge = overlay(root, "merge", MERGE_KEYS, defaults, defaulted);
     return {
         sessions: sessionsConfig(sessions, "$.sessions"),
         workspace: workspaceConfig(workspace, "$.workspace", home),
         naming: modelSettings(naming, "$.naming"),
         runner: runnerConfig(runner, "$.runner"),
         review: reviewConfig(external, "$.review"),
+        merge: mergeConfig(merge, "$.merge"),
         defaulted,
     };
 }
@@ -379,8 +394,16 @@ function runnerConfig(entry: Json, path: string): RunnerConfig {
     return {
         grills: integerAtLeast(entry, "grills", path, 0),
         parallel: integerAtLeast(entry, "parallel", path, 0),
+        merges: integerAtLeast(entry, "merges", path, 0),
         intervalMinutes: integerAtLeast(entry, "intervalMinutes", path, 1),
         updateCheckMinutes: integerAtLeast(entry, "updateCheckMinutes", path, 0),
+    };
+}
+
+function mergeConfig(entry: Json, path: string): MergeConfig {
+    return {
+        method: oneOf(entry, "method", path, MERGE_METHODS) as MergeMethod,
+        askAgainIterations: integerAtLeast(entry, "askAgainIterations", path, 1),
     };
 }
 
@@ -396,13 +419,18 @@ function expandHome(value: string, home: string): string {
 function readDefaults(): ConfigDefaults {
     try {
         const root = object(JSON.parse(readFileSync(DEFAULTS_PATH, "utf8")), "$");
-        rejectUnknownKeys(root, ["sessions", "workspace", "naming", "runner", "review"], "$");
+        rejectUnknownKeys(
+            root,
+            ["sessions", "workspace", "naming", "runner", "review", "merge"],
+            "$",
+        );
         const defaults = {
             sessions: object(root.sessions, "$.sessions"),
             workspace: object(root.workspace, "$.workspace"),
             naming: object(root.naming, "$.naming"),
             runner: object(root.runner, "$.runner"),
             review: object(root.review, "$.review"),
+            merge: object(root.merge, "$.merge"),
         };
         optionalConfig({}, defaults, "/");
         return defaults;

@@ -194,6 +194,21 @@ export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
             return editLabel(exec, id, "--remove-label", label);
         },
 
+        // `gh issue close` on a closed issue only says so and exits 0.
+        closeTask(id: string): Promise<TrackerResult<void>> {
+            return onIssue(id, (repo, number) =>
+                run(exec, `gh issue close ${number} --repo ${repo} --reason completed`, [
+                    "issue",
+                    "close",
+                    number,
+                    "--repo",
+                    repo,
+                    "--reason",
+                    "completed",
+                ]),
+            );
+        },
+
         updateDescription(id: string, file: string): Promise<TrackerResult<void>> {
             return onIssue(id, (repo, number) =>
                 run(exec, `gh issue edit ${number} --repo ${repo} --body-file ${file}`, [

@@ -1873,6 +1873,7 @@ function fakePullRequests(log: string[]): PullRequests {
     return {
         defaultBranch: () => ok("defaultBranch", "main"),
         find: () => ok("find", null),
+        findAny: () => ok("findAny", null),
         ahead: () => ok("ahead", 1),
         commitsSince: () => ok("commitsSince", []),
         emptyCommit: () => ok("emptyCommit", undefined),
@@ -1890,11 +1891,14 @@ function fakePullRequests(log: string[]): PullRequests {
         unresolve: () => ok("unresolve", undefined),
         state: () =>
             ok("state", {
+                state: "OPEN" as const,
+                mergeStateStatus: "CLEAN",
                 draft: false,
                 head: { sha: "0ddba11", committedAt: "2026-11-25T09:00:00Z" },
                 readyAt: null,
             }),
         ready: () => ok("ready", undefined),
+        merge: () => ok("merge", undefined),
         checkRuns: () => ok("checkRuns", []),
         reviews: () => ok("reviews", []),
         dismiss: () => ok("dismiss", undefined),
@@ -2648,6 +2652,7 @@ describe("main configuration defaults", () => {
         "naming.effort",
         "runner.grills",
         "runner.parallel",
+        "runner.merges",
         "runner.intervalMinutes",
         "runner.updateCheckMinutes",
     ];

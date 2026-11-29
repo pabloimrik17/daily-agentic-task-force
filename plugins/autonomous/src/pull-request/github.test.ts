@@ -1,14 +1,20 @@
 import { expect, it, vi } from "vitest";
 import type { Exec, ExecResult } from "../exec.ts";
 import { threadMarker } from "../publish/markers.ts";
+import { READ_BACK_DELAYS_MS, READ_BACK_TRIES, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
 import { gitHubPullRequests, hookedTimeoutMs } from "./github.ts";
 import checkRunsFixture from "./fixtures/check-runs.json";
 import comments from "./fixtures/pr-view-comments.json";
+import blockedState from "./fixtures/pr-state-blocked.json";
+import closedState from "./fixtures/pr-state-closed.json";
 import draftState from "./fixtures/pr-state-draft.json";
+import mergedState from "./fixtures/pr-state-merged.json";
+import unknownState from "./fixtures/pr-state-unknown.json";
 import readyState from "./fixtures/pr-state-ready.json";
 import reviewsFixture from "./fixtures/reviews.json";
 import emptyList from "./fixtures/pr-list-empty.json";
+import anyList from "./fixtures/pr-list-any.json";
 import list from "./fixtures/pr-list.json";
 import repoView from "./fixtures/repo-view.json";
 import reviewThreads from "./fixtures/review-threads.json";
@@ -258,7 +264,9 @@ function scripted(...replies: ExecResult[]) {
         gh.mockResolvedValueOnce(reply);
     }
     const unused = vi.fn<Exec>();
-    return { gh, port: gitHubPullRequests({ gh, git: unused, hooked: unused }, DIR) };
+    const wait = vi.fn<Wait>().mockResolvedValue(undefined);
+    const execs = { gh, git: unused, hooked: unused, wait };
+    return { gh, wait, port: gitHubPullRequests(execs, DIR) };
 }
 
 function data(value: unknown): ExecResult {
@@ -589,6 +597,8 @@ it("reads a ready pull request: not a draft, its head commit and its last ready 
     expect(await port.state(42)).toEqual({
         ok: true,
         value: {
+            state: "OPEN",
+            mergeStateStatus: "CLEAN",
             draft: false,
             head: {
                 sha: "ae801318e07587f58ed3ab73392d79a4a80281b5",
@@ -601,7 +611,7 @@ it("reads a ready pull request: not a draft, its head commit and its last ready 
     expect(call.variables).toEqual(PR_42);
     expect(call.query).toMatchInlineSnapshot(`
       "query PullRequestState($owner: String!, $name: String!, $number: Int!) {
-        repository(owner: $owner, name: $name) { pullRequest(number: $number) { isDraft
+        repository(owner: $owner, name: $name) { pullRequest(number: $number) { state mergeStateStatus isDraft
           commits(last: 1) { nodes { commit { oid committedDate } } }
           timelineItems(last: 1, itemTypes: [READY_FOR_REVIEW_EVENT]) {
             nodes { ... on ReadyForReviewEvent { createdAt } }
@@ -615,6 +625,8 @@ it("reads a draft pull request that never was marked ready", async () => {
     expect(await port.state(42)).toEqual({
         ok: true,
         value: {
+            state: "OPEN",
+            mergeStateStatus: "DRAFT",
             draft: true,
             head: {
                 sha: "e735b02a539cb4a7da064829c1f932c29a93b29f",
@@ -831,4 +843,166 @@ it("reports a GraphQL error in a 200 response to a dismissal with its label", as
         ok: false,
         error: "gh api graphql dismissPullRequestReview PRR_1: Can not dismiss a pending review",
     });
+});
+
+// The merge (design D2 and D3 of add-ready-to-merge-stage).
+
+const [OPEN_ANY, CLOSED_ANY, MERGED_ANY] = anyList.map(({ number, url, title, state }) => ({
+    number,
+    url,
+    title,
+    state,
+}));
+
+const PR_LIST_ANY_ARGS = [
+    "pr",
+    "list",
+    "--head",
+    "feature/x",
+    "--state",
+    "all",
+    "--json",
+    "number,url,title,state,isCrossRepository",
+];
+
+it("findAny lists the branch's pull requests in any state, newest first", async () => {
+    const { execs, port } = setup(JSON.stringify(anyList));
+    expect(await port.findAny("feature/x")).toEqual({ ok: true, value: OPEN_ANY });
+    expect(execs.gh).toHaveBeenCalledWith(PR_LIST_ANY_ARGS);
+});
+
+it.each([
+    ["merged", anyList[2], MERGED_ANY],
+    ["closed", anyList[1], CLOSED_ANY],
+])("findAny returns a %s pull request with its state", async (_name, listed, found) => {
+    const { port } = setup(JSON.stringify([listed]));
+    expect(await port.findAny("feature/x")).toEqual({ ok: true, value: found });
+});
+
+it("findAny skips a pull request whose head is in a fork", async () => {
+    const fork = { ...anyList[0], number: 99, isCrossRepository: true };
+    const { port } = setup(JSON.stringify([fork, anyList[1]]));
+    expect(await port.findAny("feature/x")).toEqual({ ok: true, value: CLOSED_ANY });
+});
+
+it("findAny finds nothing when the list is empty", async () => {
+    const { port } = setup(JSON.stringify(emptyList));
+    expect(await port.findAny("feature/x")).toEqual({ ok: true, value: null });
+});
+
+it("findAny rejects a state outside OPEN, MERGED and CLOSED", async () => {
+    const { port } = setup(JSON.stringify([{ ...anyList[0], state: "DRAFT" }]));
+    expect(errorOf(await port.findAny("feature/x"))).toBe(
+        'gh pr list --head feature/x --state all: unparseable output: output[0].state must be one of OPEN, MERGED, CLOSED (got "DRAFT")',
+    );
+});
+
+const HEAD = "ae801318e07587f58ed3ab73392d79a4a80281b5";
+
+it.each(["merge", "squash", "rebase"] as const)(
+    "merges with --%s on the head the human saw, never deleting, queueing or bypassing",
+    async (method) => {
+        const { execs, port } = setup();
+        expect(await port.merge(42, { method, head: HEAD })).toEqual({
+            ok: true,
+            value: undefined,
+        });
+        expect(execs.gh).toHaveBeenCalledTimes(1);
+        expect(execs.gh).toHaveBeenCalledWith([
+            "pr",
+            "merge",
+            "42",
+            `--${method}`,
+            "--match-head-commit",
+            HEAD,
+        ]);
+    },
+);
+
+it("reports a failed merge with its label", async () => {
+    const port = failing("gh failed: Head branch was modified");
+    expect(errorOf(await port.merge(42, { method: "squash", head: HEAD }))).toBe(
+        "gh pr merge 42: gh failed: Head branch was modified",
+    );
+});
+
+it("reports a failed findAny with its label", async () => {
+    const port = failing("gh failed: boom");
+    expect(errorOf(await port.findAny("feature/x"))).toBe(
+        "gh pr list --head feature/x --state all: gh failed: boom",
+    );
+});
+
+it("reads a merged pull request without waiting for a merge state", async () => {
+    const { gh, wait, port } = scripted(ok(mergedState));
+    const result = await port.state(42);
+    expect(result.ok && [result.value.state, result.value.mergeStateStatus]).toEqual([
+        "MERGED",
+        "UNKNOWN",
+    ]);
+    expect(gh).toHaveBeenCalledTimes(1);
+    expect(wait).not.toHaveBeenCalled();
+});
+
+it("reads a closed pull request without waiting for a merge state", async () => {
+    const { gh, wait, port } = scripted(ok(closedState));
+    const result = await port.state(42);
+    expect(result.ok && result.value.state).toBe("CLOSED");
+    expect(gh).toHaveBeenCalledTimes(1);
+    expect(wait).not.toHaveBeenCalled();
+});
+
+function withMergeState(status: string) {
+    const { pullRequest } = readyState.data.repository;
+    return { data: { repository: { pullRequest: { ...pullRequest, mergeStateStatus: status } } } };
+}
+
+it.each(["CLEAN", "BLOCKED", "DRAFT", "BEHIND", "DIRTY", "UNSTABLE", "HAS_HOOKS"])(
+    "reads the merge state %s of an open pull request as GitHub gives it",
+    async (status) => {
+        const { gh, wait, port } = scripted(ok(withMergeState(status)));
+        const result = await port.state(42);
+        expect(result.ok && [result.value.state, result.value.mergeStateStatus]).toEqual([
+            "OPEN",
+            status,
+        ]);
+        expect(gh).toHaveBeenCalledTimes(1);
+        expect(wait).not.toHaveBeenCalled();
+    },
+);
+
+it("reads the shipped fixtures of a blocked and of a draft pull request", async () => {
+    const blocked = await scripted(ok(blockedState)).port.state(42);
+    const draft = await scripted(ok(draftState)).port.state(42);
+    expect([blocked, draft].map((r) => r.ok && r.value.mergeStateStatus)).toEqual([
+        "BLOCKED",
+        "DRAFT",
+    ]);
+});
+
+it("retries an UNKNOWN merge state after the first read-back delay and settles", async () => {
+    const { gh, wait, port } = scripted(ok(unknownState), ok(unknownState), ok(readyState));
+    const result = await port.state(42);
+    expect(result.ok && result.value.mergeStateStatus).toBe("CLEAN");
+    expect(gh).toHaveBeenCalledTimes(3);
+    expect(wait.mock.calls.map(([ms]) => ms)).toEqual(READ_BACK_DELAYS_MS.slice(0, 2));
+});
+
+it("reports a merge state that stays UNKNOWN as unreadable, after every read-back delay", async () => {
+    const { gh, wait, port } = scripted(
+        ...Array.from({ length: READ_BACK_DELAYS_MS.length + 1 }, () => ok(unknownState)),
+    );
+    expect(await port.state(42)).toEqual({
+        ok: false,
+        error: `gh api graphql state 42: unreadable: mergeStateStatus UNKNOWN, ${READ_BACK_TRIES}`,
+    });
+    expect(gh).toHaveBeenCalledTimes(READ_BACK_DELAYS_MS.length + 1);
+    expect(wait.mock.calls.map(([ms]) => ms)).toEqual([...READ_BACK_DELAYS_MS]);
+});
+
+it("returns a failed read of the state at once, with no retry", async () => {
+    const { gh, wait, port } = scripted(ok(unknownState), { ok: false, error: "gh failed: boom" });
+    expect(errorOf(await port.state(42))).toBe("gh api graphql state 42: gh failed: boom");
+    expect(gh).toHaveBeenCalledTimes(2);
+    expect(wait).toHaveBeenCalledTimes(1);
 });
