@@ -102,7 +102,7 @@ async function changeOf(
 // The files `ref` adds under `openspec/changes/` since its merge base with `origin/<base>`, archived
 // ones included: an archive moves a change, so the change of an archived branch shows only there.
 // A repository with no OpenSpec root adds none.
-async function readBranchChange(
+export async function readBranchChange(
     git: Exec,
     lookup: ChangeLookup,
 ): Promise<ReadResult<BranchChange | null>> {

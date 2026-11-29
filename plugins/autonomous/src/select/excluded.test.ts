@@ -22,6 +22,11 @@ describe("isStuck", () => {
         expect(isStuck("no-free-slot", null)).toBe(false);
     });
 
+    it("Asked later and merged: not stuck", () => {
+        expect(isStuck("asked-later", null)).toBe(false);
+        expect(isStuck("merged", null)).toBe(false);
+    });
+
     it("makes the repository and prerequisite exclusions stuck, and no other", () => {
         const all: Exclusion[] = [
             "classification",

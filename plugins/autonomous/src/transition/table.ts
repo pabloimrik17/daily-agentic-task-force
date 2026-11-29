@@ -7,19 +7,26 @@ import {
     isAutonomyLabel,
     type StageLabel,
 } from "../label-contract/contract.ts";
+import { isMergeAnswer } from "../merge/value.ts";
 import type { Result } from "../result.ts";
 
 // The transitions (spec label-contract, "A transition replaces the stage"), keyed by the stage
-// they leave; `asks` names the question that leads out of it.
-type TransitionQuestion = "autonomy" | "approval";
-
-interface TransitionTarget {
-    to: StageLabel;
-    asks: TransitionQuestion;
+// they leave; `asks` names the question that leads out of it. The merge leads to no stage and
+// persists nothing (design D1 of add-ready-to-merge-stage).
+interface TargetFacts {
     ready: string; // what the question says about the stage it asks to leave
-    persisted: string; // what persist mode saves for an attempt of the stage
-    guarded: boolean; // leaving needs the work finished (./guards.ts)
+    guarded: boolean; // leaving needs the work finished (./guards.ts), or the merge guards
 }
+
+type TransitionTarget = TargetFacts &
+    (
+        | {
+              to: StageLabel;
+              asks: "autonomy" | "approval";
+              persisted: string; // what persist mode saves for an attempt of the stage
+          }
+        | { to: null; asks: "merge"; persisted: null }
+    );
 
 const TRANSITIONS = {
     "grill-me": {
@@ -64,15 +71,25 @@ const TRANSITIONS = {
         persisted: "stage summary",
         guarded: true,
     },
+    "ready-to-merge": {
+        to: null,
+        asks: "merge",
+        ready: "the pull request is ready to merge",
+        persisted: null,
+        guarded: true,
+    },
 } as const satisfies Partial<Record<StageLabel, TransitionTarget>>;
 
 export type TransitionStage = keyof typeof TRANSITIONS;
 
-export interface TransitionRow extends TransitionTarget {
-    from: TransitionStage;
-}
+export type TransitionRow = TransitionTarget & { from: TransitionStage };
 
-export function transitionRow(from: TransitionStage): TransitionRow {
+// A row that leads to a stage: every row but the merge's.
+export type StageRow = Extract<TransitionRow, { to: StageLabel }>;
+
+type RowOf<S extends TransitionStage> = { from: S } & (typeof TRANSITIONS)[S];
+
+export function transitionRow<S extends TransitionStage>(from: S): RowOf<S> {
     return { from, ...TRANSITIONS[from] };
 }
 
@@ -89,17 +106,22 @@ export function rowOf(labels: readonly string[]): TransitionRow | null {
     return from === undefined ? null : transitionRow(from);
 }
 
-// An autonomy answers the way out of grill-me; the next stage approves the way out of the others.
+// An autonomy answers the way out of grill-me, `merge@<head>` or `later` the way out of
+// ready-to-merge; the next stage approves the way out of the others.
 export function accepts(row: TransitionRow, value: string): boolean {
+    if (row.asks === "merge") {
+        return isMergeAnswer(value);
+    }
     return row.asks === "autonomy" ? isAutonomyLabel(value) : value === row.to;
 }
 
 export const AUTONOMY_OPTIONS: readonly AutonomyLabel[] = GROUPS.autonomy.filter(isAutonomyLabel);
 
 // What an approval answers with: the stage each approval row leads to.
-export const APPROVAL_VALUES: readonly StageLabel[] = TRANSITION_STAGES.map(transitionRow)
-    .filter((row) => row.asks === "approval")
-    .map((row) => row.to);
+export const APPROVAL_VALUES: readonly StageLabel[] = TRANSITION_STAGES.flatMap((from) => {
+    const row: TransitionRow = transitionRow(from);
+    return row.asks === "approval" ? [row.to] : [];
+});
 
 // The autonomy that decides how a task leaves a stage left on approval, `proposal`, `implement`, `verify`,
 // `code-review` or `external-review` (spec label-contract, "The autonomy decides whether leaving ... needs an answer"): exactly one,

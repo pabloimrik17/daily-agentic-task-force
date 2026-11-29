@@ -7,14 +7,15 @@ attempt to advance a stage.
 Labels come in three groups: scope, autonomy and stage. Scope and autonomy are
 properties that persist, and each transition replaces the stage
 ([ADR 0001](docs/adr/0001-properties-persist-stages-replace.md)). The grill,
-proposal preparation, the implementation, the verification, the code review and
-the external review run as stages (see the README's
+proposal preparation, the implementation, the verification, the code review, the
+external review and the merge run as stages (see the README's
 [grill-me stage](README.md#the-grill-me-stage),
 [proposal stage](README.md#the-proposal-stage),
 [implementation stage](README.md#the-implementation-stage),
 [verification stage](README.md#the-verification-stage),
-[code review stage](README.md#the-code-review-stage) and
-[external review stage](README.md#the-external-review-stage)).
+[code review stage](README.md#the-code-review-stage),
+[external review stage](README.md#the-external-review-stage) and
+[ready to merge stage](README.md#the-ready-to-merge-stage)).
 
 ## Language
 
@@ -27,7 +28,7 @@ _Avoid_: ticket, issue
 
 **Stage**:
 One stage of advancing a task, performed by a fresh agent in a single session,
-such as the grill or proposal preparation.
+such as the grill or the question of whether to merge.
 _Avoid_: step
 
 **Grill**:
@@ -105,7 +106,7 @@ The last stage of a task: it asks the human whether to merge the task's pull
 request, whatever the task's autonomy, and merges it when they say so. It ends
 with the pull request merged and the task closed. An answer of `Later` ends
 its attempt and leaves the task in the stage, to be asked again some
-iterations of the loop later. It does not exist yet.
+iterations of the loop later.
 _Avoid_: merge stage
 
 **Adversarial review**:
@@ -379,27 +380,33 @@ _Avoid_: subagent, worker
 **Stage contract**:
 What a stage declares: its id, its emoji, its prerequisites, its prompt for a
 task, its agent arguments and its completion check against the task's tracker,
-and, optionally, a check for a round that ended without a transition. A stage
-that declares none never accepts the result marker's outcome `round-ended`.
+and, optionally, a check for a round that ended without a transition and a
+check for a deferred merge. A stage that declares no check of an ended round
+never accepts the result marker's outcome `round-ended`, and one that declares
+no check of a deferred merge never accepts `deferred`.
 A stage can be launched only when an implementation is registered for its id
 and its prerequisites hold; what they read at launch is passed to its prompt.
 
 **Workspace**:
 The git worktree of a task's repository, on the branch
 `feature/<task id>-<slug>`. It is reused across attempts and stages, and the
-runner removes it only when an attempt is discarded with `--release-workspace`.
-It never deletes the branch.
+runner removes it only when an attempt is discarded with `--release-workspace`
+and after a merge, when it has no uncommitted or untracked change and never by
+force. It never deletes the branch.
 
 **Result marker**:
 The file `result.json` that the agent writes in the attempt's directory, with
 the schema `autonomous.result.v1`, the attempt's id and the outcome
-`completed` or `round-ended`. It is valid only when it parses, names that
-attempt and reports one of the two, and `round-ended` is valid only for a stage
-that declares the check of an ended round, which only the external review does;
-any other marker counts as absent. It is one of the two proofs that a stage
+`completed`, `round-ended` or `deferred`. It is valid only when it parses, names
+that attempt and reports one of the three. `round-ended` is valid only for a
+stage that declares the check of an ended round, which only the external review
+does, and `deferred` only for a stage that declares the check of a deferred
+merge, which only ready to merge does; any other marker counts as absent. It is one of the two proofs that a stage
 completed, the other being the stage's own check against the tracker. An
 attempt that ended a round is completed only when its directory also holds a
-persistence receipt and a publish receipt whose digest is its record's.
+persistence receipt and a publish receipt whose digest is its record's. An
+attempt that deferred a merge is completed when the task still carries
+`ready-to-merge` and its directory holds the record of the answer `later`.
 
 **Retained attempt**:
 A started attempt whose session exited, or is gone, without the stage having
@@ -473,8 +480,9 @@ decided it, its autonomy label is set. It follows the human's answer to a
 question at the end of the stage, except when an `AFK` task leaves proposal
 preparation, implementation, verification, code review or external review,
 which needs no answer. The transition into `external-review` also marks the
-task's pull request ready for review, whichever stage it leaves. A script
-applies it.
+task's pull request ready for review, whichever stage it leaves. The transition
+out of ready to merge is the merge: it always asks, whatever the autonomy, adds
+no label and removes `ready-to-merge`. A script applies it.
 
 ### Talking to the human
 

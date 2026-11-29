@@ -10,12 +10,12 @@ import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { AnswerStatus } from "../runner.ts";
 import type { GuardTools } from "./guards.ts";
 import { markReady } from "./ready.ts";
-import type { TransitionRow } from "./table.ts";
+import type { StageRow } from "./table.ts";
 
 export interface Applying {
     tracker: Tracker;
     ref: TaskRef;
-    row: TransitionRow;
+    row: StageRow; // the merge is applied by ../merge/apply.ts
     before: readonly string[];
     // Only the transition out of grill-me sets one.
     autonomy?: AutonomyLabel;
@@ -30,7 +30,7 @@ export type Settlement = { status: AnswerStatus; detail: string; notes?: string[
 interface Moving {
     tracker: Tracker;
     ref: TaskRef;
-    row: TransitionRow;
+    row: StageRow;
     before: string[];
     adds: string[]; // every label the transition adds, present already or not
     added: string[];

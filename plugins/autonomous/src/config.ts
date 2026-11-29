@@ -101,7 +101,7 @@ type NamingConfig = SelectionConfig;
 
 export type MergeMethod = "merge" | "squash" | "rebase";
 
-export interface MergeConfig {
+interface MergeConfig {
     method: MergeMethod; // how a pull request is merged
     askAgainIterations: number; // iterations of the loop a task asked later waits
 }

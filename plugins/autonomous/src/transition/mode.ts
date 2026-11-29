@@ -1,7 +1,7 @@
 // Transition mode (spec autonomous-run, "Transition mode", "Transition question", "Approval
 // question", "Transition report"). It writes only for an AFK task leaving a stage left on
 // approval, proposal, implement, verify, code-review or external-review; every other answer comes
-// back through answer mode (./answer.ts).
+// back through answer mode (./answer.ts). The merge question is asked whatever the autonomy.
 
 import { isSource, taskKey, type TaskRef } from "../attempts/record.ts";
 import type { AutonomousConfig, Source } from "../config.ts";
@@ -11,6 +11,7 @@ import type { Wait } from "../read-back.ts";
 import { buildHandoff, type Handoff, renderHandoffLine } from "../report.ts";
 import type { Result } from "../result.ts";
 import type { HandoffOption, HandoffQuestion } from "../runner.ts";
+import { mergeFacts, mergeQuestion } from "../merge/question.ts";
 import { applyTransition, list } from "./apply.ts";
 import { type GuardTools, guardsOnLeaving } from "./guards.ts";
 import { awaitedDetails } from "./receipt.ts";
@@ -18,6 +19,7 @@ import { failedChecksOnEntry } from "./ready.ts";
 import {
     AUTONOMY_OPTIONS,
     rowOf,
+    type StageRow,
     stageAutonomy,
     TRANSITION_STAGES,
     type TransitionRow,
@@ -139,6 +141,9 @@ export async function runTransition(
     if (row.asks === "autonomy") {
         return asking(report, task, transitionQuestion(ref, task, row));
     }
+    if (row.asks === "merge") {
+        return askMerge({ ...report, task }, ref, deps);
+    }
     return leaveStage({ ...report, task }, { ref, row, task }, deps);
 }
 
@@ -158,7 +163,7 @@ function rowToLeave(
     return { ok: true, value: row };
 }
 
-// "grill-me, proposal, implement, verify, code-review and external-review"
+// "grill-me, proposal, implement, verify, code-review, external-review and ready-to-merge"
 const STAGE_LIST = `${TRANSITION_STAGES.slice(0, -1).join(", ")} and ${TRANSITION_STAGES.at(-1)}`;
 
 function asking(
@@ -172,7 +177,7 @@ function asking(
 // Unfinished work, and for a task about to enter external-review a failed check of its pull request
 // (spec autonomous-run, "Entering external-review needs no failed check"); a running check refuses
 // nothing.
-async function refusals(row: TransitionRow, ref: TaskRef, deps: TransitionDeps): Promise<string[]> {
+async function refusals(row: StageRow, ref: TaskRef, deps: TransitionDeps): Promise<string[]> {
     const unfinished = await guardsOnLeaving(row.from, ref, deps.state, deps);
     if (unfinished.length > 0 || row.to !== "external-review") {
         return unfinished;
@@ -182,7 +187,7 @@ async function refusals(row: TransitionRow, ref: TaskRef, deps: TransitionDeps):
 
 async function leaveStage(
     report: TransitionReport,
-    { ref, row, task }: { ref: TaskRef; row: TransitionRow; task: TransitionTask },
+    { ref, row, task }: { ref: TaskRef; row: StageRow; task: TransitionTask },
     deps: TransitionDeps,
 ): Promise<TransitionReport> {
     const autonomy = stageAutonomy(ref, task.labels, row.from);
@@ -229,6 +234,26 @@ async function leaveStage(
     return { ...report, task: { ...task, labels }, outcome: "advance", applied: true, reasons };
 }
 
+// The merge guards and the change reading, read again (design D2), reach the question; a guard that
+// fails is the reason, and nothing is asked or written.
+async function askMerge(
+    report: TransitionReport & { task: TransitionTask },
+    ref: TaskRef,
+    deps: TransitionDeps,
+): Promise<TransitionReport> {
+    const facts = await mergeFacts(deps.state, ref, deps);
+    if (!facts.ok) {
+        return { ...report, reasons: [facts.error] };
+    }
+    const { task } = report;
+    return asking(report, task, {
+        id: transitionQuestionId(ref),
+        step: TRANSITION,
+        header: header(task, "merge"),
+        ...mergeQuestion(task, facts.value, deps.config.merge.method),
+    });
+}
+
 // With --json a configuration that fails to load still yields one document;
 // the error itself goes to stderr.
 export function unconfiguredTransition(
@@ -270,7 +295,7 @@ function transitionQuestion(
 }
 
 // The approval changes no autonomy and no scope: it only lets the task leave the stage.
-function approvalQuestion(ref: TaskRef, task: TransitionTask, row: TransitionRow): HandoffQuestion {
+function approvalQuestion(ref: TaskRef, task: TransitionTask, row: StageRow): HandoffQuestion {
     const { from, to, ready } = row;
     return {
         id: transitionQuestionId(ref),

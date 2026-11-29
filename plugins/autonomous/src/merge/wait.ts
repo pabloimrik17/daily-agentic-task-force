@@ -1,0 +1,146 @@
+// What a ready-to-merge task in selection may already have decided (spec ready-to-merge-stage, "A
+// pull request merged by hand finishes the task" and "A task asked later waits"; design D7, D9).
+// Both read the task's attempt records on this machine: with none, the task is a plain candidate.
+
+import { access } from "node:fs/promises";
+
+import {
+    type AttemptRecord,
+    type AttemptWorkspace,
+    isTaskRecord,
+    type TaskRef,
+} from "../attempts/record.ts";
+import { attemptDir } from "../attempts/state.ts";
+import type { Exec } from "../exec.ts";
+import type { Tracker } from "../label-triage/trackers/tracker.ts";
+import type { PullRequestsFactory } from "../pull-request/port.ts";
+import type { Wait } from "../read-back.ts";
+import type { Result } from "../result.ts";
+import { readTransitioned } from "../transition/transitioned.ts";
+import { removeCleanWorkspace } from "../workspace/clean.ts";
+import { finishMergedTask } from "./finish.ts";
+
+const LATER = "later";
+const MINUTE_MS = 60_000;
+
+export type MergeVerdict =
+    | { kind: "merged"; detail: string }
+    | { kind: "asked-later"; until: Date };
+
+export interface MergeWaitDeps {
+    state: string; // the state directory, whose attempt records name the branch
+    records: readonly AttemptRecord[];
+    now: Date;
+    askAgainIterations: number; // merge.askAgainIterations
+    intervalMinutes: number; // the loop's effective interval, or the file's outside a loop
+    apply: boolean; // only then is a merged task finished
+    pullRequests: PullRequestsFactory;
+    git: Exec;
+    tracker: (source: TaskRef["source"]) => Tracker;
+    wait?: Wait; // tests pass one that does not sleep
+}
+
+// Null when the task has no decision on record: it is a candidate. An error is a read that failed.
+export type MergeCheck = (task: TaskRef) => Promise<Result<MergeVerdict | null>>;
+
+// Every stage of a task shares one workspace, so the latest record of any stage names its branch.
+// The latest is by creation time: `attempt` counts per stage.
+function latestRecord(
+    records: readonly AttemptRecord[],
+    task: TaskRef,
+    stage?: AttemptRecord["stage"],
+): AttemptRecord | undefined {
+    const created = (record: AttemptRecord) => record.history[0]?.at ?? "";
+    return records
+        .filter((record) => isTaskRecord(record, task))
+        .filter((record) => stage === undefined || record.stage === stage)
+        .sort((a, b) => created(b).localeCompare(created(a)))[0];
+}
+
+// The worktree may be gone, so the repository is where the lookup runs.
+async function mergedByHand(
+    task: TaskRef,
+    deps: MergeWaitDeps,
+): Promise<Result<MergeVerdict | null>> {
+    const latest = latestRecord(deps.records, task);
+    if (latest === undefined) {
+        return { ok: true, value: null };
+    }
+    const { repository, branch } = latest.workspace;
+    const found = await deps.pullRequests(repository).findAny(branch);
+    if (!found.ok) {
+        return {
+            ok: false,
+            error: `cannot find the pull request of the branch ${branch}: ${found.error}`,
+        };
+    }
+    if (found.value?.state !== "MERGED") {
+        return { ok: true, value: null };
+    }
+    const merged = `pull request #${found.value.number} was merged by hand`;
+    const detail = deps.apply
+        ? `${merged}; ${await finish(task, latest.workspace, deps)}`
+        : `${merged}; run with --apply to finish the task`;
+    return { ok: true, value: { kind: "merged", detail } };
+}
+
+// A failure leaves the task as it was: the next run finds the merged pull request again.
+async function finish(
+    task: TaskRef,
+    workspace: AttemptWorkspace,
+    deps: MergeWaitDeps,
+): Promise<string> {
+    const done = await finishMergedTask({
+        tracker: deps.tracker(task.source),
+        id: task.id,
+        wait: deps.wait,
+    });
+    if (!done.ok) {
+        return `cannot finish the task: ${done.error}; the next run tries again`;
+    }
+    const removal = await removeWorkspace(workspace, deps.git);
+    return `the task is closed and no longer carries ready-to-merge${removal}`;
+}
+
+// Empty when the worktree is already gone: there is nothing to remove or to keep.
+async function removeWorkspace(workspace: AttemptWorkspace, git: Exec): Promise<string> {
+    try {
+        await access(workspace.path);
+    } catch {
+        return "";
+    }
+    const removal = await removeCleanWorkspace(git, workspace);
+    return removal.removed ? `; workspace ${workspace.path} removed` : `; ${removal.note}`;
+}
+
+async function askedLater(
+    task: TaskRef,
+    deps: MergeWaitDeps,
+): Promise<Result<MergeVerdict | null>> {
+    const latest = latestRecord(deps.records, task, "ready-to-merge");
+    if (latest === undefined) {
+        return { ok: true, value: null };
+    }
+    const read = await readTransitioned(attemptDir(deps.state, latest.id));
+    if (!read.ok) {
+        return read;
+    }
+    const answered = read.value;
+    if (answered === null || answered.answer.length !== 1 || answered.answer[0] !== LATER) {
+        return { ok: true, value: null };
+    }
+    const at = Date.parse(answered.at);
+    if (Number.isNaN(at)) {
+        return { ok: false, error: `the answer of ${latest.id} has no valid time: ${answered.at}` };
+    }
+    const until = new Date(at + deps.askAgainIterations * deps.intervalMinutes * MINUTE_MS);
+    return { ok: true, value: deps.now < until ? { kind: "asked-later", until } : null };
+}
+
+// The merge by hand first: a task asked later and merged within the wait is merged, not waiting.
+export function mergeCheck(deps: MergeWaitDeps): MergeCheck {
+    return async (task) => {
+        const merged = await mergedByHand(task, deps);
+        return !merged.ok || merged.value !== null ? merged : askedLater(task, deps);
+    };
+}
