@@ -1,0 +1,71 @@
+# Tasks
+
+## 1. Before any code
+
+- [ ] 1.1 Confirm `bun run test`, `bun run typecheck` and `bun run lint:fallow` pass before any code change, and that the branch holds the grill's documents (glossary terms End user, QA, QA plan, QA evidence, QA skip, Verdict check, Reproduction; ADR 0011; the amended consequence of ADR 0007). Verify by running the three commands and `bun run lint:markdownlint`.
+
+## 2. Transitions
+
+- [ ] 2.1 Change the row `code-review → qa` and add `qa → external-review` to the transition table, with the approval question's text for a QA and `--from qa` (design D1). Verify with `transition.test.ts`, one test per new or changed scenario of the autonomous-run deltas "Transition mode", "Transition answers" and "Approval question" and of the label-contract deltas, every other transition test unchanged.
+- [ ] 2.2 Keep the marking of the pull request and the check guard on the transition into `external-review`, now reached from `qa`, and make `code-review → qa` mark nothing. Verify with `transition.test.ts` and `guards.test.ts` on fakes, one test per scenario of the modified requirements on entering `external-review` and of the code-review-stage delta.
+- [ ] 2.3 Guard leaving `qa`: the guards of leaving `code-review`, plus a `qa-published.json` whose digest is that of the attempt's current `qa.json` (design D6). Verify with `guards.test.ts`, one test per scenario of the requirement on leaving `qa`.
+
+## 3. Selection and the registry
+
+- [ ] 3.1 Support `qa` in `select/stage.ts`, ordered between `code-review` and `external-review`. Verify with `stage.test.ts`, `step-stage.test.ts` and `candidates.test.ts`, one test per changed scenario of the work-selection deltas.
+- [ ] 3.2 Move the "declared with no implementation" examples from `qa` to `wrap-up` where tests and reports use them. Verify with the stage-sessions delta's scenarios and that no test still expects "stage qa has no implementation".
+
+## 4. The pull-request port
+
+- [ ] 4.1 Add a comment with attachments to the pull-request port and its GitHub adapter: `gh pr comment --body-file … --attach …`, the `gh` version check (2.99.0), the read-back of the comment by its marker, and a failed upload reported with its label (design D6, D7). Verify with `github.test.ts` on a fake `Exec`: the exact command, a version below the minimum, a comment found and not found, and a failure.
+
+## 5. The QA comment
+
+- [ ] 5.1 Implement the record `qa.json` and its validation in `qa-comment/`: the commit, the scenarios with steps, expected result, verdict (`passed`, `failed`, `not run`, `skipped`, `pre-existing`), evidence paths with captions, mocks used, and a skip with its reason. Pure functions. Verify with unit tests, one per scenario of the qa-evidence requirements on the record.
+- [ ] 5.2 Implement the body: the hidden marker, the commit, the summary table, each scenario, before and after side by side, the mock and pre-existing marks, and the short body of a QA skip. Verify with `format.test.ts`, one test per scenario of the qa-evidence requirements on the comment's body.
+- [ ] 5.3 Implement the limits and the refusals before upload (a missing file, an image or GIF over 10 MB, a video over the repository's limit). Verify with one test per scenario of the qa-evidence requirements on limits.
+- [ ] 5.4 Implement the mode `--qa-comment`: preconditions, upload, read-back, the receipt `qa-published.json` with the record's digest, and idempotence. Verify with `run.test.ts` and `receipt.test.ts` on fakes, one test per scenario of the autonomous-run deltas "QA comment mode" and "QA comment preconditions" and of the qa-evidence requirements on publishing.
+
+## 6. Persist, publish and log modes
+
+- [ ] 6.1 Accept `qa` attempts in persist mode, with the header `autonomous · qa · <attempt-id> · stage summary saved`. Verify with `persist.test.ts`, every existing test unchanged plus one per new scenario.
+- [ ] 6.2 Accept `qa` attempts in publish mode: a QA's own findings and resolutions, the threads addressed to QA, and what it passes on to external review. Verify with `publish.test.ts` and `record.test.ts`, one test per scenario of the finding-threads deltas.
+- [ ] 6.3 Accept `qa` attempts in log mode, requiring the published QA comment and a link to it in the entry. Verify with the log mode tests, one per scenario of the autonomous-run delta "Log mode".
+
+## 7. The qa skill
+
+- [ ] 7.1 Write `plugins/autonomous/skills/qa/SKILL.md` (design D4, D5, D8, D9, D10): the playbooks per kind of target as open examples, the check of the tools present and what each absence means, the evidence directory, annotations and comparisons, the rules on ports, profiles, mocks and agent scenarios, the rule that a verdict without evidence counts as not run, and the three checks. Follow the `writing-for-agents` skill. Verify with `bun run lint:markdownlint` and the plugin's skill tests.
+
+## 8. The QA stage
+
+- [ ] 8.1 Implement the prerequisites in `stages/qa/`: the shared checks, the change check, the bodies of the adversarial review and of the qa skill, a draft pull request, the open threads addressed to QA, and the refusal of `codex`. Verify with `qa.test.ts` in temporary repositories with a fake pull-request port, one test per scenario of "QA prerequisites" and of what the prerequisites read.
+- [ ] 8.2 Implement the prompt, `agentArgs`, the completion check, and register the stage. Verify with `qa.test.ts`, one test per scenario of every other requirement of the qa-stage spec, and that `bun run lint:fallow` reports no new duplication against `stages/code-review/prompt.ts`.
+
+## 9. The update hold
+
+- [ ] 9.1 Declare the hold `qa-stage` in `update-holds.json` with its reason (design D12). Verify with the update-holds tests that the file validates and the hold is pending on a fresh state directory.
+
+## 10. Documentation
+
+- [ ] 10.1 Document in the README and `commands/run.md`: the QA stage (prerequisites, the plan and its check, where it runs, the QA skip and the missing-tool rule, the verdict check, findings, `HITL`, the blocked attempt, the re-attempt), the QA comment and `--qa-comment`, the seven transitions with the guard on leaving `qa`, Requirements (`gh` 2.99.0, the optional QA tools), and the upgrade notes (design Migration Plan). Update the glossary's current-state wording: the opening paragraph, QA ("It does not exist yet"), Stage label's transitions, Transition and Orchestrator. Update ADR 0007's "Until QA exists" consequence and widen ADR 0004 to leaving QA. Verify with `bun run lint:markdownlint`.
+
+## 11. Integration checks
+
+- [ ] 11.1 Run the full toolchain and the strict validation: `bun run test`, `bun run typecheck`, `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run lint:marketplace`, `openspec validate add-qa-stage` and the same with `--strict`. Verify that every command passes, except that `--strict` may report only the length warning of the MODIFIED requirements whose text was already over 500 characters in the main specs, and that `bun.lock` is not modified.
+
+## 12. End-to-end verification
+
+Results go to `openspec/changes/add-qa-stage/evidence/qa-verification.md`. Every tracker, pull request or repository write here needs the user's go-ahead first.
+
+- [ ] 12.1 On this change's own pull request, publish a QA comment by hand with `--qa-comment`: a PNG, a GIF and an MP4. Record that the image shows inline, the GIF plays, the video shows a player, the before and after sit side by side, and that it works from a session the runner launched.
+- [ ] 12.2 Real task: take a task from `code-review` to `external-review` through `qa` from this branch. Record the plan, the plan check, the evidence, the verdict check, the QA comment, the labels, and that the pull request was marked ready only on leaving `qa`.
+- [ ] 12.3 Sandbox cases, each recorded with its tracker and pull request state:
+    1. a refactor, run on the base and on the head with "the same" as the result;
+    2. a change that cannot reach the end user, ended as a QA skip with its comment;
+    3. a target whose tool is out of scope (an Android app), ended as a QA skip naming what is missing, announced in the run's report;
+    4. a declared tool that is missing, blocking an `AFK` attempt, retained and listed by the next run;
+    5. a failing scenario fixed in the stage, with before and after of the fix;
+    6. a failure present on the base, shown as pre-existing with a proposed follow-up task, not blocking;
+    7. a passing verdict refuted by the verdict check;
+    8. a Claude Code plugin scenario run from a temporary directory;
+    9. `--qa-comment` run twice, with no second comment.
