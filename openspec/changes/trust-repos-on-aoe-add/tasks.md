@@ -2,12 +2,12 @@
 
 ## 1. Baseline
 
-- [ ] 1.1 Verify the starting point: `bun run test` and `bun run typecheck` pass in `plugins/autonomous` before any code change.
+- [x] 1.1 Verify the starting point: `bun run test` and `bun run typecheck` pass in `plugins/autonomous` before any code change.
 
 ## 2. Trust the workspace on `aoe add`
 
-- [ ] 2.1 Add `--trust-hooks` to `createArgs` in `plugins/autonomous/src/sessions/aoe.ts`, after `--tool` and `--cmd-override`, before `--extra-args` (design D1). Update the argument vectors in `src/sessions/aoe.test.ts` (including the profile case) and keep the assertions that `--yolo` and `--launch` are absent. Verify with `bunx vitest run plugins/autonomous/src/sessions/aoe.test.ts`.
-- [ ] 2.2 README: where `plugins/autonomous/README.md` describes how a session is created, say that `aoe add` trusts the workspace's hooks and project MCP servers, and that the session still runs without the permission bypass. Verify with `bun run lint:markdownlint`.
+- [x] 2.1 Add `--trust-hooks` to `createArgs` in `plugins/autonomous/src/sessions/aoe.ts`, after `--tool` and `--cmd-override`, before `--extra-args` (design D1). Update the argument vectors in `src/sessions/aoe.test.ts` (including the profile case) and keep the assertions that `--yolo` and `--launch` are absent. Verify with `bunx vitest run plugins/autonomous/src/sessions/aoe.test.ts`.
+- [x] 2.2 README: where `plugins/autonomous/README.md` describes how a session is created, say that `aoe add` trusts the workspace's hooks and project MCP servers, and that the session still runs without the permission bypass. Verify with `bun run lint:markdownlint`.
 
 ## 3. End of input on stdin
 

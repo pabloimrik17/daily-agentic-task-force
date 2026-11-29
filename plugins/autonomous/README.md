@@ -5345,6 +5345,9 @@ through the `aoe` CLI, is the one implementation. A session is identified by
 the id `aoe add` prints, confirmed by reading the session back; the title never
 identifies one, and the worktree path is only the recovery key. The tool is
 `claude` or `codex`; any other `sessions.tool` is rejected by the configuration.
+`aoe add` runs with `--trust-hooks`: it trusts the workspace's hooks and project
+MCP servers, so it never stops at AoE's trust prompt. The session still runs
+without the permission bypass.
 
 **`WorkspaceManager`.** It prepares a worktree for a repository and a branch,
 and says whether it created it, and it releases one. worktrunk, through `wt`,
