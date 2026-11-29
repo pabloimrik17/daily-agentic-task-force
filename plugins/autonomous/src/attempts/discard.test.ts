@@ -74,6 +74,7 @@ function args(discard: string, releaseWorkspace = false): RunArgs {
         title: undefined,
         log: undefined,
         publish: undefined,
+        qaComment: undefined,
         releaseWorkspace,
         force: false,
         json: false,
@@ -137,6 +138,10 @@ function fakePullRequests(script: Partial<PullRequests>, calls: string[]): PullR
             calls.push(`comments ${number}`);
             return script.comments?.(number) ?? Promise.resolve({ ok: true, value: [] });
         },
+        commentAttached: unexpected("commentAttached"),
+        checkAttach: unexpected("checkAttach"),
+        commentRecords: unexpected("commentRecords"),
+        ownerPlan: unexpected("ownerPlan"),
         threads: unexpected("threads"),
         pendingReview: unexpected("pendingReview"),
         review: unexpected("review"),

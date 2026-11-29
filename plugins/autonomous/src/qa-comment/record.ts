@@ -1,0 +1,434 @@
+// The record of a QA, `qa.json` (spec qa-evidence, "The record of a QA" and "An invalid record
+// publishes nothing"; design D6). The agent writes it; the QA comment mode refuses the whole record,
+// naming every field at fault, before it uploads or posts anything. Only the rules that read the
+// record itself live here: whether an evidence file exists, and how large it is, are the mode's to
+// read and `limits.ts`'s to judge.
+
+import { nonEmpty, oneLine } from "../review-team/schema.ts";
+import {
+    array,
+    boolean,
+    choice,
+    type Json,
+    object,
+    optional,
+    ParseError,
+    string,
+    stringArray,
+} from "../validate.ts";
+import { QA_EVIDENCE_DIR } from "./receipt.ts";
+
+export const QA_SCHEMA = "autonomous.qa.v1";
+
+const VERDICTS = ["passed", "failed", "not run", "skipped", "pre-existing"] as const;
+export type Verdict = (typeof VERDICTS)[number];
+
+const EVIDENCE_KINDS = ["image", "gif", "video", "text", "withheld"] as const;
+type EvidenceKind = (typeof EVIDENCE_KINDS)[number];
+
+const ROLES = ["before", "after"] as const;
+type EvidenceRole = (typeof ROLES)[number];
+
+// The two reasons of a QA skip (spec qa-stage): the change reaches no end user, or what it reaches
+// cannot be run on this machine.
+const SKIP_REASONS = ["no-end-user", "not-runnable-here"] as const;
+export type SkipReason = (typeof SKIP_REASONS)[number];
+
+interface EvidenceBase {
+    caption: string;
+    commit?: string; // the commit the capture was taken on; required when it has a role
+    role?: EvidenceRole;
+}
+
+export interface FileEvidence extends EvidenceBase {
+    kind: "image" | "gif" | "video";
+    path: string; // under evidence/, relative to the attempt's directory
+}
+
+// Evidence as text, only when no image of it could be made: the tool that was missing is named.
+interface TextEvidence extends EvidenceBase {
+    kind: "text";
+    text: string;
+    missingTool: string;
+}
+
+// A capture the verdict check refused: never uploaded, described in words with the reason.
+interface WithheldEvidence extends EvidenceBase {
+    kind: "withheld";
+    description: string;
+    reason: string;
+}
+
+export type QaEvidence = FileEvidence | TextEvidence | WithheldEvidence;
+
+export interface QaMock {
+    name: string;
+    writtenByQa: boolean; // false for a mock the repository ships
+    followUp?: string; // the proposed task for a real one
+}
+
+interface QaFinding {
+    thread?: string; // the finding thread's URL
+    followUp?: string; // the proposed follow-up task, for a pre-existing finding
+    fix?: string; // the commit that fixed it
+}
+
+export interface QaScenario {
+    id: string;
+    title: string;
+    source: string; // where it comes from: an acceptance criterion, the proposal, exploration
+    steps: string[];
+    expected: string;
+    verdict: Verdict;
+    reason?: string; // why a scenario was not run
+    missing?: string; // what a skipped scenario needs
+    evidence: QaEvidence[];
+    mocks: QaMock[];
+    finding?: QaFinding;
+}
+
+export interface QaSkip {
+    reason: SkipReason;
+    justification: { file: string; why: string }[];
+    missing?: string;
+}
+
+export interface QaRecord {
+    schema: typeof QA_SCHEMA;
+    commit: string; // the commit tested
+    base: string; // the merge base
+    scenarios: QaScenario[]; // empty for a QA skip
+    skip?: QaSkip;
+}
+
+// `faults` holds one entry per fault; `error` is the same, led by the file.
+export type QaRecordResult =
+    | { ok: true; value: QaRecord }
+    | { ok: false; error: string; faults: string[] };
+
+type Faults = string[];
+type Reader = (parent: Json, path: string, faults: Faults) => unknown;
+type Readers = Readonly<Record<string, Reader>>;
+
+const ID = /^[\w.-]+$/u;
+const COMMIT = /^[0-9a-f]{7,40}$/u;
+const HTTP_URL = /^https?:\/\/\S+$/u;
+
+function fail(message: string): never {
+    throw new ParseError(message);
+}
+
+function shaped(parent: Json, key: string, path: string, pattern: RegExp, what: string): string {
+    const value = string(parent, key, path);
+    return pattern.test(value)
+        ? value
+        : fail(`${path}.${key} must be ${what} (got ${JSON.stringify(value)})`);
+}
+
+function commitId(parent: Json, key: string, path: string): string {
+    return shaped(parent, key, path, COMMIT, "a commit id");
+}
+
+function httpUrl(parent: Json, key: string, path: string): string {
+    const value = shaped(parent, key, path, HTTP_URL, "a URL");
+    return URL.canParse(value)
+        ? value
+        : fail(`${path}.${key} must be a URL (got ${JSON.stringify(value)})`);
+}
+
+// Runs one read, keeping its error so that every fault of the record is reported together.
+function tried<T>(faults: Faults, read: () => T): T | undefined {
+    try {
+        return read();
+    } catch (error) {
+        if (!(error instanceof ParseError)) {
+            throw error;
+        }
+        faults.push(error.message);
+    }
+    return undefined;
+}
+
+// Reads each field by itself, and names every field the object carries that the schema does not.
+function readFields(parent: Json, path: string, readers: Readers, faults: Faults): Json {
+    for (const key of Object.keys(parent).filter((name) => !(name in readers))) {
+        faults.push(`${path}.${key} is not a recognised field`);
+    }
+    const fields: Json = {};
+    for (const [key, read] of Object.entries(readers)) {
+        const value = tried(faults, () => read(parent, path, faults));
+        if (value !== undefined) {
+            fields[key] = value;
+        }
+    }
+    return fields;
+}
+
+// The object, or undefined when it or any of its fields is at fault (the faults are kept).
+function readAs<T>(value: unknown, path: string, readers: Readers, faults: Faults): T | undefined {
+    const parent = tried(faults, () => object(value, path));
+    if (parent === undefined) {
+        return undefined;
+    }
+    const before = faults.length;
+    const fields = readFields(parent, path, readers, faults);
+    return faults.length === before ? (fields as unknown as T) : undefined;
+}
+
+function items<T>(
+    parent: Json,
+    key: string,
+    path: string,
+    read: (value: unknown, path: string) => T | undefined,
+): T[] {
+    return array(parent[key], `${path}.${key}`)
+        .map((value, index) => read(value, `${path}.${key}[${index}]`))
+        .filter((value): value is T => value !== undefined);
+}
+
+// Spec "An invalid record publishes nothing": evidence is under the attempt's evidence directory,
+// named relative to the attempt's directory.
+function evidencePath(parent: Json, path: string): string {
+    const value = nonEmpty(parent, "path", path);
+    const prefix = `${QA_EVIDENCE_DIR}/`;
+    const segments = value.slice(prefix.length).split("/");
+    if (
+        !value.startsWith(prefix) ||
+        value.includes("\\") ||
+        segments.some((segment) => ["", ".", ".."].includes(segment))
+    ) {
+        throw new ParseError(
+            `${path}.path ${JSON.stringify(value)} is outside the evidence directory: it must be a relative path under ${prefix} with no ".." segment`,
+        );
+    }
+    return value;
+}
+
+function role(parent: Json, path: string): EvidenceRole | undefined {
+    const value = optional(parent, "role", path, (from, key, at) => choice(from, key, at, ROLES));
+    if (value !== undefined && !("commit" in parent)) {
+        throw new ParseError(`${path}.commit is required when ${path}.role is set`);
+    }
+    return value;
+}
+
+const EVIDENCE_COMMON: Readers = {
+    kind: (parent, path) => choice(parent, "kind", path, EVIDENCE_KINDS),
+    caption: (parent, path) => oneLine(parent, "caption", path),
+    commit: (parent, path) => optional(parent, "commit", path, commitId),
+    role,
+};
+
+const FILE_READERS: Readers = { ...EVIDENCE_COMMON, path: evidencePath };
+
+const EVIDENCE_READERS: Readonly<Record<EvidenceKind, Readers>> = {
+    image: FILE_READERS,
+    gif: FILE_READERS,
+    video: FILE_READERS,
+    text: {
+        ...EVIDENCE_COMMON,
+        text: (parent, path) => nonEmpty(parent, "text", path),
+        missingTool: (parent, path) => nonEmpty(parent, "missingTool", path),
+    },
+    // A withheld capture says what it showed and why it is not shown: both are required.
+    withheld: {
+        ...EVIDENCE_COMMON,
+        description: (parent, path) => nonEmpty(parent, "description", path),
+        reason: (parent, path) => nonEmpty(parent, "reason", path),
+    },
+};
+
+function evidence(value: unknown, path: string, faults: Faults): QaEvidence | undefined {
+    const kind = tried(faults, () => choice(object(value, path), "kind", path, EVIDENCE_KINDS));
+    return kind === undefined
+        ? undefined
+        : readAs<QaEvidence>(value, path, EVIDENCE_READERS[kind], faults);
+}
+
+const MOCK_READERS: Readers = {
+    name: (parent, path) => oneLine(parent, "name", path),
+    writtenByQa: (parent, path) => boolean(parent, "writtenByQa", path),
+    followUp: (parent, path) => optional(parent, "followUp", path, oneLine),
+};
+
+const FINDING_READERS: Readers = {
+    thread: (parent, path) => optional(parent, "thread", path, httpUrl),
+    followUp: (parent, path) => optional(parent, "followUp", path, oneLine),
+    fix: (parent, path) => optional(parent, "fix", path, commitId),
+};
+
+function steps(parent: Json, path: string): string[] {
+    const values = stringArray(parent, "steps", path);
+    if (values.length === 0) {
+        throw new ParseError(`${path}.steps must hold at least one step`);
+    }
+    const empty = values.findIndex((step) => step.trim() === "");
+    if (empty !== -1) {
+        throw new ParseError(`${path}.steps[${empty}] must not be empty`);
+    }
+    return values;
+}
+
+const SCENARIO_READERS: Readers = {
+    id: (parent, path) => shaped(parent, "id", path, ID, "made of [A-Za-z0-9._-]"),
+    title: (parent, path) => oneLine(parent, "title", path),
+    source: (parent, path) => oneLine(parent, "source", path),
+    steps,
+    expected: (parent, path) => nonEmpty(parent, "expected", path),
+    verdict: (parent, path) => choice(parent, "verdict", path, VERDICTS),
+    reason: (parent, path) => optional(parent, "reason", path, nonEmpty),
+    missing: (parent, path) => optional(parent, "missing", path, nonEmpty),
+    evidence: (parent, path, faults) =>
+        items(parent, "evidence", path, (value, at) => evidence(value, at, faults)),
+    mocks: (parent, path, faults) =>
+        items(parent, "mocks", path, (value, at) =>
+            readAs<QaMock>(value, at, MOCK_READERS, faults),
+        ),
+    finding: (parent, path, faults) =>
+        "finding" in parent
+            ? readAs<QaFinding>(parent.finding, `${path}.finding`, FINDING_READERS, faults)
+            : undefined,
+};
+
+const NEEDS_EVIDENCE: readonly Verdict[] = ["passed", "failed", "pre-existing"];
+
+type ScenarioRule = (scenario: QaScenario, path: string) => string | undefined;
+
+// Spec "Every verdict has QA evidence" and "A partial QA skip": only not run and skipped may stand
+// without evidence, and each says why. A pre-existing finding goes to a proposed follow-up task
+// (spec qa-stage, "Findings split by where they fail").
+const SCENARIO_RULES: readonly ScenarioRule[] = [
+    (scenario, path) =>
+        NEEDS_EVIDENCE.includes(scenario.verdict) && scenario.evidence.length === 0
+            ? `${path}.verdict is ${scenario.verdict} with no QA evidence: a verdict without evidence counts as not run`
+            : undefined,
+    (scenario, path) =>
+        scenario.verdict === "not run" && scenario.reason === undefined
+            ? `${path}.reason is required for a scenario that was not run`
+            : undefined,
+    (scenario, path) =>
+        scenario.verdict === "skipped" && scenario.missing === undefined
+            ? `${path}.missing is required for a skipped scenario: name what is missing`
+            : undefined,
+    (scenario, path) =>
+        scenario.verdict === "pre-existing" && scenario.finding?.followUp === undefined
+            ? `${path}.finding.followUp is required for a pre-existing finding: name the proposed follow-up task`
+            : undefined,
+];
+
+// The scenario's path names its id when it has a usable one, so the report names the scenario.
+function scenarioPath(value: unknown, fallback: string): string {
+    const id = typeof value === "object" && value !== null ? (value as Json).id : undefined;
+    return typeof id === "string" && ID.test(id) ? `$.scenarios[${id}]` : fallback;
+}
+
+function scenario(value: unknown, fallback: string, faults: Faults): QaScenario | undefined {
+    const path = scenarioPath(value, fallback);
+    const read = readAs<QaScenario>(value, path, SCENARIO_READERS, faults);
+    if (read === undefined) {
+        return undefined;
+    }
+    const broken = SCENARIO_RULES.map((rule) => rule(read, path)).filter(
+        (fault): fault is string => fault !== undefined,
+    );
+    faults.push(...broken);
+    return broken.length === 0 ? read : undefined;
+}
+
+const SKIP_READERS: Readers = {
+    reason: (parent, path) => choice(parent, "reason", path, SKIP_REASONS),
+    justification: (parent, path, faults) =>
+        items(parent, "justification", path, (value, at) =>
+            readAs(
+                value,
+                at,
+                {
+                    file: (from, where) => nonEmpty(from, "file", where),
+                    why: (from, where) => nonEmpty(from, "why", where),
+                },
+                faults,
+            ),
+        ),
+    missing: (parent, path) => optional(parent, "missing", path, nonEmpty),
+};
+
+// Spec "A QA skip publishes a short comment": a change that reaches no end user is justified file
+// by file; what cannot be run here names what is missing.
+function skipFaults(skip: QaSkip): string[] {
+    if (skip.reason === "no-end-user" && skip.justification.length === 0) {
+        return ["$.skip.justification must justify each file when the change reaches no end user"];
+    }
+    return skip.reason === "not-runnable-here" && skip.missing === undefined
+        ? ["$.skip.missing is required when what the change reaches cannot be run here"]
+        : [];
+}
+
+function duplicateIds(ids: readonly string[]): string[] {
+    const seen = new Set<string>();
+    const twice = new Set<string>();
+    for (const id of ids) {
+        (seen.has(id) ? twice : seen).add(id);
+    }
+    return [...twice].map((id) => `$.scenarios holds the id ${JSON.stringify(id)} more than once`);
+}
+
+// A QA skip holds no scenario that ran; a QA that ran holds at least one.
+function shapeFaults(count: number, skipped: boolean): string[] {
+    if (skipped) {
+        return count === 0 ? [] : ["$.scenarios must be empty for a QA skip"];
+    }
+    return count === 0 ? ["$.scenarios must hold at least one scenario unless $.skip is set"] : [];
+}
+
+// Read from the input itself, so that a fault in one scenario does not hide these.
+function crossFaults(parent: Json, skip: QaSkip | undefined): string[] {
+    const raw: unknown[] = Array.isArray(parent.scenarios) ? parent.scenarios : [];
+    const ids = raw
+        .map((entry) =>
+            typeof entry === "object" && entry !== null ? (entry as Json).id : undefined,
+        )
+        .filter((id): id is string => typeof id === "string");
+    return [
+        ...duplicateIds(ids),
+        ...(Array.isArray(parent.scenarios) ? shapeFaults(raw.length, "skip" in parent) : []),
+        ...(skip === undefined ? [] : skipFaults(skip)),
+    ];
+}
+
+const RECORD_READERS: Readers = {
+    schema: (parent, path) => choice(parent, "schema", path, [QA_SCHEMA]),
+    commit: (parent, path) => commitId(parent, "commit", path),
+    base: (parent, path) => commitId(parent, "base", path),
+    scenarios: (parent, path, faults) =>
+        items(parent, "scenarios", path, (value, at) => scenario(value, at, faults)),
+    skip: (parent, path, faults) =>
+        "skip" in parent
+            ? readAs<QaSkip>(parent.skip, `${path}.skip`, SKIP_READERS, faults)
+            : undefined,
+};
+
+function readRecord(input: unknown, faults: Faults): QaRecord | undefined {
+    const parent = tried(faults, () => object(input, "$"));
+    if (parent === undefined) {
+        return undefined;
+    }
+    const fields = readFields(parent, "$", RECORD_READERS, faults);
+    faults.push(...crossFaults(parent, fields.skip as QaSkip | undefined));
+    return fields as unknown as QaRecord;
+}
+
+// `file` names the record in the error, which lists every fault found.
+export function parseQaRecord(text: string, file: string): QaRecordResult {
+    let input: unknown;
+    try {
+        input = JSON.parse(text);
+    } catch (error) {
+        const fault = `${file} is not valid JSON: ${(error as Error).message}`;
+        return { ok: false, error: fault, faults: [fault] };
+    }
+    const faults: Faults = [];
+    const value = readRecord(input, faults);
+    return value !== undefined && faults.length === 0
+        ? { ok: true, value }
+        : { ok: false, error: `${file} is invalid: ${faults.join("; ")}`, faults };
+}

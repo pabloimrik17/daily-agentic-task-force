@@ -118,6 +118,34 @@ describe("iterationNotices", () => {
         ]);
     });
 
+    it("ends a finalised QA attempt's line with what it left out", () => {
+        const qa = attempt({
+            id: "linear:DOT-121:qa:1",
+            state: "completed",
+            action: "finalised",
+            stageNow: "external-review",
+            qa: "QA skip: an iOS device",
+        });
+        expect(details(report("advance", [reconciled([qa])]))).toEqual([
+            "  ✔ linear:DOT-121 qa → external-review · QA skip: an iOS device",
+        ]);
+    });
+
+    it("ends a newly retained QA attempt's line with what it did not run, told once", () => {
+        const qa = attempt({
+            id: "linear:DOT-121:qa:1",
+            state: "retained",
+            action: "retained",
+            detail: "session stopped; no result marker",
+            qa: "QA did not run 2 of 3 scenarios: the terminal recorder is missing",
+        });
+        const still = { ...qa, before: "retained" as const, action: "none" as const };
+        expect(details(report("advance", [reconciled([qa])]))).toEqual([
+            "  ⚠ retained linear:DOT-121:qa:1: session stopped; no result marker · QA did not run 2 of 3 scenarios: the terminal recorder is missing",
+        ]);
+        expect(details(report("advance", [reconciled([still])]))).toEqual([]);
+    });
+
     it("tells a retained attempt once, not in the iterations after", () => {
         const still = attempt({ before: "retained", state: "retained", action: "none" });
         expect(details(report("advance", [reconciled([still])]))).toEqual([]);

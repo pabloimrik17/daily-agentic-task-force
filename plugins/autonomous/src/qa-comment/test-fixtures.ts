@@ -1,0 +1,173 @@
+import { mkdirSync, readFileSync, truncateSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import type { ExecResult } from "../exec.ts";
+import type { OwnerPlan, PullRequestComment, PullRequests } from "../pull-request/port.ts";
+import { QA_EVIDENCE_DIR, QA_FILE } from "./receipt.ts";
+import type { QaEvidence, QaRecord, QaScenario } from "./record.ts";
+import { QA_SCHEMA } from "./record.ts";
+
+export const QA_ATTEMPT = "linear:DOT-187:qa:1";
+
+export const DIGEST = "a".repeat(64);
+
+export const COMMIT = "abc1234";
+
+export const BASE = "0123abc";
+
+export const FIX = "def5678";
+
+export const HOME = "/Users/someone";
+
+export function screenshot(overrides: Partial<QaEvidence> = {}): QaEvidence {
+    return {
+        kind: "image",
+        path: "evidence/login-after.png",
+        caption: "The dashboard after signing in",
+        ...overrides,
+    } as QaEvidence;
+}
+
+export function scenario(overrides: Partial<QaScenario> = {}): QaScenario {
+    return {
+        id: "login",
+        title: "Sign in with a valid account",
+        source: "acceptance criterion 2",
+        steps: ["Open the sign-in page", "Enter the account and submit"],
+        expected: "The dashboard shows",
+        verdict: "passed",
+        evidence: [screenshot()],
+        mocks: [],
+        ...overrides,
+    };
+}
+
+export function qaRecord(overrides: Partial<QaRecord> = {}): QaRecord {
+    return {
+        schema: QA_SCHEMA,
+        commit: COMMIT,
+        base: BASE,
+        scenarios: [scenario()],
+        ...overrides,
+    };
+}
+
+export const FILE = "/state/attempts/x/qa.json";
+
+export const PR_URL = "https://github.com/o/r/pull/7";
+
+// Where the fake gh puts the n-th attachment of a comment: the prefix, then n.
+export const ASSET = "https://github.com/user-attachments/assets/";
+
+export interface PortScript {
+    pullRequest?: boolean; // false: the branch has no open pull request
+    comments?: PullRequestComment[]; // already on the pull request
+    gh?: string | null; // the error of checkAttach; null: a recent gh
+    plan?: string | null;
+    postError?: string; // commentAttached fails with it
+    keepReference?: number; // gh leaves the reference of this attachment (by index) as it was
+    lost?: boolean; // the comment never shows on read-back
+}
+
+// A pull request whose `gh pr comment --attach` rewrites each attachment's reference in the body
+// to an uploaded asset, as gh does.
+export function fakeQaPort(log: string[], script: PortScript): PullRequests {
+    const comments = structuredClone(script.comments ?? []);
+    const ok = <T>(name: string, value: T) => {
+        log.push(name);
+        return Promise.resolve({ ok: true as const, value });
+    };
+    const owner: OwnerPlan = { owner: "o", plan: script.plan === undefined ? "pro" : script.plan };
+    const methods: Partial<PullRequests> = {
+        find: () =>
+            ok(
+                "find",
+                script.pullRequest === false ? null : { number: 7, url: PR_URL, title: "t" },
+            ),
+        checkAttach: () => {
+            log.push("checkAttach");
+            return Promise.resolve(
+                script.gh === undefined || script.gh === null
+                    ? { ok: true as const, value: undefined }
+                    : { ok: false as const, error: script.gh },
+            );
+        },
+        ownerPlan: () => ok("ownerPlan", owner),
+        commentRecords: () => ok("commentRecords", structuredClone(comments)),
+        commentAttached: (_number, file, attachments) => {
+            log.push(`commentAttached ${attachments.length}`);
+            if (script.postError !== undefined) {
+                return Promise.resolve({ ok: false as const, error: script.postError });
+            }
+            let body = readFileSync(file, "utf8");
+            attachments.forEach((attachment, index) => {
+                if (index !== script.keepReference) {
+                    body = body.replaceAll(attachment, `${ASSET}${index + 1}`);
+                }
+            });
+            if (script.lost !== true) {
+                comments.push({ url: `${PR_URL}#issuecomment-${comments.length + 1}`, body });
+            }
+            return Promise.resolve({ ok: true as const, value: undefined });
+        },
+    };
+    // Any other method is absent: a call the mode must not make throws.
+    return methods as PullRequests;
+}
+
+// A workspace whose branch is pushed, unless `ahead` says how many commits its remote lacks.
+export function pushedGit(calls: string[], ahead = 0) {
+    return (args: string[]): Promise<ExecResult> => {
+        calls.push(args[2] ?? "");
+        const answers: Record<string, string> = {
+            fetch: "",
+            "rev-parse": "0ddba11\n",
+            "rev-list": `${ahead}\n`,
+            log: "f00dfee\n",
+        };
+        const stdout = answers[args[2] ?? ""];
+        return Promise.resolve(
+            stdout === undefined
+                ? { ok: false, error: `git ${args[2]} was not expected` }
+                : { ok: true, stdout },
+        );
+    };
+}
+
+export const THREE = qaRecord({
+    scenarios: [
+        scenario({
+            id: "login",
+            evidence: [
+                screenshot({ path: "evidence/login-before.png" }),
+                screenshot({ path: "evidence/login-after.png" }),
+                { kind: "video", path: "evidence/login.mp4", caption: "The whole flow" },
+            ],
+        }),
+    ],
+});
+
+export const THREE_FILES = {
+    "evidence/login-before.png": 1000,
+    "evidence/login-after.png": 2000,
+    "evidence/login.mp4": 3000,
+};
+
+// Writes qa.json (as given when a string; none when null) and each evidence file at its size in
+// bytes, sparse. Returns the bytes of qa.json.
+export function writeQaFiles(
+    dir: string,
+    qa: QaRecord | string | null,
+    files: Readonly<Record<string, number>>,
+): string | null {
+    const bytes = qa === null || typeof qa === "string" ? qa : JSON.stringify(qa);
+    if (bytes !== null) {
+        writeFileSync(join(dir, QA_FILE), bytes);
+    }
+    mkdirSync(join(dir, QA_EVIDENCE_DIR), { recursive: true });
+    for (const [path, size] of Object.entries(files)) {
+        writeFileSync(join(dir, path), "");
+        truncateSync(join(dir, path), size);
+    }
+    return bytes;
+}

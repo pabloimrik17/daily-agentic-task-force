@@ -2,7 +2,8 @@
 // linked to a thread (spec finding-threads, "Existing threads are answered, never duplicated",
 // "Publishing is idempotent within an attempt", "An exact match continues an existing thread" and
 // "Only the stage's own threads are touched"; design D10; spec finding-threads, "An external review
-// holds the threads it answers open", design D12 of add-external-review-stage).
+// holds the threads it answers open", design D12 of add-external-review-stage; spec finding-threads,
+// "A QA resolves the threads addressed to it that it accounts for").
 // The plan is read from the pull request's threads alone, so a run cut short is completed by the
 // next one.
 
@@ -13,6 +14,7 @@ import { anchorFor, type DiffFile } from "./anchor.ts";
 import { sameTitle, titleOf } from "./format.ts";
 import { type Marker, parseMarkers, threadMarker } from "./markers.ts";
 import { outcomeOf, type Published } from "./outcome.ts";
+import { answeredForQa } from "./qa.ts";
 import type { RecordEntry } from "./record.ts";
 
 const STAGE = "code-review";
@@ -166,7 +168,12 @@ export function planEntries(input: PlanInput): Result<Planned[]> {
         if (target.value.kind === "thread") {
             taken.add(target.value.thread.id);
         }
-        planned.push({ entry, published, target: target.value, held: holds(input, target.value) });
+        planned.push({
+            entry,
+            published: answeredForQa(entry, published, target.value),
+            target: target.value,
+            held: holds(input, target.value),
+        });
     }
     return { ok: true, value: planned };
 }

@@ -7,13 +7,14 @@ attempt to advance a stage.
 Labels come in three groups: scope, autonomy and stage. Scope and autonomy are
 properties that persist, and each transition replaces the stage
 ([ADR 0001](docs/adr/0001-properties-persist-stages-replace.md)). The grill,
-proposal preparation, the implementation, the verification, the code review and
-the external review run as stages (see the README's
+proposal preparation, the implementation, the verification, the code review, the
+QA and the external review run as stages (see the README's
 [grill-me stage](README.md#the-grill-me-stage),
 [proposal stage](README.md#the-proposal-stage),
 [implementation stage](README.md#the-implementation-stage),
 [verification stage](README.md#the-verification-stage),
-[code review stage](README.md#the-code-review-stage) and
+[code review stage](README.md#the-code-review-stage),
+[QA stage](README.md#the-qa-stage) and
 [external review stage](README.md#the-external-review-stage)).
 
 ## Language
@@ -66,7 +67,10 @@ _Avoid_: review, verification, external review, self review
 The review stage that runs what a task changes as its end user would, and
 leaves the QA evidence that it works: what the task adds and what it could have
 broken. Its purpose is the confidence of having been tried that way, since tests
-and checks catch most defects earlier. It does not exist yet.
+and checks catch most defects earlier. It runs as a stage between code review
+and external review, on the task's draft pull request, and publishes its QA
+evidence as one comment on it (see the README's
+[QA stage](README.md#the-qa-stage)).
 _Avoid_: acceptance, testing, end-to-end
 
 **QA evidence**:
@@ -386,8 +390,8 @@ A slot occupied by an attempt of any stage other than the grill.
 
 **Orchestrator**:
 The agent of a stage session that shares the stage's work out among teammates
-and is the only one that commits it: the implementation, the verification and
-the code review each have one.
+and is the only one that commits it: the implementation, the verification, the
+code review and the QA each have one.
 _Avoid_: main agent, lead
 
 **Teammate**:
@@ -458,8 +462,10 @@ moves to `proposal` when the grill ends, a task in `proposal` moves to
 `implement` when its proposal preparation ends, a task in `implement` moves to
 `verify` when its implementation ends, a task in `verify` moves to
 `code-review` when its verification ends, a task in `code-review` moves to
-`external-review` when its code review ends, and a task in `external-review`
-moves to `wrap-up` when a quiet round ends its external review.
+`qa` when its code review ends, a task in `qa` moves to `external-review`
+when its QA ends, and a task in `external-review` moves to `wrap-up` when a
+quiet round ends its external review. `qa` means the task's pull request is
+still a draft while its QA runs what the task changes.
 `external-review` means the task's pull request is open to the review bots and
 the human reviewers, and its external review handles what they report. `ready-to-merge` is a label with no stage: the task waits there for
 a person to merge its pull request.
@@ -489,9 +495,9 @@ to the human.
 A task leaving its stage: its stage label is replaced and, when the stage
 decided it, its autonomy label is set. It follows the human's answer to a
 question at the end of the stage, except when an `AFK` task leaves proposal
-preparation, implementation, verification, code review or external review,
+preparation, implementation, verification, code review, QA or external review,
 which needs no answer. The transition into `external-review` also marks the
-task's pull request ready for review, whichever stage it leaves. A script
+task's pull request ready for review, which today is the one out of `qa`. A script
 applies it.
 
 ### Talking to the human

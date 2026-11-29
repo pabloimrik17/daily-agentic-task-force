@@ -29,6 +29,7 @@ export interface RunArgs {
     title: string | undefined;
     log: AttemptId | undefined;
     publish: AttemptId | undefined;
+    qaComment: AttemptId | undefined;
     loop: boolean;
     grills: number | undefined; // only with --loop
     parallel: number | undefined; // only with --loop
@@ -55,6 +56,7 @@ export const USAGE = [
     "       /autonomous:run --apply --pull-request <attempt-id> [--title <title>] [--json]",
     "       /autonomous:run --apply --log <attempt-id> [--json]",
     "       /autonomous:run --apply --publish <attempt-id> [--json]",
+    "       /autonomous:run --apply --qa-comment <attempt-id> [--json]",
     "       /autonomous:loop [--force] [--json] [--apply] [--grills <n>] [--parallel <n>] [--interval <minutes>]",
     "       bun plugins/autonomous/src/run.ts --notices <n>",
     "       bun plugins/autonomous/src/run.ts --stop-loop",
@@ -95,6 +97,7 @@ const VALUED = new Map<string, (args: RunArgs, value: string | undefined) => str
     ["--title", readTitle],
     ["--log", readLog],
     ["--publish", readPublish],
+    ["--qa-comment", readQaComment],
     ["--accept-hold", readAcceptHold],
     ["--grills", integer("--grills", "grills", 0)],
     ["--parallel", integer("--parallel", "parallel", 0)],
@@ -121,6 +124,7 @@ export function parseArgs(argv: readonly string[]): ParseArgsResult {
         title: undefined,
         log: undefined,
         publish: undefined,
+        qaComment: undefined,
         loop: false,
         grills: undefined,
         parallel: undefined,
@@ -251,6 +255,15 @@ function readPublish(args: RunArgs, value: string | undefined): string | null {
     return null;
 }
 
+function readQaComment(args: RunArgs, value: string | undefined): string | null {
+    const read = readAttemptFlag("--qa-comment", args.qaComment, value);
+    if (!read.ok) {
+        return read.error;
+    }
+    args.qaComment = read.id;
+    return null;
+}
+
 function readAttemptFlag(
     flag: string,
     current: AttemptId | undefined,
@@ -349,6 +362,7 @@ const persisting = (args: RunArgs) => args.persist !== undefined;
 const pullRequesting = (args: RunArgs) => args.pullRequest !== undefined;
 const logging = (args: RunArgs) => args.log !== undefined;
 const publishing = (args: RunArgs) => args.publish !== undefined;
+const qaCommenting = (args: RunArgs) => args.qaComment !== undefined;
 const forcing = (args: RunArgs) => args.force;
 const limited = (args: RunArgs) =>
     [args.grills, args.parallel, args.interval].some((value) => value !== undefined);
@@ -371,6 +385,7 @@ const taskFlags = (args: RunArgs) =>
         args.title !== undefined,
         logging(args),
         publishing(args),
+        qaCommenting(args),
     ].some(Boolean);
 
 // Every mode flag that a loop does not accept.
@@ -417,7 +432,7 @@ const otherFlags = (args: RunArgs) =>
     ].some(Boolean);
 
 const otherModes = (args: RunArgs, ...modes: ((args: RunArgs) => boolean)[]) =>
-    [transitioning, persisting, pullRequesting, logging, publishing]
+    [transitioning, persisting, pullRequesting, logging, publishing, qaCommenting]
         .filter((mode) => !modes.includes(mode))
         .some((mode) => mode(args));
 
@@ -495,6 +510,13 @@ const COMBINATIONS: readonly (readonly [(args: RunArgs) => boolean, string])[] =
             publishing(args) &&
             (otherFlags(args) || args.title !== undefined || otherModes(args, publishing)),
         "--publish can only be combined with --apply and --json",
+    ],
+    [(args) => qaCommenting(args) && !args.apply, "--qa-comment requires --apply"],
+    [
+        (args) =>
+            qaCommenting(args) &&
+            (otherFlags(args) || args.title !== undefined || otherModes(args, qaCommenting)),
+        "--qa-comment can only be combined with --apply and --json",
     ],
     [
         (args) => args.releaseWorkspace && args.discard === undefined,

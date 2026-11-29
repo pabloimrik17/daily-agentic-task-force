@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 
 import type { AutonomyLabel } from "../../label-contract/contract.ts";
 import { FINDINGS_FILE } from "../../publish/receipt.ts";
+import type { PullRequest } from "../../pull-request/port.ts";
 import {
     ACCEPTED_FIXES,
     AS_IT_IS,
@@ -58,34 +59,51 @@ export const PLANNOTATOR_KEY = "plannotator"; // empty when it runs, else why it
 
 const STAGE = "code-review";
 
-const MOVE: Move = { left: STAGE, reached: "external-review" };
+const MOVE: Move = { left: STAGE, reached: "qa" };
 
 const THREADS_TITLE = "Finding threads";
 const RECORD_TITLE = "The record";
 const WALKTHROUGH_TITLE = "The walkthrough";
 const ROUNDS_TITLE = "Human rounds";
 
-interface Work {
+// What a review of the code names of its attempt: the change, the pull request, and the findings
+// record in the attempt's directory.
+export interface ReviewWork {
     attempt: string;
     change: string;
-    pullRequest: { number: number; title: string; url: string };
+    pullRequest: PullRequest;
+    dir: string; // the attempt's directory
     findings: string;
+}
+
+export function reviewWork(
+    input: StagePromptInput,
+    stage: Parameters<typeof contextValue>[1],
+): ReviewWork {
+    const { context, attempt, resultPath } = input;
+    const dir = dirname(resultPath);
+    return {
+        attempt: attempt.id,
+        change: contextValue(context, stage, CHANGE_KEY),
+        pullRequest: requiredPullRequest(context, stage),
+        dir,
+        findings: join(dir, FINDINGS_FILE),
+    };
+}
+
+interface Work extends ReviewWork {
     reviewDir: string;
     walkthrough: string; // the walkthrough publish mode writes, beside its patch and rendering
     plannotator: string; // empty when it runs, else why it does not
 }
 
 function workOf(input: StagePromptInput): Work {
-    const { context, attempt, resultPath } = input;
-    const dir = dirname(resultPath);
+    const work = reviewWork(input, STAGE);
     return {
-        attempt: attempt.id,
-        change: contextValue(context, STAGE, CHANGE_KEY),
-        pullRequest: requiredPullRequest(context, STAGE),
-        findings: join(dir, FINDINGS_FILE),
-        reviewDir: join(dir, "review"),
-        walkthrough: join(dir, "walkthrough"),
-        plannotator: contextValue(context, STAGE, PLANNOTATOR_KEY),
+        ...work,
+        reviewDir: join(work.dir, "review"),
+        walkthrough: join(work.dir, "walkthrough"),
+        plannotator: contextValue(input.context, STAGE, PLANNOTATOR_KEY),
     };
 }
 
@@ -253,6 +271,7 @@ export interface RecordParts {
     round: string; // the `round` field
     reporters: readonly string[]; // an example reporter and what `reviewer` may name
     thread: string; // the `thread` field
+    entry?: readonly string[]; // the stage's own fields, after `thread`
     after: readonly string[]; // from the end of `entries` to the closing brace
 }
 
@@ -291,6 +310,7 @@ export function recordJson(attempt: string, parts: RecordParts): string[] {
         '                   | { "state": "asked" }',
         '                   | { "state": "none" },',
         parts.thread,
+        ...(parts.entry ?? []),
         "    }",
         ...parts.after,
         "}",

@@ -40,7 +40,13 @@ describe("nextStage", () => {
         expect(stage !== null && isSupported(stage)).toBe(true);
     });
 
-    it.each(["qa", "wrap-up", "ready-to-merge"])(
+    it("Task ready for QA: gives qa, which is supported", () => {
+        const stage = nextStage(["personal", "HITL", "qa"]);
+        expect(stage).toBe("qa");
+        expect(stage !== null && isSupported(stage)).toBe(true);
+    });
+
+    it.each(["wrap-up", "ready-to-merge"])(
         "Task in a stage declared later: %s is not supported",
         (label) => {
             const stage = nextStage(["personal", "AFK", label]);
@@ -109,6 +115,18 @@ describe("splitByStage", () => {
             kept: [external],
             setAside: [review],
         });
+    });
+
+    it("QA before code review: keeps the qa candidate and sets the code-review one aside", () => {
+        const review = at("a", "code-review");
+        const qa = at("b", "qa");
+        expect(splitByStage([review, qa])).toEqual({ kept: [qa], setAside: [review] });
+    });
+
+    it("External review before QA: keeps the external-review candidate and sets the qa one aside", () => {
+        const qa = at("a", "qa");
+        const external = at("b", "external-review");
+        expect(splitByStage([qa, external])).toEqual({ kept: [external], setAside: [qa] });
     });
 
     it("keeps every candidate of the most advanced stage, in order", () => {

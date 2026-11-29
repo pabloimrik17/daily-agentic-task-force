@@ -106,6 +106,11 @@ function fakePort(script: PortScript = {}): FakePort {
             }),
         comment: (number, file) => act("comment", [number, file], () => undefined),
         comments: (number) => act("comments", [number], () => []),
+        commentAttached: (number, file, attachments) =>
+            act("commentAttached", [number, file, attachments], () => undefined),
+        checkAttach: () => act("checkAttach", [], () => undefined),
+        commentRecords: (number) => act("commentRecords", [number], () => []),
+        ownerPlan: () => act("ownerPlan", [], () => ({ owner: "o", plan: null })),
         threads: (number) => act("threads", [number], () => []),
         pendingReview: (number) => act("pendingReview", [number], () => null),
         review: (number, body, threads) =>

@@ -15,6 +15,9 @@ import {
 } from "../validate.ts";
 import {
     type CheckRun,
+    MINIMUM_GH_VERSION,
+    type OwnerPlan,
+    type PullRequestComment,
     type DiffSide,
     EMPTY_COMMIT_SUBJECT,
     type NewThread,
@@ -105,6 +108,15 @@ function readCommentBodies(json: unknown): string[] {
     return comments.map((comment, index) => {
         const path = `output.comments[${index}]`;
         return string(object(comment, path), "body", path);
+    });
+}
+
+function readCommentRecords(json: unknown): PullRequestComment[] {
+    const comments = array(object(json, "output").comments, "output.comments");
+    return comments.map((comment, index) => {
+        const path = `output.comments[${index}]`;
+        const item = object(comment, path);
+        return { url: string(item, "url", path), body: string(item, "body", path) };
     });
 }
 
@@ -722,6 +734,106 @@ function reviewThreads(gh: Exec): ReviewThreadMethods {
     };
 }
 
+// What the QA comment needs of the pull request (design D6 and D7 of add-qa-stage). The comment, its
+// files and nothing else go in one command: a failure names it whole, and no fallback posts the text
+// without its attachments.
+
+const VERSION_PATTERN = /^gh version (\d+)\.(\d+)\.(\d+)/m;
+
+function versionParts(version: string): number[] {
+    return version.split(".").map(Number);
+}
+
+function isOlder(found: number[], needed: number[]): boolean {
+    const differing = found.findIndex((part, index) => part !== needed[index]);
+    return differing !== -1 && (found[differing] ?? 0) < (needed[differing] ?? 0);
+}
+
+function checkVersion(stdout: string): Result<void> {
+    const match = VERSION_PATTERN.exec(stdout);
+    if (match === null) {
+        const shown = JSON.stringify(stdout.trim());
+        return { ok: false, error: `gh --version: unparseable output: no version in ${shown}` };
+    }
+    const found = match.slice(1).join(".");
+    return isOlder(versionParts(found), versionParts(MINIMUM_GH_VERSION))
+        ? {
+              ok: false,
+              error: `gh ${found} cannot attach files to a comment: gh ${MINIMUM_GH_VERSION} or newer is needed`,
+          }
+        : { ok: true, value: undefined };
+}
+
+interface Owner {
+    login: string;
+    organization: boolean;
+}
+
+function readOwner(json: unknown): Owner {
+    const owner = object(object(json, "output").owner, "output.owner");
+    return {
+        login: string(owner, "login", "output.owner"),
+        organization: string(owner, "type", "output.owner") === "Organization",
+    };
+}
+
+// GitHub gives the plan of the authenticated account in `user`, and of an organization in `orgs/<login>`
+// to its owners alone: for anyone else the field is missing, which is not an error.
+function readPlan(json: unknown): { login: string; plan: string | null } {
+    const account = object(json, "output");
+    const plan = account.plan === undefined ? null : object(account.plan, "output.plan");
+    return {
+        login: string(account, "login", "output"),
+        plan: plan === null ? null : string(plan, "name", "output.plan").toLowerCase(),
+    };
+}
+
+async function readOwnerPlan(gh: Exec): Promise<Result<OwnerPlan>> {
+    const repository = "gh api repos/{owner}/{repo}";
+    const found = await run(gh, repository, ["api", "repos/{owner}/{repo}"]);
+    const owner = found.ok ? parseJson(repository, found.value, readOwner) : found;
+    if (!owner.ok) {
+        return owner;
+    }
+    const { login, organization } = owner.value;
+    const endpoint = organization ? `orgs/${login}` : "user";
+    const label = `gh api ${endpoint}`;
+    const account = await run(gh, label, ["api", endpoint]);
+    const read = account.ok ? parseJson(label, account.value, readPlan) : account;
+    if (!read.ok) {
+        return read;
+    }
+    // `user` is the token's own account, which says nothing of another owner's plan.
+    const known = read.value.login === login ? read.value.plan : null;
+    return { ok: true, value: { owner: login, plan: known } };
+}
+
+type QaCommentMethods = Pick<
+    PullRequests,
+    "commentAttached" | "checkAttach" | "commentRecords" | "ownerPlan"
+>;
+
+function qaComment(gh: Exec): QaCommentMethods {
+    return {
+        commentAttached(pullNumber, file, attachments) {
+            const files = attachments.flatMap((attachment) => ["--attach", attachment]);
+            const args = ["pr", "comment", String(pullNumber), "--body-file", file, ...files];
+            return runVoid(gh, `gh ${args.join(" ")}`, args);
+        },
+        async checkAttach() {
+            const out = await run(gh, "gh --version", ["--version"]);
+            return out.ok ? checkVersion(out.value) : out;
+        },
+        async commentRecords(pullNumber) {
+            const label = `gh pr view ${pullNumber}`;
+            const args = ["pr", "view", String(pullNumber), "--json", "comments"];
+            const out = await run(gh, label, args);
+            return out.ok ? parseJson(label, out.value, readCommentRecords) : out;
+        },
+        ownerPlan: () => readOwnerPlan(gh),
+    };
+}
+
 export function gitHubPullRequests(execs: GitHubExecs, directory: string): PullRequests {
     const { gh, git, hooked } = execs;
     const inDirectory = ["-C", directory];
@@ -803,6 +915,7 @@ export function gitHubPullRequests(execs: GitHubExecs, directory: string): PullR
         },
         ...reviewThreads(gh),
         ...externalReview(gh),
+        ...qaComment(gh),
     };
 }
 

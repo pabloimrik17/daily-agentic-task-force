@@ -3,6 +3,7 @@
 // mode refuses the whole record, naming every entry and field at fault, before it posts anything.
 
 import { parseAttemptId } from "../attempts/record.ts";
+import type { Verdict } from "../qa-comment/record.ts";
 import type { Result } from "../result.ts";
 import { skippedReviewer } from "../review-team/plan-file.ts";
 import { integerAtLeast, location, nonEmpty, oneLine } from "../review-team/schema.ts";
@@ -70,6 +71,24 @@ const PUBLICATION_STATES = [
     "none",
 ] as const satisfies readonly PublicationState[];
 
+// The QA scenario that tried a QA's entry (spec finding-threads, "A QA publishes its findings as
+// finding threads" and "A QA accounts for the threads addressed to it"): only a `qa` attempt's
+// record names one.
+interface EntryScenario {
+    id: string;
+    verdict: Verdict;
+    steps: string[];
+    commit: string; // the commit the scenario ran on
+}
+
+const SCENARIO_VERDICTS = [
+    "passed",
+    "failed",
+    "not run",
+    "skipped",
+    "pre-existing",
+] as const satisfies readonly Verdict[];
+
 interface EntryBase {
     id: string;
     round: number; // 1 is the stage's round; 2.. are human rounds
@@ -80,6 +99,7 @@ interface EntryBase {
     reason: string;
     publication: Publication;
     thread: string | null; // the node id of the existing thread this entry continues
+    scenario?: EntryScenario;
 }
 
 export interface FindingEntry extends EntryBase {
@@ -219,6 +239,22 @@ function deferred(value: Json, path: string): Publication {
     return { state: "deferred", proposedTitle: oneLine(value, "proposedTitle", path) };
 }
 
+function entryScenario(value: Json, key: string, path: string): EntryScenario {
+    const at = `${path}.${key}`;
+    const parent = object(value[key], at);
+    rejectUnknownKeys(parent, ["id", "verdict", "steps", "commit"], at);
+    const steps = stringArray(parent, "steps", at);
+    if (steps.length === 0) {
+        throw new ParseError(`${at}.steps must name at least one step`);
+    }
+    return {
+        id: matching(parent, "id", at, ID, "made of [A-Za-z0-9._-]"),
+        verdict: choice(parent, "verdict", at, SCENARIO_VERDICTS),
+        steps,
+        commit: matching(parent, "commit", at, COMMIT, "a commit id"),
+    };
+}
+
 function publication(parent: Json, path: string): Publication {
     const at = `${path}.publication`;
     const value = object(parent.publication, at);
@@ -236,6 +272,7 @@ const COMMON_READERS: Readonly<Record<string, FieldReader>> = {
     reason: (parent, path) => nonEmpty(parent, "reason", path),
     publication,
     thread,
+    scenario: (parent, path) => optional(parent, "scenario", path, entryScenario),
 };
 
 const FINDING_READERS: Readonly<Record<string, FieldReader>> = {
@@ -346,13 +383,16 @@ function entry(
     for (const key of Object.keys(parent)) {
         check(errors, () => rejectUnknownKeys({ [key]: null }, ENTRY_KEYS, path));
     }
-    const fields = {
+    const fields: Record<string, unknown> = {
         ...readFields(parent, path, readers, errors),
         destination: check(errors, () => destination(parent, path, parent.kind)),
         ...kindFields(parent, path, parent.kind, errors),
     };
     if (errors.length > before) {
         return undefined;
+    }
+    if (fields.scenario === undefined) {
+        delete fields.scenario;
     }
     const inconsistent = consistency(fields, path);
     if (inconsistent !== undefined) {
@@ -437,6 +477,27 @@ function quietFaults(value: { attempt?: string; entries: RecordEntry[] }): strin
         .map(({ id }) => `$.quiet marks a quiet round, but $.entries[${id}] is sent to fix`);
 }
 
+// Spec finding-threads, "A QA passes no finding on": a QA fixes a finding, is blocked by it or
+// defers it. Only a QA's entry names the scenario that tried it.
+function stageFaults(value: { attempt?: string; entries: RecordEntry[] }): string[] {
+    const qa = parseAttemptId(value.attempt ?? "")?.stage === "qa";
+    return value.entries.flatMap((item) => (qa ? passedOnByQa(item) : scenarioOutsideQa(item)));
+}
+
+function passedOnByQa({ id, publication }: RecordEntry): string[] {
+    return publication.state === "passed-on"
+        ? [
+              `$.entries[${id}] passes its finding on to ${publication.stage}: a QA passes no finding on; fix it, block on it or defer it to a follow-up task`,
+          ]
+        : [];
+}
+
+function scenarioOutsideQa({ id, scenario }: RecordEntry): string[] {
+    return scenario === undefined
+        ? []
+        : [`$.entries[${id}].scenario: only a QA's entry names the scenario that tried it`];
+}
+
 function record(
     input: unknown,
     errors: string[],
@@ -458,6 +519,7 @@ function record(
     if (marked !== undefined) {
         errors.push(...quietFaults(value));
     }
+    errors.push(...stageFaults(value));
     const read = marked === undefined ? value : { ...value, quiet: marked };
     return errors.length === 0 ? (read as FindingsRecord) : undefined;
 }

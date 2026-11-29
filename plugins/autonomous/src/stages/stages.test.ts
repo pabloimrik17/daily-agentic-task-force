@@ -14,6 +14,7 @@ import { externalReviewStage } from "./external-review/stage.ts";
 import { grillMeStage } from "./grill-me/stage.ts";
 import { implementStage } from "./implement/stage.ts";
 import { proposalStage } from "./proposal/stage.ts";
+import { qaStage } from "./qa/stage.ts";
 import { expectedMarker } from "./prompt.ts";
 import { STAGES, stageFor } from "./registry.ts";
 import type { StagePromptInput } from "./stage.ts";
@@ -59,7 +60,7 @@ function input(description: string | null = "Do the thing."): StagePromptInput {
 }
 
 describe("the stage registry", () => {
-    it("holds the test, grill-me, proposal, implement, verify, code-review and external-review stages", () => {
+    it("holds the test, grill-me, proposal, implement, verify, code-review, qa and external-review stages", () => {
         expect([...STAGES.keys()]).toEqual([
             "test",
             "grill-me",
@@ -67,6 +68,7 @@ describe("the stage registry", () => {
             "implement",
             "verify",
             "code-review",
+            "qa",
             "external-review",
         ]);
         expect(stageFor("test")).toBe(testStage);
@@ -75,6 +77,7 @@ describe("the stage registry", () => {
         expect(stageFor("implement")).toBe(implementStage);
         expect(stageFor("verify")).toBe(verifyStage);
         expect(stageFor("code-review")).toBe(codeReviewStage);
+        expect(stageFor("qa")).toBe(qaStage);
         expect(stageFor("external-review")).toBe(externalReviewStage);
     });
 

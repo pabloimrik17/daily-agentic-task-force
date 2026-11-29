@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 
 import { expect } from "vitest";
 
+import { ATTEMPT_SCHEMA, type AttemptId, type AttemptRecord } from "../attempts/record.ts";
 import { fakeSessions, fakeWorkspace } from "../attempts/test-fixtures.ts";
 import { emptyContext } from "../context/shared.ts";
 import type { ContextReader } from "../context/types.ts";
@@ -26,7 +27,7 @@ import { fakeReader, selectContext, workTask } from "../select/test-fixtures.ts"
 import type { StageName, WorkTask } from "../select/types.ts";
 import type { SessionSpec } from "../sessions/manager.ts";
 import { SKILLS_PLUGIN } from "./grill-me/prompt.ts";
-import type { StageEnv } from "./stage.ts";
+import type { StageEnv, StageId } from "./stage.ts";
 
 const GIT_TIMEOUT_MS = 120_000;
 
@@ -380,4 +381,64 @@ export function inOrder(text: string, needles: readonly string[]): boolean {
         from = at + needle.length;
     }
     return true;
+}
+
+// An attempt record of a stage, started, in a worktree of the task's branch.
+export function startedAttempt(
+    id: AttemptId,
+    stage: StageId,
+    attempt: number,
+    branch: string,
+): AttemptRecord {
+    return {
+        schema: ATTEMPT_SCHEMA,
+        id,
+        task: { source: "linear", id: "DOT-121", title: "Read GitHub blockers" },
+        stage,
+        attempt,
+        state: "started",
+        history: [{ state: "started", at: "2026-11-25T10:00:00Z" }],
+        taken: { added: "2026-11-25T10:00:00Z", removed: null },
+        workspace: {
+            manager: "worktrunk",
+            repository: "/home/me/WebstormProjects/repo",
+            inferredFrom: "project",
+            branch,
+            path: `/home/me/WebstormProjects/repo-worktrees/${branch.replaceAll("/", "-")}`,
+        },
+        session: null,
+        observed: null,
+        cleanup: null,
+        retained: null,
+        agentArgs: null,
+    };
+}
+
+// A finding thread on `pullRequest` whose first comment carries `marker`.
+export function findingThread(
+    pullRequest: PullRequest,
+    id: string,
+    marker: string,
+    overrides: Partial<ReviewThread> = {},
+): ReviewThread {
+    return {
+        id,
+        path: "src/a.ts",
+        subjectType: "LINE",
+        line: 42,
+        startLine: 40,
+        side: "RIGHT",
+        resolved: false,
+        outdated: false,
+        comments: [
+            {
+                id: `${id}-1`,
+                body: `issue: Finding ${id}.\n\nStatus: open\n${marker}`,
+                url: `${pullRequest.url}#discussion_${id}`,
+                author: "demo-user",
+                createdAt: "2026-11-25T10:00:00Z",
+            },
+        ],
+        ...overrides,
+    };
 }

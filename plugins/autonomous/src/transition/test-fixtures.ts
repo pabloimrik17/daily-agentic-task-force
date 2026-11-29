@@ -13,6 +13,7 @@ import {
     PUBLISH_RECEIPT_SCHEMA,
     writePublishReceipt,
 } from "../publish/receipt.ts";
+import { QA_FILE, QA_RECEIPT_SCHEMA, writeQaReceipt } from "../qa-comment/receipt.ts";
 import type { Result } from "../result.ts";
 import { CONFIG } from "../review-bots/test-fixtures.ts";
 import type { GuardTools } from "./guards.ts";
@@ -149,18 +150,24 @@ export async function stateWithWorkspace(
 
 export const FINDINGS = '{"schema":"autonomous.findings.v1","entries":[]}\n';
 
+export const QA_RECORD = '{"schema":"autonomous.qa.v1","commit":"0ddba11","scenarios":[]}\n';
+
 export interface Reviewed {
     persisted?: boolean; // the persistence receipt
     findings?: string | null; // the bytes of findings.json; null writes none
     published?: string | null; // the digest published.json names; null writes none
-    stage?: "code-review" | "external-review";
+    stage?: "code-review" | "qa" | "external-review";
     attempt?: number;
     quiet?: boolean; // whether the publish receipt marks a quiet round
+    // A qa attempt only: the bytes of qa.json and the digest qa-published.json names, by default
+    // QA_RECORD and its digest; null writes none.
+    qa?: string | null;
+    commented?: string | null;
 }
 
 // A state directory with a started attempt of the task at `code-review` (or `stage`), whose
 // workspace is a directory that exists. By default it is persisted, holds a record and has
-// published exactly it.
+// published exactly it, and a qa attempt has published the QA comment of its qa.json too.
 export async function stateInReview(
     task: TaskRef,
     reviewed: Reviewed = {},
@@ -198,5 +205,26 @@ export async function stateInReview(
             ...(quiet ? { quiet: true as const } : {}),
         });
     }
+    if (stage === "qa") {
+        await writeQaComment(dir, attempt, reviewed);
+    }
     return { ...made, attempt, dir };
+}
+
+async function writeQaComment(dir: string, attempt: AttemptId, reviewed: Reviewed): Promise<void> {
+    const qa = reviewed.qa === undefined ? QA_RECORD : reviewed.qa;
+    const commented = reviewed.commented === undefined ? digestOf(QA_RECORD) : reviewed.commented;
+    if (qa !== null) {
+        writeFileSync(join(dir, QA_FILE), qa);
+    }
+    if (commented !== null) {
+        await writeQaReceipt(dir, {
+            schema: QA_RECEIPT_SCHEMA,
+            attempt,
+            pullRequest: { number: PULL_REQUEST, url: "https://github.com/o/r/pull/7" },
+            comment: "https://github.com/o/r/pull/7#issuecomment-1",
+            recordDigest: commented,
+            publishedAt: "2026-11-01T09:30:00.000Z",
+        });
+    }
 }

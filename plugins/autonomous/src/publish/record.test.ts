@@ -228,3 +228,60 @@ describe("An invalid record publishes nothing", () => {
         expect(errorOf("{ not json")).toContain(`${FILE} is not valid JSON`);
     });
 });
+
+describe("The record of a QA", () => {
+    const QA = "linear:DOT-121:qa:1";
+    const OPTIONS = { reporters: ["qa"] };
+    const scenario = {
+        id: "s3",
+        verdict: "failed",
+        steps: ["Open the login page", "Sign in with a revoked token"],
+        commit: "abc1234",
+    } as const;
+    const tried = finding({
+        reporters: [{ reviewer: "qa", ids: ["s3"] }],
+        scenario: { ...scenario, steps: [...scenario.steps] },
+    });
+
+    it("reads the scenario that tried a QA's entry, reported by qa", () => {
+        const parsed = parseFindingsRecord(recordText([tried], { attempt: QA }), FILE, OPTIONS);
+        expect(parsed.ok && parsed.value.entries[0]).toEqual(tried);
+    });
+
+    it("reads an entry without a scenario with no scenario key", () => {
+        const parsed = parseFindingsRecord(recordText([finding()], { attempt: QA }), FILE, OPTIONS);
+        expect(parsed.ok && "scenario" in (parsed.value.entries[0] ?? {})).toBe(false);
+    });
+
+    it("refuses a scenario with no step", () => {
+        const broken = { ...tried, scenario: { ...scenario, steps: [] } };
+        const parsed = parseFindingsRecord(recordText([broken], { attempt: QA }), FILE, OPTIONS);
+        expect(parsed.ok ? "" : parsed.error).toContain(
+            "$.entries[f1].scenario.steps must name at least one step",
+        );
+    });
+
+    it("refuses a scenario with an unknown verdict", () => {
+        const broken = { ...tried, scenario: { ...scenario, verdict: "flaky" } };
+        const parsed = parseFindingsRecord(recordText([broken], { attempt: QA }), FILE, OPTIONS);
+        expect(parsed.ok ? "" : parsed.error).toContain("$.entries[f1].scenario.verdict");
+    });
+
+    it("refuses a scenario on another stage's record", () => {
+        const named = finding({ scenario: { ...scenario, steps: [...scenario.steps] } });
+        expect(errorOf(recordText([named]))).toContain(
+            "$.entries[f1].scenario: only a QA's entry names the scenario that tried it",
+        );
+    });
+
+    it("Passed on by a QA: the record is refused, naming the entry and the destination", () => {
+        const passing = finding({
+            destination: "pass-on",
+            refutation: { outcome: "not-refuted", reproduction: null },
+            publication: { state: "passed-on", stage: "external-review" },
+        });
+        expect(errorOf(recordText([passing], { attempt: QA }))).toContain(
+            "$.entries[f1] passes its finding on to external-review: a QA passes no finding on",
+        );
+    });
+});

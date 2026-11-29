@@ -53,7 +53,7 @@ function readers(calls: string[]) {
                 workTask("linear", "DOT-4", ["personal", "grill-me", "taken"], {
                     title: "Being worked on",
                 }),
-                workTask("linear", "DOT-5", ["personal", "AFK", "qa"], {
+                workTask("linear", "DOT-5", ["personal", "AFK", "wrap-up"], {
                     title: "Build the feature",
                 }),
             ],
@@ -194,7 +194,7 @@ describe("renderSelect", () => {
                     locatedReader(
                         "beads",
                         ["B-1", "B-2", "B-3"].map((id) =>
-                            workTask("beads", id, ["personal", "AFK", "qa"]),
+                            workTask("beads", id, ["personal", "AFK", "wrap-up"]),
                         ),
                         calls,
                     ),

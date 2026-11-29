@@ -8,9 +8,11 @@ import { writeRecord } from "../attempts/state.ts";
 import { record, tempState } from "../attempts/test-fixtures.ts";
 import { guardsOnLeaving } from "./guards.ts";
 import { run } from "../review-bots/test-fixtures.ts";
+import { digestOf } from "../publish/receipt.ts";
 import {
     BRANCH,
     CHANGE,
+    QA_RECORD,
     type Reviewed,
     stateInReview,
     stateWithWorkspace,
@@ -213,6 +215,88 @@ describe("guards: Leaving code-review needs the work finished", () => {
 
         expect(await leaving({}, calls, "code-review")).toEqual([]);
         expect(calls).toHaveLength(7);
+    });
+});
+
+describe("guards: Leaving qa needs the work finished and a current QA comment", () => {
+    async function assuring(reviewed: Reviewed = {}, work: Work = {}, calls: string[] = []) {
+        const made = await stateInReview(TASK, { stage: "qa", ...reviewed });
+        kept.push(made.state, made.workspace);
+        const reasons = await guardsOnLeaving("qa", TASK, made.state, workTools(work, calls));
+        return { ...made, reasons };
+    }
+
+    const publishIt = (attempt: string) =>
+        `publish it with --apply --qa-comment ${attempt}, or discard the attempt`;
+
+    it("Uncommitted fix: the working tree is named", async () => {
+        const { reasons } = await assuring({}, { status: " M src/a.ts\n" });
+
+        expect(reasons).toEqual(["the working tree has 1 uncommitted change"]);
+    });
+
+    it("QA comment never published: the attempt and the missing QA comment receipt are named", async () => {
+        const { reasons, attempt, dir } = await assuring({ commented: null });
+
+        expect(reasons).toEqual([
+            `qa attempt ${attempt} has no QA comment receipt at ${join(dir, "qa-published.json")}, ` +
+                `so its QA comment is not published; ${publishIt(attempt)}`,
+        ]);
+    });
+
+    it("QA comment out of date: a qa.json changed after its QA comment was published is named", async () => {
+        const changed = await assuring({ qa: `${QA_RECORD.trim()}\n\n` });
+        const removed = await assuring({ qa: null });
+        const stale = (attempt: string) =>
+            `qa attempt ${attempt} has a qa.json that differs from the one its QA comment shows, ` +
+            `so its QA comment is not current; ${publishIt(attempt)}`;
+
+        expect(changed.reasons).toEqual([stale(changed.attempt)]);
+        expect(removed.reasons).toEqual([stale(removed.attempt)]);
+    });
+
+    it("QA skip: a current receipt of the short QA comment passes", async () => {
+        const skip = '{"schema":"autonomous.qa.v1","commit":"0ddba11","skip":{"reason":"docs"}}\n';
+
+        const { reasons } = await assuring({ qa: skip, commented: digestOf(skip) });
+
+        expect(reasons).toEqual([]);
+    });
+
+    it("Everything in place: the work guards of a code review run and pass, and no pull request is read", async () => {
+        const calls: string[] = [];
+
+        const { reasons } = await assuring({}, {}, calls);
+
+        expect(reasons).toEqual([]);
+        expect(calls).toHaveLength(7);
+        expect(calls.filter((call) => call.startsWith("pr "))).toEqual([]);
+    });
+
+    it("every reason that holds comes back: the work and the QA comment", async () => {
+        const { reasons, attempt } = await assuring({ commented: null }, { ahead: 1 });
+
+        expect(reasons).toHaveLength(2);
+        expect(reasons[0]).toBe(`the branch ${BRANCH} has 1 commit origin/${BRANCH} lacks`);
+        expect(reasons[1]).toContain(`qa attempt ${attempt} has no QA comment receipt`);
+    });
+
+    it("a QA comment receipt that cannot be read is a reason, not a crash", async () => {
+        const made = await stateInReview(TASK, { stage: "qa" });
+        kept.push(made.state, made.workspace);
+        writeFileSync(join(made.dir, "qa-published.json"), "not json");
+
+        const reasons = await guardsOnLeaving("qa", TASK, made.state, workTools());
+
+        expect(reasons).toHaveLength(1);
+        expect(reasons[0]).toContain("is not valid JSON");
+    });
+
+    it("a task with no open attempt of the stage is checked for its work only", async () => {
+        const { state, workspace } = await stateWithWorkspace(TASK);
+        kept.push(state, workspace);
+
+        expect(await guardsOnLeaving("qa", TASK, state, workTools())).toEqual([]);
     });
 });
 

@@ -1,7 +1,8 @@
 // Everything publish mode reads before its first post (spec autonomous-run, "Publish
 // preconditions"; spec finding-threads, "An invalid record publishes nothing"; design D6, D9 and
-// Risks): the open code-review or external-review attempt, its whole record, the pull request with no pending review
-// of this account, the pushed branch, the final diff and the threads. Any failure posts nothing.
+// Risks): the open code-review, qa or external-review attempt, its whole record, the pull request
+// with no pending review of this account, the pushed branch, the final diff and the threads. Any
+// failure posts nothing.
 
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -54,14 +55,19 @@ export interface Prepared extends Attempt, FinalDiff {
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-const PUBLISHED_STAGES: readonly string[] = ["code-review", "external-review"];
+const PUBLISHED_STAGES: readonly string[] = ["code-review", "qa", "external-review"];
 
 // An external review's record names the reporters of its report: `ci` and the review bots
-// (design D7 of add-external-review-stage).
+// (design D7 of add-external-review-stage). A QA's report is its failed scenarios, reported by `qa`.
 function recordOptions(record: AttemptRecord, config: AutonomousConfig): RecordOptions {
-    return record.stage === "external-review"
-        ? { reporters: ["ci", ...config.review.external.bots.map(({ id }) => id)] }
-        : {};
+    if (record.stage === "external-review") {
+        return { reporters: ["ci", ...config.review.external.bots.map(({ id }) => id)] };
+    }
+    return record.stage === "qa" ? { reporters: ["qa"] } : {};
+}
+
+function stageList(stages: readonly string[]): string {
+    return `${stages.slice(0, -1).join(", ")} and ${stages.at(-1) ?? ""}`;
 }
 
 // Everything publish mode reads after `findAttempt`, the findings first: the caller holds the
@@ -116,7 +122,7 @@ export async function findAttempt(
     if (!PUBLISHED_STAGES.includes(record.stage)) {
         return {
             ok: false,
-            error: `attempt ${attempt} belongs to the ${record.stage} stage; publish mode publishes ${PUBLISHED_STAGES.join(" and ")} attempts only`,
+            error: `attempt ${attempt} belongs to the ${record.stage} stage; publish mode publishes ${stageList(PUBLISHED_STAGES)} attempts only`,
         };
     }
     return { ok: true, value: { record, dir } };
@@ -189,7 +195,7 @@ async function openPullRequest(
 
 // A thread can only be anchored to pushed lines. Fetched and pruned first, as the guards on
 // leaving a stage do; the reason names the unpushed commits.
-async function pushed(path: string, branch: string, git: Exec): Promise<string | null> {
+export async function pushed(path: string, branch: string, git: Exec): Promise<string | null> {
     const fetched = await git(["-C", path, "fetch", "--prune", "origin"]);
     if (!fetched.ok) {
         return `fetching origin in the workspace: ${fetched.error}`;

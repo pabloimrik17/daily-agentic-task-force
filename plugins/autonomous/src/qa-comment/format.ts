@@ -1,0 +1,351 @@
+// The body of the QA comment, written by code from the record (spec qa-evidence, "The head of the QA
+// comment", "Each scenario shows its steps, verdict and evidence", "Before and after side by side",
+// "A mock QA wrote is declared", "Pre-existing findings are marked", "A QA skip publishes a short
+// comment" and "A partial QA skip says what was left out"; design D6). Evidence is referenced by
+// its path relative to the attempt's directory: `gh pr comment --attach` rewrites each reference to
+// the uploaded asset, so the layout is the mode's, never the session's.
+
+import { renderQaMarker } from "./marker.ts";
+import type {
+    FileEvidence,
+    QaEvidence,
+    QaMock,
+    QaRecord,
+    QaScenario,
+    QaSkip,
+    SkipReason,
+    Verdict,
+} from "./record.ts";
+
+export interface QaCommentInput {
+    record: QaRecord;
+    attempt: string;
+    digest: string; // of the exact qa.json bytes
+    emoji: string; // the stage's
+}
+
+// A file the body references, which the mode attaches in the one command that posts the comment.
+export interface QaAttachment {
+    path: string;
+    scenario: string;
+    kind: FileEvidence["kind"];
+}
+
+const VERDICT_LABELS: Readonly<Record<Verdict, string>> = {
+    passed: "✅ passed",
+    failed: "❌ failed",
+    "pre-existing": "⚠️ pre-existing",
+    skipped: "⏭️ skipped",
+    "not run": "➖ not run",
+};
+
+// Pre-existing and skipped are counted apart from the failed and the not run.
+const COUNT_ORDER: readonly Verdict[] = ["passed", "failed", "pre-existing", "skipped", "not run"];
+
+const SKIP_REASON_TEXT: Readonly<Record<SkipReason, string>> = {
+    "no-end-user": "The change cannot reach its end user.",
+    "not-runnable-here": "What the change reaches cannot be run on this machine.",
+};
+
+const SEPARATOR = " · ";
+
+function isFile(evidence: QaEvidence): evidence is FileEvidence {
+    return evidence.kind === "image" || evidence.kind === "gif" || evidence.kind === "video";
+}
+
+function isPicture(evidence: QaEvidence): evidence is FileEvidence {
+    return evidence.kind === "image" || evidence.kind === "gif";
+}
+
+// The files the body expects attached, in the order of the record, each once.
+export function qaAttachments(record: QaRecord): QaAttachment[] {
+    const seen = new Set<string>();
+    const found: QaAttachment[] = [];
+    for (const scenario of record.scenarios) {
+        for (const evidence of scenario.evidence.filter(isFile)) {
+            if (!seen.has(evidence.path)) {
+                seen.add(evidence.path);
+                found.push({ path: evidence.path, scenario: scenario.id, kind: evidence.kind });
+            }
+        }
+    }
+    return found;
+}
+
+function short(commit: string): string {
+    return commit.slice(0, 7);
+}
+
+function code(text: string): string {
+    return `\`${text}\``;
+}
+
+function sameCommit(left: string, right: string): boolean {
+    return left.startsWith(right) || right.startsWith(left);
+}
+
+// Text that goes into an attribute or an image's alt: one line, no markup it could break.
+function plain(text: string): string {
+    return text
+        .replace(/\s+/gu, " ")
+        .trim()
+        .replace(/&/gu, "&amp;")
+        .replace(/</gu, "&lt;")
+        .replace(/"/gu, "&quot;")
+        .replace(/\|/gu, "&#124;")
+        .replace(/\[/gu, "(")
+        .replace(/\]/gu, ")");
+}
+
+function cell(text: string): string {
+    return text.replace(/\s+/gu, " ").replace(/\|/gu, "\\|");
+}
+
+function attemptNumber(attempt: string): string {
+    return /:(\d+)$/u.exec(attempt)?.[1] ?? attempt;
+}
+
+// A scenario ran on the base when it is a pre-existing finding or a capture was taken on it.
+function ranOnBase(record: QaRecord): boolean {
+    return record.scenarios.some(
+        (scenario) =>
+            scenario.verdict === "pre-existing" ||
+            scenario.evidence.some(
+                ({ commit }) => commit !== undefined && sameCommit(commit, record.base),
+            ),
+    );
+}
+
+function counts(scenarios: readonly QaScenario[]): string {
+    return COUNT_ORDER.flatMap((verdict) => {
+        const n = scenarios.filter((scenario) => scenario.verdict === verdict).length;
+        return n === 0 ? [] : [`${n} ${verdict}`];
+    }).join(SEPARATOR);
+}
+
+function head(input: QaCommentInput): string[] {
+    const { record, attempt, emoji } = input;
+    const title = `### ${emoji} QA${record.skip === undefined ? "" : " skip"}${SEPARATOR}attempt ${attemptNumber(attempt)}`;
+    const base = ranOnBase(record) ? [`base ${code(short(record.base))}`] : [];
+    const tested = [`Commit tested ${code(short(record.commit))}`, ...base];
+    return [
+        title,
+        "",
+        tested.join(SEPARATOR),
+        ...(record.skip === undefined ? ["", counts(record.scenarios)] : []),
+    ];
+}
+
+function anchorOf(scenario: QaScenario): string {
+    return `qa-${scenario.id}`;
+}
+
+function thumbnail(scenario: QaScenario): string {
+    const picture = scenario.evidence.find(isPicture);
+    if (picture !== undefined) {
+        return `<img src="${picture.path}" width="160" alt="${plain(`${scenario.title}: ${picture.caption}`)}">`;
+    }
+    return scenario.evidence.length === 0 ? "none" : `[evidence](#${anchorOf(scenario)})`;
+}
+
+function table(scenarios: readonly QaScenario[]): string[] {
+    return [
+        "| Scenario | Verdict | Evidence |",
+        "| --- | --- | --- |",
+        ...scenarios.map(
+            (scenario) =>
+                `| ${cell(scenario.title)} | ${VERDICT_LABELS[scenario.verdict]} | ${thumbnail(scenario)} |`,
+        ),
+    ];
+}
+
+function mockLine(mock: QaMock): string {
+    if (!mock.writtenByQa) {
+        return `Ran against the repository's mock ${code(mock.name)}.`;
+    }
+    const followUp =
+        mock.followUp === undefined
+            ? ""
+            : ` Proposed follow-up task for a real one: ${mock.followUp}`;
+    return `⚠️ ${mock.name} was a mock QA wrote and is not committed.${followUp}`;
+}
+
+function findingLines(scenario: QaScenario, record: QaRecord): string[] {
+    const finding = scenario.finding;
+    const lines: string[] = [];
+    if (scenario.verdict === "pre-existing") {
+        lines.push(
+            `Pre-existing: it fails the same way on the base (${code(short(record.base))}), so it is not counted among the failed scenarios of this change.`,
+        );
+    }
+    if (finding?.followUp !== undefined) {
+        lines.push(`Proposed follow-up task: ${finding.followUp}`);
+    }
+    if (finding?.thread !== undefined) {
+        lines.push(`Finding thread: ${finding.thread}`);
+    }
+    if (finding?.fix !== undefined) {
+        lines.push(`Fixed in ${code(short(finding.fix))}.`);
+    }
+    return lines;
+}
+
+function noteLines(scenario: QaScenario, record: QaRecord): string[] {
+    return [
+        ...(scenario.reason === undefined ? [] : [`Reason: ${scenario.reason}`]),
+        ...(scenario.missing === undefined ? [] : [`Missing: ${scenario.missing}`]),
+        ...scenario.mocks.map(mockLine),
+        ...findingLines(scenario, record),
+    ];
+}
+
+function label(evidence: QaEvidence): string {
+    const parts = [
+        ...(evidence.role === undefined ? [] : [`**${evidence.role}**`]),
+        ...(evidence.commit === undefined ? [] : [code(short(evidence.commit))]),
+    ];
+    return parts.length === 0 ? "" : `${parts.join(SEPARATOR)}: `;
+}
+
+function altOf(scenario: QaScenario, evidence: FileEvidence): string {
+    const where = [
+        evidence.role,
+        evidence.commit === undefined ? undefined : short(evidence.commit),
+    ];
+    const marks = where.filter((part) => part !== undefined).join(", ");
+    return plain(`${scenario.title}${marks === "" ? "" : ` (${marks})`}: ${evidence.caption}`);
+}
+
+// The longest run of backticks of the text, so that the fence around it holds.
+function fenceOf(text: string): string {
+    const longest = Math.max(0, ...(text.match(/`+/gu) ?? []).map((run) => run.length));
+    return "`".repeat(Math.max(3, longest + 1));
+}
+
+function textBlock(evidence: QaEvidence & { kind: "text" }): string[] {
+    const fence = fenceOf(evidence.text);
+    return [
+        `${label(evidence)}${evidence.caption}`,
+        "",
+        fence,
+        evidence.text.trimEnd(),
+        fence,
+        "",
+        `Shown as text because no image of it could be made: ${code(evidence.missingTool)} was missing.`,
+    ];
+}
+
+function evidenceBlock(scenario: QaScenario, evidence: QaEvidence): string[] {
+    if (evidence.kind === "withheld") {
+        return [
+            `> Withheld ${label(evidence)}${evidence.caption}`,
+            ">",
+            `> It showed: ${evidence.description}`,
+            ">",
+            `> Not shown because: ${evidence.reason}`,
+        ];
+    }
+    if (evidence.kind === "text") {
+        return textBlock(evidence);
+    }
+    return [
+        `${label(evidence)}${evidence.caption}`,
+        "",
+        `![${altOf(scenario, evidence)}](${evidence.path})`,
+    ];
+}
+
+function pictureCell(scenario: QaScenario, evidence: FileEvidence): string {
+    return `<td><img src="${evidence.path}" alt="${altOf(scenario, evidence)}"><br>${plain(evidence.caption)}</td>`;
+}
+
+function headerCell(evidence: FileEvidence): string {
+    return `<th>${evidence.role} · <code>${short(evidence.commit ?? "")}</code></th>`;
+}
+
+// The two captures of one scenario side by side, in one row: before, then after.
+function sideBySide(scenario: QaScenario, before: FileEvidence, after: FileEvidence): string[] {
+    return [
+        "<table>",
+        `<tr>${headerCell(before)}${headerCell(after)}</tr>`,
+        `<tr>${pictureCell(scenario, before)}${pictureCell(scenario, after)}</tr>`,
+        "</table>",
+    ];
+}
+
+function evidenceBlocks(scenario: QaScenario): string[][] {
+    const pictures = scenario.evidence.filter(isPicture);
+    const befores = pictures.filter(({ role }) => role === "before");
+    const afters = pictures.filter(({ role }) => role === "after");
+    const pairs = befores
+        .slice(0, afters.length)
+        .map((before, index): [FileEvidence, FileEvidence] => [
+            before,
+            afters[index] as FileEvidence,
+        ]);
+    const paired = new Set<QaEvidence>(pairs.flat());
+    return [
+        ...pairs.map(([before, after]) => sideBySide(scenario, before, after)),
+        ...scenario.evidence
+            .filter((evidence) => !paired.has(evidence))
+            .map((evidence) => evidenceBlock(scenario, evidence)),
+    ];
+}
+
+function scenarioPart(scenario: QaScenario, record: QaRecord): string {
+    const notes = noteLines(scenario, record);
+    const lines = [
+        `<a name="${anchorOf(scenario)}"></a>`,
+        "",
+        `#### ${scenario.title}${SEPARATOR}${VERDICT_LABELS[scenario.verdict]}`,
+        "",
+        `Source: ${scenario.source}`,
+        "",
+        "Steps:",
+        ...scenario.steps.map((step, index) => `${index + 1}. ${step}`),
+        "",
+        `Expected result: ${scenario.expected}`,
+        ...(notes.length === 0 ? [] : ["", ...notes.flatMap((note) => [note, ""]).slice(0, -1)]),
+        ...evidenceBlocks(scenario).flatMap((block) => ["", ...block]),
+    ];
+    return lines.join("\n");
+}
+
+function sections(record: QaRecord): string[] {
+    const ran = record.scenarios.filter(({ verdict }) => verdict !== "skipped");
+    const left = record.scenarios.filter(({ verdict }) => verdict === "skipped");
+    const part = (scenario: QaScenario) => scenarioPart(scenario, record);
+    return [
+        ...(ran.length === 0 ? [] : ["### Scenarios", ...ran.map(part)]),
+        ...(left.length === 0 ? [] : ["### Skipped scenarios", ...left.map(part)]),
+    ];
+}
+
+function skipBody(skip: QaSkip): string[] {
+    return [
+        `Reason: ${SKIP_REASON_TEXT[skip.reason]}`,
+        ...(skip.justification.length === 0
+            ? []
+            : [
+                  "",
+                  "Justification:",
+                  ...skip.justification.map(({ file, why }) => `- ${code(file)}: ${why}`),
+              ]),
+        ...(skip.missing === undefined ? [] : ["", `Missing: ${skip.missing}`]),
+    ];
+}
+
+export function qaCommentBody(input: QaCommentInput): string {
+    const { record, attempt, digest } = input;
+    const marker = renderQaMarker({ attempt, digest });
+    if (record.skip !== undefined) {
+        return [marker, ...head(input), "", ...skipBody(record.skip)].join("\n");
+    }
+    return [
+        marker,
+        ...head(input),
+        "",
+        ...table(record.scenarios),
+        ...sections(record).flatMap((part) => ["", part]),
+    ].join("\n");
+}

@@ -55,6 +55,23 @@ export interface PostedReview {
     url: string;
 }
 
+// A comment as the read-back of the QA comment needs it (design D6 of add-qa-stage): the body holds
+// the marker and the asset references gh wrote in place of the attached files.
+export interface PullRequestComment {
+    url: string;
+    body: string;
+}
+
+// What GitHub tells of the repository owner's plan, which sets the video limit (10 MB on Free,
+// 100 MB otherwise). `plan` is GitHub's plan name, lower case, and null when the token cannot read it.
+export interface OwnerPlan {
+    owner: string; // login
+    plan: string | null;
+}
+
+// The oldest `gh` whose `pr comment` takes `--attach`.
+export const MINIMUM_GH_VERSION = "2.99.0";
+
 export interface PullRequests {
     defaultBranch(): Promise<Result<string>>;
     find(branch: string): Promise<Result<PullRequest | null>>; // the open one; merged and closed ones never count
@@ -66,6 +83,16 @@ export interface PullRequests {
     edit(number: number, change: { title?: string; bodyFile: string }): Promise<Result<void>>;
     comment(number: number, file: string): Promise<Result<void>>;
     comments(number: number): Promise<Result<string[]>>; // bodies, oldest first
+    // One `gh pr comment --body-file <file> --attach <a> ...`: the comment and its files in one command.
+    // Each attachment is `<path>` or `<path>#<alt text>`, as gh reads it; a body reference must use the same path.
+    commentAttached(
+        number: number,
+        file: string,
+        attachments: readonly string[],
+    ): Promise<Result<void>>;
+    checkAttach(): Promise<Result<void>>; // an error naming the gh version found and MINIMUM_GH_VERSION when it is older
+    commentRecords(number: number): Promise<Result<PullRequestComment[]>>; // oldest first, with their URLs
+    ownerPlan(): Promise<Result<OwnerPlan>>; // the repository owner's login and plan; plan is null when unreadable
     threads(number: number): Promise<Result<ReviewThread[]>>; // every review thread, any author
     pendingReview(number: number): Promise<Result<string | null>>; // the url of this account's pending review
     // One review with the event COMMENT: a pending review, one thread per entry, then submitted.

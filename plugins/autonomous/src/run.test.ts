@@ -53,6 +53,15 @@ import {
 import type { Exec, ExecResult } from "./exec.ts";
 import type { PullRequests, ReviewThread } from "./pull-request/port.ts";
 import { FINDINGS_FILE, PUBLISH_RECEIPT_FILE } from "./publish/receipt.ts";
+import { QA_RECEIPT_FILE } from "./qa-comment/receipt.ts";
+import {
+    fakeQaPort,
+    PR_URL as QA_PR_URL,
+    pushedGit,
+    THREE,
+    THREE_FILES,
+    writeQaFiles,
+} from "./qa-comment/test-fixtures.ts";
 import { CHANGE, DIFF, finding, recordText } from "./publish/test-fixtures.ts";
 import { openUsageSource } from "./quota-gate/openusage.ts";
 import {
@@ -1546,7 +1555,7 @@ describe("main --transition", () => {
         const report = documentOf(out);
         expect(report.outcome).toBe("not-evaluable");
         expect(report.reasons).toEqual([
-            "beads B-1 is in none of grill-me, proposal, implement, verify, code-review and external-review (labels [personal, AFK, wrap-up])",
+            "beads B-1 is in none of grill-me, proposal, implement, verify, code-review, qa and external-review (labels [personal, AFK, wrap-up])",
         ]);
         expect(report).not.toHaveProperty("handoff");
         expect(calls).toEqual(["beads:readTask:B-1"]);
@@ -1881,6 +1890,10 @@ function fakePullRequests(log: string[]): PullRequests {
         edit: () => ok("edit", undefined),
         comment: () => ok("comment", undefined),
         comments: () => ok("comments", []),
+        commentAttached: () => ok("commentAttached", undefined),
+        checkAttach: () => ok("checkAttach", undefined),
+        commentRecords: () => ok("commentRecords", []),
+        ownerPlan: () => ok("ownerPlan", { owner: "o", plan: null }),
         threads: () => ok("threads", []),
         pendingReview: () => ok("pendingReview", null),
         review: () =>
@@ -2342,6 +2355,111 @@ describe("main --publish", () => {
         expect(out).toHaveLength(1);
         expect(JSON.parse(out[0] as string)).toMatchObject({
             schema: "autonomous.publish.v1",
+            outcome: "not-evaluable",
+            receipt: null,
+        });
+    });
+});
+
+describe("main --qa-comment", () => {
+    const dir = mkdtempSync(join(tmpdir(), "autonomous-qa-comment-"));
+    const configPath = join(dir, "config.json");
+    writeFileSync(configPath, JSON.stringify(config()));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+    const ATTEMPT = "linear:DOT-121:qa:1";
+
+    async function qaDeps(stage: "qa" | "verify" = "qa", env: Record<string, string> = {}) {
+        const stateDir = state();
+        const { dir: attempt } = await startAttempt(stateDir, { stage });
+        writeQaFiles(attempt, THREE, THREE_FILES);
+        const log: string[] = [];
+        const port = fakeQaPort(log, {});
+        const result = deps([fakeStep("advance")], {
+            env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, ...env },
+            pullRequests: () => port,
+            git: pushedGit([]),
+        });
+        return { ...result, log, attempt };
+    }
+
+    const posted = (log: readonly string[]) =>
+        log.filter((call) => call.startsWith("commentAttached"));
+
+    it("QA comment published: runs no step, publishes and reads back, writes the receipt and exits 0", async () => {
+        const { d, out, log, attempt } = await qaDeps();
+        expect(await main(["--apply", "--qa-comment", ATTEMPT], d)).toBe(0);
+        expect(out).toHaveLength(1);
+        expect(out[0]).toContain("autonomous qa-comment");
+        expect(out[0]).not.toContain("[fake]");
+        expect(posted(log)).toEqual(["commentAttached 3"]);
+        expect(existsSync(join(attempt, QA_RECEIPT_FILE))).toBe(true);
+    });
+
+    it("QA comment already published: posts nothing, the receipt is there and exits 0", async () => {
+        const { d, log, attempt } = await qaDeps();
+        expect(await main(["--apply", "--qa-comment", ATTEMPT], d)).toBe(0);
+        expect(await main(["--apply", "--qa-comment", ATTEMPT], d)).toBe(0);
+        expect(posted(log)).toHaveLength(1);
+        expect(existsSync(join(attempt, QA_RECEIPT_FILE))).toBe(true);
+    });
+
+    it("QA comment mode without apply: usage error, exit 1", async () => {
+        const { d, out, err, log } = await qaDeps();
+        expect(await main(["--qa-comment", ATTEMPT], d)).toBe(1);
+        expect(out).toEqual([]);
+        expect(err.join("\n")).toContain("--qa-comment requires --apply");
+        expect(log).toEqual([]);
+    });
+
+    it("Combined with another mode: usage error, exit 1", async () => {
+        const { d, log } = await qaDeps();
+        const argv = ["--apply", "--qa-comment", ATTEMPT, "--publish", ATTEMPT];
+        expect(await main(argv, d)).toBe(1);
+        expect(log).toEqual([]);
+    });
+
+    it("Malformed attempt id: usage error, exit 1", async () => {
+        const { d, err } = await qaDeps();
+        expect(await main(["--apply", "--qa-comment", "DOT-121"], d)).toBe(1);
+        expect(err.join("\n")).toContain("--qa-comment DOT-121 must be an attempt id");
+    });
+
+    it("QA comment JSON report: one autonomous.qa-comment.v1 document with the comment, the commit and the receipt", async () => {
+        const { d, out, attempt } = await qaDeps();
+        expect(await main(["--apply", "--qa-comment", ATTEMPT, "--json"], d)).toBe(0);
+        expect(out).toHaveLength(1);
+        expect(JSON.parse(out[0] as string)).toMatchObject({
+            schema: "autonomous.qa-comment.v1",
+            outcome: "advance",
+            attempt: ATTEMPT,
+            task: { source: "linear", id: "DOT-121" },
+            pullRequest: { number: 7, url: QA_PR_URL },
+            comment: `${QA_PR_URL}#issuecomment-1`,
+            write: "published",
+            commit: "abc1234",
+            attachments: Object.keys(THREE_FILES),
+            receipt: join(attempt, QA_RECEIPT_FILE),
+        });
+    });
+
+    it("Refused attempt: a verify attempt's JSON names the stage, a null comment and no receipt, exit 3", async () => {
+        const { d, out, log } = await qaDeps("verify");
+        const id = "linear:DOT-121:verify:1";
+        expect(await main(["--apply", "--qa-comment", id, "--json"], d)).toBe(3);
+        const report = JSON.parse(out[0] as string) as Record<string, unknown>;
+        expect(report).toMatchObject({ schema: "autonomous.qa-comment.v1", comment: null });
+        expect(report.receipt).toBeNull();
+        expect(String(report.reasons)).toContain("belongs to the verify stage");
+        expect(posted(log)).toEqual([]);
+    });
+
+    it("prints a configuration that cannot be loaded as one autonomous.qa-comment.v1 document", async () => {
+        const { d, out } = await qaDeps("qa", { AUTONOMOUS_CONFIG: join(dir, "absent.json") });
+        expect(await main(["--apply", "--qa-comment", ATTEMPT, "--json"], d)).toBe(3);
+        expect(out).toHaveLength(1);
+        expect(JSON.parse(out[0] as string)).toMatchObject({
+            schema: "autonomous.qa-comment.v1",
             outcome: "not-evaluable",
             receipt: null,
         });

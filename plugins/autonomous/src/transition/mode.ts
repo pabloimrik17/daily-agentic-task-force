@@ -1,6 +1,6 @@
 // Transition mode (spec autonomous-run, "Transition mode", "Transition question", "Approval
 // question", "Transition report"). It writes only for an AFK task leaving a stage left on
-// approval, proposal, implement, verify, code-review or external-review; every other answer comes
+// approval, proposal, implement, verify, code-review, qa or external-review; every other answer comes
 // back through answer mode (./answer.ts).
 
 import { isSource, taskKey, type TaskRef } from "../attempts/record.ts";
@@ -158,7 +158,7 @@ function rowToLeave(
     return { ok: true, value: row };
 }
 
-// "grill-me, proposal, implement, verify, code-review and external-review"
+// "grill-me, proposal, implement, verify, code-review, qa and external-review"
 const STAGE_LIST = `${TRANSITION_STAGES.slice(0, -1).join(", ")} and ${TRANSITION_STAGES.at(-1)}`;
 
 function asking(

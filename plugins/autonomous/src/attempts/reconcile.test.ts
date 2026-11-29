@@ -9,6 +9,9 @@ import type { ConfigLoad } from "../config.ts";
 import { task, trackers, triageContext } from "../label-triage/test-fixtures.ts";
 import type { Trackers } from "../label-triage/trackers/tracker.ts";
 import { digestOf, FINDINGS_FILE, writePublishReceipt } from "../publish/receipt.ts";
+import { QA_FILE } from "../qa-comment/receipt.ts";
+import type { QaRecord } from "../qa-comment/record.ts";
+import { qaRecord, scenario } from "../qa-comment/test-fixtures.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
 import type { RunContext } from "../runner.ts";
 import { mapStatus } from "../sessions/aoe.ts";
@@ -352,15 +355,15 @@ describe("reconcile: completion needs two proofs", () => {
         "reads a record of a stage this build does not implement and only observes it, its session %s",
         async (status) => {
             const declared = record({
-                id: "linear:DOT-121:qa:1",
-                task: { source: "linear", id: "DOT-121", title: "QA stage" },
-                stage: "qa",
+                id: "linear:DOT-121:wrap-up:1",
+                task: { source: "linear", id: "DOT-121", title: "Wrap-up stage" },
+                stage: "wrap-up",
             });
             await given(declared);
             await marker(declared.id);
             const sessions = fakeSessions({ observe: () => ok(seen(status)) });
             const fakes = trackers([], {
-                linear: [task("linear", "DOT-121", ["taken", "qa"])],
+                linear: [task("linear", "DOT-121", ["taken", "wrap-up"])],
             });
             const result = await reconcileStep.run(context({ sessions, trackers: fakes }));
             expect(result.data.attempts).toHaveLength(1);
@@ -1153,5 +1156,118 @@ describe("reconcile: the report", () => {
         expect(text).toContain(`  retained:\n    ${ID}`);
         expect(text).toContain(`  cleanups:\n    ${second.id}`);
         expect(text).toContain(`cleanup-pending: busy`);
+    });
+});
+
+// Spec qa-stage, "A QA skip still closes the stage", "A partial QA skip" and "The missing-tool rule".
+describe("reconcile: a QA attempt announces what it left out", () => {
+    const QA: AttemptId = "linear:DOT-121:qa:1";
+    const QA_TASK = { source: "linear" as const, id: "DOT-121", title: "QA" };
+
+    // A QA attempt whose qa.json is the record (as given when a string; none when null).
+    async function qaAttempt(qa: QaRecord | string | null, overrides: Partial<AttemptRecord> = {}) {
+        await given(record({ id: QA, stage: "qa", task: QA_TASK, ...overrides }));
+        if (qa !== null) {
+            const text = typeof qa === "string" ? qa : JSON.stringify(qa);
+            writeFileSync(join(attemptDir(state, QA), QA_FILE), text);
+        }
+    }
+
+    // Finalises the attempt, its task now in external-review.
+    async function finalised() {
+        await marker(QA);
+        const sessions = fakeSessions({
+            observe: () => ok(seen("idle")),
+            capture: () => ok("pane"),
+            remove: () => ok(undefined),
+        });
+        const fakes = trackers([], {
+            linear: [task("linear", "DOT-121", ["taken", "external-review", "AFK"])],
+        });
+        return reconcileStep.run(context({ sessions, trackers: fakes }));
+    }
+
+    const missingDevice = qaRecord({
+        scenarios: [],
+        skip: { reason: "not-runnable-here", justification: [], missing: "an iOS device" },
+    });
+
+    it("Skip for something missing: the run's report announces the skip and names the device", async () => {
+        await qaAttempt(missingDevice);
+        const result = await finalised();
+        expect(result.data.attempts[0]).toMatchObject({
+            action: "finalised",
+            qa: "QA skip: an iOS device",
+        });
+        expect(reconcileStep.render(result)).toContain(
+            `(no logbook.json)\n    QA skip: an iOS device\n`,
+        );
+        const json = JSON.parse(JSON.stringify(result)) as typeof result;
+        expect(json.data.attempts[0]?.qa).toBe("QA skip: an iOS device");
+    });
+
+    it("One scenario needs a missing device: the run's report announces it", async () => {
+        const passed = ["a", "b", "c", "d", "e"].map((id) => scenario({ id }));
+        const left = scenario({
+            id: "f",
+            verdict: "skipped",
+            evidence: [],
+            missing: "a mobile device",
+        });
+        await qaAttempt(qaRecord({ scenarios: [...passed, left] }));
+        const result = await finalised();
+        expect(result.data.attempts[0]?.qa).toBe("QA skipped 1 of 6 scenarios: a mobile device");
+    });
+
+    it("Skip that reaches nobody: the run's report announces nothing missing", async () => {
+        const justification = [{ file: ".github/workflows/ci.yml", why: "CI configuration" }];
+        await qaAttempt(
+            qaRecord({ scenarios: [], skip: { reason: "no-end-user", justification } }),
+        );
+        const result = await finalised();
+        expect(result.data.attempts[0]?.action).toBe("finalised");
+        expect(result.data.attempts[0]).not.toHaveProperty("qa");
+        expect(reconcileStep.render(result)).not.toContain("QA");
+    });
+
+    it("Declared tool missing, AFK: every run lists the retained attempt with the tool", async () => {
+        const stopped = (id: string) =>
+            scenario({
+                id,
+                verdict: "not run",
+                evidence: [],
+                reason: "the terminal recorder is missing",
+            });
+        await qaAttempt(qaRecord({ scenarios: [scenario(), stopped("b"), stopped("c")] }), {
+            state: "retained",
+            retained: { at: AT, reason: "session stopped; no result marker" },
+        });
+        const result = await reconcileStep.run(
+            context({ sessions: fakeSessions({}), trackers: linear([]) }),
+        );
+        expect(result.data.retained).toEqual([QA]);
+        expect(result.data.attempts[0]).toMatchObject({
+            action: "none",
+            qa: "QA did not run 2 of 3 scenarios: the terminal recorder is missing",
+        });
+    });
+
+    it("announces nothing and finalises as before when qa.json is absent or invalid", async () => {
+        await qaAttempt("{ not json");
+        const result = await finalised();
+        expect(result.outcome).toBe("advance");
+        expect(result.data.attempts[0]?.action).toBe("finalised");
+        expect(result.data.attempts[0]).not.toHaveProperty("qa");
+        rmSync(join(attemptDir(state, QA), QA_FILE));
+        await given(record({ id: QA, stage: "qa", task: QA_TASK }));
+        expect((await finalised()).data.attempts[0]).not.toHaveProperty("qa");
+    });
+
+    it("is told by the run that finalises the attempt, not by the runs after", async () => {
+        await qaAttempt(missingDevice, { state: "completed" });
+        const result = await reconcileStep.run(
+            context({ sessions: fakeSessions({}), trackers: linear([]) }),
+        );
+        expect(result.data.attempts[0]).not.toHaveProperty("qa");
     });
 });

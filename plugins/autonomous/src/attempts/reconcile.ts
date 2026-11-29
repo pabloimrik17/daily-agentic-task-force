@@ -12,10 +12,17 @@ import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
 import type { Observed, SessionManager } from "../sessions/manager.ts";
 import { FINDINGS_FILE, PUBLISH_RECEIPT_FILE, readPublishReceipt } from "../publish/receipt.ts";
+import { readQaAnnouncement } from "../qa-comment/announce.ts";
 import { STAGES } from "../stages/registry.ts";
 import type { Stage, StageId } from "../stages/stage.ts";
 import { exists, isCurrentFindings } from "../transition/receipt.ts";
-import type { AttemptId, AttemptRecord, AttemptSession, AttemptState } from "./record.ts";
+import {
+    type AttemptId,
+    type AttemptRecord,
+    type AttemptSession,
+    type AttemptState,
+    OPEN_STATES,
+} from "./record.ts";
 import { renderReconcile } from "./reconcile-render.ts";
 import { type MarkerOutcome, readMarker } from "./result.ts";
 import {
@@ -62,6 +69,9 @@ export interface ReconciledAttempt {
     // What the task carried when the stage's tracker check passed: its stage label, or `closed`.
     // Set only for an attempt finalised (or that would be); null when the task has no single stage label.
     stageNow: StageLabel | "closed" | null;
+    // A QA attempt's skip, and the scenarios it skipped or did not run, naming what is missing;
+    // absent when it announces none, and for an attempt that was not open when the run began.
+    qa?: string;
 }
 
 export interface ReconcileData {
@@ -131,7 +141,7 @@ export const reconcileStep: Step<ReconcileData> = {
         };
         const done: Reconciled[] = [];
         for (const record of records) {
-            done.push(await reconcile(reconciler, record));
+            done.push(await announced(reconciler, await reconcile(reconciler, record)));
         }
         return summarise(done, ctx);
     },
@@ -152,6 +162,17 @@ function reconcile(r: Reconciler, record: AttemptRecord): Promise<Reconciled> {
         return reconcileCleanup(r, record, record.cleanup.error);
     }
     return Promise.resolve(reported(record, record, { action: "none" }));
+}
+
+// Spec qa-stage, "A QA skip still closes the stage" and "A partial QA skip": every run until the
+// one that finalises it announces what a QA attempt left out, so a retained one is told each run.
+async function announced(r: Reconciler, done: Reconciled): Promise<Reconciled> {
+    const { attempt, record } = done;
+    if (record.stage !== "qa" || !OPEN_STATES.includes(attempt.before)) {
+        return done;
+    }
+    const qa = await readQaAnnouncement(attemptDir(r.state, record.id));
+    return qa === null ? done : { ...done, attempt: { ...attempt, qa } };
 }
 
 function reported(

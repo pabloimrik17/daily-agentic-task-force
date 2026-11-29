@@ -1,7 +1,8 @@
 // The skills the autonomous plugin ships, read from the plugin this module belongs to rather
 // than from an installed copy, so a prompt carries the skill of the runner's own version (spec
 // verification-stage, "The adversarial review is the running plugin's"; spec code-review-stage,
-// "The review skills are the running plugin's").
+// "The review skills are the running plugin's"; spec qa-stage, "The QA skills are the running
+// plugin's").
 
 import { readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -12,6 +13,7 @@ import type { ReadResult } from "./stage.ts";
 
 export const ADVERSARIAL_REVIEW_SKILL = "adversarial-review";
 export const REVIEW_TEAM_SKILL = "review-team";
+export const QA_SKILL = "qa";
 
 // What a skill invocation would resolve, and a body pasted into a prompt does not.
 const PLUGIN_ROOT_VARIABLE = "${CLAUDE_PLUGIN_ROOT}";

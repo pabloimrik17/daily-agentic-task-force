@@ -20,6 +20,7 @@ const DEFAULTS: RunArgs = {
     title: undefined,
     log: undefined,
     publish: undefined,
+    qaComment: undefined,
     loop: false,
     grills: undefined,
     parallel: undefined,
@@ -225,6 +226,16 @@ describe("parseArgs", () => {
         );
     });
 
+    it("QA comment mode: reads --apply --qa-comment with and without --json", () => {
+        const id = "linear:DOT-121:qa:1";
+        expect(parseArgs(["--apply", "--qa-comment", id])).toEqual(
+            accepted({ apply: true, qaComment: id }),
+        );
+        expect(parseArgs(["--qa-comment", id, "--json", "--apply"])).toEqual(
+            accepted({ apply: true, json: true, qaComment: id }),
+        );
+    });
+
     it("reads --apply --persist", () => {
         expect(parseArgs(["--apply", "--persist", "linear:DOT-121:grill-me:1"])).toEqual(
             accepted({ apply: true, persist: "linear:DOT-121:grill-me:1" }),
@@ -322,8 +333,8 @@ describe("parseArgs", () => {
             "--stage given more than once",
         ],
         [
-            ["--task", "linear:A-1", "--stage", "qa"],
-            "--stage qa is not a registered stage (test, grill-me, proposal, implement, verify, code-review, external-review)",
+            ["--task", "linear:A-1", "--stage", "wrap-up"],
+            "--stage wrap-up is not a registered stage (test, grill-me, proposal, implement, verify, code-review, qa, external-review)",
         ],
         [["--stage", "test"], "--stage requires --task"],
         [
@@ -371,7 +382,7 @@ describe("parseArgs", () => {
         ],
         [
             ["--apply", "--transition", "linear:DOT-110", "--from", "wrap-up"],
-            "--from wrap-up is not a stage a transition leaves (grill-me, proposal, implement, verify, code-review, external-review)",
+            "--from wrap-up is not a stage a transition leaves (grill-me, proposal, implement, verify, code-review, qa, external-review)",
         ],
         [
             ["--apply", "--transition", "linear:DOT-110", "--from", "verify", "--from", "verify"],
@@ -676,6 +687,44 @@ describe("parseArgs", () => {
         ],
         [["--loop", "--apply", "--publish", "linear:DOT-121:code-review:1"], LOOP_ONLY],
         [["--apply", "--notices", "0", "--publish", "linear:DOT-121:code-review:1"], NOTICES_ALONE],
+        [["--qa-comment", "linear:DOT-121:qa:1"], "--qa-comment requires --apply"],
+        [["--qa-comment", "linear:DOT-121:qa:1", "--json"], "--qa-comment requires --apply"],
+        [
+            ["--apply", "--qa-comment"],
+            "--qa-comment requires an attempt id <source>:<task>:<stage>:<n>",
+        ],
+        [
+            ["--apply", "--qa-comment", "DOT-121"],
+            "--qa-comment DOT-121 must be an attempt id <source>:<task>:<stage>:<n>",
+        ],
+        [
+            [
+                "--apply",
+                "--qa-comment",
+                "linear:DOT-121:qa:1",
+                "--qa-comment",
+                "linear:DOT-121:qa:1",
+            ],
+            "--qa-comment given more than once",
+        ],
+        [
+            ["--apply", "--qa-comment", "linear:DOT-121:qa:1", "--force"],
+            "--qa-comment can only be combined with --apply and --json",
+        ],
+        [
+            ["--apply", "--qa-comment", "linear:DOT-121:qa:1", "--discard", "beads:X-1"],
+            "--qa-comment can only be combined with --apply and --json",
+        ],
+        [
+            ["--apply", "--qa-comment", "linear:DOT-121:qa:1", "--publish", "linear:DOT-121:qa:1"],
+            "--publish can only be combined with --apply and --json",
+        ],
+        [
+            ["--apply", "--qa-comment", "linear:DOT-121:qa:1", "--title", "x"],
+            "--title requires --pull-request",
+        ],
+        [["--loop", "--apply", "--qa-comment", "linear:DOT-121:qa:1"], LOOP_ONLY],
+        [["--apply", "--notices", "0", "--qa-comment", "linear:DOT-121:qa:1"], NOTICES_ALONE],
     ])("rejects %j", (argv, error) => {
         expect(parseArgs(argv)).toEqual({ ok: false, error });
     });
@@ -869,6 +918,7 @@ describe("parseArgs --update-check", () => {
         [["--update-check", "--apply", "--pull-request", "linear:DOT-121:grill-me:1"]],
         [["--update-check", "--apply", "--log", "linear:DOT-121:grill-me:1"]],
         [["--update-check", "--apply", "--publish", "linear:DOT-121:code-review:1"]],
+        [["--update-check", "--apply", "--qa-comment", "linear:DOT-121:qa:1"]],
     ])("rejects %j", (argv) => {
         expect(parseArgs(argv)).toEqual({ ok: false, error: UPDATE_ONLY });
     });
@@ -977,6 +1027,7 @@ describe("parseArgs --restart-loop", () => {
         [["--restart-loop", "--apply", "--pull-request", "linear:DOT-121:grill-me:1"]],
         [["--restart-loop", "--apply", "--log", "linear:DOT-121:grill-me:1"]],
         [["--restart-loop", "--apply", "--publish", "linear:DOT-121:code-review:1"]],
+        [["--restart-loop", "--apply", "--qa-comment", "linear:DOT-121:qa:1"]],
     ])("rejects %j", (argv) => {
         expect(parseArgs(argv)).toEqual({ ok: false, error: RESTART_ONLY });
     });
