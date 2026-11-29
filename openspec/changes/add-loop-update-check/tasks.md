@@ -89,6 +89,9 @@
 
     This task is why the change is `HITL`.
 
+    Repeated after the review fixes, at `1001d16`, in a sandbox Claude Code
+    configuration: `evidence/end-to-end-rerun.md`.
+
 ## Workflow follow-up
 
 - After the release that ships this change, restart the running loops by hand once.
