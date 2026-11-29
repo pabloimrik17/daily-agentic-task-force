@@ -3226,15 +3226,22 @@ describe("main update check", () => {
             expect(claude.calls).toEqual([]);
         });
 
-        it("skips the check when another run holds the run lock", async () => {
+        it("skips the check when another run still holds the run lock after 8 minutes", async () => {
             const { copy, claude } = await cached();
             const { dir: stateDir, error } = heldLock();
+            const waits: number[] = [];
             const { d, out } = checking(claude, copy, undefined, {
                 env: { AUTONOMOUS_STATE: stateDir },
+                wait: (ms) => {
+                    waits.push(ms);
+                    return Promise.resolve();
+                },
             });
 
             expect(await main(["--update-check", "--apply"], d)).toBe(0);
 
+            expect(waits).toHaveLength((8 * 60_000) / 250);
+            expect(new Set(waits)).toEqual(new Set([250]));
             expect(out).toEqual([`update check skipped: ${error}\nroot: ${copy}`]);
             expect(claude.calls).toEqual([]);
         });

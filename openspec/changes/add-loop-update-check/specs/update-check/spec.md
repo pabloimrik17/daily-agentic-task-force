@@ -200,6 +200,15 @@ The step runner SHALL accept `--update-check`, combined only with `--apply`, `--
 - **WHEN** the step runner is invoked with `--update-check --accept-hold qa-stage` and no `--apply`
 - **THEN** it prints a usage message and exits with code 1
 
+### Requirement: The update check mode waits for the run lock
+
+With `--apply`, when another process holds the run lock, `--update-check` SHALL wait for the lock, polling every 250 ms for up to 8 minutes, and report the check as skipped only when the lock is still held then.
+
+#### Scenario: Check during an iteration
+
+- **WHEN** `--update-check --apply` runs while the loop's iteration holds the run lock, and the iteration ends within 8 minutes
+- **THEN** it waits for the iteration to end and runs the check, which reports the installed copy's pending holds
+
 ### Requirement: The update check report
 
 With `--json`, `--update-check` SHALL print one document identified by `schema: "autonomous.update.v1"`, holding the running version and directory, the installed version and directory (null when none was read), the outcome (`current`, `installed`, `held`, `available`, `skipped`, `failed` or `off`), the pending holds, the outcome line and the hold question when there is one, whatever the outcome.

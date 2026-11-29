@@ -54,7 +54,7 @@ Without `--apply`, the check refreshes the marketplace (Claude Code's own cache,
 
 ### D5. A check holds the run lock
 
-The install runs inside `withLock` on the state directory's run lock. A manual run and the loop's check then never install at once. A check that finds the lock held is skipped, logged, and tried again after the next iteration. Claude Code's own auto-update can still overlap with it. That case surfaces as a failed check, under the failure rule.
+The install runs inside `withLock` on the state directory's run lock. A manual run and the loop's check then never install at once. A check that finds the lock held is skipped, logged, and tried again after the next iteration. The `--update-check` mode, the step the commands run first, waits for the lock instead: it polls every 250 ms for up to 8 minutes, counting the polls as the restart counts its wait, and is skipped only when the lock is still held then. A restart asked during an iteration then still asks the installed copy's hold before anything stops. Only this mode waits; the run, the loop's checks and `--restart-loop`'s own first check do not. Claude Code's own auto-update can still overlap with it. That case surfaces as a failed check, under the failure rule.
 
 ### D6. The loop's update memory lives in its process
 
@@ -97,7 +97,7 @@ A file that exists and does not validate counts as one pending hold, which canno
 3. Run the update check with `--apply`.
 4. Send one SIGTERM through `deps.signalLoop`.
 5. Poll `loopIsAlive` every 250 ms for up to 9 minutes, so the whole command fits within the Bash tool's 10-minute limit.
-6. When step 3 found the run lock held, as it is during an iteration, run the update check with `--apply` again, print its line and take the root from it. If that check reports a pending hold, print `loop restart: waiting for you; the loop stopped and nothing started` and exit with 2 instead: `/autonomous:loop --apply` asks the hold.
+6. When step 3 found the run lock held, as it is during an iteration, run the update check with `--apply` again, print its line and take the root from it. If that check reports a pending hold, start the loop again on its previous version instead: take the root the loop recorded (D10), or this copy's directory when none is recorded, and go to step 7. When that copy declares a pending hold too (a file read, as for an off check), print `loop restart: waiting for you; the loop stopped and nothing started` and exit with 2: `/autonomous:loop --apply` asks the hold.
 7. Print `start: bun '<root>/src/run.ts' --loop <args>`, quoted with the same single-quote escaping `exec` uses, and exit with 0.
 
 The command runs that line with Bash `run_in_background`, then `--notices 0`. `--no-handoff` belongs to the command and is never passed to the runner.
@@ -108,7 +108,7 @@ The questions of a manual restart come after the stop, matching "loop stop, then
 
 ### D10. Recorded arguments
 
-When `runLoop` holds the loop lock, it writes `loop.args.json` (`{ "args": [...] }`, the flags after `--loop`) next to `loop.lock`, replacing it. Only `--restart-loop` reads it. A dry loop never takes the lock, so the file always describes an `--apply` loop.
+When `runLoop` holds the loop lock, it writes `loop.args.json` (`{ "args": [...], "root": "<dir>" }`, the flags after `--loop` and the plugin directory of the copy it runs from) next to `loop.lock`, replacing it. Only `--restart-loop` reads it. A dry loop never takes the lock, so the file always describes an `--apply` loop.
 
 ### D11. Stop before removal
 

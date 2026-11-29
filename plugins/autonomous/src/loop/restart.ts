@@ -1,6 +1,7 @@
 // `--restart-loop` (spec autonomous-loop, "Restarting the loop"; design D9): checks for an
 // update, sends the live loop one SIGTERM, waits for it to end, checks again when the run lock
-// kept the first check from running, and prints the line that starts it again. It starts nothing itself: the command runs the `start:` line. Like
+// kept the first check from running, and prints the line that starts it again, on the loop's
+// previous copy when that check found a hold. It starts nothing itself: the command runs the `start:` line. Like
 // `--stop-loop` it signals once, never twice, and leaves a stale lock for the next loop.
 
 import { join } from "node:path";
@@ -9,8 +10,9 @@ import { parseArgs } from "../args.ts";
 import { loopIsAlive, readLoopLock } from "../attempts/lock.ts";
 import { shellQuote } from "../sessions/aoe.ts";
 import { rootHeldLine } from "../update/check.ts";
+import { pendingHolds, readAcceptedHolds, readDeclaredHolds } from "../update/holds.ts";
 import type { UpdateCheck } from "../update/types.ts";
-import { readLoopArgs } from "./files.ts";
+import { readLoopArgs, readLoopRoot } from "./files.ts";
 import { loopFlags, type LoopFlags } from "./loop-args.ts";
 import type { Wait } from "./signals.ts";
 
@@ -103,8 +105,8 @@ async function ended(io: RestartIo): Promise<boolean> {
     }
 }
 
-function startLine(check: UpdateCheck, flags: LoopFlags): string {
-    const script = shellQuote(join(check.root, "src", "run.ts"));
+function startLine(root: string, flags: LoopFlags): string {
+    const script = shellQuote(join(root, "src", "run.ts"));
     return `start: bun ${script} --loop ${loopFlags(flags).join(" ")}`;
 }
 
@@ -141,15 +143,32 @@ async function checkAgain(io: RestartIo): Promise<UpdateCheck | null> {
     return again;
 }
 
-// A hold found by the second check starts nothing: /autonomous:loop --apply asks it.
+// A file read, as withRootHolds does: the holds the copy declares and this machine has not accepted.
+async function declaresPendingHold(state: string, root: string): Promise<boolean> {
+    const declared = await readDeclaredHolds(root);
+    return pendingHolds(declared, await readAcceptedHolds(state)).length > 0;
+}
+
+// A hold found by the second check starts the loop again on the copy it ran from, recorded with
+// its arguments, else this copy. When that copy declares a pending hold too, nothing starts:
+// /autonomous:loop --apply asks it.
+async function startPrevious(check: UpdateCheck, flags: LoopFlags, io: RestartIo) {
+    const root = (await readLoopRoot(io.state)) ?? check.running.directory;
+    if (await declaresPendingHold(io.state, root)) {
+        io.stdout("loop restart: waiting for you; the loop stopped and nothing started");
+        return NOT_RUNNING_EXIT_CODE;
+    }
+    io.stdout(startLine(root, flags));
+    return 0;
+}
+
 async function startAfterStop(check: UpdateCheck, flags: LoopFlags, io: RestartIo) {
     io.stdout("loop stopped");
     const again = await checkAgain(io);
     if (again !== null && waitsForYou(again)) {
-        io.stdout("loop restart: waiting for you; the loop stopped and nothing started");
-        return NOT_RUNNING_EXIT_CODE;
+        return startPrevious(check, flags, io);
     }
-    io.stdout(startLine(again ?? check, flags));
+    io.stdout(startLine((again ?? check).root, flags));
     return 0;
 }
 

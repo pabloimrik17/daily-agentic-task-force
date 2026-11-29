@@ -18,7 +18,7 @@ import {
     withDefaults,
 } from "./attempts/discard.ts";
 import { launchStep } from "./attempts/launch.ts";
-import { acquireLock } from "./attempts/lock.ts";
+import { acquireLock, type LockResult } from "./attempts/lock.ts";
 import { reconcileStep } from "./attempts/reconcile.ts";
 import type { AttemptId, TaskRef } from "./attempts/record.ts";
 import { resolveStateDir } from "./attempts/state.ts";
@@ -49,7 +49,7 @@ import type { TrackerFactory } from "./label-triage/trackers/tracker.ts";
 import { intervalMs, updateCheckMinutes } from "./loop/interval.ts";
 import { loopFlags } from "./loop/loop-args.ts";
 import { type LoopUpdate, runLoop } from "./loop/loop.ts";
-import { restartLoop, type RestartIo } from "./loop/restart.ts";
+import { RESTART_POLL_MS, restartLoop, type RestartIo } from "./loop/restart.ts";
 import { sleep, stopOnSignals, type Wait } from "./loop/signals.ts";
 import { stopLoop } from "./loop/stop.ts";
 import { localeFromEnv, timeFormatter } from "./loop/time.ts";
@@ -229,8 +229,9 @@ async function withLock<T>(
     state: string,
     held: () => Promise<T>,
     refused: (error: string) => T | Promise<T>,
+    acquire: (state: string) => Promise<LockResult> = acquireLock,
 ): Promise<T> {
-    const lock = await acquireLock(state);
+    const lock = await acquire(state);
     if (!lock.ok) {
         return refused(lock.error);
     }
@@ -249,6 +250,7 @@ async function updateCheck(
     options: UpdateCheckOptions,
     locked = false,
     refused = (error: string) => skippedCheck(deps.copyDir, error),
+    acquire: (state: string) => Promise<LockResult> = acquireLock,
 ): Promise<UpdateCheck> {
     const state = resolveStateDir(deps.env);
     if (updateCheckMinutes(loadConfig(deps.env)) === 0) {
@@ -259,16 +261,36 @@ async function updateCheck(
     if (!options.apply || locked) {
         return check();
     }
-    return withLock(state, check, async (error) =>
-        withRootHolds(await refused(error), state, options),
+    return withLock(
+        state,
+        check,
+        async (error) => withRootHolds(await refused(error), state, options),
+        acquire,
     );
 }
 
 const APPLY_CHECK: UpdateCheckOptions = { apply: true, accept: [] };
 
-// Spec update-check, "The update check mode": exits 0 whatever the check found.
+const UPDATE_CHECK_LOCK_WAIT_MS = 8 * 60_000;
+
+// Design D5: polls from the first refusal on, as a restart waits for the loop; the last try is at
+// the full wait, and its refusal is the one reported.
+async function lockWhenFree(state: string, wait: Wait): Promise<LockResult> {
+    for (let waited = 0; ; waited += RESTART_POLL_MS) {
+        const lock = await acquireLock(state);
+        if (lock.ok || waited >= UPDATE_CHECK_LOCK_WAIT_MS) {
+            return lock;
+        }
+        await wait(RESTART_POLL_MS);
+    }
+}
+
+// Spec update-check, "The update check mode": exits 0 whatever the check found. It waits for the
+// run lock, so a check asked during an iteration still runs and carries the installed copy's hold.
 async function runUpdateCheckMode(args: RunArgs, deps: MainDeps): Promise<number> {
-    const check = await updateCheck(deps, { apply: args.apply, accept: args.acceptHold ?? [] });
+    const options = { apply: args.apply, accept: args.acceptHold ?? [] };
+    const acquire = (state: string) => lockWhenFree(state, deps.wait);
+    const check = await updateCheck(deps, options, false, undefined, acquire);
     deps.stdout(args.json ? renderUpdateJson(check) : renderUpdateText(check));
     return 0;
 }
@@ -342,6 +364,7 @@ async function runLoopMode(args: RunArgs, steps: readonly Step[], deps: MainDeps
         formatTime: timeFormatter(localeFromEnv(deps.env)),
         stderr: deps.stderr,
         args: loopFlags(args),
+        root: deps.copyDir,
         version: version.ok ? version.value : null,
         updateMinutes: () => updateCheckMinutes(loadConfig(deps.env)),
         updateCheck: () => loopUpdateCheck(deps),

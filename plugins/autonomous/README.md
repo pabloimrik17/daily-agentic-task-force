@@ -453,7 +453,10 @@ bun plugins/autonomous/src/run.ts --update-check --apply
 It runs one check and prints its outcome line, then `root:` and a directory:
 the installed copy's when the check read a different installed version, a
 failed check included, otherwise the one the runner runs from. It exits with 0
-whatever the outcome, and with 1 for a usage error. It combines only with
+whatever the outcome, and with 1 for a usage error. With `--apply`, when another
+process holds the run lock, as the loop does during an iteration, it waits for
+the lock, looking every 250 ms for up to 8 minutes, and is skipped only when the
+lock is still held then. It combines only with
 `--apply`, `--json` and `--accept-hold`, and `--accept-hold` needs `--apply`.
 
 ```text
@@ -741,14 +744,14 @@ bun plugins/autonomous/src/run.ts --notices 0
 In the state directory (`$AUTONOMOUS_STATE`, else `$XDG_STATE_HOME/autonomous`,
 else `~/.local/state/autonomous`):
 
-| File             | Content                                                                                                                                                                                                                                                                         |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `loop.lock`      | The loop's pid and start time, held from start to end                                                                                                                                                                                                                           |
-| `loop.log`       | The report of every iteration with its start time, as text or, with `--json`, JSON; the only full report                                                                                                                                                                        |
-| `loop.log.1`     | The log of the previous loop; a new loop renames the log to it, so the log is bounded to two loops                                                                                                                                                                              |
-| `loop.notices`   | The notices of the current loop, one per line; emptied when a loop starts                                                                                                                                                                                                       |
-| `loop.args.json` | The arguments the live loop was started with, as `{"args": [...]}`: the flags after `--loop`, among `--apply`, `--force`, `--json`, `--grills`, `--parallel` and `--interval`. Written when the loop takes its lock, replacing an earlier loop's; read only by `--restart-loop` |
-| `loop.stuck`     | Every stuck task the loop has met, of any scope, one line per task with its exclusion and reason, and the tasks whose prerequisites could not be read once (`unreadable-once`); only stuck machine-scope ones are told; emptied when a loop starts                              |
+| File             | Content                                                                                                                                                                                                                                                                                                                                      |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `loop.lock`      | The loop's pid and start time, held from start to end                                                                                                                                                                                                                                                                                        |
+| `loop.log`       | The report of every iteration with its start time, as text or, with `--json`, JSON; the only full report                                                                                                                                                                                                                                     |
+| `loop.log.1`     | The log of the previous loop; a new loop renames the log to it, so the log is bounded to two loops                                                                                                                                                                                                                                           |
+| `loop.notices`   | The notices of the current loop, one per line; emptied when a loop starts                                                                                                                                                                                                                                                                    |
+| `loop.args.json` | The arguments the live loop was started with and the plugin directory it runs from, as `{"args": [...], "root": "<directory>"}`: the flags after `--loop`, among `--apply`, `--force`, `--json`, `--grills`, `--parallel` and `--interval`. Written when the loop takes its lock, replacing an earlier loop's; read only by `--restart-loop` |
+| `loop.stuck`     | Every stuck task the loop has met, of any scope, one line per task with its exclusion and reason, and the tasks whose prerequisites could not be read once (`unreadable-once`); only stuck machine-scope ones are told; emptied when a loop starts                                                                                           |
 
 ### Stopping it
 
@@ -841,8 +844,10 @@ runs the step runner of the installed copy with `--loop` and the arguments, or
 of its own copy when the check found no other version. When the first check was
 skipped because an iteration held the run lock, it checks again after
 `loop stopped`, prints that line and takes the copy from it; a pending hold
-then starts nothing, and `/autonomous:loop --apply` asks it. It starts nothing
-itself.
+then starts the loop again on its previous version, the copy recorded in
+`loop.args.json` or, when none is recorded, its own. When that copy declares a
+pending hold too, nothing starts, and `/autonomous:loop --apply` asks it. It
+starts nothing itself.
 A recorded `--force` or `--json` cannot be dropped by a restart.
 
 ```text
@@ -851,14 +856,15 @@ loop stopped
 start: bun '/home/user/.claude/plugins/cache/daily-agentic-task-force/autonomous/2.8.0/src/run.ts' --loop --apply --parallel 3
 ```
 
-| Output                                                                                                          | Exit code | Meaning                                                  |
-| --------------------------------------------------------------------------------------------------------------- | --------- | -------------------------------------------------------- |
-| `loop stopped`, then `start: …`                                                                                 | 0         | The loop ended; the command starts the line              |
-| `loop stopped: not running`                                                                                     | 2         | No live loop; nothing was installed or signalled         |
-| The held line, then `loop restart: waiting for you; nothing stopped`                                            | 2         | A hold is pending; the loop keeps running                |
-| `loop stopped`, the held line, then `loop restart: waiting for you; the loop stopped and nothing started`       | 2         | A hold found after the loop ended; nothing started       |
-| `loop restart: the loop did not stop within 9 minutes; nothing started`                                         | 1         | The loop was still alive after the wait; nothing started |
-| `cannot restart the loop: its lock names no owner (a loop still starting, or a damaged lock)` on standard error | 1         | The lock has no readable owner                           |
+| Output                                                                                                          | Exit code | Meaning                                                                         |
+| --------------------------------------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------- |
+| `loop stopped`, then `start: …`                                                                                 | 0         | The loop ended; the command starts the line                                     |
+| `loop stopped: not running`                                                                                     | 2         | No live loop; nothing was installed or signalled                                |
+| The held line, then `loop restart: waiting for you; nothing stopped`                                            | 2         | A hold is pending; the loop keeps running                                       |
+| `loop stopped`, the held line, then `start: …`                                                                  | 0         | A hold found after the loop ended; the previous version starts                  |
+| `loop stopped`, the held line, then `loop restart: waiting for you; the loop stopped and nothing started`       | 2         | A hold found after the loop ended, the previous copy holds too; nothing started |
+| `loop restart: the loop did not stop within 9 minutes; nothing started`                                         | 1         | The loop was still alive after the wait; nothing started                        |
+| `cannot restart the loop: its lock names no owner (a loop still starting, or a damaged lock)` on standard error | 1         | The lock has no readable owner                                                  |
 
 The restart is a new loop, so it tells its stuck tasks again.
 

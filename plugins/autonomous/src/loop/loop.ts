@@ -43,6 +43,7 @@ export interface LoopIo {
     formatTime: FormatTime; // the user's locale and time zone
     stderr: (text: string) => void;
     args: string[]; // loopFlags(...) of the loop, written once the loop lock is held
+    root?: string; // the plugin directory of the copy that runs, written with args
     version: string | null; // the version of the copy that runs, for the stop before removal
     updateMinutes: () => number; // read after each iteration; 0 = no check
     updateCheck: () => Promise<LoopUpdate>; // one check with --apply, under the run lock
@@ -225,7 +226,7 @@ async function repeat(io: LoopIo, stop: AbortSignal): Promise<string> {
 async function run(io: LoopIo): Promise<number> {
     try {
         await startFiles(io.state);
-        await writeLoopArgs(io.state, io.args);
+        await writeLoopArgs(io.state, io.args, io.root);
         const reason = await repeat(io, io.stopSignal());
         await appendNotices(io.state, [stopNotice(io.formatTime(io.now()), reason)]);
         return 0;

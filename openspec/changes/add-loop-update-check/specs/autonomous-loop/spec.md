@@ -136,12 +136,12 @@ A loop whose own directory was replaced 13 days ago SHALL stop when its iteratio
 
 ### Requirement: Recorded loop arguments
 
-When the loop takes its lock, it SHALL record in the state directory the arguments it was started with, replacing those of an earlier loop.
+When the loop takes its lock, it SHALL record in the state directory the arguments it was started with and the plugin directory of the copy it runs from, replacing those of an earlier loop.
 
 #### Scenario: Arguments of the live loop
 
 - **WHEN** the loop is started with `--loop --apply --parallel 3`
-- **THEN** the state directory records `--apply --parallel 3` as the arguments of the live loop
+- **THEN** the state directory records `--apply --parallel 3` as the arguments of the live loop, and the directory of the copy it runs from
 
 ### Requirement: Restart when no loop is alive
 
@@ -210,16 +210,25 @@ Once the loop has ended, `--restart-loop` SHALL print `start: <command>`, the co
 
 ### Requirement: A restart after an iteration
 
-When its first update check did not run because the run lock was held, `--restart-loop` SHALL run the update check with `--apply` again once the loop has ended, print its outcome line and take the start line's directory from that check. When that check reports a pending hold, it SHALL print `loop restart: waiting for you; the loop stopped and nothing started` instead of a start line and exit with code 2.
+When its first update check did not run because the run lock was held, `--restart-loop` SHALL run the update check with `--apply` again once the loop has ended, print its outcome line and take the start line's directory from that check.
 
 #### Scenario: Restart during an iteration
 
 - **WHEN** `--restart-loop` runs from 2.7.0 while the loop's iteration holds the run lock, 2.8.0 is installed, and the loop ends
 - **THEN** its first check is skipped, it checks again once the loop has ended, and it prints `start:` and a command that runs the step runner of 2.8.0
 
+### Requirement: A hold found after an iteration
+
+When the check `--restart-loop` runs once the loop has ended reports a pending hold, it SHALL start the loop again on its previous version: it SHALL print the start line of the directory the loop recorded, or of its own directory when none is recorded, and exit with code 0. When that copy declares a pending hold too, it SHALL print `loop restart: waiting for you; the loop stopped and nothing started` instead of a start line and exit with code 2.
+
 #### Scenario: Hold found after an iteration
 
-- **WHEN** `--restart-loop` ran its first check while the run lock was held, and its check once the loop has ended reports a pending hold
+- **WHEN** `--restart-loop` ran its first check while the run lock was held, the loop recorded that it runs from 2.7.0, and its check once the loop has ended reports a pending hold of 2.8.0
+- **THEN** it prints the held line and `start:` with a command that runs the step runner of 2.7.0, and exits with code 0
+
+#### Scenario: Hold found after an iteration on the previous copy too
+
+- **WHEN** `--restart-loop` ran its first check while the run lock was held, its check once the loop has ended reports a pending hold, and the copy the loop recorded declares a pending hold too
 - **THEN** it prints the held line and `loop restart: waiting for you; the loop stopped and nothing started`, prints no start line, and exits with code 2
 
 ### Requirement: The restart command
