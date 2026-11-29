@@ -146,6 +146,8 @@ dependencies. Each call is bounded by a 120 s timeout, except the LLM
 judgement batch and the LLM comparison of the `select` step, which allow
 300 s, and the session naming of `launch`, which allows 10 s. Preparing a
 workspace is bounded by 120 s. A call that exceeds its limit counts as failed.
+A call given no input reads end of input on stdin, so it never waits for input
+until its limit.
 A missing CLI is installed through the user's dotfiles (`BREW_PACKAGES`);
 adding the Linear CLI there is tracked as DOT-82 sub-issue 7.
 
