@@ -81,7 +81,7 @@
     - `bun run lint:eslint`, `bun run lint:oxfmt`, `bun run lint:markdownlint`;
     - `bun run lint:knip`, `bun run lint:fallow`, `bun run lint:marketplace`;
     - `openspec validate add-loop-update-check --strict`.
-- [ ] 9.2 With the person present, run the restart end to end:
+- [x] 9.2 With the person present, run the restart end to end:
     - Set `AUTONOMOUS_CONFIG` (with `runner.updateCheckMinutes: 1`) and `AUTONOMOUS_STATE` to temporary paths.
     - Make a copy of the branch's plugin with a different version in the plugin cache. Touching the cache needs the person's go-ahead, and the copy is removed afterwards.
     - Start a loop from that copy with `--interval 1`, from a session that has the branch's commands.
