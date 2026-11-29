@@ -85,12 +85,17 @@ When an update check finds an installed version other than the one the loop runs
 
 ### Requirement: A held update
 
-When the update check reports a pending hold, the loop SHALL record `<time> ⚠ update <running> → <installed> waits for you: <reason> · /autonomous:loop-restart when ready` instead of the restart line, with the reasons of the pending holds joined by a semicolon, under the same repetition rule, and keep iterating on its own version.
+When the update check reports a pending hold, the loop SHALL record `<time> ⚠ update <running> → <installed> waits for you: <reason> · /autonomous:loop-restart when ready` (or, when the version it runs is the installed one, `<time> ⚠ autonomous <installed> waits for you: <reason> · /autonomous:loop-restart when ready`) instead of the restart line, with the reasons of the pending holds joined by a semicolon, under the same repetition rule, and keep iterating on its own version.
 
 #### Scenario: Release that waits for a person
 
 - **WHEN** the loop runs 2.7.0 and its update check installs 2.8.0, which declares the hold `qa-stage` that nobody accepted
 - **THEN** the loop records the `⚠ update 2.7.0 → 2.8.0 waits for you:` line with that hold's reason, records no restart line, and keeps iterating on 2.7.0
+
+#### Scenario: Hold on the version the loop already runs
+
+- **WHEN** the loop runs 2.8.0, which is also the installed version, and its update check finds a pending hold
+- **THEN** the loop records `⚠ autonomous 2.8.0 waits for you: <reason> · /autonomous:loop-restart when ready` instead of the `update <running> → <installed>` form
 
 ### Requirement: Failed update checks in the loop
 
