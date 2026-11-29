@@ -3,7 +3,7 @@
 
 import { realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { Result } from "../result.ts";
@@ -49,6 +49,13 @@ function parentDir(path: string): string {
 // copy of the older one still counts as installed and can restart onto it.
 export function isInstalledCopy(copyDir: string, installPath: string): boolean {
     return parentDir(copyDir) === parentDir(installPath);
+}
+
+export function isSameCopy(copyDir: string, directory: string): boolean {
+    return (
+        isInstalledCopy(copyDir, directory) &&
+        basename(resolve(copyDir)) === basename(resolve(directory))
+    );
 }
 
 // Claude Code's replacement mark (design D11), milliseconds since the epoch.

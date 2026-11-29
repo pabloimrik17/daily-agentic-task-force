@@ -48,41 +48,39 @@ function marketplaceOf(id: string): string {
     return id.slice(id.indexOf("@") + 1);
 }
 
-// Without a wanted id, the first plugin install; after an update, the one that was updated.
+// Without a wanted id, any install of the plugin; after an update, the one that was updated.
 function isWanted(id: string, wanted: string | undefined): boolean {
     return wanted === undefined ? id.startsWith(`${PLUGIN}@`) : id === wanted;
 }
 
-// Every entry needs its id and scope; only the plugin's user-scope install needs a version and a
+// Every entry needs its id and scope; only the plugin's user-scope installs need a version and a
 // path, since built-in plugins are listed without a path.
-function parseUserInstall(stdout: string, wanted: string | undefined): UserInstall | null {
+function parseUserInstalls(stdout: string, wanted: string | undefined): UserInstall[] {
     const entries = array(JSON.parse(stdout), "$").map((value, index) => {
         const path = `$[${index}]`;
         const entry = object(value, path);
         return { entry, path, id: string(entry, "id", path), scope: string(entry, "scope", path) };
     });
-    const found = entries.find(({ id, scope }) => scope === "user" && isWanted(id, wanted));
-    if (found === undefined) {
-        return null;
-    }
-    const { entry, path, id } = found;
-    return {
-        id,
-        version: string(entry, "version", path),
-        installPath: string(entry, "installPath", path),
-    };
+    return entries
+        .filter(({ id, scope }) => scope === "user" && isWanted(id, wanted))
+        .map(({ entry, path, id }) => ({
+            id,
+            version: string(entry, "version", path),
+            installPath: string(entry, "installPath", path),
+        }));
 }
 
-// Project-scope installs belong to other projects and are never touched (design D1).
-export async function readUserInstall(
+// Project-scope installs belong to other projects and are never touched (design D1). Several
+// marketplaces can each offer the plugin, so every user-scope install is returned, in list order.
+export async function readUserInstalls(
     claude: Exec,
     wanted?: string,
-): Promise<Result<UserInstall | null>> {
+): Promise<Result<UserInstall[]>> {
     const listed = await claude(["plugin", "list", "--json"]);
     if (!listed.ok) {
         return fail("plugin list", listed.error);
     }
-    return parse("plugin list", () => parseUserInstall(listed.stdout, wanted));
+    return parse("plugin list", () => parseUserInstalls(listed.stdout, wanted));
 }
 
 function lastLine(stdout: string): string | null {
@@ -171,17 +169,15 @@ async function updateInTime(
 }
 
 async function readInstalled(claude: Exec, id: string): Promise<Result<CopyVersion>> {
-    const listed = await readUserInstall(claude, id);
+    const listed = await readUserInstalls(claude, id);
     if (!listed.ok) {
         return listed;
     }
-    if (listed.value === null) {
+    const [install] = listed.value;
+    if (install === undefined) {
         return fail("plugin list", "no user-scope install after the update");
     }
-    return {
-        ok: true,
-        value: { version: listed.value.version, directory: listed.value.installPath },
-    };
+    return { ok: true, value: { version: install.version, directory: install.installPath } };
 }
 
 function installLocation(stdout: string, marketplace: string): string {

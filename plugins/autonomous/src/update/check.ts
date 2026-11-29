@@ -2,7 +2,7 @@
 // marketplace offers, and the holds still pending on this machine. It never throws: anything
 // unexpected is a failed check, and the runner goes on with the version it runs.
 
-import { errorText, isInstalledCopy, readRunningVersion } from "./copy.ts";
+import { errorText, isInstalledCopy, isSameCopy, readRunningVersion } from "./copy.ts";
 import {
     acceptHolds,
     holdQuestion,
@@ -10,7 +10,13 @@ import {
     readAcceptedHolds,
     readDeclaredHolds,
 } from "./holds.ts";
-import { oneLine, readUserInstall, readVersions, type Versions } from "./install.ts";
+import {
+    oneLine,
+    readUserInstalls,
+    readVersions,
+    type UserInstall,
+    type Versions,
+} from "./install.ts";
 import {
     type CopyVersion,
     UPDATE_SCHEMA,
@@ -208,6 +214,21 @@ function settledCheck(
     };
 }
 
+// With the plugin installed from several marketplaces, the install the running copy belongs to,
+// else the first, which the copy then does not belong to.
+function ownInstall(copyDir: string, installs: readonly UserInstall[]): UserInstall | undefined {
+    return installs.find((install) => isInstalledCopy(copyDir, install.installPath)) ?? installs[0];
+}
+
+// An install listed in the directory that runs is that copy, whatever version the CLI lists for
+// it: the copy's own plugin.json gives its version, so it never counts as another one.
+function ownVersion(copyDir: string, running: string, versions: Versions): Versions {
+    const { installed } = versions;
+    return isSameCopy(copyDir, installed.directory)
+        ? { ...versions, installed: { ...installed, version: running } }
+        : versions;
+}
+
 // Design D1 and D2, in order; a skip runs no further CLI call.
 async function runCheck(deps: UpdateCheckDeps, options: UpdateCheckOptions): Promise<UpdateCheck> {
     const { copyDir } = deps;
@@ -215,12 +236,12 @@ async function runCheck(deps: UpdateCheckDeps, options: UpdateCheckOptions): Pro
     if (!running.ok) {
         return failedCheck(copyDir, null, null, running.error);
     }
-    const listed = await readUserInstall(deps.claude);
+    const listed = await readUserInstalls(deps.claude);
     if (!listed.ok) {
         return failedCheck(copyDir, running.value, null, listed.error);
     }
-    const install = listed.value;
-    if (install === null) {
+    const install = ownInstall(copyDir, listed.value);
+    if (install === undefined) {
         return plainCheck(
             "skipped",
             copyDir,
@@ -238,14 +259,9 @@ async function runCheck(deps: UpdateCheckDeps, options: UpdateCheckOptions): Pro
         const installed = { version: install.version, directory: install.installPath };
         return failedCheck(copyDir, running.value, installed, versions.error);
     }
-    const pending = await pendingOf(deps.state, versions.value.installed.directory, options);
-    const check = settledCheck(
-        copyDir,
-        running.value,
-        versions.value,
-        pending.holds,
-        options.apply,
-    );
+    const read = ownVersion(copyDir, running.value, versions.value);
+    const pending = await pendingOf(deps.state, read.installed.directory, options);
+    const check = settledCheck(copyDir, running.value, read, pending.holds, options.apply);
     return withUnrecorded(check, pending.unrecorded);
 }
 

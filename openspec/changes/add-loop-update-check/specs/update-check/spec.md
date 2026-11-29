@@ -9,7 +9,6 @@ Keeps the autonomous runner on the latest released version of its plugin: an upd
 ### Requirement: Only an installed copy is updated
 
 An update check SHALL act only when the runner runs from an installed copy: a version directory of Claude Code's plugin cache that sits beside the install path the plugin's user-scope install reports. From any other copy it SHALL install nothing and report `update check skipped: not an installed copy (<path>)`, and with no user-scope install it SHALL report `update check skipped: no user-scope install`.
-
 #### Scenario: Plugin loaded from a directory
 
 - **WHEN** the runner runs from a worktree that Claude Code loaded with `--plugin-dir`
@@ -24,6 +23,15 @@ An update check SHALL act only when the runner runs from an installed copy: a ve
 
 - **WHEN** the plugin is installed only at project scope
 - **THEN** the check runs no install command and reports `update check skipped: no user-scope install`
+
+### Requirement: The install of the running copy
+
+When several marketplaces each have a user-scope install of the plugin, an update check SHALL use the one whose install path sits beside the copy it runs from, whatever their order in `claude plugin list`.
+
+#### Scenario: Two marketplaces
+
+- **WHEN** `claude plugin list` lists a user-scope install of the plugin from another marketplace before the install whose cache holds the running copy
+- **THEN** the check updates and reports the install whose cache holds the running copy
 
 ### Requirement: Installing the latest version
 
@@ -55,7 +63,7 @@ Without `--apply`, an update check SHALL install nothing. When the marketplace o
 
 ### Requirement: Comparing versions
 
-An update check SHALL compare the version of the copy it runs from with the installed version, or without `--apply` with the offered one. Any difference SHALL count as a different version, a lower version and a new major version included.
+An update check SHALL compare the version of the copy it runs from with the installed version, or without `--apply` with the offered one. Any difference SHALL count as a different version, a lower version and a new major version included. An install whose directory is the copy that runs SHALL count as that copy's version, whatever version the install lists.
 
 #### Scenario: Lower version installed
 
@@ -65,6 +73,11 @@ An update check SHALL compare the version of the copy it runs from with the inst
 #### Scenario: Same version
 
 - **WHEN** the runner runs 2.8.0 and the install holds 2.8.0
+- **THEN** the check reports that the version that runs is current
+
+#### Scenario: Install listed under another version
+
+- **WHEN** the runner runs 2.8.0 from the install's own directory, and `claude plugin list` lists that install as `unknown`
 - **THEN** the check reports that the version that runs is current
 
 ### Requirement: Update holds

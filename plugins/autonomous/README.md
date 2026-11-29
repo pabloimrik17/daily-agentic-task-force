@@ -980,7 +980,9 @@ optional, so a user's configuration file needs no change (see
 [Optional blocks](#optional-blocks)), and `update-holds.json` ships with no hold.
 
 A loop started before this release runs no update check, and nothing restarts
-it. Restart each running loop by hand once:
+it. Restart each running loop by hand once, from a session that has loaded this
+release: run `/reload-plugins` first, or start a new session. A session that
+still holds the previous release starts the loop again without the check.
 
 ```text
 /autonomous:loop-stop

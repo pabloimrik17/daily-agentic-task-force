@@ -200,7 +200,10 @@ async function iteration(io: LoopIo, stop: AbortSignal, memory: UpdateMemory): P
     const updates = check === null ? [] : checkNotices(check, memory, ended, time);
     const next = await removal(io, memory, ended, io.intervalMs());
     const times = { ended: time, next: io.formatTime(new Date(ended.getTime() + next.waitMs)) };
-    await appendNotices(io.state, [...iterationNotices(report, stuck.notices, times), ...updates]);
+    // A stop asked during the check records none of its lines: a restart line would have the
+    // relay start the stopping loop again. The next start checks anew.
+    const told = stop.aborted ? [] : updates;
+    await appendNotices(io.state, [...iterationNotices(report, stuck.notices, times), ...told]);
     return next;
 }
 

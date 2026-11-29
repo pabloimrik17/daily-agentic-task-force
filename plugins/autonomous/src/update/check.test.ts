@@ -10,6 +10,9 @@ import {
     copyPath,
     dryAnswers,
     fakeClaude,
+    LIST,
+    pluginList,
+    stdout,
     writeCopy,
     writeMarketplace,
 } from "./fixtures/fake-cache.ts";
@@ -39,6 +42,18 @@ async function applyCheck(to: string, options: UpdateCheckOptions = APPLY) {
     return checkForUpdate({ claude: claude.exec, copyDir: running, state }, options);
 }
 
+type ListEntry = Record<string, unknown>;
+
+// The --apply answers from 2.7.0 to 2.7.0, with the plugin list changed by `change`.
+async function listedAs(change: (entries: ListEntry[]) => ListEntry[]) {
+    const entries = JSON.parse(await pluginList(home, "2.7.0")) as ListEntry[];
+    const claude = fakeClaude({
+        ...(await applyAnswers(home, "2.7.0", "2.7.0")),
+        [LIST]: stdout(JSON.stringify(change(entries))),
+    });
+    return checkForUpdate({ claude: claude.exec, copyDir: running, state }, APPLY);
+}
+
 describe("outcomes and lines", () => {
     it("current: the version that runs is the installed one", async () => {
         const check = await applyCheck("2.7.0");
@@ -59,6 +74,35 @@ describe("outcomes and lines", () => {
             "autonomous 2.8.0 installed (this session runs 2.7.0) · /reload-plugins to load it here",
         );
         expect(check.root).toBe(copyPath(home, "2.8.0"));
+    });
+
+    it("current: the install lists another version for the directory that runs", async () => {
+        const check = await listedAs((entries) =>
+            entries.map((entry) =>
+                entry.id === "autonomous@daily-agentic-task-force"
+                    ? { ...entry, version: "unknown" }
+                    : entry,
+            ),
+        );
+
+        expect(check.outcome).toBe("current");
+        expect(check.line).toBe("autonomous 2.7.0 is current");
+        expect(check.root).toBe(running);
+    });
+
+    it("current: the install the running copy belongs to, another marketplace's listed first", async () => {
+        const other: ListEntry = {
+            id: "autonomous@market-b",
+            version: "1.0.0",
+            scope: "user",
+            enabled: true,
+            installPath: join(home, "cache", "market-b", "autonomous", "1.0.0"),
+        };
+
+        const check = await listedAs((entries) => [other, ...entries]);
+
+        expect(check.outcome).toBe("current");
+        expect(check.root).toBe(running);
     });
 
     it("available: without apply, the marketplace offers another version", async () => {

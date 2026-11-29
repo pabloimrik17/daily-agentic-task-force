@@ -51,7 +51,7 @@ Before its first iteration, `--loop --apply` SHALL read the holds the copy it ru
 
 ### Requirement: Update check between iterations
 
-After an iteration and before its wait, the loop SHALL run an update check with `--apply` when none has run since the loop started, or when `runner.updateCheckMinutes` minutes have passed since the last one. It SHALL never run one during an iteration, and SHALL record the check's lines in the same record as that iteration's lines, after them.
+After an iteration and before its wait, the loop SHALL run an update check with `--apply` when none has run since the loop started, or when `runner.updateCheckMinutes` minutes have passed since the last one. It SHALL never run one during an iteration, and SHALL record the check's lines in the same record as that iteration's lines, after them. A check during which a stop is requested SHALL record none of its lines.
 
 #### Scenario: First iteration
 
@@ -67,6 +67,11 @@ After an iteration and before its wait, the loop SHALL run an update check with 
 
 - **WHEN** an iteration launches a session and the update check after it finds a new version
 - **THEN** a wait for notices receives the iteration's lines and the check's lines together
+
+#### Scenario: Stop during the check
+
+- **WHEN** `/autonomous:loop-stop` signals the loop while its update check installs a new version
+- **THEN** the loop records the iteration's lines and its stop line, and no restart line
 
 ### Requirement: The restart line
 

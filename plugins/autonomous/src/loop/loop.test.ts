@@ -668,6 +668,20 @@ describe("runLoop update check between iterations", () => {
         expect(notices(dir)).toEqual([summary(), stopLine("received SIGINT")]);
     });
 
+    it("records none of the check's lines when a stop is asked during it (stop during the check)", async () => {
+        const dir = state();
+        const controller = new AbortController();
+        const h = checking(dir, updates(), 9, {
+            updateCheck: () => {
+                controller.abort("received SIGTERM");
+                return Promise.resolve(ran(updateResult("installed")));
+            },
+        });
+        h.io.stopSignal = () => controller.signal;
+        expect(await runLoop(h.io)).toBe(0);
+        expect(notices(dir)).toEqual([summary(), stopLine()]);
+    });
+
     it("logs each check's document as one JSON line with --json", async () => {
         const dir = state();
         const check = updateResult("current");
