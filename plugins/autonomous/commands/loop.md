@@ -143,9 +143,9 @@ installing, and carries the update line. Then end the command.
       args `--no-handoff --next <m>`; failing that, follow the steps of that
       command's file with them), and let it relay from there, also when it
       restarts nothing.
-    - A held line (`⚠ update … waits for you`) starts nothing.
-    - Otherwise start `--notices <m>` in the background with the `<m>` it
-      printed. Repeat.
+    - Otherwise, a batch with a held line (`⚠ … waits for you`) included,
+      start `--notices <m>` in the background with the `<m>` it printed. A
+      held line starts no restart. Repeat.
 
 6. Stop after a stop line, `<time> ■ loop stopped: <reason>`, or after exit code 2.
 
