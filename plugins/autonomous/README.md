@@ -510,7 +510,8 @@ process from the directory printed after `root:`, so the loop begins on the
 installed version, while the questions and the waits for notices run from the
 session's own copy. When the mode does not finish within the command's time
 limit, the command says so and starts the loop from the session's own copy. A
-dry `/autonomous:loop` runs no check.
+dry `/autonomous:loop` skips this step: it runs no `--update-check`. Its
+iteration's report still checks, without installing.
 
 A pending [update hold](#update-holds) is asked first, before the questions of
 the marked tasks: `Use <version>` accepts it and the start goes on from the

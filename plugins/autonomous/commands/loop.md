@@ -24,9 +24,9 @@ bun "${CLAUDE_PLUGIN_ROOT}/src/run.ts" --loop $ARGUMENTS
 
 Relay the script's stdout and stderr verbatim, in a code block, followed by its
 exit code: 0 advance, 2 wait, 3 not evaluable, 1 usage or runner error. Write
-nothing else around it. It writes nothing and takes no lock. It runs no update
-check; the dry iteration's report carries the update line by itself. Then end the
-command.
+nothing else around it. It writes nothing and takes no lock. It runs no
+`--update-check` step; the dry iteration's report checks by itself, without
+installing, and carries the update line. Then end the command.
 
 ## With `--apply`
 
