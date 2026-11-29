@@ -1,6 +1,8 @@
 // What an iteration tells the agent that started the loop (spec autonomous-loop, "Iteration
-// summary line", "Detail lines"; design D3, D4): one summary line, then a detail line for each
-// thing that happened. A session waiting for a person has no detail line.
+// summary line", "Detail lines", "Notice symbols"; design D3, D4): one summary line, then a detail
+// line for each thing that happened. A session waiting for a person has no detail line. Symbols:
+// ▶ launch, ⏸ nothing to launch, ✖ not evaluable, ✔ finalised, ⚠ needs the person, ■ stopped,
+// ↻ an update check the person need not act on.
 
 import { parseAttemptId } from "../attempts/record.ts";
 import type { LaunchData } from "../attempts/launch.ts";
@@ -218,4 +220,30 @@ export function stuckNotices(report: RunReport, recorded: readonly StuckEntry[])
 
 export function stopNotice(time: string, reason: string): string {
     return oneLine(`${time} ■ loop stopped: ${reason}`);
+}
+
+// The update lines (design D7): the restart and held lines stand on their own after the
+// iteration's lines; a failure and the one "skipped" are detail lines. `line` is the check's line.
+export function restartNotice(time: string, running: string, installed: string): string {
+    return oneLine(
+        `${time} ↻ update ${running} → ${installed}: restarting the loop · /reload-plugins to load it here`,
+    );
+}
+
+export function heldNotice(time: string, line: string): string {
+    return oneLine(`${time} ⚠ ${line} · /autonomous:loop-restart when ready`);
+}
+
+export function updateFailedDetail(line: string): string {
+    return oneLine(`${DETAIL}⚠ ${line}`);
+}
+
+export function updateSkippedDetail(line: string): string {
+    return oneLine(`${DETAIL}↻ ${line}`);
+}
+
+// The stop before Claude Code removes the loop's directory (design D11).
+export function replacedReason(version: string | null): string {
+    const copy = version === null ? "autonomous" : `autonomous ${version}`;
+    return `${copy} was replaced 13 days ago and its files are removed tomorrow; run /autonomous:loop --apply`;
 }

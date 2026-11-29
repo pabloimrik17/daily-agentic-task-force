@@ -46,8 +46,10 @@ import { runLog } from "./logbook/logbook.ts";
 import { renderLogJson, renderLogText, unconfiguredLog } from "./logbook/report.ts";
 import { cliTrackers } from "./label-triage/trackers/cli.ts";
 import type { TrackerFactory } from "./label-triage/trackers/tracker.ts";
-import { intervalMs } from "./loop/interval.ts";
-import { runLoop } from "./loop/loop.ts";
+import { intervalMs, updateCheckMinutes } from "./loop/interval.ts";
+import { loopFlags } from "./loop/loop-args.ts";
+import { type LoopUpdate, runLoop } from "./loop/loop.ts";
+import { restartLoop } from "./loop/restart.ts";
 import { sleep, stopOnSignals, type Wait } from "./loop/signals.ts";
 import { stopLoop } from "./loop/stop.ts";
 import { localeFromEnv, timeFormatter } from "./loop/time.ts";
@@ -74,6 +76,7 @@ import {
     renderJson,
     renderText,
     type RunReport,
+    runUpdate,
     USAGE_EXIT_CODE,
 } from "./report.ts";
 import { type RunContext, runSteps, type Step } from "./runner.ts";
@@ -91,6 +94,10 @@ import {
     runTransition,
     unconfiguredTransition,
 } from "./transition/mode.ts";
+import { checkForUpdate, offCheck, skippedCheck } from "./update/check.ts";
+import { OWN_COPY_DIR, readOrphanedAt, readRunningVersion } from "./update/copy.ts";
+import { renderUpdateJson, renderUpdateText } from "./update/report.ts";
+import type { UpdateCheck, UpdateCheckOptions } from "./update/types.ts";
 import type { WorkspaceManagerFactory } from "./workspace/manager.ts";
 import { worktrunkWorkspace } from "./workspace/worktrunk.ts";
 
@@ -136,7 +143,9 @@ export interface MainDeps {
     stderr: (text: string) => void;
     wait: Wait; // the loop's interval and the polls of --notices and --stop-loop
     stopSignal: () => AbortSignal; // the loop's stop request
-    signalLoop: (pid: number) => void; // the one SIGTERM of --stop-loop; throws like process.kill
+    signalLoop: (pid: number) => void; // the one SIGTERM of --stop-loop and --restart-loop; throws like process.kill
+    claude: Exec; // the update check's `claude plugin` calls, with their output kept on a non-zero exit
+    copyDir: string; // the plugin directory of the copy that runs
     steps?: readonly Step[];
 }
 
@@ -193,11 +202,21 @@ function dispatchRest(args: RunArgs, steps: readonly Step[], deps: MainDeps): Pr
     if (args.discard !== undefined) {
         return runDiscard(args, deps);
     }
+    if (args.updateCheck) {
+        return runUpdateCheckMode(args, deps);
+    }
+    return dispatchLoop(args, steps, deps);
+}
+
+function dispatchLoop(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
     if (args.notices !== undefined) {
         return runNoticesMode(args.notices, deps);
     }
     if (args.stopLoop) {
         return runStopLoopMode(deps);
+    }
+    if (args.restartLoop) {
+        return runRestartLoopMode(args, deps);
     }
     if (looping(args)) {
         return runLoopMode(args, steps, deps);
@@ -209,7 +228,7 @@ function dispatchRest(args: RunArgs, steps: readonly Step[], deps: MainDeps): Pr
 async function withLock<T>(
     state: string,
     held: () => Promise<T>,
-    refused: (error: string) => T,
+    refused: (error: string) => T | Promise<T>,
 ): Promise<T> {
     const lock = await acquireLock(state);
     if (!lock.ok) {
@@ -222,40 +241,91 @@ async function withLock<T>(
     }
 }
 
+// Spec update-check, "The cadence setting": 0 turns every check off. Design D5: a check with
+// --apply installs, so it holds the run lock, unless its caller already holds it.
+function updateCheck(
+    deps: MainDeps,
+    options: UpdateCheckOptions,
+    locked = false,
+): Promise<UpdateCheck> {
+    if (updateCheckMinutes(loadConfig(deps.env)) === 0) {
+        return offCheck(deps.copyDir);
+    }
+    const state = resolveStateDir(deps.env);
+    const check = () =>
+        checkForUpdate({ claude: deps.claude, copyDir: deps.copyDir, state }, options);
+    if (!options.apply || locked) {
+        return check();
+    }
+    return withLock(state, check, (error) => skippedCheck(deps.copyDir, error));
+}
+
+const APPLY_CHECK: UpdateCheckOptions = { apply: true, accept: [] };
+
+// Spec update-check, "The update check mode": exits 0 whatever the check found.
+async function runUpdateCheckMode(args: RunArgs, deps: MainDeps): Promise<number> {
+    const check = await updateCheck(deps, { apply: args.apply, accept: args.acceptHold ?? [] });
+    deps.stdout(args.json ? renderUpdateJson(check) : renderUpdateText(check));
+    return 0;
+}
+
+// Design D3: the start check runs in the pipeline mode only, in the run's lock section.
 async function runPipeline(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
-    const report = await pipelineReport(args, steps, deps);
+    const report = await pipelineReport(args, steps, deps, true);
     deps.stdout(args.json ? renderJson(report) : renderText(report, steps));
     return exitCodeFor(report.outcome);
 }
 
+// The steps run on the copy that runs whatever the check found; a failed check changes nothing.
 async function pipelineReport(
     args: RunArgs,
     steps: readonly Step[],
     deps: MainDeps,
+    checked = false,
 ): Promise<RunReport> {
     const startedAt = deps.now();
     const load = loadConfig(deps.env);
     const defaulted = load.ok ? load.defaulted : [];
     const state = resolveStateDir(deps.env);
+    const uncheckedUpdate = checked ? { update: null } : {};
     return withLock(
         state,
         async () => {
+            const check = checked
+                ? await updateCheck(deps, { apply: args.apply, accept: [] }, true)
+                : null;
             const run = await runSteps(
                 stepsFor(args, steps),
                 context(args, startedAt, load, state, deps),
             );
-            return buildReport(startedAt, run, args, defaulted);
+            const report = buildReport(startedAt, run, args, defaulted);
+            return check === null ? report : { ...report, update: runUpdate(check) };
         },
         (error) => {
             const none = { results: [], questions: [], outcome: "not-evaluable" as const };
-            return { ...buildReport(startedAt, none, args, defaulted), lock: { error } };
+            return {
+                ...buildReport(startedAt, none, args, defaulted),
+                lock: { error },
+                ...uncheckedUpdate,
+            };
         },
     );
 }
 
-// Design D5: every iteration is a run with the limits enforced and no handoff.
-function runLoopMode(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
+// Design D5: a check that finds the run lock held did not run, and the loop tries again.
+function loopUpdateCheck(deps: MainDeps): Promise<LoopUpdate> {
+    return withLock<LoopUpdate>(
+        resolveStateDir(deps.env),
+        async () => ({ ran: true, check: await updateCheck(deps, APPLY_CHECK, true) }),
+        (reason) => ({ ran: false, reason }),
+    );
+}
+
+// Design D5: every iteration is a run with the limits enforced and no handoff, and no update
+// check: the loop runs its own between iterations.
+async function runLoopMode(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
     const iterationArgs = { ...args, noHandoff: true };
+    const version = await readRunningVersion(deps.copyDir);
     return runLoop({
         state: resolveStateDir(deps.env),
         json: args.json,
@@ -267,6 +337,11 @@ function runLoopMode(args: RunArgs, steps: readonly Step[], deps: MainDeps): Pro
         intervalMs: () => intervalMs(args, loadConfig(deps.env)),
         formatTime: timeFormatter(localeFromEnv(deps.env)),
         stderr: deps.stderr,
+        args: loopFlags(args),
+        version: version.ok ? version.value : null,
+        updateMinutes: () => updateCheckMinutes(loadConfig(deps.env)),
+        updateCheck: () => loopUpdateCheck(deps),
+        orphanedAt: () => readOrphanedAt(deps.copyDir),
     });
 }
 
@@ -290,6 +365,22 @@ function runStopLoopMode(deps: MainDeps): Promise<number> {
         stdout: deps.stdout,
         stderr: deps.stderr,
         signal: deps.signalLoop,
+    });
+}
+
+// Spec autonomous-loop, "Restarting the loop" (design D9): like --stop-loop it reads the loop's
+// files and signals the owner; its update check holds the run lock.
+function runRestartLoopMode(args: RunArgs, deps: MainDeps): Promise<number> {
+    const { apply, force, json, grills, parallel, interval } = args;
+    return restartLoop({
+        state: resolveStateDir(deps.env),
+        now: deps.now,
+        wait: deps.wait,
+        stdout: deps.stdout,
+        stderr: deps.stderr,
+        signal: deps.signalLoop,
+        given: { apply, force, json, grills, parallel, interval },
+        updateCheck: () => updateCheck(deps, APPLY_CHECK),
     });
 }
 
@@ -598,5 +689,7 @@ if (import.meta.main) {
         wait: sleep,
         stopSignal: stopOnSignals,
         signalLoop: (pid) => process.kill(pid, "SIGTERM"),
+        claude: execCommand("claude", CLI_TIMEOUT_MS, { keepOutputOnExit: true }),
+        copyDir: OWN_COPY_DIR,
     });
 }

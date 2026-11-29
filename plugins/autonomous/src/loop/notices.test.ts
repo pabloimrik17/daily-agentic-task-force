@@ -7,7 +7,16 @@ import type { MarkRecord } from "../label-triage/write.ts";
 import type { RunReport } from "../report.ts";
 import type { StepResult } from "../runner.ts";
 import { type StuckEntry, UNREAD_ONCE } from "./files.ts";
-import { iterationNotices, stopNotice, stuckNotices } from "./notices.ts";
+import {
+    heldNotice,
+    iterationNotices,
+    replacedReason,
+    restartNotice,
+    stopNotice,
+    stuckNotices,
+    updateFailedDetail,
+    updateSkippedDetail,
+} from "./notices.ts";
 import {
     attempt,
     launched,
@@ -16,6 +25,7 @@ import {
     selected,
     stopStep,
     stuckTask,
+    updateResult,
 } from "./test-fixtures.ts";
 
 function mark(
@@ -529,6 +539,50 @@ describe("a notice is one line", () => {
     it("flattens the line breaks of the stop reason", () => {
         expect(stopNotice("11:02", "runner error: boom\n    at run\n")).toBe(
             "11:02 ■ loop stopped: runner error: boom at run",
+        );
+    });
+});
+
+describe("update notices", () => {
+    it("starts the restart line with ↻ after its time, and a failure's detail line with ⚠ (update lines)", () => {
+        const restart = restartNotice("11:00", "2.7.0", "2.8.0");
+        const failure = updateFailedDetail(updateResult("failed").line);
+        expect(restart).toBe(
+            "11:00 ↻ update 2.7.0 → 2.8.0: restarting the loop · /reload-plugins to load it here",
+        );
+        expect(restart.startsWith("11:00 ↻ ")).toBe(true);
+        expect(failure).toBe("  ⚠ update check failed: cannot refresh the marketplace datf");
+    });
+
+    it("starts the held line with ⚠ and points to the restart command", () => {
+        expect(heldNotice("11:00", updateResult("held").line)).toBe(
+            "11:00 ⚠ update 2.7.0 → 2.8.0 waits for you: the QA stage needs a person to set it up · /autonomous:loop-restart when ready",
+        );
+    });
+
+    it("makes the skipped check a ↻ detail line", () => {
+        expect(updateSkippedDetail(updateResult("skipped").line)).toBe(
+            "  ↻ update check skipped: not an installed copy (/repo/plugins/autonomous)",
+        );
+    });
+
+    it("keeps an update line on one plain line", () => {
+        const lines = [
+            updateFailedDetail("update check failed: exit 1\n\x1b[31mfatal\x1b[0m"),
+            heldNotice("11:00", "update 2.7.0 → 2.8.0 waits for you: a\r\nb"),
+        ];
+        expect(lines).toEqual([
+            "  ⚠ update check failed: exit 1 [31mfatal[0m",
+            "11:00 ⚠ update 2.7.0 → 2.8.0 waits for you: a b · /autonomous:loop-restart when ready",
+        ]);
+    });
+
+    it("names the version that was replaced, or autonomous alone when it is not known", () => {
+        expect(stopNotice("09:00", replacedReason("2.7.0"))).toBe(
+            "09:00 ■ loop stopped: autonomous 2.7.0 was replaced 13 days ago and its files are removed tomorrow; run /autonomous:loop --apply",
+        );
+        expect(replacedReason(null)).toBe(
+            "autonomous was replaced 13 days ago and its files are removed tomorrow; run /autonomous:loop --apply",
         );
     });
 });

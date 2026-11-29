@@ -38,7 +38,7 @@ Alternative rejected: `CLAUDE_PLUGIN_ROOT` from the environment. The loop's proc
 
 The install runs `claude plugin marketplace update <marketplace> --json`, then `claude plugin update <id> --scope user --json` (only the last line is parsed, and `outcome` must be `ok`), then `claude plugin list --json`. It never passes `-y` or `--accept-command`, so a marketplace that declares a command makes the update fail rather than run it. Each call uses the shared `CLI_TIMEOUT_MS`. All three outputs are validated strictly, and any mismatch is a failed check.
 
-Without `--apply`, the check refreshes the marketplace (Claude Code's own cache, which the explicit apply rule allows) and reads the offered version without installing. Task 1.2 verifies which read gives that version: `claude plugin list --available --json`, or the marketplace's manifest in its install location. The result is recorded here.
+Without `--apply`, the check refreshes the marketplace (Claude Code's own cache, which the explicit apply rule allows) and reads the offered version without installing. The read is the marketplace's manifest in its install location: `claude plugin marketplace list --json` gives the marketplace's `installLocation`, and the plugin's entry in `<installLocation>/.claude-plugin/marketplace.json` gives its `version`. `claude plugin list --available --json` cannot serve: its `available` list leaves installed plugins out, and it runs to about 1 MB (verified on Claude Code 2.1.332, 2026-11-28; fixtures in `src/update/fixtures/`).
 
 ### D3. Where each check runs
 

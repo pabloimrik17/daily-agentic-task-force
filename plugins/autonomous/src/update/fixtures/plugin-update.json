@@ -1,0 +1,11 @@
+{
+    "command": "update",
+    "outcome": "ok",
+    "plugin": "autonomous@daily-agentic-task-force",
+    "pluginId": "autonomous@daily-agentic-task-force",
+    "scope": "user",
+    "message": "autonomous is already at the latest version (2.7.0).",
+    "updateOutcome": "up_to_date",
+    "oldVersion": "2.7.0",
+    "newVersion": "2.7.0"
+}

@@ -57,7 +57,7 @@ const valid = () => ({
     sessions: { tool: "claude", profile: null, binary: null },
     workspace: { root: "/home/me/WebstormProjects" },
     naming: { model: "haiku", effort: "low" },
-    runner: { grills: 1, parallel: 2, intervalMinutes: 10 },
+    runner: { grills: 1, parallel: 2, intervalMinutes: 10, updateCheckMinutes: 60 },
     review: structuredClone(REVIEW),
 });
 
@@ -81,6 +81,7 @@ const ALL_DEFAULTED = [
     "runner.grills",
     "runner.parallel",
     "runner.intervalMinutes",
+    "runner.updateCheckMinutes",
     "review.tiers",
     "review.team",
     "review.security",
@@ -258,6 +259,7 @@ describe("optional blocks", () => {
             grills: 1,
             parallel: 2,
             intervalMinutes: 10,
+            updateCheckMinutes: 60,
         });
     });
 
@@ -351,7 +353,7 @@ describe("optional blocks", () => {
             sessions: { tool: "claude", profile: null, binary: null },
             workspace: { root: "~/WebstormProjects" },
             naming: { model: "haiku", effort: "low" },
-            runner: { grills: 1, parallel: 2, intervalMinutes: 10 },
+            runner: { grills: 1, parallel: 2, intervalMinutes: 10, updateCheckMinutes: 60 },
             review: {
                 tiers: { S: { maxLines: 150, maxFiles: 5 }, M: { maxLines: 600, maxFiles: 20 } },
                 team: {
@@ -395,12 +397,14 @@ describe("optional blocks", () => {
             grills: 1,
             parallel: 0,
             intervalMinutes: 10,
+            updateCheckMinutes: 60,
         });
         expect(result.ok && result.defaulted).toEqual([
             ...ALL_DEFAULTED.slice(0, 6),
             "runner.grills",
             "runner.intervalMinutes",
-            ...ALL_DEFAULTED.slice(9),
+            "runner.updateCheckMinutes",
+            ...ALL_DEFAULTED.slice(10),
         ]);
     });
 
@@ -410,10 +414,27 @@ describe("optional blocks", () => {
         [{ parallel: 1.5 }, "$.runner.parallel must be an integer >= 0"],
         [{ intervalMinutes: 2.5 }, "$.runner.intervalMinutes must be an integer >= 1"],
         [{ intervalMinutes: 0 }, "$.runner.intervalMinutes must be an integer >= 1"],
+        [{ updateCheckMinutes: -1 }, "$.runner.updateCheckMinutes must be an integer >= 0"],
+        [{ updateCheckMinutes: 1.5 }, "$.runner.updateCheckMinutes must be an integer >= 0"],
         [{ grills: "1" }, "$.runner.grills must be a finite number"],
     ])("rejects the runner keys %j with their path", (runner, message) => {
         const result = parseConfig({ ...valid(), runner });
         expect(result).toEqual({ ok: false, error: `${MISMATCH}${message}` });
+    });
+
+    it("Shipped default: no updateCheckMinutes takes 60 and is listed as defaulted", () => {
+        const input = { ...valid(), runner: { grills: 1, parallel: 2, intervalMinutes: 10 } };
+        const result = parseConfig(input);
+        expect(result.ok && result.value.runner.updateCheckMinutes).toBe(60);
+        expect(result.ok && result.defaulted).toEqual(["runner.updateCheckMinutes"]);
+    });
+
+    it("accepts an update check cadence of zero", () => {
+        const result = parseConfig({
+            ...valid(),
+            runner: { ...valid().runner, updateCheckMinutes: 0 },
+        });
+        expect(result.ok && result.value.runner.updateCheckMinutes).toBe(0);
     });
 
     it("accepts a limit of zero", () => {
@@ -426,7 +447,7 @@ describe("optional blocks", () => {
             sessions: { tool: "codex", profile: "p", binary: "b" },
             workspace: { root: "/srv" },
             naming: { model: "m", effort: "max" },
-            runner: { grills: 4, parallel: 5, intervalMinutes: 6 },
+            runner: { grills: 4, parallel: 5, intervalMinutes: 6, updateCheckMinutes: 7 },
             review: REVIEW,
         };
         const result = parseConfig(withoutOptional(), defaults);
@@ -440,6 +461,7 @@ describe("optional blocks", () => {
             grills: 4,
             parallel: 5,
             intervalMinutes: 6,
+            updateCheckMinutes: 7,
         });
     });
 });

@@ -103,6 +103,7 @@ export interface RunnerConfig {
     grills: number; // grill slots: open attempts at the grill-me stage
     parallel: number; // work slots: open attempts at any other stage
     intervalMinutes: number; // time between two iterations of the loop
+    updateCheckMinutes: number; // time between two update checks of the loop; 0 turns them off
 }
 
 export interface AutonomousConfig {
@@ -245,7 +246,7 @@ function config(
 const SESSIONS_KEYS = ["tool", "profile", "binary"];
 const WORKSPACE_KEYS = ["root"];
 const NAMING_KEYS = ["model", "effort"];
-const RUNNER_KEYS = ["grills", "parallel", "intervalMinutes"];
+const RUNNER_KEYS = ["grills", "parallel", "intervalMinutes", "updateCheckMinutes"];
 const REVIEW_KEYS = ["tiers", "team", "security", "external"];
 const EXTERNAL_KEYS = ["waitMinutes", "answerWaitMinutes", "rounds", "bots"];
 
@@ -379,6 +380,7 @@ function runnerConfig(entry: Json, path: string): RunnerConfig {
         grills: integerAtLeast(entry, "grills", path, 0),
         parallel: integerAtLeast(entry, "parallel", path, 0),
         intervalMinutes: integerAtLeast(entry, "intervalMinutes", path, 1),
+        updateCheckMinutes: integerAtLeast(entry, "updateCheckMinutes", path, 0),
     };
 }
 

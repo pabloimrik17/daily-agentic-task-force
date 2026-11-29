@@ -27,9 +27,12 @@ const DEFAULTS: RunArgs = {
     notices: undefined,
     triageQuestions: false,
     stopLoop: false,
+    updateCheck: false,
+    acceptHold: undefined,
+    restartLoop: false,
 };
 
-const REQUIRE_LOOP = "--grills, --parallel and --interval require --loop";
+const REQUIRE_LOOP = "--grills, --parallel and --interval require --loop or --restart-loop";
 const LOOP_ONLY =
     "--loop can only be combined with --apply, --force, --json, --grills, --parallel and --interval";
 const NOTICES_ALONE = "--notices cannot be combined with other flags";
@@ -819,5 +822,191 @@ describe("parseArgs --stop-loop", () => {
 
     it("names the mode in the usage text", () => {
         expect(USAGE).toContain("run.ts --stop-loop");
+    });
+});
+
+describe("parseArgs --update-check", () => {
+    const UPDATE_ONLY =
+        "--update-check can only be combined with --apply, --json and --accept-hold";
+    const ACCEPT_NEEDS = "--accept-hold requires --update-check and --apply";
+
+    it("reads --update-check alone", () => {
+        expect(parseArgs(["--update-check"])).toEqual(accepted({ updateCheck: true }));
+    });
+
+    it("reads --update-check with --apply and --json", () => {
+        expect(parseArgs(["--update-check", "--apply", "--json"])).toEqual(
+            accepted({ updateCheck: true, apply: true, json: true }),
+        );
+    });
+
+    it("reads --accept-hold with a list of ids", () => {
+        expect(parseArgs(["--update-check", "--apply", "--accept-hold", "a,b"])).toEqual(
+            accepted({ updateCheck: true, apply: true, acceptHold: ["a", "b"] }),
+        );
+    });
+
+    it("reads --accept-hold with one id", () => {
+        expect(parseArgs(["--accept-hold", "qa-stage", "--apply", "--update-check"])).toEqual(
+            accepted({ updateCheck: true, apply: true, acceptHold: ["qa-stage"] }),
+        );
+    });
+
+    it.each([
+        [["--update-check", "--loop"]],
+        [["--update-check", "--parallel", "2"]],
+        [["--update-check", "--force"]],
+        [["--update-check", "--restart-loop"]],
+        [["--restart-loop", "--update-check"]],
+        [["--update-check", "--notices", "0"]],
+        [["--update-check", "--task", "linear:DOT-120"]],
+        [["--update-check", "--no-handoff"]],
+        [["--update-check", "--bootstrap-labels"]],
+        [["--update-check", "--apply", "--answer", "a:b=HITL"]],
+        [["--update-check", "--apply", "--discard", "beads:X-1"]],
+        [["--update-check", "--apply", "--transition", "linear:DOT-121"]],
+        [["--update-check", "--apply", "--persist", "linear:DOT-121:grill-me:1"]],
+        [["--update-check", "--apply", "--pull-request", "linear:DOT-121:grill-me:1"]],
+        [["--update-check", "--apply", "--log", "linear:DOT-121:grill-me:1"]],
+        [["--update-check", "--apply", "--publish", "linear:DOT-121:code-review:1"]],
+    ])("rejects %j", (argv) => {
+        expect(parseArgs(argv)).toEqual({ ok: false, error: UPDATE_ONLY });
+    });
+
+    it.each([
+        [["--update-check", "--accept-hold", "qa-stage"]],
+        [["--accept-hold", "qa-stage"]],
+        [["--apply", "--accept-hold", "qa-stage"]],
+        [["--update-check", "--json", "--accept-hold", "qa-stage"]],
+    ])("rejects %j without --update-check and --apply", (argv) => {
+        expect(parseArgs(argv)).toEqual({ ok: false, error: ACCEPT_NEEDS });
+    });
+
+    it.each([
+        [["--update-check", "--apply", "--accept-hold"], "--accept-hold requires <id>[,<id>]..."],
+        [
+            ["--update-check", "--apply", "--accept-hold", "--json"],
+            "--accept-hold requires <id>[,<id>]...",
+        ],
+        [
+            ["--update-check", "--apply", "--accept-hold", ""],
+            "--accept-hold requires <id>[,<id>]...",
+        ],
+        [
+            ["--update-check", "--apply", "--accept-hold", "a,,b"],
+            "--accept-hold a,,b has an empty id",
+        ],
+        [["--update-check", "--apply", "--accept-hold", "a,"], "--accept-hold a, has an empty id"],
+        [
+            ["--update-check", "--apply", "--accept-hold", "a", "--accept-hold", "b"],
+            "--accept-hold given more than once",
+        ],
+    ])("rejects the value of %j", (argv, error) => {
+        expect(parseArgs(argv)).toEqual({ ok: false, error });
+    });
+
+    it.each([
+        [["--stop-loop", "--update-check"], "--stop-loop cannot be combined with other flags"],
+        [
+            ["--triage-questions", "--update-check"],
+            "--triage-questions can only be combined with --json",
+        ],
+        [["--loop", "--update-check"], UPDATE_ONLY],
+    ])("keeps the rule of the other mode for %j", (argv, error) => {
+        expect(parseArgs(argv)).toEqual({ ok: false, error });
+    });
+
+    it("names the mode in the usage text", () => {
+        expect(USAGE).toContain(
+            "run.ts --update-check [--apply [--accept-hold <id>[,<id>]...]] [--json]",
+        );
+    });
+});
+
+describe("parseArgs --restart-loop", () => {
+    const RESTART_ONLY =
+        "--restart-loop can only be combined with --apply, --force, --json, --grills, --parallel and --interval";
+
+    it("reads --restart-loop alone", () => {
+        expect(parseArgs(["--restart-loop"])).toEqual(accepted({ restartLoop: true }));
+    });
+
+    it("reads --restart-loop with every flag it accepts", () => {
+        expect(
+            parseArgs([
+                "--restart-loop",
+                "--apply",
+                "--force",
+                "--json",
+                "--grills",
+                "1",
+                "--parallel",
+                "2",
+                "--interval",
+                "5",
+            ]),
+        ).toEqual(
+            accepted({
+                restartLoop: true,
+                apply: true,
+                force: true,
+                json: true,
+                grills: 1,
+                parallel: 2,
+                interval: 5,
+            }),
+        );
+    });
+
+    it("accepts a limit flag on a restart", () => {
+        expect(parseArgs(["--restart-loop", "--parallel", "1"])).toEqual(
+            accepted({ restartLoop: true, parallel: 1 }),
+        );
+    });
+
+    it.each([
+        [["--restart-loop", "--task", "linear:DOT-120"]],
+        [["--restart-loop", "--loop"]],
+        [["--restart-loop", "--notices", "0"]],
+        [["--restart-loop", "--no-handoff"]],
+        [["--restart-loop", "--bootstrap-labels"]],
+        [["--restart-loop", "--apply", "--answer", "a:b=HITL"]],
+        [["--restart-loop", "--apply", "--discard", "beads:X-1"]],
+        [["--restart-loop", "--apply", "--transition", "linear:DOT-121"]],
+        [["--restart-loop", "--apply", "--persist", "linear:DOT-121:grill-me:1"]],
+        [["--restart-loop", "--apply", "--pull-request", "linear:DOT-121:grill-me:1"]],
+        [["--restart-loop", "--apply", "--log", "linear:DOT-121:grill-me:1"]],
+        [["--restart-loop", "--apply", "--publish", "linear:DOT-121:code-review:1"]],
+    ])("rejects %j", (argv) => {
+        expect(parseArgs(argv)).toEqual({ ok: false, error: RESTART_ONLY });
+    });
+
+    it.each([
+        [["--stop-loop", "--restart-loop"], "--stop-loop cannot be combined with other flags"],
+        [
+            ["--triage-questions", "--restart-loop"],
+            "--triage-questions can only be combined with --json",
+        ],
+        [["--restart-loop", "--interval", "0"], "--interval 0 must be an integer of 1 or more"],
+    ])("keeps the rule of the other mode for %j", (argv, error) => {
+        expect(parseArgs(argv)).toEqual({ ok: false, error });
+    });
+
+    it("names the mode in the usage text", () => {
+        expect(USAGE).toContain(
+            "run.ts --restart-loop [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>]",
+        );
+    });
+});
+
+describe("parseArgs the new flags on the other modes", () => {
+    it.each([
+        [["--loop", "--update-check"]],
+        [["--loop", "--accept-hold", "a"]],
+        [["--loop", "--restart-loop"]],
+        [["--notices", "0", "--update-check"]],
+        [["--notices", "0", "--restart-loop"]],
+    ])("rejects %j", (argv) => {
+        expect(parseArgs(argv).ok).toBe(false);
     });
 });

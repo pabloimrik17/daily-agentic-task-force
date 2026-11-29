@@ -1,0 +1,144 @@
+// `--restart-loop` (spec autonomous-loop, "Restarting the loop"; design D9): checks for an
+// update, sends the live loop one SIGTERM, waits for it to end and prints the line that
+// starts it again. It starts nothing itself: the command runs the `start:` line. Like
+// `--stop-loop` it signals once, never twice, and leaves a stale lock for the next loop.
+
+import { join } from "node:path";
+
+import { parseArgs } from "../args.ts";
+import { loopIsAlive, readLoopLock } from "../attempts/lock.ts";
+import { shellQuote } from "../sessions/aoe.ts";
+import type { UpdateCheck } from "../update/types.ts";
+import { readLoopArgs } from "./files.ts";
+import { loopFlags, type LoopFlags } from "./loop-args.ts";
+import type { Wait } from "./signals.ts";
+
+export const RESTART_POLL_MS = 250;
+export const RESTART_WAIT_MS = 9 * 60_000;
+
+const NOT_RUNNING_EXIT_CODE = 2;
+const FAILED_EXIT_CODE = 1;
+
+export interface RestartIo {
+    state: string;
+    now: () => Date;
+    wait: Wait;
+    stdout: (text: string) => void;
+    stderr: (text: string) => void;
+    signal: (pid: number) => void; // the real one is process.kill(pid, "SIGTERM"); it throws like it
+    given: LoopFlags; // apply, force and json are true only when given; the valued flags are undefined when not
+    updateCheck: () => Promise<UpdateCheck>; // one check with --apply, under the run lock
+}
+
+function failed(io: RestartIo, message: string): number {
+    io.stderr(message);
+    return FAILED_EXIT_CODE;
+}
+
+function notRunning(io: RestartIo): number {
+    io.stdout("loop stopped: not running");
+    return NOT_RUNNING_EXIT_CODE;
+}
+
+function ownerless(io: RestartIo): number {
+    return failed(
+        io,
+        "cannot restart the loop: its lock names no owner (a loop still starting, or a damaged lock)",
+    );
+}
+
+// A missing or unparsable record leaves only the always-on `--apply`.
+async function recordedFlags(state: string): Promise<LoopFlags> {
+    const recorded = await readLoopArgs(state);
+    const parsed = recorded === null ? null : parseArgs(["--loop", ...recorded]);
+    return parsed?.ok === true
+        ? parsed.args
+        : {
+              apply: true,
+              force: false,
+              json: false,
+              grills: undefined,
+              parallel: undefined,
+              interval: undefined,
+          };
+}
+
+// The given valued flags replace the recorded ones; a recorded `--force` or `--json` stays.
+function mergedFlags(recorded: LoopFlags, given: LoopFlags): LoopFlags {
+    return {
+        apply: true,
+        force: recorded.force || given.force,
+        json: recorded.json || given.json,
+        grills: given.grills ?? recorded.grills,
+        parallel: given.parallel ?? recorded.parallel,
+        interval: given.interval ?? recorded.interval,
+    };
+}
+
+// Undefined when the signal was sent or the loop was already gone, otherwise the exit code.
+function send(pid: number, io: RestartIo): number | undefined {
+    try {
+        io.signal(pid);
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
+            const message = error instanceof Error ? error.message : String(error);
+            return failed(io, `cannot restart the loop (pid ${pid}): ${message}`);
+        }
+    }
+    return undefined;
+}
+
+// Polls from the signal on; the last look is at the full wait.
+async function ended(io: RestartIo): Promise<boolean> {
+    for (let waited = 0; ; waited += RESTART_POLL_MS) {
+        if (!(await loopIsAlive(io.state, io.now()))) {
+            return true;
+        }
+        if (waited >= RESTART_WAIT_MS) {
+            return false;
+        }
+        await io.wait(RESTART_POLL_MS);
+    }
+}
+
+function startLine(check: UpdateCheck, flags: LoopFlags): string {
+    const script = shellQuote(join(check.root, "src", "run.ts"));
+    return `start: bun ${script} --loop ${loopFlags(flags).join(" ")}`;
+}
+
+async function stopAndStart(pid: number, check: UpdateCheck, flags: LoopFlags, io: RestartIo) {
+    const sent = send(pid, io);
+    if (sent !== undefined) {
+        return sent;
+    }
+    if (!(await ended(io))) {
+        io.stdout("loop restart: the loop did not stop within 9 minutes; nothing started");
+        return FAILED_EXIT_CODE;
+    }
+    io.stdout("loop stopped");
+    io.stdout(startLine(check, flags));
+    return 0;
+}
+
+async function restartOwner(pid: number, io: RestartIo): Promise<number> {
+    const flags = mergedFlags(await recordedFlags(io.state), io.given);
+    const check = await io.updateCheck();
+    io.stdout(check.line);
+    if (check.outcome === "held") {
+        io.stdout("loop restart: waiting for you; nothing stopped");
+        return NOT_RUNNING_EXIT_CODE;
+    }
+    return stopAndStart(pid, check, flags, io);
+}
+
+export async function restartLoop(io: RestartIo): Promise<number> {
+    const lock = await readLoopLock(io.state);
+    switch (lock.kind) {
+        case "alive":
+            return restartOwner(lock.pid, io);
+        case "ownerless":
+            return ownerless(io);
+        default:
+            return notRunning(io);
+    }
+}

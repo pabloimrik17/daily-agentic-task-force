@@ -1,0 +1,236 @@
+// The `claude plugin` calls of an update check (design D2). Every output is validated strictly:
+// a mismatch is a failed check, never a guess.
+
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+
+import type { Exec, ExecResult } from "../exec.ts";
+import type { Result } from "../result.ts";
+import { array, type Json, object, ParseError, string } from "../validate.ts";
+import { errorText } from "./copy.ts";
+import type { CopyVersion } from "./types.ts";
+
+const PLUGIN = "autonomous";
+
+export interface UserInstall {
+    id: string; // <plugin>@<marketplace>
+    version: string;
+    installPath: string;
+}
+
+export interface Versions {
+    installed: CopyVersion;
+    offered: string | null; // without --apply only
+}
+
+// Notice and outcome lines are one plain line, whatever a CLI printed.
+export function oneLine(text: string): string {
+    return text.replace(/[\s\p{Cc}]+/gu, " ").trim();
+}
+
+function fail(step: string, detail: string): { ok: false; error: string } {
+    return { ok: false, error: `${step}: ${oneLine(detail)}` };
+}
+
+function parse<T>(step: string, read: () => T): Result<T> {
+    try {
+        return { ok: true, value: read() };
+    } catch (error) {
+        return fail(step, errorText(error));
+    }
+}
+
+function pluginOf(id: string): string {
+    return id.slice(0, id.indexOf("@"));
+}
+
+function marketplaceOf(id: string): string {
+    return id.slice(id.indexOf("@") + 1);
+}
+
+// Every entry needs its id and scope; only the plugin's user-scope install needs a version and a
+// path, since built-in plugins are listed without a path.
+function parseUserInstall(stdout: string): UserInstall | null {
+    const entries = array(JSON.parse(stdout), "$").map((value, index) => {
+        const path = `$[${index}]`;
+        const entry = object(value, path);
+        return { entry, path, id: string(entry, "id", path), scope: string(entry, "scope", path) };
+    });
+    const found = entries.find(({ id, scope }) => scope === "user" && id.startsWith(`${PLUGIN}@`));
+    if (found === undefined) {
+        return null;
+    }
+    const { entry, path, id } = found;
+    return {
+        id,
+        version: string(entry, "version", path),
+        installPath: string(entry, "installPath", path),
+    };
+}
+
+// Project-scope installs belong to other projects and are never touched (design D1).
+export async function readUserInstall(claude: Exec): Promise<Result<UserInstall | null>> {
+    const listed = await claude(["plugin", "list", "--json"]);
+    if (!listed.ok) {
+        return fail("plugin list", listed.error);
+    }
+    return parse("plugin list", () => parseUserInstall(listed.stdout));
+}
+
+function lastLine(stdout: string): string | null {
+    return (
+        stdout
+            .split("\n")
+            .filter((line) => line.trim() !== "")
+            .at(-1) ?? null
+    );
+}
+
+function outputOf(run: ExecResult): string {
+    return run.ok ? run.stdout : (run.exit?.stdout ?? "");
+}
+
+// The JSON result on the last line. A non-zero exit keeps its output, whose message says more
+// than the exit does; with no result to read there, or one that claims ok, the exit's error stands.
+function readResult(step: string, run: ExecResult): Result<Json> {
+    const line = lastLine(outputOf(run));
+    const parsed =
+        line === null
+            ? fail(step, "printed no result")
+            : parse(step, () => object(JSON.parse(line), "$"));
+    if (run.ok) {
+        return parsed;
+    }
+    return parsed.ok && parsed.value.outcome !== "ok" ? parsed : fail(step, run.error);
+}
+
+async function runResult(claude: Exec, step: string, args: string[]): Promise<Result<Json>> {
+    return readResult(step, await claude(args));
+}
+
+function okOutcome(step: string, result: Json): Result<null> {
+    if (result.outcome === "ok") {
+        return { ok: true, value: null };
+    }
+    const message =
+        typeof result.message === "string"
+            ? result.message
+            : `outcome ${JSON.stringify(result.outcome)}`;
+    return fail(step, message);
+}
+
+async function refreshMarketplace(claude: Exec, id: string): Promise<Result<null>> {
+    const step = "marketplace update";
+    const run = await runResult(claude, step, [
+        "plugin",
+        "marketplace",
+        "update",
+        marketplaceOf(id),
+        "--json",
+    ]);
+    return run.ok ? okOutcome(step, run.value) : run;
+}
+
+// Never `-y` or `--accept-command`: a command the marketplace declares fails the update.
+async function updatePlugin(claude: Exec, id: string): Promise<Result<null>> {
+    const step = "plugin update";
+    const run = await runResult(claude, step, [
+        "plugin",
+        "update",
+        id,
+        "--scope",
+        "user",
+        "--json",
+    ]);
+    if (!run.ok) {
+        return run;
+    }
+    if ("shownCommand" in run.value) {
+        return fail(step, "the marketplace declares a command, which the check does not accept");
+    }
+    return okOutcome(step, run.value);
+}
+
+async function readInstalled(claude: Exec): Promise<Result<CopyVersion>> {
+    const listed = await readUserInstall(claude);
+    if (!listed.ok) {
+        return listed;
+    }
+    if (listed.value === null) {
+        return fail("plugin list", "no user-scope install after the update");
+    }
+    return {
+        ok: true,
+        value: { version: listed.value.version, directory: listed.value.installPath },
+    };
+}
+
+function installLocation(stdout: string, marketplace: string): string {
+    const entries = array(JSON.parse(stdout), "$").map((value, index) =>
+        object(value, `$[${index}]`),
+    );
+    const index = entries.findIndex(
+        (entry, at) => string(entry, "name", `$[${at}]`) === marketplace,
+    );
+    if (index < 0) {
+        throw new ParseError(`no marketplace named ${marketplace}`);
+    }
+    return string(entries[index] as Json, "installLocation", `$[${index}]`);
+}
+
+async function readManifestVersion(location: string, plugin: string): Promise<Result<string>> {
+    const file = join(location, ".claude-plugin", "marketplace.json");
+    try {
+        const manifest = object(JSON.parse(await readFile(file, "utf8")), "$");
+        const plugins = array(manifest.plugins, "$.plugins").map((value, index) =>
+            object(value, `$.plugins[${index}]`),
+        );
+        const index = plugins.findIndex((entry) => entry.name === plugin);
+        if (index < 0) {
+            throw new ParseError(`$.plugins has no entry named ${plugin}`);
+        }
+        return {
+            ok: true,
+            value: string(plugins[index] as Json, "version", `$.plugins[${index}]`),
+        };
+    } catch (error) {
+        return fail("marketplace manifest", `${file}: ${errorText(error)}`);
+    }
+}
+
+// The offered version, read from the refreshed marketplace without installing anything.
+async function readOffered(claude: Exec, id: string): Promise<Result<string>> {
+    const listed = await claude(["plugin", "marketplace", "list", "--json"]);
+    if (!listed.ok) {
+        return fail("marketplace list", listed.error);
+    }
+    const location = parse("marketplace list", () =>
+        installLocation(listed.stdout, marketplaceOf(id)),
+    );
+    return location.ok ? readManifestVersion(location.value, pluginOf(id)) : location;
+}
+
+// With `apply`: refresh, update, list again. Without: refresh, then read what is offered.
+export async function readVersions(
+    claude: Exec,
+    install: UserInstall,
+    apply: boolean,
+): Promise<Result<Versions>> {
+    const refreshed = await refreshMarketplace(claude, install.id);
+    if (!refreshed.ok) {
+        return refreshed;
+    }
+    if (!apply) {
+        const offered = await readOffered(claude, install.id);
+        const installed = { version: install.version, directory: install.installPath };
+        return offered.ok ? { ok: true, value: { installed, offered: offered.value } } : offered;
+    }
+    const updated = await updatePlugin(claude, install.id);
+    if (!updated.ok) {
+        return updated;
+    }
+    const installed = await readInstalled(claude);
+    return installed.ok
+        ? { ok: true, value: { installed: installed.value, offered: null } }
+        : installed;
+}

@@ -49,7 +49,7 @@ detect a change: version 2 names the label groups `scope`, `autonomy` and
 The plugin's terms (step, stage, work unit, machine scope, taken task,
 candidate, attempt, managed session, stage contract, workspace, result marker,
 retained attempt, pending cleanup, run lock, handoff, question, round, answer
-mode) are defined in [`GLOSSARY.md`](GLOSSARY.md).
+mode, update check, loop restart, update hold) are defined in [`GLOSSARY.md`](GLOSSARY.md).
 [ADR 0001](docs/adr/0001-properties-persist-stages-replace.md) records the
 label model of DOT-110: properties persist, stages replace. The
 [label contract](#the-label-contract) implements it, and the
@@ -71,6 +71,8 @@ slot limits bind only the loop.
 [ADR 0009](docs/adr/0009-external-review-runs-as-bounded-rounds-outside-the-wait.md)
 records why the external review runs as bounded rounds with the wait outside
 the session.
+[ADR 0010](docs/adr/0010-the-relaying-session-restarts-the-loop.md) records why
+the session that relays the loop restarts it when a new version is installed.
 
 ## Install
 
@@ -174,13 +176,20 @@ adding the Linear CLI there is tracked as DOT-82 sub-issue 7.
 /autonomous:run --apply --publish <attempt-id> [--json]
 /autonomous:loop [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>]
 /autonomous:loop-stop
+/autonomous:loop-restart [--no-handoff] [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>]
+bun src/run.ts --update-check [--apply] [--accept-hold <id>[,<id>]...] [--json]
+bun src/run.ts --restart-loop [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>]
 bun src/run.ts --notices <n>
 ```
+
+The plugin has four commands: `/autonomous:run`, `/autonomous:loop`,
+`/autonomous:loop-stop` and `/autonomous:loop-restart`. All four execute the same
+step runner.
 
 | Flag                                | Effect                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `--force`                           | Accepted, and does nothing: OpenUsage 0.8 prints what its app last fetched and refreshes on its own schedule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `--json`                            | Print one `autonomous.run.v2` JSON document instead of the text report; with `--bootstrap-labels`, one `autonomous.bootstrap.v1` document; with `--answer`, one `autonomous.answers.v1` document; with `--discard`, one `autonomous.discard.v1` document; with `--transition`, one `autonomous.transition.v1` document; with `--persist`, one `autonomous.persist.v1` document; with `--pull-request`, one `autonomous.pull-request.v1` document; with `--log`, one `autonomous.log.v1` document; with `--publish`, one `autonomous.publish.v1` document; with `--triage-questions`, one `autonomous.triage-questions.v1` document                                                                           |
+| `--json`                            | Print one `autonomous.run.v2` JSON document instead of the text report; with `--update-check`, one `autonomous.update.v1` document; with `--bootstrap-labels`, one `autonomous.bootstrap.v1` document; with `--answer`, one `autonomous.answers.v1` document; with `--discard`, one `autonomous.discard.v1` document; with `--transition`, one `autonomous.transition.v1` document; with `--persist`, one `autonomous.persist.v1` document; with `--pull-request`, one `autonomous.pull-request.v1` document; with `--log`, one `autonomous.log.v1` document; with `--publish`, one `autonomous.publish.v1` document; with `--triage-questions`, one `autonomous.triage-questions.v1` document               |
 | `--apply`                           | Let steps write. Without it a run has no side effects beyond the CLIs' own caches and the run lock. Required by `--answer`, `--discard`, `--transition`, `--persist`, `--pull-request`, `--log` and `--publish`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `--no-handoff`                      | Emit no handoff; the questions stay in the step's report. For runs with no human present; the unattended way is the [loop](#the-loop). Not combined with `--bootstrap-labels`, `--answer`, `--transition` or `--persist`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `--answer <id>=<value>[,<value>]`   | [Answer mode](#answer-mode): apply the answer to the question `<id>` and exit, running no step. Repeat it once per question. Only combines with `--apply` and `--json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
@@ -198,11 +207,14 @@ bun src/run.ts --notices <n>
 | `--publish <attempt-id>`            | [Publish mode](#publish-mode): publish the findings and the walkthrough of that open code review attempt as [finding threads](#finding-threads) on its pull request, or answer the threads of that open external review attempt's record, read them back and write the receipt, running no step. `<attempt-id>` is `<source>:<task>:<stage>:<n>`. Requires `--apply`. Only combines with `--apply` and `--json`. Given once                                                                                                                                                                                                                                                                                  |
 | `--persist <attempt-id>`            | [Persist mode](#persist-mode): save the definition and the stage summary of that open grill-me attempt, or the stage summary of that open proposal, implementation, verification, code review or external review attempt, to its task and write the receipt, running no step. `<attempt-id>` is `<source>:<task>:<stage>:<n>`. Requires `--apply`. Only combines with `--apply` and `--json`. Given once                                                                                                                                                                                                                                                                                                     |
 | `--loop`                            | Run an iteration of the loop, where the [slot limits](#slots-and-the-capacity-step) bind. Only combines with `--apply`, `--force`, `--json`, `--grills`, `--parallel` and `--interval`. Not combined with `--no-handoff`, `--bootstrap-labels`, `--answer`, `--task`, `--stage`, `--discard`, `--release-workspace`, `--transition`, `--persist`, `--pull-request`, `--title`, `--log`, `--notices` or `--stop-loop`                                                                                                                                                                                                                                                                                         |
-| `--grills <n>`                      | The limit of grill slots for this loop, an integer of 0 or more. Replaces `runner.grills`. Requires `--loop`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `--parallel <n>`                    | The limit of work slots for this loop, an integer of 0 or more. Replaces `runner.parallel`. Requires `--loop`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `--interval <minutes>`              | The time between two iterations, an integer of 1 or more. Replaces `runner.intervalMinutes`. Requires `--loop`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `--grills <n>`                      | The limit of grill slots for this loop, an integer of 0 or more. Replaces `runner.grills`. Requires `--loop` or `--restart-loop`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `--parallel <n>`                    | The limit of work slots for this loop, an integer of 0 or more. Replaces `runner.parallel`. Requires `--loop` or `--restart-loop`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `--interval <minutes>`              | The time between two iterations, an integer of 1 or more. Replaces `runner.intervalMinutes`. Requires `--loop` or `--restart-loop`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `--notices <n>`                     | The count of notices already shown, an integer of 0 or more. Cannot be combined with any other flag. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `--stop-loop`                       | Stop the live loop: send its process one termination signal and wait up to 10 seconds. Cannot be combined with any other flag. Run by `/autonomous:loop-stop`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `--update-check`                    | [The update check](#the-update-check) as a mode of its own: run one check, print its outcome line, then `root:` and a directory, and exit with 0 whatever the outcome. Only combines with `--apply`, `--json` and `--accept-hold`. Run by `/autonomous:loop --apply` and `/autonomous:loop-restart`. Turned off by `runner.updateCheckMinutes: 0`                                                                                                                                                                                                                                                                                                                                                            |
+| `--accept-hold <id>[,<id>]...`      | With `--update-check`, accept the [update holds](#update-holds) with those ids that are pending, and record them in the state directory. Requires `--update-check` and `--apply`. Given once, with no empty id. A command passes it only on a person's answer                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `--restart-loop`                    | [Restart the live loop](#restarting-it) on the installed version, with the arguments it recorded. Only combines with `--apply`, `--force`, `--json`, `--grills`, `--parallel` and `--interval`; each of those given replaces the recorded one. Run by `/autonomous:loop-restart`                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 The script can also be run directly, which is what a shell should branch on:
 
@@ -387,6 +399,88 @@ present. An unattended `/autonomous:run --apply` must pass it, or it stops at
 the first question until someone answers. The [loop](#the-loop) never hands
 off.
 
+## The update check
+
+The plugin installs its own latest release and tells whether the version that
+runs is the one installed. The check runs at the start of a run, before the loop
+starts and between the loop's iterations (see
+[At the start of a run](#at-the-start-of-a-run) and
+[Updating and restarting](#updating-and-restarting)). It updates only an
+installed copy of the plugin: a version directory of Claude Code's plugin cache
+that sits beside the install path of the plugin's user-scope install. The
+session's loaded plugins never change: only a person can run
+`/reload-plugins`.
+
+With `--apply`, a check refreshes the plugin's marketplace, updates the
+plugin's user-scope install and reads the installed version and its directory,
+with `claude plugin`. It never accepts a command that a marketplace declares
+for the update: such an update fails. Without `--apply`, it installs nothing:
+it refreshes Claude Code's copy of the marketplace and reads the version that
+copy offers. Any difference between the
+version that runs and the installed one counts, a lower version and a new major
+version included. A call that fails or times out is a failed check: the runner
+goes on with the version it runs, and a failed check never changes a run's
+outcome or exit code and never stops a loop.
+
+Each check ends in one outcome, with one plain line:
+
+| Outcome     | Line                                                                                                                                                                                                                                      |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `current`   | `autonomous <running> is current`                                                                                                                                                                                                         |
+| `installed` | `autonomous <installed> installed (this session runs <running>) · /reload-plugins to load it here`                                                                                                                                        |
+| `available` | `update available: <running> → <offered>`, without `--apply`                                                                                                                                                                              |
+| `held`      | `update <running> → <installed> waits for you: <reasons>`, or `autonomous <installed> waits for you: <reasons>` when both versions are the same, with the reasons of the pending [holds](#update-holds) joined by a semicolon and a space |
+| `skipped`   | `update check skipped: not an installed copy (<directory>)`, `update check skipped: no user-scope install` or `update check skipped: <lock error>`                                                                                        |
+| `failed`    | `update check failed: <reason>`                                                                                                                                                                                                           |
+| `off`       | `update check off`                                                                                                                                                                                                                        |
+
+`runner.updateCheckMinutes` sets the minutes between two checks of the loop
+(60 by default). `0` turns every check off, wherever it runs, and nothing is
+installed. No flag sets it, and when the configuration does not load, the
+shipped default applies.
+
+A check that installs holds the [run lock](#the-run-lock), so a manual run and a
+check never install at once. A check that finds the lock held is skipped; the
+loop tries again after its next iteration.
+
+### The `--update-check` mode
+
+```bash
+bun plugins/autonomous/src/run.ts --update-check --apply
+```
+
+It runs one check and prints its outcome line, then `root:` and a directory:
+the installed copy's when the check found a different installed version,
+otherwise the one the runner runs from. It exits with 0 whatever the outcome, and
+with 1 for a usage error. It combines only with `--apply`, `--json` and
+`--accept-hold`, and `--accept-hold` needs `--apply`.
+
+```text
+autonomous 2.8.0 installed (this session runs 2.7.0) · /reload-plugins to load it here
+root: /home/user/.claude/plugins/cache/daily-agentic-task-force/autonomous/2.8.0
+```
+
+With `--json` it prints one document, `schema: "autonomous.update.v1"`. It holds
+the running version and directory, the installed version and directory (null
+when none was read), the outcome, the pending holds, the outcome line, `root`
+and, when a hold is pending, its `question` (see [Update holds](#update-holds)).
+
+### At the start of a run
+
+`/autonomous:run`, in its pipeline mode and with `--task`, runs one check
+before its steps, with `--apply` when the run has it. Its steps run on the copy
+the run started from, whatever the check finds. The report carries the outcome as
+`update`: the running and installed versions, the holds and the outcome line, or
+null when no check ran. The text report shows the outcome line unless the
+version that runs is current. A pending hold shows its line and the run asks
+nothing about it.
+
+The check runs in no other mode: not in answer, discard, bootstrap-labels,
+triage-questions, transition, persist, pull-request, log or publish mode, and not
+in an iteration of the loop, which runs its own between iterations. A dry
+`/autonomous:loop` shows `update available` in its report when the marketplace
+offers another version.
+
 ## The loop
 
 The loop repeats iterations at a fixed interval. An iteration runs the steps of
@@ -402,12 +496,27 @@ From an agent session:
 /autonomous:loop --apply
 ```
 
-Before it starts the loop, the command asks the questions of the marked tasks
-(see [Questions before the loop starts](#questions-before-the-loop-starts)).
-Then it starts the loop as a background task, waits for its notices in the
+Before anything else, the command runs `--update-check --apply` once and shows
+its line (see [The update check](#the-update-check)). It starts the loop's
+process from the directory printed after `root:`, so the loop begins on the
+installed version, while the questions and the waits for notices run from the
+session's own copy. When the mode does not finish within the command's time
+limit, the command says so and starts the loop from the session's own copy. A
+dry `/autonomous:loop` runs no check.
+
+A pending [update hold](#update-holds) is asked first, before the questions of
+the marked tasks: `Use <version>` accepts it and the start goes on from the
+root the acceptance prints, and `Later`, any other answer or no way to ask ends
+the command without starting a loop.
+
+Then the command asks the questions of the marked tasks (see
+[Questions before the loop starts](#questions-before-the-loop-starts)). Then it
+starts the loop as a background task, waits for its notices in the
 background and shows each one verbatim. Once the loop has started it shows
 nothing else and says nothing while no notice arrives. A notice arrives for
-every iteration, whatever its outcome.
+every iteration, whatever its outcome. The one thing the command does besides
+show notices is answer a restart line (see
+[Updating and restarting](#updating-and-restarting)).
 
 From a shell:
 
@@ -423,7 +532,8 @@ while a manual run holds the run lock is `not-evaluable`.
 
 **The loop outlives the session.** A loop started from an agent session is a
 background task of that session, and it keeps running after the session is
-closed. No agent then receives its notices, so stop it on purpose with
+closed, on the version it started from until it is restarted (see
+[Updating and restarting](#updating-and-restarting)). No agent then receives its notices, so stop it on purpose with
 `/autonomous:loop-stop` (see [Stopping it](#stopping-it)) or wait for its notices again from a new session
 with `--notices <n>`: the notices stay on disk.
 
@@ -452,7 +562,7 @@ description of each marked Linear task one by one, so a long queue of marks take
 longer, and the questions wait for the next start.
 
 The loop's process asks nothing. A loop started from a shell starts without the
-rounds, and the dry iteration does not run `--triage-questions`.
+rounds and without the update check, and the dry iteration does not run `--triage-questions`.
 
 ### The dry iteration
 
@@ -477,6 +587,63 @@ on: a marked task is not judged again and is never selected, so the same doubt
 costs one judgement (see [Marking](#marking-the-tasks-left-for-the-human)). The
 questions of marked tasks wait for the next `/autonomous:loop --apply` or
 `/autonomous:run --triage-questions`.
+
+### Updating and restarting
+
+The loop runs from the plugin version that was installed when it started, so a
+new version reaches it only through a restart
+([ADR 0010](docs/adr/0010-the-relaying-session-restarts-the-loop.md)). The loop
+runs an [update check](#the-update-check) with `--apply` after an iteration and
+before its wait: after the first iteration of the loop, then once
+`runner.updateCheckMinutes` minutes have passed since the last check. It never
+runs one during an iteration. With `runner.updateCheckMinutes` at `0` it runs
+none. Its lines join the iteration's record, after the iteration's own lines. A
+check that finds the run lock held is skipped and tried again after the next
+iteration.
+
+When the check finds an installed version other than the one the loop runs, and
+no hold, the loop records a restart line and keeps iterating on its own version:
+
+```text
+11:00 ↻ update 2.7.0 → 2.8.0: restarting the loop · /reload-plugins to load it here
+```
+
+With a pending [update hold](#update-holds) it records a held line instead, and
+nothing restarts the loop:
+
+```text
+11:00 ⚠ update 2.7.0 → 2.8.0 waits for you: <reasons> · /autonomous:loop-restart when ready
+```
+
+Either line records again only when the installed version changes, or 24 hours
+after it was last recorded. Both are own lines, after the iteration's summary and
+detail lines, in the same record. `/autonomous:loop` and
+`/autonomous:loop-restart` recognise a restart line as a line whose text after
+its time starts with `↻ update` and holds `: restarting the loop`. After
+showing a batch with one, they run `/autonomous:loop-restart --no-handoff`
+instead of waiting again. A held line starts no restart: the command shows it and
+waits again.
+
+A check that fails is recorded in `loop.log` every time. Only a failure that is
+the loop's first check, or that follows a check that did not fail, records the
+detail line `⚠ update check failed: <reason>`, indented by two spaces; the loop keeps iterating on its
+version. A loop that does not run from an installed copy, such as one started
+from a checkout or with `--plugin-dir`, is never updated or restarted. Its first
+check records the detail line `↻ update check skipped: <reason>`, indented the same, once, and the
+later ones record nothing.
+
+**The loop stops before its files go.** Claude Code removes a replaced version's
+files 14 days after it marks them. A loop whose own directory was replaced 13
+days ago stops when its iteration ends, as a stop request does, whether update
+checks are on or off, and records:
+
+```text
+11:02 ■ loop stopped: autonomous 2.7.0 was replaced 13 days ago and its files are removed tomorrow; run /autonomous:loop --apply
+```
+
+The replacement time is the mark Claude Code left on the loop's directory, or,
+without it, the first check that found another version. A loop nobody
+restarts therefore ends with a stop line that says why, not with a runner error.
 
 ### Notices
 
@@ -524,19 +691,22 @@ by attempt, then the `triage-me` line, then the stuck tasks:
 
 A session that waits for the person produces no line. The summary line and the
 detail lines of an iteration are recorded in one write, the summary line first.
+The lines of an update check join that write, after the others (see
+[Updating and restarting](#updating-and-restarting)).
 
 When the loop stops it records one line, with no next time:
 `<time> ■ loop stopped: received SIGINT`, `<time> ■ loop stopped: received SIGTERM`
 or `<time> ■ loop stopped: runner error: <message>`.
 
-| Symbol | Line                          |
-| ------ | ----------------------------- |
-| `▶`    | A launch                      |
-| `⏸`    | Nothing to launch             |
-| `✖`    | Not evaluable                 |
-| `✔`    | An attempt finalised          |
-| `⚠`    | Something that needs a person |
-| `■`    | The loop stopped              |
+| Symbol | Line                                                                           |
+| ------ | ------------------------------------------------------------------------------ |
+| `▶`    | A launch                                                                       |
+| `⏸`    | Nothing to launch                                                              |
+| `✖`    | Not evaluable                                                                  |
+| `✔`    | An attempt finalised                                                           |
+| `⚠`    | Something that needs a person                                                  |
+| `■`    | The loop stopped                                                               |
+| `↻`    | An update check the person need not act on: a restart line, or a skipped check |
 
 Every time is the hour and minute in the user's locale and time zone, in the
 locale's short format. The locale is the first of `LC_ALL`, `LC_TIME` and
@@ -568,13 +738,14 @@ bun plugins/autonomous/src/run.ts --notices 0
 In the state directory (`$AUTONOMOUS_STATE`, else `$XDG_STATE_HOME/autonomous`,
 else `~/.local/state/autonomous`):
 
-| File           | Content                                                                                                                                                                                                                                            |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `loop.lock`    | The loop's pid and start time, held from start to end                                                                                                                                                                                              |
-| `loop.log`     | The report of every iteration with its start time, as text or, with `--json`, JSON; the only full report                                                                                                                                           |
-| `loop.log.1`   | The log of the previous loop; a new loop renames the log to it, so the log is bounded to two loops                                                                                                                                                 |
-| `loop.notices` | The notices of the current loop, one per line; emptied when a loop starts                                                                                                                                                                          |
-| `loop.stuck`   | Every stuck task the loop has met, of any scope, one line per task with its exclusion and reason, and the tasks whose prerequisites could not be read once (`unreadable-once`); only stuck machine-scope ones are told; emptied when a loop starts |
+| File             | Content                                                                                                                                                                                                                                                                         |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `loop.lock`      | The loop's pid and start time, held from start to end                                                                                                                                                                                                                           |
+| `loop.log`       | The report of every iteration with its start time, as text or, with `--json`, JSON; the only full report                                                                                                                                                                        |
+| `loop.log.1`     | The log of the previous loop; a new loop renames the log to it, so the log is bounded to two loops                                                                                                                                                                              |
+| `loop.notices`   | The notices of the current loop, one per line; emptied when a loop starts                                                                                                                                                                                                       |
+| `loop.args.json` | The arguments the live loop was started with, as `{"args": [...]}`: the flags after `--loop`, among `--apply`, `--force`, `--json`, `--grills`, `--parallel` and `--interval`. Written when the loop takes its lock, replacing an earlier loop's; read only by `--restart-loop` |
+| `loop.stuck`     | Every stuck task the loop has met, of any scope, one line per task with its exclusion and reason, and the tasks whose prerequisites could not be read once (`unreadable-once`); only stuck machine-scope ones are told; emptied when a loop starts                              |
 
 ### Stopping it
 
@@ -621,6 +792,139 @@ Ctrl+C on a loop in the foreground of a shell is different: the shell sends
 SIGINT to the commands of the launch too, so a launch in progress can be cut.
 The next `reconcile` with `--apply` recovers that attempt (see "Recovery of a
 pending attempt" in [The reconcile step](#the-reconcile-step)).
+
+### Restarting it
+
+From any session:
+
+```text
+/autonomous:loop-restart [--no-handoff]
+```
+
+It stops the live loop between two iterations and starts it again from the
+installed version, with the arguments the loop recorded in `loop.args.json`. A
+flag given to the command replaces that flag's recorded value, and a restarted
+loop always runs with `--apply`. It never starts a loop when none is alive. The
+command does these in order:
+
+1. It runs `--update-check --apply --json` and shows its line. When the check
+   carries a hold question and the command has no `--no-handoff`, it asks it
+   as `/autonomous:loop --apply` does: `Use <version>` accepts the hold and goes
+   on. `Later`, any other answer, no way to ask or `--no-handoff` ends the
+   command and leaves the loop running.
+2. It runs `--restart-loop` with the other flags and shows its output except the
+   `start:` line. Any exit code other than 0 ends the command.
+3. Unless given `--no-handoff`, it asks the questions of the marked tasks, now
+   that the loop has ended (see
+   [Questions before the loop starts](#questions-before-the-loop-starts)).
+4. It runs the `start:` line's command as a background task and relays the
+   notices as `/autonomous:loop --apply` does. When that process exits at once
+   with 1 or 3, it shows its standard error in a code block and ends, without
+   starting another version.
+
+`--restart-loop` is the runner's part:
+
+```bash
+bun plugins/autonomous/src/run.ts --restart-loop
+```
+
+With no live loop it prints `loop stopped: not running`, exits with 2 and runs no
+check. Otherwise it overlays the flags given on the recorded arguments, runs an
+update check with `--apply` and prints its line. A pending hold stops it there.
+Otherwise it sends the loop one SIGTERM, never a second, and waits up to 9
+minutes for it to end: an iteration in progress, a launch included, completes
+first. It then prints `loop stopped` and `start: <command>`, the command that
+runs the step runner of the installed copy with `--loop` and the arguments, or
+of its own copy when the check found no other version. It starts nothing itself.
+A recorded `--force` or `--json` cannot be dropped by a restart.
+
+```text
+autonomous 2.8.0 installed (this session runs 2.7.0) · /reload-plugins to load it here
+loop stopped
+start: bun '/home/user/.claude/plugins/cache/daily-agentic-task-force/autonomous/2.8.0/src/run.ts' --loop --apply --parallel 3
+```
+
+| Output                                                                                                          | Exit code | Meaning                                                  |
+| --------------------------------------------------------------------------------------------------------------- | --------- | -------------------------------------------------------- |
+| `loop stopped`, then `start: …`                                                                                 | 0         | The loop ended; the command starts the line              |
+| `loop stopped: not running`                                                                                     | 2         | No live loop; nothing was installed or signalled         |
+| The held line, then `loop restart: waiting for you; nothing stopped`                                            | 2         | A hold is pending; the loop keeps running                |
+| `loop restart: the loop did not stop within 9 minutes; nothing started`                                         | 1         | The loop was still alive after the wait; nothing started |
+| `cannot restart the loop: its lock names no owner (a loop still starting, or a damaged lock)` on standard error | 1         | The lock has no readable owner                           |
+
+The restart is a new loop, so it tells its stuck tasks again.
+
+## Update holds
+
+An update hold is a release's declaration that a person must act before a loop
+moves to it, with the reason. Without it, the loop would restart onto the release
+as soon as it is installed. A pull request adds a hold when its release is one a
+person must act on before loops move to it. A release that needs nothing
+declares nothing.
+
+A release declares holds in `plugins/autonomous/update-holds.json`, which ships
+with an empty list:
+
+```json
+{ "holds": [{ "id": "qa-stage", "reason": "run --bootstrap-labels before the loop moves" }] }
+```
+
+An id is kebab-case and unique in the file, and the reserved id
+`unreadable-holds` is refused. A reason is one non-empty line, and it is what
+the person reads. The id names the hold rather than a version, because
+release-please assigns the version only when the release pull request is cut. A
+later release can drop a hold that no machine is likely to still need.
+
+A hold is pending while the installed copy declares it and the state directory
+does not record its acceptance. The comparison is with the machine, not with the
+copy that runs: after a reboot, Claude Code has already installed the held
+version and a new session loads it. An update check reports every pending hold
+whichever version it runs from. A file that is missing or invalid counts as one
+pending hold, `unreadable-holds`, whose reason says the update holds of the
+installed copy cannot be read. It is never accepted: an unreadable declaration is
+never taken as permission.
+
+**What a pending hold does.**
+
+- The loop records the held line instead of the restart line and keeps iterating
+  on its version (see [Updating and restarting](#updating-and-restarting)).
+- `--restart-loop` stops at the held line, with `loop restart: waiting for you;
+  nothing stopped` and exit code 2.
+- `/autonomous:loop --apply` and `/autonomous:loop-restart` ask a question
+  before anything else. The runner composes it, and the command asks it verbatim:
+  the header `Update`, a text that names the installed version and every pending
+  reason, the option `Use <version>`, whose value is the pending ids joined by
+  `,`, and `Later`, whose value is null. It is the `question` of the
+  `--update-check --json` document.
+- A run shows the held line in its report and asks nothing.
+
+**Accepting.** Only `--update-check --apply --accept-hold <id>[,<id>]...` accepts a
+hold, and a command runs it only on a person's `Use` answer. The loop's process
+and `--no-handoff` never accept. The runner records each pending id it is given
+in `update-holds.accepted.json`, as `{ "accepted": ["<id>", ...] }`, in the state
+directory, and writes nothing when none of them is pending. Acceptance is per
+machine and per state directory: another machine, or a fresh state directory,
+asks again. An accepted hold is not pending again there.
+
+Update holds replace the "Stop the loop before installing" notes of future
+releases. The upgrade notes of past releases below stay as they are.
+
+### Upgrading to the update check
+
+The update check ships as a minor release. `runner.updateCheckMinutes` is
+optional, so a user's configuration file needs no change (see
+[Optional blocks](#optional-blocks)), and `update-holds.json` ships with no hold.
+
+A loop started before this release runs no update check, and nothing restarts
+it. Restart each running loop by hand once:
+
+```text
+/autonomous:loop-stop
+/autonomous:loop --apply
+```
+
+From then on, restarts follow each release. To keep the old behaviour, set
+`runner.updateCheckMinutes` to `0`.
 
 ## Triage questions mode
 
@@ -2378,7 +2682,8 @@ it.
     "runner": {
         "grills": 1,
         "parallel": 2,
-        "intervalMinutes": 10
+        "intervalMinutes": 10,
+        "updateCheckMinutes": 60
     },
     "review": {
         "tiers": {
@@ -2451,21 +2756,22 @@ mistyped or unknown key is still an error naming its path, so a file written
 for an earlier version keeps working unchanged. ADR 0003 records why these
 blocks have defaults while `selection` stayed required. The shipped defaults:
 
-| Key                      | Default              | Meaning                                                                                      |
-| ------------------------ | -------------------- | -------------------------------------------------------------------------------------------- |
-| `sessions.tool`          | `claude`             | The agent each session runs: `claude` or `codex`. Any other value is rejected                |
-| `sessions.profile`       | `null`               | The `aoe` profile passed to every `aoe` command; `null` leaves `aoe`'s default               |
-| `sessions.binary`        | `null`               | The agent binary or wrapper, passed as `--cmd-override`; `null` uses the tool's own          |
-| `workspace.root`         | `~/WebstormProjects` | The directory whose git repositories a task is inferred against; `~` uses `HOME`             |
-| `naming.model`           | `haiku`              | `--model` of the `claude -p` call that names a session                                       |
-| `naming.effort`          | `low`                | `--effort` of that call                                                                      |
-| `runner.grills`          | `1`                  | The limit of [grill slots](#slots-and-the-capacity-step): an integer of 0 or more            |
-| `runner.parallel`        | `2`                  | The limit of work slots: an integer of 0 or more                                             |
-| `runner.intervalMinutes` | `10`                 | The minutes between two iterations of the loop: an integer of 1 or more                      |
-| `review.tiers`           | S 150/5, M 600/20    | The changed lines and files a diff may have to stay in tier `S`, then `M`                    |
-| `review.team`            | see below            | The reviewers each tier runs, with their model, effort and level                             |
-| `review.security`        | see below            | The path and line patterns that add the security reviewer, and its model and effort          |
-| `review.external`        | see below            | The review bots the external review waits for, its wait, its answer wait and its round limit |
+| Key                         | Default              | Meaning                                                                                                                                            |
+| --------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sessions.tool`             | `claude`             | The agent each session runs: `claude` or `codex`. Any other value is rejected                                                                      |
+| `sessions.profile`          | `null`               | The `aoe` profile passed to every `aoe` command; `null` leaves `aoe`'s default                                                                     |
+| `sessions.binary`           | `null`               | The agent binary or wrapper, passed as `--cmd-override`; `null` uses the tool's own                                                                |
+| `workspace.root`            | `~/WebstormProjects` | The directory whose git repositories a task is inferred against; `~` uses `HOME`                                                                   |
+| `naming.model`              | `haiku`              | `--model` of the `claude -p` call that names a session                                                                                             |
+| `naming.effort`             | `low`                | `--effort` of that call                                                                                                                            |
+| `runner.grills`             | `1`                  | The limit of [grill slots](#slots-and-the-capacity-step): an integer of 0 or more                                                                  |
+| `runner.parallel`           | `2`                  | The limit of work slots: an integer of 0 or more                                                                                                   |
+| `runner.intervalMinutes`    | `10`                 | The minutes between two iterations of the loop: an integer of 1 or more                                                                            |
+| `runner.updateCheckMinutes` | `60`                 | The minutes between two [update checks](#the-update-check) of the loop: an integer of 0 or more. `0` turns every update check off. No flag sets it |
+| `review.tiers`              | S 150/5, M 600/20    | The changed lines and files a diff may have to stay in tier `S`, then `M`                                                                          |
+| `review.team`               | see below            | The reviewers each tier runs, with their model, effort and level                                                                                   |
+| `review.security`           | see below            | The path and line patterns that add the security reviewer, and its model and effort                                                                |
+| `review.external`           | see below            | The review bots the external review waits for, its wait, its answer wait and its round limit                                                       |
 
 When a run used a default, the text report's header gains a third line,
 `defaults: sessions.tool, naming.model`, listing the dotted keys in the order

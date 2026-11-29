@@ -1,11 +1,22 @@
 import type { RunArgs } from "./args.ts";
 import type { HandoffQuestion, RunResult, Step, StepOutcome, StepResult } from "./runner.ts";
+import type { UpdateCheck, UpdateHold, UpdateOutcome } from "./update/types.ts";
 
 // What the run asks the agent that ran the command to do next. Transition mode emits one
 // too, rendered by the same functions.
 export interface Handoff {
     questions: HandoffQuestion[];
     remaining: number; // contributed questions left out by the cap
+}
+
+// The run's update check (spec autonomous-run, "The update in the run report"): versions only, and
+// no question, since a run asks nothing about a hold.
+export interface RunUpdate {
+    outcome: UpdateOutcome;
+    running: string | null;
+    installed: string | null;
+    holds: UpdateHold[];
+    line: string;
 }
 
 export interface RunReport {
@@ -16,6 +27,7 @@ export interface RunReport {
     handoff?: Handoff;
     config?: { defaulted: string[] }; // the configuration keys that took a shipped default; absent when none
     lock?: { error: string }; // another run held the lock (design D12), so no step ran; absent otherwise
+    update?: RunUpdate | null; // null when no check ran (checks off, or the run lock held); absent on the loop's iterations
 }
 
 // One AskUserQuestion round takes at most 4 questions: a limit of the tool, not a setting.
@@ -40,6 +52,20 @@ export function buildReport(
         report.handoff = buildHandoff(run.questions);
     }
     return report;
+}
+
+// Null for a check turned off: a run report says no check ran.
+export function runUpdate(check: UpdateCheck): RunUpdate | null {
+    if (check.outcome === "off") {
+        return null;
+    }
+    return {
+        outcome: check.outcome,
+        running: check.running.version,
+        installed: check.installed?.version ?? null,
+        holds: check.holds,
+        line: check.line,
+    };
 }
 
 export function buildHandoff(questions: readonly HandoffQuestion[]): Handoff {
@@ -72,7 +98,14 @@ export function renderText(report: RunReport, steps: readonly Step[]): string {
     ].join("\n");
     const lock = report.lock === undefined ? [] : [`lock: ${report.lock.error}`];
     const handoff = report.handoff === undefined ? [] : [renderHandoffLine(report.handoff)];
-    return [header, ...lock, ...sections, ...handoff].join("\n\n");
+    return [header, ...updateSection(report.update), ...lock, ...sections, ...handoff].join("\n\n");
+}
+
+// A current version says nothing.
+function updateSection(update: RunUpdate | null | undefined): string[] {
+    return update === null || update === undefined || update.outcome === "current"
+        ? []
+        : [update.line];
 }
 
 function renderGeneric(result: StepResult): string {

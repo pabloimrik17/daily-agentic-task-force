@@ -1,4 +1,4 @@
-import { appendFile, mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { appendFile, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -7,10 +7,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
     appendNotices,
     appendStuck,
+    readLoopArgs,
     readNotices,
     readStuck,
     startFiles,
     type StuckEntry,
+    writeLoopArgs,
 } from "./files.ts";
 
 describe("loop.stuck", () => {
@@ -114,5 +116,50 @@ describe("loop.notices", () => {
 
         await appendNotices(state, ["11:02 ■ loop stopped: received SIGTERM"]);
         expect(await readNotices(state)).toEqual(["11:02 ■ loop stopped: received SIGTERM"]);
+    });
+});
+
+describe("loop.args.json", () => {
+    let state = "";
+
+    beforeEach(async () => {
+        state = await mkdtemp(join(tmpdir(), "loop-files-"));
+    });
+
+    afterEach(async () => {
+        await rm(state, { recursive: true, force: true });
+    });
+
+    it("round-trips the flags as {args: [...]}, leaving no temporary file", async () => {
+        await writeLoopArgs(state, ["--apply", "--parallel", "3"]);
+
+        expect(JSON.parse(await readFile(join(state, "loop.args.json"), "utf8"))).toEqual({
+            args: ["--apply", "--parallel", "3"],
+        });
+        expect(await readLoopArgs(state)).toEqual(["--apply", "--parallel", "3"]);
+        expect(await readdir(state)).toEqual(["loop.args.json"]);
+    });
+
+    it("replaces the flags of an earlier loop", async () => {
+        await writeLoopArgs(state, ["--apply", "--force", "--json"]);
+        await writeLoopArgs(state, ["--apply"]);
+
+        expect(await readLoopArgs(state)).toEqual(["--apply"]);
+    });
+
+    it("reads as null when the file is missing", async () => {
+        expect(await readLoopArgs(state)).toBeNull();
+    });
+
+    it.each([
+        ["damaged JSON", '{"args": ["--apply"'],
+        ["null", "null"],
+        ["no args", '{"flags": ["--apply"]}'],
+        ["args not a list", '{"args": "--apply"}'],
+        ["an arg not a string", '{"args": ["--parallel", 3]}'],
+    ])("reads as null when the file holds %s", async (_, text) => {
+        await writeFile(join(state, "loop.args.json"), text);
+
+        expect(await readLoopArgs(state)).toBeNull();
     });
 });
