@@ -451,10 +451,10 @@ bun plugins/autonomous/src/run.ts --update-check --apply
 ```
 
 It runs one check and prints its outcome line, then `root:` and a directory:
-the installed copy's when the check found a different installed version,
-otherwise the one the runner runs from. It exits with 0 whatever the outcome, and
-with 1 for a usage error. It combines only with `--apply`, `--json` and
-`--accept-hold`, and `--accept-hold` needs `--apply`.
+the installed copy's when the check read a different installed version, a
+failed check included, otherwise the one the runner runs from. It exits with 0
+whatever the outcome, and with 1 for a usage error. It combines only with
+`--apply`, `--json` and `--accept-hold`, and `--accept-hold` needs `--apply`.
 
 ```text
 autonomous 2.8.0 installed (this session runs 2.7.0) · /reload-plugins to load it here

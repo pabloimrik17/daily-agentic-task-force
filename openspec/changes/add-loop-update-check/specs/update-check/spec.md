@@ -173,7 +173,7 @@ The configuration key `runner.updateCheckMinutes`, an integer of at least 0 with
 
 ### Requirement: The update check mode
 
-The step runner SHALL accept `--update-check`, combined only with `--apply`, `--json` and `--accept-hold`. It SHALL run one update check, print its outcome line, then `root:` and a directory: the installed copy's when the check found a different installed version, otherwise the one it runs from. It SHALL exit with code 0 whatever the outcome, and 1 for a usage error.
+The step runner SHALL accept `--update-check`, combined only with `--apply`, `--json` and `--accept-hold`. It SHALL run one update check, print its outcome line, then `root:` and a directory: the installed copy's when the check read a different installed version, a failed check included, otherwise the one it runs from. It SHALL exit with code 0 whatever the outcome, and 1 for a usage error.
 
 #### Scenario: Start on a new release
 
@@ -182,8 +182,8 @@ The step runner SHALL accept `--update-check`, combined only with `--apply`, `--
 
 #### Scenario: Check failed at the start
 
-- **WHEN** `--update-check --apply` cannot refresh the marketplace
-- **THEN** it prints `update check failed:` followed by the reason, then `root:` and the directory it runs from, and exits with code 0
+- **WHEN** `--update-check --apply` runs from 2.7.0, reads 2.8.0 as the user-scope install, and cannot refresh the marketplace
+- **THEN** it prints `update check failed:` followed by the reason, then `root:` and the directory of 2.8.0, and exits with code 0
 
 #### Scenario: Check turned off
 

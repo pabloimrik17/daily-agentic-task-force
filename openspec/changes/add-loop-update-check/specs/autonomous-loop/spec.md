@@ -13,8 +13,8 @@ Before the questions, `/autonomous:loop --apply` SHALL execute the step runner w
 
 #### Scenario: Check failed at the start
 
-- **WHEN** `--update-check --apply` reports that the marketplace cannot be refreshed
-- **THEN** the command shows that line and starts the loop from the session's own copy
+- **WHEN** the session runs 2.7.0, the user-scope install holds 2.8.0, and `--update-check --apply` reports that the marketplace cannot be refreshed
+- **THEN** the command shows that line and starts the loop's process from the directory of 2.8.0
 
 #### Scenario: Dry iteration
 

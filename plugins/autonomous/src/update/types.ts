@@ -33,7 +33,7 @@ export interface UpdateCheck {
     offered: string | null; // without --apply: the version the marketplace offers; null otherwise
     holds: UpdateHold[]; // the pending holds, in the declaring copy's order: the installed one, or root for failed, skipped and off
     line: string; // the outcome line, one plain line
-    root: string; // installed.directory when the check found another installed version, else running.directory (always for failed, skipped and off)
+    root: string; // installed.directory when the check read another installed version, a failed check included, else running.directory (always for skipped and off)
     question?: HandoffQuestion; // only when holds is not empty
 }
 

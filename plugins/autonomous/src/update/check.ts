@@ -21,8 +21,8 @@ import {
     type UpdateOutcome,
 } from "./types.ts";
 
-// Off, skipped and failed checks keep the copy that runs: root is always its directory. Their
-// holds are read afterwards, by withRootHolds.
+// Off and skipped checks keep the copy that runs: root is its directory. A failed check's root
+// is set by failedCheck. Their holds are read afterwards, by withRootHolds.
 function plainCheck(
     outcome: Extract<UpdateOutcome, "off" | "skipped" | "failed">,
     copyDir: string,
@@ -42,13 +42,25 @@ function plainCheck(
     };
 }
 
+// DOT-182 decision 13: a failed check that read another installed version starts it, with the
+// failure's line; otherwise the copy that runs.
+function failedRoot(
+    copyDir: string,
+    running: string | null,
+    installed: CopyVersion | null,
+): string {
+    return installed !== null && installed.version !== running ? installed.directory : copyDir;
+}
+
 function failedCheck(
     copyDir: string,
     running: string | null,
     installed: CopyVersion | null,
     reason: string,
 ): UpdateCheck {
-    return plainCheck("failed", copyDir, running, installed, `update check failed: ${reason}`);
+    const line = `update check failed: ${reason}`;
+    const check = plainCheck("failed", copyDir, running, installed, line);
+    return { ...check, root: failedRoot(copyDir, running, installed) };
 }
 
 async function runningVersion(copyDir: string): Promise<string | null> {
