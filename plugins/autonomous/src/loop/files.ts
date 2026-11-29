@@ -15,6 +15,10 @@ function stuckPath(state: string): string {
     return join(state, "loop.stuck");
 }
 
+function argsPath(state: string): string {
+    return join(state, "loop.args.json");
+}
+
 function isMissing(error: unknown): boolean {
     return (error as NodeJS.ErrnoException).code === "ENOENT";
 }
@@ -120,4 +124,37 @@ export async function readStuck(state: string): Promise<StuckEntry[]> {
         }
         throw error;
     }
+}
+
+// The flags of the live loop and the plugin directory it runs from (design D10), written once it
+// holds the loop lock and read only by --restart-loop. The file is replaced, never edited in place.
+export async function writeLoopArgs(
+    state: string,
+    args: readonly string[],
+    root?: string,
+): Promise<void> {
+    const file = argsPath(state);
+    await writeFile(`${file}.tmp`, `${JSON.stringify({ args, root })}\n`);
+    await rename(`${file}.tmp`, file);
+}
+
+async function readArgsFile(state: string): Promise<{ args?: unknown; root?: unknown } | null> {
+    try {
+        const parsed: unknown = JSON.parse(await readFile(argsPath(state), "utf8"));
+        return parsed as { args?: unknown; root?: unknown } | null;
+    } catch {
+        return null;
+    }
+}
+
+// Null when the file is missing or damaged: a restart then starts from `--apply` alone.
+export async function readLoopArgs(state: string): Promise<string[] | null> {
+    const args = (await readArgsFile(state))?.args;
+    return Array.isArray(args) && args.every((arg) => typeof arg === "string") ? args : null;
+}
+
+// Null when the file is missing, damaged or names no directory, as a loop from before roots.
+export async function readLoopRoot(state: string): Promise<string | null> {
+    const root = (await readArgsFile(state))?.root;
+    return typeof root === "string" && root !== "" ? root : null;
 }

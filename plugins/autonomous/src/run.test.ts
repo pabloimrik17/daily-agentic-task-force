@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { Answer } from "./args.ts";
 import { fakeSessions, fakeWorkspace, record, tempState } from "./attempts/test-fixtures.ts";
@@ -50,7 +50,7 @@ import {
     startAttempt,
     trackersWith,
 } from "./persist/test-fixtures.ts";
-import type { ExecResult } from "./exec.ts";
+import type { Exec, ExecResult } from "./exec.ts";
 import type { PullRequests, ReviewThread } from "./pull-request/port.ts";
 import { FINDINGS_FILE, PUBLISH_RECEIPT_FILE } from "./publish/receipt.ts";
 import { CHANGE, DIFF, finding, recordText } from "./publish/test-fixtures.ts";
@@ -78,6 +78,19 @@ import type {
 } from "./runner.ts";
 import { fakeChezmoi, fakeReader, fakeSelection, workTask } from "./select/test-fixtures.ts";
 import type { SelectData } from "./select/types.ts";
+import { ACCEPTED_FILE } from "./update/holds.ts";
+import {
+    applyAnswers,
+    copyPath,
+    dryAnswers,
+    fakeClaude,
+    resultLine,
+    MARKETPLACE_UPDATE,
+    PLUGIN_UPDATE,
+    stdout,
+    writeCopy,
+    writeMarketplace,
+} from "./update/fixtures/fake-cache.ts";
 
 function fakeStep(outcome: StepOutcome): Step<{ value: number }> {
     return {
@@ -128,6 +141,21 @@ function heldLock(): { dir: string; error: string } {
     return { dir, error };
 }
 
+// The copy every run checks unless the override names its own: an installed 2.7.0 that the
+// marketplace still offers, so a start check finds it current and the text report shows no line.
+const CACHE = state();
+const CURRENT_COPY = copyPath(CACHE, "2.7.0");
+let currentAnswers: Record<string, ExecResult | ExecResult[]> = {};
+beforeAll(async () => {
+    await writeCopy(CACHE, "2.7.0");
+    await writeMarketplace(CACHE, "2.7.0");
+    currentAnswers = {
+        ...(await dryAnswers(CACHE, "2.7.0")),
+        [PLUGIN_UPDATE]: stdout(await resultLine("plugin-update.json", CACHE)),
+    };
+});
+const currentClaude: Exec = (args) => fakeClaude(currentAnswers).exec(args);
+
 const ABSENT_CONFIG = join(tmpdir(), "autonomous-run-absent", "config.json");
 const ABSENT_HOME = join(tmpdir(), "autonomous-run-absent", "home");
 
@@ -173,6 +201,8 @@ function deps(steps: readonly Step[] | undefined, overrides: Partial<MainDeps> =
         signalLoop: () => {
             throw new Error("no signal was expected");
         },
+        claude: currentClaude,
+        copyDir: CURRENT_COPY,
         ...(steps === undefined ? {} : { steps }),
         ...overrides,
     };
@@ -220,6 +250,13 @@ describe("main", () => {
                 },
             ],
             outcome: "wait",
+            update: {
+                outcome: "current",
+                running: "2.7.0",
+                installed: "2.7.0",
+                holds: [],
+                line: "autonomous 2.7.0 is current",
+            },
         });
     });
 
@@ -2398,6 +2435,7 @@ describe("main stage-session wiring", () => {
             steps: [],
             outcome: "not-evaluable",
             lock: { error },
+            update: null,
         });
     });
 
@@ -2611,6 +2649,7 @@ describe("main configuration defaults", () => {
         "runner.grills",
         "runner.parallel",
         "runner.intervalMinutes",
+        "runner.updateCheckMinutes",
     ];
 
     it("shows the defaulted keys in the text header and in the JSON", async () => {
@@ -2750,12 +2789,15 @@ describe("main --loop", () => {
         });
         expect(await main(["--loop", "--apply", "--json"], d)).toBe(0);
         expect(out).toEqual([]);
-        const lines = read(stateDir, "loop.log").split("\n").filter(Boolean);
+        const lines = read(stateDir, "loop.log")
+            .split("\n")
+            .filter((line) => line.includes('"autonomous.run.v2"'));
         expect(lines).toHaveLength(2);
         for (const line of lines) {
             const report = JSON.parse(line) as Record<string, unknown>;
             expect(report).toMatchObject({ schema: "autonomous.run.v2", outcome: "advance" });
             expect(report).not.toHaveProperty("handoff");
+            expect(report).not.toHaveProperty("update");
         }
     });
 
@@ -2922,5 +2964,376 @@ describe("main --stop-loop", () => {
         expect(out).toEqual(["loop stopped: not running"]);
         expect(err).toEqual([]);
         expect(readdirSync(stateDir)).toEqual([]);
+    });
+});
+
+describe("main update check", () => {
+    const QA = { id: "qa-stage", reason: "the QA stage needs its labels created first" };
+    const dir = mkdtempSync(join(tmpdir(), "autonomous-update-config-"));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    const OFF_CONFIG = join(dir, "off.json");
+    const ON_CONFIG = join(dir, "on.json");
+    const base = config();
+    writeFileSync(
+        OFF_CONFIG,
+        JSON.stringify({ ...base, runner: { ...base.runner, updateCheckMinutes: 0 } }),
+    );
+    writeFileSync(ON_CONFIG, JSON.stringify(base));
+
+    const INSTALLED = (to: string, from: string) =>
+        `autonomous ${to} installed (this session runs ${from}) · /reload-plugins to load it here`;
+
+    // A plugin cache holding the running 2.7.0, and a fake `claude` answering from it.
+    async function cached(
+        answers: (home: string) => Promise<Record<string, ExecResult | ExecResult[]>> = () =>
+            Promise.resolve({}),
+    ) {
+        const home = state();
+        const copy = await writeCopy(home, "2.7.0");
+        const claude = fakeClaude(await answers(home));
+        return { home, copy, claude };
+    }
+
+    function checking(
+        claude: { exec: Exec },
+        copy: string,
+        steps: readonly Step[] | undefined,
+        overrides: Partial<MainDeps> = {},
+    ) {
+        return deps(steps, { claude: claude.exec, copyDir: copy, ...overrides });
+    }
+
+    const sections = (text: string | undefined) => (text ?? "").split("\n\n");
+
+    describe("at the start of a run", () => {
+        it("installs a new release with --apply, shows its line and runs the steps", async () => {
+            const { copy, claude } = await cached(async (home) => {
+                await writeCopy(home, "2.8.0");
+                return applyAnswers(home, "2.7.0", "2.8.0");
+            });
+            const log: string[] = [];
+            const { d, out } = checking(claude, copy, [named("reconcile", "advance", log)], {
+                env: { AUTONOMOUS_STATE: state() },
+            });
+
+            expect(await main(["--apply"], d)).toBe(0);
+
+            expect(claude.calls).toContain(PLUGIN_UPDATE);
+            expect(log).toEqual(["reconcile"]);
+            expect(sections(out[0]).slice(1)).toEqual([
+                INSTALLED("2.8.0", "2.7.0"),
+                "[reconcile] advance",
+            ]);
+        });
+
+        it("installs nothing without --apply and shows the offered version", async () => {
+            const { copy, claude } = await cached(async (home) => {
+                await writeMarketplace(home, "2.8.0");
+                return dryAnswers(home, "2.7.0");
+            });
+            const { d, out } = checking(claude, copy, [named("reconcile", "advance", [])]);
+
+            expect(await main([], d)).toBe(0);
+
+            expect(claude.calls).not.toContain(PLUGIN_UPDATE);
+            expect(sections(out[0])[1]).toBe("update available: 2.7.0 → 2.8.0");
+        });
+
+        it("runs none in answer mode", async () => {
+            const { copy, claude } = await cached();
+            const { d } = checking(claude, copy, [], {
+                env: { AUTONOMOUS_CONFIG: ON_CONFIG },
+                trackers: () => ({}) as Trackers,
+            });
+
+            expect(await main(["--apply", "--answer", "fake:1=a"], d)).toBe(3);
+
+            expect(claude.calls).toEqual([]);
+        });
+
+        it("runs none in the persist mode of a stage session", async () => {
+            const { copy, claude } = await cached();
+            const { d } = checking(claude, copy, [], {
+                env: { AUTONOMOUS_CONFIG: ON_CONFIG, AUTONOMOUS_STATE: state() },
+                trackers: () => ({}) as Trackers,
+            });
+
+            await main(["--apply", "--persist", "linear:DOT-999:grill-me:1"], d);
+
+            expect(claude.calls).toEqual([]);
+        });
+
+        it("runs none in the loop's iterations: the loop runs its own between them", async () => {
+            const { copy, claude } = await cached((home) => applyAnswers(home, "2.7.0", "2.7.0"));
+            const stateDir = state();
+            const controller = new AbortController();
+            let waits = 0;
+            const { d } = checking(claude, copy, [fakeStep("advance")], {
+                env: { AUTONOMOUS_STATE: stateDir },
+                wait: () => {
+                    waits += 1;
+                    if (waits >= 2) {
+                        controller.abort("received SIGTERM");
+                    }
+                    return Promise.resolve();
+                },
+                stopSignal: () => controller.signal,
+            });
+
+            expect(await main(["--loop", "--apply", "--json"], d)).toBe(0);
+
+            const lines = readFileSync(join(stateDir, "loop.log"), "utf8")
+                .split("\n")
+                .filter(Boolean)
+                .map((line) => JSON.parse(line) as Record<string, unknown>);
+            const reports = lines.filter((line) => line.schema === "autonomous.run.v2");
+            expect(reports).toHaveLength(2);
+            for (const report of reports) {
+                expect(report).not.toHaveProperty("update");
+            }
+            expect(lines.filter((line) => line.schema === "autonomous.update.v1")).toHaveLength(1);
+            expect(claude.calls.filter((call) => call === PLUGIN_UPDATE)).toHaveLength(1);
+        });
+    });
+
+    describe("in the run report", () => {
+        it("carries a current version as update and shows no line", async () => {
+            const { copy, claude } = await cached((home) => applyAnswers(home, "2.7.0", "2.7.0"));
+            const json = checking(claude, copy, [fakeStep("advance")]);
+            await main(["--apply", "--json"], json.d);
+            const text = checking(claude, copy, [fakeStep("advance")]);
+            await main(["--apply"], text.d);
+
+            expect(JSON.parse(json.out[0] as string)).toMatchObject({
+                update: { outcome: "current", running: "2.7.0", installed: "2.7.0", holds: [] },
+            });
+            expect(sections(text.out[0])).toEqual([
+                `autonomous run — started ${NOW.toISOString()}\noutcome: advance`,
+                "[fake] advance value=42",
+            ]);
+        });
+
+        it("shows a failed check and keeps the outcome and exit code", async () => {
+            const { copy, claude } = await cached(async (home) => ({
+                ...(await applyAnswers(home, "2.7.0", "2.8.0")),
+                [MARKETPLACE_UPDATE]: { ok: false, error: "claude failed: network unreachable" },
+            }));
+            const { d, out } = checking(claude, copy, [fakeStep("advance")]);
+
+            expect(await main(["--apply"], d)).toBe(0);
+
+            expect(claude.calls).not.toContain(PLUGIN_UPDATE);
+            expect(sections(out[0])[1]).toMatch(/^update check failed: .*network unreachable/);
+            expect(sections(out[0])[0]).toContain("outcome: advance");
+        });
+
+        it("shows a pending hold's reason, asks nothing about it and runs the steps", async () => {
+            const { copy, claude } = await cached(async (home) => {
+                await writeCopy(home, "2.8.0", [QA]);
+                return applyAnswers(home, "2.7.0", "2.8.0");
+            });
+            const log: string[] = [];
+            const json = checking(claude, copy, [named("reconcile", "advance", log)]);
+            expect(await main(["--apply", "--json"], json.d)).toBe(0);
+            const text = checking(claude, copy, [named("reconcile", "advance", log)]);
+            expect(await main(["--apply"], text.d)).toBe(0);
+
+            const report = JSON.parse(json.out[0] as string) as Record<string, unknown>;
+            expect(report.update).toEqual({
+                outcome: "held",
+                running: "2.7.0",
+                installed: "2.8.0",
+                holds: [QA],
+                line: `update 2.7.0 → 2.8.0 waits for you: ${QA.reason}`,
+            });
+            expect(report).not.toHaveProperty("handoff");
+            expect(log).toEqual(["reconcile", "reconcile"]);
+            expect(sections(text.out[0])[1]).toBe(
+                `update 2.7.0 → 2.8.0 waits for you: ${QA.reason}`,
+            );
+            expect(text.out[0]).not.toContain("handoff:");
+        });
+
+        it("carries null and shows no line when checks are turned off", async () => {
+            const { copy, claude } = await cached();
+            const env = { AUTONOMOUS_CONFIG: OFF_CONFIG };
+            const json = checking(claude, copy, [fakeStep("advance")], { env });
+            await main(["--apply", "--json"], json.d);
+            const text = checking(claude, copy, [fakeStep("advance")], { env });
+            await main(["--apply"], text.d);
+
+            expect(JSON.parse(json.out[0] as string)).toMatchObject({ update: null });
+            expect(text.out[0]).not.toContain("update check");
+            expect(claude.calls).toEqual([]);
+        });
+    });
+
+    describe("--update-check", () => {
+        it("prints the install's line and the installed root, exiting 0", async () => {
+            const { home, copy, claude } = await cached(async (home) => {
+                await writeCopy(home, "2.8.0");
+                return applyAnswers(home, "2.7.0", "2.8.0");
+            });
+            const { d, out, err } = checking(claude, copy, undefined, {
+                env: { AUTONOMOUS_STATE: state() },
+            });
+
+            expect(await main(["--update-check", "--apply"], d)).toBe(0);
+
+            expect(out).toEqual([
+                `${INSTALLED("2.8.0", "2.7.0")}\nroot: ${copyPath(home, "2.8.0")}`,
+            ]);
+            expect(err).toEqual([]);
+        });
+
+        it("prints a failed check and the root it runs from, exiting 0", async () => {
+            const { copy, claude } = await cached(async (home) => ({
+                ...(await applyAnswers(home, "2.7.0", "2.8.0")),
+                [MARKETPLACE_UPDATE]: { ok: false, error: "claude failed: network unreachable" },
+            }));
+            const { d, out } = checking(claude, copy, undefined);
+
+            expect(await main(["--update-check", "--apply"], d)).toBe(0);
+
+            expect(out).toHaveLength(1);
+            expect(out[0]).toMatch(/^update check failed: .*network unreachable\nroot: /);
+            expect(out[0]?.endsWith(`\nroot: ${copy}`)).toBe(true);
+            expect(claude.calls).not.toContain(PLUGIN_UPDATE);
+        });
+
+        it("prints update check off when checks are turned off, installing nothing", async () => {
+            const { copy, claude } = await cached();
+            const { d, out } = checking(claude, copy, undefined, {
+                env: { AUTONOMOUS_CONFIG: OFF_CONFIG },
+            });
+
+            expect(await main(["--update-check", "--apply"], d)).toBe(0);
+
+            expect(out).toEqual([`update check off\nroot: ${copy}`]);
+            expect(claude.calls).toEqual([]);
+        });
+
+        it.each([
+            ["another flag", ["--update-check", "--loop"]],
+            ["--accept-hold without --apply", ["--update-check", "--accept-hold", "qa-stage"]],
+        ])("prints usage and exits 1 for %s", async (_, argv) => {
+            const { copy, claude } = await cached();
+            const { d, out, err } = checking(claude, copy, undefined);
+
+            expect(await main(argv, d)).toBe(1);
+
+            expect(out).toEqual([]);
+            expect(err.join("\n")).toContain("Usage: /autonomous:run");
+            expect(claude.calls).toEqual([]);
+        });
+
+        it("skips the check when another run still holds the run lock after 8 minutes", async () => {
+            const { copy, claude } = await cached();
+            const { dir: stateDir, error } = heldLock();
+            const waits: number[] = [];
+            const { d, out } = checking(claude, copy, undefined, {
+                env: { AUTONOMOUS_STATE: stateDir },
+                wait: (ms) => {
+                    waits.push(ms);
+                    return Promise.resolve();
+                },
+            });
+
+            expect(await main(["--update-check", "--apply"], d)).toBe(0);
+
+            expect(waits).toHaveLength((8 * 60_000) / 250);
+            expect(new Set(waits)).toEqual(new Set([250]));
+            expect(out).toEqual([`update check skipped: ${error}\nroot: ${copy}`]);
+            expect(claude.calls).toEqual([]);
+        });
+
+        it("prints one autonomous.update.v1 document with --json", async () => {
+            const { home, copy, claude } = await cached(async (home) => {
+                await writeCopy(home, "2.8.0");
+                return applyAnswers(home, "2.7.0", "2.8.0");
+            });
+            const { d, out } = checking(claude, copy, undefined, {
+                env: { AUTONOMOUS_STATE: state() },
+            });
+
+            expect(await main(["--update-check", "--apply", "--json"], d)).toBe(0);
+
+            expect(out).toHaveLength(1);
+            expect(JSON.parse(out[0] as string)).toMatchObject({
+                schema: "autonomous.update.v1",
+                outcome: "installed",
+                running: { version: "2.7.0", directory: copy },
+                installed: { version: "2.8.0", directory: copyPath(home, "2.8.0") },
+            });
+        });
+
+        it("records the hold --accept-hold names and reports no hold", async () => {
+            const { copy, claude } = await cached(async (home) => {
+                await writeCopy(home, "2.8.0", [QA]);
+                return applyAnswers(home, "2.7.0", "2.8.0");
+            });
+            const stateDir = state();
+            const { d, out } = checking(claude, copy, undefined, {
+                env: { AUTONOMOUS_STATE: stateDir },
+            });
+
+            expect(
+                await main(["--update-check", "--apply", "--accept-hold", QA.id, "--json"], d),
+            ).toBe(0);
+
+            expect(JSON.parse(out[0] as string)).toMatchObject({ outcome: "installed", holds: [] });
+            expect(JSON.parse(readFileSync(join(stateDir, ACCEPTED_FILE), "utf8"))).toEqual({
+                accepted: [QA.id],
+            });
+        });
+    });
+
+    describe("--restart-loop", () => {
+        it("runs no check when checks are turned off, then stops and prints the start line", async () => {
+            const { copy, claude } = await cached();
+            const stateDir = state();
+            const lock = join(stateDir, "loop.lock");
+            writeFileSync(lock, JSON.stringify({ pid: process.pid, startedAt: NOW.toISOString() }));
+            const signals: number[] = [];
+            const { d, out } = checking(claude, copy, undefined, {
+                env: { AUTONOMOUS_CONFIG: OFF_CONFIG, AUTONOMOUS_STATE: stateDir },
+                signalLoop: (pid) => {
+                    signals.push(pid);
+                    rmSync(lock);
+                },
+            });
+
+            expect(await main(["--restart-loop"], d)).toBe(0);
+
+            expect(out).toEqual([
+                "update check off",
+                "loop stopped",
+                `start: bun '${join(copy, "src", "run.ts")}' --loop --apply`,
+            ]);
+            expect(signals).toEqual([process.pid]);
+            expect(claude.calls).toEqual([]);
+        });
+    });
+
+    describe("the loop", () => {
+        it("records a check that found the run lock held as not run", async () => {
+            const { copy, claude } = await cached();
+            const { dir: stateDir, error } = heldLock();
+            const controller = new AbortController();
+            const { d } = checking(claude, copy, [fakeStep("advance")], {
+                env: { AUTONOMOUS_STATE: stateDir },
+                wait: () => {
+                    controller.abort("received SIGTERM");
+                    return Promise.resolve();
+                },
+                stopSignal: () => controller.signal,
+            });
+
+            expect(await main(["--loop", "--apply", "--json"], d)).toBe(0);
+
+            const lines = readFileSync(join(stateDir, "loop.log"), "utf8").split("\n");
+            expect(lines).toContain(JSON.stringify({ ran: false, reason: error }));
+            expect(claude.calls).toEqual([]);
+        });
     });
 });

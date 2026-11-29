@@ -1,0 +1,6 @@
+{
+    "command": "marketplace-update",
+    "outcome": "ok",
+    "marketplace": "daily-agentic-task-force",
+    "message": "Refreshing marketplace cache (timeout: 120s)…\nSuccessfully updated marketplace: daily-agentic-task-force"
+}

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
@@ -8,8 +8,22 @@ import { gateOverLogins } from "../quota-gate/iteration-fixtures.ts";
 import { quotaGateStep } from "../quota-gate/step.ts";
 import { renderText, type RunReport } from "../report.ts";
 import type { StepOutcome } from "../runner.ts";
-import { type LoopIo, runLoop } from "./loop.ts";
-import { attempt, DEAD, NOW, reconciled, report, selected, stuckTask } from "./test-fixtures.ts";
+import type { UpdateCheck } from "../update/types.ts";
+import { readLoopArgs } from "./files.ts";
+import { loopFlags } from "./loop-args.ts";
+import { type LoopIo, type LoopUpdate, runLoop } from "./loop.ts";
+import {
+    attempt,
+    DEAD,
+    launched,
+    NOW,
+    reconciled,
+    report,
+    RUNNING,
+    selected,
+    stuckTask,
+    updateResult,
+} from "./test-fixtures.ts";
 import type { FormatTime } from "./time.ts";
 
 const STATES: string[] = [];
@@ -67,6 +81,11 @@ function harness(
         intervalMs: () => INTERVAL_MS,
         formatTime,
         stderr: (text) => err.push(text),
+        args: [],
+        version: RUNNING,
+        updateMinutes: () => 0,
+        updateCheck: () => Promise.reject(new Error("no update check is expected")),
+        orphanedAt: () => Promise.resolve(null),
         ...overrides,
     };
     return { io, waits, err, iterations: () => count };
@@ -508,5 +527,399 @@ describe("runLoop and the active account", () => {
             "  account   ana@example.com — claude@1a2b3c4d · Claude · ana@example.com · Pro",
             "  account   luis@example.com — claude@9f8e7d6c · Claude · luis@example.com · Pro",
         ]);
+    });
+});
+
+const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
+
+const ran = (check: UpdateCheck): LoopUpdate => ({ ran: true, check });
+const LOCK_HELD: LoopUpdate = { ran: false, reason: "another run holds the run lock" };
+
+// The update checks answer in turn, the last one again once they run out.
+function updates(...each: LoopUpdate[]) {
+    const calls: Date[] = [];
+    return {
+        calls,
+        bind: (clock: { now: Date }) => () => {
+            calls.push(clock.now);
+            const next = each[Math.min(calls.length, each.length) - 1];
+            return next === undefined
+                ? Promise.reject(new Error("no answer"))
+                : Promise.resolve(next);
+        },
+    };
+}
+
+// A loop on a ticking clock that checks after every iteration (a 1-minute check interval,
+// a 10-minute wait) unless `overrides` say otherwise.
+function checking(
+    dir: string,
+    answers: ReturnType<typeof updates>,
+    iterations: number,
+    overrides: Partial<LoopIo> = {},
+) {
+    const clock = { now: NOW };
+    const h = harness(dir, outcomes("wait"), iterations, {
+        updateMinutes: () => 1,
+        ...overrides,
+    });
+    ticking(h, clock);
+    h.io.updateCheck = overrides.updateCheck ?? answers.bind(clock);
+    return { ...h, clock };
+}
+
+const RESTART = "↻ update 2.7.0 → 2.8.0: restarting the loop · /reload-plugins to load it here";
+const logLines = (dir: string) => read(dir, "loop.log").split("\n").filter(Boolean);
+
+describe("runLoop update check between iterations", () => {
+    it("checks after the first iteration, before it waits (first iteration)", async () => {
+        const dir = state();
+        const answers = updates(ran(updateResult("current")));
+        let waitedAfter = 0;
+        const h = checking(dir, answers, 1);
+        const wait = h.io.wait;
+        h.io.wait = (ms, signal) => {
+            waitedAfter = answers.calls.length;
+            return wait(ms, signal);
+        };
+        expect(await runLoop(h.io)).toBe(0);
+        expect(waitedAfter).toBe(1);
+        expect(notices(dir)).toEqual([summary(), "09:10 ■ loop stopped: received SIGTERM"]);
+    });
+
+    it("waits without a check 30 minutes after the last one, at 60 minutes (not due)", async () => {
+        const dir = state();
+        const answers = updates(ran(updateResult("current")));
+        const h = checking(dir, answers, 4, {
+            updateMinutes: () => 60,
+            intervalMs: () => 30 * MINUTE_MS,
+        });
+        await runLoop(h.io);
+        expect(answers.calls.map((at) => formatTime(at))).toEqual(["09:00", "10:00"]);
+    });
+
+    it("records the iteration's lines and the check's lines in one write (one record per iteration)", async () => {
+        const dir = state();
+        const finalised = attempt({
+            state: "completed",
+            action: "finalised",
+            stageNow: "proposal",
+        });
+        const iteration = report("advance", [
+            reconciled([finalised]),
+            launched("proposal", "X-12"),
+        ]);
+        let during: string[] = [];
+        const h = harness(dir, () => Promise.resolve(iteration), 1, {
+            updateMinutes: () => 60,
+            updateCheck: () => {
+                during = notices(dir);
+                return Promise.resolve(ran(updateResult("installed")));
+            },
+        });
+        let before: string[] = [];
+        const wait = h.io.wait;
+        h.io.wait = (ms, signal) => {
+            before = notices(dir);
+            return wait(ms, signal);
+        };
+        await runLoop(h.io);
+        expect(during).toEqual([]);
+        expect(before).toHaveLength(3);
+        expect(before[0]).toMatch(/^09:00 ▶ launched .*proposal beads:X-12 · next 09:10$/);
+        expect(before.slice(1)).toEqual([
+            "  ✔ linear:DOT-98 grill-me → proposal",
+            `09:00 ${RESTART}`,
+        ]);
+    });
+
+    it("never calls the check when updateCheckMinutes is 0 (turned off)", async () => {
+        const dir = state();
+        const answers = updates(ran(updateResult("installed")));
+        const h = checking(dir, answers, 3, { updateMinutes: () => 0 });
+        expect(await runLoop(h.io)).toBe(0);
+        expect(answers.calls).toEqual([]);
+        expect(read(dir, "loop.log")).not.toContain("update");
+    });
+
+    it("tries again at the next iteration when the run lock was held, and logs it", async () => {
+        const dir = state();
+        const answers = updates(LOCK_HELD, ran(updateResult("current")));
+        const h = checking(dir, answers, 3, { updateMinutes: () => 60 });
+        await runLoop(h.io);
+        expect(answers.calls.map((at) => formatTime(at))).toEqual(["09:00", "09:10"]);
+        expect(logLines(dir)).toContain("update check skipped: another run holds the run lock");
+        expect(notices(dir).filter((line) => line.includes("update"))).toEqual([]);
+    });
+
+    it("runs no check after a stop request", async () => {
+        const dir = state();
+        const answers = updates(ran(updateResult("installed")));
+        const h = checking(dir, answers, 9);
+        const controller = new AbortController();
+        h.io.stopSignal = () => controller.signal;
+        h.io.iterate = () => {
+            controller.abort("received SIGINT");
+            return outcomes("wait")(1);
+        };
+        expect(await runLoop(h.io)).toBe(0);
+        expect(answers.calls).toEqual([]);
+        expect(notices(dir)).toEqual([summary(), stopLine("received SIGINT")]);
+    });
+
+    it("records none of the check's lines when a stop is asked during it (stop during the check)", async () => {
+        const dir = state();
+        const controller = new AbortController();
+        const h = checking(dir, updates(), 9, {
+            updateCheck: () => {
+                controller.abort("received SIGTERM");
+                return Promise.resolve(ran(updateResult("installed")));
+            },
+        });
+        h.io.stopSignal = () => controller.signal;
+        expect(await runLoop(h.io)).toBe(0);
+        expect(notices(dir)).toEqual([summary(), stopLine()]);
+    });
+
+    it("logs each check's document as one JSON line with --json", async () => {
+        const dir = state();
+        const check = updateResult("current");
+        const h = checking(dir, updates(ran(check), LOCK_HELD), 2, { json: true });
+        await runLoop(h.io);
+        expect(logLines(dir).map((line) => JSON.parse(line) as unknown)).toEqual([
+            report("wait", [], at(1)),
+            check,
+            report("wait", [], at(2)),
+            LOCK_HELD,
+        ]);
+    });
+});
+
+describe("runLoop restart line", () => {
+    it("records the restart line and goes on iterating on its own version (new release)", async () => {
+        const dir = state();
+        const h = checking(dir, updates(ran(updateResult("installed"))), 2);
+        h.clock.now = new Date("2026-11-14T11:00:00.000Z");
+        await runLoop(h.io);
+        expect(h.iterations()).toBe(2);
+        expect(notices(dir)).toEqual([
+            "11:00 ⏸ nothing to launch · next 11:10",
+            `11:00 ${RESTART}`,
+            "11:10 ⏸ nothing to launch · next 11:20",
+            "11:20 ■ loop stopped: received SIGTERM",
+        ]);
+    });
+
+    it("records nothing when the next check finds the same version (next check, same version)", async () => {
+        const dir = state();
+        const answers = updates(ran(updateResult("installed")));
+        await runLoop(checking(dir, answers, 3).io);
+        expect(answers.calls).toHaveLength(3);
+        expect(notices(dir).filter((line) => line.includes("↻"))).toEqual([`09:00 ${RESTART}`]);
+    });
+
+    it("records the line again 24 hours after it (a day without a restart)", async () => {
+        const dir = state();
+        const answers = updates(ran(updateResult("installed")));
+        await runLoop(checking(dir, answers, 3, { intervalMs: () => DAY_MS / 2 }).io);
+        expect(answers.calls).toHaveLength(3);
+        expect(notices(dir).filter((line) => line.includes("↻"))).toEqual([
+            `09:00 ${RESTART}`,
+            `09:00 ${RESTART}`,
+        ]);
+        expect(notices(dir)[3]).toBe("09:00 ⏸ nothing to launch · next 21:00");
+    });
+
+    it("records the line for another installed version (second release)", async () => {
+        const dir = state();
+        const answers = updates(
+            ran(updateResult("installed")),
+            ran(updateResult("installed", "2.9.0")),
+        );
+        await runLoop(checking(dir, answers, 3).io);
+        expect(notices(dir).filter((line) => line.includes("↻"))).toEqual([
+            `09:00 ${RESTART}`,
+            "09:10 ↻ update 2.7.0 → 2.9.0: restarting the loop · /reload-plugins to load it here",
+        ]);
+    });
+});
+
+describe("runLoop held update", () => {
+    it("records the held line in place of the restart line, once (release that waits for a person)", async () => {
+        const dir = state();
+        const h = checking(dir, updates(ran(updateResult("held"))), 2);
+        await runLoop(h.io);
+        expect(h.iterations()).toBe(2);
+        expect(notices(dir)).toEqual([
+            summary(),
+            "09:00 ⚠ update 2.7.0 → 2.8.0 waits for you: the QA stage needs a person to set it up · /autonomous:loop-restart when ready",
+            "09:10 ⏸ nothing to launch · next 09:20",
+            "09:20 ■ loop stopped: received SIGTERM",
+        ]);
+    });
+});
+
+describe("runLoop failed update checks", () => {
+    const FAILED = "  ⚠ update check failed: cannot refresh the marketplace datf";
+
+    it("tells the first of five failures and logs all five (outage across five checks)", async () => {
+        const dir = state();
+        const answers = updates(ran(updateResult("failed")));
+        const h = checking(dir, answers, 5);
+        await runLoop(h.io);
+        expect(answers.calls).toHaveLength(5);
+        expect(h.iterations()).toBe(5);
+        expect(notices(dir).filter((line) => line.includes("update"))).toEqual([FAILED]);
+        expect(notices(dir).slice(0, 2)).toEqual([summary(), FAILED]);
+        expect(
+            logLines(dir).filter(
+                (line) => line === "update check failed: cannot refresh the marketplace datf",
+            ),
+        ).toHaveLength(5);
+    });
+
+    it("tells a failure again after a check that did not fail (failure after a recovery)", async () => {
+        const dir = state();
+        const failed = ran(updateResult("failed"));
+        const answers = updates(failed, failed, ran(updateResult("current")), failed);
+        await runLoop(checking(dir, answers, 4).io);
+        expect(notices(dir).filter((line) => line.includes("update"))).toEqual([FAILED, FAILED]);
+        expect(notices(dir)).toEqual([
+            summary(),
+            FAILED,
+            "09:10 ⏸ nothing to launch · next 09:20",
+            "09:20 ⏸ nothing to launch · next 09:30",
+            "09:30 ⏸ nothing to launch · next 09:40",
+            FAILED,
+            "09:40 ■ loop stopped: received SIGTERM",
+        ]);
+    });
+});
+
+describe("runLoop from a copy that is not installed", () => {
+    it("tells the skipped check once, at its first check (loop from a checkout)", async () => {
+        const dir = state();
+        const answers = updates(ran(updateResult("skipped")));
+        await runLoop(checking(dir, answers, 3).io);
+        expect(answers.calls).toHaveLength(3);
+        expect(notices(dir).filter((line) => line.includes("update"))).toEqual([
+            "  ↻ update check skipped: not an installed copy (/repo/plugins/autonomous)",
+        ]);
+        expect(notices(dir)[1]).toContain("skipped");
+    });
+});
+
+describe("runLoop stop before its files are removed", () => {
+    const REPLACED =
+        "autonomous 2.7.0 was replaced 13 days ago and its files are removed tomorrow; run /autonomous:loop --apply";
+
+    const HEDGED =
+        "autonomous 2.7.0 may have been replaced 13 days ago, so its files may be removed soon; run /autonomous:loop --apply";
+
+    it("stops after its next iteration when the mark is 13 days old (thirteen days without a restart)", async () => {
+        const dir = state();
+        const mark = new Date(NOW.getTime() - 13 * DAY_MS + 5 * MINUTE_MS);
+        const h = checking(dir, updates(ran(updateResult("installed"))), 9, {
+            orphanedAt: () => Promise.resolve(mark),
+        });
+        expect(await runLoop(h.io)).toBe(0);
+        expect(h.iterations()).toBe(2);
+        expect(notices(dir)[0]).toBe("09:00 ⏸ nothing to launch · next 09:05");
+        expect(notices(dir).slice(-2)).toEqual([
+            "09:05 ⏸ nothing to launch · next 09:15",
+            `09:05 ■ loop stopped: ${REPLACED}`,
+        ]);
+        expect(existsSync(join(dir, "loop.lock"))).toBe(false);
+    });
+
+    it("ends a wait longer than the time left at 13 days (an interval longer than the time left)", async () => {
+        const dir = state();
+        const mark = new Date(NOW.getTime() - 12 * DAY_MS + 30 * MINUTE_MS);
+        const h = checking(dir, updates(ran(updateResult("installed"))), 9, {
+            intervalMs: () => 2 * DAY_MS,
+            orphanedAt: () => Promise.resolve(mark),
+        });
+        await runLoop(h.io);
+        expect(h.iterations()).toBe(2);
+        expect(h.clock.now.getTime() - mark.getTime()).toBe(13 * DAY_MS);
+        expect(notices(dir)[0]).toBe("09:00 ⏸ nothing to launch · next 09:30");
+        expect(notices(dir).at(-1)).toBe(`09:30 ■ loop stopped: ${REPLACED}`);
+    });
+
+    it("counts from the first check that found another version without a mark (no mark on the directory)", async () => {
+        const dir = state();
+        const answers = updates(ran(updateResult("current")), ran(updateResult("installed")));
+        const h = checking(dir, answers, 9, { intervalMs: () => 13 * DAY_MS });
+        await runLoop(h.io);
+        expect(h.iterations()).toBe(3);
+        expect(notices(dir).at(-1)).toBe(`09:00 ■ loop stopped: ${HEDGED}`);
+    });
+
+    it("stops with checks turned off (update checks turned off)", async () => {
+        const dir = state();
+        const answers = updates(ran(updateResult("installed")));
+        const h = checking(dir, answers, 9, {
+            updateMinutes: () => 0,
+            orphanedAt: () => Promise.resolve(new Date(NOW.getTime() - 13 * DAY_MS)),
+        });
+        await runLoop(h.io);
+        expect(answers.calls).toEqual([]);
+        expect(notices(dir)).toEqual([summary(), `09:00 ■ loop stopped: ${REPLACED}`]);
+    });
+
+    it("counts a mark that cannot be read as none, and names no version it does not know", async () => {
+        const dir = state();
+        const answers = updates(ran(updateResult("installed")));
+        const h = checking(dir, answers, 9, {
+            version: null,
+            intervalMs: () => 13 * DAY_MS,
+            orphanedAt: () => Promise.reject(new Error("EACCES")),
+        });
+        await runLoop(h.io);
+        expect(h.iterations()).toBe(2);
+        expect(notices(dir).at(-1)).toBe(
+            "09:00 ■ loop stopped: autonomous may have been replaced 13 days ago, so its files may be removed soon; run /autonomous:loop --apply",
+        );
+    });
+});
+
+describe("runLoop recorded arguments", () => {
+    const flags = {
+        apply: true,
+        force: false,
+        json: false,
+        grills: undefined,
+        parallel: 3,
+        interval: undefined,
+    };
+
+    it("records the loop's flags once it holds the lock, replacing an earlier loop's (arguments of the live loop)", async () => {
+        const dir = state();
+        writeFileSync(
+            join(dir, "loop.args.json"),
+            JSON.stringify({ args: ["--apply", "--force"] }),
+        );
+        let during: string[] | null = null;
+        const h = harness(
+            dir,
+            async (n) => {
+                during = await readLoopArgs(dir);
+                return outcomes("wait")(n);
+            },
+            1,
+            { args: loopFlags(flags) },
+        );
+        await runLoop(h.io);
+        expect(during).toEqual(["--apply", "--parallel", "3"]);
+    });
+
+    it("stops with a runner error when the arguments cannot be written", async () => {
+        const dir = state();
+        mkdirSync(join(dir, "loop.args.json", "taken"), { recursive: true });
+        const h = harness(dir, outcomes("wait"), 1, { args: loopFlags(flags) });
+        expect(await runLoop(h.io)).toBe(1);
+        expect(h.iterations()).toBe(0);
+        expect(notices(dir).at(-1)).toMatch(/^09:00 ■ loop stopped: runner error: /);
     });
 });

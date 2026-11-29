@@ -88,6 +88,9 @@ function args(discard: string, releaseWorkspace = false): RunArgs {
         notices: undefined,
         triageQuestions: false,
         stopLoop: false,
+        updateCheck: false,
+        acceptHold: undefined,
+        restartLoop: false,
     };
 }
 

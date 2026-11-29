@@ -201,7 +201,10 @@ describe("capacity: not evaluable", () => {
     });
 
     it("reads the limits from the loaded configuration", async () => {
-        const settings = { ...config(), runner: { grills: 3, parallel: 4, intervalMinutes: 5 } };
+        const settings = {
+            ...config(),
+            runner: { grills: 3, parallel: 4, intervalMinutes: 5, updateCheckMinutes: 60 },
+        };
         const result = await capacityStep.run(capacityContext({ config: settings }));
         expect(result.data?.grill.limit).toBe(3);
         expect(result.data?.work.limit).toBe(4);

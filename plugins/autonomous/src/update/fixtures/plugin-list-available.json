@@ -1,0 +1,54 @@
+{
+    "installed": [
+        {
+            "id": "autonomous@daily-agentic-task-force",
+            "version": "2.7.0",
+            "scope": "user",
+            "enabled": true,
+            "installPath": "/home/user/.claude/plugins/cache/daily-agentic-task-force/autonomous/2.7.0",
+            "installedAt": "2026-09-28T15:29:20.413Z",
+            "lastUpdated": "2026-11-28T19:06:41.046Z",
+            "projectEnabled": false
+        },
+        {
+            "id": "beads@beads-marketplace",
+            "version": "1.3.4",
+            "scope": "user",
+            "enabled": true,
+            "installPath": "/home/user/.claude/plugins/cache/beads-marketplace/beads/1.3.4",
+            "installedAt": "2026-03-24T18:26:30.701Z",
+            "lastUpdated": "2026-11-04T19:58:09.845Z",
+            "projectEnabled": false
+        }
+    ],
+    "available": [
+        {
+            "pluginId": "42crunch-api-security-testing@claude-plugins-official",
+            "name": "42crunch-api-security-testing",
+            "description": "Automate API security directly in Claude Code with 42Crunch - automatically audit OpenAPI specs, detect vulnerabilities aligned with OWASP API Security risks (including BOLA/BFLA), and apply AI-powered fixes. Designed for AI-assisted development workflows, it provides continuous guardrails through an audit->scan->remediate->validate loop, ensuring APIs meet enterprise security standards before deployment.",
+            "marketplaceName": "claude-plugins-official",
+            "source": {
+                "source": "git-subdir",
+                "url": "https://github.com/42Crunch-AI/claude-plugins.git",
+                "path": "plugins/api-security-testing",
+                "ref": "v1.5.5",
+                "sha": "faf5305385de8afed9468904e8639be737aff39e"
+            },
+            "installCount": 3474
+        },
+        {
+            "pluginId": "adobe-for-creativity@claude-plugins-official",
+            "name": "adobe-for-creativity",
+            "description": "Harness Adobe's creative AI-powered tools to edit images, automate design workflows, and bring creative visions to life — from background removal to vectorization and professional retouching.",
+            "marketplaceName": "claude-plugins-official",
+            "source": {
+                "source": "git-subdir",
+                "url": "https://github.com/adobe/skills.git",
+                "path": "plugins/creative-cloud/adobe-for-creativity",
+                "ref": "main",
+                "sha": "0f487c9b1b98d8e62dfc80ee4d28b29f5471261f"
+            },
+            "installCount": 3986
+        }
+    ]
+}

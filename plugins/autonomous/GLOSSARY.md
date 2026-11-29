@@ -316,7 +316,30 @@ _Avoid_: watch, daemon
 **Iteration**:
 One pass of the loop: it brings the open attempts up to date and then launches
 at most one session, into a free slot.
-_Avoid_: tick, cycle
+_Avoid_: tick, cycle, round
+
+**Update check**:
+A look for the latest released version of the plugin, which it installs. It
+runs when a person starts the runner, and then at a fixed cadence between two
+iterations of the loop, never during one. When the installed version differs
+from the one the loop runs, it asks for a loop restart, and the loop keeps
+going on its own version until one happens.
+_Avoid_: upgrade, self-update
+
+**Loop restart**:
+Stopping the live loop and starting it again on the installed version of the
+plugin, with the arguments it was started with except those given anew. It
+never starts a loop when none is alive
+([ADR 0010](docs/adr/0010-the-relaying-session-restarts-the-loop.md)).
+_Avoid_: reload, relaunch
+
+**Update hold**:
+A release's declaration that a person must accept it before a loop moves to
+it, with the reason. A loop that finds one not yet accepted on its machine
+announces it and waits. A person accepts it when they start or restart the
+loop, once per machine. It holds the loop's runner back, not the stage sessions
+the loop launches, which load the installed copy.
+_Avoid_: breaking change, manual upgrade
 
 **Grill slot**:
 A slot occupied by an attempt of the grill stage. Grill slots have their own

@@ -1,0 +1,14 @@
+[
+    {
+        "name": "beads-marketplace",
+        "source": "github",
+        "repo": "gastownhall/beads",
+        "installLocation": "/home/user/.claude/plugins/marketplaces/beads-marketplace"
+    },
+    {
+        "name": "daily-agentic-task-force",
+        "source": "github",
+        "repo": "pabloimrik17/daily-agentic-task-force",
+        "installLocation": "/home/user/.claude/plugins/marketplaces/daily-agentic-task-force"
+    }
+]
