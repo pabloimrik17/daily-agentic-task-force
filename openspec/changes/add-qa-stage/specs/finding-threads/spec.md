@@ -59,7 +59,7 @@ The record of a `qa` attempt SHALL link one entry to every open thread carrying 
 
 ### Requirement: A QA resolves the threads addressed to it that it accounts for
 
-For an attempt of QA, publish mode SHALL resolve a thread carrying `for=qa` when its entry is accounted for: fixed, with its commit, refuted because its scenario passed with QA evidence, dismissed with a reason, or deferred to a created follow-up task. It SHALL leave it open when the entry is blocked, passed on, a doubt, or deferred to a follow-up task only proposed.
+For an attempt of QA, publish mode SHALL resolve a thread carrying `for=qa` when its entry is accounted for: fixed, with its commit, refuted because its scenario passed with QA evidence, dismissed with a reason, or deferred to a created follow-up task. It SHALL leave it open when the entry is blocked, a doubt, or deferred to a follow-up task only proposed.
 
 #### Scenario: Passed-on finding that does not reproduce
 
@@ -76,23 +76,13 @@ For an attempt of QA, publish mode SHALL resolve a thread carrying `for=qa` when
 - **WHEN** the entry linked to a thread carrying `for=qa` is blocked
 - **THEN** the thread gains a reply and stays open
 
-### Requirement: A QA passes findings on to external review
+### Requirement: A QA passes no finding on
 
-A finding a QA passes on SHALL be addressed to external review: its thread is open, shows `#external-review` and carries the marker `for=external-review`. A `qa` attempt's record that passes a finding on to any other stage SHALL publish nothing, and the report SHALL name the entry and the destination.
+A `qa` attempt's record that passes a finding on to any stage SHALL publish nothing, and the report SHALL name the entry and the destination. A QA fixes a finding, is blocked by it, or defers it to a follow-up task.
 
 #### Scenario: Passed on by a QA
 
 - **WHEN** a `qa` attempt's record passes a finding on to external review
-- **THEN** its thread is open, shows `#external-review` and carries `for=external-review`
-
-#### Scenario: Thread addressed to QA passed on again
-
-- **WHEN** an entry linked to a thread carrying `for=qa` is passed on to external review
-- **THEN** the thread gains a reply that shows `#external-review` and carries `for=external-review`, and stays open
-
-#### Scenario: Passed on to an earlier stage
-
-- **WHEN** a `qa` attempt's record passes a finding on to code review
 - **THEN** nothing is posted, the report names the entry and the destination, and the mode exits with code 3
 
 ## MODIFIED Requirements

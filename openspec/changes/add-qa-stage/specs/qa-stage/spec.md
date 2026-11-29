@@ -369,22 +369,22 @@ The prompt SHALL tell the agent to have a teammate who ran no scenario try to re
 
 ### Requirement: Failures go through the adversarial review
 
-The prompt SHALL tell the agent to run one review round of the adversarial review with: the scenarios that failed as the report, with no reviewer of its own; the definition and the proposal as references; external review as the only later review; `findings.json` in the attempt's directory as the record; and whether a human follows it from the autonomy.
+The prompt SHALL tell the agent to run one review round of the adversarial review with: the scenarios that failed as the report, with no reviewer of its own; the definition and the proposal as references; no later review; `findings.json` in the attempt's directory as the record; and whether a human follows it from the autonomy.
 
 #### Scenario: Parameters named
 
 - **WHEN** a QA prompt is written
-- **THEN** it names the report, the references, external review as the only later review, and the record `findings.json`
+- **THEN** it names the report, the references, no later review, and the record `findings.json`
 
 #### Scenario: Nothing failed
 
 - **WHEN** every scenario passes its verdict check
 - **THEN** the record holds no finding, no refutation runs, and publish mode still runs on that record
 
-#### Scenario: Regression is never passed on
+#### Scenario: Nothing is passed on
 
-- **WHEN** a scenario fails on the head and not on the base
-- **THEN** the finding is not passed on to external review: it is fixed or blocks the stage
+- **WHEN** a finding of a QA survives its refutation
+- **THEN** it is fixed, blocks the stage, or, when it fails the same on the base, goes to a proposed follow-up task: it is never passed on to another stage
 
 ### Requirement: Refutation by reproduction and the fix check
 

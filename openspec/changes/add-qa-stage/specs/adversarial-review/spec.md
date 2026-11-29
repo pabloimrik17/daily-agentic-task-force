@@ -17,7 +17,7 @@ The skill SHALL take from its caller: the subject of the review, the references 
 #### Scenario: QA as caller
 
 - **WHEN** the QA stage inlines the skill
-- **THEN** its own prompt supplies the scenarios that failed as the report, with no reporter of its own, the definition and the proposal as references, external review as the only later review, `findings.json` for the record, and whether a human follows the review from the autonomy
+- **THEN** its own prompt supplies the scenarios that failed as the report, with no reporter of its own, the definition and the proposal as references, no later review, `findings.json` for the record, and whether a human follows the review from the autonomy
 
 ### Requirement: The refutation
 

@@ -88,7 +88,7 @@ The QA comment SHALL be in English and SHALL open with the stage and its emoji, 
 
 ### Requirement: Each scenario shows its steps, verdict and evidence
 
-After the table, the QA comment SHALL show every scenario of the record: its title, where it comes from, the steps its end user takes, the expected result, the verdict and its QA evidence. An image SHALL show in place, a GIF animated and a video as a player. API and terminal evidence SHALL be shown as text: the request and the response, or the command and its output, cut to the part that proves the verdict.
+After the table, the QA comment SHALL show every scenario of the record: its title, where it comes from, the steps its end user takes, the expected result, the verdict and its QA evidence. An image SHALL show in place, a GIF animated and a video as a player. API and terminal evidence SHALL be shown as an image that marks what proves the verdict, and as text, cut to that part, only when no image of it could be made.
 
 #### Scenario: Scenario from an acceptance criterion
 
@@ -97,8 +97,18 @@ After the table, the QA comment SHALL show every scenario of the record: its tit
 
 #### Scenario: API evidence
 
-- **WHEN** a scenario's evidence is a request and its response
-- **THEN** the comment shows the method, the path, the status and the part of the body the expected result names, as text
+- **WHEN** a scenario's evidence is an image of a request and its response
+- **THEN** the comment shows it in place, with the method, the path, the status and the asserted part of the body marked
+
+#### Scenario: Terminal evidence
+
+- **WHEN** a scenario's evidence is a capture of a terminal session with the relevant output marked
+- **THEN** the comment shows it in place, and a recording of the flow as an animated GIF when the record holds one
+
+#### Scenario: No image could be made
+
+- **WHEN** a scenario's evidence is a request and its response as text, and the record says which tool was missing to make an image
+- **THEN** the comment shows the method, the path, the status and the part of the body the expected result names, as text, and names that tool
 
 #### Scenario: Scenario not run
 

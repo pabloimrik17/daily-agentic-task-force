@@ -29,7 +29,7 @@
 ## 6. Persist, publish and log modes
 
 - [ ] 6.1 Accept `qa` attempts in persist mode, with the header `autonomous · qa · <attempt-id> · stage summary saved`. Verify with `persist.test.ts`, every existing test unchanged plus one per new scenario.
-- [ ] 6.2 Accept `qa` attempts in publish mode: a QA's own findings and resolutions, the threads addressed to QA, and what it passes on to external review. Verify with `publish.test.ts` and `record.test.ts`, one test per scenario of the finding-threads deltas.
+- [ ] 6.2 Accept `qa` attempts in publish mode: a QA's own findings and resolutions, the threads addressed to QA, and the refusal of a record that passes a finding on. Verify with `publish.test.ts` and `record.test.ts`, one test per scenario of the finding-threads deltas.
 - [ ] 6.3 Accept `qa` attempts in log mode, requiring the published QA comment and a link to it in the entry. Verify with the log mode tests, one per scenario of the autonomous-run delta "Log mode".
 
 ## 7. The qa skill
