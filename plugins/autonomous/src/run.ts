@@ -413,7 +413,7 @@ function runRestartLoopMode(args: RunArgs, deps: MainDeps): Promise<number> {
 
 // Design D9: a check that found the run lock held, during an iteration, runs again once the
 // loop has ended, so the start line names the installed copy.
-function restartChecks(deps: MainDeps): Pick<RestartIo, "updateCheck" | "recheck"> {
+function restartChecks(deps: MainDeps): Pick<RestartIo, "updateCheck" | "recheck" | "recheckDue"> {
     let lockHeld = false;
     const refused = (error: string) => {
         lockHeld = true;
@@ -422,6 +422,7 @@ function restartChecks(deps: MainDeps): Pick<RestartIo, "updateCheck" | "recheck
     return {
         updateCheck: () => updateCheck(deps, APPLY_CHECK, false, refused),
         recheck: () => (lockHeld ? updateCheck(deps, APPLY_CHECK) : Promise.resolve(null)),
+        recheckDue: () => lockHeld,
     };
 }
 

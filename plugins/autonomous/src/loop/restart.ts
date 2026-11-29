@@ -1,13 +1,15 @@
 // `--restart-loop` (spec autonomous-loop, "Restarting the loop"; design D9): checks for an
 // update, sends the live loop one SIGTERM, waits for it to end, checks again when the run lock
 // kept the first check from running, and prints the line that starts it again, on the loop's
-// previous copy when that check found a hold. It starts nothing itself: the command runs the `start:` line. Like
-// `--stop-loop` it signals once, never twice, and leaves a stale lock for the next loop.
+// previous copy when that check found a hold or the 9 minutes leave no room for it. It starts
+// nothing itself: the command runs the `start:` line. Like `--stop-loop` it signals once, never
+// twice, and leaves a stale lock for the next loop.
 
 import { join } from "node:path";
 
 import { parseArgs } from "../args.ts";
 import { loopIsAlive, readLoopLock } from "../attempts/lock.ts";
+import { CLI_TIMEOUT_MS } from "../exec.ts";
 import { shellQuote } from "../sessions/aoe.ts";
 import { rootHeldLine } from "../update/check.ts";
 import { pendingHolds, readAcceptedHolds, readDeclaredHolds } from "../update/holds.ts";
@@ -18,6 +20,9 @@ import type { Wait } from "./signals.ts";
 
 export const RESTART_POLL_MS = 250;
 export const RESTART_WAIT_MS = 9 * 60_000;
+
+// The longest second check: an --apply check makes at most four `claude` calls.
+const RECHECK_MS = 4 * CLI_TIMEOUT_MS;
 
 const NOT_RUNNING_EXIT_CODE = 2;
 const FAILED_EXIT_CODE = 1;
@@ -32,6 +37,7 @@ export interface RestartIo {
     given: LoopFlags; // apply, force and json are true only when given; the valued flags are undefined when not
     updateCheck: () => Promise<UpdateCheck>; // one check with --apply, under the run lock
     recheck?: () => Promise<UpdateCheck | null>; // once the loop has ended: the check again when the first found the run lock held, else null
+    recheckDue?: () => boolean; // whether recheck runs a check, after the first one; absent, it runs after any skipped first check
 }
 
 function failed(io: RestartIo, message: string): number {
@@ -111,23 +117,24 @@ function startLine(root: string, flags: LoopFlags): string {
     return `start: bun ${script} --loop ${loopFlags(flags).join(" ")}`;
 }
 
-// The wait counts from the restart's start: `left` is what the update check did not use.
+// The wait counts from the restart's start: `deadline` is 9 minutes after it, the update check
+// included.
 async function stopAndStart(
     pid: number,
     check: UpdateCheck,
     flags: LoopFlags,
     io: RestartIo,
-    left: number,
+    deadline: number,
 ) {
     const sent = send(pid, io);
     if (sent !== undefined) {
         return sent;
     }
-    if (!(await ended(io, left))) {
+    if (!(await ended(io, deadline - io.now().getTime()))) {
         io.stdout("loop restart: the loop did not stop within 9 minutes; nothing started");
         return FAILED_EXIT_CODE;
     }
-    return startAfterStop(check, flags, io);
+    return startAfterStop(check, flags, io, deadline);
 }
 
 // A pending hold waits for a person whatever the outcome: an off, skipped or failed check that
@@ -170,8 +177,27 @@ async function startPrevious(check: UpdateCheck, flags: LoopFlags, io: RestartIo
     return 0;
 }
 
-async function startAfterStop(check: UpdateCheck, flags: LoopFlags, io: RestartIo) {
+function recheckDue(check: UpdateCheck, io: RestartIo): boolean {
+    return io.recheck !== undefined && (io.recheckDue?.() ?? check.outcome === "skipped");
+}
+
+// The second check, due when the first found the run lock held, runs only when what is left of
+// the 9 minutes holds its longest run, so the command ends within the Bash limit.
+function noTimeToCheckAgain(check: UpdateCheck, io: RestartIo, deadline: number): boolean {
+    return recheckDue(check, io) && deadline - io.now().getTime() < RECHECK_MS;
+}
+
+async function startAfterStop(
+    check: UpdateCheck,
+    flags: LoopFlags,
+    io: RestartIo,
+    deadline: number,
+) {
     io.stdout("loop stopped");
+    if (noTimeToCheckAgain(check, io, deadline)) {
+        io.stdout("loop restart: no time left to check again; starting the previous version");
+        return startPrevious(check, flags, io);
+    }
     const again = await checkAgain(io);
     if (again !== null && waitsForYou(again)) {
         return startPrevious(check, flags, io);
@@ -189,7 +215,7 @@ async function restartOwner(pid: number, io: RestartIo): Promise<number> {
         io.stdout("loop restart: waiting for you; nothing stopped");
         return NOT_RUNNING_EXIT_CODE;
     }
-    return stopAndStart(pid, check, flags, io, RESTART_WAIT_MS - (io.now().getTime() - started));
+    return stopAndStart(pid, check, flags, io, started + RESTART_WAIT_MS);
 }
 
 export async function restartLoop(io: RestartIo): Promise<number> {

@@ -222,6 +222,15 @@ When its first update check did not run because the run lock was held, `--restar
 - **WHEN** `--restart-loop` runs from 2.7.0 while the loop's iteration holds the run lock, 2.8.0 is installed, and the loop ends
 - **THEN** its first check is skipped, it checks again once the loop has ended, and it prints `start:` and a command that runs the step runner of 2.8.0
 
+### Requirement: No time left for the check after an iteration
+
+`--restart-loop` SHALL run its check after an iteration only when at least 8 minutes remain of the 9 minutes after the restart began, the longest an update check with `--apply` takes. Otherwise it SHALL print `loop restart: no time left to check again; starting the previous version` and start the loop again on its previous version as for a hold found after an iteration.
+
+#### Scenario: Iteration that ends late in the restart
+
+- **WHEN** `--restart-loop` ran its first check while the run lock was held, the loop recorded that it runs from 2.7.0, and the loop ends less than 8 minutes before 9 minutes after the restart began
+- **THEN** it runs no second check, prints `loop restart: no time left to check again; starting the previous version` and `start:` with a command that runs the step runner of 2.7.0, and exits with code 0
+
 ### Requirement: A hold found after an iteration
 
 When the check `--restart-loop` runs once the loop has ended reports a pending hold, it SHALL start the loop again on its previous version: it SHALL print the start line of the directory the loop recorded, or of its own directory when none is recorded, and exit with code 0. When that copy declares a pending hold too, it SHALL print `loop restart: waiting for you; the loop stopped and nothing started` instead of a start line and exit with code 2.

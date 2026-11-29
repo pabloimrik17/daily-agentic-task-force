@@ -844,9 +844,12 @@ first. It then prints `loop stopped` and `start: <command>`, the command that
 runs the step runner of the installed copy with `--loop` and the arguments, or
 of its own copy when the check found no other version. When the first check was
 skipped because an iteration held the run lock, it checks again after
-`loop stopped`, prints that line and takes the copy from it; a pending hold
-then starts the loop again on its previous version, the copy recorded in
-`loop.args.json` or, when none is recorded, its own. When that copy declares a
+`loop stopped`, prints that line and takes the copy from it. That check runs
+only when 8 minutes of the 9 are left, its longest run; otherwise it prints
+`loop restart: no time left to check again; starting the previous version`.
+Either a pending hold or no time left starts the loop again on its previous
+version, the copy recorded in `loop.args.json` or, when none is recorded, its
+own. When that copy declares a
 pending hold too, nothing starts, and `/autonomous:loop --apply` asks it. It
 starts nothing itself.
 A recorded `--force` or `--json` cannot be dropped by a restart.
@@ -863,6 +866,7 @@ start: bun '/home/user/.claude/plugins/cache/daily-agentic-task-force/autonomous
 | `loop stopped: not running`, then `start one with /autonomous:loop --apply`                                     | 2         | No live loop; nothing was installed or signalled                                |
 | The held line, then `loop restart: waiting for you; nothing stopped`                                            | 2         | A hold is pending; the loop keeps running                                       |
 | `loop stopped`, the held line, then `start: …`                                                                  | 0         | A hold found after the loop ended; the previous version starts                  |
+| `loop stopped`, `loop restart: no time left to check again; starting the previous version`, then `start: …`     | 0         | No time left for a second check; the previous version starts                    |
 | `loop stopped`, the held line, then `loop restart: waiting for you; the loop stopped and nothing started`       | 2         | A hold found after the loop ended, the previous copy holds too; nothing started |
 | `loop restart: the loop did not stop within 9 minutes; nothing started`                                         | 1         | The loop was still alive after the wait; nothing started                        |
 | `cannot restart the loop: its lock names no owner (a loop still starting, or a damaged lock)` on standard error | 1         | The lock has no readable owner                                                  |
