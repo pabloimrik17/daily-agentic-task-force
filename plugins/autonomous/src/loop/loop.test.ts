@@ -811,11 +811,26 @@ describe("runLoop stop before its files are removed", () => {
         });
         expect(await runLoop(h.io)).toBe(0);
         expect(h.iterations()).toBe(2);
+        expect(notices(dir)[0]).toBe("09:00 ⏸ nothing to launch · next 09:05");
         expect(notices(dir).slice(-2)).toEqual([
-            "09:10 ⏸ nothing to launch · next 09:20",
-            `09:10 ■ loop stopped: ${REPLACED}`,
+            "09:05 ⏸ nothing to launch · next 09:15",
+            `09:05 ■ loop stopped: ${REPLACED}`,
         ]);
         expect(existsSync(join(dir, "loop.lock"))).toBe(false);
+    });
+
+    it("ends a wait longer than the time left at 13 days (an interval longer than the time left)", async () => {
+        const dir = state();
+        const mark = new Date(NOW.getTime() - 12 * DAY_MS + 30 * MINUTE_MS);
+        const h = checking(dir, updates(ran(updateResult("installed"))), 9, {
+            intervalMs: () => 2 * DAY_MS,
+            orphanedAt: () => Promise.resolve(mark),
+        });
+        await runLoop(h.io);
+        expect(h.iterations()).toBe(2);
+        expect(h.clock.now.getTime() - mark.getTime()).toBe(13 * DAY_MS);
+        expect(notices(dir)[0]).toBe("09:00 ⏸ nothing to launch · next 09:30");
+        expect(notices(dir).at(-1)).toBe(`09:30 ■ loop stopped: ${REPLACED}`);
     });
 
     it("counts from the first check that found another version without a mark (no mark on the directory)", async () => {

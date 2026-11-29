@@ -170,9 +170,9 @@ function checkNotices(check: UpdateCheck, memory: UpdateMemory, at: Date, time: 
     ];
 }
 
-// Returns the interval the loop then waits: the summary line's next time is read from the same
-// value, taken after the update check.
-async function iteration(io: LoopIo, stop: AbortSignal, memory: UpdateMemory): Promise<number> {
+// Returns the wait that follows, and the stop reason before removal, if any: the summary line's
+// next time is read from the same wait, taken after the update check.
+async function iteration(io: LoopIo, stop: AbortSignal, memory: UpdateMemory): Promise<Removal> {
     const report = await io.iterate();
     await appendLog(io.state, io.json ? JSON.stringify(report) : `${io.render(report)}\n`);
     const stuck = stuckNotices(report, await readStuck(io.state));
@@ -181,14 +181,12 @@ async function iteration(io: LoopIo, stop: AbortSignal, memory: UpdateMemory): P
     }
     const check = stop.aborted ? null : await runCheck(io, memory);
     const ended = io.now();
-    const interval = io.intervalMs();
-    const times = {
-        ended: io.formatTime(ended),
-        next: io.formatTime(new Date(ended.getTime() + interval)),
-    };
-    const updates = check === null ? [] : checkNotices(check, memory, ended, times.ended);
+    const time = io.formatTime(ended);
+    const updates = check === null ? [] : checkNotices(check, memory, ended, time);
+    const next = await removal(io, memory, ended, io.intervalMs());
+    const times = { ended: time, next: io.formatTime(new Date(ended.getTime() + next.waitMs)) };
     await appendNotices(io.state, [...iterationNotices(report, stuck.notices, times), ...updates]);
-    return interval;
+    return next;
 }
 
 // Design D11: a mark that cannot be read counts as none.
@@ -200,18 +198,32 @@ async function readMark(io: LoopIo): Promise<Date | null> {
     }
 }
 
-// The stop reason once the loop's directory is 13 days replaced, else null. Without a mark the
-// date is the loop's own first sighting of another version, so the reason is hedged.
-async function removalReason(io: LoopIo, memory: UpdateMemory): Promise<string | null> {
+interface Removal {
+    reason: string | null;
+    waitMs: number;
+}
+
+// The stop reason once the loop's directory is 13 days replaced, else null, and the wait after
+// the iteration, cut to the time left until then. Without a mark the date is the loop's own first
+// sighting of another version, so the reason is hedged.
+async function removal(
+    io: LoopIo,
+    memory: UpdateMemory,
+    at: Date,
+    interval: number,
+): Promise<Removal> {
     const mark = await readMark(io);
     const replaced = mark ?? memory.firstOther;
-    if (replaced === null || io.now().getTime() - replaced.getTime() < REPLACED_STOP_MS) {
-        return null;
+    const leftMs =
+        replaced === null ? Infinity : replaced.getTime() + REPLACED_STOP_MS - at.getTime();
+    if (leftMs > 0) {
+        return { reason: null, waitMs: Math.min(interval, leftMs) };
     }
-    return replacedReason(io.version, mark !== null);
+    return { reason: replacedReason(io.version, mark !== null), waitMs: interval };
 }
 
 // A stop request ends the wait at once; during an iteration it is seen when the iteration ends.
+// The wait ends early when the stop before removal falls within it, so no interval outlasts it.
 async function repeat(io: LoopIo, stop: AbortSignal): Promise<string> {
     const memory: UpdateMemory = {
         lastCheck: null,
@@ -221,15 +233,14 @@ async function repeat(io: LoopIo, stop: AbortSignal): Promise<string> {
         firstOther: null,
     };
     while (!stop.aborted) {
-        const interval = await iteration(io, stop, memory);
+        const next = await iteration(io, stop, memory);
         if (stop.aborted) {
             break;
         }
-        const removal = await removalReason(io, memory);
-        if (removal !== null) {
-            return removal;
+        if (next.reason !== null) {
+            return next.reason;
         }
-        await io.wait(interval, stop);
+        await io.wait(next.waitMs, stop);
     }
     return String(stop.reason);
 }

@@ -643,7 +643,8 @@ later ones record nothing.
 **The loop stops before its files go.** Claude Code removes a replaced version's
 files 14 days after it marks them. A loop whose own directory was replaced 13
 days ago stops when its iteration ends, as a stop request does, whether update
-checks are on or off, and records:
+checks are on or off. A wait that would pass that point ends there, however long
+the interval, and the loop records:
 
 ```text
 11:02 ■ loop stopped: autonomous 2.7.0 was replaced 13 days ago and its files are removed tomorrow; run /autonomous:loop --apply
