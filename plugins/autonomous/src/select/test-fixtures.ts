@@ -1,8 +1,26 @@
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { vi } from "vitest";
+
 import type { RunArgs } from "../args.ts";
 import type { AutonomousConfig, ConfigLoad, Source } from "../config.ts";
 import type { Exec } from "../exec.ts";
-import { task, trackers, triageContext } from "../label-triage/test-fixtures.ts";
+import { config, task, trackers, triageContext } from "../label-triage/test-fixtures.ts";
+import type {
+    CheckRun,
+    PullRequest,
+    PullRequests,
+    PullRequestsFactory,
+    ReviewThread,
+} from "../pull-request/port.ts";
+import { NOW } from "../quota-gate/test-fixtures.ts";
+import type { Result } from "../result.ts";
+import { HEAD, prState } from "../review-bots/test-fixtures.ts";
 import type { RunContext, StepResult } from "../runner.ts";
+import { STAGES } from "../stages/registry.ts";
 import type { Candidate, SelectionExec, SelectionRequest, WorkReader, WorkTask } from "./types.ts";
 
 export function workTask(
@@ -22,6 +40,48 @@ export function workTask(
         repository: null,
         ...overrides,
     };
+}
+
+export const REPOSITORY = "repo";
+
+// Gives the task the signal its source infers the repository from.
+function located(listed: WorkTask): WorkTask {
+    if (listed.source === "linear") {
+        return { ...listed, project: REPOSITORY };
+    }
+    if (listed.source === "github") {
+        return { ...listed, repository: `owner/${REPOSITORY}` };
+    }
+    return { ...listed, labels: [...listed.labels, REPOSITORY] };
+}
+
+export interface SelectWorkspace {
+    root: string;
+    state: string;
+    remove(): Promise<void>;
+}
+
+export function selectWorkspace(): SelectWorkspace {
+    const root = mkdtempSync(join(tmpdir(), "select-root-"));
+    const state = mkdtempSync(join(tmpdir(), "select-state-"));
+    mkdirSync(join(root, REPOSITORY, ".git"), { recursive: true });
+    mkdirSync(join(root, REPOSITORY, "openspec"));
+    return {
+        root,
+        state,
+        remove: async () => {
+            await Promise.all(
+                [root, state].map((dir) => rm(dir, { recursive: true, force: true })),
+            );
+        },
+    };
+}
+
+// The caller restores the mocks.
+export function holdPrerequisites(): void {
+    for (const stage of STAGES.values()) {
+        vi.spyOn(stage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+    }
 }
 
 export function candidate(overrides: Partial<Candidate> = {}): Candidate {
@@ -69,6 +129,20 @@ export function fakeReader(
     };
 }
 
+export function locatedReader(
+    source: Source,
+    tasks: WorkTask[] | string,
+    calls: string[],
+    options: ReaderOptions = {},
+): WorkReader {
+    return fakeReader(
+        source,
+        typeof tasks === "string" ? tasks : tasks.map(located),
+        calls,
+        options,
+    );
+}
+
 // `chezmoi data` printing `data` as JSON, or failing with `data` when it is a string.
 export function fakeChezmoi(data: Record<string, unknown> | string, calls: string[]): Exec {
     return (args) => {
@@ -92,6 +166,66 @@ export function fakeSelection(
     return Object.assign(exec, { requests });
 }
 
+const PULL_REQUEST: PullRequest = {
+    number: 12,
+    url: "https://example.test/pull/12",
+    title: "Build the feature",
+};
+
+// Eighteen minutes before the run: a review bot with no check run has 12 of its 30 minutes left.
+const COMMITTED = new Date(NOW.getTime() - 18 * 60_000).toISOString();
+
+export interface PullRequestFacts {
+    found?: PullRequest | null | string; // what find answers; a string makes it fail with it
+    draft?: boolean;
+    readyError?: string;
+    checkRuns?: CheckRun[];
+    threads?: ReviewThread[];
+}
+
+// Pull requests over `facts`, logging each call to `calls` as "pr <method> <argument>". Marking a
+// draft ready takes effect at the run's time, as GitHub's ReadyForReviewEvent would.
+export function fakePullRequests(
+    calls: string[],
+    facts: PullRequestFacts = {},
+): PullRequestsFactory {
+    let draft = facts.draft ?? false;
+    let readyAt: string | null = null;
+    const answer = <T>(call: string, value: Result<T>): Promise<Result<T>> => {
+        calls.push(call);
+        return Promise.resolve(value);
+    };
+    const found = facts.found === undefined ? PULL_REQUEST : facts.found;
+    const port: Partial<PullRequests> = {
+        find: (branch) =>
+            answer(
+                `pr find ${branch}`,
+                typeof found === "string"
+                    ? { ok: false, error: found }
+                    : { ok: true, value: found },
+            ),
+        state: (number) =>
+            answer(`pr state ${number}`, {
+                ok: true,
+                value: prState({ draft, readyAt, head: { sha: HEAD, committedAt: COMMITTED } }),
+            }),
+        ready: (number) => {
+            if (facts.readyError !== undefined) {
+                return answer(`pr ready ${number}`, { ok: false, error: facts.readyError });
+            }
+            draft = false;
+            readyAt = NOW.toISOString();
+            return answer(`pr ready ${number}`, { ok: true, value: undefined });
+        },
+        checkRuns: (sha) =>
+            answer(`pr checkRuns ${sha}`, { ok: true, value: facts.checkRuns ?? [] }),
+        threads: (number) =>
+            answer(`pr threads ${number}`, { ok: true, value: facts.threads ?? [] }),
+        reviews: (number) => answer(`pr reviews ${number}`, { ok: true, value: [] }),
+    };
+    return () => port as PullRequests;
+}
+
 // A run context for the select step. Every reader, chezmoi and tracker call goes
 // to `calls`; the trackers are there only to show that the step never uses them.
 export function selectContext(options: {
@@ -102,10 +236,13 @@ export function selectContext(options: {
     config?: ConfigLoad | AutonomousConfig;
     results?: StepResult[];
     args?: Partial<RunArgs>;
+    workspace?: SelectWorkspace;
+    pullRequests?: PullRequestsFactory;
+    state?: string; // wins over the workspace's
 }): RunContext {
     const base = triageContext({
         trackers: trackers(options.calls, {}),
-        ...(options.config === undefined ? {} : { config: options.config }),
+        ...configOf(options.config, options.workspace),
         ...(options.args === undefined ? {} : { args: options.args }),
     });
     return {
@@ -113,6 +250,7 @@ export function selectContext(options: {
         results: options.results ?? [],
         io: {
             ...base.io,
+            ...(options.workspace === undefined ? {} : inertStageReaders(options.workspace)),
             chezmoi: options.chezmoi ?? fakeChezmoi({ machineType: "personal" }, options.calls),
             work: () => {
                 options.calls.push("work");
@@ -121,6 +259,37 @@ export function selectContext(options: {
             selection:
                 options.selection ??
                 fakeSelection(() => ({ ok: false, error: "selection was not expected" })),
+            ...(options.pullRequests === undefined ? {} : { pullRequests: options.pullRequests }),
+            ...(options.state === undefined ? {} : { state: options.state }),
         },
+    };
+}
+
+function configOf(
+    given: ConfigLoad | AutonomousConfig | undefined,
+    workspace: SelectWorkspace | undefined,
+): { config?: ConfigLoad | AutonomousConfig } {
+    if (workspace === undefined) {
+        return given === undefined ? {} : { config: given };
+    }
+    const settings = given ?? config();
+    return "schema" in settings
+        ? { config: { ...settings, workspace: { root: workspace.root } } }
+        : { config: settings };
+}
+
+// A stage environment needs these readers; with the prerequisites mocked, none is read.
+function inertStageReaders({ state }: SelectWorkspace): Partial<RunContext["io"]> {
+    const unread = () => Promise.reject(new Error("select's mocked prerequisites read nothing"));
+    const reader = (source: Source) => ({ source, read: unread });
+    return {
+        state,
+        context: () => ({
+            beads: reader("beads"),
+            github: reader("github"),
+            linear: reader("linear"),
+        }),
+        pullRequests: () =>
+            new Proxy({} as ReturnType<RunContext["io"]["pullRequests"]>, { get: () => unread }),
     };
 }

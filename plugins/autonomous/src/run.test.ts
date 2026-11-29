@@ -11,7 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { Answer } from "./args.ts";
 import { fakeSessions, fakeWorkspace, record, tempState } from "./attempts/test-fixtures.ts";
@@ -27,6 +27,7 @@ import { capacityStep } from "./capacity/step.ts";
 import { type AutonomousConfig, CONFIG_SCHEMA, EXAMPLE_PATH } from "./config.ts";
 import type { ContextReader } from "./context/types.ts";
 import { COLOURS, LABELS } from "./label-contract/contract.ts";
+import { grillMeStage } from "./stages/grill-me/stage.ts";
 import type { TriageQuestionsReport } from "./label-triage/questions-mode.ts";
 import {
     config,
@@ -49,7 +50,7 @@ import {
     startAttempt,
     trackersWith,
 } from "./persist/test-fixtures.ts";
-import type { ExecResult } from "./exec.ts";
+import type { Exec, ExecResult } from "./exec.ts";
 import type { PullRequests, ReviewThread } from "./pull-request/port.ts";
 import { FINDINGS_FILE, PUBLISH_RECEIPT_FILE } from "./publish/receipt.ts";
 import { CHANGE, DIFF, finding, recordText } from "./publish/test-fixtures.ts";
@@ -64,6 +65,7 @@ import {
     session,
     weekly,
 } from "./quota-gate/test-fixtures.ts";
+import { localeFromEnv, timeFormatter } from "./loop/time.ts";
 import { main, type MainDeps } from "./run.ts";
 import type {
     AnswerContext,
@@ -72,9 +74,23 @@ import type {
     HandoffQuestion,
     Step,
     StepOutcome,
+    StepResult,
 } from "./runner.ts";
 import { fakeChezmoi, fakeReader, fakeSelection, workTask } from "./select/test-fixtures.ts";
 import type { SelectData } from "./select/types.ts";
+import { ACCEPTED_FILE } from "./update/holds.ts";
+import {
+    applyAnswers,
+    copyPath,
+    dryAnswers,
+    fakeClaude,
+    resultLine,
+    MARKETPLACE_UPDATE,
+    PLUGIN_UPDATE,
+    stdout,
+    writeCopy,
+    writeMarketplace,
+} from "./update/fixtures/fake-cache.ts";
 
 function fakeStep(outcome: StepOutcome): Step<{ value: number }> {
     return {
@@ -125,6 +141,21 @@ function heldLock(): { dir: string; error: string } {
     return { dir, error };
 }
 
+// The copy every run checks unless the override names its own: an installed 2.7.0 that the
+// marketplace still offers, so a start check finds it current and the text report shows no line.
+const CACHE = state();
+const CURRENT_COPY = copyPath(CACHE, "2.7.0");
+let currentAnswers: Record<string, ExecResult | ExecResult[]> = {};
+beforeAll(async () => {
+    await writeCopy(CACHE, "2.7.0");
+    await writeMarketplace(CACHE, "2.7.0");
+    currentAnswers = {
+        ...(await dryAnswers(CACHE, "2.7.0")),
+        [PLUGIN_UPDATE]: stdout(await resultLine("plugin-update.json", CACHE)),
+    };
+});
+const currentClaude: Exec = (args) => fakeClaude(currentAnswers).exec(args);
+
 const ABSENT_CONFIG = join(tmpdir(), "autonomous-run-absent", "config.json");
 const ABSENT_HOME = join(tmpdir(), "autonomous-run-absent", "home");
 
@@ -170,6 +201,8 @@ function deps(steps: readonly Step[] | undefined, overrides: Partial<MainDeps> =
         signalLoop: () => {
             throw new Error("no signal was expected");
         },
+        claude: currentClaude,
+        copyDir: CURRENT_COPY,
         ...(steps === undefined ? {} : { steps }),
         ...overrides,
     };
@@ -217,6 +250,13 @@ describe("main", () => {
                 },
             ],
             outcome: "wait",
+            update: {
+                outcome: "current",
+                running: "2.7.0",
+                installed: "2.7.0",
+                holds: [],
+                line: "autonomous 2.7.0 is current",
+            },
         });
     });
 
@@ -713,10 +753,24 @@ describe("main with the real steps", () => {
     const dir = mkdtempSync(join(tmpdir(), "autonomous-steps-"));
     const configPath = join(dir, "config.json");
     copyFileSync(EXAMPLE_PATH, configPath);
-    // The example's workspace root, under the HOME of these runs: launch infers the repository
-    // before the stage's prerequisites.
+    // The repositories of the tasks `selecting` lists: select and launch infer them before the
+    // stage's prerequisites.
     mkdirSync(join(dir, "WebstormProjects", "dotfiles", ".git"), { recursive: true });
+    mkdirSync(join(dir, "WebstormProjects", "monolab", ".git"), { recursive: true });
     afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    // The HOME has no plugin registry, so the grill-me prerequisites fail. This makes them hold for
+    // select's check of the chosen task only: launch's own check then fails, as when the registry
+    // goes away between the two steps.
+    const holdInSelectOnly = () =>
+        vi.spyOn(grillMeStage, "prerequisites").mockResolvedValueOnce({ ok: true, context: {} });
+
+    const REGISTRY_REASON = () =>
+        `cannot read the plugin registry ${join(dir, ".claude", "plugins", "installed_plugins.json")}`;
 
     function empty(source: Tracker["source"]): Tracker {
         const unused = () => Promise.reject(new Error("unused"));
@@ -769,7 +823,11 @@ describe("main with the real steps", () => {
         return {
             chezmoi: fakeChezmoi({ machineType: "personal" }, calls),
             work: () => [
-                fakeReader("beads", [workTask("beads", "B-7", ["personal", "grill-me"])], calls),
+                fakeReader(
+                    "beads",
+                    [workTask("beads", "B-7", ["personal", "grill-me", "monolab"])],
+                    calls,
+                ),
                 fakeReader(
                     "linear",
                     [
@@ -790,8 +848,7 @@ describe("main with the real steps", () => {
         linear: empty("linear"),
     });
 
-    // A home without Claude Code's plugin registry, so launch waits on the grill-me prerequisites.
-    it("runs the five steps with the example configuration, launch waiting on the stage", async () => {
+    it("runs the example configuration up to select, which is not evaluable when the prerequisites cannot be read", async () => {
         let judged = 0;
         const calls: string[] = [];
         const { d, out, err } = deps(undefined, {
@@ -804,23 +861,48 @@ describe("main with the real steps", () => {
             },
             ...selecting(calls),
         });
-        expect(await main([], d)).toBe(2);
+        expect(await main(["--json"], d)).toBe(3);
         expect(err).toEqual([]);
         expect(judged).toBe(0);
+        const report = JSON.parse(out[0] as string) as {
+            outcome: string;
+            steps: StepResult<SelectData>[];
+        };
+        expect(report.outcome).toBe("not-evaluable");
+        expect(report.steps.map((s) => [s.step, s.outcome])).toEqual([
+            ["reconcile", "advance"],
+            ["capacity", "advance"],
+            ["quota-gate", "advance"],
+            ["label-triage", "advance"],
+            ["select", "not-evaluable"],
+        ]);
+        const select = report.steps[4]!;
+        expect(select.tier).toBe("llm");
+        expect(select.reasons).toEqual([expect.stringContaining(REGISTRY_REASON())]);
+        expect(select.data.selected).toBeNull();
+        expect(select.data.excluded).toEqual([]);
+    });
+
+    it("Launch never tries another task: launch waits on the stage when its prerequisites fail after select", async () => {
+        holdInSelectOnly();
+        const calls: string[] = [];
+        const { d, out } = deps(undefined, {
+            env: { AUTONOMOUS_CONFIG: configPath, HOME: dir },
+            ...capacity(),
+            trackers: emptyTrackers,
+            ...selecting(calls),
+        });
+        expect(await main([], d)).toBe(2);
         const text = out[0] as string;
         expect(text).toContain("outcome: wait");
-        expect(text).toContain("[reconcile] advance (code)");
-        expect(text).toContain("[capacity] advance (code)");
-        expect(text).toContain("[quota-gate] advance (code)");
-        expect(text).toContain("[label-triage] advance (code)");
         expect(text).toContain("[select] advance (llm)");
         expect(text).toContain("[launch] wait (code)");
-        expect(text).toContain(
-            `cannot read the plugin registry ${join(dir, ".claude", "plugins", "installed_plugins.json")}`,
-        );
+        expect(text).toContain(REGISTRY_REASON());
+        expect(calls.filter((call) => call.includes("detail:B-7"))).toEqual(["beads:detail:B-7"]);
     });
 
     it("runs reconcile, capacity, quota-gate, label-triage, select and launch, in that order", async () => {
+        holdInSelectOnly();
         const { d, out } = deps(undefined, {
             env: { AUTONOMOUS_CONFIG: configPath, HOME: dir },
             ...capacity(),
@@ -878,6 +960,7 @@ describe("main with the real steps", () => {
     });
 
     it("writes nothing and carries no question from the select step with --apply", async () => {
+        holdInSelectOnly();
         const calls: string[] = [];
         const { d, out } = deps(undefined, {
             env: { AUTONOMOUS_CONFIG: configPath, HOME: dir },
@@ -895,6 +978,7 @@ describe("main with the real steps", () => {
     });
 
     it("carries the select step's data in the --json report", async () => {
+        holdInSelectOnly();
         const calls: string[] = [];
         const { d, out } = deps(undefined, {
             env: { AUTONOMOUS_CONFIG: configPath, HOME: dir },
@@ -941,11 +1025,13 @@ describe("main with the real steps", () => {
             excluded: [],
             notEvaluated: ["github: dependencies"],
             comparison: { model: "sonnet", effort: "high" },
+            unreadable: null,
             readyToClose: [],
         } satisfies SelectData);
     });
 
     it("prints an autonomous.run.v2 document that names no entry group with --json", async () => {
+        holdInSelectOnly();
         const calls: string[] = [];
         const { d, out } = deps(undefined, {
             env: { AUTONOMOUS_CONFIG: configPath, HOME: dir },
@@ -1288,9 +1374,13 @@ describe("main --answer", () => {
             ],
         };
 
-        // launch waits: the home holds no plugin registry for the grill-me prerequisites.
+        // The grill-me prerequisites hold in select only: the home has no plugin registry, so launch
+        // waits.
+        vi.spyOn(grillMeStage, "prerequisites").mockResolvedValueOnce({ ok: true, context: {} });
         const run = deps(undefined, shared);
-        expect(await main(["--apply", "--json"], run.d)).toBe(2);
+        const exit = await main(["--apply", "--json"], run.d);
+        vi.restoreAllMocks();
+        expect(exit).toBe(2);
         const { handoff } = JSON.parse(run.out[0] as string) as {
             handoff?: { questions: HandoffQuestion[]; remaining: number };
         };
@@ -1451,12 +1541,12 @@ describe("main --transition", () => {
     });
 
     it("Task not in grill-me: exits 3 with the reason and no handoff", async () => {
-        const { d, out, calls } = transitionDeps(["personal", "AFK", "external-review"]);
+        const { d, out, calls } = transitionDeps(["personal", "AFK", "wrap-up"]);
         expect(await main(transitionArgs("--json"), d)).toBe(3);
         const report = documentOf(out);
         expect(report.outcome).toBe("not-evaluable");
         expect(report.reasons).toEqual([
-            "beads B-1 is in none of grill-me, proposal, implement, verify and code-review (labels [personal, AFK, external-review])",
+            "beads B-1 is in none of grill-me, proposal, implement, verify, code-review and external-review (labels [personal, AFK, wrap-up])",
         ]);
         expect(report).not.toHaveProperty("handoff");
         expect(calls).toEqual(["beads:readTask:B-1"]);
@@ -1798,6 +1888,16 @@ function fakePullRequests(log: string[]): PullRequests {
         reply: () => ok("reply", undefined),
         resolve: () => ok("resolve", undefined),
         unresolve: () => ok("unresolve", undefined),
+        state: () =>
+            ok("state", {
+                draft: false,
+                head: { sha: "0ddba11", committedAt: "2026-11-25T09:00:00Z" },
+                readyAt: null,
+            }),
+        ready: () => ok("ready", undefined),
+        checkRuns: () => ok("checkRuns", []),
+        reviews: () => ok("reviews", []),
+        dismiss: () => ok("dismiss", undefined),
     };
 }
 
@@ -1988,8 +2088,8 @@ describe("main --publish", () => {
     const PR_URL = "https://github.com/o/r/pull/7";
     const BRANCH = "feature/DOT-109-stage-session-manager";
 
-    function threadedPullRequest(log: string[]): PullRequests {
-        const threads: ReviewThread[] = [];
+    function threadedPullRequest(log: string[], seeded: readonly ReviewThread[]): PullRequests {
+        const threads: ReviewThread[] = structuredClone([...seeded]);
         const done = <T>(name: string, value: T) => {
             log.push(name);
             return Promise.resolve({ ok: true as const, value });
@@ -2031,6 +2131,18 @@ describe("main --publish", () => {
                 }
                 return done("resolve", undefined);
             },
+            reply: (id, body) => {
+                const found = threads.find((item) => item.id === id);
+                const at = found?.comments.length ?? 0;
+                found?.comments.push({
+                    id: `${id}-c${at}`,
+                    body,
+                    url: "",
+                    author: "me",
+                    createdAt: "",
+                });
+                return done("reply", undefined);
+            },
         };
     }
 
@@ -2055,8 +2167,9 @@ describe("main --publish", () => {
     }
 
     interface PublishSetup {
-        stage?: "code-review" | "verify";
+        stage?: "code-review" | "external-review" | "verify";
         record?: string | null;
+        threads?: ReviewThread[]; // already on the pull request
         ahead?: number;
         env?: Record<string, string>;
     }
@@ -2079,7 +2192,7 @@ describe("main --publish", () => {
         const log: string[] = [];
         const result = deps([fakeStep("advance")], {
             env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, ...options.env },
-            pullRequests: () => threadedPullRequest(log),
+            pullRequests: () => threadedPullRequest(log, options.threads ?? []),
             git: workspaceGit(options.ahead ?? 0),
             plannotatorIn: () => () =>
                 Promise.resolve({ ok: false, error: "plannotator CLI not found on PATH" }),
@@ -2097,6 +2210,54 @@ describe("main --publish", () => {
         expect(out[0]).toContain("autonomous publish");
         expect(out[0]).not.toContain("[fake]");
         expect(posted(log)).toEqual(["review", "resolve"]);
+        expect(existsSync(join(attempt, PUBLISH_RECEIPT_FILE))).toBe(true);
+    });
+
+    const EXTERNAL = "linear:DOT-121:external-review:1";
+
+    // A CodeRabbit thread, its first comment the bot's as GraphQL names it.
+    const botThread: ReviewThread = {
+        id: "B1",
+        path: "src/retry.ts",
+        subjectType: "LINE",
+        line: 12,
+        startLine: null,
+        side: "RIGHT",
+        resolved: false,
+        outdated: false,
+        comments: [
+            {
+                id: "B1-c0",
+                body: "The loop never stops.",
+                url: `${PR_URL}#B1`,
+                author: "coderabbitai",
+                createdAt: "",
+            },
+        ],
+    };
+
+    it("External review attempt published: runs no step, posts and reads back the replies, writes the receipt and exits 0", async () => {
+        const entry = finding({ reporters: [{ reviewer: "coderabbit", ids: [] }], thread: "B1" });
+        const { d, out, log, attempt } = await publishDeps({
+            stage: "external-review",
+            record: recordText([entry], { attempt: EXTERNAL }),
+            threads: [botThread],
+        });
+        expect(await main(["--apply", "--publish", EXTERNAL], d)).toBe(0);
+        expect(out[0]).toContain("autonomous publish");
+        expect(out[0]).not.toContain("[fake]");
+        expect(posted(log)).toEqual(["reply"]);
+        expect(existsSync(join(attempt, PUBLISH_RECEIPT_FILE))).toBe(true);
+    });
+
+    it("External review attempt: publish mode does not refuse it for its stage", async () => {
+        const { d, out, attempt } = await publishDeps({
+            stage: "external-review",
+            record: recordText([], { attempt: EXTERNAL }),
+        });
+        expect(await main(["--apply", "--publish", EXTERNAL, "--json"], d)).toBe(0);
+        const report = JSON.parse(out[0] as string) as { reasons: string[] };
+        expect(report.reasons).toEqual([]);
         expect(existsSync(join(attempt, PUBLISH_RECEIPT_FILE))).toBe(true);
     });
 
@@ -2274,6 +2435,7 @@ describe("main stage-session wiring", () => {
             steps: [],
             outcome: "not-evaluable",
             lock: { error },
+            update: null,
         });
     });
 
@@ -2487,6 +2649,7 @@ describe("main configuration defaults", () => {
         "runner.grills",
         "runner.parallel",
         "runner.intervalMinutes",
+        "runner.updateCheckMinutes",
     ];
 
     it("shows the defaulted keys in the text header and in the JSON", async () => {
@@ -2554,6 +2717,11 @@ describe("main --loop", () => {
 
     const read = (state: string, name: string) => readFileSync(join(state, name), "utf8");
 
+    // The loop formats in the machine's zone, and the locale of the runtime when the test's
+    // environment sets none, so the expectation is formatted the same way from NOW.
+    const clock = (minutes: number) =>
+        timeFormatter(localeFromEnv({}))(new Date(NOW.getTime() + minutes * 60_000));
+
     it("logs an iteration where every kind is full and prints nothing", async () => {
         const log: string[] = [];
         const stateDir = state();
@@ -2580,7 +2748,10 @@ describe("main --loop", () => {
         expect(entries).toHaveLength(2);
         expect(entries[0]).toContain("outcome: wait");
         expect(entries[0]).toContain("every kind of slot is full: grill slots 0/0, work slots 0/0");
-        expect(read(stateDir, "loop.notices")).toBe("loop stopped: received SIGTERM\n");
+        const summary = `${clock(0)} ⏸ nothing to launch: capacity: every kind of slot is full: grill slots 0/0, work slots 0/0 · next ${clock(10)}`;
+        expect(read(stateDir, "loop.notices")).toBe(
+            `${[summary, summary, `${clock(0)} ■ loop stopped: received SIGTERM`].join("\n")}\n`,
+        );
         expect(existsSync(join(stateDir, "loop.lock"))).toBe(false);
     });
 
@@ -2618,12 +2789,15 @@ describe("main --loop", () => {
         });
         expect(await main(["--loop", "--apply", "--json"], d)).toBe(0);
         expect(out).toEqual([]);
-        const lines = read(stateDir, "loop.log").split("\n").filter(Boolean);
+        const lines = read(stateDir, "loop.log")
+            .split("\n")
+            .filter((line) => line.includes('"autonomous.run.v2"'));
         expect(lines).toHaveLength(2);
         for (const line of lines) {
             const report = JSON.parse(line) as Record<string, unknown>;
             expect(report).toMatchObject({ schema: "autonomous.run.v2", outcome: "advance" });
             expect(report).not.toHaveProperty("handoff");
+            expect(report).not.toHaveProperty("update");
         }
     });
 
@@ -2702,7 +2876,9 @@ describe("main --loop", () => {
         const { d, err } = deps([broken], { env: { AUTONOMOUS_STATE: stateDir } });
         expect(await main(["--loop", "--apply"], d)).toBe(1);
         expect(err).toEqual(["autonomous loop failed: boom"]);
-        expect(read(stateDir, "loop.notices")).toBe("loop stopped: runner error: boom\n");
+        expect(read(stateDir, "loop.notices")).toBe(
+            `${clock(0)} ■ loop stopped: runner error: boom\n`,
+        );
         expect(existsSync(join(stateDir, "loop.lock"))).toBe(false);
         expect(existsSync(join(stateDir, "run.lock"))).toBe(false);
     });
@@ -2761,10 +2937,10 @@ describe("main --notices", () => {
         const stateDir = state();
         const startedAt = "2026-01-01T00:00:00.000Z";
         writeFileSync(join(stateDir, "loop.lock"), JSON.stringify({ pid: process.pid, startedAt }));
-        writeFileSync(join(stateDir, "loop.notices"), "linear:DOT-98 grill-me → proposal\n");
+        writeFileSync(join(stateDir, "loop.notices"), "  ✔ linear:DOT-98 grill-me → proposal\n");
         const { d, out, waits } = polled(stateDir);
         expect(await main(["--notices", "0"], d)).toBe(0);
-        expect(out).toEqual(["linear:DOT-98 grill-me → proposal\nnext: 1"]);
+        expect(out).toEqual(["  ✔ linear:DOT-98 grill-me → proposal\nnext: 1"]);
         expect(waits).toEqual([]);
     });
 
@@ -2788,5 +2964,376 @@ describe("main --stop-loop", () => {
         expect(out).toEqual(["loop stopped: not running"]);
         expect(err).toEqual([]);
         expect(readdirSync(stateDir)).toEqual([]);
+    });
+});
+
+describe("main update check", () => {
+    const QA = { id: "qa-stage", reason: "the QA stage needs its labels created first" };
+    const dir = mkdtempSync(join(tmpdir(), "autonomous-update-config-"));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    const OFF_CONFIG = join(dir, "off.json");
+    const ON_CONFIG = join(dir, "on.json");
+    const base = config();
+    writeFileSync(
+        OFF_CONFIG,
+        JSON.stringify({ ...base, runner: { ...base.runner, updateCheckMinutes: 0 } }),
+    );
+    writeFileSync(ON_CONFIG, JSON.stringify(base));
+
+    const INSTALLED = (to: string, from: string) =>
+        `autonomous ${to} installed (this session runs ${from}) · /reload-plugins to load it here`;
+
+    // A plugin cache holding the running 2.7.0, and a fake `claude` answering from it.
+    async function cached(
+        answers: (home: string) => Promise<Record<string, ExecResult | ExecResult[]>> = () =>
+            Promise.resolve({}),
+    ) {
+        const home = state();
+        const copy = await writeCopy(home, "2.7.0");
+        const claude = fakeClaude(await answers(home));
+        return { home, copy, claude };
+    }
+
+    function checking(
+        claude: { exec: Exec },
+        copy: string,
+        steps: readonly Step[] | undefined,
+        overrides: Partial<MainDeps> = {},
+    ) {
+        return deps(steps, { claude: claude.exec, copyDir: copy, ...overrides });
+    }
+
+    const sections = (text: string | undefined) => (text ?? "").split("\n\n");
+
+    describe("at the start of a run", () => {
+        it("installs a new release with --apply, shows its line and runs the steps", async () => {
+            const { copy, claude } = await cached(async (home) => {
+                await writeCopy(home, "2.8.0");
+                return applyAnswers(home, "2.7.0", "2.8.0");
+            });
+            const log: string[] = [];
+            const { d, out } = checking(claude, copy, [named("reconcile", "advance", log)], {
+                env: { AUTONOMOUS_STATE: state() },
+            });
+
+            expect(await main(["--apply"], d)).toBe(0);
+
+            expect(claude.calls).toContain(PLUGIN_UPDATE);
+            expect(log).toEqual(["reconcile"]);
+            expect(sections(out[0]).slice(1)).toEqual([
+                INSTALLED("2.8.0", "2.7.0"),
+                "[reconcile] advance",
+            ]);
+        });
+
+        it("installs nothing without --apply and shows the offered version", async () => {
+            const { copy, claude } = await cached(async (home) => {
+                await writeMarketplace(home, "2.8.0");
+                return dryAnswers(home, "2.7.0");
+            });
+            const { d, out } = checking(claude, copy, [named("reconcile", "advance", [])]);
+
+            expect(await main([], d)).toBe(0);
+
+            expect(claude.calls).not.toContain(PLUGIN_UPDATE);
+            expect(sections(out[0])[1]).toBe("update available: 2.7.0 → 2.8.0");
+        });
+
+        it("runs none in answer mode", async () => {
+            const { copy, claude } = await cached();
+            const { d } = checking(claude, copy, [], {
+                env: { AUTONOMOUS_CONFIG: ON_CONFIG },
+                trackers: () => ({}) as Trackers,
+            });
+
+            expect(await main(["--apply", "--answer", "fake:1=a"], d)).toBe(3);
+
+            expect(claude.calls).toEqual([]);
+        });
+
+        it("runs none in the persist mode of a stage session", async () => {
+            const { copy, claude } = await cached();
+            const { d } = checking(claude, copy, [], {
+                env: { AUTONOMOUS_CONFIG: ON_CONFIG, AUTONOMOUS_STATE: state() },
+                trackers: () => ({}) as Trackers,
+            });
+
+            await main(["--apply", "--persist", "linear:DOT-999:grill-me:1"], d);
+
+            expect(claude.calls).toEqual([]);
+        });
+
+        it("runs none in the loop's iterations: the loop runs its own between them", async () => {
+            const { copy, claude } = await cached((home) => applyAnswers(home, "2.7.0", "2.7.0"));
+            const stateDir = state();
+            const controller = new AbortController();
+            let waits = 0;
+            const { d } = checking(claude, copy, [fakeStep("advance")], {
+                env: { AUTONOMOUS_STATE: stateDir },
+                wait: () => {
+                    waits += 1;
+                    if (waits >= 2) {
+                        controller.abort("received SIGTERM");
+                    }
+                    return Promise.resolve();
+                },
+                stopSignal: () => controller.signal,
+            });
+
+            expect(await main(["--loop", "--apply", "--json"], d)).toBe(0);
+
+            const lines = readFileSync(join(stateDir, "loop.log"), "utf8")
+                .split("\n")
+                .filter(Boolean)
+                .map((line) => JSON.parse(line) as Record<string, unknown>);
+            const reports = lines.filter((line) => line.schema === "autonomous.run.v2");
+            expect(reports).toHaveLength(2);
+            for (const report of reports) {
+                expect(report).not.toHaveProperty("update");
+            }
+            expect(lines.filter((line) => line.schema === "autonomous.update.v1")).toHaveLength(1);
+            expect(claude.calls.filter((call) => call === PLUGIN_UPDATE)).toHaveLength(1);
+        });
+    });
+
+    describe("in the run report", () => {
+        it("carries a current version as update and shows no line", async () => {
+            const { copy, claude } = await cached((home) => applyAnswers(home, "2.7.0", "2.7.0"));
+            const json = checking(claude, copy, [fakeStep("advance")]);
+            await main(["--apply", "--json"], json.d);
+            const text = checking(claude, copy, [fakeStep("advance")]);
+            await main(["--apply"], text.d);
+
+            expect(JSON.parse(json.out[0] as string)).toMatchObject({
+                update: { outcome: "current", running: "2.7.0", installed: "2.7.0", holds: [] },
+            });
+            expect(sections(text.out[0])).toEqual([
+                `autonomous run — started ${NOW.toISOString()}\noutcome: advance`,
+                "[fake] advance value=42",
+            ]);
+        });
+
+        it("shows a failed check and keeps the outcome and exit code", async () => {
+            const { copy, claude } = await cached(async (home) => ({
+                ...(await applyAnswers(home, "2.7.0", "2.8.0")),
+                [MARKETPLACE_UPDATE]: { ok: false, error: "claude failed: network unreachable" },
+            }));
+            const { d, out } = checking(claude, copy, [fakeStep("advance")]);
+
+            expect(await main(["--apply"], d)).toBe(0);
+
+            expect(claude.calls).not.toContain(PLUGIN_UPDATE);
+            expect(sections(out[0])[1]).toMatch(/^update check failed: .*network unreachable/);
+            expect(sections(out[0])[0]).toContain("outcome: advance");
+        });
+
+        it("shows a pending hold's reason, asks nothing about it and runs the steps", async () => {
+            const { copy, claude } = await cached(async (home) => {
+                await writeCopy(home, "2.8.0", [QA]);
+                return applyAnswers(home, "2.7.0", "2.8.0");
+            });
+            const log: string[] = [];
+            const json = checking(claude, copy, [named("reconcile", "advance", log)]);
+            expect(await main(["--apply", "--json"], json.d)).toBe(0);
+            const text = checking(claude, copy, [named("reconcile", "advance", log)]);
+            expect(await main(["--apply"], text.d)).toBe(0);
+
+            const report = JSON.parse(json.out[0] as string) as Record<string, unknown>;
+            expect(report.update).toEqual({
+                outcome: "held",
+                running: "2.7.0",
+                installed: "2.8.0",
+                holds: [QA],
+                line: `update 2.7.0 → 2.8.0 waits for you: ${QA.reason}`,
+            });
+            expect(report).not.toHaveProperty("handoff");
+            expect(log).toEqual(["reconcile", "reconcile"]);
+            expect(sections(text.out[0])[1]).toBe(
+                `update 2.7.0 → 2.8.0 waits for you: ${QA.reason}`,
+            );
+            expect(text.out[0]).not.toContain("handoff:");
+        });
+
+        it("carries null and shows no line when checks are turned off", async () => {
+            const { copy, claude } = await cached();
+            const env = { AUTONOMOUS_CONFIG: OFF_CONFIG };
+            const json = checking(claude, copy, [fakeStep("advance")], { env });
+            await main(["--apply", "--json"], json.d);
+            const text = checking(claude, copy, [fakeStep("advance")], { env });
+            await main(["--apply"], text.d);
+
+            expect(JSON.parse(json.out[0] as string)).toMatchObject({ update: null });
+            expect(text.out[0]).not.toContain("update check");
+            expect(claude.calls).toEqual([]);
+        });
+    });
+
+    describe("--update-check", () => {
+        it("prints the install's line and the installed root, exiting 0", async () => {
+            const { home, copy, claude } = await cached(async (home) => {
+                await writeCopy(home, "2.8.0");
+                return applyAnswers(home, "2.7.0", "2.8.0");
+            });
+            const { d, out, err } = checking(claude, copy, undefined, {
+                env: { AUTONOMOUS_STATE: state() },
+            });
+
+            expect(await main(["--update-check", "--apply"], d)).toBe(0);
+
+            expect(out).toEqual([
+                `${INSTALLED("2.8.0", "2.7.0")}\nroot: ${copyPath(home, "2.8.0")}`,
+            ]);
+            expect(err).toEqual([]);
+        });
+
+        it("prints a failed check and the root it runs from, exiting 0", async () => {
+            const { copy, claude } = await cached(async (home) => ({
+                ...(await applyAnswers(home, "2.7.0", "2.8.0")),
+                [MARKETPLACE_UPDATE]: { ok: false, error: "claude failed: network unreachable" },
+            }));
+            const { d, out } = checking(claude, copy, undefined);
+
+            expect(await main(["--update-check", "--apply"], d)).toBe(0);
+
+            expect(out).toHaveLength(1);
+            expect(out[0]).toMatch(/^update check failed: .*network unreachable\nroot: /);
+            expect(out[0]?.endsWith(`\nroot: ${copy}`)).toBe(true);
+            expect(claude.calls).not.toContain(PLUGIN_UPDATE);
+        });
+
+        it("prints update check off when checks are turned off, installing nothing", async () => {
+            const { copy, claude } = await cached();
+            const { d, out } = checking(claude, copy, undefined, {
+                env: { AUTONOMOUS_CONFIG: OFF_CONFIG },
+            });
+
+            expect(await main(["--update-check", "--apply"], d)).toBe(0);
+
+            expect(out).toEqual([`update check off\nroot: ${copy}`]);
+            expect(claude.calls).toEqual([]);
+        });
+
+        it.each([
+            ["another flag", ["--update-check", "--loop"]],
+            ["--accept-hold without --apply", ["--update-check", "--accept-hold", "qa-stage"]],
+        ])("prints usage and exits 1 for %s", async (_, argv) => {
+            const { copy, claude } = await cached();
+            const { d, out, err } = checking(claude, copy, undefined);
+
+            expect(await main(argv, d)).toBe(1);
+
+            expect(out).toEqual([]);
+            expect(err.join("\n")).toContain("Usage: /autonomous:run");
+            expect(claude.calls).toEqual([]);
+        });
+
+        it("skips the check when another run still holds the run lock after 8 minutes", async () => {
+            const { copy, claude } = await cached();
+            const { dir: stateDir, error } = heldLock();
+            const waits: number[] = [];
+            const { d, out } = checking(claude, copy, undefined, {
+                env: { AUTONOMOUS_STATE: stateDir },
+                wait: (ms) => {
+                    waits.push(ms);
+                    return Promise.resolve();
+                },
+            });
+
+            expect(await main(["--update-check", "--apply"], d)).toBe(0);
+
+            expect(waits).toHaveLength((8 * 60_000) / 250);
+            expect(new Set(waits)).toEqual(new Set([250]));
+            expect(out).toEqual([`update check skipped: ${error}\nroot: ${copy}`]);
+            expect(claude.calls).toEqual([]);
+        });
+
+        it("prints one autonomous.update.v1 document with --json", async () => {
+            const { home, copy, claude } = await cached(async (home) => {
+                await writeCopy(home, "2.8.0");
+                return applyAnswers(home, "2.7.0", "2.8.0");
+            });
+            const { d, out } = checking(claude, copy, undefined, {
+                env: { AUTONOMOUS_STATE: state() },
+            });
+
+            expect(await main(["--update-check", "--apply", "--json"], d)).toBe(0);
+
+            expect(out).toHaveLength(1);
+            expect(JSON.parse(out[0] as string)).toMatchObject({
+                schema: "autonomous.update.v1",
+                outcome: "installed",
+                running: { version: "2.7.0", directory: copy },
+                installed: { version: "2.8.0", directory: copyPath(home, "2.8.0") },
+            });
+        });
+
+        it("records the hold --accept-hold names and reports no hold", async () => {
+            const { copy, claude } = await cached(async (home) => {
+                await writeCopy(home, "2.8.0", [QA]);
+                return applyAnswers(home, "2.7.0", "2.8.0");
+            });
+            const stateDir = state();
+            const { d, out } = checking(claude, copy, undefined, {
+                env: { AUTONOMOUS_STATE: stateDir },
+            });
+
+            expect(
+                await main(["--update-check", "--apply", "--accept-hold", QA.id, "--json"], d),
+            ).toBe(0);
+
+            expect(JSON.parse(out[0] as string)).toMatchObject({ outcome: "installed", holds: [] });
+            expect(JSON.parse(readFileSync(join(stateDir, ACCEPTED_FILE), "utf8"))).toEqual({
+                accepted: [QA.id],
+            });
+        });
+    });
+
+    describe("--restart-loop", () => {
+        it("runs no check when checks are turned off, then stops and prints the start line", async () => {
+            const { copy, claude } = await cached();
+            const stateDir = state();
+            const lock = join(stateDir, "loop.lock");
+            writeFileSync(lock, JSON.stringify({ pid: process.pid, startedAt: NOW.toISOString() }));
+            const signals: number[] = [];
+            const { d, out } = checking(claude, copy, undefined, {
+                env: { AUTONOMOUS_CONFIG: OFF_CONFIG, AUTONOMOUS_STATE: stateDir },
+                signalLoop: (pid) => {
+                    signals.push(pid);
+                    rmSync(lock);
+                },
+            });
+
+            expect(await main(["--restart-loop"], d)).toBe(0);
+
+            expect(out).toEqual([
+                "update check off",
+                "loop stopped",
+                `start: bun '${join(copy, "src", "run.ts")}' --loop --apply`,
+            ]);
+            expect(signals).toEqual([process.pid]);
+            expect(claude.calls).toEqual([]);
+        });
+    });
+
+    describe("the loop", () => {
+        it("records a check that found the run lock held as not run", async () => {
+            const { copy, claude } = await cached();
+            const { dir: stateDir, error } = heldLock();
+            const controller = new AbortController();
+            const { d } = checking(claude, copy, [fakeStep("advance")], {
+                env: { AUTONOMOUS_STATE: stateDir },
+                wait: () => {
+                    controller.abort("received SIGTERM");
+                    return Promise.resolve();
+                },
+                stopSignal: () => controller.signal,
+            });
+
+            expect(await main(["--loop", "--apply", "--json"], d)).toBe(0);
+
+            const lines = readFileSync(join(stateDir, "loop.log"), "utf8").split("\n");
+            expect(lines).toContain(JSON.stringify({ ran: false, reason: error }));
+            expect(claude.calls).toEqual([]);
+        });
     });
 });

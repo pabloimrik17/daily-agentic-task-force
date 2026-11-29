@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ConfigLoad } from "../config.ts";
 import { config } from "../label-triage/test-fixtures.ts";
-import { intervalMs } from "./interval.ts";
+import { intervalMs, updateCheckMinutes } from "./interval.ts";
 
 const MINUTE = 60_000;
 
@@ -44,5 +44,33 @@ describe("intervalMs", () => {
 
     it("falls back to the shipped 10 minutes when the configuration does not load", () => {
         expect(intervalMs(args(undefined), broken)).toBe(10 * MINUTE);
+    });
+});
+
+describe("updateCheckMinutes", () => {
+    it("takes the value of a configuration that loaded", () => {
+        const base = config();
+        const load: ConfigLoad = {
+            ok: true,
+            path: "/c.json",
+            config: { ...base, runner: { ...base.runner, updateCheckMinutes: 15 } },
+            defaulted: [],
+        };
+        expect(updateCheckMinutes(load)).toBe(15);
+    });
+
+    it("takes 0, which turns the check off", () => {
+        const base = config();
+        const load: ConfigLoad = {
+            ok: true,
+            path: "/c.json",
+            config: { ...base, runner: { ...base.runner, updateCheckMinutes: 0 } },
+            defaulted: [],
+        };
+        expect(updateCheckMinutes(load)).toBe(0);
+    });
+
+    it("falls back to the shipped 60 minutes when the configuration does not load", () => {
+        expect(updateCheckMinutes(broken)).toBe(60);
     });
 });
