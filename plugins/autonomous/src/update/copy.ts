@@ -1,6 +1,7 @@
 // The copy that runs and the install it belongs to (design D1): only a version directory of
 // Claude Code's plugin cache that sits beside the user-scope install is ever updated.
 
+import { realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -33,10 +34,21 @@ export async function readRunningVersion(copyDir: string): Promise<Result<string
     }
 }
 
+// The real path when there is one: the runner's own directory arrives with symlinks resolved,
+// the recorded install path as written, so a linked ~/.claude must not make them differ.
+function parentDir(path: string): string {
+    const parent = dirname(resolve(path));
+    try {
+        return realpathSync(parent);
+    } catch {
+        return parent;
+    }
+}
+
 // The parent, not the install path itself: once the install has moved to a newer version, a
 // copy of the older one still counts as installed and can restart onto it.
 export function isInstalledCopy(copyDir: string, installPath: string): boolean {
-    return dirname(resolve(copyDir)) === dirname(resolve(installPath));
+    return parentDir(copyDir) === parentDir(installPath);
 }
 
 // Claude Code's replacement mark (design D11), milliseconds since the epoch.
