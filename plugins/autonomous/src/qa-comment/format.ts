@@ -3,7 +3,9 @@
 // "A mock QA wrote is declared", "Pre-existing findings are marked", "A QA skip publishes a short
 // comment" and "A partial QA skip says what was left out"; design D6). Evidence is referenced by
 // its path relative to the attempt's directory: `gh pr comment --attach` rewrites each reference to
-// the uploaded asset, so the layout is the mode's, never the session's.
+// the uploaded asset, so the layout is the mode's, never the session's. Every reference is a
+// Markdown image, never HTML: gh rewrites only Markdown image and link nodes, so an `<img>` or an
+// image inside an HTML table would keep its local path.
 
 import { renderQaMarker } from "./marker.ts";
 import type {
@@ -84,17 +86,23 @@ function sameCommit(left: string, right: string): boolean {
     return left.startsWith(right) || right.startsWith(left);
 }
 
-// Text that goes into an attribute or an image's alt: one line, no markup it could break.
-function plain(text: string): string {
+// An image's alt text: one line, with the backslash, the brackets that would end its label, the
+// pipe that would end a table cell and the angle brackets of markup escaped.
+function altText(text: string): string {
     return text
         .replace(/\s+/gu, " ")
         .trim()
-        .replace(/&/gu, "&amp;")
-        .replace(/</gu, "&lt;")
-        .replace(/"/gu, "&quot;")
-        .replace(/\|/gu, "&#124;")
-        .replace(/\[/gu, "(")
-        .replace(/\]/gu, ")");
+        .replace(/[\\[\]|<>]/gu, (mark) => `\\${mark}`);
+}
+
+// The destination gh reads as the path it attaches: bare, or in angle brackets when the path holds
+// whitespace, which ends a bare one, or a parenthesis or an angle bracket, which can unbalance it.
+export function destinationOf(path: string): string {
+    return /[\s()<>]/u.test(path) ? `<${path.replace(/[\\<>]/gu, (mark) => `\\${mark}`)}>` : path;
+}
+
+function image(alt: string, path: string): string {
+    return `![${alt}](${destinationOf(path)})`;
 }
 
 function cell(text: string): string {
@@ -140,10 +148,12 @@ function anchorOf(scenario: QaScenario): string {
     return `qa-${scenario.id}`;
 }
 
+// The first image or GIF, never a video, which plays only alone in its paragraph. A Markdown image
+// takes no width, so the thumbnail shows at the size GitHub gives it.
 function thumbnail(scenario: QaScenario): string {
     const picture = scenario.evidence.find(isPicture);
     if (picture !== undefined) {
-        return `<img src="${picture.path}" width="160" alt="${plain(`${scenario.title}: ${picture.caption}`)}">`;
+        return image(altText(`${scenario.title}: ${picture.caption}`), picture.path);
     }
     return scenario.evidence.length === 0 ? "none" : `[evidence](#${anchorOf(scenario)})`;
 }
@@ -213,7 +223,7 @@ function altOf(scenario: QaScenario, evidence: FileEvidence): string {
         evidence.commit === undefined ? undefined : short(evidence.commit),
     ];
     const marks = where.filter((part) => part !== undefined).join(", ");
-    return plain(`${scenario.title}${marks === "" ? "" : ` (${marks})`}: ${evidence.caption}`);
+    return altText(`${scenario.title}${marks === "" ? "" : ` (${marks})`}: ${evidence.caption}`);
 }
 
 // The longest run of backticks of the text, so that the fence around it holds.
@@ -248,28 +258,28 @@ function evidenceBlock(scenario: QaScenario, evidence: QaEvidence): string[] {
     if (evidence.kind === "text") {
         return textBlock(evidence);
     }
+    // Alone in its paragraph, so gh turns a video into the bare asset URL, which GitHub plays.
     return [
         `${label(evidence)}${evidence.caption}`,
         "",
-        `![${altOf(scenario, evidence)}](${evidence.path})`,
+        image(altOf(scenario, evidence), evidence.path),
     ];
 }
 
-function pictureCell(scenario: QaScenario, evidence: FileEvidence): string {
-    return `<td><img src="${evidence.path}" alt="${altOf(scenario, evidence)}"><br>${plain(evidence.caption)}</td>`;
-}
-
 function headerCell(evidence: FileEvidence): string {
-    return `<th>${evidence.role} · <code>${short(evidence.commit ?? "")}</code></th>`;
+    return cell(
+        `${evidence.role}${SEPARATOR}${code(short(evidence.commit ?? ""))}: ${evidence.caption}`,
+    );
 }
 
-// The two captures of one scenario side by side, in one row: before, then after.
+// The two captures of one scenario side by side, in one row of a pipe table: before, then after,
+// each headed by its role, its commit and its caption. gh reads the row as a paragraph and rewrites
+// its images; it would rewrite none inside an HTML table.
 function sideBySide(scenario: QaScenario, before: FileEvidence, after: FileEvidence): string[] {
     return [
-        "<table>",
-        `<tr>${headerCell(before)}${headerCell(after)}</tr>`,
-        `<tr>${pictureCell(scenario, before)}${pictureCell(scenario, after)}</tr>`,
-        "</table>",
+        `| ${headerCell(before)} | ${headerCell(after)} |`,
+        "| --- | --- |",
+        `| ${image(altOf(scenario, before), before.path)} | ${image(altOf(scenario, after), after.path)} |`,
     ];
 }
 

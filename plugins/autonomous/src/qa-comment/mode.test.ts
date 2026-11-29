@@ -185,9 +185,24 @@ describe("Attachments are uploaded with the comment", () => {
         const listed = await port.commentRecords(7);
         const body = listed.ok ? (listed.value[0]?.body ?? "") : "";
         expect(body).toContain(`${ASSET}1`);
-        expect(body).toContain(`${ASSET}3`);
+        expect(body.split("\n")).toContain(`${ASSET}3`); // the video, a bare URL GitHub plays
         expect(body).not.toContain("evidence/");
         expect(body).not.toContain(dir);
+    });
+
+    it("attaches a file whose path holds a space and parentheses, referenced in angle brackets", async () => {
+        const path = "evidence/login after (1).png";
+        const { run, log, port } = await setup({
+            qa: record({ scenarios: [scenario({ evidence: [screenshot({ path })] })] }),
+            files: { [path]: 10 },
+        });
+        const report = await run();
+        expect(report).toMatchObject({ outcome: "advance", attachments: [path] });
+        expect(posts(log)).toEqual(["commentAttached 1"]);
+        const listed = await port.commentRecords(7);
+        const body = listed.ok ? (listed.value[0]?.body ?? "") : "";
+        expect(body).toContain(`](${ASSET}1)`);
+        expect(body).not.toContain("login after");
     });
 
     it("Nothing committed: the mode runs no git command that writes", async () => {

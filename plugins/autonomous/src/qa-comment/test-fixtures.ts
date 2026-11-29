@@ -69,6 +69,23 @@ export interface PortScript {
     lost?: boolean; // the comment never shows on read-back
 }
 
+// What gh 2.100.0 does to the body for one attached file: a Markdown image naming it, bare (when the
+// path holds no whitespace, which ends a bare destination) or in angle brackets, points at the
+// asset, and a video's image alone in its paragraph becomes the bare asset URL. Anything else,
+// raw HTML included, keeps its path.
+function attach(body: string, path: string, url: string): string {
+    const targets = [`](<${path}>)`, ...(/\s/u.test(path) ? [] : [`](${path})`])];
+    const lines = body.split("\n");
+    const alone = (line: string, index: number) =>
+        /\.(?:mp4|mov|webm)$/u.test(path) &&
+        line.startsWith("![") &&
+        targets.some((target) => line.endsWith(target)) &&
+        (lines[index - 1] ?? "") === "" &&
+        (lines[index + 1] ?? "") === "";
+    const played = lines.map((line, index) => (alone(line, index) ? url : line)).join("\n");
+    return targets.reduce((text, target) => text.replaceAll(target, `](${url})`), played);
+}
+
 // A pull request whose `gh pr comment --attach` rewrites each attachment's reference in the body
 // to an uploaded asset, as gh does.
 export function fakeQaPort(log: string[], script: PortScript): PullRequests {
@@ -102,7 +119,7 @@ export function fakeQaPort(log: string[], script: PortScript): PullRequests {
             let body = readFileSync(file, "utf8");
             attachments.forEach((attachment, index) => {
                 if (index !== script.keepReference) {
-                    body = body.replaceAll(attachment, `${ASSET}${index + 1}`);
+                    body = attach(body, attachment, `${ASSET}${index + 1}`);
                 }
             });
             if (script.lost !== true) {

@@ -24,7 +24,7 @@ import type {
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
 import { stageFor } from "../stages/registry.ts";
-import { type QaAttachment, qaAttachments, qaCommentBody } from "./format.ts";
+import { destinationOf, type QaAttachment, qaAttachments, qaCommentBody } from "./format.ts";
 import { checkLimits, IMAGE_LIMIT_BYTES, type LimitFile, videoLimitFor } from "./limits.ts";
 import { parseQaMarker } from "./marker.ts";
 import {
@@ -43,7 +43,8 @@ const BODY_FILE = "qa-comment.md";
 
 const LOCK_FILE = "qa-comment.lock";
 
-// Where gh puts an uploaded attachment: the reference it writes in place of the file's path.
+// Where gh puts an uploaded attachment: the URL it writes in place of the file's path, or, for a
+// video alone in its paragraph, in place of the whole image, as a bare URL GitHub plays.
 const ASSET = /https:\/\/github\.com\/user-attachments\/(?:assets|files)\/[\w-]+/gu;
 
 export interface QaCommentDeps {
@@ -374,10 +375,12 @@ async function verified(
 }
 
 // Read offline from the body gh posted, the only trace of the upload: no reference to an evidence
-// path is left (gh rewrote each one), and it holds at least one uploaded asset per attachment.
+// path is left, and it holds at least one uploaded asset per attachment. gh rewrites each Markdown
+// image it can match to an attached file; one it cannot keeps its path, and the file it names is
+// appended at the end of the comment, where it counts as an asset but shows out of place.
 function missingAttachments(publishing: Publishing, body: string): string[] {
     const expected = qaAttachments(publishing.qa);
-    const left = expected.filter(({ path }) => body.includes(referenceOf(publishing, path)));
+    const left = expected.filter(({ path }) => holdsReference(body, referenceOf(publishing, path)));
     if (left.length > 0) {
         return left.map(
             ({ path, scenario }) =>
@@ -392,6 +395,11 @@ function missingAttachments(publishing: Publishing, body: string): string[] {
     return [
         `the QA comment read back holds ${assets} uploaded assets for ${expected.length} attachments, so evidence of the scenarios ${scenarios} is missing`,
     ];
+}
+
+// The path as the body wrote it, bare or as a bracketed destination.
+function holdsReference(body: string, reference: string): boolean {
+    return body.includes(reference) || body.includes(destinationOf(reference));
 }
 
 // Kept when it already names this comment and this record; written otherwise.

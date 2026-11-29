@@ -18,10 +18,18 @@ function body(value: QaRecord): string {
     return qaCommentBody({ record: value, attempt: ATTEMPT, digest: DIGEST, emoji: "🧪" });
 }
 
+// The rows of the summary table, which ends where the scenarios begin.
 function rows(text: string): string[] {
     return text
+        .split(/\n### (?:Scenarios|Skipped scenarios)\n/u, 1)
+        .join("")
         .split("\n")
         .filter((line) => line.startsWith("| ") && !/^\| (?:Scenario|---)/u.test(line));
+}
+
+// A row's cells, split at every pipe no backslash escapes.
+function cells(row: string): string[] {
+    return row.split(/(?<!\\)\|/u).slice(1, -1);
 }
 
 // The part of the comment that starts at a scenario's anchor and ends at the next one.
@@ -102,21 +110,39 @@ describe("The head of the QA comment", () => {
         );
         const [row = ""] = rows(text);
         expect(row).toContain("[evidence](#qa-api)");
-        expect(row).not.toContain("<img");
+        expect(row).not.toContain("![");
         expect(text).toContain('<a name="qa-api"></a>');
     });
 
     it("shows a thumbnail of the first image in the row, with alt text naming the scenario", () => {
         const [row = ""] = rows(body(record()));
-        expect(row).toContain('<img src="evidence/login-after.png"');
-        expect(row).toContain('alt="Sign in with a valid account: ');
+        expect(cells(row)[2]).toBe(
+            " ![Sign in with a valid account: The dashboard after signing in](evidence/login-after.png) ",
+        );
     });
 
-    it("keeps a title with a pipe in its cell", () => {
-        const text = body(record({ scenarios: [scenario({ title: "A | B" })] }));
+    it("keeps a title with a pipe or a bracket in its cell and in the thumbnail's alt text", () => {
+        const text = body(record({ scenarios: [scenario({ title: "A | B ] C" })] }));
         const [row = ""] = rows(text);
-        expect(row.startsWith("| A \\| B | ")).toBe(true);
-        expect(row).not.toMatch(/alt="[^"]*\|/u);
+        expect(row.startsWith("| A \\| B ] C | ")).toBe(true);
+        expect(cells(row)).toHaveLength(3);
+        expect(row).toContain("![A \\| B \\] C: The dashboard after signing in](");
+    });
+
+    it("never makes a video the thumbnail: its row links to the scenario's evidence", () => {
+        const text = body(
+            record({
+                scenarios: [
+                    scenario({
+                        id: "flow",
+                        evidence: [{ kind: "video", path: "evidence/flow.mp4", caption: "Flow" }],
+                    }),
+                ],
+            }),
+        );
+        const [row = ""] = rows(text);
+        expect(row).toContain("[evidence](#qa-flow)");
+        expect(row).not.toContain("flow.mp4");
     });
 });
 
@@ -183,19 +209,32 @@ describe("Each scenario shows its steps, verdict and evidence", () => {
         expect(text).toContain("](evidence/cli.gif)");
     });
 
-    it("shows a video as a reference to its relative path", () => {
+    it("shows a video alone in its own paragraph, so gh makes it a URL GitHub plays", () => {
         const text = body(
             record({
                 scenarios: [
                     scenario({
                         evidence: [
+                            screenshot(),
                             { kind: "video", path: "evidence/flow.mp4", caption: "The flow" },
+                            screenshot({ path: "evidence/last.png" }),
                         ],
                     }),
                 ],
             }),
         );
-        expect(text).toContain("](evidence/flow.mp4)");
+        const lines = text.split("\n");
+        const at = lines.findIndex((line) => line.endsWith("](evidence/flow.mp4)"));
+        expect(lines[at]).toMatch(/^!\[[^\n]*\]\(evidence\/flow\.mp4\)$/u);
+        expect([lines[at - 1], lines[at + 1]]).toEqual(["", ""]);
+        expect(lines.filter((line) => line.includes("flow.mp4"))).toHaveLength(1);
+    });
+
+    it("writes a path holding a space or a parenthesis as a bracketed destination", () => {
+        const path = "evidence/login after (1).png";
+        const text = body(record({ scenarios: [scenario({ evidence: [screenshot({ path })] })] }));
+        expect(cells(rows(text)[0] ?? "")[2]).toContain(`](<${path}>)`);
+        expect(part(text, "login")).toContain(`](<${path}>)`);
     });
 
     it("No image could be made: shows the text, cut to its part, and names the missing tool", () => {
@@ -295,19 +334,13 @@ describe("Before and after side by side", () => {
             ),
             "login",
         );
-        const row = text.split("\n").filter((line) => line.startsWith("<tr>"));
-        expect(row).toHaveLength(2);
-        expect(row[0]).toContain(
-            `<th>before · <code>${BASE}</code></th><th>after · <code>${COMMIT}</code></th>`,
-        );
-        expect(row[1]).toContain(
-            '<img src="evidence/b.png" alt="Sign in with a valid account (before, 0123abc): Old">',
-        );
-        expect(row[1]).toContain(
-            '<img src="evidence/a.png" alt="Sign in with a valid account (after, abc1234): New">',
-        );
-        expect(row[1]?.indexOf("b.png")).toBeLessThan(row[1]?.indexOf("a.png") ?? 0);
-        expect(text).not.toContain("](evidence/");
+        const table = text.split("\n").filter((line) => line.startsWith("| "));
+        expect(table).toEqual([
+            `| before · \`${BASE}\`: Old | after · \`${COMMIT}\`: New |`,
+            "| --- | --- |",
+            "| ![Sign in with a valid account (before, 0123abc): Old](evidence/b.png) | ![Sign in with a valid account (after, abc1234): New](evidence/a.png) |",
+        ]);
+        expect(text.split("](evidence/")).toHaveLength(3);
     });
 
     it("Fixed failure: the failing capture is before, the passing one after, and the fix is named", () => {
@@ -337,10 +370,31 @@ describe("Before and after side by side", () => {
             ),
             "login",
         );
-        expect(text).toContain(
-            `<th>before · <code>${COMMIT}</code></th><th>after · <code>${FIX}</code></th>`,
-        );
+        expect(text).toContain(`| before · \`${COMMIT}\`: Fails | after · \`${FIX}\`: Passes |`);
         expect(text).toContain(`Fixed in \`${FIX}\`.`);
+    });
+});
+
+describe("Evidence is Markdown gh can rewrite", () => {
+    // gh pr comment --attach rewrites only Markdown image and link nodes (cli/cli
+    // internal/attachments/references.go): an <img> keeps its local path, and so does a Markdown
+    // image inside an HTML block such as a <table>.
+    it("holds no <img> and no HTML table with a thumbnail and a before and after pair", () => {
+        const text = body(
+            record({
+                scenarios: [
+                    scenario({
+                        evidence: [
+                            screenshot({ role: "before", commit: BASE, path: "evidence/b.png" }),
+                            screenshot({ role: "after", commit: COMMIT, path: "evidence/a.png" }),
+                        ],
+                    }),
+                ],
+            }),
+        );
+        expect(cells(rows(text)[0] ?? "")[2]).toContain("](evidence/b.png)");
+        expect(text).not.toContain("<img");
+        expect(text).not.toMatch(/<\/?(?:table|tr|th|td)\b/u);
     });
 });
 
