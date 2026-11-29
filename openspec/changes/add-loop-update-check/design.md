@@ -95,7 +95,8 @@ A file that exists and does not validate counts as one pending hold, which canno
 3. Run the update check with `--apply`.
 4. Send one SIGTERM through `deps.signalLoop`.
 5. Poll `loopIsAlive` every 250 ms for up to 9 minutes, so the whole command fits within the Bash tool's 10-minute limit.
-6. Print `start: bun '<root>/src/run.ts' --loop <args>`, quoted with the same single-quote escaping `exec` uses, and exit with 0.
+6. When step 3 found the run lock held, as it is during an iteration, run the update check with `--apply` again, print its line and take the root from it. If that check reports a pending hold, print `loop restart: waiting for you; the loop stopped and nothing started` and exit with 2 instead: `/autonomous:loop --apply` asks the hold.
+7. Print `start: bun '<root>/src/run.ts' --loop <args>`, quoted with the same single-quote escaping `exec` uses, and exit with 0.
 
 The command runs that line with Bash `run_in_background`, then `--notices 0`. `--no-handoff` belongs to the command and is never passed to the runner.
 

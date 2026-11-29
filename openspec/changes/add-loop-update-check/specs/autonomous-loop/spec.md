@@ -203,6 +203,20 @@ Once the loop has ended, `--restart-loop` SHALL print `start: <command>`, the co
 - **WHEN** `--restart-loop` runs from 2.7.0, installs 2.8.0 and the loop ends
 - **THEN** it prints `start:` and a command that runs the step runner of 2.8.0 with `--loop` and the restart arguments, and exits with code 0
 
+### Requirement: A restart after an iteration
+
+When its first update check did not run because the run lock was held, `--restart-loop` SHALL run the update check with `--apply` again once the loop has ended, print its outcome line and take the start line's directory from that check. When that check reports a pending hold, it SHALL print `loop restart: waiting for you; the loop stopped and nothing started` instead of a start line and exit with code 2.
+
+#### Scenario: Restart during an iteration
+
+- **WHEN** `--restart-loop` runs from 2.7.0 while the loop's iteration holds the run lock, 2.8.0 is installed, and the loop ends
+- **THEN** its first check is skipped, it checks again once the loop has ended, and it prints `start:` and a command that runs the step runner of 2.8.0
+
+#### Scenario: Hold found after an iteration
+
+- **WHEN** `--restart-loop` ran its first check while the run lock was held, and its check once the loop has ended reports a pending hold
+- **THEN** it prints the held line and `loop restart: waiting for you; the loop stopped and nothing started`, prints no start line, and exits with code 2
+
 ### Requirement: The restart command
 
 The plugin SHALL expose `/autonomous:loop-restart`, taking the flags of `--restart-loop` and `--no-handoff`. After the hold at a restart, it SHALL execute the step runner once with `--restart-loop` and the other flags, and show its output except the start line. On any exit code other than 0 it SHALL end there. Otherwise it SHALL start the start line's command in the background and relay its notices as `/autonomous:loop --apply` does.

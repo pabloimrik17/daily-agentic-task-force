@@ -49,7 +49,7 @@ import type { TrackerFactory } from "./label-triage/trackers/tracker.ts";
 import { intervalMs, updateCheckMinutes } from "./loop/interval.ts";
 import { loopFlags } from "./loop/loop-args.ts";
 import { type LoopUpdate, runLoop } from "./loop/loop.ts";
-import { restartLoop } from "./loop/restart.ts";
+import { restartLoop, type RestartIo } from "./loop/restart.ts";
 import { sleep, stopOnSignals, type Wait } from "./loop/signals.ts";
 import { stopLoop } from "./loop/stop.ts";
 import { localeFromEnv, timeFormatter } from "./loop/time.ts";
@@ -247,6 +247,7 @@ function updateCheck(
     deps: MainDeps,
     options: UpdateCheckOptions,
     locked = false,
+    refused = (error: string) => skippedCheck(deps.copyDir, error),
 ): Promise<UpdateCheck> {
     if (updateCheckMinutes(loadConfig(deps.env)) === 0) {
         return offCheck(deps.copyDir);
@@ -257,7 +258,7 @@ function updateCheck(
     if (!options.apply || locked) {
         return check();
     }
-    return withLock(state, check, (error) => skippedCheck(deps.copyDir, error));
+    return withLock(state, check, refused);
 }
 
 const APPLY_CHECK: UpdateCheckOptions = { apply: true, accept: [] };
@@ -380,8 +381,22 @@ function runRestartLoopMode(args: RunArgs, deps: MainDeps): Promise<number> {
         stderr: deps.stderr,
         signal: deps.signalLoop,
         given: { apply, force, json, grills, parallel, interval },
-        updateCheck: () => updateCheck(deps, APPLY_CHECK),
+        ...restartChecks(deps),
     });
+}
+
+// Design D9: a check that found the run lock held, during an iteration, runs again once the
+// loop has ended, so the start line names the installed copy.
+function restartChecks(deps: MainDeps): Pick<RestartIo, "updateCheck" | "recheck"> {
+    let lockHeld = false;
+    const refused = (error: string) => {
+        lockHeld = true;
+        return skippedCheck(deps.copyDir, error);
+    };
+    return {
+        updateCheck: () => updateCheck(deps, APPLY_CHECK, false, refused),
+        recheck: () => (lockHeld ? updateCheck(deps, APPLY_CHECK) : Promise.resolve(null)),
+    };
 }
 
 function stepsFor(args: RunArgs, steps: readonly Step[]): readonly Step[] {

@@ -1,6 +1,6 @@
 // `--restart-loop` (spec autonomous-loop, "Restarting the loop"; design D9): checks for an
-// update, sends the live loop one SIGTERM, waits for it to end and prints the line that
-// starts it again. It starts nothing itself: the command runs the `start:` line. Like
+// update, sends the live loop one SIGTERM, waits for it to end, checks again when the run lock
+// kept the first check from running, and prints the line that starts it again. It starts nothing itself: the command runs the `start:` line. Like
 // `--stop-loop` it signals once, never twice, and leaves a stale lock for the next loop.
 
 import { join } from "node:path";
@@ -28,6 +28,7 @@ export interface RestartIo {
     signal: (pid: number) => void; // the real one is process.kill(pid, "SIGTERM"); it throws like it
     given: LoopFlags; // apply, force and json are true only when given; the valued flags are undefined when not
     updateCheck: () => Promise<UpdateCheck>; // one check with --apply, under the run lock
+    recheck?: () => Promise<UpdateCheck | null>; // once the loop has ended: the check again when the first found the run lock held, else null
 }
 
 function failed(io: RestartIo, message: string): number {
@@ -115,8 +116,26 @@ async function stopAndStart(pid: number, check: UpdateCheck, flags: LoopFlags, i
         io.stdout("loop restart: the loop did not stop within 9 minutes; nothing started");
         return FAILED_EXIT_CODE;
     }
+    return startAfterStop(check, flags, io);
+}
+
+async function checkAgain(io: RestartIo): Promise<UpdateCheck | null> {
+    const again = (await io.recheck?.()) ?? null;
+    if (again !== null) {
+        io.stdout(again.line);
+    }
+    return again;
+}
+
+// A hold found by the second check starts nothing: /autonomous:loop --apply asks it.
+async function startAfterStop(check: UpdateCheck, flags: LoopFlags, io: RestartIo) {
     io.stdout("loop stopped");
-    io.stdout(startLine(check, flags));
+    const again = await checkAgain(io);
+    if (again?.outcome === "held") {
+        io.stdout("loop restart: waiting for you; the loop stopped and nothing started");
+        return NOT_RUNNING_EXIT_CODE;
+    }
+    io.stdout(startLine(again ?? check, flags));
     return 0;
 }
 

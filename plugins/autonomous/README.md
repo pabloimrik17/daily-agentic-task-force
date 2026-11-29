@@ -835,7 +835,11 @@ Otherwise it sends the loop one SIGTERM, never a second, and waits up to 9
 minutes for it to end: an iteration in progress, a launch included, completes
 first. It then prints `loop stopped` and `start: <command>`, the command that
 runs the step runner of the installed copy with `--loop` and the arguments, or
-of its own copy when the check found no other version. It starts nothing itself.
+of its own copy when the check found no other version. When the first check was
+skipped because an iteration held the run lock, it checks again after
+`loop stopped`, prints that line and takes the copy from it; a pending hold
+then starts nothing, and `/autonomous:loop --apply` asks it. It starts nothing
+itself.
 A recorded `--force` or `--json` cannot be dropped by a restart.
 
 ```text
@@ -849,6 +853,7 @@ start: bun '/home/user/.claude/plugins/cache/daily-agentic-task-force/autonomous
 | `loop stopped`, then `start: …`                                                                                 | 0         | The loop ended; the command starts the line              |
 | `loop stopped: not running`                                                                                     | 2         | No live loop; nothing was installed or signalled         |
 | The held line, then `loop restart: waiting for you; nothing stopped`                                            | 2         | A hold is pending; the loop keeps running                |
+| `loop stopped`, the held line, then `loop restart: waiting for you; the loop stopped and nothing started`       | 2         | A hold found after the loop ended; nothing started       |
 | `loop restart: the loop did not stop within 9 minutes; nothing started`                                         | 1         | The loop was still alive after the wait; nothing started |
 | `cannot restart the loop: its lock names no owner (a loop still starting, or a damaged lock)` on standard error | 1         | The lock has no readable owner                           |
 
