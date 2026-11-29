@@ -95,8 +95,18 @@ only one that resolves the review bots' threads and ends with the transition.
 _Avoid_: final round, clean round
 
 **Wrap-up**:
-The stage that follows external review and precedes the merge. It does not
-exist yet.
+The stage that follows external review and precedes ready to merge. It checks
+that nothing is left to do before the merge, and archives the task's proposal
+unless tasks remain that can only be done after the merge. It does not exist
+yet.
+
+**Ready to merge**:
+The last stage of a task: it asks the human whether to merge the task's pull
+request, whatever the task's autonomy, and merges it when they say so. It ends
+with the pull request merged and the task closed. An answer of `Later` ends
+its attempt and leaves the task in the stage, to be asked again some
+iterations of the loop later. It does not exist yet.
+_Avoid_: merge stage
 
 **Adversarial review**:
 The way a review stage, or any other review, handles what it finds: a
@@ -346,8 +356,14 @@ A slot occupied by an attempt of the grill stage. Grill slots have their own
 limit, so that tasks can keep being defined while the work slots are full.
 _Avoid_: human slot
 
+**Merge slot**:
+A slot occupied by an attempt of the ready to merge stage. Merge slots have
+their own limit, so that tasks waiting for the human's answer to merge never
+hold the work slots.
+
 **Work slot**:
-A slot occupied by an attempt of any stage other than the grill.
+A slot occupied by an attempt of any stage other than the grill and ready to
+merge.
 
 **Orchestrator**:
 The agent of a stage session that shares the stage's work out among teammates
@@ -417,7 +433,7 @@ _Avoid_: participation mode
 **Stage label**:
 Where a task is in the process: `grill-me`, `proposal`, `implement`, `verify`,
 `code-review`, `qa`, `external-review`, `wrap-up` or `ready-to-merge`. Every
-task has exactly one, and each transition replaces it.
+open task has exactly one, and each transition replaces it.
 A task whose autonomy is decided starts at `proposal`, a task in `grill-me`
 moves to `proposal` when the grill ends, a task in `proposal` moves to
 `implement` when its proposal preparation ends, a task in `implement` moves to
@@ -426,8 +442,9 @@ moves to `proposal` when the grill ends, a task in `proposal` moves to
 `external-review` when its code review ends, and a task in `external-review`
 moves to `wrap-up` when a quiet round ends its external review.
 `external-review` means the task's pull request is open to the review bots and
-the human reviewers, and its external review handles what they report. `ready-to-merge` is a label with no stage: the task waits there for
-a person to merge its pull request.
+the human reviewers, and its external review handles what they report. A task
+in `wrap-up` moves to `ready-to-merge` when its wrap-up ends, and the merge
+removes `ready-to-merge` from the task it closes.
 
 **Taken label**:
 `taken`: marks a taken task for as long as an agent or a person advances it.
