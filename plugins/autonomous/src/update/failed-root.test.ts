@@ -60,6 +60,18 @@ describe("The root of a failed check", () => {
         expect(check.root).toBe(copyPath(home, "2.8.0"));
     });
 
+    it("reports the holds of the installed copy, not of the running one", async () => {
+        const qa = { id: "qa-stage", reason: "the QA stage needs its labels created first" };
+        await writeCopy(home, "2.8.0", [qa]);
+
+        const { check } = await failedRefresh("2.8.0");
+
+        expect(check.outcome).toBe("failed");
+        expect(check.root).toBe(copyPath(home, "2.8.0"));
+        expect(check.holds).toEqual([qa]);
+        expect(check.question?.id).toBe("update:2.8.0");
+    });
+
     it("is the running copy when the install holds the version that runs", async () => {
         const { check } = await failedRefresh("2.7.0");
 

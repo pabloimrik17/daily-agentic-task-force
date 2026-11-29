@@ -16,8 +16,11 @@ import { NOW } from "../quota-gate/test-fixtures.ts";
 import { main, type MainDeps } from "../run.ts";
 import {
     applyAnswers,
+    copyPath,
     fakeClaude,
+    LIST,
     MARKETPLACE_UPDATE,
+    pluginList,
     PLUGIN_UPDATE,
     writeCopy,
 } from "./fixtures/fake-cache.ts";
@@ -104,6 +107,15 @@ async function heldInstalledCopy() {
     return { home, copy };
 }
 
+// The running 2.7.0 declares no hold; the install holds 2.8.0, which declares `qa-stage`. The
+// refresh fails, so the loop would start the installed 2.8.0, whose hold nobody accepted.
+async function heldOtherInstalledCopy() {
+    const home = tempDir("autonomous-holds-unsettled-cache-");
+    const copy = await writeCopy(home, "2.7.0");
+    await writeCopy(home, "2.8.0", [QA]);
+    return { home, copy };
+}
+
 describe("a pending hold when the update check does not settle", () => {
     it("is reported, with its question, when update checks are turned off", async () => {
         const { copy } = await heldInstalledCopy();
@@ -160,6 +172,23 @@ describe("a pending hold when the update check does not settle", () => {
         });
     });
 
+    it("is read from the installed copy when the refresh fails and another copy is installed", async () => {
+        const { home, copy } = await heldOtherInstalledCopy();
+        const claude = fakeClaude({
+            [LIST]: { ok: true, stdout: await pluginList(home, "2.8.0") },
+            [MARKETPLACE_UPDATE]: { ok: false, error: "claude failed: network unreachable" },
+        });
+        const { d, out } = deps({ claude: claude.exec, copyDir: copy });
+
+        expect(await main(["--update-check", "--apply", "--json"], d)).toBe(0);
+
+        const document = JSON.parse(out[0] as string) as Record<string, unknown>;
+        expect(document.outcome).toBe("failed");
+        expect(document.root).toBe(copyPath(home, "2.8.0"));
+        expect(document.holds).toEqual([QA]);
+        expect(document.question).toMatchObject({ id: "update:2.8.0" });
+    });
+
     it("stops a restart while an iteration holds the run lock", async () => {
         const { copy } = await heldInstalledCopy();
         const stateDir = tempDir("autonomous-holds-unsettled-state-");
@@ -167,6 +196,34 @@ describe("a pending hold when the update check does not settle", () => {
         writeFileSync(join(stateDir, "loop.lock"), JSON.stringify({ pid: process.pid, startedAt }));
         writeFileSync(join(stateDir, "run.lock"), JSON.stringify({ pid: process.pid, startedAt }));
         const claude = fakeClaude({});
+        const { d, out, signals } = deps({
+            claude: claude.exec,
+            copyDir: copy,
+            env: { AUTONOMOUS_STATE: stateDir },
+            signalLoop: (pid) => {
+                signals.push(pid);
+                rmSync(join(stateDir, "loop.lock"), { force: true });
+            },
+        });
+
+        const code = await main(["--restart-loop"], d);
+
+        expect(signals).toEqual([]);
+        expect(out.some((line) => line.startsWith("start:"))).toBe(false);
+        expect(out[0]).toContain(`waits for you: ${QA.reason}`);
+        expect(out).toContain("loop restart: waiting for you; nothing stopped");
+        expect(code).toBe(2);
+    });
+
+    it("stops a restart when the refresh fails and the installed copy declares one", async () => {
+        const { home, copy } = await heldOtherInstalledCopy();
+        const stateDir = tempDir("autonomous-holds-unsettled-state-");
+        const startedAt = NOW.toISOString();
+        writeFileSync(join(stateDir, "loop.lock"), JSON.stringify({ pid: process.pid, startedAt }));
+        const claude = fakeClaude({
+            [LIST]: { ok: true, stdout: await pluginList(home, "2.8.0") },
+            [MARKETPLACE_UPDATE]: { ok: false, error: "claude failed: network unreachable" },
+        });
         const { d, out, signals } = deps({
             claude: claude.exec,
             copyDir: copy,
