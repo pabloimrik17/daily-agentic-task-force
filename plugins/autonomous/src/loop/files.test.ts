@@ -8,6 +8,7 @@ import {
     appendNotices,
     appendStuck,
     readLoopArgs,
+    readLoopRoot,
     readNotices,
     readStuck,
     startFiles,
@@ -161,5 +162,27 @@ describe("loop.args.json", () => {
         await writeFile(join(state, "loop.args.json"), text);
 
         expect(await readLoopArgs(state)).toBeNull();
+    });
+    it("reads the recorded root, and null when none is", async () => {
+        await writeFile(
+            join(state, "loop.args.json"),
+            '{"args": ["--apply"], "root": "/copy/2.7.0"}',
+        );
+        expect(await readLoopRoot(state)).toBe("/copy/2.7.0");
+    });
+
+    it("reads the root as null when the file is missing", async () => {
+        expect(await readLoopRoot(state)).toBeNull();
+    });
+
+    it.each([
+        ["no root", '{"args": ["--apply"]}'],
+        ["an empty root", '{"args": ["--apply"], "root": ""}'],
+        ["a root that is not a string", '{"args": ["--apply"], "root": 3}'],
+        ["damaged JSON", '{"root": "/copy'],
+    ])("reads the root as null when the file holds %s", async (_, text) => {
+        await writeFile(join(state, "loop.args.json"), text);
+
+        expect(await readLoopRoot(state)).toBeNull();
     });
 });

@@ -83,6 +83,49 @@ function isolatedEnv(stateDir: string): Record<string, string> {
 
 const owner = () => JSON.stringify({ pid: process.pid, startedAt: NOW.toISOString() });
 
+// A restart asked while an iteration holds the run lock. The session's copy, which runs
+// --restart-loop, is 2.6.0; the installed 2.8.0 declares a hold nobody accepted, found only after
+// the stop. `record` is the version of the copy the loop recorded in loop.args.json, or null for
+// no root; `recordedHolds` are the holds that copy declares.
+async function restartAfterIteration(options: {
+    record: string | null;
+    recordedHolds?: { id: string; reason: string }[];
+}) {
+    const home = temp();
+    const session = await writeCopy(home, "2.6.0");
+    const loopCopy =
+        options.record === null
+            ? null
+            : await writeCopy(home, options.record, options.recordedHolds);
+    await writeCopy(home, "2.8.0", [QA]);
+    const claude = fakeClaude(await applyAnswers(home, "2.8.0", "2.8.0"));
+
+    const stateDir = temp();
+    const loopLock = join(stateDir, "loop.lock");
+    const runLock = join(stateDir, "run.lock");
+    writeFileSync(loopLock, owner());
+    writeFileSync(runLock, owner()); // the loop's iteration holds the run lock
+    writeFileSync(
+        join(stateDir, "loop.args.json"),
+        `${JSON.stringify({ args: ["--apply", "--parallel", "3"], ...(loopCopy === null ? {} : { root: loopCopy }) })}\n`,
+    );
+    const signals: number[] = [];
+    const { d, out } = mainDeps({
+        claude: claude.exec,
+        copyDir: session,
+        env: isolatedEnv(stateDir),
+        // The loop finishes its iteration and ends, releasing both of its locks.
+        signalLoop: (pid) => {
+            signals.push(pid);
+            rmSync(runLock, { force: true });
+            rmSync(loopLock, { force: true });
+        },
+    });
+
+    const code = await main(["--restart-loop"], d);
+    return { home, code, out, signals };
+}
+
 describe("a restart asked while an iteration holds the run lock", () => {
     it("--update-check waits for the iteration to end and asks the installed copy's hold", async () => {
         // The session's copy runs 2.7.0 and declares no hold; the installed 2.8.0 declares one.
@@ -125,43 +168,33 @@ describe("a restart asked while an iteration holds the run lock", () => {
     });
 
     it("--restart-loop starts the loop again on its recorded copy when the hold is found after the stop", async () => {
-        // The session's copy, which runs --restart-loop, is 2.6.0; the loop runs from 2.7.0 and
-        // recorded it; the installed 2.8.0 declares a hold nobody accepted.
-        const home = temp();
-        const session = await writeCopy(home, "2.6.0");
-        const loopCopy = await writeCopy(home, "2.7.0");
-        await writeCopy(home, "2.8.0", [QA]);
-        const claude = fakeClaude(await applyAnswers(home, "2.8.0", "2.8.0"));
-
-        const stateDir = temp();
-        const loopLock = join(stateDir, "loop.lock");
-        const runLock = join(stateDir, "run.lock");
-        writeFileSync(loopLock, owner());
-        writeFileSync(runLock, owner()); // the loop's iteration holds the run lock
-        writeFileSync(
-            join(stateDir, "loop.args.json"),
-            `${JSON.stringify({ args: ["--apply", "--parallel", "3"], root: loopCopy })}\n`,
-        );
-        const signals: number[] = [];
-        const { d, out } = mainDeps({
-            claude: claude.exec,
-            copyDir: session,
-            env: isolatedEnv(stateDir),
-            // The loop finishes its iteration and ends, releasing both of its locks.
-            signalLoop: (pid) => {
-                signals.push(pid);
-                rmSync(runLock, { force: true });
-                rmSync(loopLock, { force: true });
-            },
-        });
-
-        const code = await main(["--restart-loop"], d);
+        const { home, code, out, signals } = await restartAfterIteration({ record: "2.7.0" });
 
         expect(signals).toEqual([process.pid]);
         expect(out.some((line) => line.includes(`waits for you: ${QA.reason}`))).toBe(true);
         expect(out.some((line) => line.includes("nothing started"))).toBe(false);
         expect(out.find((line) => line.startsWith("start: "))).toBe(
             `start: bun '${join(copyPath(home, "2.7.0"), "src", "run.ts")}' --loop --apply --parallel 3`,
+        );
+        expect(code).toBe(0);
+    });
+
+    it("--restart-loop starts nothing when the recorded copy declares a pending hold too", async () => {
+        const { out, code } = await restartAfterIteration({ record: "2.7.0", recordedHolds: [QA] });
+
+        expect(out).toContain(
+            "loop restart: waiting for you; the loop stopped and nothing started",
+        );
+        expect(out.some((line) => line.startsWith("start: "))).toBe(false);
+        expect(code).toBe(2);
+    });
+
+    it("--restart-loop starts the loop again on the restarting copy when no copy was recorded", async () => {
+        const { home, out, code } = await restartAfterIteration({ record: null });
+
+        expect(out.some((line) => line.includes("nothing started"))).toBe(false);
+        expect(out.find((line) => line.startsWith("start: "))).toBe(
+            `start: bun '${join(copyPath(home, "2.6.0"), "src", "run.ts")}' --loop --apply --parallel 3`,
         );
         expect(code).toBe(0);
     });
