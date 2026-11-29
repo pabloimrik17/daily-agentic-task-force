@@ -650,7 +650,8 @@ checks are on or off, and records:
 ```
 
 The replacement time is the mark Claude Code left on the loop's directory, or,
-without it, the first check that found another version. A loop nobody
+without it, the first check that found another version, unless a later
+check found the loop's own version installed again. A loop nobody
 restarts therefore ends with a stop line that says why, not with a runner error.
 
 ### Notices

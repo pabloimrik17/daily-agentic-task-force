@@ -112,7 +112,7 @@ When `runLoop` holds the loop lock, it writes `loop.args.json` (`{ "args": [...]
 
 ### D11. Stop before removal
 
-After every iteration, whether checks are on or off, the loop reads `.orphaned_at` in its own directory. The read is cheap, needs no CLI, and Claude Code's loading documentation describes the marker ("Cleanup of previous versions"). A value that is not a positive integer counts as absent, and so does a missing file; the fallback is the first check that saw another version. At 13 days, one day before the documented 14-day removal, the loop stops through the same path as a stop request, with its own reason.
+After every iteration, whether checks are on or off, the loop reads `.orphaned_at` in its own directory. The read is cheap, needs no CLI, and Claude Code's loading documentation describes the marker ("Cleanup of previous versions"). A value that is not a positive integer counts as absent, and so does a missing file; the fallback is the first check that saw another version, and a later check that finds the running version installed clears it: the directory is no longer replaced, so there is nothing to count from. At 13 days, one day before the documented 14-day removal, the loop stops through the same path as a stop request, with its own reason.
 
 ### D12. Configuration
 

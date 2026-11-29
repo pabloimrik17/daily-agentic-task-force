@@ -119,10 +119,14 @@ function skippedLines(check: UpdateCheck, memory: UpdateMemory): string[] {
 }
 
 function noteOther(check: UpdateCheck, memory: UpdateMemory, at: Date): void {
-    const other = check.installed !== null && check.installed.version !== check.running.version;
-    if (other && memory.firstOther === null) {
-        memory.firstOther = at;
+    if (check.installed === null) {
+        return;
     }
+    if (check.installed.version === check.running.version) {
+        memory.firstOther = null;
+        return;
+    }
+    memory.firstOther ??= at;
 }
 
 function isRepeat(last: Announcement | null, next: Announcement): boolean {
