@@ -1,6 +1,6 @@
-// One child-process helper shared by every CLI this plugin reaches: OpenUsage,
-// bd, gh, linear and claude. Each caller supplies its own command name and
-// gets back an `Exec` that names that command in every error message.
+// One child-process helper shared by every CLI this plugin reaches. Each
+// caller supplies its own command name and gets back an `Exec` that names that
+// command in every error message.
 
 import { type ExecFileException, execFile } from "node:child_process";
 
