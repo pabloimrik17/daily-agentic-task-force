@@ -48,15 +48,20 @@ function marketplaceOf(id: string): string {
     return id.slice(id.indexOf("@") + 1);
 }
 
+// Without a wanted id, the first plugin install; after an update, the one that was updated.
+function isWanted(id: string, wanted: string | undefined): boolean {
+    return wanted === undefined ? id.startsWith(`${PLUGIN}@`) : id === wanted;
+}
+
 // Every entry needs its id and scope; only the plugin's user-scope install needs a version and a
 // path, since built-in plugins are listed without a path.
-function parseUserInstall(stdout: string): UserInstall | null {
+function parseUserInstall(stdout: string, wanted: string | undefined): UserInstall | null {
     const entries = array(JSON.parse(stdout), "$").map((value, index) => {
         const path = `$[${index}]`;
         const entry = object(value, path);
         return { entry, path, id: string(entry, "id", path), scope: string(entry, "scope", path) };
     });
-    const found = entries.find(({ id, scope }) => scope === "user" && id.startsWith(`${PLUGIN}@`));
+    const found = entries.find(({ id, scope }) => scope === "user" && isWanted(id, wanted));
     if (found === undefined) {
         return null;
     }
@@ -69,12 +74,15 @@ function parseUserInstall(stdout: string): UserInstall | null {
 }
 
 // Project-scope installs belong to other projects and are never touched (design D1).
-export async function readUserInstall(claude: Exec): Promise<Result<UserInstall | null>> {
+export async function readUserInstall(
+    claude: Exec,
+    wanted?: string,
+): Promise<Result<UserInstall | null>> {
     const listed = await claude(["plugin", "list", "--json"]);
     if (!listed.ok) {
         return fail("plugin list", listed.error);
     }
-    return parse("plugin list", () => parseUserInstall(listed.stdout));
+    return parse("plugin list", () => parseUserInstall(listed.stdout, wanted));
 }
 
 function lastLine(stdout: string): string | null {
@@ -151,8 +159,8 @@ async function updatePlugin(claude: Exec, id: string): Promise<Result<null>> {
     return okOutcome(step, run.value);
 }
 
-async function readInstalled(claude: Exec): Promise<Result<CopyVersion>> {
-    const listed = await readUserInstall(claude);
+async function readInstalled(claude: Exec, id: string): Promise<Result<CopyVersion>> {
+    const listed = await readUserInstall(claude, id);
     if (!listed.ok) {
         return listed;
     }
@@ -229,7 +237,7 @@ export async function readVersions(
     if (!updated.ok) {
         return updated;
     }
-    const installed = await readInstalled(claude);
+    const installed = await readInstalled(claude, install.id);
     return installed.ok
         ? { ok: true, value: { installed: installed.value, offered: null } }
         : installed;
