@@ -933,7 +933,11 @@ unreadable declaration is never taken as permission.
 **What a pending hold does.**
 
 - The loop records the held line instead of the restart line and keeps iterating
-  on its version (see [Updating and restarting](#updating-and-restarting)).
+  on its version (see [Updating and restarting](#updating-and-restarting)). Only
+  the runner stays there: the stage sessions it launches load the installed copy,
+  so once a held release is installed, by the update check or by the
+  marketplace's own auto-update, their `/autonomous:run` modes are that release's
+  until a person accepts the hold.
 - `--restart-loop` stops at the held line, with `loop restart: waiting for you;
   nothing stopped` and exit code 2. An off, skipped or failed check with a
   pending hold prints `autonomous <version> waits for you: <reasons>` before its

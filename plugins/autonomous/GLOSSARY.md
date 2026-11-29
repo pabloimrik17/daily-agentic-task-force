@@ -337,7 +337,8 @@ _Avoid_: reload, relaunch
 A release's declaration that a person must accept it before a loop moves to
 it, with the reason. A loop that finds one not yet accepted on its machine
 announces it and waits. A person accepts it when they start or restart the
-loop, once per machine.
+loop, once per machine. It holds the loop's runner back, not the stage sessions
+the loop launches, which load the installed copy.
 _Avoid_: breaking change, manual upgrade
 
 **Grill slot**:
