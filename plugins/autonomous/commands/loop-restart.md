@@ -91,9 +91,9 @@ loop's process never asks.
       args `--no-handoff --next <m>`; failing that, follow the steps of this
       file with them), and let it relay from there, also when it restarts
       nothing.
-    - Otherwise, a batch with a held line (`⚠ … waits for you`) included,
-      start `--notices <m>` in the background with the `<m>` it printed. A
-      held line starts no restart. Repeat.
+    - After any other batch, start `--notices <m>` in the background again,
+      with the `<m>` that batch printed. This includes a batch with a held
+      line (`⚠ … waits for you`): a held line starts no restart. Repeat.
 
 7. Stop after a stop line, `<time> ■ loop stopped: <reason>`, or after exit code 2.
 
