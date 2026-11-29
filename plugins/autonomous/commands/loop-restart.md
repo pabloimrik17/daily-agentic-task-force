@@ -39,7 +39,7 @@ nothing, and it is never passed to the script. The loop's process never asks.
         bun "${CLAUDE_PLUGIN_ROOT}/src/run.ts" --update-check --apply --accept-hold '<value>' --json
         ```
 
-        When its `outcome` is still `held`, end the command. Otherwise go to
+        When it still carries a `question`, end the command. Otherwise go to
         step 2.
 
     - `Later`, free text typed through "Other", any other answer, or no

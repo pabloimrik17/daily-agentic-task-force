@@ -168,12 +168,17 @@ A restart SHALL use the arguments the live loop recorded, with each flag given t
 
 ### Requirement: A restart that meets a hold
 
-When its update check reports a pending hold, `--restart-loop` SHALL print the held update's line and `loop restart: waiting for you; nothing stopped`, and exit with code 2, without signalling the loop.
+When its update check reports a pending hold, whatever its outcome, `--restart-loop` SHALL print the held update's line and `loop restart: waiting for you; nothing stopped`, and exit with code 2, without signalling the loop. A check that is off, skipped or failed and carries a pending hold SHALL first print `autonomous <version> waits for you: <reasons>`, then its own line.
 
 #### Scenario: Hold not accepted
 
 - **WHEN** `--restart-loop` runs and the installed 2.8.0 declares the pending hold `qa-stage`
 - **THEN** it prints the held line and `loop restart: waiting for you; nothing stopped`, exits with code 2, and the loop keeps running
+
+#### Scenario: Hold while an iteration holds the run lock
+
+- **WHEN** `--restart-loop` runs from the installed 2.7.0, which declares the pending hold `qa-stage`, while the loop's iteration holds the run lock
+- **THEN** its check is skipped and still reports `qa-stage`, it prints `autonomous 2.7.0 waits for you:` with that hold's reason, then the skipped line and `loop restart: waiting for you; nothing stopped`, exits with code 2, and sends no signal
 
 ### Requirement: Restarting the loop
 

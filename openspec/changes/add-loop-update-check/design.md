@@ -84,6 +84,8 @@ The state directory keeps `update-holds.accepted.json` (`{ "accepted": ["<id>", 
 
 Only `--update-check --apply --accept-hold <ids>` writes the file, and the commands run it only on a person's `Use` answer. The loop's process and `--no-handoff` never do. The question is composed by the runner, with the same shape as a handoff's question, so the command copies it verbatim.
 
+A check that is off, skipped or failed still keeps a copy that will start, so it reports the pending holds the copy at its root declares, with the question, and `--accept-hold` records them as for a settled check. The read is of that copy's file and the state directory, never a CLI call, so an off check still runs no `claude` command. Without it, a start with checks off, a start after a reboot whose check failed, and a restart during an iteration would pass a pending hold without a person's `Use` answer. `--restart-loop` stops before the signal whenever its first check carries a pending hold.
+
 A file that exists and does not validate counts as one pending hold, which cannot be accepted: an unreadable declaration is never taken as permission. A missing file declares no hold: every release from this one on ships the file, so a copy without it is a version released before holds existed, which a rollback or a restart onto it must reach. A test validates the shipped file. The README's upgrade notes say when to add an entry, in place of "Stop the loop before installing".
 
 ### D9. The restart

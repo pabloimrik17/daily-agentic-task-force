@@ -57,7 +57,7 @@ command.
         bun "${CLAUDE_PLUGIN_ROOT}/src/run.ts" --update-check --apply --accept-hold '<value>' --json
         ```
 
-        When its `outcome` is still `held`, end the command without starting
+        When it still carries a `question`, end the command without starting
         the loop. Otherwise its `root` is the root.
 
     - `Later`, free text typed through "Other", any other answer, or no

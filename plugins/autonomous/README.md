@@ -436,8 +436,9 @@ Each check ends in one outcome, with one plain line:
 
 `runner.updateCheckMinutes` sets the minutes between two checks of the loop
 (60 by default). `0` turns every check off, wherever it runs, and nothing is
-installed. No flag sets it, and when the configuration does not load, the
-shipped default applies.
+installed. An off check still reports the pending [holds](#update-holds) of the
+copy it runs from, a read of its files that runs no `claude` command. No flag
+sets it, and when the configuration does not load, the shipped default applies.
 
 A check that installs holds the [run lock](#the-run-lock), so a manual run and a
 check never install at once. A check that finds the lock held is skipped; the
@@ -463,7 +464,9 @@ root: /home/user/.claude/plugins/cache/daily-agentic-task-force/autonomous/2.8.0
 With `--json` it prints one document, `schema: "autonomous.update.v1"`. It holds
 the running version and directory, the installed version and directory (null
 when none was read), the outcome, the pending holds, the outcome line, `root`
-and, when a hold is pending, its `question` (see [Update holds](#update-holds)).
+and, when a hold is pending, its `question` (see [Update holds](#update-holds)),
+whatever the outcome: an `off`, `skipped` or `failed` check carries the
+pending holds of the copy at its `root`.
 
 ### At the start of a run
 
@@ -884,7 +887,10 @@ A hold is pending while the installed copy declares it and the state directory
 does not record its acceptance. The comparison is with the machine, not with the
 copy that runs: after a reboot, Claude Code has already installed the held
 version and a new session loads it. An update check reports every pending hold
-whichever version it runs from. An installed copy without the file declares no
+whichever version it runs from. A check that is off, skipped or failed reports
+the pending holds of the copy at its root, the copy that would start, so a start
+with checks off or after a failed check, or a restart during an iteration, still
+asks. An installed copy without the file declares no
 hold: it is a version released before holds existed, which a rollback or a restart
 onto it must still reach. A file that exists and cannot be read or does not
 validate counts as one pending hold, `unreadable-holds`, whose reason says the
@@ -896,10 +902,12 @@ unreadable declaration is never taken as permission.
 - The loop records the held line instead of the restart line and keeps iterating
   on its version (see [Updating and restarting](#updating-and-restarting)).
 - `--restart-loop` stops at the held line, with `loop restart: waiting for you;
-  nothing stopped` and exit code 2.
+  nothing stopped` and exit code 2. An off, skipped or failed check with a
+  pending hold prints `autonomous <version> waits for you: <reasons>` before its
+  own line.
 - `/autonomous:loop --apply` and `/autonomous:loop-restart` ask a question
   before anything else. The runner composes it, and the command asks it verbatim:
-  the header `Update`, a text that names the installed version and every pending
+  the header `Update`, a text that names the version that declares them and every pending
   reason, the option `Use <version>`, whose value is the pending ids joined by
   `,`, and `Later`, whose value is null. It is the `question` of the
   `--update-check --json` document.
@@ -909,7 +917,7 @@ unreadable declaration is never taken as permission.
 hold, and a command runs it only on a person's `Use` answer. The loop's process
 and `--no-handoff` never accept. The runner records each pending id it is given
 in `update-holds.accepted.json`, as `{ "accepted": ["<id>", ...] }`, in the state
-directory, and writes nothing when none of them is pending. Acceptance is per
+directory, whatever the check's outcome, and writes nothing when none of them is pending. Acceptance is per
 machine and per state directory: another machine, or a fresh state directory,
 asks again. An accepted hold is not pending again there.
 

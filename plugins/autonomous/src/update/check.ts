@@ -21,7 +21,8 @@ import {
     type UpdateOutcome,
 } from "./types.ts";
 
-// Off, skipped and failed checks keep the copy that runs: root is always its directory.
+// Off, skipped and failed checks keep the copy that runs: root is always its directory. Their
+// holds are read afterwards, by withRootHolds.
 function plainCheck(
     outcome: Extract<UpdateOutcome, "off" | "skipped" | "failed">,
     copyDir: string,
@@ -96,11 +97,46 @@ function outcomeOf(
     return offered === running ? "current" : "available";
 }
 
+const UNSETTLED: ReadonlySet<UpdateOutcome> = new Set(["off", "skipped", "failed"]);
+const NO_ACCEPT: UpdateCheckOptions = { apply: false, accept: [] };
+
+// The version of the copy at a check's root: the installed one when the root is its directory.
+function rootVersion(check: UpdateCheck): string {
+    const installed = check.installed?.directory === check.root ? check.installed.version : null;
+    return installed ?? check.running.version ?? "unknown";
+}
+
+// Off, skipped and failed checks keep a copy that will start, so they report the pending holds
+// of the copy at their root, and the question (design D8): a file read, never a CLI call. A
+// hold that cannot be recorded stays pending.
+export async function withRootHolds(
+    check: UpdateCheck,
+    state: string,
+    options: UpdateCheckOptions,
+): Promise<UpdateCheck> {
+    if (!UNSETTLED.has(check.outcome)) {
+        return check;
+    }
+    const holds = await pendingOf(state, check.root, options).catch(() =>
+        pendingOf(state, check.root, NO_ACCEPT),
+    );
+    if (holds.length === 0) {
+        return check;
+    }
+    return { ...check, holds, question: holdQuestion(rootVersion(check), holds) };
+}
+
 function heldLine(running: string, installed: string, holds: readonly UpdateHold[]): string {
     const reasons = holds.map((hold) => hold.reason).join("; ");
     const update =
         running === installed ? `autonomous ${installed}` : `update ${running} → ${installed}`;
     return `${update} waits for you: ${reasons}`;
+}
+
+// The held text of an off, skipped or failed check that carries pending holds.
+export function rootHeldLine(check: UpdateCheck): string {
+    const version = rootVersion(check);
+    return oneLine(heldLine(version, version, check.holds));
 }
 
 function lineOf(
@@ -177,7 +213,7 @@ async function runCheck(deps: UpdateCheckDeps, options: UpdateCheckOptions): Pro
     return settledCheck(copyDir, running.value, versions.value, holds, options.apply);
 }
 
-export async function checkForUpdate(
+async function guardedCheck(
     deps: UpdateCheckDeps,
     options: UpdateCheckOptions,
 ): Promise<UpdateCheck> {
@@ -191,4 +227,11 @@ export async function checkForUpdate(
             errorText(error),
         );
     }
+}
+
+export async function checkForUpdate(
+    deps: UpdateCheckDeps,
+    options: UpdateCheckOptions,
+): Promise<UpdateCheck> {
+    return withRootHolds(await guardedCheck(deps, options), deps.state, options);
 }

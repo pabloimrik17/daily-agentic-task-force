@@ -94,7 +94,7 @@ import {
     runTransition,
     unconfiguredTransition,
 } from "./transition/mode.ts";
-import { checkForUpdate, offCheck, skippedCheck } from "./update/check.ts";
+import { checkForUpdate, offCheck, skippedCheck, withRootHolds } from "./update/check.ts";
 import { OWN_COPY_DIR, readOrphanedAt, readRunningVersion } from "./update/copy.ts";
 import { renderUpdateJson, renderUpdateText } from "./update/report.ts";
 import type { UpdateCheck, UpdateCheckOptions } from "./update/types.ts";
@@ -242,23 +242,26 @@ async function withLock<T>(
 }
 
 // Spec update-check, "The cadence setting": 0 turns every check off. Design D5: a check with
-// --apply installs, so it holds the run lock, unless its caller already holds it.
-function updateCheck(
+// --apply installs, so it holds the run lock, unless its caller already holds it. An off or
+// refused check still reports the pending holds of its root (design D8).
+async function updateCheck(
     deps: MainDeps,
     options: UpdateCheckOptions,
     locked = false,
     refused = (error: string) => skippedCheck(deps.copyDir, error),
 ): Promise<UpdateCheck> {
-    if (updateCheckMinutes(loadConfig(deps.env)) === 0) {
-        return offCheck(deps.copyDir);
-    }
     const state = resolveStateDir(deps.env);
+    if (updateCheckMinutes(loadConfig(deps.env)) === 0) {
+        return withRootHolds(await offCheck(deps.copyDir), state, options);
+    }
     const check = () =>
         checkForUpdate({ claude: deps.claude, copyDir: deps.copyDir, state }, options);
     if (!options.apply || locked) {
         return check();
     }
-    return withLock(state, check, refused);
+    return withLock(state, check, async (error) =>
+        withRootHolds(await refused(error), state, options),
+    );
 }
 
 const APPLY_CHECK: UpdateCheckOptions = { apply: true, accept: [] };

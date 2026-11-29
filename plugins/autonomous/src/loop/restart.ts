@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { parseArgs } from "../args.ts";
 import { loopIsAlive, readLoopLock } from "../attempts/lock.ts";
 import { shellQuote } from "../sessions/aoe.ts";
+import { rootHeldLine } from "../update/check.ts";
 import type { UpdateCheck } from "../update/types.ts";
 import { readLoopArgs } from "./files.ts";
 import { loopFlags, type LoopFlags } from "./loop-args.ts";
@@ -119,10 +120,23 @@ async function stopAndStart(pid: number, check: UpdateCheck, flags: LoopFlags, i
     return startAfterStop(check, flags, io);
 }
 
+// A pending hold waits for a person whatever the outcome: an off, skipped or failed check that
+// carries one prints its held text before its own line.
+function waitsForYou(check: UpdateCheck): boolean {
+    return check.outcome === "held" || check.holds.length > 0;
+}
+
+function printCheck(check: UpdateCheck, io: RestartIo): void {
+    if (check.outcome !== "held" && check.holds.length > 0) {
+        io.stdout(rootHeldLine(check));
+    }
+    io.stdout(check.line);
+}
+
 async function checkAgain(io: RestartIo): Promise<UpdateCheck | null> {
     const again = (await io.recheck?.()) ?? null;
     if (again !== null) {
-        io.stdout(again.line);
+        printCheck(again, io);
     }
     return again;
 }
@@ -131,7 +145,7 @@ async function checkAgain(io: RestartIo): Promise<UpdateCheck | null> {
 async function startAfterStop(check: UpdateCheck, flags: LoopFlags, io: RestartIo) {
     io.stdout("loop stopped");
     const again = await checkAgain(io);
-    if (again?.outcome === "held") {
+    if (again !== null && waitsForYou(again)) {
         io.stdout("loop restart: waiting for you; the loop stopped and nothing started");
         return NOT_RUNNING_EXIT_CODE;
     }
@@ -142,8 +156,8 @@ async function startAfterStop(check: UpdateCheck, flags: LoopFlags, io: RestartI
 async function restartOwner(pid: number, io: RestartIo): Promise<number> {
     const flags = mergedFlags(await recordedFlags(io.state), io.given);
     const check = await io.updateCheck();
-    io.stdout(check.line);
-    if (check.outcome === "held") {
+    printCheck(check, io);
+    if (waitsForYou(check)) {
         io.stdout("loop restart: waiting for you; nothing stopped");
         return NOT_RUNNING_EXIT_CODE;
     }

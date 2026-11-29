@@ -101,14 +101,33 @@ A release SHALL be able to declare update holds, each an id and the reason a per
 - **WHEN** the installed copy's update holds file exists and cannot be read or does not validate
 - **THEN** the check reports one pending hold whose reason says the update holds of the installed copy cannot be read
 
+### Requirement: Holds of a check that does not settle
+
+A check that is off, skipped or failed SHALL report the pending holds that the copy at its root, the copy that would start, declares, read from that copy's files without a CLI call.
+
+#### Scenario: Hold with checks turned off
+
+- **WHEN** `runner.updateCheckMinutes` is `0`, the runner runs the installed 2.7.0, which declares `qa-stage`, and the state directory records no acceptance of it
+- **THEN** `--update-check --apply --json` runs no `claude` command and reports outcome `off` with the hold `qa-stage` and its question
+
+#### Scenario: Hold when the check fails
+
+- **WHEN** the runner runs the installed 2.7.0, which declares the unaccepted `qa-stage`, and the marketplace cannot be refreshed
+- **THEN** `--update-check --apply --json` reports outcome `failed` with the hold `qa-stage` and its question
+
 ### Requirement: Accepting a hold
 
-A hold SHALL be accepted only through `--update-check --apply --accept-hold <id>`, which a command runs only on a person's answer. The runner SHALL record each accepted id in the state directory, and an accepted hold SHALL NOT be pending again for that state directory. An unreadable-holds hold SHALL never be accepted.
+A hold SHALL be accepted only through `--update-check --apply --accept-hold <id>`, which a command runs only on a person's answer. The runner SHALL record each accepted id that the check reports pending, whatever the check's outcome, in the state directory, and an accepted hold SHALL NOT be pending again for that state directory. An unreadable-holds hold SHALL never be accepted.
 
 #### Scenario: Hold accepted
 
 - **WHEN** `--update-check --apply --accept-hold qa-stage` runs and `qa-stage` is pending
 - **THEN** the state directory records `qa-stage` as accepted, and the check reports no hold
+
+#### Scenario: Hold accepted with checks turned off
+
+- **WHEN** `runner.updateCheckMinutes` is `0`, `--update-check --apply --accept-hold qa-stage` runs and the copy it runs from declares the pending `qa-stage`
+- **THEN** the state directory records `qa-stage` as accepted, and the check reports outcome `off` and no hold
 
 #### Scenario: Accept without the hold
 
@@ -117,7 +136,7 @@ A hold SHALL be accepted only through `--update-check --apply --accept-hold <id>
 
 ### Requirement: The hold question
 
-When a hold is pending, `--update-check --json` SHALL carry one `question`, composed by the runner as a handoff's question is: the header `Update`, a text that names the installed version and every pending reason, the option `Use <installed>` with the pending ids joined by `,` as its value, and `Later` with a null value.
+When a hold is pending, whatever the outcome, `--update-check --json` SHALL carry one `question`, composed by the runner as a handoff's question is: the header `Update`, a text that names the version of the copy that declares the holds (the installed one, or for an off, skipped or failed check the copy at its root) and every pending reason, the option `Use <version>` with the pending ids joined by `,` as its value, and `Later` with a null value.
 
 #### Scenario: Question of a held release
 
@@ -126,7 +145,7 @@ When a hold is pending, `--update-check --json` SHALL carry one `question`, comp
 
 ### Requirement: A failed check
 
-When refreshing the marketplace, updating the install or reading it fails or times out, the check SHALL report `update check failed: <reason>`, and the runner SHALL go on with the version it runs. A failed check SHALL NOT change a run's outcome or exit code, and SHALL NOT stop a loop.
+When refreshing the marketplace, updating the install or reading it fails or times out, the check SHALL report `update check failed: <reason>`, and the runner SHALL go on with the version it runs. It SHALL still report the pending holds of the copy at its root. A failed check SHALL NOT change a run's outcome or exit code, and SHALL NOT stop a loop.
 
 #### Scenario: No network
 
@@ -135,7 +154,7 @@ When refreshing the marketplace, updating the install or reading it fails or tim
 
 ### Requirement: The cadence setting
 
-The configuration key `runner.updateCheckMinutes`, an integer of at least 0 with a shipped default of 60, SHALL set the minutes between two update checks of the loop. `0` SHALL turn every update check off, wherever it runs. No command-line flag SHALL set it. When the configuration does not load, the shipped default SHALL apply.
+The configuration key `runner.updateCheckMinutes`, an integer of at least 0 with a shipped default of 60, SHALL set the minutes between two update checks of the loop. `0` SHALL turn every update check off, wherever it runs; an off check SHALL still report the pending holds of the copy it runs from, which is a file read and no CLI call. No command-line flag SHALL set it. When the configuration does not load, the shipped default SHALL apply.
 
 #### Scenario: Shipped default
 
@@ -145,7 +164,7 @@ The configuration key `runner.updateCheckMinutes`, an integer of at least 0 with
 #### Scenario: Turned off
 
 - **WHEN** `runner.updateCheckMinutes` is `0`
-- **THEN** no update check runs before the loop starts, between its iterations or at the start of a run, and nothing is installed
+- **THEN** no update check runs before the loop starts, between its iterations or at the start of a run, nothing is installed, and the start still reports the pending holds of the copy it runs from
 
 #### Scenario: Value out of range
 
@@ -169,7 +188,7 @@ The step runner SHALL accept `--update-check`, combined only with `--apply`, `--
 #### Scenario: Check turned off
 
 - **WHEN** `--update-check --apply` runs with `runner.updateCheckMinutes` set to `0`
-- **THEN** it prints `update check off`, then `root:` and the directory it runs from, installs nothing and exits with code 0
+- **THEN** it prints `update check off`, then `root:` and the directory it runs from, installs nothing and exits with code 0, and with `--json` its document carries the pending holds of that copy and their question
 
 #### Scenario: Another flag
 
@@ -183,7 +202,7 @@ The step runner SHALL accept `--update-check`, combined only with `--apply`, `--
 
 ### Requirement: The update check report
 
-With `--json`, `--update-check` SHALL print one document identified by `schema: "autonomous.update.v1"`, holding the running version and directory, the installed version and directory (null when none was read), the outcome (`current`, `installed`, `held`, `available`, `skipped`, `failed` or `off`), the pending holds, the outcome line and the hold question when there is one.
+With `--json`, `--update-check` SHALL print one document identified by `schema: "autonomous.update.v1"`, holding the running version and directory, the installed version and directory (null when none was read), the outcome (`current`, `installed`, `held`, `available`, `skipped`, `failed` or `off`), the pending holds, the outcome line and the hold question when there is one, whatever the outcome.
 
 #### Scenario: Report of an install
 
