@@ -1089,6 +1089,29 @@ describe("A blocked QA ends without a transition", () => {
         expect(blocked).not.toContain("--transition");
     });
 
+    it("QA comment published on the blocked path: the blocked entry links to it", () => {
+        const blocked = section(prompt({ autonomy: "AFK" }), "If you are blocked");
+
+        expect(blocked).toContain(
+            `When the QA comment is published, link the logbook entry to it, by the \`comment\` of \`${join(DIR, "qa-published.json")}\`.`,
+        );
+    });
+
+    it("QA comment mode fails: the blocked entry is still written and logged, without the link, naming the mode's error", () => {
+        const blocked = section(prompt({ autonomy: "AFK" }), "If you are blocked");
+
+        expect(blocked).toContain(
+            "When the QA comment mode is what failed, or it fails now, still write the logbook entry and run log mode below, without the link: name the mode's error in the logbook entry and in the stage summary.",
+        );
+        expect(
+            inOrder(blocked, [
+                "When the QA comment mode is what failed",
+                `Write a logbook entry to \`${logbookEntryPath(DIR)}\` that says the attempt is blocked`,
+                "`/autonomous:run --apply --log linear:DOT-121:qa:1`",
+            ]),
+        ).toBe(true);
+    });
+
     it("Blocked attempt is listed: the attempt is kept, and the pull request stays a draft", () => {
         const text = prompt({ autonomy: "AFK" });
 

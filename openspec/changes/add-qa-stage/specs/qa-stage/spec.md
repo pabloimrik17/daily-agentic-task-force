@@ -491,7 +491,7 @@ The prompt SHALL tell the agent that the logbook entry adds a section `### QA` w
 
 #### Scenario: Entry links to the evidence
 
-- **WHEN** a QA's logbook entry is published
+- **WHEN** a QA's logbook entry is published after its QA comment
 - **THEN** its `### QA` section holds the URL of that attempt's QA comment and no capture of its own
 
 ### Requirement: The QA prompt follows the autonomy

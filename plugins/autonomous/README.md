@@ -2349,10 +2349,12 @@ writes the receipt only if it is missing. A stage that is not registered is a
 reason too: the entry's heading needs the stage's emoji.
 
 For a `qa` attempt, log mode also rejects the entry, publishing nothing and
-reporting the rule, when the attempt has no `qa-published.json` or when the body
-does not hold the URL that receipt records for the QA comment. The QA comment is
-therefore published first, so the entry can link to it (see [The QA comment
-receipt](#the-qa-comment-receipt)).
+reporting the rule, when the body does not hold the URL that `qa-published.json`
+records for the QA comment, or when the attempt has a recorded transition and no
+`qa-published.json`. The QA comment is therefore published first, so the entry
+can link to it (see [The QA comment receipt](#the-qa-comment-receipt)). An
+attempt with neither, a [blocked QA](#a-blocked-afk-qa) whose QA comment mode
+failed, has its entry published without the link.
 
 ### The log report
 
@@ -6293,7 +6295,9 @@ force it. The prompt tells it to:
 2. publish the QA comment with the failure;
 3. write a stage summary that explains the blocker and run persist mode;
 4. write a logbook entry that says the attempt is blocked and why, and run log
-   mode;
+   mode. The entry links to the QA comment when it was published; when QA
+   comment mode is what failed, it goes out without the link, and the entry and
+   the stage summary name the mode's error;
 5. run no transition, write no result marker and stop.
 
 The task keeps `qa` and `taken`, the accepted fixes are pushed, the QA comment

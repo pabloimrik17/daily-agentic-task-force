@@ -310,7 +310,7 @@ The mode SHALL NOT mark the pull request ready for review, SHALL NOT approve or 
 
 ### Requirement: The logbook entry links to the QA comment
 
-The logbook entry of a `qa` attempt SHALL hold the URL of that attempt's QA comment. Log mode SHALL reject the entry of a `qa` attempt, publishing nothing, when the attempt has no `qa-published.json` or when the body does not hold the URL that receipt records.
+The logbook entry of a `qa` attempt SHALL hold the URL of its QA comment when the attempt has a `qa-published.json` or a recorded transition. Log mode SHALL reject the entry, publishing nothing, when the body does not hold the URL `qa-published.json` records, or when the attempt has a recorded transition and no `qa-published.json`. With neither, as for a blocked attempt whose QA comment mode failed, the entry SHALL be published without the link.
 
 #### Scenario: Entry with the link
 
@@ -324,5 +324,10 @@ The logbook entry of a `qa` attempt SHALL hold the URL of that attempt's QA comm
 
 #### Scenario: Entry before the QA comment
 
-- **WHEN** log mode runs for a `qa` attempt that has no `qa-published.json`
+- **WHEN** log mode runs for a `qa` attempt that has a recorded transition and no `qa-published.json`
 - **THEN** nothing is published and the report names the missing receipt
+
+#### Scenario: Blocked attempt whose QA comment failed
+
+- **WHEN** log mode runs for a `qa` attempt that has no recorded transition and no `qa-published.json`
+- **THEN** the entry is published without the link

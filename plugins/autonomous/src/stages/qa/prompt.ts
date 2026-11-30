@@ -404,18 +404,24 @@ function closing(paths: Paths, work: Work, autonomy: Autonomy): Closing {
     };
 }
 
-function blockedQaCommentStep(attempt: string): string {
-    return `Unless the QA comment mode is what failed, complete \`qa.json\` with where the QA stopped: each failing scenario with its QA evidence, and each scenario that could not run as \`not run\`, with a reason naming what stopped it, such as the missing tool. Then run \`/autonomous:run --apply --qa-comment ${attempt}\` once, so that the pull request shows the failure, and link the logbook entry to it. Do not run it again if it fails: name its error in the stage summary.`;
+// Spec qa-evidence, "The logbook entry links to the QA comment": with no receipt and no transition,
+// log mode publishes the blocked entry without the link.
+function blockedQaCommentStep(attempt: string, receipt: string): string {
+    return `Unless the QA comment mode is what failed, complete \`qa.json\` with where the QA stopped: each failing scenario with its QA evidence, and each scenario that could not run as \`not run\`, with a reason naming what stopped it, such as the missing tool. Then run \`/autonomous:run --apply --qa-comment ${attempt}\` once, so that the pull request shows the failure. Do not run it again if it fails. When the QA comment is published, link the logbook entry to it, by the \`comment\` of \`${receipt}\`. When the QA comment mode is what failed, or it fails now, still write the logbook entry and run log mode below, without the link: name the mode's error in the logbook entry and in the stage summary.`;
 }
 
-function blocked(attempt: string): Blocked {
+function blocked(attempt: string, receipt: string): Blocked {
     return {
         stage: STAGE,
         when: reviewBlockedWhen(
             "the QA",
             "a fix rejected by two fix checks, a check that cannot be made to pass, a fix that needs a human, a tool the plugin's Requirements declare that is missing, a clash on a port or a browser profile, or a mode that fails",
         ),
-        steps: [ACCEPTED_FIXES, blockedPublishStep(attempt), blockedQaCommentStep(attempt)],
+        steps: [
+            ACCEPTED_FIXES,
+            blockedPublishStep(attempt),
+            blockedQaCommentStep(attempt, receipt),
+        ],
         blocks: "the QA",
         pullRequest: "always",
     };
@@ -457,7 +463,7 @@ function promptSections(input: StagePromptInput, autonomy: Autonomy): Section[] 
         autonomy.section,
         closingSection(paths, closing(paths, work, autonomy)),
         summarySection(input.context, STAGE, paths.summary, SUMMARY_NAMES),
-        ...(autonomy.blocked ? [blockedSection(paths, blocked(paths.attempt))] : []),
+        ...(autonomy.blocked ? [blockedSection(paths, blocked(paths.attempt, work.receipt))] : []),
         constraintsSection(
             autonomy.onFailure,
             "the commits, `findings.json`, `qa.json`, the QA evidence, any follow-up task",

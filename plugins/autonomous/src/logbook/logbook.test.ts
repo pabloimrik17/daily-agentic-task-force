@@ -571,10 +571,16 @@ describe("log: The logbook entry links to the QA comment", () => {
     const QA_COMMENT = "https://github.com/owner/repo/pull/42#issuecomment-1001";
     const QA_BODY = `${BODY}\n\n### QA\nQA comment: ${QA_COMMENT}`;
 
-    async function arrangeQa(body: string, published = true) {
+    // A QA that ran leaves its transition recorded before the entry; a blocked one leaves none.
+    async function arrangeQa(
+        body: string,
+        published = true,
+        answer: Arrangement["answer"] | null = ["external-review"],
+    ) {
         const arranged = await arrange({
             record: grillAttempt({ id: QA_ID, stage: "qa" }),
             body,
+            ...(answer === null ? {} : { answer, by: "agent" as const }),
         });
         if (published) {
             await writeQaReceipt(arranged.dir, {
@@ -628,6 +634,34 @@ describe("log: The logbook entry links to the QA comment", () => {
         expect(report.reasons).toEqual([
             `${join(dir, "qa-published.json")} is missing: the QA comment of ${QA_ID} is not published, so its logbook entry cannot link to it; publish it with --apply --qa-comment ${QA_ID} first`,
         ]);
+        expect(fake.calls).toEqual([]);
+    });
+
+    it("Blocked attempt whose QA comment failed: with no transition and no receipt, the entry is published without the link", async () => {
+        const { run, fake, dir } = await arrangeQa(BODY, false, null);
+        const report = await run();
+        expect(report).toMatchObject({ outcome: "advance", entry: "published", reasons: [] });
+        expect(fake.comments()).toHaveLength(1);
+        expect(fake.comments()[0]).not.toContain(QA_COMMENT);
+        expect(readJson(logbookReceiptPath(dir))).toMatchObject({ attempt: QA_ID });
+    });
+
+    it("Blocked attempt whose QA comment was published: the entry must still hold its URL", async () => {
+        const { run, fake } = await arrangeQa(BODY, true, null);
+        const report = await run();
+        expect(exitCodeFor(report.outcome)).toBe(3);
+        expect(report.reasons).toEqual([
+            `the logbook entry of a qa attempt must hold the URL of its QA comment, ${QA_COMMENT}, and this one does not`,
+        ]);
+        expect(fake.calls).toEqual([]);
+    });
+
+    it("an unreadable transition record with no receipt: nothing is published and the report names the record", async () => {
+        const { run, fake, dir } = await arrangeQa(BODY, false, "malformed");
+        const report = await run();
+        expect(exitCodeFor(report.outcome)).toBe(3);
+        expect(report.reasons).toHaveLength(1);
+        expect(report.reasons[0]).toContain(transitionedPath(dir));
         expect(fake.calls).toEqual([]);
     });
 });

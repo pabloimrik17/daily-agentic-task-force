@@ -56,6 +56,8 @@ A new mode of `/autonomous:run`, in the family of persist, log and publish modes
 - A hidden marker names the attempt, as the logbook entry's does, so a second run finds the comment and publishes nothing.
 - The guard on leaving `qa` requires that receipt, current with the record.
 
+Log mode requires the QA comment's URL in a `qa` attempt's entry when the attempt has the receipt or a recorded transition, and publishes the entry without the link when it has neither: a blocked attempt whose QA comment mode failed. Every other stage always publishes its blocked entry, and requiring the receipt would have left the blocked QA with none; code tells the two cases apart by the transition record, which only a finished QA has, not by the agent's word.
+
 Letting the session call `gh` itself was rejected: the layout would vary by attempt, idempotence would depend on the agent, and no guard could tell a published comment from a claimed one.
 
 ### D7. Evidence is attachments on the comment
