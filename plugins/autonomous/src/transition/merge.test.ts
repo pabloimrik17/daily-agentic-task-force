@@ -1,11 +1,11 @@
 // The merge as the seventh transition: transition mode's merge question, the answers merge@<head>
 // and later, and the logbook entry of a merge (spec ready-to-merge-stage; design D1, D4, D5, D6, D8).
 
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { attemptId, type TaskRef } from "../attempts/record.ts";
 import { attemptDir, logbookReceiptPath, transitionedPath } from "../attempts/state.ts";
@@ -157,9 +157,17 @@ function fakeGitHub(
     return { tools, comments };
 }
 
+const kept: string[] = [];
+
+afterEach(() => {
+    for (const directory of kept.splice(0)) {
+        rmSync(directory, { recursive: true, force: true });
+    }
+});
+
 // The task's open ready-to-merge attempt, with no persistence receipt: the stage persists nothing.
 async function openAttempt(): Promise<string> {
-    const { state } = await stateWithWorkspace(REF, {
+    const { state, workspace } = await stateWithWorkspace(REF, {
         id: ATTEMPT,
         stage: "ready-to-merge",
         attempt: 1,
@@ -171,12 +179,15 @@ async function openAttempt(): Promise<string> {
             { state: "started", at: "2026-11-29T10:05:00.000Z" },
         ],
     });
+    kept.push(state, workspace);
     return state;
 }
 
 // A completed attempt of another stage: the workspace is known, no attempt is open.
 async function noOpenAttempt(): Promise<string> {
-    return (await stateWithWorkspace(REF)).state;
+    const { state, workspace } = await stateWithWorkspace(REF);
+    kept.push(state, workspace);
+    return state;
 }
 
 async function answering(
