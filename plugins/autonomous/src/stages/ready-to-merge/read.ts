@@ -37,36 +37,29 @@ interface AddedChange {
     name: string;
     archived: boolean;
     dir: string; // repository-relative
-    files: Set<string>; // relative to `dir`
 }
 
-function addedFile(
-    path: string,
-): { name: string; archived: boolean; dir: string; file: string } | null {
+function addedFile(path: string): AddedChange | null {
     const archived = ARCHIVED.exec(path);
     if (archived !== null) {
-        const [, dated = "", name = "", file = ""] = archived;
-        return { name, archived: true, dir: `${CHANGES_DIR}archive/${dated}`, file };
+        const [, dated = "", name = ""] = archived;
+        return { name, archived: true, dir: `${CHANGES_DIR}archive/${dated}` };
     }
     const active = ACTIVE.exec(path);
     if (active === null || active[1] === "archive") {
         return null;
     }
-    const [, name = "", file = ""] = active;
-    return { name, archived: false, dir: `${CHANGES_DIR}${name}`, file };
+    const [, name = ""] = active;
+    return { name, archived: false, dir: `${CHANGES_DIR}${name}` };
 }
 
 function addedChanges(paths: string): AddedChange[] {
     const changes = new Map<string, AddedChange>();
     for (const path of paths.split("\n")) {
         const added = addedFile(path.trim());
-        if (added === null) {
-            continue;
+        if (added !== null) {
+            changes.set(added.dir, added);
         }
-        const { file, ...change } = added;
-        const known = changes.get(change.dir) ?? { ...change, files: new Set<string>() };
-        known.files.add(file);
-        changes.set(change.dir, known);
     }
     return [...changes.values()];
 }
@@ -80,16 +73,29 @@ function uncheckedTasks(tasks: string): string[] {
     });
 }
 
+// The change's tasks.md as it is on `ref`, whether the branch adds it or the base already holds
+// it; a change without one has no unchecked task.
 async function changeOf(
     git: Exec,
     { directory, ref }: ChangeLookup,
     change: AddedChange,
 ): Promise<ReadResult<BranchChange>> {
-    const { name, archived, dir, files } = change;
-    if (!files.has("tasks.md")) {
+    const { name, archived, dir } = change;
+    const listed = await git([
+        "-C",
+        directory,
+        "ls-tree",
+        "--name-only",
+        ref,
+        "--",
+        `${dir}/tasks.md`,
+    ]);
+    if (listed.ok && listed.stdout.trim() === "") {
         return { ok: true, value: { name, archived, unchecked: [] } };
     }
-    const shown = await git(["-C", directory, "show", `${ref}:${dir}/tasks.md`]);
+    const shown = listed.ok
+        ? await git(["-C", directory, "show", `${ref}:${dir}/tasks.md`])
+        : listed;
     return shown.ok
         ? { ok: true, value: { name, archived, unchecked: uncheckedTasks(shown.stdout) } }
         : {

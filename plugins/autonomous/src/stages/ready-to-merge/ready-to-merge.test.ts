@@ -227,6 +227,7 @@ describe("Ready to merge prerequisites", () => {
             "defaultBranch",
             "git fetch",
             "git diff",
+            "git ls-tree",
             "git show",
         ]);
     });
@@ -334,6 +335,28 @@ describe("What the prerequisites read reaches the question", () => {
             name: CHANGE,
             archived: true,
             unchecked: ["10.2 Dry check"],
+        });
+    });
+
+    it("a branch that adds design.md to a change whose tasks.md is on main still lists its unchecked tasks", async () => {
+        const origin = dirs.make("origin");
+        const repo = dirs.make("repo");
+        gitSync(["-C", origin, "init", "--bare", "-b", "main"]);
+        gitSync(["-C", repo, "init", "-b", "main"]);
+        gitSync(["-C", repo, "remote", "add", "origin", origin]);
+        commitFile(repo, "openspec/specs/base/spec.md", "x\n");
+        commitFile(repo, `openspec/changes/${CHANGE}/proposal.md`, "x\n");
+        commitFile(repo, `openspec/changes/${CHANGE}/tasks.md`, "- [ ] 2.1 Implement\n");
+        gitSync(["-C", repo, "push", "-u", "origin", "main"]);
+        gitSync(["-C", repo, "checkout", "-b", BRANCH]);
+        commitFile(repo, `openspec/changes/${CHANGE}/design.md`, "x\n");
+        gitSync(["-C", repo, "push", "-u", "origin", BRANCH]);
+
+        const { ready } = await prerequisites(repo);
+        expect(ready.ok ? readyToMergeOf(ready.context).change : ready).toEqual({
+            name: CHANGE,
+            archived: false,
+            unchecked: ["2.1 Implement"],
         });
     });
 
