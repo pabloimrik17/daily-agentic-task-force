@@ -2621,7 +2621,10 @@ single review per round, idempotency and receipt. It differs in seven things:
   is one. It resolves the thread when its entry is accounted for (fixed, with its
   commit; refuted, because its scenario passed with QA evidence; dismissed, with a
   reason; or deferred to a created follow-up task) and leaves it open when the
-  entry is blocked, a doubt, or deferred to a follow-up task only proposed.
+  entry is blocked, a doubt, refuted with a `flaky` scenario, or deferred to a
+  follow-up task only proposed. A `flaky` scenario's failure was seen once, so
+  its reply names the proposed follow-up task, which the entry's scenario holds
+  in `followUp`; an entry linked to such a thread without it publishes nothing.
 - A record that passes a finding on to any stage publishes nothing, and the
   report names the entry and the destination. A QA fixes a finding, is blocked
   by it, or defers it to a follow-up task.
@@ -2629,9 +2632,9 @@ single review per round, idempotency and receipt. It differs in seven things:
   nothing, and the report names the entry and the scenario: a failed scenario is
   a finding, never a doubt.
 - A record that defers a surviving finding publishes nothing unless the entry
-  names the scenario that tried it and that scenario ended `passed` or
-  `pre-existing`; the report names the entry, the scenario and its verdict. A
-  refuted finding is not concerned.
+  names the scenario that tried it and that scenario ended `passed`, `flaky`
+  or `pre-existing`; the report names the entry, the scenario and its verdict.
+  A refuted finding is not concerned.
 
 An entry that is not published, and linked to a thread, is answered as for a
 code review (see
@@ -6268,7 +6271,8 @@ refutation runs, and publish mode still runs on that record.
   another stage.
 - **Below the floor.** A surviving finding below the floor is fixed, or deferred
   to a proposed follow-up task only when the scenario that tried it ended
-  `passed` or `pre-existing`; otherwise it is fixed or blocks the stage.
+  `passed`, `flaky` or `pre-existing`; otherwise it is fixed or blocks the
+  stage.
 - **A failed scenario ends in one of four ways.** `passed` after its fix check;
   `flaky` when none of another teammate's repeats of its reproduction fails, its
   finding refuted, its failing run kept as a capture marked `failing`, its

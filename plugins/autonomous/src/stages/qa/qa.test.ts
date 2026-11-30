@@ -906,7 +906,7 @@ describe("Findings split by where they fail", () => {
 
     it("Below the floor, scenario passed: fixed, or deferred to a proposed follow-up task that AFK never creates and HITL shows the human", () => {
         const rule =
-            "A surviving finding below the floor is the one exception: fix it in this stage, or defer it to a proposed follow-up task only when the scenario that tried it ended `passed` or `pre-existing`";
+            "A surviving finding below the floor is the one exception: fix it in this stage, or defer it to a proposed follow-up task only when the scenario that tried it ended `passed`, `flaky` or `pre-existing`";
         expect(qa("AFK")).toContain(
             `${rule} (it stays proposed, and you create none, since no human vets it);`,
         );
@@ -914,10 +914,10 @@ describe("Findings split by where they fail", () => {
             `${rule} (show it to the human with the other proposed follow-up tasks, and create it only if they confirm it);`,
         );
         expect(section(prompt(), "The adversarial review")).toContain(
-            "A surviving finding below the floor may also go to a proposed follow-up task, but only when the scenario that tried it ended `passed` or `pre-existing`.",
+            "A surviving finding below the floor may also go to a proposed follow-up task, but only when the scenario that tried it ended `passed`, `flaky` or `pre-existing`.",
         );
         expect(section(prompt(), "The findings record")).toContain(
-            "or for a finding below the floor whose scenario ended `passed`, its reason saying so;",
+            "or for a finding below the floor whose scenario ended `passed` or `flaky`, its reason saying so;",
         );
     });
 
@@ -927,6 +927,13 @@ describe("Findings split by where they fail", () => {
         );
         expect(section(prompt(), "The findings record")).toContain(
             "Required for an entry linked to a thread passed on to QA and for a deferred finding",
+        );
+    });
+
+    it("Below the floor, scenario flaky: fixed, or deferred to a proposed follow-up task beside the flaky scenario's own", () => {
+        expect(qa()).toContain("only when the scenario that tried it ended `passed`, `flaky` or");
+        expect(section(prompt(), "The findings record")).toContain(
+            "for a finding below the floor whose scenario ended `passed` or `flaky`",
         );
     });
 });
@@ -997,6 +1004,17 @@ describe("Passed-on findings are accounted for", () => {
         );
         expect(record).toContain(
             "`none` for a refuted finding, such as a passed-on finding whose scenario passed with QA evidence.",
+        );
+    });
+
+    it("names a flaky passed-on finding's proposed follow-up task, and keeps its thread open", () => {
+        const record = section(prompt(), "The findings record");
+        expect(record).toContain('// and "followUp": "..." only on a flaky scenario');
+        expect(record).toContain(
+            "A `flaky` scenario of an entry linked to a thread passed on to QA also holds `followUp`, the title of its proposed follow-up task as `qa.json`'s `finding.followUp` names it; no other verdict carries it.",
+        );
+        expect(record).toContain(
+            "a refuted entry whose scenario ended `flaky` keeps its thread open, its reply naming the scenario, `flaky` and the proposed follow-up task.",
         );
     });
 });

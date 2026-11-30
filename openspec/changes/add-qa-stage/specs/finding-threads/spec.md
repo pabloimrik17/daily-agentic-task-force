@@ -59,7 +59,7 @@ The record of a `qa` attempt SHALL link one entry to every open thread carrying 
 
 ### Requirement: A QA resolves the threads addressed to it that it accounts for
 
-For an attempt of QA, publish mode SHALL resolve a thread carrying `for=qa` when its entry is accounted for: fixed, with its commit, refuted because its scenario passed with QA evidence, dismissed with a reason, or deferred to a created follow-up task. It SHALL leave it open when the entry is blocked, a doubt, or deferred to a follow-up task only proposed.
+For an attempt of QA, publish mode SHALL resolve a thread carrying `for=qa` when its entry is accounted for: fixed, with its commit, refuted because its scenario passed with QA evidence, dismissed with a reason, or deferred to a created follow-up task. It SHALL leave it open when the entry is blocked, a doubt, refuted with a `flaky` scenario, or deferred to a follow-up task only proposed. A `flaky` scenario's reply SHALL name its proposed follow-up task, or nothing is published.
 
 #### Scenario: Passed-on finding that does not reproduce
 
@@ -75,6 +75,11 @@ For an attempt of QA, publish mode SHALL resolve a thread carrying `for=qa` when
 
 - **WHEN** the entry linked to a thread carrying `for=qa` is blocked
 - **THEN** the thread gains a reply and stays open
+
+#### Scenario: Passed-on finding whose scenario is flaky
+
+- **WHEN** the scenario that tried a finding passed on to QA ended `flaky`, and the entry is refuted with its proposed follow-up task
+- **THEN** the thread gains one reply naming the scenario, `flaky` and the proposed follow-up task, and stays open
 
 ### Requirement: A QA passes no finding on
 
@@ -92,11 +97,16 @@ A `qa` attempt's record that passes a finding on to any stage, or that holds a d
 
 ### Requirement: A QA defers a finding only after its scenario passed
 
-A `qa` attempt's record that defers a surviving finding SHALL name the scenario that tried it, and that scenario's verdict SHALL be `passed` or `pre-existing`. Otherwise publish mode SHALL publish nothing, and the report SHALL name the entry, the scenario and its verdict, and say to fix the finding or block on it. A refuted finding is not concerned.
+A `qa` attempt's record that defers a surviving finding SHALL name the scenario that tried it, and that scenario's verdict SHALL be `passed`, `flaky` or `pre-existing`. Otherwise publish mode SHALL publish nothing, and the report SHALL name the entry, the scenario and its verdict, and say to fix the finding or block on it. A refuted finding is not concerned.
 
 #### Scenario: Deferred with a passed scenario
 
 - **WHEN** a `qa` attempt's record defers a surviving `SUGGESTION` to a proposed follow-up task, and its scenario `s7` has the verdict `passed`
+- **THEN** its thread is published open as a deferred finding, and the mode exits with code 0
+
+#### Scenario: Deferred with a flaky scenario
+
+- **WHEN** a `qa` attempt's record defers a surviving `SUGGESTION` to a proposed follow-up task, and its scenario `s8` has the verdict `flaky`
 - **THEN** its thread is published open as a deferred finding, and the mode exits with code 0
 
 #### Scenario: Deferred with a failed scenario
@@ -137,5 +147,5 @@ For a linked entry that is not published, publish mode SHALL reply in the thread
 
 #### Scenario: Refuted entry of a QA linked to a thread addressed to QA
 
-- **WHEN** a `qa` attempt links a refuted finding to an open thread carrying `for=qa`
+- **WHEN** a `qa` attempt links a refuted finding, whose scenario passed, to an open thread carrying `for=qa`
 - **THEN** the thread gains one reply with the outcome and the reason, and is resolved

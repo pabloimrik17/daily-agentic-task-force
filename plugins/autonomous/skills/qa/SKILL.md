@@ -140,11 +140,16 @@ commit the scenario ran on in its `ranOn` (see "The record").
 - A failure on the head only, or an acceptance criterion the head does not
   meet, is the task's: fixed in the stage or blocking, never deferred.
 - A surviving finding below the floor is fixed in the stage, or deferred to a
-  proposed follow-up task only when the scenario that tried it ended `passed`
-  or `pre-existing`, which `AFK` never creates and `HITL` shows the human with
-  the other proposed follow-up tasks. It is never passed on. Publish mode
-  refuses a deferred finding that names no scenario, or whose scenario ended
-  otherwise.
+  proposed follow-up task only when the scenario that tried it ended `passed`,
+  `flaky` or `pre-existing`, which `AFK` never creates and `HITL` shows the
+  human with the other proposed follow-up tasks. It is never passed on. Publish
+  mode refuses a deferred finding that names no scenario, or whose scenario
+  ended otherwise.
+- A finding passed on to QA whose scenario ends `flaky` is refuted, but its
+  failure was seen once: its thread stays open, and publish mode's reply names
+  the scenario, `flaky` and the proposed follow-up task. The entry's `scenario`
+  in `findings.json` holds that task's title in `followUp`, as
+  `finding.followUp` names it; publish mode refuses the entry without it.
 
 ## QA evidence
 

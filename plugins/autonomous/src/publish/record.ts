@@ -79,6 +79,7 @@ interface EntryScenario {
     verdict: Verdict;
     steps: string[];
     commit: string; // the commit the scenario ran on
+    followUp?: string; // a flaky scenario's proposed follow-up task, as qa.json's finding.followUp
 }
 
 const SCENARIO_VERDICTS = [
@@ -243,17 +244,21 @@ function deferred(value: Json, path: string): Publication {
 function entryScenario(value: Json, key: string, path: string): EntryScenario {
     const at = `${path}.${key}`;
     const parent = object(value[key], at);
-    rejectUnknownKeys(parent, ["id", "verdict", "steps", "commit"], at);
+    rejectUnknownKeys(parent, ["id", "verdict", "steps", "commit", "followUp"], at);
     const steps = stringArray(parent, "steps", at);
     if (steps.length === 0) {
         throw new ParseError(`${at}.steps must name at least one step`);
     }
-    return {
-        id: matching(parent, "id", at, ID, "made of [A-Za-z0-9._-]"),
-        verdict: choice(parent, "verdict", at, SCENARIO_VERDICTS),
-        steps,
-        commit: matching(parent, "commit", at, COMMIT, "a commit id"),
-    };
+    const id = matching(parent, "id", at, ID, "made of [A-Za-z0-9._-]");
+    const verdict = choice(parent, "verdict", at, SCENARIO_VERDICTS);
+    const commit = matching(parent, "commit", at, COMMIT, "a commit id");
+    const followUp = optional(parent, "followUp", at, oneLine);
+    if (followUp !== undefined && verdict !== "flaky") {
+        throw new ParseError(
+            `${at}.followUp is only for a flaky scenario, and this one is ${verdict}`,
+        );
+    }
+    return { id, verdict, steps, commit, ...(followUp === undefined ? {} : { followUp }) };
 }
 
 function publication(parent: Json, path: string): Publication {
@@ -509,9 +514,10 @@ function doubtOnFailure({ id, kind, scenario }: RecordEntry): string[] {
 
 // The verdicts of the scenario that let a QA defer a surviving finding. The record does not
 // know the stage's severity floor, so the rule holds for every deferred finding of a QA; a
-// pre-existing one fails the same on the base, whatever its severity.
-const DEFERRABLE_VERDICTS: readonly Verdict[] = ["passed", "pre-existing"];
-const DEFERRABLE = DEFERRABLE_VERDICTS.join(" or ");
+// pre-existing one fails the same on the base, whatever its severity, and a flaky scenario
+// already leaves qa with a follow-up task of its own.
+const DEFERRABLE_VERDICTS: readonly Verdict[] = ["passed", "flaky", "pre-existing"];
+const DEFERRABLE = `${DEFERRABLE_VERDICTS.slice(0, -1).join(", ")} or ${DEFERRABLE_VERDICTS.at(-1)}`;
 
 // Only a surviving finding is deferred: a refuted one is published as `none`.
 function deferredByQa({ id, publication, scenario }: RecordEntry): string[] {

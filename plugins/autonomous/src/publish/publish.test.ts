@@ -1714,6 +1714,20 @@ describe("runPublish: a QA accounts for the threads addressed to it", () => {
         expect(posts(port.calls)).toEqual([]);
     });
 
+    it("refuses a flaky scenario's entry that names no proposed follow-up task, naming the entry", async () => {
+        const flaky = answering({
+            refutation: { outcome: "refuted", reproduction: null },
+            publication: { state: "none" },
+            scenario: { id: "s5", verdict: "flaky", steps: STEPS, commit: "abc1234" },
+        });
+        const { report, port } = await answerPassedOn(flaky);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(report.reasons).toEqual([
+            `$.entries[q5].scenario.followUp is missing: the entry linked to the thread ${PASSED_ON_URL}, addressed to QA, has the flaky scenario s5: name its proposed follow-up task, as qa.json's finding.followUp names it`,
+        ]);
+        expect(posts(port.calls)).toEqual([]);
+    });
+
     it("Reply says how: the reply names s5, its verdict and def5678", async () => {
         const { reply } = await answerPassedOn(answering());
         expect(reply.split("\n").slice(0, 3)).toEqual([
@@ -1752,6 +1766,31 @@ describe("runPublish: a QA resolves the threads addressed to it that it accounts
         expect(reply).toContain("Status: blocked: Needs the API.");
         expect(target?.resolved).toBe(false);
         expect(report.outcome).toBe("advance");
+    });
+
+    it("Passed-on finding whose scenario is flaky: one reply naming the scenario, flaky and the proposed follow-up task, and the thread stays open", async () => {
+        const flaky = answering({
+            refutation: { outcome: "refuted", reproduction: null },
+            publication: { state: "none" },
+            reason: "Scenario s5 failed once and passed three repeats.",
+            scenario: {
+                id: "s5",
+                verdict: "flaky",
+                steps: STEPS,
+                commit: "abc1234",
+                followUp: "Find why the revoked-token check fails now and then",
+            },
+        });
+        const { report, target, reply } = await answerPassedOn(flaky);
+        expect(report.outcome).toBe("advance");
+        expect(target?.comments).toHaveLength(2);
+        expect(reply.split("\n").slice(0, 3)).toEqual([
+            "Scenario s5: flaky",
+            "",
+            'Status: flaky, deferred: follow-up proposed, "Find why the revoked-token check fails now and then"',
+        ]);
+        expect(target?.resolved).toBe(false);
+        expect(report.threads.resolved).toEqual([]);
     });
 
     it("Refuted entry of a QA linked to a thread addressed to QA: one reply with the outcome and the reason, and resolved", async () => {
@@ -1820,13 +1859,25 @@ describe("runPublish: a QA defers a finding only after its scenario passed", () 
         );
     });
 
+    it("Deferred with a flaky scenario: its thread is published open as deferred and the exit is 0", async () => {
+        const flaky = deferred({ id: "s8", verdict: "flaky", steps: STEPS, commit: "abc1234" });
+        const harness = await qaRound([flaky]);
+        const report = await publish(harness, QA_ATTEMPT);
+        expect(report.outcome).toBe("advance");
+        const opened = threadFor(harness.fake, "q7");
+        expect(opened?.resolved).toBe(false);
+        expect(opened?.comments[0]?.body).toContain(
+            'Status: deferred: follow-up proposed, "Report a busy port in one line"',
+        );
+    });
+
     it("Deferred with a failed scenario: nothing is posted, the report names the entry and the scenario and the exit is 3", async () => {
         const failed = deferred({ id: "s6", verdict: "failed", steps: STEPS, commit: "abc1234" });
         const harness = await qaRound([failed]);
         const report = await publish(harness, QA_ATTEMPT);
         expect(report.outcome).toBe("not-evaluable");
         expect(report.reasons[0]).toContain(
-            "$.entries[q7] is deferred, but its scenario s6 ended failed: a QA defers a surviving finding only when its scenario ended passed or pre-existing; fix it or block on it",
+            "$.entries[q7] is deferred, but its scenario s6 ended failed: a QA defers a surviving finding only when its scenario ended passed, flaky or pre-existing; fix it or block on it",
         );
         expect(posts(harness.fake.calls)).toEqual([]);
     });

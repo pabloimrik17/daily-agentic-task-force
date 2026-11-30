@@ -296,6 +296,29 @@ describe("The record of a QA", () => {
         );
     });
 
+    it("reads a flaky scenario's proposed follow-up task", () => {
+        const flaky = finding({
+            reporters: [{ reviewer: "qa", ids: ["s3"] }],
+            refutation: { outcome: "refuted", reproduction: null },
+            publication: { state: "none" },
+            scenario: {
+                ...scenario,
+                verdict: "flaky",
+                steps: [...scenario.steps],
+                followUp: "Find why",
+            },
+        });
+        const parsed = parseFindingsRecord(recordText([flaky], { attempt: QA }), FILE, OPTIONS);
+        expect(parsed.ok && parsed.value.entries[0]?.scenario?.followUp).toBe("Find why");
+    });
+
+    it("refuses a follow-up task on a scenario that is not flaky", () => {
+        const broken = { ...tried, scenario: { ...scenario, followUp: "Find why" } };
+        expect(errorOf(recordText([broken], { attempt: QA }))).toContain(
+            "$.entries[f1].scenario.followUp is only for a flaky scenario, and this one is failed",
+        );
+    });
+
     it("accepts a doubt about a scenario that passed", () => {
         const asking = doubt({
             destination: "publish",
@@ -335,19 +358,23 @@ describe("The record of a QA: a deferred finding", () => {
     it("Deferred with a failed scenario: the record is refused, naming the entry, the scenario and its verdict", () => {
         const parsed = parse([deferred("failed")]);
         expect(parsed.ok ? "" : parsed.error).toContain(
-            "$.entries[f2] is deferred, but its scenario s7 ended failed: a QA defers a surviving finding only when its scenario ended passed or pre-existing; fix it or block on it",
+            "$.entries[f2] is deferred, but its scenario s7 ended failed: a QA defers a surviving finding only when its scenario ended passed, flaky or pre-existing; fix it or block on it",
         );
     });
 
-    it("refuses a deferred finding whose scenario is flaky", () => {
-        const parsed = parse([deferred("flaky")]);
-        expect(parsed.ok ? "" : parsed.error).toContain("its scenario s7 ended flaky");
+    it("Deferred with a flaky scenario: the record is read", () => {
+        expect(parse([deferred("flaky")]).ok).toBe(true);
+    });
+
+    it("refuses a deferred finding whose scenario is not run", () => {
+        const parsed = parse([deferred("not run")]);
+        expect(parsed.ok ? "" : parsed.error).toContain("its scenario s7 ended not run");
     });
 
     it("Deferred with no scenario: the record is refused, naming the entry", () => {
         const parsed = parse([without(deferred("passed"), "scenario")]);
         expect(parsed.ok ? "" : parsed.error).toContain(
-            "$.entries[f2] is deferred and names no scenario: a QA defers a surviving finding only when the scenario that tried it ended passed or pre-existing; name that scenario, or fix it or block on it",
+            "$.entries[f2] is deferred and names no scenario: a QA defers a surviving finding only when the scenario that tried it ended passed, flaky or pre-existing; name that scenario, or fix it or block on it",
         );
     });
 
