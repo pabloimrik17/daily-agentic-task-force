@@ -111,12 +111,12 @@ With `--transition <source>:<task>`, the run SHALL run no step: it reads the tas
 
 #### Scenario: Task in ready-to-merge
 
-- **WHEN** the run is invoked with `--apply --transition linear:DOT-121` for a task carrying `personal`, `HITL` and `ready-to-merge` whose merge guards hold
+- **WHEN** the run is invoked with `--apply --transition linear:DOT-121` for a task carrying `personal`, `HITL` and `ready-to-merge` whose merge guards hold and whose branch adds at most one OpenSpec change
 - **THEN** no step runs, the report carries a handoff with the merge question, nothing is written, and the process exits with code 0
 
 #### Scenario: AFK task in ready-to-merge
 
-- **WHEN** the same run is invoked for a task carrying `personal`, `AFK` and `ready-to-merge` whose merge guards hold
+- **WHEN** the same run is invoked for a task carrying `personal`, `AFK` and `ready-to-merge` whose merge guards hold and whose branch adds at most one OpenSpec change
 - **THEN** the report carries a handoff with the merge question, nothing is merged, and the process exits with code 0
 
 #### Scenario: Task in ready-to-merge that cannot be merged

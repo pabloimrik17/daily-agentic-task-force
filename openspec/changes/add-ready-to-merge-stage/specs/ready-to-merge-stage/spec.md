@@ -58,7 +58,7 @@ The stage's prerequisites SHALL be the merge guards, and then that the branch ad
 
 #### Scenario: Guards hold
 
-- **WHEN** the merge guards hold for a task in `ready-to-merge`
+- **WHEN** the merge guards hold for a task in `ready-to-merge` and the branch adds at most one OpenSpec change
 - **THEN** the stage can be launched
 
 #### Scenario: Pull request closed without a merge
