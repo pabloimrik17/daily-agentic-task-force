@@ -72,15 +72,19 @@ bun install
 brew install mise && mise install
 ```
 
-mise (2026.10.0 or newer) is required. It manages only the security binaries
-the git hooks run: gitleaks, osv-scanner, zizmor and actionlint. Their versions
-are pinned in `mise.toml`, with checksums in `mise.lock`, and the hooks call
-them with `mise x`.
+mise (2026.10.0 or newer) is required. It holds the security binaries the
+git hooks run: gitleaks, osv-scanner, zizmor and actionlint. CI also installs
+osv-scanner from it. Their versions are pinned in `mise.toml`, with checksums in
+`mise.lock`, and the hooks call them with `mise x`.
 
-mise refuses a `mise.toml` it has not trusted, and every new worktree or clone
-is a new path, so run `mise trust && mise install` once in each. To skip that,
-trust the parent folder of your checkouts once, for example
-`mise settings add trusted_config_paths ~/WebstormProjects`.
+To scan the lockfile by hand, run:
+
+```bash
+mise x -- osv-scanner scan source -L bun.lock --config osv-scanner.toml
+```
+
+Exit 0 means no advisories remain after the acceptances in `osv-scanner.toml`
+are applied. Exit 1 means advisories were found; CI decides whether they block. Any other exit is a scan error.
 
 | Command                     | What it checks                                                     |
 | --------------------------- | ------------------------------------------------------------------ |
@@ -106,18 +110,22 @@ Commits and pushes are gated by husky. Branches must match
 - **commit-msg** runs `commitlint`.
 - **pre-push** runs, in order: gitleaks over the commits on `HEAD` that no
   remote has yet, including the diffs of merge commits; osv-scanner on
-  `bun.lock` (dev dependencies included); then knip, typecheck and the unit
+  `bun.lock` (dev dependencies included), only when `bun.lock` changed against
+  `origin/main...HEAD`, and report-only; then knip, typecheck and the unit
   tests. Every check looks at `HEAD` and the working tree, and a push that only
   deletes remote refs runs them too. knip runs at pre-push and in CI, not at
   pre-commit.
 
-pre-push needs network access for the OSV advisory database. In an emergency,
-`git push --no-verify` skips it; CI is the authority.
+When `bun.lock` changed, pre-push needs network access for the OSV advisory
+database. In an emergency, `git push --no-verify` skips it; CI is the authority.
 
 To fix an osv-scanner advisory, upgrade the dependency first. Suppress it only in
-`osv-scanner.toml`, with an `ignoreUntil` date no more than 90 days after you add
-it, a reason, and `Owner: pfe`. When the date passes, the advisory fails the push
-again.
+`osv-scanner.toml`, with an expiry date no more than 90 days after you add it,
+a reason, `Owner: pfe` and a follow-up task. The CI gate blocks CVSS 7 and
+above, and unscored advisories unless every one is LOW or MODERATE. When the
+date passes, the advisory counts again. The field is `ignoreUntil` while
+osv-scanner is 2.7.0 and `effectiveUntil` from 2.7.1; rename it in the Renovate
+pull request for that bump.
 
 ## Adding a plugin
 

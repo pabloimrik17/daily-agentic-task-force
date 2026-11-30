@@ -178,6 +178,7 @@ describe("aoeManager", () => {
                     SPEC.group,
                     "--tool",
                     "claude",
+                    "--trust-hooks",
                     "--extra-args",
                     "--model haiku 'Read /state/attempts/linear/X-1/test/1/prompt.md and follow it.'",
                 ],
@@ -208,6 +209,7 @@ describe("aoeManager", () => {
                 "codex",
                 "--cmd-override",
                 "/usr/local/bin/codex",
+                "--trust-hooks",
                 "--extra-args",
                 "-m gpt-6.1-sol 'Read the task'\\''s prompt.md.'",
             ]);
