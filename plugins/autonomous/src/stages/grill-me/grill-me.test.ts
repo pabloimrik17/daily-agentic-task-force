@@ -564,6 +564,7 @@ describe("launch: a grill-me unit", () => {
             excluded: [],
             readyToClose: [],
             comparison: null,
+            unreadable: null,
         },
     };
 

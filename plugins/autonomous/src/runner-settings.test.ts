@@ -30,6 +30,7 @@ describe("resolveRunnerSettings", () => {
             grills: { value: 1, source: "default" },
             parallel: { value: 2, source: "default" },
             intervalMinutes: { value: 10, source: "default" },
+            updateCheckMinutes: { value: 60, source: "default" },
         });
     });
 
@@ -39,19 +40,21 @@ describe("resolveRunnerSettings", () => {
             grills: { value: 1, source: "default" },
             parallel: { value: 3, source: "file" },
             intervalMinutes: { value: 10, source: "default" },
+            updateCheckMinutes: { value: 60, source: "default" },
         });
     });
 
     it("reports a file value equal to the shipped default as the file's", () => {
         const settings = resolveRunnerSettings(
             NO_FLAGS,
-            load({ grills: 1, parallel: 2, intervalMinutes: 10 }),
+            load({ grills: 1, parallel: 2, intervalMinutes: 10, updateCheckMinutes: 60 }),
         );
         expect([
             settings.grills.source,
             settings.parallel.source,
             settings.intervalMinutes.source,
-        ]).toEqual(["file", "file", "file"]);
+            settings.updateCheckMinutes.source,
+        ]).toEqual(["file", "file", "file", "file"]);
     });
 
     it("lets each flag replace the file and the default", () => {
@@ -60,11 +63,17 @@ describe("resolveRunnerSettings", () => {
             grills: { value: 0, source: "flag" },
             parallel: { value: 1, source: "flag" },
             intervalMinutes: { value: 30, source: "flag" },
+            updateCheckMinutes: { value: 60, source: "default" },
         };
         expect(resolveRunnerSettings(flags, load())).toEqual(expected);
         expect(
             resolveRunnerSettings(flags, load({ grills: 5, parallel: 5, intervalMinutes: 5 })),
-        ).toEqual(expected);
+        ).toEqual({ ...expected, updateCheckMinutes: { value: 60, source: "default" } });
+    });
+
+    it("takes the update check cadence from the file, never from a flag", () => {
+        const settings = resolveRunnerSettings(NO_FLAGS, load({ updateCheckMinutes: 0 }));
+        expect(settings.updateCheckMinutes).toEqual({ value: 0, source: "file" });
     });
 
     it("keeps a flag of 0 for a limit instead of falling through to the file", () => {
