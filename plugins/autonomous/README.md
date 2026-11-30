@@ -6183,7 +6183,10 @@ a user's configuration file needs no change (see
 
 To roll back, revert the release. Tasks keep `ready-to-merge` and are merged by
 hand. An older build rejects an attempt record whose stage is `ready-to-merge`,
-so finish or discard every ready-to-merge attempt first (see
+and every run then fails to list attempts. A finished or discarded attempt keeps
+its record, so before running the reverted release, move each
+`attempts/<source>/<task>/ready-to-merge/` directory out of the state directory
+(see
 [Upgrading to the declared stages](#upgrading-to-the-declared-stages)).
 
 ## The adversarial review

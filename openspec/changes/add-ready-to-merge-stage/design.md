@@ -132,4 +132,4 @@ The MODIFIED requirements of `autonomous-run` (Transition mode, Transition answe
 2. `ready-to-merge` exists on the trackers since the declared stages; no bootstrap is needed.
 3. Additive configuration: a file with no `merge` block and no `runner.merges` takes the shipped defaults. A minor release.
 4. A loop on an older version keeps excluding `ready-to-merge` as an unsupported stage. It does not read a `ready-to-merge` attempt record: stop it, or let the update check restart it, before the first attempt of this stage is launched on the machine.
-5. Rollback: revert the release. Tasks keep `ready-to-merge` and are merged by hand, as today.
+5. Rollback: revert the release. Tasks keep `ready-to-merge` and are merged by hand, as today. The older runner's loader rejects a `ready-to-merge` attempt record and every run then fails to list attempts, so before running the reverted release move aside every `<state>/attempts/<source>/<task>/ready-to-merge/` directory (out of `<state>/attempts`; never leave one in place).
