@@ -1,6 +1,8 @@
 // The select step (spec work-selection): every read fails closed, and a failed
 // or rejected comparison makes the step not evaluable with no fallback order.
-// It never writes and never contributes questions.
+// It writes only with --apply (it marks an external-review draft ready and
+// finishes a ready-to-merge task whose pull request was merged: close, remove
+// the label, remove a clean workspace) and never contributes questions.
 
 import type { AttemptRecord } from "../attempts/record.ts";
 import { listRecords } from "../attempts/state.ts";
