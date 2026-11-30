@@ -32,7 +32,7 @@ import { readTransitioned } from "./transitioned.ts";
 
 const REF: TaskRef = { source: "linear", id: "DOT-121" };
 const ID = transitionQuestionId(REF);
-const HEAD = "4f2a9c1";
+const HEAD = "4f2a9c1e0b7d3a5f6c8e9d1b2a3c4d5e6f708192";
 const NUMBER = 130;
 const URL = "https://github.com/demo/repo/pull/130";
 const STARTED = new Date("2026-11-29T09:00:00.000Z");
@@ -376,7 +376,7 @@ describe("transition answers: merging", () => {
         const record = await answering(await openAttempt(), { ...tracker, tools }, MERGE);
         expect(record).toMatchObject({
             status: "failed",
-            detail: "the head commit of pull request #130 is now 9d0e1b7, not 4f2a9c1 as asked: nothing was merged",
+            detail: `the head commit of pull request #130 is now 9d0e1b7, not ${HEAD} as asked: nothing was merged`,
         });
         expect(merges(calls)).toEqual([]);
         expect(tracker.now()).toBe("open [personal, AFK, ready-to-merge]");
@@ -461,6 +461,38 @@ describe("transition answers: merging", () => {
             detail: "already moved on: stage [external-review]",
         });
         expect(calls).toEqual([]);
+    });
+
+    it("control: merge@<full head> is applied with these fakes", async () => {
+        const calls: string[] = [];
+        const tracker = fakeTracker(calls);
+        const { tools } = fakeGitHub(calls, { head: HEAD });
+        const record = await answering(await openAttempt(), { ...tracker, tools }, `merge@${HEAD}`);
+        expect(record.status).toBe("applied");
+    });
+
+    it("merge@<7-digit abbreviation of the head> merges the pull request whose full head it abbreviates", async () => {
+        const calls: string[] = [];
+        const tracker = fakeTracker(calls);
+        const { tools } = fakeGitHub(calls, { head: HEAD });
+        const record = await answering(
+            await openAttempt(),
+            { ...tracker, tools },
+            `merge@${HEAD.slice(0, 7)}`,
+        );
+        expect(record.detail).not.toContain("is now");
+        expect(record.status).toBe("applied");
+    });
+
+    it("an abbreviated head is merged with GitHub's full sha as --match-head-commit", async () => {
+        const calls: string[] = [];
+        const { tools } = fakeGitHub(calls);
+        await answering(
+            await openAttempt(),
+            { ...fakeTracker(calls), tools },
+            `merge@${HEAD.slice(0, 7)}`,
+        );
+        expect(merges(calls)).toEqual([MERGE_CALL]);
     });
 
     it("a malformed merge value is rejected", async () => {

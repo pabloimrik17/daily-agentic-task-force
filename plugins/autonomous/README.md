@@ -6056,10 +6056,12 @@ The answer `merge@<head>` runs these steps, in order, and the first that fails
 makes the answer `failed` with its reason; no later step runs:
 
 1. The [merge guards](#the-merge-guards) are checked again.
-2. The pull request's head commit must be `<head>`. A different one refuses the
-   merge, and the reason names both commits.
+2. The pull request's head commit must be `<head>`, or start with it when
+   `<head>` is abbreviated. A different one refuses the merge, and the reason
+   names both commits.
 3. The pull request is merged by `merge.method`, in a way that fails if the head
-   moved since the check: `gh pr merge <number> --<method> --match-head-commit <head>`.
+   moved since the check: `gh pr merge <number> --<method> --match-head-commit <sha>`,
+   with the full sha GitHub reports for the head commit.
    It never deletes the branch and never uses `--auto` or `--admin`. The pull
    request is then read back as merged, with the delays of
    [Read-backs and tracker lag](#read-backs-and-tracker-lag).

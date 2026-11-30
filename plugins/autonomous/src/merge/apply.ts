@@ -103,19 +103,20 @@ async function mergedPullRequest(answering: MergeAnswering, head: string): Promi
         : merged;
 }
 
-// `--match-head-commit` closes the gap between the comparison and the merge.
+// `--match-head-commit` closes the gap between the comparison and the merge. An abbreviated head
+// names the commit whose full sha starts with it, and GitHub is given that full sha.
 async function mergeAt(
     pullRequests: PullRequests,
     { number, head: now }: MergeReading,
     head: string,
     { method, wait }: MergeAnswering,
 ): Promise<Result<void>> {
-    if (now !== head) {
+    if (!now.startsWith(head)) {
         return failed(
             `the head commit of pull request #${number} is now ${now}, not ${head} as asked: nothing was merged`,
         );
     }
-    const merge = await pullRequests.merge(number, { method, head });
+    const merge = await pullRequests.merge(number, { method, head: now });
     if (!merge.ok) {
         return failed(`merging pull request #${number} by ${method}: ${merge.error}`);
     }
