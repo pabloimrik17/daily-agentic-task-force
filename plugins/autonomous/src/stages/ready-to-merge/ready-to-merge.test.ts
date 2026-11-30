@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -60,11 +61,14 @@ function commitFile(repository: string, file: string, content: string): void {
     gitSync(["-C", repository, "commit", "-m", `add ${file}`]);
 }
 
+// The branch is pushed: the change is read on the pull request's head, `origin/<branch>`.
 function repository(
     files: readonly string[] = changeFiles(CHANGE),
     directory = dirs.make("repo"),
 ): string {
-    return repositoryAdding({ directory, origin: dirs.make("origin"), branch: BRANCH }, files);
+    repositoryAdding({ directory, origin: dirs.make("origin"), branch: BRANCH }, files);
+    gitSync(["-C", directory, "push", "-u", "origin", BRANCH]);
+    return directory;
 }
 
 // A repository with no OpenSpec root, whose branch adds one source file.
@@ -78,6 +82,7 @@ function plainRepository(): string {
     gitSync(["-C", directory, "push", "-u", "origin", "main"]);
     gitSync(["-C", directory, "checkout", "-b", BRANCH]);
     commitFile(directory, "src/a.ts", "export {};\n");
+    gitSync(["-C", directory, "push", "-u", "origin", BRANCH]);
     return directory;
 }
 
@@ -218,6 +223,7 @@ describe("Ready to merge prerequisites", () => {
             `checkRuns:${HEAD}`,
             "threads:90",
             "defaultBranch",
+            "git fetch",
             "git diff",
             "git show",
         ]);
@@ -305,6 +311,7 @@ describe("What the prerequisites read reaches the question", () => {
             `openspec/changes/${CHANGE}/tasks.md`,
             "# Tasks\n\n- [x] 1.1 Baseline\n- [ ] 9.1 Write the README\n  - [ ] 9.2 Update the glossary\n",
         );
+        gitSync(["-C", repo, "push", "origin", BRANCH]);
         const { ready } = await prerequisites(repo);
         expect(readOf(ready).change).toEqual({
             name: CHANGE,
@@ -317,6 +324,7 @@ describe("What the prerequisites read reaches the question", () => {
         const dated = `openspec/changes/archive/2026-11-29-${CHANGE}`;
         const repo = repository([`${dated}/proposal.md`]);
         commitFile(repo, `${dated}/tasks.md`, "- [x] 1.1 Done\n- [ ] 10.2 Dry check\n");
+        gitSync(["-C", repo, "push", "origin", BRANCH]);
         const { ready } = await prerequisites(repo);
         expect(readOf(ready).change).toEqual({
             name: CHANGE,
@@ -338,6 +346,84 @@ describe("What the prerequisites read reaches the question", () => {
             ok: false,
             reason: `${BRANCH} adds more than one OpenSpec change compared with origin/main: one, two`,
         });
+    });
+});
+
+// origin, a local clone on BRANCH that adds CHANGE (pushed), and a second clone standing for
+// GitHub and other machines.
+function cloned(tasks: string) {
+    const origin = dirs.make("origin");
+    const repo = dirs.make("repo");
+    gitSync(["-C", origin, "init", "--bare", "-b", "main"]);
+    gitSync(["-C", repo, "init", "-b", "main"]);
+    gitSync(["-C", repo, "remote", "add", "origin", origin]);
+    commitFile(repo, "openspec/specs/base/spec.md", "x\n");
+    gitSync(["-C", repo, "push", "-u", "origin", "main"]);
+    gitSync(["-C", repo, "checkout", "-b", BRANCH]);
+    commitFile(repo, `openspec/changes/${CHANGE}/proposal.md`, "x\n");
+    commitFile(repo, `openspec/changes/${CHANGE}/tasks.md`, tasks);
+    gitSync(["-C", repo, "push", "-u", "origin", BRANCH]);
+    const other = join(dirs.make("other"), "clone");
+    gitSync(["clone", origin, other]);
+    return { origin, repo, other };
+}
+
+const sha = (repository: string, ref: string): string =>
+    execFileSync("git", ["-C", repository, "rev-parse", ref], {
+        env: { PATH: process.env.PATH, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
+    })
+        .toString()
+        .trim();
+
+describe("The change is read on origin, fetched", () => {
+    it("a branch updated with the default branch (GitHub's Update branch), pulled alone, adds one change", async () => {
+        const { repo, other } = cloned("- [x] 1.1 Done\n");
+        // Another pull request lands on main, archiving its own change.
+        commitFile(other, "openspec/changes/archive/2026-11-30-other/proposal.md", "x\n");
+        gitSync(["-C", other, "push", "origin", "main"]);
+        // GitHub's "Update branch": main merged into the pull request's branch.
+        gitSync(["-C", other, "checkout", BRANCH]);
+        gitSync(["-C", other, "merge", "--no-edit", "main"]);
+        gitSync(["-C", other, "push", "origin", BRANCH]);
+        // The workspace pulls its own branch; origin/main is not refreshed by that.
+        gitSync(["-C", repo, "pull", "--ff-only", "origin", BRANCH]);
+        expect(sha(repo, BRANCH)).toBe(sha(other, BRANCH));
+        expect(sha(repo, "origin/main")).not.toBe(sha(other, "main"));
+
+        const { ready } = await prerequisites(repo);
+        // Against GitHub's default branch, the branch adds exactly one change: CHANGE.
+        expect(ready.ok ? readyToMergeOf(ready.context).change : ready).toEqual({
+            name: CHANGE,
+            archived: false,
+            unchecked: [],
+        });
+    });
+
+    it("the question's change facts come from the head commit the guards read, not from a local branch behind it", async () => {
+        const { repo, other } = cloned("- [ ] 9.1 Write the README\n");
+        // The pull request's head moves on GitHub: the task is checked there.
+        gitSync(["-C", other, "checkout", BRANCH]);
+        commitFile(other, `openspec/changes/${CHANGE}/tasks.md`, "- [x] 9.1 Write the README\n");
+        gitSync(["-C", other, "push", "origin", BRANCH]);
+        const head = sha(other, BRANCH);
+        const state = {
+            ok: true as const,
+            value: {
+                state: "OPEN" as const,
+                mergeStateStatus: "CLEAN",
+                draft: false,
+                head: { sha: head, committedAt: "2026-01-01T00:00:00Z" },
+                readyAt: null,
+            },
+        };
+
+        const { ready } = await prerequisites(repo, {
+            readers: loggingReaders([], PULL_REQUEST, undefined, { state }),
+        });
+        const read = ready.ok ? readyToMergeOf(ready.context) : null;
+        expect(read?.pullRequest.head).toBe(head);
+        // At the head commit the question will name, no task is unchecked.
+        expect(read?.change).toEqual({ name: CHANGE, archived: false, unchecked: [] });
     });
 });
 

@@ -99,15 +99,26 @@ async function changeOf(
           };
 }
 
-// The files `ref` adds under `openspec/changes/` since its merge base with `origin/<base>`, archived
-// ones included: an archive moves a change, so the change of an archived branch shows only there.
-// A repository with no OpenSpec root adds none.
+// The files the branch `ref` adds under `openspec/changes/` since its merge base with
+// `origin/<base>`, archived ones included: an archive moves a change, so the change of an archived
+// branch shows only there. A repository with no OpenSpec root adds none. Both are fetched first and
+// the branch is read as `origin/<ref>`, the pull request's head, so neither a stale default branch
+// nor a local branch behind the pull request decides the change.
 export async function readBranchChange(
     git: Exec,
     lookup: ChangeLookup,
 ): Promise<ReadResult<BranchChange | null>> {
     const { directory, base, ref } = lookup;
-    const range = `origin/${base}...${ref}`;
+    const fetched = await git(["-C", directory, "fetch", "origin", base, ref]);
+    if (!fetched.ok) {
+        return {
+            ok: false,
+            error: `fetching ${base} and ${ref} from origin: ${fetched.error}`,
+            unreadable: true,
+        };
+    }
+    const head = { ...lookup, ref: `origin/${ref}` };
+    const range = `origin/${base}...${head.ref}`;
     const args = [
         "diff",
         "--name-only",
@@ -134,7 +145,7 @@ export async function readBranchChange(
             error: `${ref} adds more than one OpenSpec change compared with origin/${base}: ${names}`,
         };
     }
-    return only === undefined ? { ok: true, value: null } : changeOf(git, lookup, only);
+    return only === undefined ? { ok: true, value: null } : changeOf(git, head, only);
 }
 
 function guardsNotMet(

@@ -5987,9 +5987,12 @@ is a stuck task. A pull request already merged fails them too: the
 
 They also read what the question is composed from: the pull request's number,
 link and head commit and, when the branch adds an OpenSpec change, its name,
-whether it is archived and its unchecked tasks. The change is read from git: the
-files the branch adds under `openspec/changes/` against its base, archived ones
-included, and the `tasks.md` of the branch. A branch that adds no change gives
+whether it is archived and its unchecked tasks. The change is read from git,
+after fetching the base and the branch from `origin`: the files
+`origin/<branch>` adds under `openspec/changes/` against `origin/<base>`,
+archived ones included, and the `tasks.md` of `origin/<branch>`, so a stale
+base or a local branch behind the pull request does not decide the change. A
+branch that adds no change gives
 none. A branch that adds more than one fails the prerequisites with that reason.
 
 ### The merge guards
