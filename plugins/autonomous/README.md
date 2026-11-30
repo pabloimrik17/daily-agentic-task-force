@@ -2605,7 +2605,7 @@ Publish mode accepts a `qa` attempt as well, with the same requirements as for
 a code review: an open attempt, a valid `findings.json`, an open pull request
 and no unpushed commit. It publishes the record as it publishes a code review's:
 the same surviving findings, thread states, comment format, markers, anchoring,
-single review per round, idempotency and receipt. It differs in six things:
+single review per round, idempotency and receipt. It differs in seven things:
 
 - A QA finding's folded trace holds its reproduction: the scenario's id, its
   steps and the commit it failed on.
@@ -2628,6 +2628,10 @@ single review per round, idempotency and receipt. It differs in six things:
 - A record that holds a doubt whose scenario's verdict is `failed` publishes
   nothing, and the report names the entry and the scenario: a failed scenario is
   a finding, never a doubt.
+- A record that defers a surviving finding publishes nothing unless the entry
+  names the scenario that tried it and that scenario ended `passed` or
+  `pre-existing`; the report names the entry, the scenario and its verdict. A
+  refuted finding is not concerned.
 
 An entry that is not published, and linked to a thread, is answered as for a
 code review (see
@@ -6262,6 +6266,9 @@ refutation runs, and publish mode still runs on that record.
 - **Nothing is passed on.** A QA finding is fixed, blocks the stage, or, when it
   fails the same on the base, goes to a follow-up task. It is never passed on to
   another stage.
+- **Below the floor.** A surviving finding below the floor is fixed, or deferred
+  to a proposed follow-up task only when the scenario that tried it ended
+  `passed` or `pre-existing`; otherwise it is fixed or blocks the stage.
 - **A failed scenario ends in one of four ways.** `passed` after its fix check;
   `flaky` when none of another teammate's repeats of its reproduction fails, its
   finding refuted, its failing run kept as a capture marked `failing`, its

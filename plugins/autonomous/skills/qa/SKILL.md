@@ -139,6 +139,12 @@ commit the scenario ran on in its `ranOn` (see "The record").
   as `pre-existing`, not blocking.
 - A failure on the head only, or an acceptance criterion the head does not
   meet, is the task's: fixed in the stage or blocking, never deferred.
+- A surviving finding below the floor is fixed in the stage, or deferred to a
+  proposed follow-up task only when the scenario that tried it ended `passed`
+  or `pre-existing`, which `AFK` never creates and `HITL` shows the human with
+  the other proposed follow-up tasks. It is never passed on. Publish mode
+  refuses a deferred finding that names no scenario, or whose scenario ended
+  otherwise.
 
 ## QA evidence
 

@@ -478,13 +478,16 @@ function quietFaults(value: { attempt?: string; entries: RecordEntry[] }): strin
         .map(({ id }) => `$.quiet marks a quiet round, but $.entries[${id}] is sent to fix`);
 }
 
-// Spec finding-threads, "A QA passes no finding on": a QA fixes a finding, is blocked by it or
-// defers it, and a failed scenario is a finding, never a doubt. Only a QA's entry names the
-// scenario that tried it.
+// Spec finding-threads, "A QA passes no finding on" and "A QA defers a finding only after its
+// scenario passed": a QA fixes a finding, is blocked by it or defers it, a failed scenario is a
+// finding, never a doubt, and a deferred finding names a scenario that ended in
+// DEFERRABLE_VERDICTS. Only a QA's entry names the scenario that tried it.
 function stageFaults(value: { attempt?: string; entries: RecordEntry[] }): string[] {
     const qa = parseAttemptId(value.attempt ?? "")?.stage === "qa";
     return value.entries.flatMap((item) =>
-        qa ? [...passedOnByQa(item), ...doubtOnFailure(item)] : scenarioOutsideQa(item),
+        qa
+            ? [...passedOnByQa(item), ...doubtOnFailure(item), ...deferredByQa(item)]
+            : scenarioOutsideQa(item),
     );
 }
 
@@ -502,6 +505,29 @@ function doubtOnFailure({ id, kind, scenario }: RecordEntry): string[] {
               `$.entries[${id}] is a doubt about the failed scenario ${scenario.id}: a failed scenario is a finding, never a doubt; fix it, block on it, or record it pre-existing when it fails the same on the base`,
           ]
         : [];
+}
+
+// The verdicts of the scenario that let a QA defer a surviving finding. The record does not
+// know the stage's severity floor, so the rule holds for every deferred finding of a QA; a
+// pre-existing one fails the same on the base, whatever its severity.
+const DEFERRABLE_VERDICTS: readonly Verdict[] = ["passed", "pre-existing"];
+const DEFERRABLE = DEFERRABLE_VERDICTS.join(" or ");
+
+// Only a surviving finding is deferred: a refuted one is published as `none`.
+function deferredByQa({ id, publication, scenario }: RecordEntry): string[] {
+    if (publication.state !== "deferred") {
+        return [];
+    }
+    if (scenario === undefined) {
+        return [
+            `$.entries[${id}] is deferred and names no scenario: a QA defers a surviving finding only when the scenario that tried it ended ${DEFERRABLE}; name that scenario, or fix it or block on it`,
+        ];
+    }
+    return DEFERRABLE_VERDICTS.includes(scenario.verdict)
+        ? []
+        : [
+              `$.entries[${id}] is deferred, but its scenario ${scenario.id} ended ${scenario.verdict}: a QA defers a surviving finding only when its scenario ended ${DEFERRABLE}; fix it or block on it`,
+          ];
 }
 
 function scenarioOutsideQa({ id, scenario }: RecordEntry): string[] {

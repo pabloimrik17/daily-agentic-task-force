@@ -903,6 +903,32 @@ describe("Findings split by where they fail", () => {
             "One that fails the same on the base is pre-existing: defer it to a proposed follow-up task, give its scenario the verdict `pre-existing` with that task in its finding, and go on: it does not block the stage.",
         );
     });
+
+    it("Below the floor, scenario passed: fixed, or deferred to a proposed follow-up task that AFK never creates and HITL shows the human", () => {
+        const rule =
+            "A surviving finding below the floor is the one exception: fix it in this stage, or defer it to a proposed follow-up task only when the scenario that tried it ended `passed` or `pre-existing`";
+        expect(qa("AFK")).toContain(
+            `${rule} (it stays proposed, and you create none, since no human vets it);`,
+        );
+        expect(qa("HITL")).toContain(
+            `${rule} (show it to the human with the other proposed follow-up tasks, and create it only if they confirm it);`,
+        );
+        expect(section(prompt(), "The adversarial review")).toContain(
+            "A surviving finding below the floor may also go to a proposed follow-up task, but only when the scenario that tried it ended `passed` or `pre-existing`.",
+        );
+        expect(section(prompt(), "The findings record")).toContain(
+            "or for a finding below the floor whose scenario ended `passed`, its reason saying so;",
+        );
+    });
+
+    it("Below the floor, scenario failed: the task's, fixed or blocking, never deferred", () => {
+        expect(qa()).toContain(
+            "when that scenario ended otherwise, it is the task's, as above. Publish mode refuses a deferred finding that names no scenario, or whose scenario ended otherwise. A QA passes no finding on to another stage.",
+        );
+        expect(section(prompt(), "The findings record")).toContain(
+            "Required for an entry linked to a thread passed on to QA and for a deferred finding",
+        );
+    });
 });
 
 describe("A failed scenario ends fixed, refuted, pre-existing or blocked", () => {

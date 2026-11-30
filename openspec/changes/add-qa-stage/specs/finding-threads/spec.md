@@ -90,6 +90,25 @@ A `qa` attempt's record that passes a finding on to any stage, or that holds a d
 - **WHEN** a `qa` attempt's record holds a doubt, to publish, whose scenario `s6` has the verdict `failed`
 - **THEN** nothing is posted, the report names the entry and `s6`, and the mode exits with code 3
 
+### Requirement: A QA defers a finding only after its scenario passed
+
+A `qa` attempt's record that defers a surviving finding SHALL name the scenario that tried it, and that scenario's verdict SHALL be `passed` or `pre-existing`. Otherwise publish mode SHALL publish nothing, and the report SHALL name the entry, the scenario and its verdict, and say to fix the finding or block on it. A refuted finding is not concerned.
+
+#### Scenario: Deferred with a passed scenario
+
+- **WHEN** a `qa` attempt's record defers a surviving `SUGGESTION` to a proposed follow-up task, and its scenario `s7` has the verdict `passed`
+- **THEN** its thread is published open as a deferred finding, and the mode exits with code 0
+
+#### Scenario: Deferred with a failed scenario
+
+- **WHEN** a `qa` attempt's record defers a surviving finding whose scenario `s6` has the verdict `failed`
+- **THEN** nothing is posted, the report names the entry, `s6` and its verdict, and the mode exits with code 3
+
+#### Scenario: Deferred with no scenario
+
+- **WHEN** a `qa` attempt's record defers a surviving finding that names no scenario
+- **THEN** nothing is posted, the report names the entry, and the mode exits with code 3
+
 ## MODIFIED Requirements
 
 ### Requirement: A linked entry that is not published is answered

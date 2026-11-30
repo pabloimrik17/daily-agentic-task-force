@@ -1797,6 +1797,50 @@ describe("runPublish: a QA passes no finding on", () => {
     });
 });
 
+describe("runPublish: a QA defers a finding only after its scenario passed", () => {
+    const deferred = (scenario: FindingEntry["scenario"]) =>
+        qaFinding({
+            id: "q7",
+            severity: "SUGGESTION",
+            label: "suggestion",
+            destination: "defer",
+            publication: { state: "deferred", proposedTitle: "Report a busy port in one line" },
+            ...(scenario === undefined ? {} : { scenario }),
+        });
+
+    it("Deferred with a passed scenario: its thread is published open as deferred and the exit is 0", async () => {
+        const passed = deferred({ id: "s7", verdict: "passed", steps: STEPS, commit: "abc1234" });
+        const harness = await qaRound([passed]);
+        const report = await publish(harness, QA_ATTEMPT);
+        expect(report.outcome).toBe("advance");
+        const opened = threadFor(harness.fake, "q7");
+        expect(opened?.resolved).toBe(false);
+        expect(opened?.comments[0]?.body).toContain(
+            'Status: deferred: follow-up proposed, "Report a busy port in one line"',
+        );
+    });
+
+    it("Deferred with a failed scenario: nothing is posted, the report names the entry and the scenario and the exit is 3", async () => {
+        const failed = deferred({ id: "s6", verdict: "failed", steps: STEPS, commit: "abc1234" });
+        const harness = await qaRound([failed]);
+        const report = await publish(harness, QA_ATTEMPT);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(report.reasons[0]).toContain(
+            "$.entries[q7] is deferred, but its scenario s6 ended failed: a QA defers a surviving finding only when its scenario ended passed or pre-existing; fix it or block on it",
+        );
+        expect(posts(harness.fake.calls)).toEqual([]);
+    });
+
+    it("Deferred with no scenario: nothing is posted, the report names the entry and the exit is 3", async () => {
+        const { scenario: _dropped, ...unnamed } = deferred(undefined);
+        const harness = await qaRound([unnamed]);
+        const report = await publish(harness, QA_ATTEMPT);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(report.reasons[0]).toContain("$.entries[q7] is deferred and names no scenario");
+        expect(posts(harness.fake.calls)).toEqual([]);
+    });
+});
+
 describe("renderPublishText", () => {
     it("lists the posts, the walkthrough and the receipt", async () => {
         const harness = await setup();

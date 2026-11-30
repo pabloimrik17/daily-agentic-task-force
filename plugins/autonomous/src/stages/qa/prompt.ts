@@ -104,7 +104,7 @@ interface Autonomy {
     missingTool: string; // what a missing tool the plugin's Requirements declare does
     review: readonly string[]; // the closing's steps after the QA comment
     failed: string; // how a scenario that stays failed ends the stage
-    flaky: string; // what becomes of a flaky scenario's proposed follow-up task
+    proposed: string; // what becomes of a flaky scenario's or a deferred finding's proposed follow-up task
     question: string; // what a question about whether a failure counts is
     blocked: boolean;
     transition: (paths: Paths) => string;
@@ -125,7 +125,7 @@ const AFK: Autonomy = {
     missingTool: `Block the attempt: record each scenario that needs the tool as \`not run\`, with a reason naming the tool, and follow the section "${BLOCKED_TITLE}", so that the QA comment, the stage summary and the logbook entry name the tool.`,
     review: [],
     failed: `or it stays \`failed\`, and the attempt is blocked: follow the section "${BLOCKED_TITLE}", and run no transition.`,
-    flaky: "it stays proposed, and you create none, since no human vets it",
+    proposed: "it stays proposed, and you create none, since no human vets it",
     question:
         "A question for a human about whether a failure counts is a blocker, never a reason to move on: the scenario stays `failed`, and the attempt is blocked.",
     blocked: true,
@@ -152,7 +152,8 @@ const HITL: Autonomy = {
         "Show the human the published QA comment, by its URL, with the findings by outcome and the proposed follow-up tasks, before the transition asks them for the approval.",
     ],
     failed: "or it stays `failed`, and the QA is not finished: tell the human, and continue only as the human decides.",
-    flaky: "show it to the human with the other proposed follow-up tasks, and create it only if they confirm it",
+    proposed:
+        "show it to the human with the other proposed follow-up tasks, and create it only if they confirm it",
     question:
         "Ask the human a question about whether a failure counts, and wait for their answer: it is never a reason to move on.",
     blocked: false,
@@ -169,13 +170,18 @@ const RERUN =
     "This attempt runs the whole QA plan again on the current head, with its plan check and its verdict check: never reuse a verdict or QA evidence of an earlier attempt. An earlier attempt's QA comment stays on the pull request, and this attempt publishes its own.";
 
 // Spec "Findings split by where they fail", "Nothing is passed on" and "A failed scenario ends
-// fixed, refuted, pre-existing or blocked".
+// fixed, refuted, pre-existing or blocked"; finding-threads "A QA defers a finding only after its
+// scenario passed".
 function splitStep(autonomy: Autonomy): string {
-    return `Split each finding that survives the refutation by where it fails. One that fails on the head and not on the base, or an acceptance criterion the head does not meet, is the task's: fix it in this stage; when it cannot be fixed, ${autonomy.onFailure}. One that fails the same on the base is pre-existing: defer it to a proposed follow-up task, give its scenario the verdict \`pre-existing\` with that task in its finding, and go on: it does not block the stage. A QA passes no finding on to another stage. ${failedEnds(autonomy)} ${autonomy.failed} ${NEVER_A_DOUBT} ${autonomy.question}`;
+    return `Split each finding that survives the refutation by where it fails. One that fails on the head and not on the base, or an acceptance criterion the head does not meet, is the task's: fix it in this stage; when it cannot be fixed, ${autonomy.onFailure}. One that fails the same on the base is pre-existing: defer it to a proposed follow-up task, give its scenario the verdict \`pre-existing\` with that task in its finding, and go on: it does not block the stage. ${belowTheFloor(autonomy)} A QA passes no finding on to another stage. ${failedEnds(autonomy)} ${autonomy.failed} ${NEVER_A_DOUBT} ${autonomy.question}`;
 }
 
 function failedEnds(autonomy: Autonomy): string {
-    return `A scenario that failed ends in exactly one of these ways: \`passed\`, because its finding was fixed and the fix check ran it again; \`flaky\`, because a teammate who did not run it repeated it and none of the repeats failed: its finding is recorded refuted, its record keeps at least one capture of the failing run, marked \`"failing": true\`, and its \`repeats\`, how many ran and how many failed, and its finding's \`followUp\` proposes a follow-up task to find why it fails now and then (${autonomy.flaky}), and the stage summary and the logbook entry name it; a repeat that fails reproduces the failure, so the scenario is not flaky; \`pre-existing\`, because it fails the same on the base, with its follow-up task proposed;`;
+    return `A scenario that failed ends in exactly one of these ways: \`passed\`, because its finding was fixed and the fix check ran it again; \`flaky\`, because a teammate who did not run it repeated it and none of the repeats failed: its finding is recorded refuted, its record keeps at least one capture of the failing run, marked \`"failing": true\`, and its \`repeats\`, how many ran and how many failed, and its finding's \`followUp\` proposes a follow-up task to find why it fails now and then (${autonomy.proposed}), and the stage summary and the logbook entry name it; a repeat that fails reproduces the failure, so the scenario is not flaky; \`pre-existing\`, because it fails the same on the base, with its follow-up task proposed;`;
+}
+
+function belowTheFloor(autonomy: Autonomy): string {
+    return `A surviving finding below the floor is the one exception: fix it in this stage, or defer it to a proposed follow-up task only when the scenario that tried it ended \`passed\` or \`pre-existing\` (${autonomy.proposed}); when that scenario ended otherwise, it is the task's, as above. Publish mode refuses a deferred finding that names no scenario, or whose scenario ended otherwise.`;
 }
 
 const NEVER_A_DOUBT =
@@ -327,7 +333,7 @@ function reviewSection(input: StagePromptInput, work: Work, autonomy: Autonomy):
             "- Subject: what the task delivers, run as its end user would, on the pull request's head.",
             `- References: the task's definition, its description above, and the change's proposal, \`openspec/changes/${work.change}/proposal.md\`.`,
             "- Severity scale: `CRITICAL` for an acceptance criterion the head does not meet, `WARNING` for any other scenario that fails, and `SUGGESTION` for what the exploratory pass finds that fails no expected result. The floor is `WARNING`, so a scenario that failed is always at or above it. A finding that fails the same on the base goes to a proposed follow-up task whatever its severity.",
-            "- Later reviews: none. A QA passes no finding on: each surviving finding is fixed, blocks the stage, or, when it fails the same on the base, goes to a proposed follow-up task.",
+            "- Later reviews: none. A QA passes no finding on: each surviving finding is fixed, blocks the stage, or, when it fails the same on the base, goes to a proposed follow-up task. A surviving finding below the floor may also go to a proposed follow-up task, but only when the scenario that tried it ended `passed` or `pre-existing`.",
             `- Record: \`${work.findings}\`, in this attempt's directory, in the shape the section "${RECORD_TITLE}" sets out. It stays outside the repository: never commit it. Publish mode publishes from it, and the stage summary and the logbook entry's \`### QA\` are built from it.`,
             autonomy.human,
             "- The refutation of a QA finding is a reproduction: a teammate who did not run the scenario follows its steps and QA evidence. A finding nobody else reproduces does not survive: record it as refuted, with what the repeat showed.",
@@ -377,9 +383,9 @@ function recordSection({ attempt, findings }: Work): Section {
             "- `reporters`: `qa`, with `ids` `[]`, for a finding of this QA; for a finding passed on to QA, the reporters its thread names.",
             "- `location`: where the cause lies, its paths relative to the repository: a line range, a file, or the whole change when it has no place.",
             "- `refutation`: a finding's reproduction is its scenario's id, its steps, and the commit it failed on.",
-            "- `publication`: `fixed` with the short id of the commit that holds the fix; `blocked` with the reason, in one line, its fix could not be made; `deferred` with the proposed title, or the created follow-up task's URL, for a pre-existing finding, its reason saying it fails the same on the base; `none` for a refuted finding, such as a passed-on finding whose scenario passed with QA evidence. Never `passed-on`: publish mode refuses a QA's record that passes a finding on.",
+            "- `publication`: `fixed` with the short id of the commit that holds the fix; `blocked` with the reason, in one line, its fix could not be made; `deferred` with the proposed title, or the created follow-up task's URL, for a pre-existing finding, its reason saying it fails the same on the base, or for a finding below the floor whose scenario ended `passed`, its reason saying so; `none` for a refuted finding, such as a passed-on finding whose scenario passed with QA evidence. Never `passed-on`: publish mode refuses a QA's record that passes a finding on.",
             `- \`thread\`: the node id of the thread, listed in the section "${THREADS_TITLE}", that the entry continues, or \`null\`.`,
-            "- `scenario`: the scenario of the QA plan that tried the entry, with its `id` and `steps` as `qa.json` names them, its `verdict`, and the `commit` it ran on; `pre-existing` for a finding that fails the same on the base. Required for an entry linked to a thread passed on to QA, and present on every entry a scenario tried.",
+            "- `scenario`: the scenario of the QA plan that tried the entry, with its `id` and `steps` as `qa.json` names them, its `verdict`, and the `commit` it ran on; `pre-existing` for a finding that fails the same on the base. Required for an entry linked to a thread passed on to QA and for a deferred finding, and present on every entry a scenario tried.",
             "",
             "Publish mode publishes QA's own surviving findings as finding threads and answers in its thread each finding passed on to QA, naming the scenario, its verdict and the fixing commit when there is one. It resolves a thread passed on to QA whose entry is fixed, refuted because its scenario passed, dismissed, or deferred to a created follow-up task, and leaves it open otherwise.",
         ],

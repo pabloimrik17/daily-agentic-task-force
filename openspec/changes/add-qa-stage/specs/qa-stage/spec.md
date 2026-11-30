@@ -389,7 +389,7 @@ The prompt SHALL tell the agent to run one review round of the adversarial revie
 #### Scenario: Nothing is passed on
 
 - **WHEN** a finding of a QA survives its refutation
-- **THEN** it is fixed, blocks the stage, or, when it fails the same on the base, goes to a proposed follow-up task: it is never passed on to another stage
+- **THEN** it is fixed, blocks the stage, or goes to a proposed follow-up task when it fails the same on the base or, below the floor, when the scenario that tried it ended `passed` or `pre-existing`: it is never passed on to another stage
 
 ### Requirement: Refutation by reproduction and the fix check
 
@@ -412,7 +412,7 @@ The refutation of a QA finding SHALL be an attempt by another teammate to reprod
 
 ### Requirement: Findings split by where they fail
 
-A finding that fails on the head and not on the base, or an acceptance criterion that is not met, SHALL be fixed or block the stage. A finding that fails the same on the base SHALL go to a proposed follow-up task, be shown as pre-existing in the QA comment, and SHALL NOT block the stage.
+A finding that fails on the head and not on the base, or an acceptance criterion that is not met, SHALL be fixed or block the stage, except that a surviving finding below the floor MAY go to a proposed follow-up task when the scenario that tried it ended `passed` or `pre-existing`. A finding that fails the same on the base SHALL go to a proposed follow-up task, be shown as pre-existing in the QA comment, and SHALL NOT block the stage.
 
 #### Scenario: Regression
 
@@ -428,6 +428,16 @@ A finding that fails on the head and not on the base, or an acceptance criterion
 
 - **WHEN** an exploratory scenario fails the same on the base and on the head
 - **THEN** a follow-up task is proposed, the QA comment shows the finding as pre-existing, and the transition follows
+
+#### Scenario: Below the floor, scenario passed
+
+- **WHEN** a finding below the floor that fails only on the head survives, and the scenario that tried it ended `passed`
+- **THEN** it is fixed in this stage or deferred to a proposed follow-up task, which `AFK` never creates and `HITL` shows the human with the other proposed follow-up tasks
+
+#### Scenario: Below the floor, scenario failed
+
+- **WHEN** a finding below the floor that fails only on the head survives, and the scenario that tried it ended `failed`
+- **THEN** it is fixed in this stage, or the attempt is blocked: it is never deferred
 
 ### Requirement: A failed scenario ends fixed, refuted, pre-existing or blocked
 
