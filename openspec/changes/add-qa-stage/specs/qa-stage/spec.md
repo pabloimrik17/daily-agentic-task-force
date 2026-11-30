@@ -294,12 +294,12 @@ When the repository has no mock of an external dependency, the prompt SHALL tell
 
 ### Requirement: Agent scenarios run in isolation
 
-When the end user is an agent, the prompt SHALL tell the agent to run the scenario in a new agent session started in a temporary directory outside the workspace, with the plugin under test loaded with `--plugin-dir` and an isolated configuration directory.
+When the end user is an agent, the prompt SHALL tell the agent to run the scenario in a new agent session started in a temporary directory outside the workspace, with the plugin under test loaded from the workspace, none of the person's own plugins, settings or MCP servers loaded, and the person's credentials kept. It SHALL NOT tell the agent to use a configuration directory of its own, which holds no credentials and answers "Not logged in".
 
 #### Scenario: Skill of a plugin
 
 - **WHEN** the change alters a skill of a Claude Code plugin
-- **THEN** the scenario runs `claude -p` with `--plugin-dir` naming the workspace's plugin, from a temporary directory outside the workspace, with a configuration directory of its own
+- **THEN** the scenario runs `claude -p` with `--plugin-dir` naming the workspace's plugin, `--setting-sources project,local` and `--strict-mcp-config` (the flags that keep the credentials and skip the person's own plugins, settings and MCP servers), from a temporary directory outside the workspace, with no configuration directory of its own, which would hold no credentials
 
 #### Scenario: Installed copy
 

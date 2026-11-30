@@ -6118,9 +6118,12 @@ QA evidence.
 
 **Agent scenarios.** When the end user is an agent, the scenario runs in a new
 agent session started in a temporary directory outside the workspace, with the
-plugin under test loaded with `--plugin-dir` and an isolated configuration
-directory. It never exercises the installed copy of the plugin in place of the
-one under test. Such a scenario spends real Claude quota.
+plugin under test loaded from the workspace and none of your own plugins,
+settings or MCP servers loaded, and your credentials kept. For a Claude Code
+plugin that is `claude -p --setting-sources project,local --strict-mcp-config
+--plugin-dir <the plugin>`; a configuration directory of its own holds no
+credentials and the session answers "Not logged in". It never exercises the
+installed copy of the plugin in place of the one under test. Such a scenario spends real Claude quota.
 
 **Shared resources.** Ports and browser profiles are shared with every other
 session on the machine. The prompt tells the agent to pass a free port

@@ -107,8 +107,12 @@ user reaches the change, and adapt it.
   fresh project in a temporary directory and use it as a developer importing
   it would. Installing the package under test is the scenario, not a tool.
 - **Claude Code plugin, skill or agent**: start a new session with
-  `claude -p --plugin-dir <the workspace's plugin>` from a temporary
-  directory outside the workspace, with a configuration directory of its own.
+  `claude -p --setting-sources project,local --strict-mcp-config --plugin-dir
+  <the workspace's plugin>` from a temporary directory outside the workspace.
+  That loads the plugin under test and none of the person's own plugins,
+  settings or MCP servers, and keeps the person's credentials. Never point the
+  session at a configuration directory of its own with `CLAUDE_CONFIG_DIR`: it
+  holds no credentials and the session answers "Not logged in".
   From there the workspace's `.claude/settings.json` hooks and `.mcp.json`
   servers, which `claude -p` runs without asking, do not run; the plugin's own
   hooks are the product and do. Never exercise the installed copy of the plugin

@@ -726,9 +726,9 @@ describe("A mock QA writes is declared and not committed", () => {
 });
 
 describe("Agent scenarios run in isolation", () => {
-    it("Skill of a plugin: claude -p with --plugin-dir, from a temporary directory outside the workspace, with its own configuration directory", () => {
+    it("Skill of a plugin: claude -p with --plugin-dir, --setting-sources project,local and --strict-mcp-config, from a temporary directory outside the workspace, keeping the credentials", () => {
         expect(section(prompt(), "Running the scenarios")).toContain(
-            "run the scenario in a new agent session started from a temporary directory outside the workspace, with the plugin under test loaded with `--plugin-dir` and a configuration directory of its own: for a Claude Code plugin, `claude -p --plugin-dir <the workspace's plugin>`.",
+            "run the scenario in a new agent session started from a temporary directory outside the workspace, with the plugin under test loaded from the workspace, none of the person's own plugins, settings or MCP servers loaded, and the person's credentials kept: for a Claude Code plugin, `claude -p --setting-sources project,local --strict-mcp-config --plugin-dir <the workspace's plugin>`. Never point the session at a configuration directory of its own: it holds no credentials and the session answers `Not logged in`.",
         );
     });
 
