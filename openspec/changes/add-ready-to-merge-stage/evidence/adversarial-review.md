@@ -91,4 +91,6 @@ The checker of F2 noted, as no reason to reject: `specs/autonomous-run/spec.md`,
 says that for `ready-to-merge` the mode "either emits a handoff with the merge question ... or
 reports the guard that failed". For a branch that adds more than one change the guards hold, and
 the mode reports the change reading's reason with no handoff (`merge/question.ts:75-78`,
-`transition/mode.ts:244-247`). No round followed the fixes, so it was not triaged.
+`transition/mode.ts:244-247`). No round followed the fixes, so it was not triaged. The user asked for
+its correction afterwards: the sentence now says the mode checks the ready to merge prerequisites
+again and reports the one that failed. The orchestrator wrote it, with no refutation or fix check.
