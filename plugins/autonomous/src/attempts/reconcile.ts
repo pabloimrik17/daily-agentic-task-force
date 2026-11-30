@@ -646,13 +646,29 @@ async function reconcileCleanup(
         });
     }
     const after = await releaseTaken(r, record);
+    const kept = await removeOwedWorkspace(r, record, seen.observed);
     return after.cleanup === null
-        ? reported(record, after, { session, action: "cleanup-cleared" })
+        ? reported(record, after, { session, action: "cleanup-cleared", detail: joined(kept) })
         : reported(record, after, {
               session,
               action: "cleanup-pending",
-              detail: after.cleanup.error,
+              detail: joined([after.cleanup.error, ...kept]),
           });
+}
+
+// A merge whose session removal failed at its finalisation still owes its workspace, removed once
+// this run removes the session. A session already gone was removed by finalise, which went on to
+// the workspace itself.
+async function removeOwedWorkspace(
+    r: Reconciler,
+    record: AttemptRecord,
+    observed: Observed,
+): Promise<string[]> {
+    if (observed.state === "gone") {
+        return [];
+    }
+    const read = await readMarker(resultPath(attemptDir(r.state, record.id)), record.id);
+    return removeMergedWorkspace(r, record, read.ok ? read.marker.outcome : null);
 }
 
 function summarise(done: readonly Reconciled[], ctx: RunContext): StepResult<ReconcileData> {

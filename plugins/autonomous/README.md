@@ -3950,7 +3950,10 @@ finish it.
 or `taken` cannot be removed afterwards, the attempt is marked `completed` with
 a pending cleanup that names the error. `taken` stays on the task, the stage
 does not run again for that task while the cleanup is pending, and every later
-`reconcile` with `--apply` retries the removal and then removes `taken`.
+`reconcile` with `--apply` retries the removal and then removes `taken`. When
+this run is the one that removes the session of a merged attempt, it then
+removes the workspace as finalisation does (see
+[The workspace after a merge](#the-workspace-after-a-merge)).
 
 **Recovery of a pending attempt.** A `pending` attempt is resolved before
 anything else, by looking for sessions that have the attempt's worktree path:

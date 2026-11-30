@@ -768,6 +768,44 @@ describe("reconcile: the workspace after a merge", () => {
         expect(result.data.attempts[0]?.detail).toContain("kept: git failed: not a repository");
     });
 
+    it("removes the clean worktree once the pending cleanup clears", async () => {
+        await merged();
+        const fakes = trackers([], {
+            linear: [task("linear", "DOT-121", ["taken"], { closed: true })],
+        });
+        const calls: string[] = [];
+        const git: Exec = (args) => {
+            calls.push(args.join(" "));
+            return Promise.resolve({ ok: true, stdout: "" });
+        };
+        const again = (sessions: SessionManager) =>
+            reconcileStep.run(context({ sessions, trackers: fakes, git }));
+
+        const first = await again(
+            fakeSessions({
+                observe: () => ok(seen("idle")),
+                capture: () => ok("pane"),
+                remove: () => fail("aoe remove: busy"),
+            }),
+        );
+        expect(first.data.attempts[0]).toMatchObject({
+            state: "completed",
+            action: "cleanup-pending",
+        });
+
+        const second = await again(
+            fakeSessions({ observe: () => ok(seen("idle")), remove: () => ok(undefined) }),
+        );
+        expect(second.data.attempts[0]).toMatchObject({ action: "cleanup-cleared" });
+        expect((await stored(MERGE)).cleanup).toBeNull();
+
+        // A later run does nothing more for it.
+        const third = await again(fakeSessions({ observe: () => ok(seen("idle")) }));
+        expect(third.data.attempts[0]).toMatchObject({ action: "none", state: "completed" });
+
+        expect(calls).toContain(REMOVAL);
+    });
+
     it("Deferred merge: keeps the worktree and runs no git command", async () => {
         await merged("deferred");
         const calls: string[] = [];
