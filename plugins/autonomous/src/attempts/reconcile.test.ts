@@ -552,35 +552,7 @@ describe("reconcile: an ended round completes its attempt", () => {
 
 const MERGE: AttemptId = "linear:DOT-121:ready-to-merge:1";
 
-// A stage that declares the checks of a merge: reconcile reads the registry, which holds no
-// ready-to-merge stage until that stage registers one.
-function useMergeStage(): void {
-    const mergeStage: Stage = {
-        ...testStage,
-        id: "ready-to-merge",
-        completed: ({ closed }) => closed,
-        deferred: ({ labels }) => labels.includes("ready-to-merge"),
-    };
-    let registered: Stage | undefined;
-
-    beforeEach(() => {
-        registered = STAGES.get("ready-to-merge");
-        (STAGES as Map<string, Stage>).set("ready-to-merge", mergeStage);
-    });
-
-    afterEach(() => {
-        const stages = STAGES as Map<string, Stage>;
-        if (registered === undefined) {
-            stages.delete("ready-to-merge");
-        } else {
-            stages.set("ready-to-merge", registered);
-        }
-    });
-}
-
 describe("reconcile: a deferred merge completes its attempt", () => {
-    useMergeStage();
-
     async function deferred(answer: string[] | null, labels = ["taken", "ready-to-merge"]) {
         await given(
             record({
@@ -686,8 +658,6 @@ function fakeGit(
 }
 
 describe("reconcile: the workspace after a merge", () => {
-    useMergeStage();
-
     const STATUS = `-c status.showUntrackedFiles=all -C ${PATH} status --porcelain`;
     const REMOVAL = `-c status.showUntrackedFiles=all -C /w/dotfiles worktree remove ${PATH}`;
 
