@@ -96,7 +96,7 @@ A task with no attempt record on this machine is not looked up: nothing names it
 
 ### D10. Removing the workspace
 
-`workspace/` gains a removal that runs `git worktree remove <path>` with no `--force`, after checking `git status --porcelain` is empty, and never touches the branch. Reconcile calls it after finalising a ready-to-merge attempt whose marker is `completed`; a refusal or failure is a note. It cannot run inside the session, whose working directory is the workspace.
+`workspace/` gains a removal that runs `git worktree remove <path>` with no `--force`, after checking `git status --porcelain` is empty, both with `-c status.showUntrackedFiles=all` so a configuration that hides untracked files cannot hide them from either check, and never touches the branch. Reconcile calls it after finalising a ready-to-merge attempt whose marker is `completed`; a refusal or failure is a note. It cannot run inside the session, whose working directory is the workspace.
 
 ### D11. Slots and selection
 

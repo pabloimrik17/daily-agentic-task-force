@@ -74,3 +74,27 @@ describe("removeCleanWorkspace", () => {
         expect(removal).toMatchObject({ removed: false });
     });
 });
+
+// A repository that hides untracked files from `git status` (status.showUntrackedFiles=no).
+describe("removeCleanWorkspace under status.showUntrackedFiles=no", () => {
+    beforeEach(() => {
+        git("config", "status.showUntrackedFiles", "no");
+    });
+
+    it("Workspace with changes: an untracked file keeps the worktree", async () => {
+        writeFileSync(join(path, "notes.txt"), "scratch\n");
+        const removal = await removeCleanWorkspace(isolatedGit, { repository, path });
+        expect(existsSync(join(path, "notes.txt"))).toBe(true);
+        expect(removal).toEqual({
+            removed: false,
+            note: `workspace ${path} kept: it has uncommitted or untracked changes`,
+        });
+    });
+
+    it("Clean workspace: removes the worktree", async () => {
+        expect(await removeCleanWorkspace(isolatedGit, { repository, path })).toEqual({
+            removed: true,
+        });
+        expect(existsSync(path)).toBe(false);
+    });
+});

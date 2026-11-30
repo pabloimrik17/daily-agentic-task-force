@@ -6132,7 +6132,8 @@ pull request as failed, and a person closes it.
 When a ready-to-merge attempt whose marker reports `completed` is finalised,
 reconcile removes its workspace, after the session is gone. It runs
 `git worktree remove` with no `--force`, only when `git status --porcelain` is empty,
-and never touches the branch. A workspace with an uncommitted or untracked change,
+and never touches the branch. Both commands run with `-c status.showUntrackedFiles=all`,
+so a configuration that hides untracked files cannot hide them from either check. A workspace with an uncommitted or untracked change,
 or whose removal fails, is kept and reported as a note, and the attempt still
 reads `completed`. A workspace of a `deferred` attempt is kept. A hand session open
 in a clean workspace loses its directory.

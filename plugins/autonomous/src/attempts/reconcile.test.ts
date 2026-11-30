@@ -688,8 +688,8 @@ function fakeGit(
 describe("reconcile: the workspace after a merge", () => {
     useMergeStage();
 
-    const STATUS = `-C ${PATH} status --porcelain`;
-    const REMOVAL = `-C /w/dotfiles worktree remove ${PATH}`;
+    const STATUS = `-c status.showUntrackedFiles=all -C ${PATH} status --porcelain`;
+    const REMOVAL = `-c status.showUntrackedFiles=all -C /w/dotfiles worktree remove ${PATH}`;
 
     async function merged(outcome = "completed") {
         await given(

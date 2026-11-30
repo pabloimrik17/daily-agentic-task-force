@@ -243,8 +243,8 @@ describe("mergeCheck: a pull request merged by hand finishes the task", () => {
 
         expect(detailOf(verdict)).toContain(`; workspace ${path} removed`);
         expect(calls.filter((call) => call.startsWith("git"))).toEqual([
-            `git -C ${path} status --porcelain`,
-            `git -C /w/dotfiles worktree remove ${path}`,
+            `git -c status.showUntrackedFiles=all -C ${path} status --porcelain`,
+            `git -c status.showUntrackedFiles=all -C /w/dotfiles worktree remove ${path}`,
         ]);
     });
 
