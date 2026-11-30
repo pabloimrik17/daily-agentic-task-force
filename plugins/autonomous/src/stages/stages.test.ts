@@ -103,7 +103,7 @@ describe("the declared stages", () => {
 
     it("Stage that asks no merge: only ready-to-merge may declare the check of a deferred merge", () => {
         const declaring = [...STAGES.values()].filter((stage) => "deferred" in stage);
-        expect(declaring.every((stage) => stage.id === "ready-to-merge")).toBe(true);
+        expect(declaring.map((stage) => stage.id)).toEqual(["ready-to-merge"]);
     });
 });
 
