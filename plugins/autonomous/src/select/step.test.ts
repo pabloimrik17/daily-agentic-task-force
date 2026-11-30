@@ -1458,7 +1458,7 @@ describe("select: a ready-to-merge task", () => {
                 id: "DOT-7",
                 reason: "merged",
                 stuck: false,
-                detail: "pull request #12 was merged by hand; the task is closed and no longer carries ready-to-merge",
+                detail: "pull request #12 is merged; the task is closed and no longer carries ready-to-merge",
             },
         ]);
         expect(result.data.selected).toBeNull();

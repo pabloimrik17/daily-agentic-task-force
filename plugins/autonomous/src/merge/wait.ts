@@ -77,7 +77,7 @@ async function mergedByHand(
     if (found.value?.state !== "MERGED") {
         return { ok: true, value: null };
     }
-    const merged = `pull request #${found.value.number} was merged by hand`;
+    const merged = `pull request #${found.value.number} is merged`;
     const detail = deps.apply
         ? `${merged}; ${await finish(task, latest.workspace, deps)}`
         : `${merged}; run with --apply to finish the task`;

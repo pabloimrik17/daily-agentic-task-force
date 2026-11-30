@@ -46,7 +46,7 @@ export type Exclusion =
     | "repository"
     | "repository-prerequisites"
     | "waiting-for-review-bots"
-    | "merged" // a ready-to-merge task whose pull request was merged by hand
+    | "merged" // a ready-to-merge task whose pull request is merged
     | "asked-later" // a ready-to-merge task whose merge question was answered `later`
     | "no-free-slot"
     | "prerequisites" // checked for the chosen task only, after the comparison

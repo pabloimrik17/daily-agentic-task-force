@@ -141,7 +141,7 @@ describe("mergeCheck: a pull request merged by hand finishes the task", () => {
 
         expect(verdict).toEqual({
             kind: "merged",
-            detail: "pull request #12 was merged by hand; the task is closed and no longer carries ready-to-merge",
+            detail: "pull request #12 is merged; the task is closed and no longer carries ready-to-merge",
         });
         expect(calls).toEqual([
             "pr findAny feature/DOT-109-stage-session-manager",
@@ -238,7 +238,7 @@ describe("mergeCheck: a pull request merged by hand finishes the task", () => {
             ok: true,
             value: {
                 kind: "merged",
-                detail: "pull request #12 was merged by hand; cannot finish the task: closing DOT-7: linear issue update: offline; the next run tries again",
+                detail: "pull request #12 is merged; cannot finish the task: closing DOT-7: linear issue update: offline; the next run tries again",
             },
         });
         expect(gitCalls).toEqual([]);
@@ -340,7 +340,7 @@ describe("a label removal that fails after the close", () => {
             ok: true,
             value: {
                 kind: "merged",
-                detail: "pull request #12 was merged by hand; cannot finish the task: removing ready-to-merge from DOT-7: linear: offline; the next run tries again",
+                detail: "pull request #12 is merged; cannot finish the task: removing ready-to-merge from DOT-7: linear: offline; the next run tries again",
             },
         });
         const after = await tracker.readTask(TASK.id);
