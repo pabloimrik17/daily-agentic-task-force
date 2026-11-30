@@ -108,7 +108,7 @@ interface MergeConfig {
 
 export interface RunnerConfig {
     grills: number; // grill slots: open attempts at the grill-me stage
-    parallel: number; // work slots: open attempts at any other stage
+    parallel: number; // work slots: open attempts at any stage other than grill-me and ready-to-merge
     merges: number; // merge slots: open attempts at the ready-to-merge stage
     intervalMinutes: number; // time between two iterations of the loop
     updateCheckMinutes: number; // time between two update checks of the loop; 0 turns them off

@@ -18,7 +18,7 @@ export interface KindCapacity {
 
 export interface CapacityData {
     grill: KindCapacity; // open attempts at the grill-me stage
-    work: KindCapacity; // open attempts at any other stage
+    work: KindCapacity; // open attempts at any stage other than grill-me and ready-to-merge
     merge: KindCapacity; // open attempts at the ready-to-merge stage
 }
 
