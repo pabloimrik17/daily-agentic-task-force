@@ -306,6 +306,36 @@ describe("Ready to merge prerequisites", () => {
             unreadable: true,
         });
     });
+
+    it("is unreadable when the default branch cannot be read", async () => {
+        const repo = repository();
+        const readers = loggingReaders([], PULL_REQUEST);
+        const pullRequests = {
+            ...readers.pullRequests,
+            defaultBranch: () =>
+                Promise.resolve({ ok: false as const, error: "gh failed: HTTP 502" }),
+        };
+        const { ready } = await prerequisites(repo, { readers: { ...readers, pullRequests } });
+        expect(ready).toEqual({
+            ok: false,
+            reason: `cannot read the default branch of ${repo}: gh failed: HTTP 502`,
+            unreadable: true,
+        });
+    });
+
+    it("is unreadable when the change's tasks.md cannot be shown", async () => {
+        const readers = loggingReaders([], PULL_REQUEST);
+        const git: StageEnv["readers"]["git"] = (args) =>
+            args[2] === "show"
+                ? Promise.resolve({ ok: false, error: "git failed: fatal: bad object" })
+                : readers.git(args);
+        const { ready } = await prerequisites(repository(), { readers: { ...readers, git } });
+        expect(ready).toEqual({
+            ok: false,
+            reason: `reading openspec/changes/${CHANGE}/tasks.md on origin/${BRANCH}: git failed: fatal: bad object`,
+            unreadable: true,
+        });
+    });
 });
 
 describe("What the prerequisites read reaches the question", () => {
