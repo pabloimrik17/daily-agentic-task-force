@@ -164,6 +164,11 @@ After an applied merge, the run SHALL publish one logbook entry on the pull requ
 - **WHEN** a merge is applied from an open ready-to-merge attempt
 - **THEN** the merged pull request holds one more comment, with the stage, the attempt, the time of the answer, the head commit and `squash`
 
+#### Scenario: Entry for a pull request already merged
+
+- **WHEN** a merge answer is applied for a pull request that already read as merged
+- **THEN** the entry names no merge method and says that nothing was merged on that answer
+
 #### Scenario: Entry cannot be published
 
 - **WHEN** publishing the entry fails after the merge

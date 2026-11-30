@@ -138,7 +138,7 @@ async function mergeAt(
 // Steps 5 and 6.
 async function afterMerge(
     answering: MergeAnswering,
-    { pullRequests, reading }: Merged,
+    { pullRequests, reading, already }: Merged,
     at: Date,
 ): Promise<string[]> {
     const { state, ref, before, value, method } = answering;
@@ -151,7 +151,18 @@ async function afterMerge(
         at,
     });
     const { number, url, head } = reading;
-    const entry = { state, ref, labels: before, pullRequests, number, url, head, method, at };
+    const entry = {
+        state,
+        ref,
+        labels: before,
+        pullRequests,
+        number,
+        url,
+        head,
+        method,
+        at,
+        already,
+    };
     const published = await publishMergeEntry(entry);
     return [recorded, published].filter((note) => note !== null);
 }

@@ -6092,8 +6092,9 @@ Log mode publishes on an open pull request with a body from the agent, and the
 merged pull request is closed. So an applied merge publishes its own entry,
 composed by the run and never by the agent: the header of a [logbook](#the-logbook)
 entry, built from the attempt's record when there is an open attempt and left out
-otherwise, then who answered, when, the head commit and the merge method. It
-carries the logbook's marker, so a repeated answer does not post it twice. A
+otherwise, then who answered, when, the head commit and the merge method. When
+the pull request already read as merged, the entry names no method and says
+nothing was merged on that answer. It carries the logbook's marker, so a repeated answer does not post it twice. A
 failure to publish it is a note in the answer and does not change its status. The
 answer `later` publishes nothing.
 

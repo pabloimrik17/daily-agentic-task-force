@@ -638,4 +638,39 @@ describe("The merge leaves a logbook entry", () => {
             `Merged by \`squash\` on a human's answer at 2026-11-29 10:15 UTC, on the head commit \`${HEAD}\`.\n`,
         ]);
     });
+
+    it("control: the run's own merge entry names the configured method", async () => {
+        const calls: string[] = [];
+        const { tools, comments } = fakeGitHub(calls);
+        const configured = {
+            ...config(),
+            merge: { method: "rebase" as const, askAgainIterations: 10 },
+        };
+        const record = await answering(
+            await openAttempt(),
+            { ...fakeTracker(calls), tools, configured },
+            "merge@4f2a9c1",
+        );
+        expect(record.status).toBe("applied");
+        expect(comments.join("")).toContain("Merged by `rebase`");
+    });
+
+    it("Entry for a pull request already merged: nothing merged by the run, and the entry does not claim the configured method merged it", async () => {
+        const calls: string[] = [];
+        const { tools, comments } = fakeGitHub(calls, { lifecycle: "MERGED" });
+        const configured = {
+            ...config(),
+            merge: { method: "rebase" as const, askAgainIterations: 10 },
+        };
+        const record = await answering(
+            await openAttempt(),
+            { ...fakeTracker(calls), tools, configured },
+            "merge@4f2a9c1",
+        );
+        expect(record.status).toBe("applied");
+        expect(record.detail).toContain("was already merged");
+        expect(calls.filter((call) => call.startsWith("pr merge"))).toEqual([]);
+        expect(comments).toHaveLength(1);
+        expect(comments[0]).not.toContain("Merged by `rebase`");
+    });
 });

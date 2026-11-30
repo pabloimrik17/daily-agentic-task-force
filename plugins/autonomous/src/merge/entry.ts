@@ -28,6 +28,7 @@ export interface MergeEntry {
     head: string; // the merged head commit
     method: MergeMethod;
     at: Date; // the time of the answer
+    already: boolean; // read merged before the answer: the run merged nothing and knows no method
 }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -64,8 +65,10 @@ async function openAttempt(state: string, ref: TaskRef): Promise<Result<AttemptR
 }
 
 function renderMergeEntry(entry: MergeEntry, record: AttemptRecord | null): string {
-    const { head, method, at } = entry;
-    const body = `Merged by \`${method}\` on a human's answer at ${stamp(at)}, on the head commit \`${head}\`.`;
+    const { head, method, at, already } = entry;
+    const body = already
+        ? `Already merged when a human answered at ${stamp(at)}, on the head commit \`${head}\`: nothing was merged on this answer.`
+        : `Merged by \`${method}\` on a human's answer at ${stamp(at)}, on the head commit \`${head}\`.`;
     return record === null ? `${body}\n` : `${header(entry, record)}\n\n${body}\n`;
 }
 

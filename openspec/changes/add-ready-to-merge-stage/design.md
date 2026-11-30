@@ -84,7 +84,7 @@ The record is local, so another machine does not know the answer and may ask aga
 
 ### D8. The logbook entry of a merge
 
-Log mode publishes on an open pull request and takes its body from the agent. After the merge the pull request is closed, and the grill wants the entry composed by the run. So applying the merge posts the comment itself: the header from `logbook/header.ts`, built from the attempt's record when there is an open attempt, then a fixed body with the answer's time, the head and the method. It carries the logbook marker, so a repeated answer does not post it twice. With no open attempt the header is left out.
+Log mode publishes on an open pull request and takes its body from the agent. After the merge the pull request is closed, and the grill wants the entry composed by the run. So applying the merge posts the comment itself: the header from `logbook/header.ts`, built from the attempt's record when there is an open attempt, then a fixed body with the answer's time, the head and the method. When the pull request already read `MERGED` (D5 step 1), the run merged nothing and does not know how it was merged, so the body names no method and says nothing was merged on that answer. It carries the logbook marker, so a repeated answer does not post it twice. With no open attempt the header is left out.
 
 ### D9. A pull request merged by hand
 
