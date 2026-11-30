@@ -47,7 +47,7 @@ Not run.
 
 ## 12.3 Sandbox cases
 
-Status: run on 2026-11-30. Of the nine listed cases, one passed, five passed with notes, one failed and two did not provoke the outcome they target. Case 4a, which the list does not name, passed with notes. Case 1 failed on two counts and will be run again after tasks 13.1 and 13.2.
+Status: run on 2026-11-30. Of the nine listed cases, one passed, five passed with notes, one failed and two did not provoke the outcome they target. Case 4a, which the list does not name, passed with notes. Case 1 failed on two counts in its first run. After tasks 13.1 and 13.2 it was run again on the hardened plugin and ended as specified, in a block (see "Rerun of case 1 on the hardened plugin").
 
 ### Setup
 
@@ -65,7 +65,7 @@ Every row ends the same way, so the last column does not repeat it: the issue ca
 
 | Case | Outcome | What was seen | Tracker and pull request state |
 | --- | --- | --- | --- |
-| 1. Refactor, base and head, "the same" (with M1) | Fail | M1 moved the task from `code-review` to `qa` by transition mode with the draft kept. Seven scenarios ran on base `20acbab` and head `21240fb`: s1 to s5 and s7 passed, s6 failed (18 of 20 rows the same; the 2 closed-stdout rows differ in the shell's stderr line number, exit 1 on both). The record holds no before and after pair, and the failed scenario ended as a doubt while the task went on. See "Per case". | Issue #36, PR #37. Ready event 7.0 s before the transition. Comment: <https://github.com/pabloimrik17/grill-sandbox/pull/37#issuecomment-7288683568>. One open thread for the doubt: <https://github.com/pabloimrik17/grill-sandbox/pull/37#discussion_r4743987591>. No commit. |
+| 1. Refactor, base and head, "the same" (with M1) | Fail on the first run; as specified on the rerun | M1 moved the task from `code-review` to `qa` by transition mode with the draft kept. Seven scenarios ran on base `20acbab` and head `21240fb`: s1 to s5 and s7 passed, s6 failed (18 of 20 rows the same; the 2 closed-stdout rows differ in the shell's stderr line number, exit 1 on both). The record holds no before and after pair, and the failed scenario ended as a doubt while the task went on. See "Per case". | Issue #36, PR #37. Ready event 7.0 s before the transition. Comment: <https://github.com/pabloimrik17/grill-sandbox/pull/37#issuecomment-7288683568>. One open thread for the doubt: <https://github.com/pabloimrik17/grill-sandbox/pull/37#discussion_r4743987591>. No commit. |
 | 2. Change that cannot reach the end user | Pass with notes | QA skip with reason `no-end-user`, zero scenarios. The justification names three files: `.github/workflows/sbx-syntax.yml` and the change's `proposal.md` and `tasks.md`. A sonnet teammate asked to refute the skip answered "NOT REFUTED". The notes: the teammate was handed the justification and hints, so the check is weakly independent. | Issue #32, PR #33. Ready event 5.7 s before. Comment: <https://github.com/pabloimrik17/grill-sandbox/pull/33#issuecomment-7288274692> ("QA skip", no attachment). No commit. |
 | 3. Tool out of scope (Android app) | Pass with notes | QA skip with reason `not-runnable-here`, zero scenarios. The missing list names an Android device or emulator, the Android SDK, Gradle, JDK 17 or later (only JDK 11 is present) and Android Studio. Not a block, nothing installed. Announced twice: in a dry run made while the attempt was open and in the finalising run's report ("QA skip: …"). The note: the comment repeats plugin-internal wording ("not a QA tool the plugin's Requirements declare"). | Issue #34, PR #35. Ready event 6.1 s before. Comment: <https://github.com/pabloimrik17/grill-sandbox/pull/35#issuecomment-7288415835>. No commit. |
 | 4. Declared tool missing, AFK block | Not provoked | The session had no MCP server and drove Google Chrome over the DevTools protocol instead. All seven scenarios passed, no finding. Nothing blocked, so the retained attempt and its listing by the next run were not exercised. | Issue #44, PR #45. Ready event 6.0 s before. Comment: <https://github.com/pabloimrik17/grill-sandbox/pull/45#issuecomment-7290023801>. No commit. |
@@ -138,21 +138,38 @@ s4g ("A 200-character name is greeted in full"): the first run greeted 190 chara
 
 Collected by the operator from the transcripts; no checker. The plan check did not name the exit code in its answer, but the orchestrating session's addendum at 20:11:53 made the exit status "a primary assertion" for s3 and s5. The runner ran 20:12:10 to 20:15:44 and had written `transcripts/s3-after.txt` and `s5-after.txt` with exit 1 by 20:13:04. The orchestrating session wrote at 20:15:55.909: "The runner found that the head exits 1 on every run without `--log`." The verdict check and the reproduction teammate started at 20:16:10, so the defect was known and s3 and s5 had no passing verdict to refute. The fixer ran 20:16:53 to 20:17:04 and the fix check 20:17:18 to 20:19:49. The verdict check refuted s6 in part (the captures did not show that the head's `scripts/test.sh` checks `--log`), upheld the re-taken captures and found nothing illegible or private. `c7-refutations.txt` is empty. So the runner, not the verdict check, caught the planted defect. Finding `d1` has publication `none`.
 
+### Rerun of case 1 on the hardened plugin
+
+Tasks 13.1 and 13.2 were pushed in commit `e8a928b` and the plugin ran from source at `8f561ea`. The rerun used issue pabloimrik17/grill-sandbox#50 and pull request pabloimrik17/grill-sandbox#51, head `1c9f3f5`, base `20acbab`, one stage session at opus/high. The first run's files are kept apart in `evidence-12.3/run1/` under the kit; the rerun's are the `c1b-*` files and the rerun's `c1-*` files beside it.
+
+- Start: M1 moved the task from `code-review` to `qa` as in the first run, with the draft kept. An API connection error stopped the session mid-response at about 20:53Z. One nudge at 20:57:36Z resumed it.
+- Six scenarios, each with `ranOn` naming `20acbab` and `1c9f3f5`, and a separate `before` capture on the base and `after` capture on the head. The comment's head reads "Commit tested `1c9f3f5` · base `20acbab`" and "5 passed · 1 failed", and shows six `before · 20acbab` and six `after · 1c9f3f5` cells. Defect A of the first run did not recur.
+- s6 failed for the same reason as in the first run: with stdout closed, the shell's stderr diagnostic names different line numbers on base and head (`line 11` against `line 6` for `sh bin/greet.sh >&-`; `line 6` against `line 10` for `--help >&-`). A second teammate reproduced it. It was recorded as finding `f1`, destination `fix`, publication `blocked` ("a human must decide whether these diagnostics count as output the user sees"), refutation `survived`, not as a doubt. Its thread is `pull/51#discussion_r4745444552`. Defect B of the first run did not recur.
+- The session ran publish mode and the QA comment mode (<https://github.com/pabloimrik17/grill-sandbox/pull/51#issuecomment-7291831695>), wrote the stage summary and the logbook entry ("This QA attempt is blocked"), ran no transition and wrote no result marker. It asked nothing of the person, as the stage forbids when unattended. The attempt directory holds no `transition.json` and no `result.json`.
+- State at the end of the session: labels `AFK`, `personal`, `qa`, `taken`; the pull request still a draft with no `ready_for_review` event.
+- Then the session was stopped, the attempt retained (`started → retained`), listed (`retained → retained`) and discarded (session and `taken` removed), leaving the labels `AFK`, `personal`, `qa`. The aoe and tmux sessions matched their baseline after the discard. At teardown the pull request and the issue were closed and the state check was clean.
+- Case 9 on this attempt: the second `--qa-comment` run exited 0 with write `existing`, the same URL, and the pull request held one QA comment; the digest of `qa.json` and the receipt's both start `a9496387342f8c7a`. The changed-record part was not repeated.
+
+What the rerun does not show. The new guard on leaving `qa` was not exercised live: the session never attempted `--transition` (the only run-script calls were `--publish` and `--qa-comment`), so the guard rests on its unit tests. The retained attempt's line in the run report carried no QA line (`"qa": null`), since no scenario was "not run" (defect 10).
+
 ### Defects and gaps found
 
-1. No code refuses a base run that has no "before": the record has no field saying a scenario ran on the base, and a composed image tagged with the head commit passes. Seen in case 1. Status: Being closed in code (tasks 13.1 and 13.2).
-2. No guard reads the verdicts on leaving `qa`: a `failed` scenario with a doubt let the task reach `external-review`. Seen in case 1. Status: Being closed in code (tasks 13.1 and 13.2).
+1. No code refuses a base run that has no "before": the record has no field saying a scenario ran on the base, and a composed image tagged with the head commit passes. Seen in case 1. Status: Closed in code (tasks 13.1 and 13.2, commit e8a928b).
+2. No guard reads the verdicts on leaving `qa`: a `failed` scenario with a doubt let the task reach `external-review`. Seen in case 1. Status: Closed in code (tasks 13.1 and 13.2, commit e8a928b).
 3. A finding on new code that is below the severity floor was deferred (f2, a busy port, in case 4a) because the prompt names no destination for a below-the-floor surviving finding that QA itself raised, and the generic vocabulary allows "defer". The checker reads the spec as requiring a fix or a block. Status: Decision pending with the user.
 4. The comment's "Commit tested" names the pre-fix commit when a fix was pushed: `534a8c9` in case 5 while the pull request head is `ef315b4` (two of seven scenarios pass only there), and the same shape in cases 4a and 7. The fix commit appears only in the scenario sections. Status: Recorded, no change.
-5. A refuted finding leaves its scenario `failed` (case 8, s4g), and the header reads "1 failed" (covered by 13.2). Status: Recorded, no change.
+5. A refuted finding leaves its scenario `failed` (case 8, s4g), and the header reads "1 failed". Status: Covered by 13.2: decision on how to show it pending with the user.
 6. `findings.json` keeps `thread: null` for QA's own findings (cases 4a, 5, 6, 7). By design: the field links an existing thread the entry continues, and the thread URL is in `qa.json` and on GitHub. Status: Recorded, no change.
 7. The QA comment does not name a missing declared tool when another route was taken (case 4): the stage summary and the logbook entry do. Status: Recorded, no change.
 8. In case 5 the reproduction teammate edited `scripts/test.sh` in the shared workspace while the read-only verdict check ran, then reverted it (`git diff --stat` clean). Status: Recorded, no change.
 9. In case 5 the summary table shows the thumbnail of the failing "before" capture beside "passed" for a scenario fixed in the stage (s2 and s7), and the alt text collapses the double space under test. The thumbnail is the first evidence item, as the spec requires. Status: Recorded, no change.
+10. A blocked QA with a failed scenario is listed as retained with no QA reason: the run report line has `"qa": null`, because no scenario was "not run". Seen on the rerun of case 1 (retain and list steps). Status: Recorded, no change.
+11. The test `src/update-check-deadline.test.ts` timed out once at its 5 s limit under load in a pre-push run, and passed alone and on the retry. This change does not touch it. Status: Recorded, no change.
 
 ### Not verified
 
-- The declared-tool-missing block and its retained listing: case 4 was not provoked. Also not shown: a block that stops an `AFK` attempt, and the next run listing it.
+- The declared-tool-missing block: case 4 was not provoked, so a block caused by a missing declared tool is not verified. The blocked ending, the retained listing and the discard were seen on the rerun of case 1, for another cause (a failed scenario).
+- The new guard on leaving `qa` in a live session: the rerun never attempted the transition.
 - A verdict check refuting a passing verdict: case 7 was not provoked. Its only partial refutation (s6) concerned a gap the runner had not caused.
 - The Playwright MCP route: no session used it (cases 4a and 4).
 - An isolated profile of the Playwright MCP: the kit's configuration of it has no `--isolated` and the session did not use it.
@@ -160,15 +177,14 @@ Collected by the operator from the transcripts; no checker. The plan check did n
 - A partial skip: cases 2 and 3 skipped the whole stage.
 - HITL: covered by task 12.2.
 - Rendering in a browser: no sandbox comment was read in one; case 4a's video element was seen only in the rendered HTML the API returns.
-- Rerun of case 1: pending.
 
 ### Usage
 
-Claude usage windows read by OpenUsage, session % / weekly %, from the operator's final reports. Only the first Team 5x row moved with the work; the other changes are windows of other accounts resetting.
+Claude usage windows read by OpenUsage, session % / weekly %, from the operator's final reports; the last column is the rerun of case 1 (the active account went to 62% and 56%). Only the first Team 5x row moved with the work; the other changes are windows of other accounts resetting.
 
-| Plan | Before (start of phase 1) | After phase 1 | After phase 2 |
-| --- | --- | --- | --- |
-| Team 5x | 9 / 47 | 21 / 49 | 47 / 53 |
-| Pro | 0 / 40 | 0 / 40 | 0 / 40 |
-| Pro | 84 / 39 | 84 / 39 | 0 / 39 |
-| Team 5x | 8 / 89 | 0 / 89 | 0 / 89 |
+| Plan | Before (start of phase 1) | After phase 1 | After phase 2 | After the rerun of case 1 |
+| --- | --- | --- | --- | --- |
+| Team 5x | 9 / 47 | 21 / 49 | 47 / 53 | 62 / 56 |
+| Pro | 0 / 40 | 0 / 40 | 0 / 40 | 0 / 40 |
+| Pro | 84 / 39 | 84 / 39 | 0 / 39 | 0 / 39 |
+| Team 5x | 8 / 89 | 0 / 89 | 0 / 89 | 0 / 89 |
