@@ -64,14 +64,16 @@ that start with `specs/`, and `design.md` and `proposal.md`, are in
 | F32b | SUGGESTION                      | fix         | refuted    | fixed in `7bf1c6a`, fix check accepted                       |
 | F32c | SUGGESTION                      | fix         | refuted    | fixed in `3f022ab`, fix check accepted                       |
 | F33  | SUGGESTION, doubt               | defer       | refuted    | no follow-up                                                 |
-| F34  | SUGGESTION                      | defer       | survives   | follow-up proposed, not created                              |
+| F34  | SUGGESTION                      | defer       | survives   | follow-up created as DOT-189                                 |
 | F35  | WARNING                         | dismiss     | not run    | dismissed                                                    |
 | F36  | WARNING                         | dismiss     | not run    | dismissed                                                    |
 | F37  | SUGGESTION                      | dismiss     | not run    | dismissed                                                    |
 
 Each finding names, under **Reported**, the reported findings it comes from; a severity of "doubt"
 is a doubt of the report merged into the finding. F32, "Small test hygiene", merged three reported
-findings and was split into F32a, F32b and F32c after the refutation. F2, F4 and F7 are at the floor
+findings and was split into F32a, F32b and F32c after the refutation. F32b and F32c were refuted and
+still fixed, by a mistake of the orchestrator, who read the outcome of F32 as one; the user was told
+and chose to keep both commits. F2, F4 and F7 are at the floor
 and leave the review unfixed, because the refutation shows they do not hold. Doubt `walkthrough-10`
 is part of no finding.
 
@@ -666,7 +668,9 @@ is part of no finding.
 
 ## Proposed follow-up tasks
 
-Creating it is the user's decision; it has not been created.
+The user asked for it to be created. It is DOT-189,
+<https://linear.app/monolab/issue/DOT-189>, with the labels `personal` and `grill-me` (the user's
+answer for its autonomy).
 
 ### Test the failures of the merge's logbook entry that only produce notes
 
