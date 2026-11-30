@@ -567,6 +567,10 @@ describe("transition answers: Later", () => {
         const record = await answering(state, { ...fakeTracker(calls), tools }, "later");
         expect(record.status).toBe("applied");
         expect(calls).toEqual([]);
+        const read = await readTransitioned(
+            attemptDir(state, `${REF.source}:${REF.id}:implement:1`),
+        );
+        expect(read).toEqual({ ok: true, value: null });
     });
 
     it("HITL task not merged: Later keeps ready-to-merge and nothing is merged", async () => {
