@@ -588,6 +588,20 @@ describe("Base and head runs", () => {
             'When the behaviour is new, such as a command the base does not have, run the head only: the scenario has only an "after".',
         );
     });
+
+    it("Composed capture: one capture per commit, never one of both, the pair left to the QA comment mode, and both commits in ranOn", () => {
+        const evidence = section(prompt(), "QA evidence");
+
+        expect(run()).toContain(
+            'its run is the "before", and the head\'s the "after", each a capture of its own.',
+        );
+        expect(evidence).toContain(
+            "- One capture shows one commit: never compose the base's run and the head's into one capture, such as one image of both side by side. Take a capture on each commit, the base's with the role `before` and the head's with the role `after`: the QA comment mode builds the side-by-side pair itself.",
+        );
+        expect(evidence).toContain(
+            "- Set each scenario's `ranOn` to every commit it ran on: the base when it ran there, the head, and each fixed head a fix check ran it on; `[]` for a scenario `not run` or `skipped`.",
+        );
+    });
 });
 
 describe("The QA skip", () => {
@@ -887,6 +901,45 @@ describe("Findings split by where they fail", () => {
     it("Already broken: a proposed follow-up task, shown as pre-existing, and the transition follows", () => {
         expect(qa()).toContain(
             "One that fails the same on the base is pre-existing: defer it to a proposed follow-up task, give its scenario the verdict `pre-existing` with that task in its finding, and go on: it does not block the stage.",
+        );
+    });
+});
+
+describe("A failed scenario ends fixed, refuted, pre-existing or blocked", () => {
+    const qa = (autonomy: "AFK" | "HITL" = "AFK") => section(prompt({ autonomy }), "QA");
+
+    it("Failure not reproduced: passed, the finding refuted, the failing first run kept and named in the stage summary", () => {
+        expect(qa()).toContain(
+            "`passed`, because a teammate who did not run it could not reproduce the failure: its finding is recorded refuted, its failing first run stays in its QA evidence and the stage summary names it, and the repeats are the evidence of its final verdict;",
+        );
+        expect(qa()).toContain(
+            "`passed`, because its finding was fixed and the fix check ran it again;",
+        );
+    });
+
+    it("AFK failure a human must judge: the scenario stays failed, the attempt is blocked, and no doubt is published", () => {
+        const text = prompt({ autonomy: "AFK" });
+
+        expect(section(text, "QA")).toContain(
+            'or it stays `failed`, and the attempt is blocked: follow the section "If you are blocked", and run no transition. A failed scenario is never recorded as a doubt or an open question, and the transition refuses a task whose `qa.json` holds a `failed` scenario. A question for a human about whether a failure counts is a blocker, never a reason to move on: the scenario stays `failed`, and the attempt is blocked.',
+        );
+        expect(section(text, "QA")).toContain(
+            "A scenario that failed is never a doubt: it is a finding, and it ends as step 8 says. Publish mode refuses a QA's doubt whose scenario is `failed`.",
+        );
+        expect(section(text, "The adversarial review")).toContain(
+            "The floor is `WARNING`, so a scenario that failed is always at or above it.",
+        );
+        expect(section(text, "The adversarial review")).toContain(
+            'Where the adversarial review\'s skill below and this prompt differ, this prompt wins: a scenario that failed is a finding, never a doubt, and it ends only as step 8 of the section "QA" says.',
+        );
+    });
+
+    it("HITL failure a human must judge: asks the human and waits, never a reason to move on", () => {
+        expect(qa("HITL")).toContain(
+            "or it stays `failed`, and the QA is not finished: tell the human, and continue only as the human decides.",
+        );
+        expect(qa("HITL")).toContain(
+            "Ask the human a question about whether a failure counts, and wait for their answer: it is never a reason to move on.",
         );
     });
 });

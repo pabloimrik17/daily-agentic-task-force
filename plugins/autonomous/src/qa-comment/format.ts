@@ -8,15 +8,16 @@
 // image inside an HTML table would keep its local path.
 
 import { renderQaMarker } from "./marker.ts";
-import type {
-    FileEvidence,
-    QaEvidence,
-    QaMock,
-    QaRecord,
-    QaScenario,
-    QaSkip,
-    SkipReason,
-    Verdict,
+import {
+    type FileEvidence,
+    type QaEvidence,
+    type QaMock,
+    type QaRecord,
+    type QaScenario,
+    type QaSkip,
+    sameCommit,
+    type SkipReason,
+    type Verdict,
 } from "./record.ts";
 
 export interface QaCommentInput {
@@ -82,10 +83,6 @@ function code(text: string): string {
     return `\`${text}\``;
 }
 
-function sameCommit(left: string, right: string): boolean {
-    return left.startsWith(right) || right.startsWith(left);
-}
-
 // An image's alt text: one line, with the backslash, the brackets that would end its label, the
 // pipe that would end a table cell and the angle brackets of markup escaped.
 function altText(text: string): string {
@@ -113,14 +110,11 @@ function attemptNumber(attempt: string): string {
     return /:(\d+)$/u.exec(attempt)?.[1] ?? attempt;
 }
 
-// A scenario ran on the base when it is a pre-existing finding or a capture was taken on it.
+// A scenario ran on the base when it declares so (spec "A scenario's captures match the commits
+// it ran on"); a pre-existing one always does.
 function ranOnBase(record: QaRecord): boolean {
-    return record.scenarios.some(
-        (scenario) =>
-            scenario.verdict === "pre-existing" ||
-            scenario.evidence.some(
-                ({ commit }) => commit !== undefined && sameCommit(commit, record.base),
-            ),
+    return record.scenarios.some((scenario) =>
+        scenario.ranOn.some((commit) => sameCommit(commit, record.base)),
     );
 }
 

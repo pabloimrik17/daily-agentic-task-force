@@ -478,16 +478,27 @@ function quietFaults(value: { attempt?: string; entries: RecordEntry[] }): strin
 }
 
 // Spec finding-threads, "A QA passes no finding on": a QA fixes a finding, is blocked by it or
-// defers it. Only a QA's entry names the scenario that tried it.
+// defers it, and a failed scenario is a finding, never a doubt. Only a QA's entry names the
+// scenario that tried it.
 function stageFaults(value: { attempt?: string; entries: RecordEntry[] }): string[] {
     const qa = parseAttemptId(value.attempt ?? "")?.stage === "qa";
-    return value.entries.flatMap((item) => (qa ? passedOnByQa(item) : scenarioOutsideQa(item)));
+    return value.entries.flatMap((item) =>
+        qa ? [...passedOnByQa(item), ...doubtOnFailure(item)] : scenarioOutsideQa(item),
+    );
 }
 
 function passedOnByQa({ id, publication }: RecordEntry): string[] {
     return publication.state === "passed-on"
         ? [
               `$.entries[${id}] passes its finding on to ${publication.stage}: a QA passes no finding on; fix it, block on it or defer it to a follow-up task`,
+          ]
+        : [];
+}
+
+function doubtOnFailure({ id, kind, scenario }: RecordEntry): string[] {
+    return kind === "doubt" && scenario?.verdict === "failed"
+        ? [
+              `$.entries[${id}] is a doubt about the failed scenario ${scenario.id}: a failed scenario is a finding, never a doubt; fix it, block on it, or record it pre-existing when it fails the same on the base`,
           ]
         : [];
 }

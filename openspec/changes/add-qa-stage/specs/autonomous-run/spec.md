@@ -568,6 +568,25 @@ Transition mode and a transition answer SHALL refuse a task in `qa` on the guard
 - **WHEN** the open attempt holds a persistence receipt, a current publish receipt and a current QA comment receipt, every task of the change is checked, the working tree is clean, the branch is pushed and no check has failed
 - **THEN** the transition proceeds by the task's autonomy
 
+### Requirement: Leaving qa needs no failed scenario
+
+Transition mode and a transition answer SHALL refuse a task in `qa`, whatever its autonomy, when an open attempt of the stage has a current QA comment receipt and its `qa.json` holds a scenario whose verdict is `failed`, or cannot be read as a valid record. The reason SHALL name the attempt and each failed scenario. Nothing SHALL be written, and the pull request SHALL stay a draft.
+
+#### Scenario: Failed scenario
+
+- **WHEN** `--apply --transition linear:DOT-121` runs for an `AFK` task in `qa` whose open attempt's current `qa.json` holds the scenario `s6` with the verdict `failed`
+- **THEN** nothing is written, the pull request stays a draft, the report names the attempt and `s6`, and the process exits with code 3
+
+#### Scenario: HITL task with a failed scenario
+
+- **WHEN** `--apply --transition linear:DOT-121` runs for an `HITL` task in `qa` whose open attempt's current `qa.json` holds the scenario `s6` with the verdict `failed`
+- **THEN** no approval question is emitted, the report names `s6`, and the process exits with code 3
+
+#### Scenario: Record that cannot be read
+
+- **WHEN** the open attempt's QA comment receipt is current and its `qa.json` is not a valid record
+- **THEN** the transition is refused, and the reason names the attempt and says its verdicts cannot be read
+
 ### Requirement: QA comment mode
 
 With `--qa-comment <attempt-id>`, the run SHALL run no step and SHALL publish that attempt's QA comment on its pull request as the QA evidence defines. It SHALL require `--apply` and MAY be combined with `--json` only; any other flag with it, or a malformed attempt id, is a usage error. It SHALL exit 0 when the QA comment receipt is written and 3 otherwise. It takes no run lock.

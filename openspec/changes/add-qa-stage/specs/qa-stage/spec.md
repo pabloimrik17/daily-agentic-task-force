@@ -167,7 +167,7 @@ The prompt SHALL tell the agent to have a teammate who did not write the QA plan
 
 ### Requirement: Base and head runs
 
-The prompt SHALL tell the agent to run a scenario on the pull request's base and on its head when the change alters something that already existed, and on the head only when the behaviour is new. For a refactor the expected result SHALL be that both runs show the same.
+The prompt SHALL tell the agent to run a scenario on the pull request's base and on its head when the change alters something that already existed, and on the head only when the behaviour is new. For a refactor the expected result SHALL be that both runs show the same. Each capture SHALL show one commit, and the record SHALL name every commit a scenario ran on.
 
 #### Scenario: Changed screen
 
@@ -183,6 +183,11 @@ The prompt SHALL tell the agent to run a scenario on the pull request's base and
 
 - **WHEN** the change adds a command the base does not have
 - **THEN** the scenario has only an "after"
+
+#### Scenario: Composed capture
+
+- **WHEN** a scenario runs on the base and on the head
+- **THEN** the prompt tells the agent to take a capture on each commit, never one capture of both, to leave the side-by-side pair to the QA comment mode, and to name both commits in the scenario's `ranOn`
 
 ### Requirement: The QA skip
 
@@ -423,6 +428,25 @@ A finding that fails on the head and not on the base, or an acceptance criterion
 
 - **WHEN** an exploratory scenario fails the same on the base and on the head
 - **THEN** a follow-up task is proposed, the QA comment shows the finding as pre-existing, and the transition follows
+
+### Requirement: A failed scenario ends fixed, refuted, pre-existing or blocked
+
+The prompt SHALL tell the agent that a scenario that failed ends `passed` after its fix check, `passed` when a reproduction by another teammate does not repeat the failure, its finding refuted and its failing run kept and named in the stage summary, `pre-existing`, or stays `failed` with the QA unfinished, blocked when `AFK`. It SHALL NOT be recorded as a doubt or an open question.
+
+#### Scenario: Failure not reproduced
+
+- **WHEN** a scenario fails once and the repeats of another teammate pass
+- **THEN** its verdict is `passed`, its finding is recorded refuted, and its failing first run stays in its evidence and is named in the stage summary
+
+#### Scenario: AFK failure a human must judge
+
+- **WHEN** an `AFK` QA reproduces a failure and only a human can say whether it counts
+- **THEN** the scenario stays `failed`, the attempt is blocked, and no doubt is published for it
+
+#### Scenario: HITL failure a human must judge
+
+- **WHEN** an `HITL` QA reproduces a failure and only a human can say whether it counts
+- **THEN** the agent asks the human and waits, and the failure is never a reason to move on
 
 ### Requirement: Passed-on findings are accounted for
 

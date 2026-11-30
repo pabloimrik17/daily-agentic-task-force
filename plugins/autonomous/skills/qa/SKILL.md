@@ -128,6 +128,11 @@ the `after`. Run the base in a second worktree of the merge base that you
 create outside the workspace, with its own free port, and remove it when its
 runs are done. When the behaviour is new, run the head only.
 
+One capture shows one commit. Never compose the base's run and the head's into
+one capture, such as one image of both side by side: take a capture on each
+commit, and the QA comment mode builds the side-by-side pair itself. Name every
+commit the scenario ran on in its `ranOn` (see "The record").
+
 - For a refactor the expected result is "the same": the scenario passes only
   when the base and the head give the same result.
 - A failure present on both is pre-existing: a proposed follow-up task, shown
@@ -144,8 +149,9 @@ Every verdict needs QA evidence. A verdict without it counts as not run.
   and its scenario does not pass.
 - Each capture marks what proves the verdict: an annotation in the page, the
   asserted part of an exchange, the relevant terminal output.
-- Show a comparison as a pair: base and head, or the failing capture and the
-  passing one after its fix, each tied to the commit it was taken on.
+- Show a comparison as a pair of captures, one per commit: base and head, or
+  the failing capture and the passing one after its fix, each tied to the
+  commit it was taken on. Never compose two commits into one capture.
 - Keep files within what GitHub attaches: an image or a GIF up to 10 MB, a
   video up to the repository's limit (10 MB on a Free plan), at most 50
   attachments. Keep a recording short, or make it a GIF. The QA comment mode
@@ -168,7 +174,7 @@ Write `qa.json` in the attempt's directory, with `schema` set to
   acceptance criterion, the proposal's scenario, the finding passed on, or the
   exploratory pass), the steps its end user takes, the expected result, its
   verdict (`passed`, `failed`, `not run`, `skipped` or `pre-existing`),
-  its QA evidence (each file with its caption, the commit it was taken on, and
+  the commits it ran on, its QA evidence (each file with its caption, the commit it was taken on, and
   whether it is a `before` or an `after`), the mocks it ran against (the
   repository's, or one QA wrote with its proposed follow-up task), its finding
   if it has one, and for a `skipped` one what is missing;
@@ -189,6 +195,8 @@ Write `qa.json` in the attempt's directory, with `schema` set to
       "steps": ["Open the sign-in page", "..."],   // at least one, none empty
       "expected": "what the end user sees",
       "verdict": "passed" | "failed" | "not run" | "skipped" | "pre-existing",
+      "ranOn": ["def5678", "abc1234"],   // every commit it ran on: the base, the head, a fixed
+                                         // head; [] for "not run" and "skipped"
       "reason": "...",              // why it was not run; required for "not run"
       "missing": "...",             // what is missing; required for "skipped"
       "evidence": [                 // at least one for passed, failed and pre-existing
@@ -225,6 +233,13 @@ The QA comment mode enforces these rules, and reports every fault at once:
   are not empty.
 - `commit` and `role` are optional on a capture, but a capture with a
   `role` names its `commit`.
+- `ranOn` names at least one commit for `passed`, `failed` and
+  `pre-existing`, and none for `not run` and `skipped`; a `pre-existing`
+  scenario names the base.
+- A commit in `ranOn` has a capture taken on it: the base a `before`, any
+  other commit an `after`. A commit its fix superseded (the scenario's
+  `finding.fix` names another commit in `ranOn`) needs only its failing
+  capture, in either role. A capture's `commit` is one `ranOn` names.
 - A capture's `path` is relative to the attempt's directory, under
   `evidence/`, with no `..` segment and no backslash.
 - `passed`, `failed` and `pre-existing` need QA evidence; `not run` needs
@@ -238,8 +253,9 @@ The QA comment mode enforces these rules, and reports every fault at once:
 The QA comment mode, `/autonomous:run --apply --qa-comment <attempt-id>`,
 validates the whole record before it uploads anything, and publishes nothing
 when it does not parse, breaks its schema, names an evidence file that is
-missing or outside `evidence/`, or gives a verdict other than `not run` or
-`skipped` with no QA evidence. Its report names the file and each field at
+missing or outside `evidence/`, gives a verdict other than `not run` or
+`skipped` with no QA evidence, or holds captures that do not match the
+commits a scenario ran on. Its report names the file and each field at
 fault. The mode writes the comment from the record; never post it, or any
 capture, yourself.
 
@@ -282,3 +298,9 @@ review, with the parameters the stage's instructions give. For a QA finding:
   the finding, such as a visual defect, the record says why.
 - The fix check runs the scenario again on the fixed head, and its capture is
   the scenario's `after`.
+- A scenario that failed ends `passed` after its fix check, `passed` when
+  the reproduction does not repeat the failure (its finding refuted, its
+  failing first run kept in its evidence and named in the stage summary),
+  `pre-existing`, or stays `failed` and the stage is not finished. It is
+  never a doubt or an open question, and the transition refuses a task whose
+  `qa.json` holds a `failed` scenario.

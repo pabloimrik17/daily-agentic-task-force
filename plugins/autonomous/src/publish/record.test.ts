@@ -284,4 +284,24 @@ describe("The record of a QA", () => {
             "$.entries[f1] passes its finding on to external-review: a QA passes no finding on",
         );
     });
+
+    it("Doubt about a failed scenario: the record is refused, naming the entry and the scenario", () => {
+        const asking = doubt({
+            destination: "publish",
+            scenario: { ...scenario, steps: [...scenario.steps] },
+        });
+        expect(errorOf(recordText([asking], { attempt: QA }))).toContain(
+            "$.entries[d1] is a doubt about the failed scenario s3: a failed scenario is a finding, never a doubt",
+        );
+    });
+
+    it("accepts a doubt about a scenario that passed", () => {
+        const asking = doubt({
+            destination: "publish",
+            scenario: { ...scenario, verdict: "passed", steps: [...scenario.steps] },
+        });
+        expect(parseFindingsRecord(recordText([asking], { attempt: QA }), FILE, OPTIONS).ok).toBe(
+            true,
+        );
+    });
 });

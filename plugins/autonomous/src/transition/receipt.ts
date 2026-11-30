@@ -28,6 +28,7 @@ import {
     type QaCommentState,
     qaCommentState,
 } from "../qa-comment/receipt.ts";
+import { parseQaRecord } from "../qa-comment/record.ts";
 import type { Result } from "../result.ts";
 import { type TransitionStage, transitionRow } from "./table.ts";
 
@@ -109,12 +110,44 @@ export function unpublishedReasons(
 
 // The QA comment receipt each open attempt of `qa` lacks: none, or one whose digest is not its
 // current `qa.json`'s (spec autonomous-run, "Leaving qa needs the work finished and a current QA
-// comment"; design D6 of add-qa-stage). A receipt that cannot be read is the error.
+// comment"; design D6 of add-qa-stage). With a current one, the record that holds a `failed`
+// scenario, or cannot be read (spec "Leaving qa needs no failed scenario"; design D9). A receipt
+// that cannot be read is the error.
 export function uncommentedReasons(state: string, ref: TaskRef): Promise<Result<string[]>> {
     return openReasons(state, ref, "qa", async (attempt, dir) => {
         const comment = await qaCommentState(dir);
-        return comment.ok ? { ok: true, value: uncommented(attempt, dir, comment.value) } : comment;
+        if (!comment.ok) {
+            return comment;
+        }
+        return {
+            ok: true,
+            value:
+                comment.value === "current"
+                    ? await failedScenarios(attempt, dir)
+                    : uncommented(attempt, dir, comment.value),
+        };
     });
+}
+
+// A failed scenario is fixed, refuted, pre-existing or blocks the attempt: it never leaves `qa`.
+async function failedScenarios(attempt: AttemptId, dir: string): Promise<string | null> {
+    const file = join(dir, QA_FILE);
+    let text: string;
+    try {
+        text = await readFile(file, "utf8");
+    } catch (error) {
+        return `qa attempt ${attempt} has a ${QA_FILE} that cannot be read, so its verdicts are unknown: ${messageOf(error)}`;
+    }
+    const record = parseQaRecord(text, file);
+    if (!record.ok) {
+        return `qa attempt ${attempt} has a ${QA_FILE} that cannot be read, so its verdicts are unknown: ${record.error}`;
+    }
+    const failed = record.value.scenarios
+        .filter(({ verdict }) => verdict === "failed")
+        .map(({ id }) => id);
+    return failed.length === 0
+        ? null
+        : `qa attempt ${attempt} has the failed ${failed.length === 1 ? "scenario" : "scenarios"} ${failed.join(", ")} in its ${QA_FILE}, so the QA is not finished: a failed scenario is fixed, refuted by a reproduction or pre-existing, or the attempt is blocked`;
 }
 
 // What `check` finds on each open attempt of `stage`, in order; the first error stops it.

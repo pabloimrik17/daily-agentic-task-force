@@ -42,6 +42,9 @@ import {
     FINDINGS,
     NO_TOOLS,
     PULL_REQUEST,
+    QA_RECORD,
+    QA_SKIP_RECORD,
+    qaScenario,
     type Reviewed,
     stateInReview,
     stateWithWorkspace,
@@ -3638,7 +3641,7 @@ describe("transition guards: Leaving qa needs the work finished and a current QA
     });
 
     it("QA skip: a current receipt of the short QA comment passes as for a QA that ran its scenarios", async () => {
-        const skip = '{"schema":"autonomous.qa.v1","commit":"0ddba11","skip":{"reason":"docs"}}\n';
+        const skip = QA_SKIP_RECORD;
         const given = linear([], ["personal", "AFK", "qa"]);
         const { state, tools } = await inQa("linear", "DOT-110", {
             qa: skip,
@@ -3678,6 +3681,56 @@ describe("transition guards: Leaving qa needs the work finished and a current QA
         );
 
         expect(record?.status).toBe("applied");
+    });
+});
+
+describe("transition guards: Leaving qa needs no failed scenario", () => {
+    const failing = JSON.stringify({
+        ...JSON.parse(QA_RECORD),
+        scenarios: [qaScenario("failed", "s6")],
+    });
+    const failedS6 =
+        `qa attempt ${QA_ID} has the failed scenario s6 in its qa.json, so the QA is not finished: ` +
+        "a failed scenario is fixed, refuted by a reproduction or pre-existing, or the attempt is blocked";
+
+    it("Failed scenario: an AFK task is not transitioned, the pull request stays a draft, the report names the scenario, exit 3", async () => {
+        const calls: string[] = [];
+        const prCalls: string[] = [];
+        const given = linear(calls, ["personal", "AFK", "qa"]);
+        const { state } = await inQa("linear", "DOT-110", {
+            qa: failing,
+            commented: digestOf(failing),
+        });
+        const tools = workTools({ draft: true }, prCalls);
+
+        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+
+        expect(report).toMatchObject({
+            outcome: "not-evaluable",
+            applied: false,
+            reasons: [failedS6],
+        });
+        expect(exitCodeFor(report.outcome)).toBe(3);
+        expect(writes(calls)).toEqual([]);
+        expect(prCalls).not.toContain(`pr ready ${PULL_REQUEST}`);
+    });
+
+    it("HITL task with a failed scenario: no approval question, the report names the scenario, exit 3", async () => {
+        const given = linear([], ["personal", "HITL", "qa"]);
+        const { state, tools } = await inQa("linear", "DOT-110", {
+            qa: failing,
+            commented: digestOf(failing),
+        });
+
+        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+
+        expect(report).toMatchObject({
+            outcome: "not-evaluable",
+            applied: false,
+            reasons: [failedS6],
+        });
+        expect(report).not.toHaveProperty("handoff");
+        expect(exitCodeFor(report.outcome)).toBe(3);
     });
 });
 

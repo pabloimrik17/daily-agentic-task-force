@@ -62,14 +62,32 @@ describe("The head of the QA comment", () => {
 
     it("names the base only when a scenario ran on it", () => {
         expect(body(record())).not.toContain(BASE);
-        const onBase = record({
-            scenarios: [scenario({ evidence: [screenshot({ role: "before", commit: BASE })] })],
-        });
-        expect(body(onBase)).toContain(`base \`${BASE}\``);
         const preExisting = record({
-            scenarios: [scenario({ verdict: "pre-existing", finding: { followUp: "A task" } })],
+            scenarios: [
+                scenario({
+                    verdict: "pre-existing",
+                    ranOn: [BASE, COMMIT],
+                    finding: { followUp: "A task" },
+                }),
+            ],
         });
         expect(body(preExisting)).toContain(`base \`${BASE}\``);
+    });
+
+    it("Base named from the declaration: a scenario that declares the base names it in the head, whatever its captures", () => {
+        const declared = record({
+            scenarios: [
+                scenario({
+                    ranOn: [BASE, COMMIT],
+                    evidence: [screenshot({ role: "after", commit: COMMIT })],
+                }),
+            ],
+        });
+        expect(body(declared)).toContain(`Commit tested \`${COMMIT}\` · base \`${BASE}\``);
+        const undeclared = record({
+            scenarios: [scenario({ evidence: [screenshot({ role: "before", commit: BASE })] })],
+        });
+        expect(body(undeclared)).not.toContain(`base \`${BASE}\``);
     });
 
     it("Summary table: three passed and one failed count in the head and give four rows, each with its verdict", () => {
@@ -155,7 +173,7 @@ describe("Each scenario shows its steps, verdict and evidence", () => {
         expect(text).toContain("Expected result: The dashboard shows");
         expect(text).toContain("✅ passed");
         expect(text).toContain(
-            "![Sign in with a valid account: The dashboard after signing in](evidence/login-after.png)",
+            "![Sign in with a valid account (after, abc1234): The dashboard after signing in](evidence/login-after.png)",
         );
     });
 

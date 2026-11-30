@@ -36,7 +36,8 @@ export function scenario(overrides: Partial<QaScenario> = {}): QaScenario {
         steps: ["Open the sign-in page", "Enter the account and submit"],
         expected: "The dashboard shows",
         verdict: "passed",
-        evidence: [screenshot()],
+        ranOn: [COMMIT],
+        evidence: [screenshot({ commit: COMMIT, role: "after" })],
         mocks: [],
         ...overrides,
     };
@@ -155,9 +156,10 @@ export const THREE = qaRecord({
     scenarios: [
         scenario({
             id: "login",
+            ranOn: [BASE, COMMIT],
             evidence: [
-                screenshot({ path: "evidence/login-before.png" }),
-                screenshot({ path: "evidence/login-after.png" }),
+                screenshot({ path: "evidence/login-before.png", commit: BASE, role: "before" }),
+                screenshot({ path: "evidence/login-after.png", commit: COMMIT, role: "after" }),
                 { kind: "video", path: "evidence/login.mp4", caption: "The whole flow" },
             ],
         }),

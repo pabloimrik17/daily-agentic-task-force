@@ -150,7 +150,45 @@ export async function stateWithWorkspace(
 
 export const FINDINGS = '{"schema":"autonomous.findings.v1","entries":[]}\n';
 
-export const QA_RECORD = '{"schema":"autonomous.qa.v1","commit":"0ddba11","scenarios":[]}\n';
+// A valid record whose one scenario passed on the head.
+export const QA_RECORD = `${JSON.stringify({
+    schema: "autonomous.qa.v1",
+    commit: "0ddba11",
+    base: "0123abc",
+    scenarios: [qaScenario("passed")],
+})}\n`;
+
+// A valid QA skip.
+export const QA_SKIP_RECORD = `${JSON.stringify({
+    schema: "autonomous.qa.v1",
+    commit: "0ddba11",
+    base: "0123abc",
+    scenarios: [],
+    skip: { reason: "not-runnable-here", justification: [], missing: "a mobile simulator" },
+})}\n`;
+
+// A scenario of a QA record with the verdict given, run on the head with its "after".
+export function qaScenario(verdict: "passed" | "failed", id = "login") {
+    return {
+        id,
+        title: "Sign in",
+        source: "acceptance criterion 1",
+        steps: ["Sign in"],
+        expected: "The dashboard shows",
+        verdict,
+        ranOn: ["0ddba11"],
+        evidence: [
+            {
+                kind: "image",
+                path: "evidence/login.png",
+                caption: "The dashboard",
+                commit: "0ddba11",
+                role: "after",
+            },
+        ],
+        mocks: [],
+    };
+}
 
 export interface Reviewed {
     persisted?: boolean; // the persistence receipt

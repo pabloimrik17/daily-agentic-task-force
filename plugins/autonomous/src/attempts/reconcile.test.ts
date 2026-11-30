@@ -1211,6 +1211,7 @@ describe("reconcile: a QA attempt announces what it left out", () => {
         const left = scenario({
             id: "f",
             verdict: "skipped",
+            ranOn: [],
             evidence: [],
             missing: "a mobile device",
         });
@@ -1235,6 +1236,7 @@ describe("reconcile: a QA attempt announces what it left out", () => {
             scenario({
                 id,
                 verdict: "not run",
+                ranOn: [],
                 evidence: [],
                 reason: "the terminal recorder is missing",
             });

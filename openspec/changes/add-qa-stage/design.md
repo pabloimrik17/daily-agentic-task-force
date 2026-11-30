@@ -57,6 +57,7 @@ A new mode of `/autonomous:run`, in the family of persist, log and publish modes
 - The body references each file by its relative path, and `gh` rewrites the reference to the uploaded asset, so the layout (the summary table, the two-column before and after) is the mode's, not the session's.
 - A hidden marker names the attempt, as the logbook entry's does, so a second run finds the comment and publishes nothing.
 - The guard on leaving `qa` requires that receipt, current with the record.
+- Each scenario declares the commits it ran on (`ranOn`), and the mode refuses a base run with no `before` on the base, a head-side run with no `after` on it, and a capture on a commit the scenario does not declare; the head names the base from that declaration. In a sandbox run a session composed the base and the head into one image recorded as the head's `after`, and nothing in the record could tell it from a head-only QA.
 
 Log mode requires the QA comment's URL in a `qa` attempt's entry when the attempt has the receipt or a recorded transition, and publishes the entry without the link when it has neither: a blocked attempt whose QA comment mode failed. Every other stage always publishes its blocked entry, and requiring the receipt would have left the blocked QA with none; code tells the two cases apart by the transition record, which only a finished QA has, not by the agent's word.
 
@@ -77,6 +78,8 @@ A second tester running the whole plan was rejected as double the cost for littl
 ### D9. Base and head tell a task's finding from a pre-existing one
 
 When the change alters something that existed, the scenario runs on the merge base, in a second worktree the session creates outside the workspace and removes, and on the head. The pair is the before and after. A failure present on both is pre-existing: a proposed follow-up task, shown as such, not blocking. A failure only on the head, or an unmet acceptance criterion, is the task's: fixed or blocking, never deferred.
+
+A failed scenario ends `passed` (fixed, or refuted by a reproduction), `pre-existing`, or `failed` with the stage unfinished, and is never a doubt: the guard on leaving `qa` refuses a current `qa.json` that holds a `failed` scenario, and publish mode refuses a QA's doubt about one. In the sandbox an `AFK` attempt published a reproduced failure as a doubt and still left `qa`, and another left with a refuted failure still `failed`; no code read the verdicts.
 
 ### D10. Local, mocked, isolated
 

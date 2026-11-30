@@ -1250,6 +1250,8 @@ exactly when a handoff is emitted or the transition was applied, and
 | `<stage> attempt <attempt-id> has a findings.json that differs from the one published, so its record is not published; publish it with --apply --publish <attempt-id>, or discard the attempt`      | The record changed after its last publication; `<stage>` is `code-review` or `qa`                                                                                                                                                             |
 | `qa attempt <attempt-id> has no QA comment receipt at <path>, so its QA comment is not published; publish it with --apply --qa-comment <attempt-id>, or discard the attempt`                        | The task has an open QA attempt whose QA comment was never published (see [The QA comment receipt](#the-qa-comment-receipt))                                                                                                                  |
 | `qa attempt <attempt-id> has a qa.json that differs from the one its QA comment shows, so its QA comment is not current; publish it with --apply --qa-comment <attempt-id>, or discard the attempt` | The record changed after its QA comment was published                                                                                                                                                                                         |
+| `qa attempt <attempt-id> has the failed scenario <id> in its qa.json, so the QA is not finished: a failed scenario is fixed, refuted by a reproduction or pre-existing, or the attempt is blocked`  | The open QA attempt's current `qa.json` holds a scenario whose verdict is `failed`; several are named together, as `the failed scenarios <id>, <id>` (see [Leaving qa](#leaving-qa))                                                          |
+| `qa attempt <attempt-id> has a qa.json that cannot be read, so its verdicts are unknown: <error>`                                                                                                   | The open QA attempt's current `qa.json` cannot be read or is not a valid record (see [Leaving qa](#leaving-qa))                                                                                                                               |
 | A reason naming the attempt                                                                                                                                                                         | The task is in `external-review` and its open attempt has no publish receipt, one whose digest is not its record's, or one that is not a quiet round's (see [The publish receipt](#the-publish-receipt))                                      |
 | A reason naming each check                                                                                                                                                                          | A check of the head commit of the task's pull request has failed (leaving or entering `external-review`), or, on leaving `external-review`, has not ended (see [Entering and leaving external-review](#entering-and-leaving-external-review)) |
 | A reason naming the failure                                                                                                                                                                         | Marking the pull request ready for review failed on a transition into `external-review`                                                                                                                                                       |
@@ -1790,6 +1792,13 @@ task is transitioned without a question and an `HITL` task on the human's
 approval; a task whose autonomy is missing or in conflict is not transitioned.
 When the tracker lacks the label `external-review`, nothing is written and the
 report names `--bootstrap-labels`.
+
+With a current QA comment receipt, the transition also refuses the task, whatever
+its autonomy, while the attempt's `qa.json` holds a scenario whose verdict is
+`failed`, naming the attempt and each failed scenario, or while that `qa.json`
+cannot be read as a valid record. A failed scenario ends `passed`, after its fix
+or a reproduction that does not repeat it, `pre-existing`, or blocks the
+attempt: it never leaves `qa` as `failed`.
 
 A task with no open attempt of the stage is transitioned without the receipt
 checks. The transition then runs the check guard and marks the pull request
@@ -2594,7 +2603,7 @@ Publish mode accepts a `qa` attempt as well, with the same requirements as for
 a code review: an open attempt, a valid `findings.json`, an open pull request
 and no unpushed commit. It publishes the record as it publishes a code review's:
 the same surviving findings, thread states, comment format, markers, anchoring,
-single review per round, idempotency and receipt. It differs in five things:
+single review per round, idempotency and receipt. It differs in six things:
 
 - A QA finding's folded trace holds its reproduction: the scenario's id, its
   steps and the commit it failed on.
@@ -2614,6 +2623,9 @@ single review per round, idempotency and receipt. It differs in five things:
 - A record that passes a finding on to any stage publishes nothing, and the
   report names the entry and the destination. A QA fixes a finding, is blocked
   by it, or defers it to a follow-up task.
+- A record that holds a doubt whose scenario's verdict is `failed` publishes
+  nothing, and the report names the entry and the scenario: a failed scenario is
+  a finding, never a doubt.
 
 An entry that is not published, and linked to a thread, is answered as for a
 code review (see
@@ -2744,6 +2756,7 @@ every scenario of the QA plan; for a QA skip it holds the skip instead:
             "steps": ["Open the dashboard with an expired session", "Reload the page"],
             "expected": "The login page shows with the message \"Session expired\"",
             "verdict": "passed",
+            "ranOn": ["abc1234"],
             "evidence": [
                 {
                     "kind": "image",
@@ -2767,6 +2780,14 @@ every scenario of the QA plan; for a QA skip it holds the skip instead:
   `evidence/`; `text`, only when no image could be made, with the text and the
   `missingTool`; or `withheld`, with a `description` and a `reason`. A `role`,
   `before` or `after`, needs the `commit` the capture was taken on.
+- A scenario's `ranOn` names every commit it ran on: the base when it ran
+  there, the head, and each fixed head a fix check ran it on. It names at least
+  one for `passed`, `failed` and `pre-existing`, the base included for
+  `pre-existing`, and none for `not run` and `skipped`. One capture shows one
+  commit: the base needs a capture taken on it with the role `before`, and every
+  other commit one with the role `after`, except a commit the scenario's fix
+  superseded (its `finding.fix` names another commit of `ranOn`), which needs
+  only its failing capture. A capture's `commit` must be one `ranOn` names.
 - A mock names whether QA wrote it (`writtenByQa`) and the proposed `followUp`
   for a real one. A scenario's `finding` can hold the finding thread's URL, the
   follow-up task and the fixing commit.
@@ -2776,9 +2797,10 @@ every scenario of the QA plan; for a QA skip it holds the skip instead:
 
 The mode validates the whole record before it uploads or posts anything. A
 record that does not parse, does not follow its schema, names an evidence file
-that is missing or outside the `evidence` directory, or gives a verdict other than
-`not run` or `skipped` with no evidence publishes nothing, and the report names
-the file and each field at fault.
+that is missing or outside the `evidence` directory, gives a verdict other than
+`not run` or `skipped` with no evidence, or holds captures that do not match the
+commits a scenario ran on publishes nothing, and the report names the file and
+each field at fault, the scenario included.
 
 ### The QA comment
 
@@ -2788,7 +2810,8 @@ record it was written from. The marker, not the author, tells a QA comment from
 any other comment of the pull request. It holds:
 
 - **The head.** The stage and its emoji, the attempt number, the commit tested as
-  a short id, the base commit when a scenario ran on the base, and a count of the
+  a short id, the base commit when a scenario declares in `ranOn` that it ran on
+  the base, and a count of the
   scenarios by verdict, with the scenarios skipped and the pre-existing ones
   counted apart.
 - **A summary table.** One row per scenario: its title, its verdict and a
@@ -6101,6 +6124,9 @@ not checked. The prompt forbids the plan's author from making the check.
 scenario runs on the pull request's base and on its head: the base run is the
 `before` and the head run the `after`. When the behaviour is new it runs on the
 head only. For a refactor the expected result is that both runs show the same.
+One capture shows one commit: the prompt forbids composing the base and the head
+into one capture, since QA comment mode builds the side-by-side pair, and the
+record names the commits each scenario ran on.
 
 **Locally, against mocks.** Everything runs on this machine. Every external
 dependency is mocked, with the repository's own mocks first, and the prompt
@@ -6223,6 +6249,14 @@ refutation runs, and publish mode still runs on that record.
 - **Nothing is passed on.** A QA finding is fixed, blocks the stage, or, when it
   fails the same on the base, goes to a follow-up task. It is never passed on to
   another stage.
+- **A failed scenario ends in one of four ways.** `passed` after its fix check;
+  `passed` when another teammate's reproduction does not repeat the failure, its
+  finding refuted and its failing first run kept in its evidence and named in the
+  stage summary; `pre-existing`; or it stays `failed` and the QA is not
+  finished, blocked for `AFK`. It is never a doubt or an open question, and a
+  question about whether a failure counts blocks an `AFK` attempt and is asked
+  in `HITL`. The transition refuses a task while its `qa.json` holds a
+  `failed` scenario (see [Leaving qa](#leaving-qa)).
 - **The threads passed on to QA.** The record links each finding to the thread it
   comes from, so that publish mode answers them (see
   [Publish mode for a QA](#publish-mode-for-a-qa)). The agent replies in,
@@ -6270,8 +6304,8 @@ reorder a step:
    is [transition mode](#transition-mode). For `HITL` it asks the human to
    approve the QA, with the question "the QA is ready", and applies the answer.
    For `AFK` it asks no one and moves the task to `external-review` itself. It
-   refuses a task whose record or QA comment is not published (see
-   [Leaving qa](#leaving-qa)).
+   refuses a task whose record or QA comment is not published, or whose
+   `qa.json` holds a `failed` scenario (see [Leaving qa](#leaving-qa)).
 6. Write `logbook-entry.md` and run `/autonomous:run --apply --log <attempt-id>`,
    which is [log mode](#log-mode). Its body adds the section `### QA`, with the
    commit tested, the scenarios by verdict, what was skipped and why, the findings

@@ -15,6 +15,8 @@ import type { QaRecord } from "./record.ts";
 import { renderQaCommentText } from "./report.ts";
 import {
     ASSET,
+    BASE,
+    COMMIT,
     fakeQaPort,
     HOME,
     type PortScript,
@@ -193,7 +195,11 @@ describe("Attachments are uploaded with the comment", () => {
     it("attaches a file whose path holds a space and parentheses, referenced in angle brackets", async () => {
         const path = "evidence/login after (1).png";
         const { run, log, port } = await setup({
-            qa: record({ scenarios: [scenario({ evidence: [screenshot({ path })] })] }),
+            qa: record({
+                scenarios: [
+                    scenario({ evidence: [screenshot({ path, commit: COMMIT, role: "after" })] }),
+                ],
+            }),
             files: { [path]: 10 },
         });
         const report = await run();
@@ -224,7 +230,15 @@ describe("Attachment limits are checked before upload", () => {
     const gif = record({
         scenarios: [
             scenario({
-                evidence: [{ kind: "gif", path: "evidence/flow.gif", caption: "The flow" }],
+                evidence: [
+                    {
+                        kind: "gif",
+                        path: "evidence/flow.gif",
+                        caption: "The flow",
+                        commit: COMMIT,
+                        role: "after",
+                    },
+                ],
             }),
         ],
     });
@@ -308,13 +322,42 @@ describe("An invalid record publishes nothing", () => {
     });
 });
 
+describe("A scenario's captures match the commits it ran on", () => {
+    it("Base run without a before: nothing posted, the report names the scenario and the missing before", async () => {
+        const composed = record({
+            scenarios: [
+                scenario({
+                    ranOn: [BASE, COMMIT],
+                    evidence: [
+                        screenshot({
+                            path: "evidence/login-compare.png",
+                            commit: COMMIT,
+                            role: "after",
+                        }),
+                    ],
+                }),
+            ],
+        });
+        const { run, log } = await setup({
+            qa: composed,
+            files: { "evidence/login-compare.png": 10 },
+        });
+        const report = await run();
+        expect(report.outcome).toBe("not-evaluable");
+        expect(report.reasons.join("\n")).toContain(
+            `$.scenarios[login].ranOn names the base ${BASE}, but no capture with the role "before" was taken on it`,
+        );
+        expect(log).toEqual([]);
+    });
+});
+
 describe("Evidence shows synthetic data only", () => {
     it("Capture withheld: the file is not uploaded", async () => {
         const withheld = record({
             scenarios: [
                 scenario({
                     evidence: [
-                        screenshot(),
+                        screenshot({ commit: COMMIT, role: "after" }),
                         {
                             kind: "withheld",
                             caption: "The profile",
@@ -346,6 +389,8 @@ describe("Evidence shows synthetic data only", () => {
                             caption: "The command's output",
                             text: `Wrote ${HOME}/project/out.txt`,
                             missingTool: "a terminal recorder",
+                            commit: COMMIT,
+                            role: "after",
                         },
                     ],
                 }),

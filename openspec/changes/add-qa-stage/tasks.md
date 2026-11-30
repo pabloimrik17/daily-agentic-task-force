@@ -70,3 +70,8 @@ Results go to `openspec/changes/add-qa-stage/evidence/qa-verification.md`. Every
     7. a passing verdict refuted by the verdict check;
     8. a Claude Code plugin scenario run from a temporary directory;
     9. `--qa-comment` run twice, with no second comment.
+
+## 13. Hardening found by the end-to-end verification
+
+- [x] 13.1 Declare in `qa.json` the commits each scenario ran on (`ranOn`), refuse in QA comment mode a base run with no `before`, a head-side run with no `after` and a capture on an undeclared commit, name the base in the comment's head from the declaration, and tell the prompt and the qa skill that one capture shows one commit. Verify with `record.test.ts`, `format.test.ts`, `mode.test.ts` and `qa.test.ts`, one test per scenario of "A scenario's captures match the commits it ran on", "Base named from the declaration" and "Composed capture".
+- [x] 13.2 Refuse leaving `qa` while the open attempt's current `qa.json` holds a `failed` scenario or cannot be read, refuse a QA's doubt about a failed scenario in publish mode, and close the prompt's routes for a failed scenario. Verify with `guards.test.ts`, `transition.test.ts`, the publish `record.test.ts` and `publish.test.ts`, and `qa.test.ts`, one test per scenario of "Leaving qa needs no failed scenario", "Doubt about a failed scenario" and "A failed scenario ends fixed, refuted, pre-existing or blocked".

@@ -1779,6 +1779,22 @@ describe("runPublish: a QA passes no finding on", () => {
         );
         expect(posts(harness.fake.calls)).toEqual([]);
     });
+
+    it("Doubt about a failed scenario: nothing is posted, the report names the entry and the scenario and the exit is 3", async () => {
+        const asking = doubt({
+            id: "q2",
+            reporters: [{ reviewer: "qa", ids: [] }],
+            destination: "publish",
+            scenario: { id: "s6", verdict: "failed", steps: STEPS, commit: "abc1234" },
+        });
+        const harness = await qaRound([asking]);
+        const report = await publish(harness, QA_ATTEMPT);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(report.reasons[0]).toContain(
+            "$.entries[q2] is a doubt about the failed scenario s6: a failed scenario is a finding, never a doubt",
+        );
+        expect(posts(harness.fake.calls)).toEqual([]);
+    });
 });
 
 describe("renderPublishText", () => {

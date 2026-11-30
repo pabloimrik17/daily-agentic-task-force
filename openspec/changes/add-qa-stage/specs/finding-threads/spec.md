@@ -78,12 +78,17 @@ For an attempt of QA, publish mode SHALL resolve a thread carrying `for=qa` when
 
 ### Requirement: A QA passes no finding on
 
-A `qa` attempt's record that passes a finding on to any stage SHALL publish nothing, and the report SHALL name the entry and the destination. A QA fixes a finding, is blocked by it, or defers it to a follow-up task.
+A `qa` attempt's record that passes a finding on to any stage, or that holds a doubt whose scenario's verdict is `failed`, SHALL publish nothing, and the report SHALL name the entry and the destination or the scenario. A QA fixes a finding, is blocked by it, or defers it to a follow-up task; a failed scenario is a finding, never a doubt.
 
 #### Scenario: Passed on by a QA
 
 - **WHEN** a `qa` attempt's record passes a finding on to external review
 - **THEN** nothing is posted, the report names the entry and the destination, and the mode exits with code 3
+
+#### Scenario: Doubt about a failed scenario
+
+- **WHEN** a `qa` attempt's record holds a doubt, to publish, whose scenario `s6` has the verdict `failed`
+- **THEN** nothing is posted, the report names the entry and `s6`, and the mode exits with code 3
 
 ## MODIFIED Requirements
 

@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import { parseQaRecord, QA_SCHEMA, type QaEvidence, type QaRecord } from "./record.ts";
-import { BASE, COMMIT, FILE, qaRecord as record, scenario, screenshot } from "./test-fixtures.ts";
+import {
+    BASE,
+    COMMIT,
+    FILE,
+    FIX,
+    qaRecord as record,
+    scenario,
+    screenshot,
+} from "./test-fixtures.ts";
 
 function parse(value: unknown) {
     return parseQaRecord(JSON.stringify(value), FILE);
@@ -19,7 +27,12 @@ describe("The record of a QA", () => {
     it("Record of a run: four scenarios on abc1234, each with steps, expected result, verdict and evidence", () => {
         const four = record({
             scenarios: ["a", "b", "c", "d"].map((id) =>
-                scenario({ id, evidence: [screenshot({ path: `evidence/${id}.png` })] }),
+                scenario({
+                    id,
+                    evidence: [
+                        screenshot({ path: `evidence/${id}.png`, commit: COMMIT, role: "after" }),
+                    ],
+                }),
             ),
         });
         const parsed = parse(four);
@@ -51,6 +64,7 @@ describe("The record of a QA", () => {
         const full = record({
             scenarios: [
                 scenario({
+                    ranOn: [BASE, COMMIT],
                     evidence: [
                         screenshot({ role: "before", commit: BASE }),
                         screenshot({
@@ -218,7 +232,15 @@ describe("An invalid record publishes nothing", () => {
                         id: "b",
                         evidence: [{ kind: "text", text: "GET /x 200", caption: "API" } as never],
                     }),
-                    scenario({ id: "c", verdict: "pre-existing" }),
+                    scenario({
+                        id: "c",
+                        verdict: "pre-existing",
+                        ranOn: [BASE, COMMIT],
+                        evidence: [
+                            screenshot({ role: "before", commit: BASE }),
+                            screenshot({ role: "after", commit: COMMIT }),
+                        ],
+                    }),
                 ],
             }),
         );
@@ -253,6 +275,7 @@ describe("A partial QA skip says what was left out", () => {
         const left = scenario({
             id: "recorder",
             verdict: "skipped",
+            ranOn: [],
             evidence: [],
             missing: "A terminal recorder",
             reason: "None is configured",
@@ -264,14 +287,102 @@ describe("A partial QA skip says what was left out", () => {
         const faults = faultsOf(
             record({
                 scenarios: [
-                    scenario({ id: "a", verdict: "skipped", evidence: [] }),
-                    scenario({ id: "b", verdict: "not run", evidence: [] }),
+                    scenario({ id: "a", verdict: "skipped", ranOn: [], evidence: [] }),
+                    scenario({ id: "b", verdict: "not run", ranOn: [], evidence: [] }),
                 ],
             }),
         );
         expect(faults).toEqual([
             expect.stringContaining("$.scenarios[a].missing is required"),
             expect.stringContaining("$.scenarios[b].reason is required"),
+        ]);
+    });
+});
+
+describe("A scenario's captures match the commits it ran on", () => {
+    const before = screenshot({ path: "evidence/b.png", role: "before", commit: BASE });
+    const after = screenshot({ path: "evidence/a.png", role: "after", commit: COMMIT });
+
+    it("Base and head run: a before on the base and an after on the head are valid", () => {
+        const both = record({
+            scenarios: [scenario({ ranOn: [BASE, COMMIT], evidence: [before, after] })],
+        });
+        expect(parse(both)).toEqual({ ok: true, value: both });
+    });
+
+    it("Base run without a before: one composed capture recorded as the head's after names the scenario", () => {
+        const composed = screenshot({
+            path: "evidence/compare.png",
+            role: "after",
+            commit: COMMIT,
+        });
+        expect(
+            faultsOf(
+                record({ scenarios: [scenario({ ranOn: [BASE, COMMIT], evidence: [composed] })] }),
+            ),
+        ).toEqual([
+            `$.scenarios[login].ranOn names the base ${BASE}, but no capture with the role "before" was taken on it: one capture shows one commit, and the base run is the before`,
+        ]);
+    });
+
+    it("Head run without an after: names the scenario and the commit", () => {
+        const failing = screenshot({ role: "before", commit: COMMIT });
+        expect(faultsOf(record({ scenarios: [scenario({ evidence: [failing] })] }))).toEqual([
+            `$.scenarios[login].ranOn names the head-side commit ${COMMIT}, but no capture with the role "after" was taken on it`,
+        ]);
+    });
+
+    it("Capture on an undeclared commit: names the capture and the commit", () => {
+        expect(faultsOf(record({ scenarios: [scenario({ evidence: [before, after] })] }))).toEqual([
+            `$.scenarios[login].evidence[0].commit ${BASE} is not among the commits $.scenarios[login].ranOn names`,
+        ]);
+    });
+
+    it("Commit a fix superseded: the failing capture on it and the after on the fix are valid", () => {
+        const fixed = scenario({
+            ranOn: [COMMIT, FIX],
+            evidence: [
+                screenshot({ path: "evidence/f.png", role: "before", commit: COMMIT }),
+                screenshot({ path: "evidence/p.png", role: "after", commit: FIX }),
+            ],
+            finding: { fix: FIX },
+        });
+        expect(parse(record({ scenarios: [fixed] })).ok).toBe(true);
+        const uncaptured = { ...fixed, evidence: fixed.evidence.slice(1) };
+        expect(faultsOf(record({ scenarios: [uncaptured] }))).toEqual([
+            `$.scenarios[login].ranOn names ${COMMIT}, which its fix superseded, but no capture was taken on it`,
+        ]);
+    });
+
+    it("Scenario that ran declares no commit: names the field, and a scenario not run declares none", () => {
+        const faults = faultsOf(
+            record({
+                scenarios: [
+                    scenario({ id: "a", ranOn: [] }),
+                    scenario({ id: "b", verdict: "not run", reason: "No server", evidence: [] }),
+                ],
+            }),
+        );
+        expect(faults).toEqual([
+            "$.scenarios[a].ranOn must name each commit a scenario that is passed ran on",
+            "$.scenarios[b].ranOn must be empty: a scenario that is not run ran on no commit",
+        ]);
+    });
+
+    it("Pre-existing scenario without the base: names the field", () => {
+        const faults = faultsOf(
+            record({
+                scenarios: [scenario({ verdict: "pre-existing", finding: { followUp: "A task" } })],
+            }),
+        );
+        expect(faults).toEqual([
+            `$.scenarios[login].ranOn must name the base ${BASE}: a pre-existing scenario fails the same on it`,
+        ]);
+    });
+
+    it("refuses a ranOn entry that is not a commit id", () => {
+        expect(faultsOf(record({ scenarios: [scenario({ ranOn: ["head"] })] }))).toEqual([
+            '$.scenarios[login].ranOn[0] must be a commit id (got "head")',
         ]);
     });
 });

@@ -103,6 +103,8 @@ interface Autonomy {
     plan: readonly string[]; // what follows the plan check
     missingTool: string; // what a missing tool the plugin's Requirements declare does
     review: readonly string[]; // the closing's steps after the QA comment
+    failed: string; // how a scenario that stays failed ends the stage
+    question: string; // what a question about whether a failure counts is
     blocked: boolean;
     transition: (paths: Paths) => string;
     onFailure: string;
@@ -121,6 +123,9 @@ const AFK: Autonomy = {
     plan: [],
     missingTool: `Block the attempt: record each scenario that needs the tool as \`not run\`, with a reason naming the tool, and follow the section "${BLOCKED_TITLE}", so that the QA comment, the stage summary and the logbook entry name the tool.`,
     review: [],
+    failed: `or it stays \`failed\`, and the attempt is blocked: follow the section "${BLOCKED_TITLE}", and run no transition.`,
+    question:
+        "A question for a human about whether a failure counts is a blocker, never a reason to move on: the scenario stays `failed`, and the attempt is blocked.",
     blocked: true,
     transition: (paths) => afkTransition(paths, MOVE),
     onFailure: ON_FAILURE.AFK,
@@ -144,6 +149,9 @@ const HITL: Autonomy = {
     review: [
         "Show the human the published QA comment, by its URL, with the findings by outcome and the proposed follow-up tasks, before the transition asks them for the approval.",
     ],
+    failed: "or it stays `failed`, and the QA is not finished: tell the human, and continue only as the human decides.",
+    question:
+        "Ask the human a question about whether a failure counts, and wait for their answer: it is never a reason to move on.",
     blocked: false,
     transition: (paths) => hitlTransition(paths, MOVE, "the QA"),
     onFailure: ON_FAILURE.HITL,
@@ -157,10 +165,20 @@ const QA_RUNS = `QA runs for every change that can reach something its end user 
 const RERUN =
     "This attempt runs the whole QA plan again on the current head, with its plan check and its verdict check: never reuse a verdict or QA evidence of an earlier attempt. An earlier attempt's QA comment stays on the pull request, and this attempt publishes its own.";
 
-// Spec "Findings split by where they fail" and "Nothing is passed on".
-function splitStep(onFailure: string): string {
-    return `Split each finding that survives the refutation by where it fails. One that fails on the head and not on the base, or an acceptance criterion the head does not meet, is the task's: fix it in this stage; when it cannot be fixed, ${onFailure}. One that fails the same on the base is pre-existing: defer it to a proposed follow-up task, give its scenario the verdict \`pre-existing\` with that task in its finding, and go on: it does not block the stage. A QA passes no finding on to another stage.`;
+// Spec "Findings split by where they fail", "Nothing is passed on" and "A failed scenario ends
+// fixed, refuted, pre-existing or blocked".
+function splitStep(autonomy: Autonomy): string {
+    return `Split each finding that survives the refutation by where it fails. One that fails on the head and not on the base, or an acceptance criterion the head does not meet, is the task's: fix it in this stage; when it cannot be fixed, ${autonomy.onFailure}. One that fails the same on the base is pre-existing: defer it to a proposed follow-up task, give its scenario the verdict \`pre-existing\` with that task in its finding, and go on: it does not block the stage. A QA passes no finding on to another stage. ${FAILED_ENDS} ${autonomy.failed} ${NEVER_A_DOUBT} ${autonomy.question}`;
 }
+
+const FAILED_ENDS =
+    "A scenario that failed ends in exactly one of these ways: `passed`, because its finding was fixed and the fix check ran it again; `passed`, because a teammate who did not run it could not reproduce the failure: its finding is recorded refuted, its failing first run stays in its QA evidence and the stage summary names it, and the repeats are the evidence of its final verdict; `pre-existing`, because it fails the same on the base, with its follow-up task proposed;";
+
+const NEVER_A_DOUBT =
+    "A failed scenario is never recorded as a doubt or an open question, and the transition refuses a task whose `qa.json` holds a `failed` scenario.";
+
+const NO_FAILED_DOUBT =
+    "A scenario that failed is never a doubt: it is a finding, and it ends as step 8 says. Publish mode refuses a QA's doubt whose scenario is `failed`.";
 
 const ACCOUNTED = `Link each finding in the record to the thread it comes from, as the section "${RECORD_TITLE}" says: publish mode answers each thread passed on to QA in that thread, and publishes QA's own findings as threads. Never reply in, resolve or dismiss anything on the pull request yourself, by any means.`;
 
@@ -179,9 +197,9 @@ function qaSection(work: Work, autonomy: Autonomy): Section {
             `5. Run the scenarios, as the section "${RUN_TITLE}" sets out, and capture their QA evidence, as the section "${EVIDENCE_TITLE}" says.`,
             `6. Have every passing verdict checked, as the section "${VERDICT_TITLE}" says.`,
             `7. Run one round of the adversarial review on the scenarios that failed, as the section "${REVIEW_TITLE}" sets it up. When every scenario passes its verdict check, the record holds no finding and no refutation runs; publish mode still runs on that record at the closing.`,
-            `8. ${splitStep(autonomy.onFailure)}`,
+            `8. ${splitStep(autonomy)}`,
             `9. ${artifactsStep(change, autonomy.artifacts)}`,
-            `10. ${doubtsStep(autonomy.doubt)}`,
+            `10. ${doubtsStep(autonomy.doubt)} ${NO_FAILED_DOUBT}`,
             `11. ${AS_IT_IS}`,
             `12. ${ACCOUNTED}`,
             `13. ${checksStep(autonomy.onFailure)}`,
@@ -261,7 +279,7 @@ function runSection({ dir, read }: Work, autonomy: Autonomy): Section {
             `- When the repository has no mock of an external dependency, write one in this attempt's directory, \`${dir}\`, never in the workspace, and never commit it. Declare it on every scenario that used it, in the scenario's \`mocks\` with \`writtenByQa\` set to \`true\`, and propose a follow-up task for a real mock.`,
             "- When the end user is an agent, run the scenario in a new agent session started from a temporary directory outside the workspace, with the plugin under test loaded from the workspace, none of the person's own plugins, settings or MCP servers loaded, and the person's credentials kept: for a Claude Code plugin, `claude -p --setting-sources project,local --strict-mcp-config --plugin-dir <the workspace's plugin>`. Never point the session at a configuration directory of its own: it holds no credentials and the session answers `Not logged in`. Never exercise the installed copy of the plugin in place of the one under test.",
             `- Find a free port and pass it explicitly to whatever you start, and use an isolated browser profile: never a default port left implicit, and never the person's profile. When another session holds the port or the profile a scenario needs and it cannot run, the attempt fails, so ${autonomy.onFailure}. Never stop the other session's process.`,
-            `- Base and head: when the change alters something that already existed, run the scenario on the pull request's base, \`${read.base}\`, and on its head. Run the base at the merge base, in a second worktree you create outside the workspace and remove when its runs are done; its run is the "before", and the head's the "after". When the behaviour is new, such as a command the base does not have, run the head only: the scenario has only an "after". For a refactor, the expected result is that both runs show the same: the scenario passes only when the base and the head give the same result.`,
+            `- Base and head: when the change alters something that already existed, run the scenario on the pull request's base, \`${read.base}\`, and on its head. Run the base at the merge base, in a second worktree you create outside the workspace and remove when its runs are done; its run is the "before", and the head's the "after", each a capture of its own. When the behaviour is new, such as a command the base does not have, run the head only: the scenario has only an "after". For a refactor, the expected result is that both runs show the same: the scenario passes only when the base and the head give the same result.`,
             `- When a scenario needs a tool that is not present, first take another route that gives equivalent QA evidence, such as a transcript of the same terminal session in place of a recording. Failing that, a tool the plugin's Requirements declare, which the section "${SKILL_TITLE}" says where to read, stops the stage. ${autonomy.missingTool} A tool that is out of scope, undecided or not configured gives a QA skip, partial when only part of the plan needs it: the scenarios that need it are \`skipped\`, naming the tool, and the others run.`,
             "- Install nothing, and let no teammate install anything: no tool, no package, no browser. A Docker daemon that is not running stays so.",
         ],
@@ -276,6 +294,8 @@ function evidenceSection({ dir, record, evidence }: Work): Section {
             "- Every verdict needs QA evidence: a verdict without it counts as not run. Before you give a verdict, open each capture and describe what it shows. A capture of anything but the expected result, such as an error page, says so in its caption, and its scenario gets no passing verdict.",
             `- Keep the QA evidence in \`${evidence}/\`, and the QA plan, with each scenario's verdict, in the record \`${record}\` beside it, in the shape the section "${SKILL_TITLE}" sets out under "The record". Name each evidence file by its path relative to \`${dir}\`, such as \`evidence/login-after.png\`.`,
             "- Set the record's `commit` to the head commit the plan ran on, and `base` to the merge base. Each capture names the commit it was taken on: a fix check's capture names the fixed head.",
+            "- One capture shows one commit: never compose the base's run and the head's into one capture, such as one image of both side by side. Take a capture on each commit, the base's with the role `before` and the head's with the role `after`: the QA comment mode builds the side-by-side pair itself.",
+            "- Set each scenario's `ranOn` to every commit it ran on: the base when it ran there, the head, and each fixed head a fix check ran it on; `[]` for a scenario `not run` or `skipped`. The QA comment mode refuses a scenario that names the base with no `before` taken on it, a head-side commit with no `after` taken on it, other than a commit its fix superseded, and a capture on a commit its `ranOn` does not name.",
             `- Every script and every mock QA writes stays in \`${dir}\` too, never in the workspace's repository: a QA that fixed nothing leaves the workspace with no new file and no new commit.`,
         ],
     };
@@ -302,7 +322,7 @@ function reviewSection(input: StagePromptInput, work: Work, autonomy: Autonomy):
             "- Report: the scenarios that failed, each with its steps, its expected result and its QA evidence, and the verdicts the verdict check refuted that became findings. Start no reviewer of your own: the report is already made. Run no second report after the fixes, even when every fix passes its fix check.",
             "- Subject: what the task delivers, run as its end user would, on the pull request's head.",
             `- References: the task's definition, its description above, and the change's proposal, \`openspec/changes/${work.change}/proposal.md\`.`,
-            "- Severity scale: `CRITICAL` for an acceptance criterion the head does not meet, `WARNING` for any other scenario that fails, and `SUGGESTION` for what the exploratory pass finds that fails no expected result. The floor is `WARNING`. A finding that fails the same on the base goes to a proposed follow-up task whatever its severity.",
+            "- Severity scale: `CRITICAL` for an acceptance criterion the head does not meet, `WARNING` for any other scenario that fails, and `SUGGESTION` for what the exploratory pass finds that fails no expected result. The floor is `WARNING`, so a scenario that failed is always at or above it. A finding that fails the same on the base goes to a proposed follow-up task whatever its severity.",
             "- Later reviews: none. A QA passes no finding on: each surviving finding is fixed, blocks the stage, or, when it fails the same on the base, goes to a proposed follow-up task.",
             `- Record: \`${work.findings}\`, in this attempt's directory, in the shape the section "${RECORD_TITLE}" sets out. It stays outside the repository: never commit it. Publish mode publishes from it, and the stage summary and the logbook entry's \`### QA\` are built from it.`,
             autonomy.human,
@@ -310,6 +330,8 @@ function reviewSection(input: StagePromptInput, work: Work, autonomy: Autonomy):
             '- A fix brings a regression test where one is possible; when no test of the repository can show the finding, such as a visual defect, the record says why. Its fix check runs the scenario again on the fixed head and captures the "after", which the scenario\'s QA evidence gains.',
             "",
             `${PROPOSED_FOLLOW_UPS} ${autonomy.followUps}`,
+            "",
+            'Where the adversarial review\'s skill below and this prompt differ, this prompt wins: a scenario that failed is a finding, never a doubt, and it ends only as step 8 of the section "QA" says.',
             "",
             "The adversarial review's skill follows.",
             "",

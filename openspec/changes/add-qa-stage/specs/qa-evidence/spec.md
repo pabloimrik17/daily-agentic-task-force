@@ -8,7 +8,7 @@ The QA comment a QA leaves on its task's pull request (ADR 0011): the record it 
 
 ### Requirement: The record of a QA
 
-A QA SHALL keep its record in `qa.json` in the attempt's directory, identified by `schema: "autonomous.qa.v1"`. It holds the commit tested, the base commit, and every scenario of the QA plan: its id, title, source, steps, expected result, verdict, QA evidence, the mocks it ran against and its finding, if any. For a QA skip it holds the reason, the justification and what is missing. Evidence files live in the `evidence` directory of the attempt's directory.
+A QA SHALL keep its record in `qa.json` in the attempt's directory, identified by `schema: "autonomous.qa.v1"`. It holds the commit tested, the base commit, and every scenario of the QA plan: its id, title, source, steps, expected result, verdict, the commits it ran on, QA evidence, the mocks it ran against and its finding, if any. For a QA skip it holds the reason, the justification and what is missing. Evidence files live in the `evidence` directory of the attempt's directory.
 
 #### Scenario: Record of a run
 
@@ -69,12 +69,17 @@ The QA comment SHALL carry a hidden, versioned marker `autonomous:qa v1` that na
 
 ### Requirement: The head of the QA comment
 
-The QA comment SHALL be in English and SHALL open with the stage and its emoji, the attempt number, the commit tested as a short id, the base commit when a scenario ran on the base, and a count of the scenarios by verdict. A summary table SHALL follow, with one row per scenario: its title, its verdict and a thumbnail of its first image, or a link to its evidence when it has no image.
+The QA comment SHALL be in English and SHALL open with the stage and its emoji, the attempt number, the commit tested as a short id, the base commit when a scenario declares it ran on the base, and a count of the scenarios by verdict. A summary table SHALL follow, with one row per scenario: its title, its verdict and a thumbnail of its first image, or a link to its evidence when it has no image.
 
 #### Scenario: Commit tested
 
 - **WHEN** the record's commit tested is `abc1234`
 - **THEN** the comment's head names `abc1234`
+
+#### Scenario: Base named from the declaration
+
+- **WHEN** a scenario of the record declares it ran on the base `0123abc`
+- **THEN** the comment's head names `0123abc` as the base, whatever that scenario's captures are
 
 #### Scenario: Summary table
 
@@ -128,6 +133,40 @@ For a scenario that ran on the base and on the head, or that failed and passed a
 
 - **WHEN** a scenario failed on `abc1234` and passed on the fix `def5678`
 - **THEN** the comment shows the failing capture as `before`, the passing one as `after`, and names `def5678` as the fix
+
+### Requirement: A scenario's captures match the commits it ran on
+
+One capture SHALL show one commit. The mode SHALL refuse the record, publishing nothing and naming the scenario, when a scenario that ran names no commit in `ranOn`, one not run or skipped names any, a pre-existing one does not name the base, it names the base with no `before` taken on it, it names another commit with no `after` taken on it unless its fix superseded that commit, or a capture names a commit `ranOn` does not.
+
+#### Scenario: Base run without a before
+
+- **WHEN** a scenario declares it ran on the base and the head, and its only capture is one image of both, recorded as `after` on the head
+- **THEN** nothing is posted, and the report names the scenario, the base and the missing `before`
+
+#### Scenario: Head run without an after
+
+- **WHEN** a scenario declares it ran on `abc1234`, which is not the base, and no capture taken on `abc1234` is an `after`
+- **THEN** nothing is posted, and the report names the scenario and `abc1234`
+
+#### Scenario: Capture on an undeclared commit
+
+- **WHEN** a scenario declares only the head and holds a capture taken on the base
+- **THEN** nothing is posted, and the report names the capture and its commit
+
+#### Scenario: Commit a fix superseded
+
+- **WHEN** a scenario declares the head `abc1234` and its fix `def5678`, with the failing capture on `abc1234` as `before` and the passing one on `def5678` as `after`
+- **THEN** the record is valid
+
+#### Scenario: Scenario that ran declares no commit
+
+- **WHEN** a scenario with the verdict `passed` names no commit in `ranOn`, or a scenario `not run` names one
+- **THEN** nothing is posted, and the report names the field
+
+#### Scenario: Pre-existing scenario without the base
+
+- **WHEN** a scenario with the verdict `pre-existing` does not name the base in `ranOn`
+- **THEN** nothing is posted, and the report names the field and the base
 
 ### Requirement: A mock QA wrote is declared
 

@@ -13,6 +13,8 @@ import {
     BRANCH,
     CHANGE,
     QA_RECORD,
+    QA_SKIP_RECORD,
+    qaScenario,
     type Reviewed,
     stateInReview,
     stateWithWorkspace,
@@ -256,7 +258,7 @@ describe("guards: Leaving qa needs the work finished and a current QA comment", 
     });
 
     it("QA skip: a current receipt of the short QA comment passes", async () => {
-        const skip = '{"schema":"autonomous.qa.v1","commit":"0ddba11","skip":{"reason":"docs"}}\n';
+        const skip = QA_SKIP_RECORD;
 
         const { reasons } = await assuring({ qa: skip, commented: digestOf(skip) });
 
@@ -297,6 +299,49 @@ describe("guards: Leaving qa needs the work finished and a current QA comment", 
         kept.push(state, workspace);
 
         expect(await guardsOnLeaving("qa", TASK, state, workTools())).toEqual([]);
+    });
+});
+
+describe("guards: Leaving qa needs no failed scenario", () => {
+    async function leavingQa(qa: string) {
+        const made = await stateInReview(TASK, { stage: "qa", qa, commented: digestOf(qa) });
+        kept.push(made.state, made.workspace);
+        const reasons = await guardsOnLeaving("qa", TASK, made.state, workTools());
+        return { ...made, reasons };
+    }
+
+    const withScenarios = (...scenarios: unknown[]) =>
+        JSON.stringify({ ...JSON.parse(QA_RECORD), scenarios });
+
+    it("Failed scenario: the attempt and each failed scenario are named in one reason", async () => {
+        const { reasons, attempt } = await leavingQa(
+            withScenarios(
+                qaScenario("failed", "s6"),
+                qaScenario("passed", "s1"),
+                qaScenario("failed", "s7"),
+            ),
+        );
+
+        expect(reasons).toEqual([
+            `qa attempt ${attempt} has the failed scenarios s6, s7 in its qa.json, so the QA is not finished: ` +
+                "a failed scenario is fixed, refuted by a reproduction or pre-existing, or the attempt is blocked",
+        ]);
+    });
+
+    it("a record whose scenarios all passed is no reason", async () => {
+        const { reasons } = await leavingQa(withScenarios(qaScenario("passed", "s1")));
+
+        expect(reasons).toEqual([]);
+    });
+
+    it("Record that cannot be read: a current qa.json that is not a valid record is refused", async () => {
+        const { reasons, attempt } = await leavingQa('{"schema":"autonomous.qa.v1"}');
+
+        expect(reasons).toHaveLength(1);
+        expect(reasons[0]).toContain(
+            `qa attempt ${attempt} has a qa.json that cannot be read, so its verdicts are unknown: `,
+        );
+        expect(reasons[0]).toContain("is invalid: $.commit must be a string");
     });
 });
 
