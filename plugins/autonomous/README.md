@@ -3529,13 +3529,16 @@ In order, the step:
    string, the step is `not-evaluable` and its reason names `chezmoi data`.
    This happens before any tracker is read.
 2. Reads the open tasks of every enabled source again, with the same sources,
-   open states, strict validation and 120 s limit that `label-triage` uses. A
+   open states, strict validation and 120 s limit that `label-triage` uses, and
+   the closed tasks that still carry `ready-to-merge`, for the
+   [merged-by-hand rule](#a-pull-request-merged-by-hand) alone. A
    read that fails makes the step `not-evaluable`, naming the source and the
    command. A Linear read is incomplete when the blocker relations of an open
    task (from `linear issue query --all-teams`) reach 100 or its children (from
    `linear issue view <id>`) reach 250, the most `linear-cli` v2.6.0 returns;
-   it counts as a failed read and the reason names that command. A completed or
-   canceled issue never reaches selection, so its relations are not checked.
+   it counts as a failed read and the reason names that command. The relations
+   of a completed or canceled issue are not checked: such an issue reaches
+   selection only for the merged-by-hand rule, which reads none.
 3. Excludes tasks, each reported once, under the first reason that applies:
 
     | Order | Exclusion                | When                                                                                                                                                                                                                           |
@@ -6076,7 +6079,8 @@ makes the answer `failed` with its reason; no later step runs:
 
 The task is closed before the label is removed: a failed close leaves an open
 task that still carries `ready-to-merge`, and a failed removal leaves a closed
-task, which no listing of open tasks returns. Linear's close sets the first
+task that still carries it, which the
+[merged-by-hand rule](#a-pull-request-merged-by-hand) of the next run finishes. Linear's close sets the first
 state of type `completed` of the task's team, Beads closes the issue and GitHub
 closes it as completed. The merge adds no label.
 
@@ -6135,7 +6139,10 @@ has a merged pull request is excluded as **merged**, before the asked-later chec
 and no session is launched for it. With `--apply` the step closes the task,
 removes `ready-to-merge` from it and removes its workspace as after a merge; this
 is the one write `select` makes to a tracker. Without `--apply` it only reports the
-task. A failure is reported with its reason and tried again by the next run. A task
+task. A failure is reported with its reason and tried again by the next run. To
+that end `select` also reads the closed tasks that still carry `ready-to-merge`,
+so a finish whose label removal failed after the close is tried again; only this
+rule looks at such a task, which is otherwise left out and never launched. A task
 with no attempt record on this machine is not looked up, because nothing names
 its branch: it reaches launch, where its prerequisites report a merged or missing
 pull request as failed, and a person closes it.

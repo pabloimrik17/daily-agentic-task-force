@@ -132,6 +132,42 @@ function complete<T>(command: string, result: TrackerResult<T[]>): TrackerResult
     return result;
 }
 
+// The issues of every repo that match the filter, such as `--state open`.
+export async function listIssues(
+    exec: Exec,
+    repos: readonly string[],
+    filter: readonly string[],
+): Promise<TrackerResult<TrackerTask[]>> {
+    const tasks: TrackerTask[] = [];
+    for (const repo of repos) {
+        const command = `gh issue list --repo ${repo} ${filter.join(" ")} --json ${LIST_FIELDS}`;
+        const result = complete(
+            command,
+            await runJson(
+                exec,
+                command,
+                [
+                    "issue",
+                    "list",
+                    "--repo",
+                    repo,
+                    ...filter,
+                    "--limit",
+                    LIST_LIMIT,
+                    "--json",
+                    LIST_FIELDS,
+                ],
+                parseTasks(repo),
+            ),
+        );
+        if (!result.ok) {
+            return result;
+        }
+        tasks.push(...result.value);
+    }
+    return { ok: true, value: tasks };
+}
+
 export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
     const repos = config.repos;
 
@@ -140,36 +176,8 @@ export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
         labelScopes: repos,
         createsLabels: true,
 
-        async listTasks(): Promise<TrackerResult<TrackerTask[]>> {
-            const tasks: TrackerTask[] = [];
-            for (const repo of repos) {
-                const command = `gh issue list --repo ${repo} --state open --json ${LIST_FIELDS}`;
-                const result = complete(
-                    command,
-                    await runJson(
-                        exec,
-                        command,
-                        [
-                            "issue",
-                            "list",
-                            "--repo",
-                            repo,
-                            "--state",
-                            "open",
-                            "--limit",
-                            LIST_LIMIT,
-                            "--json",
-                            LIST_FIELDS,
-                        ],
-                        parseTasks(repo),
-                    ),
-                );
-                if (!result.ok) {
-                    return result;
-                }
-                tasks.push(...result.value);
-            }
-            return { ok: true, value: tasks };
+        listTasks(): Promise<TrackerResult<TrackerTask[]>> {
+            return listIssues(exec, repos, ["--state", "open"]);
         },
 
         readTask(id: string): Promise<TrackerResult<TrackerTask>> {

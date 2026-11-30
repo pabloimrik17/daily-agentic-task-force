@@ -219,7 +219,7 @@ async function reviewBotsWait(
 // Design D7, D9: a ready-to-merge task merged by hand, then one asked later. A read that failed is
 // an error, as the repository checks' are.
 async function mergeExclusion(
-    { task, stage }: Candidate,
+    { task, stage }: Pick<Candidate, "task" | "stage">,
     { merge }: CandidateDeps,
 ): Promise<TrackerResult<ExclusionVerdict | null>> {
     if (stage !== "ready-to-merge" || merge === undefined) {
@@ -295,17 +295,33 @@ function file(selection: Selection, task: WorkTask, verdict: Verdict): void {
     selection.excluded.push(excludedTask(task, verdict));
 }
 
+// A closed task is listed only while it carries `ready-to-merge`: only the merged-by-hand rule looks
+// at it, so a finish whose label removal failed after the close is tried again. Any other verdict
+// leaves it out, as a closed task always was.
+async function judgeClosed(
+    task: WorkTask,
+    deps: CandidateDeps,
+): Promise<TrackerResult<Verdict | null>> {
+    const verdict = await mergeExclusion({ task, stage: "ready-to-merge" }, deps);
+    if (!verdict.ok) {
+        return verdict;
+    }
+    return { ok: true, value: verdict.value?.reason === "merged" ? verdict.value : null };
+}
+
 export async function selectCandidates(
     tasks: readonly WorkTask[],
     deps: CandidateDeps,
 ): Promise<TrackerResult<Selection>> {
     const selection: Selection = { candidates: [], excluded: [], readyToClose: [] };
     for (const task of tasks) {
-        const verdict = await judge(task, deps);
+        const verdict = task.closed ? await judgeClosed(task, deps) : await judge(task, deps);
         if (!verdict.ok) {
             return verdict;
         }
-        file(selection, task, verdict.value);
+        if (verdict.value !== null) {
+            file(selection, task, verdict.value);
+        }
     }
     return { ok: true, value: selection };
 }

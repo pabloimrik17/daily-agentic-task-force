@@ -19,6 +19,39 @@
 - **WHEN** the run is invoked with `--apply` and a task in `ready-to-merge` has a pull request that a person merged
 - **THEN** the `select` step removes `ready-to-merge` from that task and closes it, and changes no other task
 
+### Requirement: Read the tasks again
+
+The step SHALL read the open tasks of every enabled source itself, after `label-triage`, with the same sources, open states, strict validation and 120 s limit that `label-triage` uses to read them, and the closed tasks that still carry `ready-to-merge`, which only the merged-by-hand rule looks at. A read that fails SHALL make the step `not-evaluable`, with a reason naming the source and the command.
+
+#### Scenario: Read fails after triage
+
+- **WHEN** `linear issue view` for a task fails during the `select` step
+- **THEN** the step is `not-evaluable` and the reason names Linear and the command
+
+#### Scenario: Finish left to do
+
+- **WHEN** a run with `--apply` closed a task merged by hand but failed to remove `ready-to-merge` from it
+- **THEN** the next run reads that closed task, finds its pull request merged and removes the label
+
+### Requirement: Linear reads that reach the limit
+
+A Linear read whose blocker relations for an open task (from `linear issue query --all-teams`) reach 100 or whose children (from `linear issue view <id>`) reach 250, the most `linear-cli` v2.6.0 returns, SHALL be incomplete and SHALL count as a failed read, so the step is `not-evaluable`. The relations of a completed or canceled issue SHALL NOT be checked, because such an issue reaches selection only for the merged-by-hand rule, which reads none.
+
+#### Scenario: Linear read reaches the limit
+
+- **WHEN** `linear issue query --all-teams` returns 100 blocker relations for a task
+- **THEN** the read is incomplete, the step is `not-evaluable` and the reason names Linear and `linear issue query --all-teams`
+
+#### Scenario: Linear children reach the limit
+
+- **WHEN** `linear issue view <id>` returns 250 children for a task
+- **THEN** the read is incomplete, the step is `not-evaluable` and the reason names Linear and `linear issue view`
+
+#### Scenario: Closed issue with many relations
+
+- **WHEN** `linear issue query --all-teams` returns 100 inverse relations for a completed issue that does not carry `ready-to-merge`
+- **THEN** the read is complete and the completed issue is not among the tasks
+
 ### Requirement: Next stage of a task
 
 The next stage of a task SHALL be the stage label it carries: `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up` or `ready-to-merge`. A task without a stage label has no next stage and is excluded under classification. The supported stages SHALL be `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `external-review` and `ready-to-merge`; a task whose next stage is any other is excluded as an unsupported stage.

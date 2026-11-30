@@ -1280,4 +1280,26 @@ describe("selectCandidates: ready to merge", () => {
 
         expect(await evaluate([merging], { merge })).toEqual({ ok: false, error: "gh: offline" });
     });
+
+    it("Finish left to do: a closed task merged by hand is excluded as merged, so the finish runs again", async () => {
+        const closed = { ...merging, closed: true };
+        const merge: MergeCheck = () =>
+            Promise.resolve({
+                ok: true,
+                value: { kind: "merged", detail: "pull request #12 was merged by hand" },
+            });
+
+        expect(await evaluate([closed], { merge })).toMatchObject({
+            ok: true,
+            value: { candidates: [], excluded: [{ id: "M-1", reason: "merged" }] },
+        });
+    });
+
+    it("Finish left to do: a closed task the check does not find merged is left out", async () => {
+        const closed = { ...merging, closed: true };
+        const empty = { ok: true, value: { candidates: [], excluded: [], readyToClose: [] } };
+
+        expect(await evaluate([closed], { merge: askedLater })).toEqual(empty);
+        expect(await evaluate([closed], {})).toEqual(empty);
+    });
 });

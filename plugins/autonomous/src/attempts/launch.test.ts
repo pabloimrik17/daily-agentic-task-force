@@ -270,6 +270,15 @@ describe("launch: the unit", () => {
         });
     });
 
+    it("waits when the task is listed closed, with a finish after its merge left to do", async () => {
+        const { ctx } = setup({ tasks: [{ ...TASK, closed: true }] });
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "wait",
+            reasons: ["linear:DOT-109 is not an open task"],
+        });
+    });
+
     it("is not evaluable when the source cannot be listed", async () => {
         const { ctx } = setup({ tasks: "linear issue list: unavailable" });
 

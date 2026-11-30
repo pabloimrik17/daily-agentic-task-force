@@ -68,7 +68,7 @@ Alternative: store the head in the attempt's directory. Rejected: a task answere
 5. Write the record of the transition in the open attempt, as every transition does.
 6. Publish the logbook entry (D8).
 
-A failure in 1 to 4 makes the answer `failed` and stops. 5 and 6 never change the status. The task is closed before the label is removed: a failed close leaves an open task that still carries `ready-to-merge`, which the next answer, or the merged-by-hand rule (D9), finds and finishes. A failed removal leaves a closed task with the label, which no listing of open tasks returns.
+A failure in 1 to 4 makes the answer `failed` and stops. 5 and 6 never change the status. The task is closed before the label is removed: a failed close leaves an open task that still carries `ready-to-merge`, which the next answer, or the merged-by-hand rule (D9), finds and finishes. A failed removal leaves a closed task with the label, which selection still lists for the merged-by-hand rule (D9) alone, so the next run finishes it.
 
 ### D6. `Later` and the marker `deferred`
 
@@ -93,6 +93,8 @@ Log mode publishes on an open pull request and takes its body from the agent. Af
 In `select/candidates.ts`, before the asked-later check, a task in `ready-to-merge` with an attempt record has its branch looked up with `findAny`. `MERGED` excludes it as `merged`. With `--apply`, `select` runs step 4 of D5 and removes the workspace as D10 does. This is the second write `select` makes, after marking a draft ready, and the first to a tracker, which is why the select step's requirement is modified.
 
 Alternative: a session that finds the merge and finishes. Rejected in the grill: nothing is left to ask.
+
+The select readers also list a closed task that still carries `ready-to-merge`, and only this rule looks at it: a finish whose label removal failed after the close is tried again by the next run, and a closed task the rule does not find merged is left out. Launch and pull-request mode take no closed task.
 
 A task with no attempt record on this machine is not looked up: nothing names its branch. It reaches launch, where the prerequisites report a merged or missing pull request as failed, and the person closes it.
 

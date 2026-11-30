@@ -1,13 +1,13 @@
 // What follows a merged pull request (design D5 step 4): close the task, remove `ready-to-merge`, read
 // the task back. The close comes first: a failed close leaves an open task that still carries the
-// label, which the next merge answer, or the merged-by-hand rule of `select` (D9), finishes. Each step
-// is safe to repeat. The first failure is returned naming its step and later steps do not run.
+// label, which the next merge answer, or the merged-by-hand rule of `select` (D9), finishes; a failed
+// removal leaves a closed task with the label, which that rule finishes too. Each step is safe to repeat. The first failure is returned naming its step and later steps do not run.
 
 import type { Tracker, TrackerTask } from "../label-triage/trackers/tracker.ts";
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
 
-const MERGE_LABEL = "ready-to-merge";
+export const MERGE_LABEL = "ready-to-merge";
 
 export interface Finishing {
     tracker: Tracker;
@@ -17,6 +17,11 @@ export interface Finishing {
 
 const closedWithoutLabel = ({ closed, labels }: TrackerTask) =>
     closed && !labels.includes(MERGE_LABEL);
+
+// A closed task that still carries the label: a finish whose removal failed after the close. The
+// select readers list it beside the open tasks, so the merged-by-hand rule tries it again.
+export const leftToFinish = ({ closed, labels }: TrackerTask) =>
+    closed && labels.includes(MERGE_LABEL);
 
 export async function finishMergedTask({ tracker, id, wait }: Finishing): Promise<Result<void>> {
     const closing = await tracker.closeTask(id);

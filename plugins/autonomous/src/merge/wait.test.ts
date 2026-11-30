@@ -2,11 +2,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { listRecords } from "../attempts/state.ts";
 import type { Exec } from "../exec.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
+import { linearWorkReader } from "../select/readers/linear.ts";
 import {
     closingTrackers,
     fakePullRequests,
@@ -258,5 +259,71 @@ describe("mergeCheck: a pull request merged by hand finishes the task", () => {
         expect(detailOf(verdict)).toContain(
             `; workspace ${path} kept: it has uncommitted or untracked changes`,
         );
+    });
+});
+
+// The task as linear lists it on the next run: closed (state type completed), still labelled.
+function listingOf(labels: readonly string[]) {
+    return {
+        nodes: [
+            {
+                id: "synthetic-DOT-7",
+                identifier: TASK.id,
+                title: "Task",
+                priority: 2,
+                priorityLabel: "High",
+                updatedAt: "2026-01-01T00:00:00Z",
+                state: { name: "Done", type: "completed", color: "#000000" },
+                labels: { nodes: labels.map((name) => ({ name })) },
+                inverseRelations: { nodes: [] },
+            },
+        ],
+    };
+}
+
+describe("a label removal that fails after the close", () => {
+    it("is tried again by the next run, as the detail and the spec promise", async () => {
+        const calls: string[] = [];
+        const state = await readyToMergeState(TASK);
+        kept.push(state);
+        const closing = closingTrackers(calls, TASK.id, ["personal", "ready-to-merge"]);
+        const tracker = {
+            ...closing.linear,
+            removeLabel: () => Promise.resolve({ ok: false as const, error: "linear: offline" }),
+        };
+        const check = mergeCheck({
+            state,
+            records: await listRecords(state),
+            now: NOW,
+            askAgainIterations: 10,
+            intervalMinutes: 10,
+            apply: true,
+            pullRequests: fakePullRequests(calls, { any: MERGED }),
+            git: () => Promise.reject(new Error("no git expected")),
+            tracker: () => tracker,
+        });
+
+        const first = await check(TASK);
+        expect(first).toMatchObject({
+            ok: true,
+            value: {
+                kind: "merged",
+                detail: "pull request #12 was merged by hand; cannot finish the task: removing ready-to-merge from DOT-7: linear: offline; the next run tries again",
+            },
+        });
+        const after = await tracker.readTask(TASK.id);
+        expect(after.ok && after.value).toMatchObject({
+            closed: true,
+            labels: ["personal", "ready-to-merge"],
+        });
+
+        // The next run's select step lists the work through the reader; only a listed task
+        // reaches the merge check again.
+        const exec = vi.fn<Exec>().mockResolvedValueOnce({
+            ok: true,
+            stdout: JSON.stringify(listingOf(["personal", "ready-to-merge"])),
+        });
+        const listed = await linearWorkReader(exec, { enabled: true }).list();
+        expect(listed.ok && listed.value.map((task) => task.id)).toContain(TASK.id);
     });
 });
