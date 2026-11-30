@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import type { Exec } from "../exec.ts";
+import { gitHubPullRequests } from "../pull-request/github.ts";
+import readyState from "../pull-request/fixtures/pr-state-ready.json";
 import type {
     CheckRun,
     PullRequest,
@@ -8,6 +11,7 @@ import type {
     PullRequestState,
     ReviewThread,
 } from "../pull-request/port.ts";
+import type { Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
 import {
     ALL_PASSED,
@@ -131,6 +135,17 @@ describe("Merge guards", () => {
         expect(calls.map(([name]) => name)).toEqual(["findAny", "state"]);
     });
 
+    it("Base branch requires a merge queue: the guards fail, and the reason names the merge queue", async () => {
+        const { calls, pullRequests } = fakePort({
+            state: { ok: true, value: prState({ mergeQueue: true }) },
+        });
+        expect(await mergeGuards(pullRequests, BRANCH, CONFIG.bots)).toEqual({
+            outcome: "failed",
+            reason: "the base branch of pull request #130 requires a merge queue",
+        });
+        expect(calls.map(([name]) => name)).toEqual(["findAny", "state"]);
+    });
+
     it("GitHub cannot be read: the guards are unreadable, with the error", async () => {
         expect(
             await guards({
@@ -228,4 +243,49 @@ describe("Ready to merge prerequisites", () => {
         });
         expect(calls.map(([name]) => name)).toEqual(["findAny", "state"]);
     });
+});
+
+// What GitHub answers for an open, ready pull request whose base branch requires a merge queue
+// (as Homebrew/brew#24561 read on 2026-11-30: isMergeQueueEnabled true, mergeStateStatus CLEAN).
+// For such a pull request gh 2.100.0 turns `gh pr merge --squash` into enablePullRequestAutoMerge:
+// it queues the pull request, or enables auto-merge, instead of merging it.
+function queueRequiredState() {
+    const { pullRequest } = readyState.data.repository;
+    return {
+        data: {
+            repository: {
+                pullRequest: { ...pullRequest, isMergeQueueEnabled: true, isInMergeQueue: false },
+            },
+        },
+    };
+}
+
+it("the merge guards do not hold for a pull request whose base branch requires a merge queue", async () => {
+    const gh = vi.fn<Exec>().mockResolvedValue({
+        ok: true,
+        stdout: JSON.stringify(queueRequiredState()),
+    });
+    const unused = vi.fn<Exec>();
+    const wait = vi.fn<Wait>().mockResolvedValue(undefined);
+    const adapter = gitHubPullRequests({ gh, git: unused, hooked: unused, wait }, "/work/tree");
+    const pullRequests = {
+        findAny: () =>
+            Promise.resolve({
+                ok: true,
+                value: {
+                    number: 130,
+                    url: "https://github.com/demo/repo/pull/130",
+                    title: "T",
+                    state: "OPEN",
+                },
+            }),
+        state: (number, options) => adapter.state(number, options),
+        checkRuns: () => Promise.resolve({ ok: true, value: ALL_PASSED }),
+        threads: () => Promise.resolve({ ok: true, value: [] }),
+    } as Partial<PullRequests> as PullRequests;
+
+    const guards = await mergeGuards(pullRequests, BRANCH, CONFIG.bots);
+
+    // Held here means the merge answer goes on to `gh pr merge`, which queues the pull request.
+    expect(guards.outcome).not.toBe("held");
 });

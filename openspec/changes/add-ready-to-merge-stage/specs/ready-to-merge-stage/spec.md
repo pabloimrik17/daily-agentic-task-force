@@ -20,7 +20,7 @@ The system SHALL register a stage with the id `ready-to-merge`, launched for a t
 
 ### Requirement: Merge guards
 
-The merge guards SHALL hold when the task's branch has an open pull request that is not a draft, no check of its head commit has failed or is still running, every review thread on it is resolved, and GitHub reports its merge state as `CLEAN`. A guard that fails SHALL give a reason naming what failed. A guard that cannot be read SHALL be reported as unreadable, not as failed.
+The merge guards SHALL hold when the task's branch has an open pull request that is not a draft, whose base branch does not require a merge queue, no check of its head commit has failed or is still running, every review thread on it is resolved, and GitHub reports its merge state as `CLEAN`. A guard that fails SHALL give a reason naming what failed. A guard that cannot be read SHALL be reported as unreadable, not as failed.
 
 #### Scenario: Unresolved thread
 
@@ -41,6 +41,11 @@ The merge guards SHALL hold when the task's branch has an open pull request that
 
 - **WHEN** the pull request is a draft
 - **THEN** the guards fail, and the reason says so
+
+#### Scenario: Base branch requires a merge queue
+
+- **WHEN** the base branch of the pull request requires a merge queue
+- **THEN** the guards fail, and the reason names the merge queue
 
 #### Scenario: GitHub cannot be read
 

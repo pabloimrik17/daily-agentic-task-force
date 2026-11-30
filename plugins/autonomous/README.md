@@ -6001,19 +6001,22 @@ none. A branch that adds more than one fails the prerequisites with that reason.
 ### The merge guards
 
 The guards hold when the task's branch has an open pull request that is not a
-draft, no check of its head commit has failed or is still running, every review
-thread on it is resolved, and GitHub reports its merge state as `CLEAN`. A review
+draft, whose base branch does not require a merge queue, no check of its head
+commit has failed or is still running, every review thread on it is resolved,
+and GitHub reports its merge state as `CLEAN`. A review
 bot's check run is not a check of the pull request, as for the
 [external review](#entering-and-leaving-external-review). A guard that fails
-gives a reason naming what failed: the check, the thread, the draft or the merge
-state. A guard that cannot be read is reported as unreadable, not as failed.
+gives a reason naming what failed: the check, the thread, the draft, the merge
+queue or the merge state. A guard that cannot be read is reported as unreadable, not as failed.
 
 The named guards run first, so the reason is specific when they can give it. The
 merge state is read last: it covers what they do not name, such as a required
 review, a review that requests changes or a branch behind where the ruleset
 requires it. GitHub computes it lazily and may answer `UNKNOWN`: the read is
 tried again after the delays of [Read-backs and tracker lag](#read-backs-and-tracker-lag)
-and then reported as unreadable. Three callers run the guards: the stage's
+and then reported as unreadable. A merge queue fails the guards because GitHub
+reports such a pull request `CLEAN` and `gh pr merge` would queue it or enable
+auto-merge instead of merging it. Three callers run the guards: the stage's
 prerequisites, transition mode and the merge answer.
 
 ### The merge question

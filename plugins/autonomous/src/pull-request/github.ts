@@ -569,7 +569,7 @@ async function postReview(
 // dismissal wants the numeric id instead, and the two are not interchangeable.
 
 const STATE_QUERY = `query PullRequestState(${PULL_REQUEST_VARIABLES}) {
-  ${onPullRequest(`state mergeStateStatus isDraft
+  ${onPullRequest(`state mergeStateStatus isDraft isMergeQueueEnabled
     commits(last: 1) { nodes { commit { oid committedDate } } }
     timelineItems(last: 1, itemTypes: [READY_FOR_REVIEW_EVENT]) {
       nodes { ... on ReadyForReviewEvent { createdAt } }
@@ -601,6 +601,7 @@ function readState(data: Json): PullRequestState {
         state: choice(pullRequest, "state", path, LIFECYCLES),
         mergeStateStatus: string(pullRequest, "mergeStateStatus", path),
         draft: boolean(pullRequest, "isDraft", path),
+        mergeQueue: boolean(pullRequest, "isMergeQueueEnabled", path),
         head: {
             sha: string(head, "oid", headPath),
             committedAt: string(head, "committedDate", headPath),

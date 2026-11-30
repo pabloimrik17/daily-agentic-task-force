@@ -111,6 +111,9 @@ export interface PullRequestState {
     // stays.
     mergeStateStatus: string;
     draft: boolean;
+    // The base branch requires a merge queue (isMergeQueueEnabled): there `gh pr merge` queues the
+    // pull request or enables auto-merge instead of merging it.
+    mergeQueue: boolean;
     head: { sha: string; committedAt: string }; // the head commit's id and committer time, ISO 8601
     readyAt: string | null; // the last ReadyForReviewEvent; null when it never had one
 }

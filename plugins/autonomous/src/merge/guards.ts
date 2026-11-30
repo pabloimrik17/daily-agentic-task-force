@@ -48,6 +48,12 @@ type Guard = (open: Open) => Promise<Stop | null> | Stop | null;
 const notDraft: Guard = ({ reading, state }) =>
     state.draft ? failed(`pull request #${reading.number} is a draft`) : null;
 
+// GitHub reports CLEAN there too, and `gh pr merge` would queue it or enable auto-merge.
+const noMergeQueue: Guard = ({ reading, state }) =>
+    state.mergeQueue
+        ? failed(`the base branch of pull request #${reading.number} requires a merge queue`)
+        : null;
+
 // Classified as the external review's exit guard classifies them (review-bots/classify.ts).
 const checksEnded: Guard = async ({ pullRequests, reading, bots }) => {
     const { number, head } = reading;
@@ -99,7 +105,13 @@ const mergeStateClean: Guard = ({ reading, state }) =>
               `GitHub reports the merge state ${state.mergeStateStatus} for pull request #${reading.number}`,
           );
 
-const GUARDS: readonly Guard[] = [notDraft, checksEnded, threadsResolved, mergeStateClean];
+const GUARDS: readonly Guard[] = [
+    notDraft,
+    noMergeQueue,
+    checksEnded,
+    threadsResolved,
+    mergeStateClean,
+];
 
 async function openGuards(open: Open): Promise<MergeGuards> {
     for (const guard of GUARDS) {

@@ -5,6 +5,7 @@
                 "state": "OPEN",
                 "mergeStateStatus": "BLOCKED",
                 "isDraft": false,
+                "isMergeQueueEnabled": false,
                 "commits": {
                     "nodes": [
                         {

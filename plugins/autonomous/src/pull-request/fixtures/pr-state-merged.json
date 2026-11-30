@@ -5,6 +5,7 @@
                 "state": "MERGED",
                 "mergeStateStatus": "UNKNOWN",
                 "isDraft": false,
+                "isMergeQueueEnabled": false,
                 "commits": {
                     "nodes": [
                         {

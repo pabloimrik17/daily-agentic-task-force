@@ -38,8 +38,8 @@ with `Approve` moving it to `external-review`; for one in `external-review`,
 `code-review`, one in `code-review` to `external-review` and one in
 `external-review` to `wrap-up`, with no question. A task in `ready-to-merge`,
 `AFK` or `HITL`, gets the merge question once its merge guards hold (its pull
-request is open, not a draft, with no failed or running check, every thread
-resolved and a merge state of `CLEAN`), with the options `Merge` and `Later`; when
+request is open, not a draft, its base branch requires no merge queue, with no
+failed or running check, every thread resolved and a merge state of `CLEAN`), with the options `Merge` and `Later`; when
 a guard fails or cannot be read, it is refused with the reason, no question and
 exit code 3. A transition into
 `external-review` marks the task's pull request ready for review first, and is

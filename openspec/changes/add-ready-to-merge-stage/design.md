@@ -39,14 +39,16 @@ Alternative: a mode of its own, `--merge`. Rejected: it would repeat the id shap
 
 ### D2. Merge guards, one function, three callers
 
-`merge/guards.ts` reads, through the port: the pull request of the branch in any state, its draft flag and head, the check runs of the head (failed or unfinished, as `review-bots` classifies them for the external review's exit guard), the unresolved threads, and `mergeStateStatus`. It returns the reading or the first failure, with `unreadable` set when a read failed. The stage's prerequisites, transition mode and the merge answer call it. The first two pass the reading on to the question; the third compares the head with the answer's.
+`merge/guards.ts` reads, through the port: the pull request of the branch in any state, its draft flag, whether its base branch requires a merge queue (`isMergeQueueEnabled`), its head, the check runs of the head (failed or unfinished, as `review-bots` classifies them for the external review's exit guard), the unresolved threads, and `mergeStateStatus`. It returns the reading or the first failure, with `unreadable` set when a read failed. The stage's prerequisites, transition mode and the merge answer call it. The first two pass the reading on to the question; the third compares the head with the answer's.
 
 `mergeStateStatus` is read last and required to be `CLEAN`: it covers what the other guards do not name (a required review, a review that requests changes, a branch behind where the ruleset requires it). The named guards run first so the reason is specific when they can give it. GitHub computes the state lazily and may answer `UNKNOWN`: the read retries with the existing read-back delays (`read-back.ts`) and then reports unreadable.
+
+A base branch that requires a merge queue fails the guards. GitHub reports such a pull request `CLEAN`, and there `gh pr merge` queues it or enables auto-merge by itself instead of merging it, whatever the method and without `--auto`.
 
 ### D3. The port grows by three operations
 
 - `findAny(branch)`: the pull request of a branch in any state, the newest first, with its state (`OPEN`, `MERGED`, `CLOSED`). `find` stays as it is.
-- `state(number)` also returns the pull request's state and `mergeStateStatus`.
+- `state(number)` also returns the pull request's state, `mergeStateStatus` and `isMergeQueueEnabled`.
 - `merge(number, { method, head })`: `gh pr merge <n> --<method> --match-head-commit <head>`, with no `--delete-branch` and no `--auto` or `--admin`.
 
 A tracker gains `closeTask(id)`: `linear issue update <id> --state <completed state>`, `bd close <id>`, `gh issue close <n> --reason completed`. The Linear state is the team's first state of type `completed`, read with the read-only API query the adapter already uses for a viewed task's state type.

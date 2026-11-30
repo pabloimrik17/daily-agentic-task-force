@@ -1894,6 +1894,7 @@ function fakePullRequests(log: string[]): PullRequests {
                 state: "OPEN" as const,
                 mergeStateStatus: "CLEAN",
                 draft: false,
+                mergeQueue: false,
                 head: { sha: "0ddba11", committedAt: "2026-11-25T09:00:00Z" },
                 readyAt: null,
             }),

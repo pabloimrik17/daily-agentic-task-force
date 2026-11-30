@@ -31,6 +31,7 @@ export function prState(change: Partial<PullRequestState> = {}): PullRequestStat
         state: "OPEN",
         mergeStateStatus: "CLEAN",
         draft: false,
+        mergeQueue: false,
         head: { sha: HEAD, committedAt: COMMITTED_AT },
         readyAt: null,
         ...change,
