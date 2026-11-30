@@ -102,6 +102,8 @@ interface GitHub {
     comments?: string[];
     added?: string; // what the branch adds under openspec/changes/
     tasks?: string; // its tasks.md
+    mergeSetsTo?: PullRequestLifecycle; // what the merge leaves the pull request reading
+    stateErrorAfterMerge?: string; // reading the pull request back after the merge fails
 }
 
 // A pull request whose merge really merges it, and git answering the change reading.
@@ -110,12 +112,16 @@ function fakeGitHub(
     given: GitHub = {},
 ): { tools: GuardTools; comments: string[] } {
     let lifecycle = given.lifecycle ?? "OPEN";
+    let merged = false;
     const comments = [...(given.comments ?? [])];
     const head = given.head ?? HEAD;
     const pullRequests = {
         defaultBranch: () => ok("main"),
         findAny: () => ok({ number: NUMBER, url: URL, title: "t", state: lifecycle }),
-        state: () => ok(prState({ state: lifecycle, head: { sha: head, committedAt: "" } })),
+        state: () =>
+            merged && given.stateErrorAfterMerge !== undefined
+                ? fail(given.stateErrorAfterMerge)
+                : ok(prState({ state: lifecycle, head: { sha: head, committedAt: "" } })),
         checkRuns: () => ok(given.runs ?? ALL_PASSED),
         threads: () => ok(given.threads ?? []),
         merge: (number: number, { method, head: sha }: { method: string; head: string }) => {
@@ -123,7 +129,8 @@ function fakeGitHub(
             if (given.mergeError !== undefined) {
                 return fail(given.mergeError);
             }
-            lifecycle = "MERGED";
+            merged = true;
+            lifecycle = given.mergeSetsTo ?? "MERGED";
             return ok(undefined);
         },
         comments: () => ok([...comments]),
@@ -407,6 +414,28 @@ describe("transition answers: merging", () => {
             status: "failed",
             detail: "merging pull request #130 by squash: gh pr merge: Head branch was modified",
         });
+        expect(tracker.now()).toBe("open [personal, AFK, ready-to-merge]");
+    });
+
+    it("the pull request still reads OPEN after the merge: failed, and the task is neither closed nor stripped of ready-to-merge", async () => {
+        const calls: string[] = [];
+        const tracker = fakeTracker(calls);
+        const { tools } = fakeGitHub(calls, { mergeSetsTo: "OPEN" });
+        const record = await answering(await openAttempt(), { ...tracker, tools }, "merge@4f2a9c1");
+        expect(record.status).toBe("failed");
+        expect(record.detail).toBe(
+            "pull request #130 reads OPEN, not MERGED, after the merge (read 6 times over 30 s)",
+        );
+        expect(tracker.now()).toBe("open [personal, AFK, ready-to-merge]");
+    });
+
+    it("reading the pull request back fails: failed, and the task is not closed", async () => {
+        const calls: string[] = [];
+        const tracker = fakeTracker(calls);
+        const { tools } = fakeGitHub(calls, { stateErrorAfterMerge: "gh: HTTP 502" });
+        const record = await answering(await openAttempt(), { ...tracker, tools }, "merge@4f2a9c1");
+        expect(record.status).toBe("failed");
+        expect(record.detail).toBe("reading pull request #130 back after the merge: gh: HTTP 502");
         expect(tracker.now()).toBe("open [personal, AFK, ready-to-merge]");
     });
 
