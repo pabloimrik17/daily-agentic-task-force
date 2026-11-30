@@ -324,8 +324,16 @@ describe("guards: Leaving qa needs no failed scenario", () => {
 
         expect(reasons).toEqual([
             `qa attempt ${attempt} has the failed scenarios s6, s7 in its qa.json, so the QA is not finished: ` +
-                "a failed scenario is fixed, refuted by a reproduction or pre-existing, or the attempt is blocked",
+                "a failed scenario is fixed, flaky when no repeat of its reproduction fails, pre-existing, or the attempt is blocked",
         ]);
+    });
+
+    it("Flaky scenario: a current qa.json whose scenario s4 is flaky is no reason", async () => {
+        const { reasons } = await leavingQa(
+            withScenarios(qaScenario("flaky", "s4"), qaScenario("passed", "s1")),
+        );
+
+        expect(reasons).toEqual([]);
     });
 
     it("a record whose scenarios all passed is no reason", async () => {

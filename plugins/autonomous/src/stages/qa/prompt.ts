@@ -104,6 +104,7 @@ interface Autonomy {
     missingTool: string; // what a missing tool the plugin's Requirements declare does
     review: readonly string[]; // the closing's steps after the QA comment
     failed: string; // how a scenario that stays failed ends the stage
+    flaky: string; // what becomes of a flaky scenario's proposed follow-up task
     question: string; // what a question about whether a failure counts is
     blocked: boolean;
     transition: (paths: Paths) => string;
@@ -124,6 +125,7 @@ const AFK: Autonomy = {
     missingTool: `Block the attempt: record each scenario that needs the tool as \`not run\`, with a reason naming the tool, and follow the section "${BLOCKED_TITLE}", so that the QA comment, the stage summary and the logbook entry name the tool.`,
     review: [],
     failed: `or it stays \`failed\`, and the attempt is blocked: follow the section "${BLOCKED_TITLE}", and run no transition.`,
+    flaky: "it stays proposed, and you create none, since no human vets it",
     question:
         "A question for a human about whether a failure counts is a blocker, never a reason to move on: the scenario stays `failed`, and the attempt is blocked.",
     blocked: true,
@@ -150,6 +152,7 @@ const HITL: Autonomy = {
         "Show the human the published QA comment, by its URL, with the findings by outcome and the proposed follow-up tasks, before the transition asks them for the approval.",
     ],
     failed: "or it stays `failed`, and the QA is not finished: tell the human, and continue only as the human decides.",
+    flaky: "show it to the human with the other proposed follow-up tasks, and create it only if they confirm it",
     question:
         "Ask the human a question about whether a failure counts, and wait for their answer: it is never a reason to move on.",
     blocked: false,
@@ -168,11 +171,12 @@ const RERUN =
 // Spec "Findings split by where they fail", "Nothing is passed on" and "A failed scenario ends
 // fixed, refuted, pre-existing or blocked".
 function splitStep(autonomy: Autonomy): string {
-    return `Split each finding that survives the refutation by where it fails. One that fails on the head and not on the base, or an acceptance criterion the head does not meet, is the task's: fix it in this stage; when it cannot be fixed, ${autonomy.onFailure}. One that fails the same on the base is pre-existing: defer it to a proposed follow-up task, give its scenario the verdict \`pre-existing\` with that task in its finding, and go on: it does not block the stage. A QA passes no finding on to another stage. ${FAILED_ENDS} ${autonomy.failed} ${NEVER_A_DOUBT} ${autonomy.question}`;
+    return `Split each finding that survives the refutation by where it fails. One that fails on the head and not on the base, or an acceptance criterion the head does not meet, is the task's: fix it in this stage; when it cannot be fixed, ${autonomy.onFailure}. One that fails the same on the base is pre-existing: defer it to a proposed follow-up task, give its scenario the verdict \`pre-existing\` with that task in its finding, and go on: it does not block the stage. A QA passes no finding on to another stage. ${failedEnds(autonomy)} ${autonomy.failed} ${NEVER_A_DOUBT} ${autonomy.question}`;
 }
 
-const FAILED_ENDS =
-    "A scenario that failed ends in exactly one of these ways: `passed`, because its finding was fixed and the fix check ran it again; `passed`, because a teammate who did not run it could not reproduce the failure: its finding is recorded refuted, its failing first run stays in its QA evidence and the stage summary names it, and the repeats are the evidence of its final verdict; `pre-existing`, because it fails the same on the base, with its follow-up task proposed;";
+function failedEnds(autonomy: Autonomy): string {
+    return `A scenario that failed ends in exactly one of these ways: \`passed\`, because its finding was fixed and the fix check ran it again; \`flaky\`, because a teammate who did not run it repeated it and none of the repeats failed: its finding is recorded refuted, its record keeps at least one capture of the failing run, marked \`"failing": true\`, and its \`repeats\`, how many ran and how many failed, and its finding's \`followUp\` proposes a follow-up task to find why it fails now and then (${autonomy.flaky}), and the stage summary and the logbook entry name it; a repeat that fails reproduces the failure, so the scenario is not flaky; \`pre-existing\`, because it fails the same on the base, with its follow-up task proposed;`;
+}
 
 const NEVER_A_DOUBT =
     "A failed scenario is never recorded as a doubt or an open question, and the transition refuses a task whose `qa.json` holds a `failed` scenario.";
@@ -421,7 +425,7 @@ function closing(paths: Paths, work: Work, autonomy: Autonomy): Closing {
         onFailure: autonomy.onFailure,
         logbook: {
             name: "QA",
-            holds: `the commit tested, the scenarios by verdict, what was skipped and why, the findings by outcome, and the URL of this attempt's QA comment, from the \`comment\` of \`${work.receipt}\`. Hold no capture of its own: the QA comment holds them. When they do not fit the word limit, give their counts instead, and let the stage summary list them`,
+            holds: `the commit tested, the scenarios by verdict, each flaky one named, what was skipped and why, the findings by outcome, and the URL of this attempt's QA comment, from the \`comment\` of \`${work.receipt}\`. Hold no capture of its own: the QA comment holds them. When they do not fit the word limit, give their counts instead, and let the stage summary list them`,
         },
     };
 }
@@ -460,7 +464,7 @@ const WEIGH =
     "The code review's stage summary, with the findings it passed on to QA under its heading `QA`, is among the comments, with the verification's, the implementation's and the proposal's, a grill's when the task had one, and the stage summary of each earlier QA attempt. Weigh it all with the description above, the change's artifacts and the branch's commits before you write the QA plan.";
 
 const SUMMARY_NAMES =
-    "Name in it the pull request's URL, the OpenSpec change, the commit tested, the QA plan's coverage, the scenarios by verdict, what was skipped and why, each finding by outcome (fixed, refuted, pre-existing or blocked) with its reason, the tools used and those missing, the mocks QA wrote, the proposed follow-up tasks, the assumptions, the URL of the QA comment, and any conflict with the base branch. It lists in full what the logbook entry only counts.";
+    "Name in it the pull request's URL, the OpenSpec change, the commit tested, the QA plan's coverage, the scenarios by verdict, each flaky one with its failing run and its proposed follow-up task, what was skipped and why, each finding by outcome (fixed, refuted, pre-existing or blocked) with its reason, the tools used and those missing, the mocks QA wrote, the proposed follow-up tasks, the assumptions, the URL of the QA comment, and any conflict with the base branch. It lists in full what the logbook entry only counts.";
 
 const INTRO =
     "Run QA on the task above's OpenSpec change as the orchestrator: run what it delivers as its end user would, check every verdict, fix what fails, publish the QA evidence on its pull request, then close the stage. Read every section before you start.";

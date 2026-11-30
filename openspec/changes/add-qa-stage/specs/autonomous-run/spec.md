@@ -582,6 +582,11 @@ Transition mode and a transition answer SHALL refuse a task in `qa`, whatever it
 - **WHEN** `--apply --transition linear:DOT-121` runs for an `HITL` task in `qa` whose open attempt's current `qa.json` holds the scenario `s6` with the verdict `failed`
 - **THEN** no approval question is emitted, the report names `s6`, and the process exits with code 3
 
+#### Scenario: Flaky scenario
+
+- **WHEN** `--apply --transition linear:DOT-121` runs for an `AFK` task in `qa` whose open attempt's current `qa.json` holds the scenario `s4` with the verdict `flaky` and no failed scenario
+- **THEN** the scenario is no reason to refuse the transition, and the task leaves `qa`
+
 #### Scenario: Record that cannot be read
 
 - **WHEN** the open attempt's QA comment receipt is current and its `qa.json` is not a valid record

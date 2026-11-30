@@ -908,12 +908,25 @@ describe("Findings split by where they fail", () => {
 describe("A failed scenario ends fixed, refuted, pre-existing or blocked", () => {
     const qa = (autonomy: "AFK" | "HITL" = "AFK") => section(prompt({ autonomy }), "QA");
 
-    it("Failure not reproduced: passed, the finding refuted, the failing first run kept and named in the stage summary", () => {
+    it("Failure not reproduced: flaky, the finding refuted, the failing run and the repeats kept, a follow-up proposed, named in the stage summary and the logbook entry", () => {
         expect(qa()).toContain(
-            "`passed`, because a teammate who did not run it could not reproduce the failure: its finding is recorded refuted, its failing first run stays in its QA evidence and the stage summary names it, and the repeats are the evidence of its final verdict;",
+            '`flaky`, because a teammate who did not run it repeated it and none of the repeats failed: its finding is recorded refuted, its record keeps at least one capture of the failing run, marked `"failing": true`, and its `repeats`, how many ran and how many failed, and its finding\'s `followUp` proposes a follow-up task to find why it fails now and then',
         );
         expect(qa()).toContain(
+            "and the stage summary and the logbook entry name it; a repeat that fails reproduces the failure, so the scenario is not flaky; `pre-existing`, because it fails the same on the base",
+        );
+        expect(qa()).not.toContain("could not reproduce the failure");
+        expect(qa()).toContain(
             "`passed`, because its finding was fixed and the fix check ran it again;",
+        );
+    });
+
+    it("Flaky follow-up task: proposed and never created by AFK, shown to the human with the other proposed follow-up tasks by HITL", () => {
+        expect(qa("AFK")).toContain(
+            "(it stays proposed, and you create none, since no human vets it)",
+        );
+        expect(qa("HITL")).toContain(
+            "(show it to the human with the other proposed follow-up tasks, and create it only if they confirm it)",
         );
     });
 
@@ -1065,7 +1078,7 @@ describe("The QA logbook section and stage summary", () => {
             `Then run \`/autonomous:run --apply --persist ${ATTEMPT}\`.`,
         );
         expect(section(text, "Stage summary")).toContain(
-            "Name in it the pull request's URL, the OpenSpec change, the commit tested, the QA plan's coverage, the scenarios by verdict, what was skipped and why, each finding by outcome (fixed, refuted, pre-existing or blocked) with its reason, the tools used and those missing, the mocks QA wrote, the proposed follow-up tasks, the assumptions, the URL of the QA comment, and any conflict with the base branch.",
+            "Name in it the pull request's URL, the OpenSpec change, the commit tested, the QA plan's coverage, the scenarios by verdict, each flaky one with its failing run and its proposed follow-up task, what was skipped and why, each finding by outcome (fixed, refuted, pre-existing or blocked) with its reason, the tools used and those missing, the mocks QA wrote, the proposed follow-up tasks, the assumptions, the URL of the QA comment, and any conflict with the base branch.",
         );
     });
 
@@ -1074,7 +1087,7 @@ describe("The QA logbook section and stage summary", () => {
 
         expect(inOrder(closing, ["`### Next stage`", "`### QA`"])).toBe(true);
         expect(closing).toContain(
-            "The last one is this stage's own: the commit tested, the scenarios by verdict, what was skipped and why, the findings by outcome, and the URL of this attempt's QA comment",
+            "The last one is this stage's own: the commit tested, the scenarios by verdict, each flaky one named, what was skipped and why, the findings by outcome, and the URL of this attempt's QA comment",
         );
         expect(closing).toContain("Hold no capture of its own: the QA comment holds them.");
     });

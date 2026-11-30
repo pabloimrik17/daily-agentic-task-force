@@ -262,7 +262,7 @@ describe("The record of a QA", () => {
     });
 
     it("refuses a scenario with an unknown verdict", () => {
-        const broken = { ...tried, scenario: { ...scenario, verdict: "flaky" } };
+        const broken = { ...tried, scenario: { ...scenario, verdict: "wobbly" } };
         const parsed = parseFindingsRecord(recordText([broken], { attempt: QA }), FILE, OPTIONS);
         expect(parsed.ok ? "" : parsed.error).toContain("$.entries[f1].scenario.verdict");
     });

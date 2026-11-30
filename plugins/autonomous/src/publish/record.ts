@@ -83,6 +83,7 @@ interface EntryScenario {
 
 const SCENARIO_VERDICTS = [
     "passed",
+    "flaky",
     "failed",
     "not run",
     "skipped",

@@ -1,6 +1,6 @@
 // The body of the QA comment, written by code from the record (spec qa-evidence, "The head of the QA
 // comment", "Each scenario shows its steps, verdict and evidence", "Before and after side by side",
-// "A mock QA wrote is declared", "Pre-existing findings are marked", "A QA skip publishes a short
+// "A mock QA wrote is declared", "Pre-existing findings are marked", "Flaky scenarios are marked", "A QA skip publishes a short
 // comment" and "A partial QA skip says what was left out"; design D6). Evidence is referenced by
 // its path relative to the attempt's directory: `gh pr comment --attach` rewrites each reference to
 // the uploaded asset, so the layout is the mode's, never the session's. Every reference is a
@@ -36,14 +36,22 @@ export interface QaAttachment {
 
 const VERDICT_LABELS: Readonly<Record<Verdict, string>> = {
     passed: "✅ passed",
+    flaky: "🎲 flaky",
     failed: "❌ failed",
     "pre-existing": "⚠️ pre-existing",
     skipped: "⏭️ skipped",
     "not run": "➖ not run",
 };
 
-// Pre-existing and skipped are counted apart from the failed and the not run.
-const COUNT_ORDER: readonly Verdict[] = ["passed", "failed", "pre-existing", "skipped", "not run"];
+// Flaky, pre-existing and skipped are counted apart from the passed, the failed and the not run.
+const COUNT_ORDER: readonly Verdict[] = [
+    "passed",
+    "flaky",
+    "failed",
+    "pre-existing",
+    "skipped",
+    "not run",
+];
 
 const SKIP_REASON_TEXT: Readonly<Record<SkipReason, string>> = {
     "no-end-user": "The change cannot reach its end user.",
@@ -174,9 +182,20 @@ function mockLine(mock: QaMock): string {
     return `⚠️ ${mock.name} was a mock QA wrote and is not committed.${followUp}`;
 }
 
+// What a flaky scenario's repeats showed: every one of them passed.
+function flakyLines({ repeats }: QaScenario): string[] {
+    if (repeats === undefined) {
+        return [];
+    }
+    const passed = repeats.runs - repeats.failed;
+    return [
+        `Flaky: a run failed, then ${passed} of ${repeats.runs} ${repeats.runs === 1 ? "repeat" : "repeats"} by another teammate passed, so its finding is refuted and it is not counted among the failed scenarios. The capture of the failing run is kept below.`,
+    ];
+}
+
 function findingLines(scenario: QaScenario, record: QaRecord): string[] {
     const finding = scenario.finding;
-    const lines: string[] = [];
+    const lines: string[] = flakyLines(scenario);
     if (scenario.verdict === "pre-existing") {
         lines.push(
             `Pre-existing: it fails the same way on the base (${code(short(record.base))}), so it is not counted among the failed scenarios of this change.`,
@@ -203,8 +222,11 @@ function noteLines(scenario: QaScenario, record: QaRecord): string[] {
     ];
 }
 
+const FAILING_RUN = "failing run";
+
 function label(evidence: QaEvidence): string {
     const parts = [
+        ...(evidence.failing === true ? [`**${FAILING_RUN}**`] : []),
         ...(evidence.role === undefined ? [] : [`**${evidence.role}**`]),
         ...(evidence.commit === undefined ? [] : [code(short(evidence.commit))]),
     ];
@@ -213,6 +235,7 @@ function label(evidence: QaEvidence): string {
 
 function altOf(scenario: QaScenario, evidence: FileEvidence): string {
     const where = [
+        evidence.failing === true ? FAILING_RUN : undefined,
         evidence.role,
         evidence.commit === undefined ? undefined : short(evidence.commit),
     ];
@@ -261,8 +284,9 @@ function evidenceBlock(scenario: QaScenario, evidence: QaEvidence): string[] {
 }
 
 function headerCell(evidence: FileEvidence): string {
+    const failing = evidence.failing === true ? `${FAILING_RUN}${SEPARATOR}` : "";
     return cell(
-        `${evidence.role}${SEPARATOR}${code(short(evidence.commit ?? ""))}: ${evidence.caption}`,
+        `${failing}${evidence.role}${SEPARATOR}${code(short(evidence.commit ?? ""))}: ${evidence.caption}`,
     );
 }
 

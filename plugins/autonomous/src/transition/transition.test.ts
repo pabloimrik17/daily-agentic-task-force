@@ -3691,7 +3691,7 @@ describe("transition guards: Leaving qa needs no failed scenario", () => {
     });
     const failedS6 =
         `qa attempt ${QA_ID} has the failed scenario s6 in its qa.json, so the QA is not finished: ` +
-        "a failed scenario is fixed, refuted by a reproduction or pre-existing, or the attempt is blocked";
+        "a failed scenario is fixed, flaky when no repeat of its reproduction fails, pre-existing, or the attempt is blocked";
 
     it("Failed scenario: an AFK task is not transitioned, the pull request stays a draft, the report names the scenario, exit 3", async () => {
         const calls: string[] = [];
@@ -3713,6 +3713,28 @@ describe("transition guards: Leaving qa needs no failed scenario", () => {
         expect(exitCodeFor(report.outcome)).toBe(3);
         expect(writes(calls)).toEqual([]);
         expect(prCalls).not.toContain(`pr ready ${PULL_REQUEST}`);
+    });
+
+    it("Flaky scenario: an AFK task whose qa.json holds the flaky scenario s4 leaves qa, exit 0", async () => {
+        const calls: string[] = [];
+        const flaky = JSON.stringify({
+            ...JSON.parse(QA_RECORD),
+            scenarios: [qaScenario("flaky", "s4")],
+        });
+        const given = linear(calls, ["personal", "AFK", "qa"]);
+        const { state, tools } = await inQa("linear", "DOT-110", {
+            qa: flaky,
+            commented: digestOf(flaky),
+        });
+
+        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+
+        expect(report).toMatchObject({ outcome: "advance", applied: true, reasons: [] });
+        expect(exitCodeFor(report.outcome)).toBe(0);
+        expect(writes(calls)).toEqual([
+            "linear:addLabel:DOT-110:external-review",
+            "linear:removeLabel:DOT-110:qa",
+        ]);
     });
 
     it("HITL task with a failed scenario: no approval question, the report names the scenario, exit 3", async () => {

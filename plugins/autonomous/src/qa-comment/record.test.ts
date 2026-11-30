@@ -6,6 +6,7 @@ import {
     COMMIT,
     FILE,
     FIX,
+    flakyScenario,
     qaRecord as record,
     scenario,
     screenshot,
@@ -380,9 +381,72 @@ describe("A scenario's captures match the commits it ran on", () => {
         ]);
     });
 
+    it("Flaky scenario declares its commits: names the field", () => {
+        expect(faultsOf(record({ scenarios: [flakyScenario({ ranOn: [] })] }))).toEqual([
+            "$.scenarios[greet-long].ranOn must name each commit a scenario that is flaky ran on",
+        ]);
+    });
+
     it("refuses a ranOn entry that is not a commit id", () => {
         expect(faultsOf(record({ scenarios: [scenario({ ranOn: ["head"] })] }))).toEqual([
             '$.scenarios[login].ranOn[0] must be a commit id (got "head")',
+        ]);
+    });
+});
+
+describe("A flaky scenario's record holds its failing run and its repeats", () => {
+    const flaky = flakyScenario();
+
+    it("Valid flaky scenario: a failing capture on the head, three repeats with none failed and a follow-up", () => {
+        const valid = record({ scenarios: [scenario(), flaky] });
+        expect(parse(valid)).toEqual({ ok: true, value: valid });
+    });
+
+    it("Flaky scenario without its failing run: names the scenario and the failing run", () => {
+        const unmarked = flaky.evidence.map(({ failing: _failing, ...rest }) => rest as QaEvidence);
+        expect(faultsOf(record({ scenarios: [{ ...flaky, evidence: unmarked }] }))).toEqual([
+            '$.scenarios[greet-long].evidence holds no capture of the failing run: a flaky scenario keeps at least one, marked "failing": true',
+        ]);
+    });
+
+    it("Flaky scenario without its repeats: names the scenario's repeats, absent or with no run", () => {
+        const { repeats: _repeats, ...unrepeated } = flaky;
+        expect(faultsOf(record({ scenarios: [unrepeated] }))).toEqual([
+            "$.scenarios[greet-long].repeats is required for a flaky scenario: name how many repeats ran and how many of them failed",
+        ]);
+        expect(
+            faultsOf(record({ scenarios: [{ ...flaky, repeats: { runs: 0, failed: 0 } }] })),
+        ).toEqual([
+            "$.scenarios[greet-long].repeats.runs must be a whole number of at least 1 (got 0)",
+        ]);
+    });
+
+    it("Repeat that failed: says a repeat that fails makes the scenario failed", () => {
+        expect(
+            faultsOf(record({ scenarios: [{ ...flaky, repeats: { runs: 3, failed: 1 } }] })),
+        ).toEqual([
+            "$.scenarios[greet-long].repeats.failed is 1: a repeat that fails makes the scenario failed, never flaky",
+        ]);
+    });
+
+    it("Flaky scenario without a follow-up: names the field", () => {
+        expect(faultsOf(record({ scenarios: [{ ...flaky, finding: {} }] }))).toEqual([
+            "$.scenarios[greet-long].finding.followUp is required for a flaky scenario: name the proposed follow-up task",
+        ]);
+    });
+
+    it("Repeats on another verdict: names the field, and a capture marked failing outside a flaky scenario", () => {
+        expect(
+            faultsOf(record({ scenarios: [scenario({ repeats: { runs: 3, failed: 0 } })] })),
+        ).toEqual([
+            "$.scenarios[login].repeats is only for a flaky scenario, and this one is passed",
+        ]);
+        const marked = scenario({
+            verdict: "failed",
+            evidence: [screenshot({ commit: COMMIT, role: "after", failing: true })],
+        });
+        expect(faultsOf(record({ scenarios: [marked] }))).toEqual([
+            "$.scenarios[login].evidence[0].failing is only for a flaky scenario's failing run, and this one is failed",
         ]);
     });
 });

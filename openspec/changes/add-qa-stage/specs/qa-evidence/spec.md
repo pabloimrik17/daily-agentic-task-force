@@ -168,6 +168,11 @@ One capture SHALL show one commit. The mode SHALL refuse the record, publishing 
 - **WHEN** a scenario with the verdict `pre-existing` does not name the base in `ranOn`
 - **THEN** nothing is posted, and the report names the field and the base
 
+#### Scenario: Flaky scenario declares its commits
+
+- **WHEN** a scenario with the verdict `flaky` names no commit in `ranOn`
+- **THEN** nothing is posted, and the report names the field
+
 ### Requirement: A mock QA wrote is declared
 
 A scenario that ran against a mock QA wrote SHALL say so in the QA comment, naming what was mocked and the proposed follow-up task for a real one when the record holds it. A scenario that ran against the repository's own mocks SHALL name them too, without that warning.
@@ -195,6 +200,49 @@ A scenario whose failure is the same on the base SHALL be shown in the QA commen
 
 - **WHEN** a failed scenario holds a finding with the thread `https://github.com/o/r/pull/9#discussion_r7`
 - **THEN** its part of the comment holds that URL
+
+### Requirement: Flaky scenarios are marked
+
+A scenario that failed and passed every repeat of another teammate's reproduction SHALL be shown in the QA comment as `flaky`, in the table and in its own part, with the capture of its failing run, how many repeats passed and the proposed follow-up task. The head SHALL count it apart from the passed and the failed scenarios.
+
+#### Scenario: Flaky scenario in the comment
+
+- **WHEN** the record holds eleven passed scenarios and one flaky scenario whose three repeats passed
+- **THEN** the head counts `11 passed · 1 flaky`, its row and its part are marked `flaky`, and its part shows the capture of its failing run, that 3 of 3 repeats passed, and the proposed follow-up task
+
+### Requirement: A flaky scenario's record holds its failing run and its repeats
+
+A flaky scenario SHALL hold at least one capture of its failing run, marked `failing`; its `repeats`, the number of repeat runs, at least one, and how many failed, which SHALL be none; and the proposed follow-up task in `finding.followUp`. No scenario of another verdict SHALL carry `repeats` or a capture marked `failing`. The mode SHALL refuse a record that breaks this, publishing nothing and naming the scenario.
+
+#### Scenario: Valid flaky scenario
+
+- **WHEN** a flaky scenario declares the head in `ranOn`, holds its failing capture taken on the head as `after`, three repeats with none failed and a proposed follow-up task
+- **THEN** the record is valid
+
+#### Scenario: Flaky scenario without its failing run
+
+- **WHEN** a flaky scenario holds no capture marked `failing`
+- **THEN** nothing is posted, and the report names the scenario and the failing run
+
+#### Scenario: Flaky scenario without its repeats
+
+- **WHEN** a flaky scenario holds no `repeats`, or `repeats` with no run
+- **THEN** nothing is posted, and the report names the scenario's `repeats`
+
+#### Scenario: Repeat that failed
+
+- **WHEN** a flaky scenario's `repeats` says one of three repeats failed
+- **THEN** nothing is posted, and the report says that a repeat that fails makes the scenario failed
+
+#### Scenario: Flaky scenario without a follow-up
+
+- **WHEN** a flaky scenario holds no `finding.followUp`
+- **THEN** nothing is posted, and the report names the field
+
+#### Scenario: Repeats on another verdict
+
+- **WHEN** a passed scenario carries `repeats`, or a failed one a capture marked `failing`
+- **THEN** nothing is posted, and the report names the field
 
 ### Requirement: A QA skip publishes a short comment
 

@@ -173,11 +173,13 @@ Write `qa.json` in the attempt's directory, with `schema` set to
 - every scenario of the QA plan: its id, its title, its source (the
   acceptance criterion, the proposal's scenario, the finding passed on, or the
   exploratory pass), the steps its end user takes, the expected result, its
-  verdict (`passed`, `failed`, `not run`, `skipped` or `pre-existing`),
+  verdict (`passed`, `flaky`, `failed`, `not run`, `skipped` or
+  `pre-existing`),
   the commits it ran on, its QA evidence (each file with its caption, the commit it was taken on, and
   whether it is a `before` or an `after`), the mocks it ran against (the
   repository's, or one QA wrote with its proposed follow-up task), its finding
-  if it has one, and for a `skipped` one what is missing;
+  if it has one, for a `skipped` one what is missing, and for a `flaky` one
+  its repeats;
 - for a QA skip: the reason, the justification (file by file when the change
   cannot reach its end user) and what is missing.
 
@@ -194,14 +196,15 @@ Write `qa.json` in the attempt's directory, with `schema` set to
                                             // the finding passed on, or the exploratory pass
       "steps": ["Open the sign-in page", "..."],   // at least one, none empty
       "expected": "what the end user sees",
-      "verdict": "passed" | "failed" | "not run" | "skipped" | "pre-existing",
+      "verdict": "passed" | "flaky" | "failed" | "not run" | "skipped" | "pre-existing",
       "ranOn": ["def5678", "abc1234"],   // every commit it ran on: the base, the head, a fixed
                                          // head; [] for "not run" and "skipped"
       "reason": "...",              // why it was not run; required for "not run"
       "missing": "...",             // what is missing; required for "skipped"
-      "evidence": [                 // at least one for passed, failed and pre-existing
+      "evidence": [                 // at least one for passed, flaky, failed and pre-existing
         { "kind": "image" | "gif" | "video", "path": "evidence/s1-after.png",
-          "caption": "one line", "commit": "abc1234", "role": "before" | "after" },
+          "caption": "one line", "commit": "abc1234", "role": "before" | "after",
+          "failing": true },        // only on a flaky scenario's capture of its failing run
         { "kind": "text", "text": "the asserted part", "missingTool": "the tool",
           "caption": "one line" },
         { "kind": "withheld", "description": "what it showed", "reason": "why",
@@ -214,7 +217,9 @@ Write `qa.json` in the attempt's directory, with `schema` set to
         "thread": "https://github.com/o/r/pull/9#discussion_r7",
         "followUp": "proposed task title or URL",
         "fix": "abc1234"
-      }
+      },
+      "repeats": { "runs": 3, "failed": 0 }   // only for "flaky", and required there: the
+                                              // reproduction's repeats, at least one, none failed
     }
   ],
   "skip": {                         // only for a QA skip
@@ -233,7 +238,7 @@ The QA comment mode enforces these rules, and reports every fault at once:
   are not empty.
 - `commit` and `role` are optional on a capture, but a capture with a
   `role` names its `commit`.
-- `ranOn` names at least one commit for `passed`, `failed` and
+- `ranOn` names at least one commit for `passed`, `flaky`, `failed` and
   `pre-existing`, and none for `not run` and `skipped`; a `pre-existing`
   scenario names the base.
 - A commit in `ranOn` has a capture taken on it: the base a `before`, any
@@ -242,9 +247,14 @@ The QA comment mode enforces these rules, and reports every fault at once:
   capture, in either role. A capture's `commit` is one `ranOn` names.
 - A capture's `path` is relative to the attempt's directory, under
   `evidence/`, with no `..` segment and no backslash.
-- `passed`, `failed` and `pre-existing` need QA evidence; `not run` needs
-  its `reason`; `skipped` needs its `missing`; `pre-existing` needs
+- `passed`, `flaky`, `failed` and `pre-existing` need QA evidence; `not run`
+  needs its `reason`; `skipped` needs its `missing`; `pre-existing` needs
   `finding.followUp`, the proposed follow-up task.
+- `flaky` needs at least one capture of the failing run, marked
+  `"failing": true`; its `repeats`, with `runs` at least 1 and `failed` 0,
+  since a repeat that fails makes the scenario `failed`; and
+  `finding.followUp`, the proposed follow-up task. No other verdict carries
+  `repeats` or a capture marked `failing`.
 - `finding.thread` is a URL; `finding.fix` is a commit id.
 - A QA skip holds `skip` and no scenario: `no-end-user` justifies every
   changed file, and `not-runnable-here` names what is `missing`. Without
@@ -298,9 +308,13 @@ review, with the parameters the stage's instructions give. For a QA finding:
   the finding, such as a visual defect, the record says why.
 - The fix check runs the scenario again on the fixed head, and its capture is
   the scenario's `after`.
-- A scenario that failed ends `passed` after its fix check, `passed` when
-  the reproduction does not repeat the failure (its finding refuted, its
-  failing first run kept in its evidence and named in the stage summary),
-  `pre-existing`, or stays `failed` and the stage is not finished. It is
+- A scenario that failed ends `passed` after its fix check; `flaky` when
+  none of the reproduction's repeats fails: its finding refuted, its failing
+  run kept as a capture marked `failing`, its `repeats` counted, and a
+  follow-up task proposed to find why it fails now and then, which `AFK`
+  never creates and `HITL` shows the human with the other proposed follow-up
+  tasks; the stage summary and the logbook entry name it; `pre-existing`; or
+  it stays `failed` and the stage is not finished. A repeat that fails
+  reproduces the failure, so the scenario is not flaky. A failed scenario is
   never a doubt or an open question, and the transition refuses a task whose
-  `qa.json` holds a `failed` scenario.
+  `qa.json` holds a `failed` scenario; a `flaky` one leaves `qa`.

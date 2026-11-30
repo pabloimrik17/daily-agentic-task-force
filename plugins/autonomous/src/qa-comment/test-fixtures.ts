@@ -43,6 +43,33 @@ export function scenario(overrides: Partial<QaScenario> = {}): QaScenario {
     };
 }
 
+// A flaky scenario: its run on the head failed, and all three repeats of the reproduction passed.
+export function flakyScenario(overrides: Partial<QaScenario> = {}): QaScenario {
+    return scenario({
+        id: "greet-long",
+        title: "Greet a 200-character name",
+        verdict: "flaky",
+        evidence: [
+            screenshot({
+                path: "evidence/greet-long-failing.png",
+                caption: "The greeting lost 10 characters of the name",
+                commit: COMMIT,
+                role: "after",
+                failing: true,
+            }),
+            screenshot({
+                path: "evidence/greet-long-repeat.png",
+                caption: "A repeat greets the whole name",
+                commit: COMMIT,
+                role: "after",
+            }),
+        ],
+        repeats: { runs: 3, failed: 0 },
+        finding: { followUp: "Find why the greeting cuts a long name now and then" },
+        ...overrides,
+    });
+}
+
 export function qaRecord(overrides: Partial<QaRecord> = {}): QaRecord {
     return {
         schema: QA_SCHEMA,

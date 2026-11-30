@@ -431,12 +431,17 @@ A finding that fails on the head and not on the base, or an acceptance criterion
 
 ### Requirement: A failed scenario ends fixed, refuted, pre-existing or blocked
 
-The prompt SHALL tell the agent that a scenario that failed ends `passed` after its fix check, `passed` when a reproduction by another teammate does not repeat the failure, its finding refuted and its failing run kept and named in the stage summary, `pre-existing`, or stays `failed` with the QA unfinished, blocked when `AFK`. It SHALL NOT be recorded as a doubt or an open question.
+The prompt SHALL tell the agent that a scenario that failed ends `passed` after its fix check; `flaky` when no repeat of another teammate's reproduction fails, its finding refuted, its failing run and repeats kept, a follow-up task proposed, and named in the stage summary and the logbook entry; `pre-existing`; or stays `failed` with the QA unfinished, blocked when `AFK`. It SHALL NOT be recorded as a doubt or an open question.
 
 #### Scenario: Failure not reproduced
 
 - **WHEN** a scenario fails once and the repeats of another teammate pass
-- **THEN** its verdict is `passed`, its finding is recorded refuted, and its failing first run stays in its evidence and is named in the stage summary
+- **THEN** its verdict is `flaky`, its finding is recorded refuted, its failing run stays in its evidence with its repeats counted, a follow-up task is proposed, and the stage summary and the logbook entry name it
+
+#### Scenario: Flaky follow-up task
+
+- **WHEN** a QA ends a scenario `flaky`
+- **THEN** its follow-up task stays proposed and none is created for `AFK`, and for `HITL` it is shown to the human with the other proposed follow-up tasks
 
 #### Scenario: AFK failure a human must judge
 

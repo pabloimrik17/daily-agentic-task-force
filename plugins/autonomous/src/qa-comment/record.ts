@@ -10,6 +10,7 @@ import {
     boolean,
     choice,
     type Json,
+    number,
     object,
     optional,
     ParseError,
@@ -20,7 +21,7 @@ import { QA_EVIDENCE_DIR } from "./receipt.ts";
 
 export const QA_SCHEMA = "autonomous.qa.v1";
 
-const VERDICTS = ["passed", "failed", "not run", "skipped", "pre-existing"] as const;
+const VERDICTS = ["passed", "flaky", "failed", "not run", "skipped", "pre-existing"] as const;
 export type Verdict = (typeof VERDICTS)[number];
 
 const EVIDENCE_KINDS = ["image", "gif", "video", "text", "withheld"] as const;
@@ -38,6 +39,7 @@ interface EvidenceBase {
     caption: string;
     commit?: string; // the commit the capture was taken on; required when it has a role
     role?: EvidenceRole;
+    failing?: boolean; // a capture of a flaky scenario's failing run
 }
 
 export interface FileEvidence extends EvidenceBase {
@@ -67,6 +69,13 @@ export interface QaMock {
     followUp?: string; // the proposed task for a real one
 }
 
+// The repeats of a flaky scenario's reproduction: how many ran and how many failed, which is none,
+// since a repeat that fails makes the scenario `failed`.
+export interface QaRepeats {
+    runs: number;
+    failed: number;
+}
+
 interface QaFinding {
     thread?: string; // the finding thread's URL
     followUp?: string; // the proposed follow-up task, for a pre-existing finding
@@ -86,6 +95,7 @@ export interface QaScenario {
     evidence: QaEvidence[];
     mocks: QaMock[];
     finding?: QaFinding;
+    repeats?: QaRepeats; // a flaky scenario only
 }
 
 export interface QaSkip {
@@ -141,6 +151,14 @@ function commitIds(parent: Json, key: string, path: string): string[] {
             ? value
             : fail(`${path}.${key}[${index}] must be a commit id (got ${JSON.stringify(value)})`),
     );
+}
+
+// A whole number, at least `least`.
+function count(parent: Json, key: string, path: string, least: number): number {
+    const value = number(parent, key, path);
+    return Number.isInteger(value) && value >= least
+        ? value
+        : fail(`${path}.${key} must be a whole number of at least ${least} (got ${value})`);
 }
 
 function httpUrl(parent: Json, key: string, path: string): string {
@@ -231,6 +249,7 @@ const EVIDENCE_COMMON: Readers = {
     caption: (parent, path) => oneLine(parent, "caption", path),
     commit: (parent, path) => optional(parent, "commit", path, commitId),
     role,
+    failing: (parent, path) => optional(parent, "failing", path, boolean),
 };
 
 const FILE_READERS: Readers = { ...EVIDENCE_COMMON, path: evidencePath };
@@ -263,6 +282,11 @@ const MOCK_READERS: Readers = {
     name: (parent, path) => oneLine(parent, "name", path),
     writtenByQa: (parent, path) => boolean(parent, "writtenByQa", path),
     followUp: (parent, path) => optional(parent, "followUp", path, oneLine),
+};
+
+const REPEATS_READERS: Readers = {
+    runs: (parent, path) => count(parent, "runs", path, 1),
+    failed: (parent, path) => count(parent, "failed", path, 0),
 };
 
 const FINDING_READERS: Readers = {
@@ -303,14 +327,50 @@ const SCENARIO_READERS: Readers = {
         "finding" in parent
             ? readAs<QaFinding>(parent.finding, `${path}.finding`, FINDING_READERS, faults)
             : undefined,
+    repeats: (parent, path, faults) =>
+        "repeats" in parent
+            ? readAs<QaRepeats>(parent.repeats, `${path}.repeats`, REPEATS_READERS, faults)
+            : undefined,
 };
 
-const NEEDS_EVIDENCE: readonly Verdict[] = ["passed", "failed", "pre-existing"];
+const NEEDS_EVIDENCE: readonly Verdict[] = ["passed", "flaky", "failed", "pre-existing"];
 
 type ScenarioRule = (scenario: QaScenario, path: string) => string | undefined;
 
+// Spec "A flaky scenario's record holds its failing run and its repeats": a scenario that failed
+// and passed every repeat of another teammate's reproduction keeps a capture of its failing run,
+// counts its repeats and proposes a follow-up task. No other verdict carries either mark.
+const FLAKY_RULES: readonly ScenarioRule[] = [
+    (scenario, path) =>
+        scenario.verdict === "flaky" && !scenario.evidence.some(({ failing }) => failing === true)
+            ? `${path}.evidence holds no capture of the failing run: a flaky scenario keeps at least one, marked "failing": true`
+            : undefined,
+    (scenario, path) =>
+        scenario.verdict === "flaky" && scenario.repeats === undefined
+            ? `${path}.repeats is required for a flaky scenario: name how many repeats ran and how many of them failed`
+            : undefined,
+    (scenario, path) =>
+        scenario.verdict === "flaky" && (scenario.repeats?.failed ?? 0) > 0
+            ? `${path}.repeats.failed is ${scenario.repeats?.failed}: a repeat that fails makes the scenario failed, never flaky`
+            : undefined,
+    (scenario, path) =>
+        scenario.verdict === "flaky" && scenario.finding?.followUp === undefined
+            ? `${path}.finding.followUp is required for a flaky scenario: name the proposed follow-up task`
+            : undefined,
+    (scenario, path) =>
+        scenario.verdict !== "flaky" && scenario.repeats !== undefined
+            ? `${path}.repeats is only for a flaky scenario, and this one is ${scenario.verdict}`
+            : undefined,
+    (scenario, path) => {
+        const marked = scenario.evidence.findIndex(({ failing }) => failing !== undefined);
+        return scenario.verdict !== "flaky" && marked !== -1
+            ? `${path}.evidence[${marked}].failing is only for a flaky scenario's failing run, and this one is ${scenario.verdict}`
+            : undefined;
+    },
+];
+
 // Spec "Every verdict has QA evidence" and "A partial QA skip": only not run and skipped may stand
-// without evidence, and each says why. A pre-existing finding goes to a proposed follow-up task
+// without evidence, and each says why. A flaky scenario has rules of its own. A pre-existing finding goes to a proposed follow-up task
 // (spec qa-stage, "Findings split by where they fail").
 const SCENARIO_RULES: readonly ScenarioRule[] = [
     (scenario, path) =>
@@ -329,6 +389,7 @@ const SCENARIO_RULES: readonly ScenarioRule[] = [
         scenario.verdict === "pre-existing" && scenario.finding?.followUp === undefined
             ? `${path}.finding.followUp is required for a pre-existing finding: name the proposed follow-up task`
             : undefined,
+    ...FLAKY_RULES,
     (scenario, path) =>
         NEEDS_EVIDENCE.includes(scenario.verdict) && scenario.ranOn.length === 0
             ? `${path}.ranOn must name each commit a scenario that is ${scenario.verdict} ran on`

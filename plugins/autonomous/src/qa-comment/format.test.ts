@@ -8,6 +8,7 @@ import {
     COMMIT,
     DIGEST,
     FIX,
+    flakyScenario,
     QA_ATTEMPT as ATTEMPT,
     qaRecord as record,
     scenario,
@@ -489,6 +490,31 @@ describe("Pre-existing findings are marked", () => {
         );
         expect(text).toContain(url);
         expect(text).not.toContain("Pre-existing");
+    });
+});
+
+describe("Flaky scenarios are marked", () => {
+    it("Flaky scenario in the comment: the head counts it apart, the table and its part mark it, its part shows the failing capture, the repeats and the follow-up", () => {
+        const passed = Array.from({ length: 11 }, (_, index) => scenario({ id: `s${index + 1}` }));
+        const text = body(record({ scenarios: [...passed, flakyScenario()] }));
+        expect(text).toContain("\n11 passed · 1 flaky\n");
+        const flaky = rows(text).filter((row) => row.includes("🎲 flaky"));
+        expect(flaky).toHaveLength(1);
+        expect(flaky[0]).toContain("Greet a 200-character name");
+        const own = part(text, "greet-long");
+        expect(own).toContain("#### Greet a 200-character name · 🎲 flaky");
+        expect(own).toContain(
+            "Flaky: a run failed, then 3 of 3 repeats by another teammate passed, so its finding is refuted and it is not counted among the failed scenarios.",
+        );
+        expect(own).toContain(
+            "Proposed follow-up task: Find why the greeting cuts a long name now and then",
+        );
+        expect(own).toContain(
+            "**failing run** · **after** · `abc1234`: The greeting lost 10 characters of the name",
+        );
+        expect(own).toContain(
+            "![Greet a 200-character name (failing run, after, abc1234): The greeting lost 10 characters of the name](evidence/greet-long-failing.png)",
+        );
     });
 });
 

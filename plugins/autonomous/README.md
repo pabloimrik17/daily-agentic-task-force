@@ -1237,26 +1237,26 @@ labels after the move, as read back. The outcome is `advance`
 exactly when a handoff is emitted or the transition was applied, and
 `not-evaluable` otherwise, with the reason:
 
-| Reason                                                                                                                                                                                              | When                                                                                                                                                                                                                                          |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `<source> is not enabled`                                                                                                                                                                           | The source is disabled; no task is read                                                                                                                                                                                                       |
-| The tracker's error                                                                                                                                                                                 | The task cannot be read; the task is null                                                                                                                                                                                                     |
-| A reason naming the task and its labels                                                                                                                                                             | The task carries none of the stage labels transition mode reads: `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa` and `external-review`                                                                                     |
-| `<source> <id> in <stage> has no autonomy: expected one of AFK, HITL`                                                                                                                               | The task in `proposal`, `implement`, `verify`, `code-review`, `qa` or `external-review` carries no autonomy label                                                                                                                             |
-| `<source> <id> in <stage> has conflicting autonomy [AFK, HITL]: expected one of AFK, HITL`                                                                                                          | The task in `proposal`, `implement`, `verify`, `code-review`, `qa` or `external-review` carries both autonomy labels                                                                                                                          |
-| `<stage> attempt <attempt-id> has no persistence receipt at <path>; persist its <definition or stage summary> with --apply --persist <attempt-id>, or discard the attempt`                          | The task has an open attempt of its stage without a receipt (see below)                                                                                                                                                                       |
-| Every reason of the guards that holds                                                                                                                                                               | The task is in `implement`, `verify`, `code-review`, `qa` or `external-review` and its work is not finished (see [The guards on leaving implement, verify or code-review](#the-guards-on-leaving-implement-verify-or-code-review))            |
-| `<stage> attempt <attempt-id> has no publish receipt at <path>, so its record is not published; publish it with --apply --publish <attempt-id>, or discard the attempt`                             | The task has an open code review or QA attempt that was never published (see [The publish receipt](#the-publish-receipt)); `<stage>` is `code-review` or `qa`                                                                                 |
-| `<stage> attempt <attempt-id> has a findings.json that differs from the one published, so its record is not published; publish it with --apply --publish <attempt-id>, or discard the attempt`      | The record changed after its last publication; `<stage>` is `code-review` or `qa`                                                                                                                                                             |
-| `qa attempt <attempt-id> has no QA comment receipt at <path>, so its QA comment is not published; publish it with --apply --qa-comment <attempt-id>, or discard the attempt`                        | The task has an open QA attempt whose QA comment was never published (see [The QA comment receipt](#the-qa-comment-receipt))                                                                                                                  |
-| `qa attempt <attempt-id> has a qa.json that differs from the one its QA comment shows, so its QA comment is not current; publish it with --apply --qa-comment <attempt-id>, or discard the attempt` | The record changed after its QA comment was published                                                                                                                                                                                         |
-| `qa attempt <attempt-id> has the failed scenario <id> in its qa.json, so the QA is not finished: a failed scenario is fixed, refuted by a reproduction or pre-existing, or the attempt is blocked`  | The open QA attempt's current `qa.json` holds a scenario whose verdict is `failed`; several are named together, as `the failed scenarios <id>, <id>` (see [Leaving qa](#leaving-qa))                                                          |
-| `qa attempt <attempt-id> has a qa.json that cannot be read, so its verdicts are unknown: <error>`                                                                                                   | The open QA attempt's current `qa.json` cannot be read or is not a valid record (see [Leaving qa](#leaving-qa))                                                                                                                               |
-| A reason naming the attempt                                                                                                                                                                         | The task is in `external-review` and its open attempt has no publish receipt, one whose digest is not its record's, or one that is not a quiet round's (see [The publish receipt](#the-publish-receipt))                                      |
-| A reason naming each check                                                                                                                                                                          | A check of the head commit of the task's pull request has failed (leaving or entering `external-review`), or, on leaving `external-review`, has not ended (see [Entering and leaving external-review](#entering-and-leaving-external-review)) |
-| A reason naming the failure                                                                                                                                                                         | Marking the pull request ready for review failed on a transition into `external-review`                                                                                                                                                       |
-| The failure of the transition                                                                                                                                                                       | The `AFK` transition was not applied: a label the tracker lacks, a write or a read-back                                                                                                                                                       |
-| The error of reading the attempts                                                                                                                                                                   | An attempt record in the state directory cannot be read or parsed                                                                                                                                                                             |
+| Reason                                                                                                                                                                                                                | When                                                                                                                                                                                                                                          |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<source> is not enabled`                                                                                                                                                                                             | The source is disabled; no task is read                                                                                                                                                                                                       |
+| The tracker's error                                                                                                                                                                                                   | The task cannot be read; the task is null                                                                                                                                                                                                     |
+| A reason naming the task and its labels                                                                                                                                                                               | The task carries none of the stage labels transition mode reads: `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa` and `external-review`                                                                                     |
+| `<source> <id> in <stage> has no autonomy: expected one of AFK, HITL`                                                                                                                                                 | The task in `proposal`, `implement`, `verify`, `code-review`, `qa` or `external-review` carries no autonomy label                                                                                                                             |
+| `<source> <id> in <stage> has conflicting autonomy [AFK, HITL]: expected one of AFK, HITL`                                                                                                                            | The task in `proposal`, `implement`, `verify`, `code-review`, `qa` or `external-review` carries both autonomy labels                                                                                                                          |
+| `<stage> attempt <attempt-id> has no persistence receipt at <path>; persist its <definition or stage summary> with --apply --persist <attempt-id>, or discard the attempt`                                            | The task has an open attempt of its stage without a receipt (see below)                                                                                                                                                                       |
+| Every reason of the guards that holds                                                                                                                                                                                 | The task is in `implement`, `verify`, `code-review`, `qa` or `external-review` and its work is not finished (see [The guards on leaving implement, verify or code-review](#the-guards-on-leaving-implement-verify-or-code-review))            |
+| `<stage> attempt <attempt-id> has no publish receipt at <path>, so its record is not published; publish it with --apply --publish <attempt-id>, or discard the attempt`                                               | The task has an open code review or QA attempt that was never published (see [The publish receipt](#the-publish-receipt)); `<stage>` is `code-review` or `qa`                                                                                 |
+| `<stage> attempt <attempt-id> has a findings.json that differs from the one published, so its record is not published; publish it with --apply --publish <attempt-id>, or discard the attempt`                        | The record changed after its last publication; `<stage>` is `code-review` or `qa`                                                                                                                                                             |
+| `qa attempt <attempt-id> has no QA comment receipt at <path>, so its QA comment is not published; publish it with --apply --qa-comment <attempt-id>, or discard the attempt`                                          | The task has an open QA attempt whose QA comment was never published (see [The QA comment receipt](#the-qa-comment-receipt))                                                                                                                  |
+| `qa attempt <attempt-id> has a qa.json that differs from the one its QA comment shows, so its QA comment is not current; publish it with --apply --qa-comment <attempt-id>, or discard the attempt`                   | The record changed after its QA comment was published                                                                                                                                                                                         |
+| `qa attempt <attempt-id> has the failed scenario <id> in its qa.json, so the QA is not finished: a failed scenario is fixed, flaky when no repeat of its reproduction fails, pre-existing, or the attempt is blocked` | The open QA attempt's current `qa.json` holds a scenario whose verdict is `failed`; several are named together, as `the failed scenarios <id>, <id>` (see [Leaving qa](#leaving-qa))                                                          |
+| `qa attempt <attempt-id> has a qa.json that cannot be read, so its verdicts are unknown: <error>`                                                                                                                     | The open QA attempt's current `qa.json` cannot be read or is not a valid record (see [Leaving qa](#leaving-qa))                                                                                                                               |
+| A reason naming the attempt                                                                                                                                                                                           | The task is in `external-review` and its open attempt has no publish receipt, one whose digest is not its record's, or one that is not a quiet round's (see [The publish receipt](#the-publish-receipt))                                      |
+| A reason naming each check                                                                                                                                                                                            | A check of the head commit of the task's pull request has failed (leaving or entering `external-review`), or, on leaving `external-review`, has not ended (see [Entering and leaving external-review](#entering-and-leaving-external-review)) |
+| A reason naming the failure                                                                                                                                                                                           | Marking the pull request ready for review failed on a transition into `external-review`                                                                                                                                                       |
+| The failure of the transition                                                                                                                                                                                         | The `AFK` transition was not applied: a label the tracker lacks, a write or a read-back                                                                                                                                                       |
+| The error of reading the attempts                                                                                                                                                                                     | An attempt record in the state directory cannot be read or parsed                                                                                                                                                                             |
 
 A task in `grill-me`, or an `HITL` task in `proposal`, `implement`, `verify`,
 `code-review`, `qa` or `external-review`, with no attempt waiting for a receipt
@@ -1796,9 +1796,10 @@ report names `--bootstrap-labels`.
 With a current QA comment receipt, the transition also refuses the task, whatever
 its autonomy, while the attempt's `qa.json` holds a scenario whose verdict is
 `failed`, naming the attempt and each failed scenario, or while that `qa.json`
-cannot be read as a valid record. A failed scenario ends `passed`, after its fix
-or a reproduction that does not repeat it, `pre-existing`, or blocks the
-attempt: it never leaves `qa` as `failed`.
+cannot be read as a valid record. A failed scenario ends `passed` after its fix,
+`flaky` when no repeat of its reproduction fails, `pre-existing`, or blocks the
+attempt: it never leaves `qa` as `failed`. A `flaky` scenario does not stop
+the transition.
 
 A task with no open attempt of the stage is transitioned without the receipt
 checks. The transition then runs the check guard and marks the pull request
@@ -2250,8 +2251,9 @@ stage may add sections of its own:
 section `### Proposal`, naming the OpenSpec change and its files, and the
 implementation prompt the section `### Implementation`, listing the tasks of the
 change done and the commits by subject. The QA prompt adds the section `### QA`,
-with the commit tested, the scenarios by verdict, what was skipped and why, the
-findings by outcome and the URL of the attempt's QA comment, and no capture of
+with the commit tested, the scenarios by verdict, each flaky one named, what was
+skipped and why, the findings by outcome and the URL of the attempt's QA comment,
+and no capture of
 its own (see [The QA comment](#the-qa-comment)). The grill-me prompt asks the
 agent
 to mark each decision as the agent's or the human's and to link the stage
@@ -2772,17 +2774,23 @@ every scenario of the QA plan; for a QA skip it holds the skip instead:
 }
 ```
 
-- A scenario's `verdict` is `passed`, `failed`, `not run`, `skipped` or
-  `pre-existing`. Only `not run` and `skipped` may hold no evidence: `not run`
+- A scenario's `verdict` is `passed`, `flaky`, `failed`, `not run`, `skipped`
+  or `pre-existing`. Only `not run` and `skipped` may hold no evidence: `not run`
   names its `reason` and `skipped` what is `missing`. A `pre-existing` scenario's
   `finding` names its proposed `followUp`.
+- A `flaky` scenario failed, and no repeat of another teammate's reproduction
+  did. It holds at least one capture of the failing run, marked
+  `"failing": true`; its `repeats`, `{ "runs": 3, "failed": 0 }`, with at least
+  one run and none failed, since a repeat that fails makes the scenario
+  `failed`; and its `finding`'s proposed `followUp`. No other verdict carries
+  `repeats` or a capture marked `failing`.
 - An evidence entry is an `image`, a `gif` or a `video` with a `path` under
   `evidence/`; `text`, only when no image could be made, with the text and the
   `missingTool`; or `withheld`, with a `description` and a `reason`. A `role`,
   `before` or `after`, needs the `commit` the capture was taken on.
 - A scenario's `ranOn` names every commit it ran on: the base when it ran
   there, the head, and each fixed head a fix check ran it on. It names at least
-  one for `passed`, `failed` and `pre-existing`, the base included for
+  one for `passed`, `flaky`, `failed` and `pre-existing`, the base included for
   `pre-existing`, and none for `not run` and `skipped`. One capture shows one
   commit: the base needs a capture taken on it with the role `before`, and every
   other commit one with the role `after`, except a commit the scenario's fix
@@ -2812,8 +2820,8 @@ any other comment of the pull request. It holds:
 - **The head.** The stage and its emoji, the attempt number, the commit tested as
   a short id, the base commit when a scenario declares in `ranOn` that it ran on
   the base, and a count of the
-  scenarios by verdict, with the scenarios skipped and the pre-existing ones
-  counted apart.
+  scenarios by verdict, with the flaky, the pre-existing and the skipped ones
+  counted apart, as in `11 passed · 1 flaky`.
 - **A summary table.** One row per scenario: its title, its verdict and a
   thumbnail of its first image, or a link to its evidence when it has none.
 - **Each scenario.** Its title, where it comes from, the steps its end user
@@ -2833,6 +2841,11 @@ any other comment of the pull request. It holds:
   shown as `pre-existing`, in the table and in its own part, with the base
   capture, the proposed follow-up task and the finding thread's URL when the
   record holds it. It is not counted among the failed scenarios of the change.
+- **Flaky scenarios.** A scenario that failed and passed every repeat of its
+  reproduction is shown as `🎲 flaky`, in the table and in its own part, with
+  how many repeats passed, the capture of its failing run labelled
+  `failing run` and the proposed follow-up task. It is not counted among the
+  passed or the failed scenarios.
 - **Skipped scenarios.** A scenario left out of a partial QA skip shows with the
   verdict `skipped`, in the table and under a heading of its own, with what is
   missing. `skipped` is not `not run`, which is a verdict with no evidence.
@@ -6250,13 +6263,16 @@ refutation runs, and publish mode still runs on that record.
   fails the same on the base, goes to a follow-up task. It is never passed on to
   another stage.
 - **A failed scenario ends in one of four ways.** `passed` after its fix check;
-  `passed` when another teammate's reproduction does not repeat the failure, its
-  finding refuted and its failing first run kept in its evidence and named in the
-  stage summary; `pre-existing`; or it stays `failed` and the QA is not
-  finished, blocked for `AFK`. It is never a doubt or an open question, and a
+  `flaky` when none of another teammate's repeats of its reproduction fails, its
+  finding refuted, its failing run kept as a capture marked `failing`, its
+  repeats counted, a follow-up task proposed to find why it fails now and then
+  (`AFK` creates none; `HITL` shows it to the human with the other proposed
+  follow-up tasks), and named in the stage summary and the logbook entry;
+  `pre-existing`; or it stays `failed` and the QA is not finished, blocked for
+  `AFK`. It is never a doubt or an open question, and a
   question about whether a failure counts blocks an `AFK` attempt and is asked
   in `HITL`. The transition refuses a task while its `qa.json` holds a
-  `failed` scenario (see [Leaving qa](#leaving-qa)).
+  `failed` scenario, and not for a `flaky` one (see [Leaving qa](#leaving-qa)).
 - **The threads passed on to QA.** The record links each finding to the thread it
   comes from, so that publish mode answers them (see
   [Publish mode for a QA](#publish-mode-for-a-qa)). The agent replies in,
@@ -6308,8 +6324,9 @@ reorder a step:
    `qa.json` holds a `failed` scenario (see [Leaving qa](#leaving-qa)).
 6. Write `logbook-entry.md` and run `/autonomous:run --apply --log <attempt-id>`,
    which is [log mode](#log-mode). Its body adds the section `### QA`, with the
-   commit tested, the scenarios by verdict, what was skipped and why, the findings
-   by outcome and the URL of the QA comment. The QA comment is already published,
+   commit tested, the scenarios by verdict, each flaky one named, what was skipped
+   and why, the findings by outcome and the URL of the QA comment. The QA comment
+   is already published,
    so the entry links to it.
 7. Write the result marker, only once the entry is published.
 

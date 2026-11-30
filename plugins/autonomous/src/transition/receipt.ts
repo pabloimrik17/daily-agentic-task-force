@@ -129,7 +129,8 @@ export function uncommentedReasons(state: string, ref: TaskRef): Promise<Result<
     });
 }
 
-// A failed scenario is fixed, refuted, pre-existing or blocks the attempt: it never leaves `qa`.
+// A failed scenario is fixed, flaky, pre-existing or blocks the attempt: it never leaves `qa`. A
+// flaky scenario does.
 async function failedScenarios(attempt: AttemptId, dir: string): Promise<string | null> {
     const file = join(dir, QA_FILE);
     let text: string;
@@ -147,7 +148,7 @@ async function failedScenarios(attempt: AttemptId, dir: string): Promise<string 
         .map(({ id }) => id);
     return failed.length === 0
         ? null
-        : `qa attempt ${attempt} has the failed ${failed.length === 1 ? "scenario" : "scenarios"} ${failed.join(", ")} in its ${QA_FILE}, so the QA is not finished: a failed scenario is fixed, refuted by a reproduction or pre-existing, or the attempt is blocked`;
+        : `qa attempt ${attempt} has the failed ${failed.length === 1 ? "scenario" : "scenarios"} ${failed.join(", ")} in its ${QA_FILE}, so the QA is not finished: a failed scenario is fixed, flaky when no repeat of its reproduction fails, pre-existing, or the attempt is blocked`;
 }
 
 // What `check` finds on each open attempt of `stage`, in order; the first error stops it.

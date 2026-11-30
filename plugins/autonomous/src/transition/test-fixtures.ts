@@ -167,9 +167,10 @@ export const QA_SKIP_RECORD = `${JSON.stringify({
     skip: { reason: "not-runnable-here", justification: [], missing: "a mobile simulator" },
 })}\n`;
 
-// A scenario of a QA record with the verdict given, run on the head with its "after".
-export function qaScenario(verdict: "passed" | "failed", id = "login") {
-    return {
+// A scenario of a QA record with the verdict given, run on the head with its "after"; a flaky one's
+// is the capture of its failing run, beside its repeats and its follow-up task.
+export function qaScenario(verdict: "passed" | "failed" | "flaky", id = "login") {
+    const scenario = {
         id,
         title: "Sign in",
         source: "acceptance criterion 1",
@@ -187,6 +188,15 @@ export function qaScenario(verdict: "passed" | "failed", id = "login") {
             },
         ],
         mocks: [],
+    };
+    if (verdict !== "flaky") {
+        return scenario;
+    }
+    return {
+        ...scenario,
+        evidence: [{ ...scenario.evidence[0], failing: true }],
+        repeats: { runs: 3, failed: 0 },
+        finding: { followUp: "Find why sign-in fails now and then" },
     };
 }
 
