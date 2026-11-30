@@ -208,7 +208,10 @@ describe("mergeCheck: a pull request merged by hand finishes the task", () => {
 
     it("A failure to finish is reported with its reason and the workspace is kept", async () => {
         const calls: string[] = [];
-        const state = await readyToMergeState(TASK);
+        const gitCalls: string[] = [];
+        const path = mkdtempSync(join(tmpdir(), "merge-wait-workspace-"));
+        kept.push(path);
+        const state = await readyToMergeState(TASK, { path });
         kept.push(state);
         const failing = closingTrackers(calls, TASK.id, ["ready-to-merge"]);
         const check = mergeCheck({
@@ -219,7 +222,10 @@ describe("mergeCheck: a pull request merged by hand finishes the task", () => {
             intervalMinutes: 10,
             apply: true,
             pullRequests: fakePullRequests(calls, { any: MERGED }),
-            git: () => Promise.reject(new Error("no git expected")),
+            git: (args) => {
+                gitCalls.push(args.join(" "));
+                return Promise.reject(new Error("no git expected"));
+            },
             tracker: () => ({
                 ...failing.linear,
                 closeTask: () =>
@@ -235,6 +241,8 @@ describe("mergeCheck: a pull request merged by hand finishes the task", () => {
                 detail: "pull request #12 was merged by hand; cannot finish the task: closing DOT-7: linear issue update: offline; the next run tries again",
             },
         });
+        expect(gitCalls).toEqual([]);
+        expect(existsSync(path)).toBe(true);
     });
 
     it("The clean workspace is removed, never by force", async () => {
