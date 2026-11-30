@@ -6195,14 +6195,13 @@ forbids whoever ran a scenario from making its verdict check.
 A scenario that failed goes through one round of the adversarial review, with
 the parameters the stage supplies:
 
-| Parameter | What the stage supplies |
-| --------- | ----------------------- |
-
-| References | The proposal and the task's definition |
+| Parameter               | What the stage supplies                                                 |
+| ----------------------- | ----------------------------------------------------------------------- |
+| References              | The proposal and the task's definition                                  |
 | Procedure of the report | The scenarios that failed are the report, with no reviewer of their own |
-| Later reviews | None |
-| Record of the findings | `findings.json` in the attempt's directory |
-| Whether a human follows | Yes for `HITL`, no for `AFK` |
+| Later reviews           | None                                                                    |
+| Record of the findings  | `findings.json` in the attempt's directory                              |
+| Whether a human follows | Yes for `HITL`, no for `AFK`                                            |
 
 When every scenario passes its verdict check, the record holds no finding, no
 refutation runs, and publish mode still runs on that record.
