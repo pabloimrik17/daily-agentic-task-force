@@ -15,6 +15,7 @@ import type { PullRequest } from "../../pull-request/port.ts";
 import { CONFIG, run } from "../../review-bots/test-fixtures.ts";
 import { workTask } from "../../select/test-fixtures.ts";
 import type { SessionSpec } from "../../sessions/manager.ts";
+import { hitlTransition } from "../openspec-stage.ts";
 import type { StageEnv, StagePromptInput } from "../stage.ts";
 import {
     changeFiles,
@@ -33,6 +34,7 @@ const BRANCH = "feature/DOT-121-read-github-blockers";
 const ATTEMPT: AttemptId = "linear:DOT-121:ready-to-merge:1";
 // The head commit of loggingReaders' pull request.
 const HEAD = "0ddba11";
+const RUN_MD = join(import.meta.dirname, "../../../commands/run.md");
 
 const PULL_REQUEST: PullRequest = {
     number: 90,
@@ -454,13 +456,39 @@ describe("The ready to merge prompt", () => {
 
     it("passes the choice to answer mode unchanged, and writes completed after a merge, deferred after Later, nothing after a failure", () => {
         const text = prompt();
-        expect(text).toContain("Pass the human's choice to answer mode unchanged");
-        expect(text).toContain("`/autonomous:run --apply --answer '<question id>=<value>'`");
+        expect(text).toContain("passes the human's choice to answer mode unchanged");
+        expect(text).toContain("`merge@<head commit>` for `Merge` or `later` for `Later`");
         expect(text).toContain("after an applied `merge@…`, with its `outcome` left `completed`");
         expect(text).toContain("after an applied `later`, with its `outcome` set to `deferred`");
         expect(text).toContain(
             "write no result marker: tell the human the reason answer mode reported, and stop",
         );
+    });
+
+    it("the prompt does not ask and answer a second time after /autonomous:run --apply --transition", () => {
+        const runMd = readFileSync(RUN_MD, "utf8");
+        // run.md's own procedure, run by the stage session as step 1: it asks the handed-off
+        // question (step 4) and passes the kept answer to answer mode (step 6), then the
+        // session goes on to its next step.
+        expect(runMd).toContain("Call AskUserQuestion once, with every question in the handoff's");
+        expect(runMd).toContain(
+            "For the merge question, the kept value is `merge@<head commit>` or `later`, passed as given.",
+        );
+        expect(runMd).toContain(
+            "That ends\n   the command, not the turn of a session that ran it as a step of a stage",
+        );
+        // The other stages say so in their prompts.
+        expect(
+            hitlTransition(
+                { task: "linear:DOT-121" } as never,
+                { left: "verify", reached: "code-review" },
+                "x",
+            ),
+        ).toContain("and applies the answer");
+        // The ready to merge prompt does not tell the agent to ask again and answer again.
+        const text = prompt();
+        expect(text).not.toContain("2. Put the handed-off merge question to the human");
+        expect(text).not.toContain("3. Pass the human's choice to answer mode unchanged");
     });
 });
 
@@ -468,7 +496,7 @@ describe("The stage never merges by hand and never changes the branch", () => {
     it("Merge command: the only command for the merge is the answer mode invocation; edits, commits and pushes are forbidden", () => {
         const text = prompt();
         expect(text).toContain(
-            "The answer mode invocation of step 3 is the only command you run for the merge.",
+            "The answer mode invocation made by the command of step 1 is the only command run for the merge.",
         );
         expect(text).toContain("no `gh pr merge`");
         expect(text).toContain("Never edit, commit or push anything on the task's branch");

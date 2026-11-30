@@ -6037,12 +6037,13 @@ how it learns which commit the human saw.
 
 The prompt tells the agent to:
 
-1. run `/autonomous:run --apply --transition <source>:<task> --from ready-to-merge`;
-2. put the handed-off question to the human with the question tool, whatever the
-   task's autonomy, and wait for the answer for as long as it takes;
-3. pass the human's choice to answer mode unchanged;
-4. write the result marker: `completed` after an applied merge, `deferred` after
-   an applied `later`, and stop.
+1. run `/autonomous:run --apply --transition <source>:<task> --from ready-to-merge`,
+   which puts the handed-off question to the human with the question tool,
+   whatever the task's autonomy, and passes the human's choice to answer mode
+   unchanged; the agent waits for the answer for as long as it takes, and never
+   asks it again or runs answer mode itself;
+2. write the result marker by what answer mode reported: `completed` after an
+   applied merge, `deferred` after an applied `later`, and stop.
 
 With no answer the session stays open with its merge slot and no marker is
 written. A merge that fails ends with no marker and the reason told to the

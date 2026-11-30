@@ -11,15 +11,13 @@ const STAGE = "ready-to-merge";
 
 function steps(task: string): string[] {
     return [
-        `1. Run \`/autonomous:run --apply --transition ${task} --from ${STAGE}\`. It checks the merge guards again and hands off the merge question. If it exits non-zero, it asked no question: tell the human the reason it reported, write no result marker, and stop.`,
-        "2. Put the handed-off merge question to the human with the question tool (AskUserQuestion), exactly as it was handed off, whatever the task's autonomy: a task carrying `AFK` is asked it as a task carrying `HITL` is. Wait for the answer for as long as it takes. Never answer it yourself, never choose an option for the human, and never end the session while it is unanswered: with no answer, write no result marker and stay.",
-        "3. Pass the human's choice to answer mode unchanged, as the transition's procedure does it: `/autonomous:run --apply --answer '<question id>=<value>'`, with the id of the handed-off question and the value of the option the human chose, `merge@<head commit>` for `Merge` or `later` for `Later`. Never change the value, and never pass one the human did not choose.",
-        "4. Write the result marker by what answer mode reports: after an applied `merge@…`, with its `outcome` left `completed`; after an applied `later`, with its `outcome` set to `deferred`. When the answer is not applied (the merge failed: a guard failed, the head commit moved, GitHub refused the merge, or the task could not be closed), write no result marker: tell the human the reason answer mode reported, and stop.",
+        `1. Run \`/autonomous:run --apply --transition ${task} --from ${STAGE}\`. It checks the merge guards again, asks the human the merge question and applies the answer: it puts the question to the human with the question tool (AskUserQuestion), exactly as it was handed off, whatever the task's autonomy (a task carrying \`AFK\` is asked it as a task carrying \`HITL\` is), and passes the human's choice to answer mode unchanged, \`merge@<head commit>\` for \`Merge\` or \`later\` for \`Later\`, then relays what answer mode reports. Wait for the answer for as long as it takes. Never answer the question yourself, never choose an option for the human, never ask it again and never run answer mode yourself. Never end the session while it is unanswered: with no answer, write no result marker and stay. If the transition exits non-zero, it asked no question: tell the human the reason it reported, write no result marker, and stop.`,
+        "2. Write the result marker by what answer mode reported in step 1: after an applied `merge@…`, with its `outcome` left `completed`; after an applied `later`, with its `outcome` set to `deferred`. When the answer is not applied (the merge failed: a guard failed, the head commit moved, GitHub refused the merge, or the task could not be closed), write no result marker: tell the human the reason answer mode reported, and stop.",
     ];
 }
 
 const CONSTRAINTS = [
-    "- The answer mode invocation of step 3 is the only command you run for the merge. Never merge the pull request any other way: no `gh pr merge`, no `gh api` call, no other tool.",
+    "- The answer mode invocation made by the command of step 1 is the only command run for the merge. Never merge the pull request any other way: no `gh pr merge`, no `gh api` call, no other tool.",
     "- Never edit, commit or push anything on the task's branch, and change nothing on the pull request: no comment, review, label, or draft or ready change.",
     "- Close no task and change no label yourself: answer mode does it after the merge.",
 ];
