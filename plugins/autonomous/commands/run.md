@@ -156,7 +156,7 @@ task that is complete.
    answer is recorded. Keep a question's
    answer only when every option chosen for it is one of that question's
    options with a non-null `value`. Drop a question left unanswered, answered
-   with the null-valued option (such as `Later`), answered with free text
+   with the null-valued option (such as the approval question's `Later`), answered with free text
    typed through "Other", or answered with anything else. If no answer is
    kept, end the command.
 
