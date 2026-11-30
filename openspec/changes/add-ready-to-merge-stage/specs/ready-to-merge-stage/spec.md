@@ -49,7 +49,7 @@ The merge guards SHALL hold when the task's branch has an open pull request that
 
 ### Requirement: Ready to merge prerequisites
 
-The stage's prerequisites SHALL be the merge guards. A branch whose pull request was closed without being merged, or that has none, SHALL fail them with that reason.
+The stage's prerequisites SHALL be the merge guards, and then that the branch adds at most one OpenSpec change. A branch whose pull request was closed without being merged, or that has none, SHALL fail them with that reason. A branch that adds more than one OpenSpec change compared with the default branch, archived changes included, SHALL fail them, and the reason SHALL name the changes.
 
 #### Scenario: Guards hold
 
@@ -65,6 +65,11 @@ The stage's prerequisites SHALL be the merge guards. A branch whose pull request
 
 - **WHEN** a check of the head commit failed
 - **THEN** no session is launched, and the task is excluded as prerequisites with the check's name
+
+#### Scenario: Branch adding more than one change
+
+- **WHEN** the merge guards hold and the branch adds the changes `one` and `two` under `openspec/changes/` compared with the default branch
+- **THEN** the prerequisites fail, saying the branch adds more than one OpenSpec change and naming `one` and `two`, no session is launched, and the task is a stuck task
 
 ### Requirement: What the prerequisites read reaches the question
 
