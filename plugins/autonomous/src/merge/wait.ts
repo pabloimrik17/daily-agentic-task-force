@@ -102,12 +102,14 @@ async function finish(
     return `the task is closed and no longer carries ready-to-merge${removal}`;
 }
 
-// Empty when the worktree is already gone: there is nothing to remove or to keep.
+// Empty when the worktree is already gone: there is nothing to remove or to keep. Any other
+// error of the check leaves it in place, so it is kept and reported.
 async function removeWorkspace(workspace: AttemptWorkspace, git: Exec): Promise<string> {
     try {
         await access(workspace.path);
-    } catch {
-        return "";
+    } catch (error) {
+        const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
+        return missing ? "" : `; workspace ${workspace.path} kept: ${(error as Error).message}`;
     }
     const removal = await removeCleanWorkspace(git, workspace);
     return removal.removed ? `; workspace ${workspace.path} removed` : `; ${removal.note}`;

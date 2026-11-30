@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -259,6 +259,30 @@ describe("mergeCheck: a pull request merged by hand finishes the task", () => {
         expect(detailOf(verdict)).toContain(
             `; workspace ${path} kept: it has uncommitted or untracked changes`,
         );
+    });
+
+    // Its parent is unreadable during the check, so access() fails with EACCES, not ENOENT.
+    it("A workspace access() cannot read is kept and reported as a note, not passed over in silence", async () => {
+        const root = mkdtempSync(join(tmpdir(), "merge-wait-locked-"));
+        kept.push(root);
+        const parent = join(root, "locked");
+        const path = join(parent, "workspace");
+        mkdirSync(path, { recursive: true });
+        const git: Exec = () =>
+            Promise.resolve({
+                ok: false,
+                error: `git: cannot change to '${path}': Permission denied`,
+            });
+        const { check } = await setup({ apply: true, path, git });
+        chmodSync(parent, 0o000);
+        const checked = await check(TASK).finally(() => {
+            chmodSync(parent, 0o755);
+        });
+
+        expect(existsSync(path)).toBe(true);
+        expect(checked).toMatchObject({ ok: true, value: { kind: "merged" } });
+        const detail = checked.ok && checked.value?.kind === "merged" ? checked.value.detail : "";
+        expect(detail).toContain(`workspace ${path} kept`);
     });
 });
 
