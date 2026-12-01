@@ -8,7 +8,7 @@ The single entry point of the autonomous loop: runs the loop's steps in order an
 
 ### Requirement: Single entry command
 
-The `autonomous` plugin SHALL expose three commands: `/autonomous:run`, which advances one task by one stage, `/autonomous:loop`, the continuous mode, and `/autonomous:loop-stop`, which stops a running loop. All three SHALL execute the same step runner. The arguments of `/autonomous:run` SHALL be passed through to the step runner unchanged.
+The `autonomous` plugin SHALL expose four commands: `/autonomous:run`, which advances one task by one stage, `/autonomous:loop`, the continuous mode, `/autonomous:loop-stop`, which stops a running loop, and `/autonomous:loop-restart`, which restarts it. All four SHALL execute the same step runner. The arguments of `/autonomous:run` SHALL be passed through to the step runner unchanged.
 
 #### Scenario: Command invocation
 
@@ -18,7 +18,7 @@ The `autonomous` plugin SHALL expose three commands: `/autonomous:run`, which ad
 #### Scenario: Three commands
 
 - **WHEN** the plugin is installed
-- **THEN** it offers `/autonomous:run`, `/autonomous:loop` and `/autonomous:loop-stop` and no other command
+- **THEN** it offers `/autonomous:run`, `/autonomous:loop`, `/autonomous:loop-stop` and `/autonomous:loop-restart` and no other command
 
 ### Requirement: Ordered steps stop at the first non-advance
 
@@ -296,7 +296,7 @@ With `--discard <attempt-id>`, the run SHALL discard that attempt and exit, and 
 
 ### Requirement: Transition mode
 
-With `--transition <source>:<task>`, the run SHALL run no step: it reads the task and acts by the stage label it carries. For `grill-me` it emits a handoff with the transition question and exits 0. For `proposal`, `implement`, `verify`, `code-review` or `external-review` with `HITL` it emits a handoff with the approval question and exits 0. For `proposal`, `implement`, `verify`, `code-review` or `external-review` with `AFK` it applies the transition to the next stage, `implement`, `verify`, `code-review`, `external-review` or `wrap-up`, itself, reads it back, emits no handoff and exits 0 when applied and 3 otherwise. The mode SHALL require `--apply` and MAY be combined with `--from` and `--json` only. Any other combination, or a value without `:` or with an unknown source, is a usage error. `--from <stage>` names the stage the caller expects the task to leave, `grill-me`, `proposal`, `implement`, `verify`, `code-review` or `external-review`: a task in another stage SHALL be reported with its labels, with no handoff and nothing written, and exit code 3. `--from` without `--transition`, with any other value, or given twice is a usage error. A task in none of these stages, a task in `proposal`, `implement`, `verify`, `code-review` or `external-review` whose autonomy is missing or in conflict, a task from a disabled source, or one that cannot be read SHALL be reported with the reason, with no handoff, and exit code 3.
+With `--transition <source>:<task>`, the run SHALL run no step: it reads the task and acts by the stage label it carries. For `grill-me` it emits a handoff with the transition question and exits 0. For `proposal`, `implement`, `verify`, `code-review` or `external-review` with `HITL` it emits a handoff with the approval question and exits 0. For `proposal`, `implement`, `verify`, `code-review` or `external-review` with `AFK` it applies the transition to the next stage, `implement`, `verify`, `code-review`, `external-review` or `wrap-up`, itself, reads it back, emits no handoff and exits 0 when applied and 3 otherwise. For `ready-to-merge`, whatever the autonomy, it checks the ready to merge prerequisites again and either emits a handoff with the merge question and exits 0, or reports the one that failed, with no handoff, and exits 3. The mode SHALL require `--apply` and MAY be combined with `--from` and `--json` only. Any other combination, or a value without `:` or with an unknown source, is a usage error. `--from <stage>` names the stage the caller expects the task to leave, `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `external-review` or `ready-to-merge`: a task in another stage SHALL be reported with its labels, with no handoff and nothing written, and exit code 3. `--from` without `--transition`, with any other value, or given twice is a usage error. A task in none of these stages, a task in `proposal`, `implement`, `verify`, `code-review` or `external-review` whose autonomy is missing or in conflict, a task from a disabled source, or one that cannot be read SHALL be reported with the reason, with no handoff, and exit code 3.
 
 #### Scenario: Task in grill-me
 
@@ -346,7 +346,7 @@ With `--transition <source>:<task>`, the run SHALL run no step: it reads the tas
 #### Scenario: Task not in grill-me
 
 - **WHEN** the run is invoked with `--apply --transition linear:DOT-110` and DOT-110 carries `personal`, `AFK` and `wrap-up`
-- **THEN** the report says DOT-110 is in none of `grill-me`, `proposal`, `implement`, `verify`, `code-review` and `external-review`, carries no handoff, and the process exits with code 3
+- **THEN** the report says DOT-110 is in none of `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `external-review` and `ready-to-merge`, carries no handoff, and the process exits with code 3
 
 #### Scenario: Second run after a lost read-back
 
@@ -403,6 +403,21 @@ With `--transition <source>:<task>`, the run SHALL run no step: it reads the tas
 - **WHEN** an `AFK` task in `external-review` is transitioned and its tracker lacks the label `wrap-up`
 - **THEN** nothing is written, the report names `--bootstrap-labels`, and the process exits with code 3
 
+#### Scenario: Task in ready-to-merge
+
+- **WHEN** the run is invoked with `--apply --transition linear:DOT-121` for a task carrying `personal`, `HITL` and `ready-to-merge` whose merge guards hold and whose branch adds at most one OpenSpec change
+- **THEN** no step runs, the report carries a handoff with the merge question, nothing is written, and the process exits with code 0
+
+#### Scenario: AFK task in ready-to-merge
+
+- **WHEN** the same run is invoked for a task carrying `personal`, `AFK` and `ready-to-merge` whose merge guards hold and whose branch adds at most one OpenSpec change
+- **THEN** the report carries a handoff with the merge question, nothing is merged, and the process exits with code 0
+
+#### Scenario: Task in ready-to-merge that cannot be merged
+
+- **WHEN** the same run is invoked for a task in `ready-to-merge` whose pull request has an unresolved thread
+- **THEN** the report names the unresolved thread, carries no handoff, and the process exits with code 3
+
 ### Requirement: Transition question
 
 The transition question SHALL have an id that names the transition, the source and the task, and `transition` as its step. Its header SHALL be the task id when it has at most 12 characters, and `autonomy` otherwise. Its text names the source, task id, title and labels. Its options SHALL be `AFK` and `HITL` with their meanings, each prefixed `current ·` when the task carries it, plus `Later` with a null value, and it SHALL accept a single choice. It SHALL NOT ask for scope.
@@ -419,7 +434,7 @@ The transition question SHALL have an id that names the transition, the source a
 
 ### Requirement: Transition answers
 
-Answer mode SHALL route an answer whose id names the transition to it, and SHALL read the task again to know which transition it answers. For a task in `grill-me`, only a single `AFK` or `HITL` is valid. For a task in `proposal`, only a single `implement` is valid. For a task in `implement`, only a single `verify` is valid. For a task in `verify`, only a single `code-review` is valid. For a task in `code-review`, only a single `external-review` is valid. For a task in `external-review`, only a single `wrap-up` is valid. Any other value, a malformed id or a disabled source is `rejected`. A task that carries none of these stages, or no longer the one the value answers, is `skipped`. A tracker lacking a label the transition adds makes the answer `failed`, naming `--bootstrap-labels`, before any write. Otherwise the transition is applied and read back; a failed write or read-back is `failed`.
+Answer mode SHALL route an answer whose id names the transition to it, and SHALL read the task again to know which transition it answers. For a task in `grill-me`, only a single `AFK` or `HITL` is valid. For a task in `proposal`, only a single `implement` is valid. For a task in `implement`, only a single `verify` is valid. For a task in `verify`, only a single `code-review` is valid. For a task in `code-review`, only a single `external-review` is valid. For a task in `external-review`, only a single `wrap-up` is valid. For a task in `ready-to-merge`, only a single `merge@<head>` or `later` is valid, as the ready to merge stage defines. Any other value, a malformed id or a disabled source is `rejected`. A task that carries none of these stages, or no longer the one the value answers, is `skipped`. A tracker lacking a label the transition adds makes the answer `failed`, naming `--bootstrap-labels`, before any write. Otherwise the transition is applied and read back; a failed write or read-back is `failed`.
 
 #### Scenario: Transition applied
 
@@ -470,6 +485,21 @@ Answer mode SHALL route an answer whose id names the transition to it, and SHALL
 
 - **WHEN** the answer `wrap-up` arrives for a task carrying `personal`, `HITL` and `external-review` whose guards hold
 - **THEN** the answer is `applied` and the task carries `personal`, `HITL` and `wrap-up`
+
+#### Scenario: Merge answered
+
+- **WHEN** the answer `merge@4f2a9c1` arrives for a task carrying `personal`, `AFK` and `ready-to-merge` whose merge guards hold and whose pull request's head commit is `4f2a9c1`
+- **THEN** the answer is `applied`, the pull request is merged, and the task is closed and carries no `ready-to-merge`
+
+#### Scenario: Later answered for a merge
+
+- **WHEN** the answer `later` arrives for a task carrying `ready-to-merge`
+- **THEN** the answer is `applied`, nothing is merged, and the task keeps `ready-to-merge`
+
+#### Scenario: Stage value answered for a merge
+
+- **WHEN** the answer `wrap-up` arrives for a task carrying `ready-to-merge`
+- **THEN** it is `rejected` and nothing is written
 
 ### Requirement: Transition report
 
@@ -1038,3 +1068,65 @@ Transition mode and a transition answer SHALL refuse a task in `external-review`
 
 - **WHEN** the open attempt holds a current, quiet publish receipt, a persistence receipt, a clean and pushed workspace, and every check has passed
 - **THEN** the transition is applied
+
+### Requirement: Update check at the start of a run
+
+A run in its pipeline mode, with or without `--task`, SHALL run one update check before its steps, with `--apply` when the run has it, and its steps SHALL run on the copy it runs from whatever the check finds. Answer mode, the loop's iterations, `--discard`, `--bootstrap-labels`, `--triage-questions`, `--transition`, `--persist`, `--pull-request`, `--log` and `--publish` SHALL NOT run one.
+
+#### Scenario: Run after a release
+
+- **WHEN** the session runs 2.7.0, 2.8.0 is released, and the user runs `/autonomous:run --apply`
+- **THEN** the run installs 2.8.0, its steps run on 2.7.0, and its report shows `autonomous 2.8.0 installed (this session runs 2.7.0) · /reload-plugins to load it here`
+
+#### Scenario: Dry run after a release
+
+- **WHEN** 2.8.0 is released and the user runs `/autonomous:run` without `--apply` from 2.7.0
+- **THEN** nothing is installed and the report shows `update available: 2.7.0 → 2.8.0`
+
+#### Scenario: Answer mode
+
+- **WHEN** the agent runs the runner with `--apply --answer` after a round of questions
+- **THEN** no update check runs
+
+#### Scenario: Mode of a stage session
+
+- **WHEN** a stage session runs the runner with `--apply --persist <attempt>`
+- **THEN** no update check runs
+
+#### Scenario: Iteration of the loop
+
+- **WHEN** the loop runs an iteration
+- **THEN** the iteration runs no update check of its own; the loop runs its own between iterations
+
+### Requirement: The update in the run report
+
+A run report SHALL carry the outcome of its update check as `update`, with the running and installed versions, the holds and the outcome line, or null when no check ran and no hold is pending. The text report SHALL show the outcome line unless the version that runs is current. A failed check SHALL NOT change the run's outcome or exit code.
+
+#### Scenario: Current version
+
+- **WHEN** a run's update check finds that the version that runs is the latest
+- **THEN** the JSON report's `update` holds outcome `current`, and the text report shows no update line
+
+#### Scenario: Failed check
+
+- **WHEN** a run's update check fails and every step advances
+- **THEN** the text report shows `update check failed:` followed by the reason, and the run exits with code 0
+
+#### Scenario: Pending hold
+
+- **WHEN** a run's update check reports the pending hold `qa-stage`
+- **THEN** the text report shows the held update's reason, the run asks nothing about it, and its steps run on the copy it runs from
+
+#### Scenario: Checks turned off
+
+- **WHEN** `runner.updateCheckMinutes` is `0` and no hold is pending
+- **THEN** the JSON report's `update` is null and the text report shows no update line
+
+### Requirement: A hold on an unsettled check in the run report
+
+When a run's update check is off, skipped or failed and carries a pending hold, its `update` SHALL also carry `held`, the text `autonomous <version> waits for you: <reasons>` with the version of the copy at its root, and the text report SHALL show it before the outcome line.
+
+#### Scenario: Pending hold on a failed check
+
+- **WHEN** a run's update check fails, and the copy at its root declares the pending hold `qa-stage`
+- **THEN** the text report shows `autonomous <version> waits for you:` with that hold's reason, then `update check failed:` followed by the reason

@@ -8,7 +8,7 @@ Declares, pins, installs and upgrades the security binaries that the repository'
 
 ### Requirement: Declared security binaries
 
-The repository SHALL declare its security binaries in a root `mise.toml` with exact versions: osv-scanner 2.6.0, gitleaks 8.30.1, zizmor and actionlint. actionlint SHALL come from the `aqua:rhysd/actionlint` backend. `mise.toml` SHALL declare no language runtime; Bun stays pinned by `.bun-version`.
+The repository SHALL declare its security binaries in a root `mise.toml` each at an exact version: osv-scanner, gitleaks, zizmor and actionlint. Renovate moves the versions; the spec does not name them. actionlint SHALL come from the `aqua:rhysd/actionlint` backend. `mise.toml` SHALL declare no language runtime; Bun stays pinned by `.bun-version`.
 
 #### Scenario: Tool set
 
@@ -75,3 +75,17 @@ Renovate SHALL detect the tools in `mise.toml` without manager configuration in 
 
 - **WHEN** a new gitleaks release passes Renovate's minimum release age
 - **THEN** Renovate opens a pull request that updates the gitleaks version in `mise.toml` and its entries in `mise.lock`
+
+### Requirement: CI installs the scanner from the lock
+
+A CI job that runs osv-scanner SHALL install it through mise at the version in `mise.toml`, verified against `mise.lock`, using a mise release pinned in the workflow that is at least the repository's minimum. A lock entry that is missing or does not match SHALL fail the job.
+
+#### Scenario: Locked install in CI
+
+- **WHEN** a CVE scan job installs its tools
+- **THEN** its log shows a locked mise install of the osv-scanner version pinned in `mise.toml`
+
+#### Scenario: Stale lock
+
+- **WHEN** `mise.toml` pins an osv-scanner version that `mise.lock` does not record
+- **THEN** the install step fails and no scan runs
