@@ -7,6 +7,7 @@ import {
     mapExecError,
     nullableDescription,
 } from "../../label-triage/trackers/linear.ts";
+import { leftToFinish } from "../../merge/finish.ts";
 import { array, type Json, number, object, ParseError, string } from "../../validate.ts";
 import type { TaskLink, WorkReader, WorkTask } from "../types.ts";
 
@@ -64,7 +65,8 @@ function parseListing(value: unknown) {
             ...listed,
             priority:
                 number(entry, "priority", path) === 0 ? null : string(entry, "priorityLabel", path),
-            // A closed issue never reaches selection, so its relations are neither read nor capped.
+            // A closed issue reaches selection only for the merged-by-hand rule, which reads no
+            // relations, so they are neither read nor capped.
             blockedBy: isExcluded(listed.type, listed.task.status) ? [] : blockers(entry, path),
         };
     });
@@ -136,8 +138,9 @@ export function linearWorkReader(exec: Exec, _config: LinearConfig): WorkReader 
             states = new Map(
                 result.value.map(({ task, type }) => [task.id, { type, name: task.status }]),
             );
+            // A closed task is kept only while a finish after its merge is left to do.
             const tasks: WorkTask[] = result.value
-                .filter(({ task, type }) => !isExcluded(type, task.status))
+                .filter(({ task, type }) => !isExcluded(type, task.status) || leftToFinish(task))
                 .map(({ task, priority, blockedBy }) => ({
                     ...task,
                     priority,

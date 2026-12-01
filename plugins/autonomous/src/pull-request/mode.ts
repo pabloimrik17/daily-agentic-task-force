@@ -138,7 +138,7 @@ async function readTask(
     if (!listed.ok) {
         return { ok: false, error: `${source}: ${listed.error}` };
     }
-    const task = listed.value.find((candidate) => candidate.id === id);
+    const task = listed.value.find((candidate) => candidate.id === id && !candidate.closed);
     if (task === undefined) {
         return { ok: false, error: `${source}:${id} is not an open task` };
     }

@@ -10,6 +10,7 @@ import { detect, isComplete } from "../label-contract/detect.ts";
 import { LABEL_TRIAGE } from "../label-triage/question-id.ts";
 import type { LabelTriageData } from "../label-triage/step.ts";
 import type { TrackerResult } from "../label-triage/trackers/tracker.ts";
+import type { MergeCheck, MergeVerdict } from "../merge/wait.ts";
 import type { StepResult } from "../runner.ts";
 import { STAGES } from "../stages/registry.ts";
 import { isStageId, type RepositoryPrerequisites, type StageId } from "../stages/stage.ts";
@@ -38,6 +39,7 @@ interface CandidateDeps {
     records?: readonly AttemptRecord[]; // absent, no task is excluded for an open attempt
     workspace?: RepositoryChecks; // absent, no task is excluded for its repository
     wait?: ReviewBotsCheck; // set only by the select step: launch, and so a supplied task, never waits
+    merge?: MergeCheck; // likewise: a ready-to-merge task merged by hand, or asked later
 }
 
 export interface RepositoryChecks {
@@ -68,6 +70,7 @@ function checkRepository(stage: StageName, repository: string): Promise<Reposito
 export interface SlotsFull {
     grill: boolean;
     work: boolean;
+    merge: boolean;
 }
 
 interface Selection {
@@ -171,9 +174,13 @@ function candidate(task: WorkTask): Candidate | null {
     return { task, scope: scopeOf(task), autonomy, stage };
 }
 
-// The slot kind of a stage (spec slot-limits): grill-me takes a grill slot, any other a work slot.
+// The slot kind of a stage (spec slot-limits): grill-me takes a grill slot, ready-to-merge a merge
+// slot, any other a work slot.
 function hasNoFreeSlot({ stage }: Candidate, { full }: CandidateDeps): boolean {
-    return full !== undefined && (stage === "grill-me" ? full.grill : full.work);
+    if (full === undefined) {
+        return false;
+    }
+    return stage === "grill-me" ? full.grill : stage === "ready-to-merge" ? full.merge : full.work;
 }
 
 type Verdict = { found: Candidate } | (ExclusionVerdict & { readyToClose?: boolean });
@@ -209,6 +216,40 @@ async function reviewBotsWait(
     return stage === "external-review" && wait !== undefined ? wait(task) : null;
 }
 
+// Design D7, D9: a ready-to-merge task merged by hand, then one asked later. A read that failed is
+// an error, as the repository checks' are.
+async function mergeExclusion(
+    { task, stage }: Pick<Candidate, "task" | "stage">,
+    { merge }: CandidateDeps,
+): Promise<TrackerResult<ExclusionVerdict | null>> {
+    if (stage !== "ready-to-merge" || merge === undefined) {
+        return { ok: true, value: null };
+    }
+    const verdict = await merge(task);
+    return verdict.ok ? { ok: true, value: mergeVerdict(verdict.value) } : verdict;
+}
+
+function mergeVerdict(verdict: MergeVerdict | null): ExclusionVerdict | null {
+    if (verdict === null) {
+        return null;
+    }
+    return verdict.kind === "merged"
+        ? { reason: "merged", detail: verdict.detail }
+        : { reason: "asked-later", until: verdict.until.toISOString() };
+}
+
+// What a task of a stage may be waiting for after the repository checks: the review bots, or the
+// merge decision. Only a task that would otherwise be a candidate pays the reads.
+async function stageWait(
+    found: Candidate,
+    deps: CandidateDeps,
+): Promise<TrackerResult<ExclusionVerdict | null>> {
+    const wait = await reviewBotsWait(found, deps);
+    return wait === null
+        ? mergeExclusion(found, deps)
+        : { ok: true, value: { reason: "waiting-for-review-bots", wait } };
+}
+
 async function afterDetail(task: WorkTask, deps: CandidateDeps): Promise<TrackerResult<Verdict>> {
     if (isSplit(task)) {
         return { ok: true, value: { reason: "split", readyToClose: !hasOpenChild(task) } };
@@ -224,9 +265,12 @@ async function afterDetail(task: WorkTask, deps: CandidateDeps): Promise<Tracker
     if (repository.value !== null) {
         return { ok: true, value: repository.value };
     }
-    const wait = await reviewBotsWait(found, deps);
-    if (wait !== null) {
-        return { ok: true, value: { reason: "waiting-for-review-bots", wait } };
+    const waiting = await stageWait(found, deps);
+    if (!waiting.ok) {
+        return waiting;
+    }
+    if (waiting.value !== null) {
+        return { ok: true, value: waiting.value };
     }
     return { ok: true, value: hasNoFreeSlot(found, deps) ? { reason: "no-free-slot" } : { found } };
 }
@@ -251,17 +295,38 @@ function file(selection: Selection, task: WorkTask, verdict: Verdict): void {
     selection.excluded.push(excludedTask(task, verdict));
 }
 
+// A closed task is listed only while it carries `ready-to-merge`: only the merged-by-hand rule looks
+// at it, so a finish whose label removal failed after the close is tried again. Any other verdict
+// leaves it out, as a closed task always was. So does an attempt that still holds the task, as it
+// excludes an open one: its session's repeated answer finishes the task, and reconcile removes the
+// workspace the session runs in.
+async function judgeClosed(
+    task: WorkTask,
+    deps: CandidateDeps,
+): Promise<TrackerResult<Verdict | null>> {
+    if (openAttempt(task, deps) !== null) {
+        return { ok: true, value: null };
+    }
+    const verdict = await mergeExclusion({ task, stage: "ready-to-merge" }, deps);
+    if (!verdict.ok) {
+        return verdict;
+    }
+    return { ok: true, value: verdict.value?.reason === "merged" ? verdict.value : null };
+}
+
 export async function selectCandidates(
     tasks: readonly WorkTask[],
     deps: CandidateDeps,
 ): Promise<TrackerResult<Selection>> {
     const selection: Selection = { candidates: [], excluded: [], readyToClose: [] };
     for (const task of tasks) {
-        const verdict = await judge(task, deps);
+        const verdict = task.closed ? await judgeClosed(task, deps) : await judge(task, deps);
         if (!verdict.ok) {
             return verdict;
         }
-        file(selection, task, verdict.value);
+        if (verdict.value !== null) {
+            file(selection, task, verdict.value);
+        }
     }
     return { ok: true, value: selection };
 }

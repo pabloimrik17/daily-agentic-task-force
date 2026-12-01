@@ -40,14 +40,17 @@ describe("nextStage", () => {
         expect(stage !== null && isSupported(stage)).toBe(true);
     });
 
-    it.each(["qa", "wrap-up", "ready-to-merge"])(
-        "Task in a stage declared later: %s is not supported",
-        (label) => {
-            const stage = nextStage(["personal", "AFK", label]);
-            expect(stage).toBe(label);
-            expect(stage !== null && isSupported(stage)).toBe(false);
-        },
-    );
+    it("Task ready to merge: gives ready-to-merge, which is supported", () => {
+        const stage = nextStage(["personal", "AFK", "ready-to-merge"]);
+        expect(stage).toBe("ready-to-merge");
+        expect(stage !== null && isSupported(stage)).toBe(true);
+    });
+
+    it.each(["qa", "wrap-up"])("Task in a stage declared later: %s is not supported", (label) => {
+        const stage = nextStage(["personal", "AFK", label]);
+        expect(stage).toBe(label);
+        expect(stage !== null && isSupported(stage)).toBe(false);
+    });
 
     it("gives grill-me for an HITL task that also carries grill-me", () => {
         const stage = nextStage(["work", "HITL", "grill-me"]);
@@ -109,6 +112,12 @@ describe("splitByStage", () => {
             kept: [external],
             setAside: [review],
         });
+    });
+
+    it("Ready to merge before external review: keeps the ready-to-merge candidate and sets the external-review one aside", () => {
+        const external = at("a", "external-review");
+        const merge = at("b", "ready-to-merge");
+        expect(splitByStage([external, merge])).toEqual({ kept: [merge], setAside: [external] });
     });
 
     it("keeps every candidate of the most advanced stage, in order", () => {

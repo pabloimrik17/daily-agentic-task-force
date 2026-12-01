@@ -7,6 +7,7 @@ export function renderCapacity(result: StepResult<CapacityData | null>): string 
     if (result.data !== null) {
         lines.push(...renderKind("grill slots", result.data.grill));
         lines.push(...renderKind("work slots", result.data.work));
+        lines.push(...renderKind("merge slots", result.data.merge));
     }
     lines.push("  reasons:", ...result.reasons.map((r) => `    - ${r}`));
     return lines.join("\n");

@@ -48,7 +48,42 @@ it("marks priority, blockers and children unevaluated for every GitHub task unti
         expect(task.childCount).toBeNull();
         expect(task.blocks).toEqual([]);
     }
-    expect(exec).toHaveBeenCalledTimes(2);
+    expect(exec).toHaveBeenCalledTimes(4);
+});
+
+it("lists a closed issue only while it carries ready-to-merge", async () => {
+    const [issue] = listing;
+    const closed = [
+        { ...issue, number: 8, state: "CLOSED", labels: [{ name: "ready-to-merge" }] },
+        { ...issue, number: 9, state: "CLOSED" },
+    ];
+    const exec = vi
+        .fn<Exec>()
+        .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(listing) })
+        .mockResolvedValueOnce({ ok: true, stdout: "[]" })
+        .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(closed) })
+        .mockResolvedValueOnce({ ok: true, stdout: "[]" });
+    const result = await githubWorkReader(exec, CONFIG).list();
+    expect(result.ok && result.value.map(({ id, closed }) => ({ id, closed }))).toEqual([
+        { id: "demo/one#7", closed: false },
+        { id: "demo/one#8", closed: true },
+    ]);
+    expect(exec.mock.calls[2]).toEqual([
+        [
+            "issue",
+            "list",
+            "--repo",
+            "demo/one",
+            "--state",
+            "closed",
+            "--label",
+            "ready-to-merge",
+            "--limit",
+            "1001",
+            "--json",
+            "number,title,body,labels,updatedAt,state",
+        ],
+    ]);
 });
 
 it("reads the repository from each task id and no project", async () => {

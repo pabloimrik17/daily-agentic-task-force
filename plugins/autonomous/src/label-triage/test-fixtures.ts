@@ -36,8 +36,9 @@ export function config(): AutonomousConfig {
         sessions: { tool: "claude", profile: null, binary: null },
         workspace: { root: "/home/me/WebstormProjects" },
         naming: { model: "haiku", effort: "low" },
-        runner: { grills: 1, parallel: 2, intervalMinutes: 10, updateCheckMinutes: 60 },
+        runner: { grills: 1, parallel: 2, merges: 2, intervalMinutes: 10, updateCheckMinutes: 60 },
         review: shippedReview(),
+        merge: { method: "squash", askAgainIterations: 10 },
     };
 }
 
@@ -62,8 +63,9 @@ export function task(
 
 export const inertDocumentMethods: Pick<
     Tracker,
-    "updateDescription" | "addComment" | "readComments"
+    "updateDescription" | "addComment" | "readComments" | "closeTask"
 > = {
+    closeTask: () => Promise.resolve({ ok: true, value: undefined }),
     updateDescription: () => Promise.resolve({ ok: true, value: undefined }),
     addComment: () => Promise.resolve({ ok: true, value: undefined }),
     readComments: () => Promise.resolve({ ok: true, value: [] }),

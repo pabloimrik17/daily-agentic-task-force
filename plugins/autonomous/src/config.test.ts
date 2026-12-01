@@ -57,8 +57,9 @@ const valid = () => ({
     sessions: { tool: "claude", profile: null, binary: null },
     workspace: { root: "/home/me/WebstormProjects" },
     naming: { model: "haiku", effort: "low" },
-    runner: { grills: 1, parallel: 2, intervalMinutes: 10, updateCheckMinutes: 60 },
+    runner: { grills: 1, parallel: 2, merges: 2, intervalMinutes: 10, updateCheckMinutes: 60 },
     review: structuredClone(REVIEW),
+    merge: { method: "squash", askAgainIterations: 10 },
 });
 
 const withoutOptional = (): Record<string, unknown> => {
@@ -68,6 +69,7 @@ const withoutOptional = (): Record<string, unknown> => {
     delete input.naming;
     delete input.runner;
     delete input.review;
+    delete input.merge;
     return input;
 };
 
@@ -80,12 +82,15 @@ const ALL_DEFAULTED = [
     "naming.effort",
     "runner.grills",
     "runner.parallel",
+    "runner.merges",
     "runner.intervalMinutes",
     "runner.updateCheckMinutes",
     "review.tiers",
     "review.team",
     "review.security",
     "review.external",
+    "merge.method",
+    "merge.askAgainIterations",
 ];
 const MISMATCH = "configuration does not match autonomous.config.v1: ";
 
@@ -258,8 +263,13 @@ describe("optional blocks", () => {
         expect(result.ok && result.value.runner).toEqual({
             grills: 1,
             parallel: 2,
+            merges: 2,
             intervalMinutes: 10,
             updateCheckMinutes: 60,
+        });
+        expect(result.ok && result.value.merge).toEqual({
+            method: "squash",
+            askAgainIterations: 10,
         });
     });
 
@@ -353,7 +363,14 @@ describe("optional blocks", () => {
             sessions: { tool: "claude", profile: null, binary: null },
             workspace: { root: "~/WebstormProjects" },
             naming: { model: "haiku", effort: "low" },
-            runner: { grills: 1, parallel: 2, intervalMinutes: 10, updateCheckMinutes: 60 },
+            runner: {
+                grills: 1,
+                parallel: 2,
+                merges: 2,
+                intervalMinutes: 10,
+                updateCheckMinutes: 60,
+            },
+            merge: { method: "squash", askAgainIterations: 10 },
             review: {
                 tiers: { S: { maxLines: 150, maxFiles: 5 }, M: { maxLines: 600, maxFiles: 20 } },
                 team: {
@@ -396,15 +413,17 @@ describe("optional blocks", () => {
         expect(result.ok && result.value.runner).toEqual({
             grills: 1,
             parallel: 0,
+            merges: 2,
             intervalMinutes: 10,
             updateCheckMinutes: 60,
         });
         expect(result.ok && result.defaulted).toEqual([
             ...ALL_DEFAULTED.slice(0, 6),
             "runner.grills",
+            "runner.merges",
             "runner.intervalMinutes",
             "runner.updateCheckMinutes",
-            ...ALL_DEFAULTED.slice(10),
+            ...ALL_DEFAULTED.slice(11),
         ]);
     });
 
@@ -412,6 +431,8 @@ describe("optional blocks", () => {
         [{ grills: -1 }, "$.runner.grills must be an integer >= 0"],
         [{ parallel: -1 }, "$.runner.parallel must be an integer >= 0"],
         [{ parallel: 1.5 }, "$.runner.parallel must be an integer >= 0"],
+        [{ merges: -1 }, "$.runner.merges must be an integer >= 0"],
+        [{ merges: 1.5 }, "$.runner.merges must be an integer >= 0"],
         [{ intervalMinutes: 2.5 }, "$.runner.intervalMinutes must be an integer >= 1"],
         [{ intervalMinutes: 0 }, "$.runner.intervalMinutes must be an integer >= 1"],
         [{ updateCheckMinutes: -1 }, "$.runner.updateCheckMinutes must be an integer >= 0"],
@@ -423,7 +444,10 @@ describe("optional blocks", () => {
     });
 
     it("Shipped default: no updateCheckMinutes takes 60 and is listed as defaulted", () => {
-        const input = { ...valid(), runner: { grills: 1, parallel: 2, intervalMinutes: 10 } };
+        const input = {
+            ...valid(),
+            runner: { grills: 1, parallel: 2, merges: 2, intervalMinutes: 10 },
+        };
         const result = parseConfig(input);
         expect(result.ok && result.value.runner.updateCheckMinutes).toBe(60);
         expect(result.ok && result.defaulted).toEqual(["runner.updateCheckMinutes"]);
@@ -442,13 +466,30 @@ describe("optional blocks", () => {
         expect(result.ok && result.value.runner.grills).toBe(0);
     });
 
+    it("Negative merge limit: rejects runner.merges of -1 with its path", () => {
+        const result = parseConfig({ ...valid(), runner: { ...valid().runner, merges: -1 } });
+        expect(result.ok === false && result.error).toContain("$.runner.merges");
+    });
+
+    it("accepts a merge limit of zero", () => {
+        const result = parseConfig({ ...valid(), runner: { ...valid().runner, merges: 0 } });
+        expect(result.ok && result.value.runner.merges).toBe(0);
+    });
+
     it("uses the defaults it is given", () => {
         const defaults = {
             sessions: { tool: "codex", profile: "p", binary: "b" },
             workspace: { root: "/srv" },
             naming: { model: "m", effort: "max" },
-            runner: { grills: 4, parallel: 5, intervalMinutes: 6, updateCheckMinutes: 7 },
+            runner: {
+                grills: 4,
+                parallel: 5,
+                merges: 8,
+                intervalMinutes: 6,
+                updateCheckMinutes: 7,
+            },
             review: REVIEW,
+            merge: { method: "rebase", askAgainIterations: 3 },
         };
         const result = parseConfig(withoutOptional(), defaults);
         expect(result.ok && result.value.sessions).toEqual({
@@ -460,9 +501,76 @@ describe("optional blocks", () => {
         expect(result.ok && result.value.runner).toEqual({
             grills: 4,
             parallel: 5,
+            merges: 8,
             intervalMinutes: 6,
             updateCheckMinutes: 7,
         });
+        expect(result.ok && result.value.merge).toEqual({
+            method: "rebase",
+            askAgainIterations: 3,
+        });
+    });
+});
+
+describe("the merge block", () => {
+    it("Shipped defaults: no merge block takes squash and 10 and lists both keys", () => {
+        const result = parseConfig(withoutOptional(), undefined, "/home/me");
+        expect(result.ok && result.value.merge).toEqual({
+            method: "squash",
+            askAgainIterations: 10,
+        });
+        expect(result.ok && result.defaulted.filter((key) => key.startsWith("merge."))).toEqual([
+            "merge.method",
+            "merge.askAgainIterations",
+        ]);
+    });
+
+    it("keeps the other merge default when one key is set", () => {
+        const result = parseConfig({ ...valid(), merge: { method: "rebase" } });
+        expect(result.ok && result.value.merge).toEqual({
+            method: "rebase",
+            askAgainIterations: 10,
+        });
+        expect(result.ok && result.defaulted).toEqual(["merge.askAgainIterations"]);
+    });
+
+    it.each(["merge", "squash", "rebase"])("accepts the method %s", (method) => {
+        const result = parseConfig({ ...valid(), merge: { method, askAgainIterations: 4 } });
+        expect(result.ok && result.value.merge).toEqual({ method, askAgainIterations: 4 });
+    });
+
+    it("Unknown method: rejects merge.method of fast-forward with its path", () => {
+        const result = parseConfig({ ...valid(), merge: { method: "fast-forward" } });
+        expect(result).toEqual({
+            ok: false,
+            error: `${MISMATCH}$.merge.method must be one of merge, squash, rebase`,
+        });
+    });
+
+    it.each([
+        [0, "$.merge.askAgainIterations must be an integer >= 1"],
+        [-2, "$.merge.askAgainIterations must be an integer >= 1"],
+        [1.5, "$.merge.askAgainIterations must be an integer >= 1"],
+        ["10", "$.merge.askAgainIterations must be a finite number"],
+    ])(
+        "Zero iterations: rejects merge.askAgainIterations of %j with its path",
+        (value, message) => {
+            const result = parseConfig({ ...valid(), merge: { askAgainIterations: value } });
+            expect(result).toEqual({ ok: false, error: `${MISMATCH}${message}` });
+        },
+    );
+
+    it("rejects an unknown key inside merge with its path", () => {
+        const result = parseConfig({ ...valid(), merge: { extra: true } });
+        expect(result).toEqual({
+            ok: false,
+            error: `${MISMATCH}$.merge.extra is not a recognised field`,
+        });
+    });
+
+    it("rejects a merge block that is not an object", () => {
+        const result = parseConfig({ ...valid(), merge: "squash" });
+        expect(result).toEqual({ ok: false, error: `${MISMATCH}$.merge must be an object` });
     });
 });
 
