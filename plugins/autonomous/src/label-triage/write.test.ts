@@ -1568,7 +1568,7 @@ describe("applyDerivations: Trackers can remove a label", () => {
     });
 });
 
-describe("applyDerivations: Write only with --apply, additively, with read-back", () => {
+describe("applyDerivations: Write only with --apply, additively", () => {
     it("Default is read-only: marks and removals are proposed and no CLI write is issued", async () => {
         const calls: string[] = [];
         const doubt = task("beads", "bd-1", ["nazaries"]);

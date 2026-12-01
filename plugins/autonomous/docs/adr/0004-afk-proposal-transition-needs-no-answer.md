@@ -59,3 +59,7 @@ for a stage, and later stages may refine it.
   cannot finish ends blocked and keeps `qa`. An `AFK` external review leaves `external-review` only in a
   quiet round, and one that cannot finish ends blocked and keeps
   `external-review`.
+- Leaving `ready-to-merge`, which is the merge, always waits for the human's
+  answer, whatever the autonomy: there is no way yet to trust an `AFK` agent
+  with the merge. A later decision may let an `AFK` task merge on its own
+  once such a way exists.

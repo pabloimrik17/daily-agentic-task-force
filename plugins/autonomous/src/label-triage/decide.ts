@@ -1,5 +1,6 @@
 // Ordering, capping and confidence-threshold decisions (spec label-triage,
-// "Derive labels by rule first" and "Confidence threshold per group"):
+// "Derive labels by rule first", "Judgement batches and cap" and "Confidence
+// threshold per group"):
 // deterministic for a given input so the report is reproducible, and
 // validity is checked before the confidence threshold.
 

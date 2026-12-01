@@ -29,6 +29,7 @@ describe("resolveRunnerSettings", () => {
         expect(resolveRunnerSettings(NO_FLAGS, load())).toEqual({
             grills: { value: 1, source: "default" },
             parallel: { value: 2, source: "default" },
+            merges: { value: 2, source: "default" },
             intervalMinutes: { value: 10, source: "default" },
             updateCheckMinutes: { value: 60, source: "default" },
         });
@@ -39,6 +40,7 @@ describe("resolveRunnerSettings", () => {
         expect(settings).toEqual({
             grills: { value: 1, source: "default" },
             parallel: { value: 3, source: "file" },
+            merges: { value: 2, source: "default" },
             intervalMinutes: { value: 10, source: "default" },
             updateCheckMinutes: { value: 60, source: "default" },
         });
@@ -47,14 +49,21 @@ describe("resolveRunnerSettings", () => {
     it("reports a file value equal to the shipped default as the file's", () => {
         const settings = resolveRunnerSettings(
             NO_FLAGS,
-            load({ grills: 1, parallel: 2, intervalMinutes: 10, updateCheckMinutes: 60 }),
+            load({
+                grills: 1,
+                parallel: 2,
+                merges: 2,
+                intervalMinutes: 10,
+                updateCheckMinutes: 60,
+            }),
         );
         expect([
             settings.grills.source,
             settings.parallel.source,
+            settings.merges.source,
             settings.intervalMinutes.source,
             settings.updateCheckMinutes.source,
-        ]).toEqual(["file", "file", "file", "file"]);
+        ]).toEqual(["file", "file", "file", "file", "file"]);
     });
 
     it("lets each flag replace the file and the default", () => {
@@ -62,6 +71,7 @@ describe("resolveRunnerSettings", () => {
         const expected = {
             grills: { value: 0, source: "flag" },
             parallel: { value: 1, source: "flag" },
+            merges: { value: 2, source: "default" },
             intervalMinutes: { value: 30, source: "flag" },
             updateCheckMinutes: { value: 60, source: "default" },
         };
@@ -74,6 +84,11 @@ describe("resolveRunnerSettings", () => {
     it("takes the update check cadence from the file, never from a flag", () => {
         const settings = resolveRunnerSettings(NO_FLAGS, load({ updateCheckMinutes: 0 }));
         expect(settings.updateCheckMinutes).toEqual({ value: 0, source: "file" });
+    });
+
+    it("takes the merge limit from the file, never from a flag", () => {
+        const settings = resolveRunnerSettings(NO_FLAGS, load({ merges: 0 }));
+        expect(settings.merges).toEqual({ value: 0, source: "file" });
     });
 
     it("keeps a flag of 0 for a limit instead of falling through to the file", () => {

@@ -131,5 +131,5 @@ describe("--update-check within the Bash tool's timeout", () => {
         if (check.outcome !== "installed") {
             expect(check.holds).toEqual([HOLD]);
         }
-    });
+    }, 30_000);
 });

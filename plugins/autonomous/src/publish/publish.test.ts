@@ -160,6 +160,7 @@ function fakePort(options: PortOptions = {}): FakePort {
         defaultBranch: () => call("defaultBranch", "", () => "main"),
         find: (branch) =>
             call("find", branch, () => ({ number: 7, url: PR_URL, title: "fix: the login" })),
+        findAny: unexpected("findAny"),
         ahead: unexpected("ahead"),
         commitsSince: unexpected("commitsSince"),
         emptyCommit: unexpected("emptyCommit"),
@@ -193,6 +194,7 @@ function fakePort(options: PortOptions = {}): FakePort {
         unresolve: (id) => call("unresolve", id, () => setResolved(id, false)),
         state: unexpected("state"),
         ready: unexpected("ready"),
+        merge: unexpected("merge"),
         checkRuns: unexpected("checkRuns"),
         reviews: () => call("reviews", "", () => structuredClone(fake.prReviews)),
         dismiss: (_number, review, message) =>

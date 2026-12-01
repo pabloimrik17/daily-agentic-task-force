@@ -2,7 +2,10 @@
     "data": {
         "repository": {
             "pullRequest": {
+                "state": "OPEN",
+                "mergeStateStatus": "CLEAN",
                 "isDraft": false,
+                "isMergeQueueEnabled": false,
                 "commits": {
                     "nodes": [
                         {

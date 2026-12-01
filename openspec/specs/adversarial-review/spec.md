@@ -114,7 +114,7 @@ When a human follows the review, the orchestrator SHALL show them the finding tr
 
 ### Requirement: The refutation
 
-Teammates SHALL try to refute each finding sent to fix or to defer; findings passed on or dismissed SHALL NOT be refuted. A finding SHALL survive only with its reproduction: a test that fails because of it, when a test can show it, or else the exact text it contradicts or misses beside the place that does so. For a reporter the caller names as one the refutation only advises on, the orchestrator SHALL show that reporter the outcome and its counter-evidence, and the finding SHALL survive or not as they decide; a fix check then judges a fix with no reproduction against the finding's statement.
+Teammates SHALL try to refute each finding sent to fix or to defer; findings passed on or dismissed SHALL NOT be refuted. Except as "A refutation that only advises" defines, a finding SHALL survive only with its reproduction: a test that fails because of it, when a test can show it, or else the exact text it contradicts or misses beside the place that does so.
 
 #### Scenario: Behaviour a test can show
 
@@ -125,6 +125,10 @@ Teammates SHALL try to refute each finding sent to fix or to defer; findings pas
 
 - **WHEN** the refutation finds the requirement implemented under another name
 - **THEN** the finding does not survive, and the record says why
+
+### Requirement: A refutation that only advises
+
+For a reporter the caller names as one the refutation only advises on, the orchestrator SHALL show that reporter the outcome and its counter-evidence, and the finding SHALL survive or not as they decide. A fix check SHALL then judge a fix with no reproduction against the finding's statement.
 
 #### Scenario: Advisory refutation
 

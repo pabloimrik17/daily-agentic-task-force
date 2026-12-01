@@ -2,7 +2,7 @@
 
 ### Requirement: What the caller supplies
 
-The skill SHALL take from its caller: the subject of the review, the references it is checked against, the procedure of the report, the scale of severities and its floor, the later reviews a finding can be passed on to, where the record of the findings is kept, and whether a human follows the review. A caller MAY also add human rounds and name the reporters whose findings the refutation only advises on, and MAY supply the report itself in place of its procedure. It SHALL hold no fact about a particular stage.
+The skill SHALL take from its caller: the subject of the review, the references it is checked against, the procedure of the report, the scale of severities and its floor, the later reviews a finding can be passed on to, where the record of the findings is kept, and whether a human follows the review. A caller MAY also add human rounds, name the reporters whose findings the refutation only advises on, and supply the report instead of its procedure. It SHALL hold no fact about a particular stage.
 
 #### Scenario: Verification as caller
 
@@ -21,7 +21,7 @@ The skill SHALL take from its caller: the subject of the review, the references 
 
 ### Requirement: The refutation
 
-Teammates SHALL try to refute each finding sent to fix or to defer; findings passed on or dismissed SHALL NOT be refuted. A finding SHALL survive only with its reproduction: a test that fails because of it, when a test can show it; the steps and QA evidence of a QA scenario that someone else can repeat, when the finding comes from running what the subject delivers; or else the exact text it contradicts or misses beside the place that does so. For a reporter the caller names as one the refutation only advises on, the orchestrator SHALL show that reporter the outcome and its counter-evidence, and the finding SHALL survive or not as they decide; a fix check then judges a fix with no reproduction against the finding's statement.
+Teammates SHALL try to refute each finding sent to fix or to defer; findings passed on or dismissed SHALL NOT be refuted. Except as "A refutation that only advises" defines, a finding SHALL survive only with its reproduction: a test that fails because of it, when a test can show it; the steps and QA evidence of a QA scenario that someone else can repeat, when the finding comes from running what the subject delivers; or else the exact text it contradicts or misses beside the place that does so.
 
 #### Scenario: Behaviour a test can show
 
@@ -42,11 +42,6 @@ Teammates SHALL try to refute each finding sent to fix or to defer; findings pas
 
 - **WHEN** the refutation finds the requirement implemented under another name
 - **THEN** the finding does not survive, and the record says why
-
-#### Scenario: Advisory refutation
-
-- **WHEN** the refutation finds no reproduction for a finding of a reporter the caller names as advised only, and that reporter keeps it
-- **THEN** the finding survives, goes to its fix, and its fix check judges the fix against the finding's statement
 
 ### Requirement: The fix check
 

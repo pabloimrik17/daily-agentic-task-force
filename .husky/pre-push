@@ -1,7 +1,21 @@
 # With auto-install off, mise x would run any same-named binary on PATH instead of the pinned one.
 export MISE_EXEC_AUTO_INSTALL=true MISE_AUTO_INSTALL=true
 mise x -- gitleaks git --redact -v --no-banner --log-opts="--remerge-diff HEAD --not --remotes"
-mise x -- osv-scanner scan source -L bun.lock
+# osv-scanner only reports, and only when the lockfile changed against the merge base; CI decides.
+# The hook runs under sh -e, so capture the exit status instead of letting 1 abort it.
+lockfile_changed=0
+git diff --quiet origin/main...HEAD -- bun.lock 2>/dev/null || lockfile_changed=$?
+case $lockfile_changed in
+0) ;;
+1)
+  mise x -- osv-scanner scan source -L bun.lock --config osv-scanner.toml ||
+    echo "osv-scanner reported findings or an error; the push continues and CI decides."
+  ;;
+*)
+  echo "Could not compare bun.lock with origin/main, so osv-scanner was skipped."
+  echo "Scan by hand: mise x -- osv-scanner scan source -L bun.lock --config osv-scanner.toml"
+  ;;
+esac
 # Repo-specific checks: sibling repos swap these for their own.
 bun run lint:knip
 bun run typecheck

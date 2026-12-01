@@ -201,7 +201,10 @@ interface ExternalFacts {
 }
 
 const READY_STATE: PullRequestState = {
+    state: "OPEN",
+    mergeStateStatus: "CLEAN",
     draft: false,
+    mergeQueue: false,
     head: { sha: "0ddba11", committedAt: "2026-01-01T00:00:00Z" },
     readyAt: null,
 };
@@ -226,6 +229,14 @@ export function loggingReaders(
         find: (branch) => {
             calls.push(`find:${branch}`);
             return Promise.resolve({ ok: true, value: pullRequest });
+        },
+        // The ready to merge stage's merge guards look the branch's pull request up in any state.
+        findAny: (branch) => {
+            calls.push(`findAny:${branch}`);
+            return Promise.resolve({
+                ok: true,
+                value: pullRequest === null ? null : { ...pullRequest, state: "OPEN" },
+            });
         },
         defaultBranch: () => {
             calls.push("defaultBranch");

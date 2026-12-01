@@ -1,5 +1,5 @@
 ---
-description: Run the autonomous loop's reconcile, gate, label triage, select and launch steps, or launch a supplied task, or discard an attempt, or bootstrap the label contract, or hand off the transition question of a task in grill-me, proposal, implement, verify, code-review, qa or external-review, or move an AFK task in proposal, implement, verify, code-review, qa or external-review, or save a grill-me, proposal, implementation, verification, code review, QA or external review attempt's stage summary, and a grill's definition, to its task, or open the pull request of an attempt's branch, or publish an attempt's logbook entry, or publish a code review, QA or external review attempt's findings as threads on its pull request, or publish a QA attempt's QA comment, with its evidence, on its pull request, or list the questions of the tasks marked `triage-me`, report the outcome, and ask the user the questions the run hands off
+description: Run the autonomous loop's reconcile, gate, label triage, select and launch steps, or launch a supplied task, or discard an attempt, or bootstrap the label contract, or hand off the transition question of a task in grill-me, proposal, implement, verify, code-review, qa, external-review or ready-to-merge (for ready-to-merge, the merge question), or move an AFK task in proposal, implement, verify, code-review, qa or external-review, or save a grill-me, proposal, implementation, verification, code review, QA or external review attempt's stage summary, and a grill's definition, to its task, or open the pull request of an attempt's branch, or publish an attempt's logbook entry, or publish a code review, QA or external review attempt's findings as threads on its pull request, or publish a QA attempt's QA comment, with its evidence, on its pull request, or list the questions of the tasks marked `triage-me`, report the outcome, and ask the user the questions the run hands off
 argument-hint: "[--task <source>:<id> [--stage <stage>]] [--force] [--json] [--apply] [--no-handoff] | --apply --discard <attempt> [--release-workspace] [--json] | --bootstrap-labels [--json] | --triage-questions [--json] | --apply --transition <source>:<task> [--from <stage>] [--json] | --apply --persist <attempt> [--json] | --apply --pull-request <attempt> [--title <title>] [--json] | --apply --log <attempt> [--json] | --apply --publish <attempt> [--json] | --apply --qa-comment <attempt> [--json]"
 allowed-tools: Bash(bun:*)
 ---
@@ -15,18 +15,20 @@ command only runs it, relays what it prints, and asks the user the questions
 the report hands off. The steps are `reconcile`, `capacity`, `quota-gate`,
 `label-triage`, `select` and `launch`: `reconcile` brings earlier attempts up
 to date, `capacity` counts them as slots, `select`
-chooses the next work unit and writes nothing, and `launch` starts one session
+chooses the next work unit and writes nothing, except what `--apply` lets it finish (below), and `launch` starts one session
 for it. `--task` supplies a task to `launch` in place of `label-triage` and
 `select`; `--discard` discards an attempt and runs no step. `--apply` lets the
 `label-triage` step write labels and hand off questions, which `--no-handoff`
 suppresses, and lets the `select` step mark ready for review a draft pull
 request it finds for a task in `external-review`, which it reports (without
-`--apply` the report only names the draft). The report also shows, for each task
+`--apply` the report only names the draft), and finish a task in `ready-to-merge`
+whose pull request a person merged: it closes the task, removes the label and
+removes the workspace (without `--apply` the report only lists the task as merged). The report also shows, for each task
 in `external-review` that waits for the review bots, the pull request, each
 bot's state, the checks that have not ended and the minutes left of the wait; `--bootstrap-labels` creates missing labels on every enabled
 tracker and exits instead of running the steps. `--transition` reads a task in
-`grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa` or
-`external-review`, running no step:
+`grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`,
+`external-review` or `ready-to-merge`, running no step:
 for `grill-me` it hands off the autonomy question, for an `HITL` task in
 `proposal`, `implement`, `verify`, `code-review`, `qa` or `external-review` the
 approval question (for a task in `code-review`, that the code review is ready,
@@ -35,8 +37,12 @@ with `Approve` moving it to `qa`; for one in `qa`, that the QA is ready, with
 `Approve` moves it to `wrap-up`), and an `AFK` task in `proposal` it moves to
 `implement` itself, one in `implement` to `verify`, one in `verify` to
 `code-review`, one in `code-review` to `qa`, one in `qa` to `external-review`
-and one in `external-review` to `wrap-up`, with no question. A transition into
-`external-review`, which is the one out of `qa`, marks the task's pull request
+and one in `external-review` to `wrap-up`, with no question. A task in `ready-to-merge`,
+`AFK` or `HITL`, gets the merge question once its merge guards hold (its pull
+request is open, not a draft, its base branch requires no merge queue, with no
+failed or running check, every thread resolved and a merge state of `CLEAN`), with the options `Merge` and `Later`; when
+a guard fails or cannot be read, it is refused with the reason, no question and
+exit code 3. A transition into `external-review`, which is the one out of `qa`, marks the task's pull request
 ready for review first, and is refused, with no question and exit code 3, when a
 check of the pull request's head commit has failed. The transition from
 `code-review` to `qa` marks nothing: QA runs on the draft. A task in `implement`,
@@ -97,7 +103,8 @@ task that is complete.
    moved to `implement`, `verify`, `code-review`, `qa`, `external-review` or
    `wrap-up`, and 3 means
    the task is in none of `grill-me`, `proposal`, `implement`, `verify`,
-   `code-review`, `qa` and `external-review`, a task in `proposal`, `implement`,
+   `code-review`, `qa`, `external-review` and `ready-to-merge`, the merge guards of a
+   task in `ready-to-merge` failed or could not be read, a task in `proposal`, `implement`,
    `verify`, `code-review`, `qa` or `external-review`
    has no single autonomy, its source is
    disabled, it could not be read, an open attempt of the stage the task is
@@ -158,10 +165,13 @@ task that is complete.
    `description`, all verbatim. Never reword, reorder, drop or add a question
    or an option.
 
-5. Map each chosen label back to its option's `value`. Keep a question's
+5. Map each chosen label back to its option's `value`. The merge question's
+   `Merge` has the value `merge@<head commit>` and its `Later` has the value
+   `later`, which is kept and passed on like any other value: it is how the
+   answer is recorded. Keep a question's
    answer only when every option chosen for it is one of that question's
    options with a non-null `value`. Drop a question left unanswered, answered
-   with the null-valued option (such as `Later`), answered with free text
+   with the null-valued option (such as the approval question's `Later`), answered with free text
    typed through "Other", or answered with anything else. If no answer is
    kept, end the command.
 
@@ -177,11 +187,11 @@ task that is complete.
     `transition:<source>:<task>` for a transition question; `<value>` is its
     kept value, or its kept values joined with `,`. Add `--json` when the user
     gave `--json`. Add nothing else, not even a `--force` the
-    user typed: answer mode rejects it. Relay the script's stdout and stderr
+    user typed: answer mode rejects it. For the merge question, the kept value is `merge@<head commit>` or `later`, passed as given. Relay the script's stdout and stderr
     verbatim, in a code block, followed by its exit code: 0 every answer
     applied or skipped, 3 an answer rejected or failed (such as a `verify`,
     `code-review`, `qa` or `external-review` approval the guards, the publish
-    receipt or the QA comment receipt refuse because the work is unfinished) or the
+    receipt or the QA comment receipt refuse because the work is unfinished, or a `merge@<head commit>` whose guards, head commit or merge failed) or the
     configuration could not be loaded, 1 usage or runner error. Then end the command,
     writing nothing after it.
 

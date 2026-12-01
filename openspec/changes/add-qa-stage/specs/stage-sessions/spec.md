@@ -1,18 +1,13 @@
 ## MODIFIED Requirements
 
-### Requirement: Stage contract
+### Requirement: Registered stage implementations
 
-A stage SHALL declare: its id, its emoji, its prerequisites, its prompt for a task, its agent arguments, and its completion check against the task's tracker. A stage MAY also declare a check for a round that ended without a transition; a stage that declares none never accepts the result marker outcome `round-ended`. A stage's prerequisites SHALL be checked by `launch` before anything is written, and what they read at launch MAY be given to its prompt. A stage SHALL be launchable only when an implementation is registered for its id: a declared stage with none makes `launch` wait, saying the stage has no implementation. Registering a stage SHALL require no change to `reconcile` or `launch`.
+A stage SHALL be launchable only when an implementation is registered for its id: a declared stage with none makes `launch` wait, saying the stage has no implementation. Registering a stage SHALL require no change to `reconcile` or `launch`.
 
 #### Scenario: Stage registered later
 
 - **WHEN** an implementation for `grill-me` is registered
 - **THEN** `launch` can launch `grill-me` units without any change to the steps
-
-#### Scenario: Stage without prerequisites
-
-- **WHEN** the `test` stage is launched
-- **THEN** its prerequisites hold without any check
 
 #### Scenario: Supplied task in a stage with no implementation
 
@@ -23,11 +18,6 @@ A stage SHALL declare: its id, its emoji, its prerequisites, its prompt for a ta
 
 - **WHEN** `launch` is reached with the declared stage `wrap-up`, which has no implementation
 - **THEN** `launch` waits with `stage wrap-up has no implementation` and writes nothing
-
-#### Scenario: Stage with rounds
-
-- **WHEN** the `external-review` stage is registered
-- **THEN** its contract declares both the completion check and the check of an ended round
 
 ### Requirement: Repository prerequisites of a stage
 

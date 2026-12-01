@@ -1,4 +1,4 @@
-// The wait for the review bots (spec work-selection, "Candidates and exclusions"; spec review-bots,
+// The wait for the review bots (spec work-selection, "Waiting for review bots"; spec review-bots,
 // "The pull request of a task in external-review" and "A draft pull request in external-review is
 // marked ready"; design D5). The pull request is found as the transition guards find it.
 

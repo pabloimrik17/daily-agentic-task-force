@@ -121,6 +121,13 @@ describe("execCommand", () => {
         expect(result).toEqual({ ok: true, stdout: "hello from stdin" });
     });
 
+    // The test limit is above the exec limit, so a child left waiting reports the exec timeout.
+    it("gives a child end of input when the call sends none", { timeout: 15_000 }, async () => {
+        const exec = execCommand("sh", 5_000);
+        const result = await exec(["-c", 'read line; echo "read exited $?"']);
+        expect(result).toEqual({ ok: true, stdout: "read exited 1\n" });
+    });
+
     it("reports a child that exits before draining a large input as a failure, not a crash", async () => {
         const exec = execCommand("sh");
         const result = await exec(["-c", "exit 3"], "x".repeat(4 * 1024 * 1024));

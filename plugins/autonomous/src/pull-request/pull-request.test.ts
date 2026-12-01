@@ -86,6 +86,10 @@ function fakePort(script: PortScript = {}): FakePort {
     const methods: PullRequests = {
         defaultBranch: () => act("defaultBranch", [], () => script.base ?? "main"),
         find: (branch) => act("find", [branch], () => script.found ?? null),
+        findAny: (branch) =>
+            act("findAny", [branch], () =>
+                script.found == null ? null : { ...script.found, state: "OPEN" as const },
+            ),
         ahead: (base) => act("ahead", [base], () => script.ahead ?? 1),
         commitsSince: (base, since) => act("commitsSince", [base, since], () => []),
         emptyCommit: (message) =>
@@ -120,11 +124,15 @@ function fakePort(script: PortScript = {}): FakePort {
         unresolve: (thread) => act("unresolve", [thread], () => undefined),
         state: (number) =>
             act("state", [number], () => ({
+                state: "OPEN" as const,
+                mergeStateStatus: "CLEAN",
                 draft: false,
+                mergeQueue: false,
                 head: { sha: "0ddba11", committedAt: "2026-01-01T00:00:00Z" },
                 readyAt: null,
             })),
         ready: (number) => act("ready", [number], () => undefined),
+        merge: (number, request) => act("merge", [number, request], () => undefined),
         checkRuns: (sha) => act("checkRuns", [sha], () => []),
         reviews: (number) => act("reviews", [number], () => []),
         dismiss: (number, review, message) =>

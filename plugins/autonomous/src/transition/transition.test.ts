@@ -327,7 +327,7 @@ describe("transition mode: Transition mode", () => {
         expect(calls).toEqual(["linear:readTask:DOT-110"]);
     });
 
-    it("Task not in grill-me: in none of grill-me, proposal, implement, verify, code-review, qa and external-review, no handoff and exit 3", async () => {
+    it("Task not in grill-me: in none of grill-me, proposal, implement, verify, code-review, qa, external-review and ready-to-merge, no handoff and exit 3", async () => {
         const calls: string[] = [];
         const given = linear(calls, ["personal", "AFK", "wrap-up"]);
 
@@ -346,7 +346,7 @@ describe("transition mode: Transition mode", () => {
             labels: ["personal", "AFK", "wrap-up"],
         });
         expect(report.reasons).toEqual([
-            "linear DOT-110 is in none of grill-me, proposal, implement, verify, code-review, qa and external-review (labels [personal, AFK, wrap-up])",
+            "linear DOT-110 is in none of grill-me, proposal, implement, verify, code-review, qa, external-review and ready-to-merge (labels [personal, AFK, wrap-up])",
         ]);
         expect(report).not.toHaveProperty("handoff");
         expect(exitCodeFor(report.outcome)).toBe(3);
@@ -563,7 +563,7 @@ describe("transition mode: Transition mode", () => {
 
         expect(report.outcome).toBe("not-evaluable");
         expect(report.reasons).toEqual([
-            "linear DOT-110 is in none of grill-me, proposal, implement, verify, code-review, qa and external-review (labels [personal, AFK, wrap-up])",
+            "linear DOT-110 is in none of grill-me, proposal, implement, verify, code-review, qa, external-review and ready-to-merge (labels [personal, AFK, wrap-up])",
         ]);
         expect(calls).toEqual(["linear:readTask:DOT-110"]);
     });
@@ -958,7 +958,7 @@ describe("transition mode: Transition report", () => {
                 "outcome: not-evaluable",
                 'task: linear DOT-110 → "Grill-me stage" → labels [personal, AFK, wrap-up]',
                 "reasons:",
-                "  - linear DOT-110 is in none of grill-me, proposal, implement, verify, code-review, qa and external-review (labels [personal, AFK, wrap-up])",
+                "  - linear DOT-110 is in none of grill-me, proposal, implement, verify, code-review, qa, external-review and ready-to-merge (labels [personal, AFK, wrap-up])",
             ].join("\n"),
         );
     });
@@ -1103,7 +1103,7 @@ describe("transition answers: Transition answers", () => {
         );
 
         const detail =
-            "invalid for the transition: expected one of AFK, HITL, implement, verify, code-review, qa, external-review, wrap-up";
+            "invalid for the transition: expected one of AFK, HITL, implement, verify, code-review, qa, external-review, wrap-up, merge@<head>, later";
         expect(records).toEqual([
             {
                 id: "transition:linear:DOT-110",
@@ -2089,7 +2089,7 @@ describe("transition receipt: The transition waits for the persistence receipt",
         const skipped = await answered(linear([], ["work", "AFK", "wrap-up"]), state);
 
         expect(result.reasons).toEqual([
-            "linear DOT-110 is in none of grill-me, proposal, implement, verify, code-review, qa and external-review (labels [personal, AFK, wrap-up])",
+            "linear DOT-110 is in none of grill-me, proposal, implement, verify, code-review, qa, external-review and ready-to-merge (labels [personal, AFK, wrap-up])",
         ]);
         expect(skipped.status).toBe("skipped");
     });

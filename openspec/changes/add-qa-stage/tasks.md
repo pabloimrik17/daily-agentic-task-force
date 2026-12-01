@@ -7,7 +7,7 @@
 
 ## 2. Transitions
 
-- [x] 2.1 Change the row `code-review → qa` and add `qa → external-review` to the transition table, with the approval question's text for a QA and `--from qa` (design D1). Verify with `transition.test.ts`, one test per new or changed scenario of the autonomous-run deltas "Transition mode", "Transition answers" and "Approval question" and of the label-contract deltas, every other transition test unchanged.
+- [x] 2.1 Change the row `code-review → qa` and add `qa → external-review` to the transition table, with the approval question's text for a QA and `--from qa` (design D1). Verify with `transition.test.ts`, one test per new or changed scenario of the autonomous-run deltas "Transition by stage", "Expected stage", "Task the transition cannot act on", "Transition answers", "Valid transition answers", "Approval question" and "Approval options" and of the label-contract deltas, every other transition test unchanged.
 - [x] 2.2 Keep the marking of the pull request and the check guard on the transition into `external-review`, now reached from `qa`, and make `code-review → qa` mark nothing. Verify with `transition.test.ts` and `guards.test.ts` on fakes, one test per scenario of the modified requirements on entering `external-review` and of the code-review-stage delta.
 - [x] 2.3 Guard leaving `qa`: the guards of leaving `code-review`, plus a `qa-published.json` whose digest is that of the attempt's current `qa.json` (design D6). Verify with `guards.test.ts`, one test per scenario of the requirement on leaving `qa`.
 
@@ -48,7 +48,7 @@
 
 ## 10. Documentation
 
-- [x] 10.1 Document in the README and `commands/run.md`: the QA stage (prerequisites, the plan and its check, where it runs, the QA skip and the missing-tool rule, the verdict check, findings, `HITL`, the blocked attempt, the re-attempt), the QA comment and `--qa-comment`, the seven transitions with the guard on leaving `qa`, Requirements (`gh` 2.99.0, the optional QA tools), and the upgrade notes (design Migration Plan). Update the glossary's current-state wording: the opening paragraph, QA ("It does not exist yet"), Stage label's transitions, Transition and Orchestrator. Update ADR 0007's "Until QA exists" consequence and widen ADR 0004 to leaving QA. Verify with `bun run lint:markdownlint`.
+- [x] 10.1 Document in the README and `commands/run.md`: the QA stage (prerequisites, the plan and its check, where it runs, the QA skip and the missing-tool rule, the verdict check, findings, `HITL`, the blocked attempt, the re-attempt), the QA comment and `--qa-comment`, the eight transitions with the guard on leaving `qa`, Requirements (`gh` 2.99.0, the optional QA tools), and the upgrade notes (design Migration Plan). Update the glossary's current-state wording: the opening paragraph, QA ("It does not exist yet"), Stage label's transitions, Transition and Orchestrator. Update ADR 0007's "Until QA exists" consequence and widen ADR 0004 to leaving QA. Verify with `bun run lint:markdownlint`.
 
 ## 11. Integration checks
 

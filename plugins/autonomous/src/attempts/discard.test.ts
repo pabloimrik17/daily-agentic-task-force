@@ -120,6 +120,7 @@ function fakePullRequests(script: Partial<PullRequests>, calls: string[]): PullR
             calls.push(`find ${branch}`);
             return script.find?.(branch) ?? Promise.resolve({ ok: true, value: null });
         },
+        findAny: unexpected("findAny"),
         ahead: unexpected("ahead"),
         commitsSince: unexpected("commitsSince"),
         emptyCommit: unexpected("emptyCommit"),
@@ -150,6 +151,7 @@ function fakePullRequests(script: Partial<PullRequests>, calls: string[]): PullR
         unresolve: unexpected("unresolve"),
         state: unexpected("state"),
         ready: unexpected("ready"),
+        merge: unexpected("merge"),
         checkRuns: unexpected("checkRuns"),
         reviews: unexpected("reviews"),
         dismiss: unexpected("dismiss"),

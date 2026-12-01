@@ -1,8 +1,8 @@
 ## MODIFIED Requirements
 
-### Requirement: Transition mode
+### Requirement: Transition by stage
 
-With `--transition <source>:<task>`, the run SHALL run no step: it reads the task and acts by the stage label it carries. For `grill-me` it emits a handoff with the transition question and exits 0. For `proposal`, `implement`, `verify`, `code-review`, `qa` or `external-review` with `HITL` it emits a handoff with the approval question and exits 0. For `proposal`, `implement`, `verify`, `code-review`, `qa` or `external-review` with `AFK` it applies the transition to the next stage, `implement`, `verify`, `code-review`, `qa`, `external-review` or `wrap-up`, itself, reads it back, emits no handoff and exits 0 when applied and 3 otherwise. The mode SHALL require `--apply` and MAY be combined with `--from` and `--json` only. Any other combination, or a value without `:` or with an unknown source, is a usage error. `--from <stage>` names the stage the caller expects the task to leave, `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa` or `external-review`: a task in another stage SHALL be reported with its labels, with no handoff and nothing written, and exit code 3. `--from` without `--transition`, with any other value, or given twice is a usage error. A task in none of these stages, a task in `proposal`, `implement`, `verify`, `code-review`, `qa` or `external-review` whose autonomy is missing or in conflict, a task from a disabled source, or one that cannot be read SHALL be reported with the reason, with no handoff, and exit code 3.
+For `grill-me`, transition mode SHALL emit a handoff with the transition question and exit 0. For `proposal`, `implement`, `verify`, `code-review`, `qa` or `external-review` with `HITL`, it SHALL emit a handoff with the approval question and exit 0. For those stages with `AFK`, it SHALL apply the transition to the next stage, `implement`, `verify`, `code-review`, `qa`, `external-review` or `wrap-up`, itself, read it back, emit no handoff, and exit 0 when applied and 3 otherwise.
 
 #### Scenario: Task in grill-me
 
@@ -49,26 +49,6 @@ With `--transition <source>:<task>`, the run SHALL run no step: it reads the tas
 - **WHEN** the run is invoked with `--apply --transition linear:DOT-121`, DOT-121 carries `personal`, `HITL` and `code-review`, its work is finished and its findings are published
 - **THEN** no step runs, the report carries a handoff with the approval question, nothing is written, and the process exits with code 0
 
-#### Scenario: Task not in grill-me
-
-- **WHEN** the run is invoked with `--apply --transition linear:DOT-110` and DOT-110 carries `personal`, `AFK` and `wrap-up`
-- **THEN** the report says DOT-110 is in none of `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa` and `external-review`, carries no handoff, and the process exits with code 3
-
-#### Scenario: Second run after a lost read-back
-
-- **WHEN** the run is invoked with `--apply --transition linear:DOT-121 --from implement` and DOT-121 carries `personal`, `AFK` and `verify`
-- **THEN** nothing is written, the report says DOT-121 is in `verify`, not `implement`, with its labels, carries no handoff, and the process exits with code 3
-
-#### Scenario: From names the stage the task is in
-
-- **WHEN** the run is invoked with `--apply --transition linear:DOT-121 --from verify`, DOT-121 carries `personal`, `AFK` and `verify`, and its work is finished
-- **THEN** DOT-121 carries `personal`, `AFK` and `code-review`, as without `--from`, and the process exits with code 0
-
-#### Scenario: From without transition
-
-- **WHEN** the run is invoked with `--apply --from verify` and without `--transition`
-- **THEN** the run prints a usage message and exits with code 1
-
 #### Scenario: implement not bootstrapped
 
 - **WHEN** the mode would apply the transition of an `AFK` task whose tracker has no `implement` label
@@ -88,11 +68,6 @@ With `--transition <source>:<task>`, the run SHALL run no step: it reads the tas
 
 - **WHEN** the mode would apply the transition of an `AFK` task in `qa` whose tracker has no `external-review` label
 - **THEN** nothing is written, the report names `--bootstrap-labels`, and the process exits with code 3
-
-#### Scenario: Transition without apply
-
-- **WHEN** the run is invoked with `--transition linear:DOT-110` and without `--apply`
-- **THEN** the run prints a usage message and exits with code 1
 
 #### Scenario: AFK task in external-review
 
@@ -119,19 +94,47 @@ With `--transition <source>:<task>`, the run SHALL run no step: it reads the tas
 - **WHEN** the run is invoked with `--apply --transition linear:DOT-121`, DOT-121 carries `personal`, `HITL` and `qa`, its work is finished, its findings are published and its QA comment is published
 - **THEN** no step runs, the report carries a handoff with the approval question, nothing is written, and the process exits with code 0
 
-#### Scenario: From names qa
-
-- **WHEN** the run is invoked with `--apply --transition linear:DOT-121 --from qa` and DOT-121 carries `personal`, `AFK` and `external-review`
-- **THEN** nothing is written, the report says DOT-121 is in `external-review`, not `qa`, with its labels, carries no handoff, and the process exits with code 3
-
 #### Scenario: qa not bootstrapped
 
 - **WHEN** the mode would apply the transition of an `AFK` task in `code-review` whose tracker has no `qa` label
 - **THEN** nothing is written, the report names `--bootstrap-labels`, and the process exits with code 3
 
+### Requirement: Expected stage
+
+`--from <stage>` names the stage the caller expects the task to leave: `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` or `ready-to-merge`. A task in another stage SHALL be reported with its labels, with no handoff and nothing written, and exit code 3. `--from` without `--transition`, with any other value, or given twice SHALL be a usage error.
+
+#### Scenario: Second run after a lost read-back
+
+- **WHEN** the run is invoked with `--apply --transition linear:DOT-121 --from implement` and DOT-121 carries `personal`, `AFK` and `verify`
+- **THEN** nothing is written, the report says DOT-121 is in `verify`, not `implement`, with its labels, carries no handoff, and the process exits with code 3
+
+#### Scenario: From names the stage the task is in
+
+- **WHEN** the run is invoked with `--apply --transition linear:DOT-121 --from verify`, DOT-121 carries `personal`, `AFK` and `verify`, and its work is finished
+- **THEN** DOT-121 carries `personal`, `AFK` and `code-review`, as without `--from`, and the process exits with code 0
+
+#### Scenario: From without transition
+
+- **WHEN** the run is invoked with `--apply --from verify` and without `--transition`
+- **THEN** the run prints a usage message and exits with code 1
+
+#### Scenario: From names qa
+
+- **WHEN** the run is invoked with `--apply --transition linear:DOT-121 --from qa` and DOT-121 carries `personal`, `AFK` and `external-review`
+- **THEN** nothing is written, the report says DOT-121 is in `external-review`, not `qa`, with its labels, carries no handoff, and the process exits with code 3
+
+### Requirement: Task the transition cannot act on
+
+In transition mode, a task in none of `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` and `ready-to-merge`, a task in `proposal`, `implement`, `verify`, `code-review`, `qa` or `external-review` whose autonomy is missing or in conflict, a task from a disabled source, or one that cannot be read SHALL be reported with the reason, with no handoff, and exit code 3.
+
+#### Scenario: Task not in grill-me
+
+- **WHEN** the run is invoked with `--apply --transition linear:DOT-110` and DOT-110 carries `personal`, `AFK` and `wrap-up`
+- **THEN** the report says DOT-110 is in none of `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` and `ready-to-merge`, carries no handoff, and the process exits with code 3
+
 ### Requirement: Transition answers
 
-Answer mode SHALL route an answer whose id names the transition to it, and SHALL read the task again to know which transition it answers. For a task in `grill-me`, only a single `AFK` or `HITL` is valid. For a task in `proposal`, only a single `implement` is valid. For a task in `implement`, only a single `verify` is valid. For a task in `verify`, only a single `code-review` is valid. For a task in `code-review`, only a single `qa` is valid. For a task in `qa`, only a single `external-review` is valid. For a task in `external-review`, only a single `wrap-up` is valid. Any other value, a malformed id or a disabled source is `rejected`. A task that carries none of these stages, or no longer the one the value answers, is `skipped`. A tracker lacking a label the transition adds makes the answer `failed`, naming `--bootstrap-labels`, before any write. Otherwise the transition is applied and read back; a failed write or read-back is `failed`.
+Answer mode SHALL route an answer whose id names the transition to it and read the task again to know which transition it answers. A malformed id or a disabled source is `rejected`. A task in none of `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` and `ready-to-merge`, or no longer in the one the value answers, is `skipped`.
 
 #### Scenario: Transition applied
 
@@ -163,16 +166,6 @@ Answer mode SHALL route an answer whose id names the transition to it, and SHALL
 - **WHEN** the answer `AFK` arrives for a task that no longer carries `grill-me`
 - **THEN** the answer is `skipped` and nothing is written
 
-#### Scenario: proposal not bootstrapped
-
-- **WHEN** the answer `HITL` arrives for a GitHub task whose repository has no `proposal` label
-- **THEN** the answer is `failed`, naming `--bootstrap-labels`, and the task's labels are unchanged
-
-#### Scenario: Value outside the options
-
-- **WHEN** the answer to the transition question is `grill-me`
-- **THEN** it is `rejected` and nothing is written
-
 #### Scenario: Autonomy answered for a task in proposal
 
 - **WHEN** the answer `AFK` arrives for a task carrying `HITL` and `proposal`
@@ -182,6 +175,16 @@ Answer mode SHALL route an answer whose id names the transition to it, and SHALL
 
 - **WHEN** the answer `wrap-up` arrives for a task carrying `personal`, `HITL` and `external-review` whose guards hold
 - **THEN** the answer is `applied` and the task carries `personal`, `HITL` and `wrap-up`
+
+#### Scenario: Merge answered
+
+- **WHEN** the answer `merge@4f2a9c1` arrives for a task carrying `personal`, `AFK` and `ready-to-merge` whose merge guards hold and whose pull request's head commit is `4f2a9c1`
+- **THEN** the answer is `applied`, the pull request is merged, and the task is closed and carries no `ready-to-merge`
+
+#### Scenario: Later answered for a merge
+
+- **WHEN** the answer `later` arrives for a task carrying `ready-to-merge`
+- **THEN** the answer is `applied`, nothing is merged, and the task keeps `ready-to-merge`
 
 #### Scenario: QA approved
 
@@ -193,9 +196,52 @@ Answer mode SHALL route an answer whose id names the transition to it, and SHALL
 - **WHEN** the answer `external-review` arrives for a task carrying `personal`, `HITL` and `code-review`
 - **THEN** it is `skipped` and nothing is written
 
+### Requirement: Valid transition answers
+
+A transition answer SHALL be valid only as a single value: `AFK` or `HITL` for a task in `grill-me`; `implement` in `proposal`; `verify` in `implement`; `code-review` in `verify`; `qa` in `code-review`; `external-review` in `qa`; `wrap-up` in `external-review`; `merge@<head>` or `later` in `ready-to-merge`, as the ready to merge stage defines. Any other value SHALL be `rejected`.
+
+#### Scenario: Value outside the options
+
+- **WHEN** the answer to the transition question is `grill-me`
+- **THEN** it is `rejected` and nothing is written
+
+#### Scenario: Stage value answered for a merge
+
+- **WHEN** the answer `wrap-up` arrives for a task carrying `ready-to-merge`
+- **THEN** it is `rejected` and nothing is written
+
 ### Requirement: Approval question
 
-The question for an `HITL` task in `proposal`, `implement`, `verify`, `code-review`, `qa` or `external-review` SHALL have the same id shape and step as the transition question, and the same header rule with `approval` in place of `autonomy`. Its text names the source, task id, title and labels, and says that the proposal is ready, for a task in `proposal`, that the implementation is ready, for a task in `implement`, that the verification is ready, for a task in `verify`, that the code review is ready, for a task in `code-review`, that the QA is ready, for a task in `qa`, or that the external review is ready, for a task in `external-review`. Its options SHALL be `Approve`, with the value of the next stage, `implement`, `verify`, `code-review`, `qa`, `external-review` or `wrap-up`, and `Later`, with a null value, and it SHALL accept a single choice. It SHALL NOT ask for autonomy or scope.
+The question for an `HITL` task in `proposal`, `implement`, `verify`, `code-review`, `qa` or `external-review` SHALL have the same id shape and step as the transition question, and the same header rule with `approval` in place of `autonomy`. Its text names the source, task id, title and labels, and says that the proposal, implementation, verification, code review, QA or external review is ready, for a task in each of those stages in that order.
+
+#### Scenario: Implementation ready
+
+- **WHEN** the approval question is composed for a task carrying `personal`, `HITL` and `implement`
+- **THEN** it says the implementation is ready
+
+#### Scenario: Verification ready
+
+- **WHEN** the approval question is composed for a task carrying `personal`, `HITL` and `verify`
+- **THEN** it says the verification is ready
+
+#### Scenario: Code review ready
+
+- **WHEN** the approval question is composed for a task carrying `personal`, `HITL` and `code-review`
+- **THEN** it says the code review is ready
+
+#### Scenario: External review ready
+
+- **WHEN** the approval question is composed for a task carrying `personal`, `HITL` and `external-review`
+- **THEN** it says the external review is ready
+
+#### Scenario: QA ready
+
+- **WHEN** the approval question is composed for a task carrying `personal`, `HITL` and `qa`
+- **THEN** it says the QA is ready
+
+### Requirement: Approval options
+
+The approval question's options SHALL be `Approve`, with the value of the next stage, `implement`, `verify`, `code-review`, `qa`, `external-review` or `wrap-up`, and `Later`, with a null value, and it SHALL accept a single choice. It SHALL NOT ask for autonomy or scope.
 
 #### Scenario: Options
 
@@ -207,30 +253,10 @@ The question for an `HITL` task in `proposal`, `implement`, `verify`, `code-revi
 - **WHEN** the human answers `Later`
 - **THEN** no answer is applied and the task keeps `proposal`
 
-#### Scenario: Implementation ready
+#### Scenario: Approve value per stage
 
-- **WHEN** the approval question is composed for a task carrying `personal`, `HITL` and `implement`
-- **THEN** it says the implementation is ready, and `Approve` carries the value `verify`
-
-#### Scenario: Verification ready
-
-- **WHEN** the approval question is composed for a task carrying `personal`, `HITL` and `verify`
-- **THEN** it says the verification is ready, and `Approve` carries the value `code-review`
-
-#### Scenario: Code review ready
-
-- **WHEN** the approval question is composed for a task carrying `personal`, `HITL` and `code-review`
-- **THEN** it says the code review is ready, and `Approve` carries the value `qa`
-
-#### Scenario: External review ready
-
-- **WHEN** the approval question is composed for a task carrying `personal`, `HITL` and `external-review`
-- **THEN** it says the external review is ready, and `Approve` carries the value `wrap-up`
-
-#### Scenario: QA ready
-
-- **WHEN** the approval question is composed for a task carrying `personal`, `HITL` and `qa`
-- **THEN** it says the QA is ready, and `Approve` carries the value `external-review`
+- **WHEN** the approval question is composed for a task in `proposal`, `implement`, `verify`, `code-review`, `qa` or `external-review`
+- **THEN** `Approve` carries the value `implement`, `verify`, `code-review`, `qa`, `external-review` or `wrap-up` respectively
 
 ### Requirement: Persist mode
 
@@ -486,7 +512,7 @@ With `--log <attempt-id>`, the run SHALL run no step and SHALL publish that atte
 
 ### Requirement: The transition into external-review marks the pull request ready
 
-A transition whose next stage is `external-review` SHALL mark the task's pull request ready for review before it writes any label, whichever stage the task leaves. A transition to any other stage, the one from `code-review` to `qa` included, SHALL leave the pull request as it is. A pull request already ready is left as it is. When the marking fails, nothing SHALL be written and the transition is reported as not applied, so running it again repeats the marking. A task whose workspace this machine does not hold SHALL be transitioned without the marking, and the report SHALL say so.
+A transition whose next stage is `external-review` SHALL mark the task's pull request ready for review, unless it already is, before it writes any label, whichever stage the task leaves; no other transition SHALL mark it. When the marking fails, nothing SHALL be written and the transition is reported as not applied, so running it again repeats the marking. A task whose workspace this machine does not hold SHALL be transitioned without the marking, and the report SHALL say so.
 
 #### Scenario: Code review approved
 
@@ -531,6 +557,35 @@ Transition mode and a transition answer SHALL refuse a task whose next stage is 
 
 - **WHEN** `--apply --transition linear:DOT-121` runs for an `AFK` task in `code-review` whose head commit has the check `main` with the conclusion `failure` and whose other guards hold
 - **THEN** the transition is applied, the task carries `qa` and the pull request stays a draft
+
+### Requirement: Update check at the start of a run
+
+A run in its pipeline mode, with or without `--task`, SHALL run one update check before its steps, with `--apply` when the run has it, and its steps SHALL run on the copy it runs from whatever the check finds. Answer mode, the loop's iterations, `--discard`, `--bootstrap-labels`, `--triage-questions`, `--transition`, `--persist`, `--pull-request`, `--log`, `--publish` and `--qa-comment` SHALL NOT run one.
+
+#### Scenario: Run after a release
+
+- **WHEN** the session runs 2.7.0, 2.8.0 is released, and the user runs `/autonomous:run --apply`
+- **THEN** the run installs 2.8.0, its steps run on 2.7.0, and its report shows `autonomous 2.8.0 installed (this session runs 2.7.0) · /reload-plugins to load it here`
+
+#### Scenario: Dry run after a release
+
+- **WHEN** 2.8.0 is released and the user runs `/autonomous:run` without `--apply` from 2.7.0
+- **THEN** nothing is installed and the report shows `update available: 2.7.0 → 2.8.0`
+
+#### Scenario: Answer mode
+
+- **WHEN** the agent runs the runner with `--apply --answer` after a round of questions
+- **THEN** no update check runs
+
+#### Scenario: Mode of a stage session
+
+- **WHEN** a stage session runs the runner with `--apply --persist <attempt>`
+- **THEN** no update check runs
+
+#### Scenario: Iteration of the loop
+
+- **WHEN** the loop runs an iteration
+- **THEN** the iteration runs no update check of its own; the loop runs its own between iterations
 
 ## ADDED Requirements
 

@@ -2,6 +2,7 @@
 // every `git` command names the directory with `-C`.
 
 import { CLI_TIMEOUT_MS, type Exec, execCommand } from "../exec.ts";
+import { READ_BACK_TRIES, type Wait, readUntil } from "../read-back.ts";
 import type { Result } from "../result.ts";
 import {
     type Json,
@@ -23,6 +24,7 @@ import {
     type NewThread,
     type PostedReview,
     type PullRequest,
+    type PullRequestLifecycle,
     type PullRequests,
     type PullRequestsFactory,
     type PullRequestState,
@@ -55,6 +57,7 @@ interface GitHubExecs {
     gh: Exec;
     git: Exec;
     hooked: Exec;
+    wait?: Wait; // between the reads of a merge state that is still UNKNOWN; tests pass their own
 }
 
 async function run(exec: Exec, label: string, args: string[]): Promise<Result<string>> {
@@ -93,14 +96,35 @@ function readDefaultBranch(json: unknown): string {
 }
 
 // `--head` matches the branch name alone, so a pull request from a fork with the same branch name
-// is skipped.
-function readFirstPullRequest(json: unknown): PullRequest | null {
-    const list = array(json, "output");
-    const own = list.findIndex((item, index) => {
+// is skipped: the first one listed whose head is in this repository, or -1.
+function ownIndex(list: unknown[]): number {
+    return list.findIndex((item, index) => {
         const path = `output[${index}]`;
         return !boolean(object(item, path), "isCrossRepository", path);
     });
+}
+
+function readFirstPullRequest(json: unknown): PullRequest | null {
+    const list = array(json, "output");
+    const own = ownIndex(list);
     return own === -1 ? null : readPullRequest(list[own], `output[${own}]`);
+}
+
+const LIFECYCLES: readonly PullRequestLifecycle[] = ["OPEN", "MERGED", "CLOSED"];
+
+// The newest first, as `gh pr list` orders it; a fork's pull request with the same branch name is
+// skipped as in readFirstPullRequest.
+function readFirstAnyPullRequest(
+    json: unknown,
+): (PullRequest & { state: PullRequestLifecycle }) | null {
+    const list = array(json, "output");
+    const own = ownIndex(list);
+    if (own === -1) {
+        return null;
+    }
+    const path = `output[${own}]`;
+    const state = choice(object(list[own], path), "state", path, LIFECYCLES);
+    return { ...readPullRequest(list[own], path), state };
 }
 
 function readCommentBodies(json: unknown): string[] {
@@ -557,7 +581,7 @@ async function postReview(
 // dismissal wants the numeric id instead, and the two are not interchangeable.
 
 const STATE_QUERY = `query PullRequestState(${PULL_REQUEST_VARIABLES}) {
-  ${onPullRequest(`isDraft
+  ${onPullRequest(`state mergeStateStatus isDraft isMergeQueueEnabled
     commits(last: 1) { nodes { commit { oid committedDate } } }
     timelineItems(last: 1, itemTypes: [READY_FOR_REVIEW_EVENT]) {
       nodes { ... on ReadyForReviewEvent { createdAt } }
@@ -586,7 +610,10 @@ function readState(data: Json): PullRequestState {
     const [ready] = array(events.nodes, `${path}.timelineItems.nodes`);
     const readyPath = `${path}.timelineItems.nodes[0]`;
     return {
+        state: choice(pullRequest, "state", path, LIFECYCLES),
+        mergeStateStatus: string(pullRequest, "mergeStateStatus", path),
         draft: boolean(pullRequest, "isDraft", path),
+        mergeQueue: boolean(pullRequest, "isMergeQueueEnabled", path),
         head: {
             sha: string(head, "oid", headPath),
             committedAt: string(head, "committedDate", headPath),
@@ -673,21 +700,56 @@ function listCheckRuns(gh: Exec, sha: string): Promise<Result<CheckRun[]>> {
 
 type ExternalReviewMethods = Pick<
     PullRequests,
-    "state" | "ready" | "checkRuns" | "reviews" | "dismiss"
+    "state" | "ready" | "merge" | "checkRuns" | "reviews" | "dismiss"
 >;
 
-function externalReview(gh: Exec): ExternalReviewMethods {
+// GitHub computes the merge state lazily, so an open pull request may answer UNKNOWN for a while.
+// A merged or closed one has no merge state to wait for.
+function isSettled(state: PullRequestState): boolean {
+    return state.state !== "OPEN" || state.mergeStateStatus !== "UNKNOWN";
+}
+
+// Only the merge guards wait for a merge state; every other reader takes UNKNOWN as read.
+async function readPullRequestState(
+    gh: Exec,
+    pullNumber: number,
+    settle: { wait: Wait | undefined } | null, // null: one read
+): Promise<Result<PullRequestState>> {
+    const label = `gh api graphql state ${pullNumber}`;
+    const variables = pullRequestVariables(pullNumber);
+    const read = () => graphql(gh, label, STATE_QUERY, variables, readState);
+    if (settle === null) {
+        return read();
+    }
+    const state = await readUntil(read, isSettled, settle.wait);
+    return !state.ok || isSettled(state.value)
+        ? state
+        : {
+              ok: false,
+              error: `${label}: unreadable: mergeStateStatus UNKNOWN, ${READ_BACK_TRIES}`,
+          };
+}
+
+function externalReview(gh: Exec, wait: Wait | undefined): ExternalReviewMethods {
     return {
-        state: (pullNumber) =>
-            graphql(
+        state: (pullNumber, options) =>
+            readPullRequestState(
                 gh,
-                `gh api graphql state ${pullNumber}`,
-                STATE_QUERY,
-                pullRequestVariables(pullNumber),
-                readState,
+                pullNumber,
+                options?.settleMergeState === true ? { wait } : null,
             ),
         ready: (pullNumber) =>
             runVoid(gh, `gh pr ready ${pullNumber}`, ["pr", "ready", String(pullNumber)]),
+        // No `--delete-branch`, `--auto` or `--admin`: the head is the commit the human saw.
+        merge: (pullNumber, { method, head }) =>
+            runVoid(gh, `gh pr merge ${pullNumber}`, [
+                "pr",
+                "merge",
+                String(pullNumber),
+                `--${method}`,
+                "--match-head-commit",
+                head,
+            ]),
         checkRuns: (sha) => listCheckRuns(gh, sha),
         reviews: (pullNumber) => listReviews(gh, pullNumber),
         // The review is named by its node id alone, so the pull request number is not sent.
@@ -835,7 +897,7 @@ function qaComment(gh: Exec): QaCommentMethods {
 }
 
 export function gitHubPullRequests(execs: GitHubExecs, directory: string): PullRequests {
-    const { gh, git, hooked } = execs;
+    const { gh, git, hooked, wait } = execs;
     const inDirectory = ["-C", directory];
 
     return {
@@ -853,6 +915,16 @@ export function gitHubPullRequests(execs: GitHubExecs, directory: string): PullR
                 "number,url,title,isCrossRepository",
             ]);
             return out.ok ? parseJson(label, out.value, readFirstPullRequest) : out;
+        },
+        async findAny(branch) {
+            const label = `gh pr list --head ${branch} --state all`;
+            const args = ["pr", "list", "--head", branch, "--state", "all"];
+            const out = await run(gh, label, [
+                ...args,
+                "--json",
+                "number,url,title,state,isCrossRepository",
+            ]);
+            return out.ok ? parseJson(label, out.value, readFirstAnyPullRequest) : out;
         },
         async ahead(base) {
             const fetchArgs = [...inDirectory, "fetch", "origin", base];
@@ -914,7 +986,7 @@ export function gitHubPullRequests(execs: GitHubExecs, directory: string): PullR
             return out.ok ? parseJson(label, out.value, readCommentBodies) : out;
         },
         ...reviewThreads(gh),
-        ...externalReview(gh),
+        ...externalReview(gh, wait),
         ...qaComment(gh),
     };
 }

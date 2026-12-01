@@ -1,6 +1,6 @@
-// One child-process helper shared by every CLI this plugin reaches: OpenUsage,
-// bd, gh, linear and claude. Each caller supplies its own command name and
-// gets back an `Exec` that names that command in every error message.
+// One child-process helper shared by every CLI this plugin reaches. Each
+// caller supplies its own command name and gets back an `Exec` that names that
+// command in every error message.
 
 import { type ExecFileException, execFile } from "node:child_process";
 
@@ -83,11 +83,11 @@ export function execCommand(
                     resolve(toExecResult(command, timeoutMs, error, stdout, stderr, options));
                 },
             );
-            if (input !== undefined) {
-                // A child that exits before draining its input raises EPIPE here; the execFile
-                // callback already reports that exit, so the stream error is dropped.
-                child.stdin?.on("error", () => {});
-                child.stdin?.end(input);
-            }
+            // A child that exits before draining its input raises EPIPE here; the execFile
+            // callback already reports that exit, so the stream error is dropped.
+            child.stdin?.on("error", () => {});
+            // Ended even without input: a child that reads stdin gets end of input instead of
+            // waiting on an open pipe until the timeout.
+            child.stdin?.end(input);
         });
 }

@@ -181,9 +181,9 @@ describe("iterationNotices summary line", () => {
     });
 
     it("leaves out the emoji and its space for a stage that declares none", () => {
-        const steps = [launched("ready-to-merge", "X-12")];
+        const steps = [launched("wrap-up", "X-12")];
         expect(summary(report("advance", steps))).toBe(
-            "10:40 ▶ launched ready-to-merge beads:X-12 · next 10:50",
+            "10:40 ▶ launched wrap-up beads:X-12 · next 10:50",
         );
     });
 

@@ -83,7 +83,14 @@ const PULL_REQUEST: PullRequest = {
 };
 
 const HEAD = { sha: "0ddba11", committedAt: "2026-01-01T00:00:00Z" };
-const DRAFT: PullRequestState = { draft: true, head: HEAD, readyAt: null };
+const DRAFT: PullRequestState = {
+    state: "OPEN",
+    mergeStateStatus: "DRAFT",
+    draft: true,
+    mergeQueue: false,
+    head: HEAD,
+    readyAt: null,
+};
 const READ: QaPullRequest = { base: "main", head: HEAD.sha };
 
 const TASK = workTask("linear", "DOT-121", ["personal", "AFK", "qa"], {

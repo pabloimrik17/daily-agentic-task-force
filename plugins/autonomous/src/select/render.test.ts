@@ -2,6 +2,7 @@ import { rmSync } from "node:fs";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { timeFormatter } from "../loop/time.ts";
 import { buildReport, renderJson } from "../report.ts";
 import { run } from "../review-bots/test-fixtures.ts";
 import { stateWithWorkspace } from "../transition/test-fixtures.ts";
@@ -652,3 +653,84 @@ const EMPTY_DATA: SelectData = {
     comparison: null,
     unreadable: null,
 };
+
+describe("renderSelect: a ready-to-merge task", () => {
+    const UNTIL = "2026-09-23T13:10:00.000Z";
+
+    function renderExcluded(excluded: Partial<SelectData["excluded"][number]>): string {
+        return selectStep.render({
+            step: "select",
+            tier: "code",
+            outcome: "wait",
+            reasons: ["1 " + (excluded.reason === "merged" ? "merged" : "asked later")],
+            data: {
+                ...EMPTY_DATA,
+                excluded: [
+                    {
+                        source: "linear",
+                        id: "DOT-7",
+                        title: "Merge it",
+                        reason: "asked-later",
+                        detail: null,
+                        stuck: false,
+                        scope: "personal",
+                        ...excluded,
+                    },
+                ],
+            },
+        });
+    }
+
+    it("Within the wait: the report names the end of the wait in the machine's time zone", () => {
+        const text = renderExcluded({ until: UNTIL });
+
+        expect(text).toContain("    asked later: 1");
+        expect(text).toContain(
+            `      linear → DOT-7 → Merge it → waits until ${timeFormatter()(new Date(UNTIL))}`,
+        );
+        expect(text).toContain("    - 1 asked later");
+    });
+
+    it("The end of the wait follows the time zone of the machine", () => {
+        const zone = process.env.TZ;
+        const until = new Date(UNTIL);
+        const lines: string[] = [];
+        try {
+            for (const machineZone of ["Asia/Tokyo", "America/New_York"]) {
+                process.env.TZ = machineZone;
+                const line = `waits until ${timeFormatter()(until)}`;
+                expect(renderExcluded({ until: UNTIL })).toContain(line);
+                lines.push(line);
+            }
+        } finally {
+            if (zone === undefined) {
+                delete process.env.TZ;
+            } else {
+                process.env.TZ = zone;
+            }
+        }
+
+        expect(lines[0]).not.toBe(lines[1]);
+    });
+
+    it("Merged by hand: the report says how the task was finished", () => {
+        const text = renderExcluded({
+            reason: "merged",
+            detail: "pull request #12 was merged by hand; the task is closed",
+        });
+
+        expect(text).toContain("    merged: 1");
+        expect(text).toContain(
+            "      linear → DOT-7 → Merge it → pull request #12 was merged by hand; the task is closed",
+        );
+    });
+
+    it("Merged by hand: a failure to finish is reported with its reason", () => {
+        const text = renderExcluded({
+            reason: "merged",
+            detail: "pull request #12 was merged by hand; cannot finish the task: offline; the next run tries again",
+        });
+
+        expect(text).toContain("cannot finish the task: offline; the next run tries again");
+    });
+});

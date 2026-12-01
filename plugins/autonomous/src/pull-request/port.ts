@@ -11,6 +11,17 @@ export interface PullRequest {
     title: string;
 }
 
+export type PullRequestLifecycle = "OPEN" | "MERGED" | "CLOSED";
+
+interface MergeRequest {
+    method: "merge" | "squash" | "rebase"; // the same values as MergeMethod of config.ts
+    head: string; // the full sha the human saw; `--match-head-commit` refuses any other
+}
+
+interface StateOptions {
+    settleMergeState?: boolean;
+}
+
 interface OpenRequest {
     base: string;
     branch: string;
@@ -75,6 +86,10 @@ export const MINIMUM_GH_VERSION = "2.99.0";
 export interface PullRequests {
     defaultBranch(): Promise<Result<string>>;
     find(branch: string): Promise<Result<PullRequest | null>>; // the open one; merged and closed ones never count
+    // The newest pull request of the branch in any state; `find` stays the open one.
+    findAny(
+        branch: string,
+    ): Promise<Result<(PullRequest & { state: PullRequestLifecycle }) | null>>;
     ahead(base: string): Promise<Result<number>>; // commits on HEAD that origin/<base> lacks, after fetching it
     commitsSince(base: string, since: string): Promise<Result<string[]>>; // short ids on HEAD, not on origin/<base>, without the empty commit of pull-request mode
     emptyCommit(message: string): Promise<Result<void>>;
@@ -104,8 +119,12 @@ export interface PullRequests {
     reply(thread: string, body: string): Promise<Result<void>>;
     resolve(thread: string): Promise<Result<void>>;
     unresolve(thread: string): Promise<Result<void>>;
-    state(number: number): Promise<Result<PullRequestState>>;
+    // `settleMergeState`: retry UNKNOWN of an open pull request (only the merge guards ask);
+    // without it the merge state is returned as read, at once.
+    state(number: number, options?: StateOptions): Promise<Result<PullRequestState>>;
     ready(number: number): Promise<Result<void>>; // marks a draft ready for review
+    // Never `--delete-branch`, `--auto` or `--admin`.
+    merge(number: number, request: MergeRequest): Promise<Result<void>>;
     checkRuns(sha: string): Promise<Result<CheckRun[]>>; // every check run of the commit, every page
     reviews(number: number): Promise<Result<Review[]>>; // oldest first
     dismiss(number: number, review: string, message: string): Promise<Result<void>>; // the node id names the review; the number is not sent
@@ -113,7 +132,15 @@ export interface PullRequests {
 
 // What the wait and the quiet round of external review read (design D2 of add-external-review-stage).
 export interface PullRequestState {
+    state: PullRequestLifecycle;
+    // GitHub's own verdict (CLEAN, BLOCKED, BEHIND, UNSTABLE, ...). Asked to, the port settles
+    // UNKNOWN of an open pull request with the read-back delays and reports it unreadable when it
+    // stays.
+    mergeStateStatus: string;
     draft: boolean;
+    // The base branch requires a merge queue (isMergeQueueEnabled): there `gh pr merge` queues the
+    // pull request or enables auto-merge instead of merging it.
+    mergeQueue: boolean;
     head: { sha: string; committedAt: string }; // the head commit's id and committer time, ISO 8601
     readyAt: string | null; // the last ReadyForReviewEvent; null when it never had one
 }

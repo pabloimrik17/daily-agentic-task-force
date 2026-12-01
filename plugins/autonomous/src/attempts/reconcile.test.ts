@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ConfigLoad } from "../config.ts";
+import type { Exec } from "../exec.ts";
 import { task, trackers, triageContext } from "../label-triage/test-fixtures.ts";
 import type { Trackers } from "../label-triage/trackers/tracker.ts";
 import { digestOf, FINDINGS_FILE, writePublishReceipt } from "../publish/receipt.ts";
@@ -33,6 +34,7 @@ import {
     writeJsonAtomic,
     writeRecord,
 } from "./state.ts";
+import { writeTransitioned } from "../transition/transitioned.ts";
 import { fakeSessions, record, tempState } from "./test-fixtures.ts";
 
 const AT = NOW.toISOString();
@@ -95,13 +97,15 @@ function context(options: {
     trackers: Trackers;
     apply?: boolean;
     config?: ConfigLoad;
+    git?: Exec;
 }): RunContext {
     const base = triageContext({
         trackers: options.trackers,
         args: { apply: options.apply ?? true },
         ...(options.config === undefined ? {} : { config: options.config }),
     });
-    return { ...base, io: { ...base.io, sessions: () => options.sessions, state } };
+    const git = options.git ?? base.io.git;
+    return { ...base, io: { ...base.io, sessions: () => options.sessions, state, git } };
 }
 
 async function given(...records: AttemptRecord[]): Promise<void> {
@@ -546,6 +550,268 @@ describe("reconcile: an ended round completes its attempt", () => {
             },
             action: "observed",
         });
+    });
+});
+
+const MERGE: AttemptId = "linear:DOT-121:ready-to-merge:1";
+
+describe("reconcile: a deferred merge completes its attempt", () => {
+    async function deferred(answer: string[] | null, labels = ["taken", "ready-to-merge"]) {
+        await given(
+            record({
+                id: MERGE,
+                stage: "ready-to-merge",
+                task: { source: "linear", id: "DOT-121", title: "Ready to merge" },
+            }),
+        );
+        await marker(MERGE, MERGE, "deferred");
+        if (answer !== null) {
+            await writeTransitioned(attemptDir(state, MERGE), answer, NOW, "human");
+        }
+        return trackers([], { linear: [task("linear", "DOT-121", labels)] });
+    }
+
+    const run = (fakes: Trackers, status = "idle") =>
+        reconcileStep.run(
+            context({
+                sessions: fakeSessions({
+                    observe: () => ok(seen(status)),
+                    capture: () => ok("pane"),
+                    remove: () => ok(undefined),
+                }),
+                trackers: fakes,
+            }),
+        );
+
+    it("Merge deferred: finalises the attempt, frees the slot and keeps ready-to-merge", async () => {
+        const fakes = await deferred(["later"]);
+        const result = await run(fakes);
+        expect(result.data.attempts[0]).toMatchObject({
+            marker: { ok: true },
+            state: "completed",
+            action: "finalised",
+            stageNow: "ready-to-merge",
+        });
+        expect((await stored(MERGE)).taken.removed).toBe(AT);
+        const after = await fakes.linear.readTask("DOT-121");
+        expect(after.ok && after.value.labels).toEqual(["ready-to-merge"]);
+    });
+
+    it("Deferred without a recorded answer: is not completed and is retained when its session ends", async () => {
+        const open = await deferred(null);
+        const waiting = await run(open);
+        expect(waiting.data.attempts[0]).toMatchObject({
+            marker: { ok: true },
+            action: "observed",
+        });
+        expect((await stored(MERGE)).state).toBe("started");
+        const stopped = await run(open, "stopped");
+        expect(stopped.data.attempts[0]).toMatchObject({ state: "retained", action: "retained" });
+        expect((await stored(MERGE)).retained?.reason).toBe(
+            "session stopped; deferred merge has no record of the answer later",
+        );
+    });
+
+    it("Deferred with a record of another answer: is not completed", async () => {
+        const result = await run(await deferred(["merge@4f2a9c1"]));
+        expect(result.data.attempts[0]).toMatchObject({ state: "started", action: "observed" });
+    });
+
+    it("Deferred after the task left ready-to-merge: is not completed", async () => {
+        const result = await run(await deferred(["later"], ["taken", "wrap-up"]));
+        expect(result.data.attempts[0]).toMatchObject({ state: "started", action: "observed" });
+    });
+
+    it("Deferred in a stage that asks no merge: counts the marker as absent and reports it", async () => {
+        const verify = record({ id: "linear:DOT-109:verify:1", stage: "verify" });
+        await given(verify);
+        await marker(verify.id, verify.id, "deferred");
+        const result = await run(trackers([], { linear: [task("linear", "DOT-109", ["verify"])] }));
+        expect(result.data.attempts[0]).toMatchObject({
+            state: "started",
+            marker: {
+                ok: false,
+                reason: 'result marker outcome is "deferred", expected "completed"',
+            },
+            action: "observed",
+        });
+    });
+});
+
+// What a fake `git` is asked, and how it answers: the status of the worktree, then the removal.
+function fakeGit(
+    calls: string[],
+    answers: { status?: string; statusError?: string; removalError?: string },
+): Exec {
+    return (args) => {
+        calls.push(args.join(" "));
+        if (args.includes("status")) {
+            return Promise.resolve(
+                answers.statusError === undefined
+                    ? { ok: true, stdout: answers.status ?? "" }
+                    : { ok: false, error: answers.statusError },
+            );
+        }
+        return Promise.resolve(
+            answers.removalError === undefined
+                ? { ok: true, stdout: "" }
+                : { ok: false, error: answers.removalError },
+        );
+    };
+}
+
+describe("reconcile: the workspace after a merge", () => {
+    const STATUS = `-c status.showUntrackedFiles=all -C ${PATH} status --porcelain`;
+    const REMOVAL = `-c status.showUntrackedFiles=all -C /w/dotfiles worktree remove ${PATH}`;
+
+    async function merged(outcome = "completed") {
+        await given(
+            record({
+                id: MERGE,
+                stage: "ready-to-merge",
+                task: { source: "linear", id: "DOT-121", title: "Ready to merge" },
+            }),
+        );
+        await marker(MERGE, MERGE, outcome);
+        if (outcome === "deferred") {
+            await writeTransitioned(attemptDir(state, MERGE), ["later"], NOW, "human");
+        }
+    }
+
+    const run = (git: Exec, labels = ["taken"], closed = true, apply = true) =>
+        reconcileStep.run(
+            context({
+                sessions: fakeSessions({
+                    observe: () => ok(seen("idle")),
+                    capture: () => ok("pane"),
+                    remove: () => ok(undefined),
+                }),
+                trackers: trackers([], {
+                    linear: [task("linear", "DOT-121", labels, { closed })],
+                }),
+                git,
+                apply,
+            }),
+        );
+
+    it("Finalisation after a merge: removes the clean worktree, never by force, after the session and taken", async () => {
+        await merged();
+        const calls: string[] = [];
+        const result = await run(fakeGit(calls, {}));
+        expect(calls).toEqual([STATUS, REMOVAL]);
+        expect(calls.join(" ")).not.toContain("--force");
+        expect(calls.join(" ")).not.toContain("branch");
+        expect(result.data.attempts[0]).toMatchObject({ state: "completed", action: "finalised" });
+        expect(result.data.attempts[0]?.detail).toContain("no logbook entry");
+        expect((await stored(MERGE)).taken.removed).toBe(AT);
+    });
+
+    it("Clean workspace: the report carries no note about the worktree", async () => {
+        await merged();
+        const result = await run(fakeGit([], {}));
+        expect(result.data.attempts[0]?.detail).not.toContain("workspace");
+    });
+
+    it("Workspace with changes: keeps the worktree, the attempt reads completed and the report carries a note", async () => {
+        await merged();
+        const calls: string[] = [];
+        const result = await run(fakeGit(calls, { status: "?? notes.txt\n" }));
+        expect(calls).toEqual([STATUS]);
+        expect(result.outcome).toBe("advance");
+        expect(result.data.attempts[0]).toMatchObject({ state: "completed", action: "finalised" });
+        expect(result.data.attempts[0]?.detail).toContain(
+            `workspace ${PATH} kept: it has uncommitted or untracked changes`,
+        );
+        expect((await stored(MERGE)).state).toBe("completed");
+    });
+
+    it("A removal that fails is a note and does not stop the reconcile", async () => {
+        await merged();
+        const result = await run(fakeGit([], { removalError: "git failed: worktree locked" }));
+        expect(result.outcome).toBe("advance");
+        expect(result.data.attempts[0]).toMatchObject({ state: "completed", action: "finalised" });
+        expect(result.data.attempts[0]?.detail).toContain("kept: git failed: worktree locked");
+    });
+
+    it("A status that fails is a note and the worktree is not removed", async () => {
+        await merged();
+        const calls: string[] = [];
+        const result = await run(fakeGit(calls, { statusError: "git failed: not a repository" }));
+        expect(calls).toEqual([STATUS]);
+        expect(result.data.attempts[0]?.detail).toContain("kept: git failed: not a repository");
+    });
+
+    it("removes the clean worktree once the pending cleanup clears", async () => {
+        await merged();
+        const fakes = trackers([], {
+            linear: [task("linear", "DOT-121", ["taken"], { closed: true })],
+        });
+        const calls: string[] = [];
+        const git: Exec = (args) => {
+            calls.push(args.join(" "));
+            return Promise.resolve({ ok: true, stdout: "" });
+        };
+        const again = (sessions: SessionManager) =>
+            reconcileStep.run(context({ sessions, trackers: fakes, git }));
+
+        const first = await again(
+            fakeSessions({
+                observe: () => ok(seen("idle")),
+                capture: () => ok("pane"),
+                remove: () => fail("aoe remove: busy"),
+            }),
+        );
+        expect(first.data.attempts[0]).toMatchObject({
+            state: "completed",
+            action: "cleanup-pending",
+        });
+
+        const second = await again(
+            fakeSessions({ observe: () => ok(seen("idle")), remove: () => ok(undefined) }),
+        );
+        expect(second.data.attempts[0]).toMatchObject({ action: "cleanup-cleared" });
+        expect((await stored(MERGE)).cleanup).toBeNull();
+
+        // A later run does nothing more for it.
+        const third = await again(fakeSessions({ observe: () => ok(seen("idle")) }));
+        expect(third.data.attempts[0]).toMatchObject({ action: "none", state: "completed" });
+
+        expect(calls).toContain(REMOVAL);
+    });
+
+    it("Deferred merge: keeps the worktree and runs no git command", async () => {
+        await merged("deferred");
+        const calls: string[] = [];
+        const result = await run(fakeGit(calls, {}), ["taken", "ready-to-merge"], false);
+        expect(calls).toEqual([]);
+        expect(result.data.attempts[0]).toMatchObject({ state: "completed", action: "finalised" });
+    });
+
+    it("Without --apply: writes nothing and runs no git command", async () => {
+        await merged();
+        const calls: string[] = [];
+        const result = await run(fakeGit(calls, {}), ["taken"], true, false);
+        expect(calls).toEqual([]);
+        expect(result.data.attempts[0]).toMatchObject({ state: "started", action: "finalised" });
+    });
+
+    it("A finalised attempt of another stage keeps its worktree", async () => {
+        await given(record());
+        await marker();
+        const calls: string[] = [];
+        const result = await reconcileStep.run(
+            context({
+                sessions: fakeSessions({
+                    observe: () => ok(seen("idle")),
+                    capture: () => ok("pane"),
+                    remove: () => ok(undefined),
+                }),
+                trackers: linear([]),
+                git: fakeGit(calls, {}),
+            }),
+        );
+        expect(result.data.attempts[0]?.action).toBe("finalised");
+        expect(calls).toEqual([]);
     });
 });
 

@@ -236,7 +236,7 @@ async function readTask(
     if (!listed.ok) {
         return broken(`${unit.source}: ${listed.error}`);
     }
-    const task = listed.value.find((candidate) => candidate.id === unit.id);
+    const task = listed.value.find((candidate) => candidate.id === unit.id && !candidate.closed);
     return task === undefined
         ? wait(`${unit.source}:${unit.id} is not an open task`)
         : pass({ task, reader });

@@ -2,7 +2,7 @@
 
 ### Requirement: Next stage of a task
 
-The next stage of a task SHALL be the stage label it carries: `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up` or `ready-to-merge`. A task without a stage label has no next stage and is excluded under classification. The supported stages SHALL be `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa` and `external-review`; a task whose next stage is any other is excluded as an unsupported stage.
+The next stage of a task SHALL be the stage label it carries: `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up` or `ready-to-merge`. A task without a stage label has no next stage and is excluded under classification. The supported stages SHALL be `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` and `ready-to-merge`; a task whose next stage is any other is excluded as an unsupported stage.
 
 #### Scenario: grill-me task
 
@@ -41,12 +41,17 @@ The next stage of a task SHALL be the stage label it carries: `grill-me`, `propo
 
 #### Scenario: Task in a stage declared later
 
-- **WHEN** a task carries `personal`, `AFK` and either `wrap-up` or `ready-to-merge`
-- **THEN** its next stage is that label, which is not supported
+- **WHEN** a task carries `personal`, `AFK` and `wrap-up`
+- **THEN** its next stage is `wrap-up`, which is not supported
+
+#### Scenario: Task ready to merge
+
+- **WHEN** a task carries `personal`, `AFK` and `ready-to-merge`
+- **THEN** its next stage is `ready-to-merge`, which is supported
 
 ### Requirement: Most advanced stage first
 
-Before the choice, the step SHALL keep only the candidates whose next stage is the most advanced among the candidates, in the order of the stage labels of the label contract: `grill-me`, then `proposal`, then `implement`, then `verify`, then `code-review`, then `qa`, then `external-review`. The other candidates SHALL be set aside for this run and reported as such. The rule SHALL apply whatever the scope of the candidates, in a run and in an iteration.
+Before the choice, the step SHALL keep only the candidates whose next stage is the most advanced among the candidates, in the order of the stage labels of the label contract: `grill-me`, then `proposal`, then `implement`, then `verify`, then `code-review`, then `qa`, then `external-review`, then `ready-to-merge`. The other candidates SHALL be set aside for this run and reported as such. The rule SHALL apply whatever the scope of the candidates, in a run and in an iteration.
 
 #### Scenario: Proposal over grill
 
@@ -96,4 +101,14 @@ Before the choice, the step SHALL keep only the candidates whose next stage is t
 #### Scenario: Waiting task does not hold the others back
 
 - **WHEN** a task in `external-review` is excluded as waiting for its review bots and a candidate is in `implement`
+- **THEN** the `implement` candidate is kept
+
+#### Scenario: Ready to merge before external review
+
+- **WHEN** one candidate is in `external-review` and one in `ready-to-merge`
+- **THEN** only the `ready-to-merge` candidate is kept, and the `external-review` candidate is set aside
+
+#### Scenario: Task asked later does not hold the others back
+
+- **WHEN** a task in `ready-to-merge` is excluded as asked later and a candidate is in `implement`
 - **THEN** the `implement` candidate is kept

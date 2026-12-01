@@ -1,28 +1,13 @@
+## RENAMED Requirements
+
+- FROM: `### Requirement: The seven transitions`
+- TO: `### Requirement: The eight transitions`
+
 ## MODIFIED Requirements
 
-### Requirement: A transition replaces the stage
+### Requirement: The eight transitions
 
-A transition SHALL move a task out of its stage. It adds the next stage and, when the stage decided it, the answered autonomy; then it removes the stage it leaves and, when an autonomy was answered, every other autonomy label; and it reads the task back. Labels SHALL be added before any is removed. It is the first exception to the rule that the loop never removes a label, and it removes nothing else. There SHALL be seven transitions: from `grill-me` to `proposal`, on a human's answer that sets the autonomy; from `proposal` to `implement`; from `implement` to `verify`; from `verify` to `code-review`; from `code-review` to `qa`; from `qa` to `external-review`; and from `external-review` to `wrap-up`. The last six change no autonomy.
-
-#### Scenario: Grill ends with AFK
-
-- **WHEN** a transition is applied with the answer `AFK` to a task carrying `work` and `grill-me`
-- **THEN** the task carries `work`, `AFK` and `proposal`
-
-#### Scenario: Autonomy replaced
-
-- **WHEN** a transition is applied with the answer `AFK` to a task carrying `work`, `HITL` and `grill-me`
-- **THEN** the task carries `work`, `AFK` and `proposal`, and `HITL` was removed
-
-#### Scenario: Autonomy conflict resolved
-
-- **WHEN** a transition is applied with the answer `HITL` to a task carrying `personal`, `AFK`, `HITL` and `grill-me`
-- **THEN** the task carries `personal`, `HITL` and `proposal`
-
-#### Scenario: Write cut short
-
-- **WHEN** adding `proposal` fails after `AFK` was added to a task carrying `work` and `grill-me`
-- **THEN** nothing is removed and the task still carries `grill-me`
+There SHALL be eight transitions: from `grill-me` to `proposal`, on a human's answer that sets the autonomy; from `proposal` to `implement`; from `implement` to `verify`; from `verify` to `code-review`; from `code-review` to `qa`; from `qa` to `external-review`; from `external-review` to `wrap-up`; and out of `ready-to-merge`, which is the merge. The last seven SHALL change no autonomy. The merge SHALL add no label: it removes `ready-to-merge`, only once the task's pull request reads as merged.
 
 #### Scenario: Proposal ready
 
@@ -48,6 +33,16 @@ A transition SHALL move a task out of its stage. It adds the next stage and, whe
 
 - **WHEN** the transition out of `external-review` is applied to a task carrying `personal`, `HITL` and `external-review`
 - **THEN** the task carries `personal`, `HITL` and `wrap-up`, and `external-review` was removed
+
+#### Scenario: Merged
+
+- **WHEN** the transition out of `ready-to-merge` is applied to a task carrying `personal`, `AFK` and `ready-to-merge` and its pull request reads as merged
+- **THEN** the task carries `personal` and `AFK`, no stage label was added, and `ready-to-merge` was removed
+
+#### Scenario: Merge refused
+
+- **WHEN** the merge of the pull request fails
+- **THEN** the task still carries `ready-to-merge`
 
 #### Scenario: QA done
 

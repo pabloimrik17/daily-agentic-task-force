@@ -39,6 +39,7 @@ interface AwaitedReceipt {
     stage: TransitionStage;
     attempt: AttemptId;
     receipt: string;
+    persisted: string; // what persist mode saves for an attempt of the stage
 }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -60,11 +61,16 @@ async function openAttempts(
     return { ok: true, value: open.map(({ id }) => id) };
 }
 
+// A stage that persists nothing, ready-to-merge, awaits no receipt.
 async function awaitedReceipt(
     state: string,
     ref: TaskRef,
     stage: TransitionStage,
 ): Promise<Result<AwaitedReceipt | null>> {
+    const { persisted } = transitionRow(stage);
+    if (persisted === null) {
+        return { ok: true, value: null };
+    }
     const open = await openAttempts(state, ref, stage);
     if (!open.ok) {
         return open;
@@ -72,14 +78,14 @@ async function awaitedReceipt(
     for (const id of open.value) {
         const receipt = receiptPath(attemptDir(state, id));
         if (!(await exists(receipt))) {
-            return { ok: true, value: { stage, attempt: id, receipt } };
+            return { ok: true, value: { stage, attempt: id, receipt, persisted } };
         }
     }
     return { ok: true, value: null };
 }
 
-function awaitedDetail({ stage, attempt, receipt }: AwaitedReceipt): string {
-    return `${stage} attempt ${attempt} has no persistence receipt at ${receipt}; persist its ${transitionRow(stage).persisted} with --apply --persist ${attempt}, or discard the attempt`;
+function awaitedDetail({ stage, attempt, receipt, persisted }: AwaitedReceipt): string {
+    return `${stage} attempt ${attempt} has no persistence receipt at ${receipt}; persist its ${persisted} with --apply --persist ${attempt}, or discard the attempt`;
 }
 
 export async function exists(file: string): Promise<boolean> {
