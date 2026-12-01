@@ -26,7 +26,7 @@ None.
 
 ### Modified Capabilities
 
-- `work-selection`: "Blockers, children and priority" covers GitHub blockers and the tasks a GitHub task blocks, and drops the note that GitHub dependencies were not evaluated. A new requirement, "GitHub reads that are cut short", makes a cut-short `blockedBy` or `blocking` list a failed read. "Selection report" drops the note.
+- `work-selection`: "GitHub dependencies" covers GitHub blockers and the tasks a GitHub task blocks, and drops the note that GitHub dependencies were not evaluated. A new requirement, "GitHub reads that are cut short", makes a cut-short `blockedBy` or `blocking` list a failed read. "Selection report" drops the note.
 
 ## Impact
 

@@ -21,19 +21,14 @@ A GitHub listing whose `blockedBy` or `blocking` list for a task has a `totalCou
 
 ## MODIFIED Requirements
 
-### Requirement: Blockers, children and priority
+### Requirement: GitHub dependencies
 
-For Beads, Linear and GitHub, the step SHALL read each task's open blockers and the tasks it blocks. For Beads and Linear, it SHALL also read each task's open children and its tracker priority. A blocker or child counts as open unless it is closed: in Beads, unless its status is `closed`; in Linear, unless its state is completed or canceled; in GitHub, unless its state is `CLOSED`, whatever the reason it was closed. Beads decides which tasks are blocked by its own dependency rules. For GitHub, the step SHALL read a task's blockers and the tasks it blocks from the same `gh issue list` call that lists the task, with no further call per task; an open blocker or blocked task SHALL count from any repository, including one outside `sources.github.repos`, under the id `<owner/name>#<number>`. The step SHALL read each GitHub task's sub-issues as its children, open unless closed. GitHub tasks SHALL be treated as having no tracker priority.
-
-#### Scenario: Linear blocker
-
-- **WHEN** Linear `DOT-111` is blocked by `DOT-108`, whose state is `backlog`
-- **THEN** `DOT-111` has the open blocker `DOT-108` and `DOT-108` blocks `DOT-111`
+For GitHub, the step SHALL read an open task's open blockers and the open tasks it blocks from the `gh issue list` call that lists it, with no further call per task: one is open unless its state is `CLOSED`, whatever the reason, and counts from any repository as `<owner/name>#<number>`. It SHALL read each task's sub-issues as its children, open unless closed. A closed task that still carries `ready-to-merge` SHALL have no blockers. GitHub tasks SHALL be treated as having no tracker priority.
 
 #### Scenario: GitHub task
 
 - **WHEN** GitHub is enabled
-- **THEN** each GitHub task's open blockers and the tasks it blocks are read from its listing, and the report does not say that dependencies were not evaluated for GitHub
+- **THEN** each open GitHub task's open blockers and the tasks it blocks are read from its listing, and the report does not say that dependencies were not evaluated for GitHub
 
 #### Scenario: GitHub open blocker
 
@@ -55,6 +50,11 @@ For Beads, Linear and GitHub, the step SHALL read each task's open blockers and 
 - **WHEN** GitHub `demo/one#3` is blocking `demo/one#7`, whose state is `OPEN`, and `other/elsewhere#12`, whose state is `CLOSED`
 - **THEN** `demo/one#3` blocks `demo/one#7` only
 
+#### Scenario: Closed GitHub issue still ready to merge
+
+- **WHEN** GitHub `demo/one#8` is `CLOSED` and still carries `ready-to-merge`
+- **THEN** it has no blockers and blocks no task, and no `blockedBy` or `blocking` is read for it
+
 #### Scenario: GitHub split
 
 - **WHEN** a GitHub issue carrying `personal` and `grill-me` has an open sub-issue
@@ -73,9 +73,7 @@ The text report SHALL show:
 - the selected work unit: source, id, title, next stage, autonomy (`none` for a task in `grill-me` without one), scope, explanation;
 - the machine-scope exception reason, when there is one;
 - the candidates compared;
-- the candidates set aside because a candidate at a more advanced stage exists, each with its source, id, title and stage;
-- the excluded tasks, grouped by reason, each with its source, id and title;
-- the tasks ready to close: each task excluded as split whose children are all closed.
+- the excluded tasks, grouped by reason, each with its source, id and title.
 
 The report SHALL NOT carry a note that dependencies were not evaluated for any source.
 
@@ -88,21 +86,6 @@ The report SHALL NOT carry a note that dependencies were not evaluated for any s
 
 - **WHEN** a task carrying `personal` and `grill-me` only is selected
 - **THEN** the report gives its autonomy as `none`
-
-#### Scenario: Parent ready to close
-
-- **WHEN** a task in `proposal` is excluded as split and every one of its children is closed
-- **THEN** the report lists it as ready to close, and no tracker write is issued for it
-
-#### Scenario: Parent with an open subtask
-
-- **WHEN** a task excluded as split still has an open child
-- **THEN** the report does not list it as ready to close
-
-#### Scenario: Candidate set aside in the report
-
-- **WHEN** a `grill-me` candidate is set aside because a `proposal` candidate exists
-- **THEN** the report lists it as set aside with its stage, and not among the excluded tasks
 
 #### Scenario: GitHub enabled
 

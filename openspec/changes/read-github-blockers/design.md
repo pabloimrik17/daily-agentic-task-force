@@ -46,7 +46,7 @@ Linear derives `blocks` from the other listed tasks' `blockedBy`. GitHub gives `
 
 ### D4. A cut-short list throws a `ParseError` that names the task
 
-For each listed issue and each of the two fields, when `totalCount` is higher than the number of nodes, the parser throws a `ParseError` whose message names the task (`<owner/name>#<number>`), the field, `totalCount` and the node count. `runJson` turns it into the read's error, so the step is `not-evaluable` exactly as for Linear's cap. Since the listing is `--state open`, every listed issue reaches selection, so no issue is exempt from the check, unlike Linear's closed issues.
+For each listed issue and each of the two fields, when `totalCount` is higher than the number of nodes, the parser throws a `ParseError` whose message names the task (`<owner/name>#<number>`), the field, `totalCount` and the node count. `runJson` turns it into the read's error, so the step is `not-evaluable` exactly as for Linear's cap. Since that listing is `--state open`, every issue it lists reaches selection, so none of them is exempt from the check, unlike Linear's closed issues. The closed issues that still carry `ready-to-merge`, listed by a second call since the ready-to-merge stage, are read with no blockers and so with no check.
 
 *Alternative*: page the rest with `gh api graphql`. It would add a call path for a case no configured repository has today; failing names the task, and the person can fix or split the dependencies.
 
