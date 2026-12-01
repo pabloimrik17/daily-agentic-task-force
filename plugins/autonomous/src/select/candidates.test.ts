@@ -1302,4 +1302,33 @@ describe("selectCandidates: ready to merge", () => {
         expect(await evaluate([closed], { merge: askedLater })).toEqual(empty);
         expect(await evaluate([closed], {})).toEqual(empty);
     });
+
+    it("Finish left to an open attempt: a closed task an attempt holds is left out, and the check never runs", async () => {
+        const closed = { ...merging, closed: true };
+        const held = attemptRecord({
+            id: "linear:M-1:ready-to-merge:1",
+            task: { source: "linear", id: "M-1", title: "Task M-1" },
+            stage: "ready-to-merge",
+        });
+        const checked: string[] = [];
+        const merge: MergeCheck = (task) => {
+            checked.push(task.id);
+            return Promise.resolve({
+                ok: true,
+                value: { kind: "merged", detail: "pull request #12 is merged" },
+            });
+        };
+
+        expect(await evaluate([closed], { merge, records: [held] })).toEqual({
+            ok: true,
+            value: { candidates: [], excluded: [], readyToClose: [] },
+        });
+        expect(checked).toEqual([]);
+
+        const discarded = { ...held, state: "discarded" as const };
+        expect(await evaluate([closed], { merge, records: [discarded] })).toMatchObject({
+            ok: true,
+            value: { excluded: [{ id: "M-1", reason: "merged" }] },
+        });
+    });
 });

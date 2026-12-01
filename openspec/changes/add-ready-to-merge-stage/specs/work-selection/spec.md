@@ -21,7 +21,7 @@
 
 ### Requirement: Read the tasks again
 
-The step SHALL read the open tasks of every enabled source itself, after `label-triage`, with the same sources, open states, strict validation and 120 s limit that `label-triage` uses to read them, and the closed tasks that still carry `ready-to-merge`, which only the merged-by-hand rule looks at. A read that fails SHALL make the step `not-evaluable`, with a reason naming the source and the command.
+The step SHALL read the open tasks of every enabled source itself, after `label-triage`, with the same sources, open states, strict validation and 120 s limit that `label-triage` uses to read them, and the closed tasks that still carry `ready-to-merge`, which only the merged-by-hand rule looks at, and only once no attempt holds them. A read that fails SHALL make the step `not-evaluable`, with a reason naming the source and the command.
 
 #### Scenario: Read fails after triage
 
@@ -32,6 +32,11 @@ The step SHALL read the open tasks of every enabled source itself, after `label-
 
 - **WHEN** a run with `--apply` closed a task merged by hand but failed to remove `ready-to-merge` from it
 - **THEN** the next run reads that closed task, finds its pull request merged and removes the label
+
+#### Scenario: Finish left to an open attempt
+
+- **WHEN** a merge answer closed its task but failed to remove `ready-to-merge`, and its ready-to-merge attempt still holds the task
+- **THEN** the `select` step leaves that closed task out, looks up no pull request for it and removes no workspace
 
 ### Requirement: Linear reads that reach the limit
 

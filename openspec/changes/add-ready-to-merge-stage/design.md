@@ -68,7 +68,7 @@ Alternative: store the head in the attempt's directory. Rejected: a task answere
 5. Write the record of the transition in the open attempt, as every transition does.
 6. Publish the logbook entry (D8).
 
-A failure in 1 to 4 makes the answer `failed` and stops. 5 and 6 never change the status. The task is closed before the label is removed: a failed close leaves an open task that still carries `ready-to-merge`, which the next answer, or the merged-by-hand rule (D9), finds and finishes. A failed removal leaves a closed task with the label, which selection still lists for the merged-by-hand rule (D9) alone, so the next run finishes it.
+A failure in 1 to 4 makes the answer `failed` and stops. 5 and 6 never change the status. The task is closed before the label is removed: a failed close leaves an open task that still carries `ready-to-merge`, which the next answer, or the merged-by-hand rule (D9), finds and finishes. A failed removal leaves a closed task with the label, which selection still lists for the merged-by-hand rule (D9) alone, so the next run finishes it once no attempt holds the task: while the ready-to-merge session is open, its repeated answer does.
 
 ### D6. `Later` and the marker `deferred`
 
@@ -94,7 +94,7 @@ In `select/candidates.ts`, before the asked-later check, a task in `ready-to-mer
 
 Alternative: a session that finds the merge and finishes. Rejected in the grill: nothing is left to ask.
 
-The select readers also list a closed task that still carries `ready-to-merge`, and only this rule looks at it: a finish whose label removal failed after the close is tried again by the next run, and a closed task the rule does not find merged is left out. Launch and pull-request mode take no closed task.
+The select readers also list a closed task that still carries `ready-to-merge`, and only this rule looks at it: a finish whose label removal failed after the close is tried again by the next run, and a closed task the rule does not find merged is left out. A closed task an attempt still holds is left out before the rule runs, as an open one is excluded as `open-attempt`: the session's repeated answer finishes it, and reconcile removes the workspace the session runs in, which the rule would otherwise remove under it. Launch and pull-request mode take no closed task.
 
 A task with no attempt record on this machine is not looked up: nothing names its branch. It reaches launch, where the prerequisites report a merged or missing pull request as failed, and the person closes it.
 
