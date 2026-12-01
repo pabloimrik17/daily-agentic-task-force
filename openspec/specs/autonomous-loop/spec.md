@@ -186,7 +186,7 @@ When `--notices <n>` finds no live loop, it SHALL first wait up to 10 seconds fo
 
 ### Requirement: Questions before the loop starts
 
-Before it starts the loop, `/autonomous:loop --apply` SHALL execute the step runner with `--triage-questions` once and ask every question the report lists, in the report's order, in rounds of at most 4, as `/autonomous:run` asks a run's handoff. After each round it SHALL apply that round's answers through answer mode. It SHALL start the loop when no question is left, or as soon as every question of a round is answered `Later`. When `--triage-questions` does not finish within the command's time limit, the command SHALL say so and start the loop without asking.
+Before it starts the loop, `/autonomous:loop --apply` SHALL run the step runner once with `--triage-questions` and ask every question the report lists, in the report's order, in rounds of at most 4, as `/autonomous:run` asks a run's handoff, applying each round's answers through answer mode after it. It SHALL start the loop when no question is left, or once every question of a round is answered `Later`, or as "Questions not read in time" defines.
 
 #### Scenario: Marked tasks when the loop starts
 
@@ -212,6 +212,10 @@ Before it starts the loop, `/autonomous:loop --apply` SHALL execute the step run
 
 - **WHEN** `--triage-questions` reports no marked task
 - **THEN** the command starts the loop without asking anything
+
+### Requirement: Questions not read in time
+
+When `--triage-questions` does not finish within the time limit of `/autonomous:loop --apply`, the command SHALL say so and start the loop without asking.
 
 #### Scenario: The questions are not read in time
 

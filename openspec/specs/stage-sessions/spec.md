@@ -8,17 +8,25 @@ Runs one fresh agent session per attempt to advance a task's stage, through repl
 
 ### Requirement: An attempt
 
-An attempt SHALL be one launch of a managed session for one stage of one task, identified as `<source>:<task>:<stage>:<n>`, where `n` counts the attempts of that task and stage from 1. Its record SHALL hold the task, the stage, the attempt number, its state, the time of each state change, the workspace, the session, whether `taken` was added and removed, the last observation, and any retention or pending cleanup. The record SHALL be kept outside every tracker and outside the workspace. The stages an attempt MAY name SHALL be `test` and every stage the system declares, registered or not: `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up` and `ready-to-merge`. A record of a declared stage SHALL be read whether or not the running build registers an implementation for it.
+An attempt SHALL be one launch of a managed session for one stage of one task, identified as `<source>:<task>:<stage>:<n>`, where `n` counts the attempts of that task and stage from 1.
 
 #### Scenario: Second attempt of a stage
 
 - **WHEN** Linear `DOT-109` was attempted once for `grill-me` and is launched again for it
 - **THEN** the new attempt is `linear:DOT-109:grill-me:2`
 
+### Requirement: The attempt record
+
+An attempt's record SHALL hold the task, the stage, the attempt number, its state, the time of each state change, the workspace, the session, whether `taken` was added and removed, the last observation, and any retention or pending cleanup. The record SHALL be kept outside every tracker and outside the workspace.
+
 #### Scenario: Record outside the workspace
 
 - **WHEN** an attempt is launched for a task whose worktree is `/w/repo-worktrees/feature-DOT-109`
 - **THEN** no file of the attempt is written under that worktree
+
+### Requirement: Stages an attempt names
+
+The stages an attempt MAY name SHALL be `test` and every stage the system declares, registered or not: `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up` and `ready-to-merge`. A record of a declared stage SHALL be read whether or not the running build registers an implementation for it.
 
 #### Scenario: Record of a stage this build does not implement
 
@@ -193,7 +201,7 @@ When the session cannot be removed after both proofs are present, the attempt SH
 
 ### Requirement: Retained attempts
 
-When a `started` attempt's session is `exited` or `gone` and the stage is not completed, the attempt SHALL be marked `retained`, with the reason and the time, and the last lines of the session captured into the attempt directory when the session still exists. A retained attempt SHALL keep `taken`, keep its session, and SHALL NOT be retried, relaunched or removed by any run. Every run SHALL list it until the user discards it. An attempt of a stage the running build registers no implementation for SHALL NOT be retained or finalised by that build, whatever its session reports: it is only observed, so the build that implements the stage can still finish it.
+Except as "Attempts of unimplemented stages" defines, when a `started` attempt's session is `exited` or `gone` and the stage is not completed, the attempt SHALL be marked `retained`, with the reason and the time, and the session's last lines captured into the attempt directory when the session still exists. A retained attempt SHALL keep `taken` and its session, and SHALL NOT be retried, relaunched or removed by any run. Every run SHALL list it until the user discards it.
 
 #### Scenario: Session exited without result
 
@@ -204,6 +212,10 @@ When a `started` attempt's session is `exited` or `gone` and the stage is not co
 
 - **WHEN** a run reconciles a retained attempt
 - **THEN** it is listed in the report and nothing changes
+
+### Requirement: Attempts of unimplemented stages
+
+An attempt of a stage the running build registers no implementation for SHALL NOT be retained or finalised by that build, whatever its session reports: it is only observed, so the build that implements the stage can still finish it.
 
 #### Scenario: Ended session of a stage this build does not implement
 
@@ -273,7 +285,7 @@ An attempt SHALL be open when it is `pending`, `created`, `started` or `retained
 
 ### Requirement: The launch step
 
-`/autonomous:run` SHALL run a `launch` step last, after `select`. It SHALL take the selected work unit and, before anything else, check that the stage has an implementation, that a repository is inferred, that the stage's prerequisites hold for the task and that repository, that the task read again from its tracker carries no `taken`, and that no attempt of the task is open. A failed precondition SHALL make the step `wait` with that reason. Without `--apply` the step SHALL report what it would launch and `advance`.
+`/autonomous:run` SHALL run a `launch` step last, after `select`. It SHALL take the selected work unit and first check that the stage has an implementation, a repository is inferred, the stage's prerequisites hold for the task and that repository, the task read again from its tracker carries no `taken`, and no attempt of the task is open. A failed precondition SHALL make the step `wait` with that reason. Without `--apply` the step SHALL report what it would launch and `advance`.
 
 #### Scenario: Stage without implementation
 
@@ -390,17 +402,26 @@ The runner SHALL act only on sessions whose id is recorded in an attempt. It SHA
 
 ### Requirement: Stage contract
 
-A stage SHALL declare: its id, its emoji, its prerequisites, its prompt for a task, its agent arguments, and its completion check against the task's tracker. A stage MAY also declare a check for a round that ended without a transition; a stage that declares none never accepts the result marker outcome `round-ended`. A stage's prerequisites SHALL be checked by `launch` before anything is written, and what they read at launch MAY be given to its prompt. A stage SHALL be launchable only when an implementation is registered for its id: a declared stage with none makes `launch` wait, saying the stage has no implementation. Registering a stage SHALL require no change to `reconcile` or `launch`.
-
-#### Scenario: Stage registered later
-
-- **WHEN** an implementation for `grill-me` is registered
-- **THEN** `launch` can launch `grill-me` units without any change to the steps
+A stage SHALL declare: its id, its emoji, its prerequisites, its prompt for a task, its agent arguments, and its completion check against the task's tracker. A stage MAY also declare a check for a round that ended without a transition; a stage that declares none never accepts the result marker outcome `round-ended`. A stage's prerequisites SHALL be checked by `launch` before anything is written, and what they read at launch MAY be given to its prompt.
 
 #### Scenario: Stage without prerequisites
 
 - **WHEN** the `test` stage is launched
 - **THEN** its prerequisites hold without any check
+
+#### Scenario: Stage with rounds
+
+- **WHEN** the `external-review` stage is registered
+- **THEN** its contract declares both the completion check and the check of an ended round
+
+### Requirement: Registered stage implementations
+
+A stage SHALL be launchable only when an implementation is registered for its id: a declared stage with none makes `launch` wait, saying the stage has no implementation. Registering a stage SHALL require no change to `reconcile` or `launch`.
+
+#### Scenario: Stage registered later
+
+- **WHEN** an implementation for `grill-me` is registered
+- **THEN** `launch` can launch `grill-me` units without any change to the steps
 
 #### Scenario: Supplied task in a stage with no implementation
 
@@ -411,11 +432,6 @@ A stage SHALL declare: its id, its emoji, its prerequisites, its prompt for a ta
 
 - **WHEN** `launch` is reached with the declared stage `qa`, which has no implementation
 - **THEN** `launch` waits with `stage qa has no implementation` and writes nothing
-
-#### Scenario: Stage with rounds
-
-- **WHEN** the `external-review` stage is registered
-- **THEN** its contract declares both the completion check and the check of an ended round
 
 ### Requirement: The test stage
 

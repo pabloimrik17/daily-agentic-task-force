@@ -1,4 +1,4 @@
-// The registered stages (spec stage-sessions, "Stage contract"; design D6):
+// The registered stages (spec stage-sessions, "Registered stage implementations"; design D6):
 // what `launch` consults. A stage selected but absent here is reported as
 // waiting for an implementation.
 

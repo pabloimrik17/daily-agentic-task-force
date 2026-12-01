@@ -60,19 +60,17 @@ The prompt file SHALL contain, after the shared frame, the bodies of the install
 
 ### Requirement: The grill-me closing order
 
-The prompt SHALL tell the agent to end the stage in this order:
+The prompt SHALL tell the agent to close in this order:
 
 1. confirm the definition and any split with the human;
 2. commit and push documentation;
-3. write `definition.md` and `stage-summary.md`, and create subtasks;
+3. write `definition.md` and `stage-summary.md`; create subtasks;
 4. run persist mode;
-5. show the ticket's URL, or its id when the ticket has no URL;
+5. show the ticket's URL, or its id if it has none;
 6. run the transition;
-7. run pull-request mode, with a title in the repository's conventions;
-8. write `logbook-entry.md` and run log mode, unless pull-request mode reported that the task needs no pull request;
+7. run pull-request mode, titled in the repository's conventions;
+8. write `logbook-entry.md` and run log mode, unless step 7 reported no pull request is needed;
 9. write the result marker.
-
-It SHALL forbid preparing a proposal in the same session.
 
 #### Scenario: Commands named
 
@@ -93,6 +91,15 @@ It SHALL forbid preparing a proposal in the same session.
 
 - **WHEN** a grill-me prompt is written
 - **THEN** it gives the path of `logbook-entry.md`, the four required sections, the limit of 300 words, and says that each decision is marked as the agent's or the human's and that Next stage links the task's stage summary without repeating it
+
+### Requirement: No proposal in the grill-me session
+
+The grill-me prompt SHALL forbid preparing a proposal in the same session.
+
+#### Scenario: Proposal forbidden
+
+- **WHEN** a grill-me prompt is written
+- **THEN** it forbids preparing a proposal in the same session
 
 ### Requirement: The definition proposes the autonomy
 

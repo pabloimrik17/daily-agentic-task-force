@@ -25,7 +25,7 @@ async function labelsOf(
     return read.ok ? read.value.labels : [];
 }
 
-describe("answers to triage questions: Apply answers to triage questions", () => {
+describe("answers to triage questions: Apply answers to triage questions, Labels an answer writes, Answers that are not applied, Writing an answer", () => {
     afterEach(() => {
         vi.useRealTimers();
     });

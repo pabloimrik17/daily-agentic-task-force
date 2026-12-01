@@ -51,9 +51,7 @@ The run SHALL execute its steps in a fixed order: `reconcile`, `capacity`, `quot
 
 ### Requirement: Run report
 
-With `--json`, the run SHALL print a single JSON document identified by `schema: "autonomous.run.v2"`, containing the start time, the result of every executed step (step id, tier, outcome, reasons, data) and the run outcome. Step data SHALL name the label groups `scope`, `autonomy` and `stage`. Without `--json`, it SHALL print a pre-rendered text report of the same information. The report SHALL carry a `handoff` only as the handoff requirement defines; otherwise it carries none.
-
-With `--bootstrap-labels`, the run SHALL instead print the bootstrap report. With `--json`, it is a single JSON document identified by `schema: "autonomous.bootstrap.v1"`, containing the start time, the outcome and, per source, the labels created, recoloured, present and failed; when the configuration cannot be loaded, it contains no sources and holds the configuration path and the error instead. Without `--json`, it is a text report of the same information, except that a configuration that cannot be loaded is reported on stderr only.
+With `--json`, the run SHALL print one JSON document identified by `schema: "autonomous.run.v2"`, holding the start time, the result of every executed step (step id, tier, outcome, reasons, data) and the run outcome. Step data SHALL name the label groups `scope`, `autonomy` and `stage`. Without `--json`, it SHALL print a pre-rendered text report of the same information. The report SHALL carry a `handoff` only as the handoff requirement defines; otherwise it carries none.
 
 #### Scenario: JSON report
 
@@ -65,15 +63,24 @@ With `--bootstrap-labels`, the run SHALL instead print the bootstrap report. Wit
 - **WHEN** the run is invoked without `--json`, `--bootstrap-labels`, `--answer` or `--transition`
 - **THEN** stdout contains a readable report listing each executed step, its outcome and its reasons
 
+#### Scenario: Triage data groups
+
+- **WHEN** the run is invoked with `--json` and `label-triage` runs
+- **THEN** the step's counts per group are keyed `scope`, `autonomy` and `stage`, and no key is named `entry`
+
+### Requirement: Bootstrap mode report
+
+With `--bootstrap-labels`, the run SHALL print the bootstrap report instead: with `--json`, one JSON document identified by `schema: "autonomous.bootstrap.v1"`, holding the start time, the outcome and, per source, the labels created, recoloured, present and failed; without it, a text report of the same information. When the configuration cannot be loaded, the JSON document SHALL hold the configuration path and the error in place of sources, and the text report SHALL report it on stderr only.
+
 #### Scenario: Bootstrap JSON report
 
 - **WHEN** the run is invoked with `--bootstrap-labels --json`
 - **THEN** stdout contains exactly one JSON document with `schema` equal to `autonomous.bootstrap.v1`, listing per enabled source the labels created, recoloured, present and failed
 
-#### Scenario: Triage data groups
+#### Scenario: Bootstrap configuration unreadable
 
-- **WHEN** the run is invoked with `--json` and `label-triage` runs
-- **THEN** the step's counts per group are keyed `scope`, `autonomy` and `stage`, and no key is named `entry`
+- **WHEN** the run is invoked with `--bootstrap-labels --json` and the configuration cannot be loaded
+- **THEN** the JSON document holds no sources, and holds the configuration path and the error
 
 ### Requirement: Exit code reflects the outcome
 
@@ -91,24 +98,30 @@ The run SHALL exit with 0 for `advance`, 2 for `wait` and 3 for `not-evaluable`.
 
 ### Requirement: The command does not reinterpret the report
 
-The command SHALL relay the runner's output as-is and SHALL act only on a `handoff` the report carries. When the report carries no `handoff`, the agent SHALL take no further action. When it carries one and the agent can ask the user, the agent SHALL run a single round:
-
-1. Ask every question of the handoff in one round, with the header, question text, option labels and descriptions, and multi-choice setting as given, never rewording, reordering or adding to them.
-2. Keep an answer only when every option chosen for it is one of that question's options with a non-null value, and turn each kept answer into `--answer <id>=<value>[,<value>]` from those values. An answer that chooses the null-valued option, or anything else, free text included, is not passed on.
-3. When at least one answer was kept, run the runner once with `--apply`, the kept answers, and `--json` when the user gave it; relay its output as-is.
-4. End.
-
-When no answer is kept, or the agent cannot ask the user, the agent SHALL end after relaying the first report. The agent SHALL NOT ask a second round, compose a question or an option, retry an answer, or pass an answer the user did not give.
+The command SHALL relay the runner's output as-is and SHALL act only on a `handoff` the report carries. When the report carries no `handoff`, the agent SHALL take no further action. When no answer is kept, or the agent cannot ask the user, the agent SHALL end after relaying the first report. The agent SHALL NOT ask a second round, compose a question or an option, retry an answer, or pass an answer the user did not give.
 
 #### Scenario: Report without handoff
 
 - **WHEN** the runner finishes without a `handoff`
 - **THEN** the agent shows the report and ends the command
 
+#### Scenario: Nobody to ask
+
+- **WHEN** the report carries a handoff and the session cannot ask the user
+- **THEN** the agent shows the report and ends the command without running the answer mode
+
+### Requirement: Single handoff round
+
+When the report carries a `handoff` and the agent can ask the user, the agent SHALL run a single round. It SHALL ask every question of the handoff in one round, with the header, question text, option labels and descriptions, and multi-choice setting as given, never rewording, reordering or adding to them. When at least one answer was kept, it SHALL run the runner once with `--apply`, the kept answers, and `--json` when the user gave it, relay its output as-is, and end.
+
 #### Scenario: Handoff answered
 
 - **WHEN** the report carries a handoff with two questions and the user picks an option for each
 - **THEN** the agent runs the runner once in answer mode with both answers, relays that report and ends
+
+### Requirement: Kept answers
+
+The agent SHALL keep an answer only when every option chosen for it is one of that question's options with a non-null value, and SHALL turn each kept answer into `--answer <id>=<value>[,<value>]` from those values. An answer that chooses the null-valued option, or anything else, free text included, SHALL NOT be passed on.
 
 #### Scenario: Free-text answer
 
@@ -120,14 +133,9 @@ When no answer is kept, or the agent cannot ask the user, the agent SHALL end af
 - **WHEN** the user chooses the option whose value is null
 - **THEN** no `--answer` is passed for that question
 
-#### Scenario: Nobody to ask
-
-- **WHEN** the report carries a handoff and the session cannot ask the user
-- **THEN** the agent shows the report and ends the command without running the answer mode
-
 ### Requirement: Label bootstrap mode
 
-With `--bootstrap-labels`, the run SHALL execute only the label bootstrap of the label contract and exit; no step runs. The flag MAY be combined with `--json` only; any other flag with it is a usage error. The exit code SHALL be 0 when every enabled source has every contract label present, created or recoloured, 3 when the configuration cannot be loaded, any source was not evaluable, or any label could not be created or recoloured, and 1 for a usage error or a failure of the runner itself. The report SHALL list, per source, the labels created, recoloured, present and failed.
+With `--bootstrap-labels`, the run SHALL execute only the label bootstrap of the label contract, print the bootstrap report and exit; no step runs. The flag MAY be combined with `--json` only; any other flag is a usage error. The exit code SHALL be 0 when every enabled source has every contract label present, created or recoloured; 3 when the configuration cannot be loaded, any source was not evaluable, or any label could not be created or recoloured; 1 for a usage error or a runner failure.
 
 #### Scenario: Bootstrap only
 
@@ -165,16 +173,7 @@ The run SHALL accept `--apply` and pass it to every step. Neither a step nor ans
 
 ### Requirement: Handoff of questions for the human
 
-A run SHALL emit the report's `handoff` only when it was invoked with `--apply`, without `--no-handoff`, and at least one executed step contributed a question. The `handoff` SHALL hold `questions`, at most 4 of them, and `remaining`, the number of contributed questions left out. Questions SHALL be taken in step order and, within a step, in that step's own order. Each question SHALL carry:
-
-- `id`: an identifier that names the step and the question's target, and is unique within the handoff;
-- `step`: the id of the step that contributed it;
-- `header`: at most 12 characters;
-- `question`: the question text;
-- `options`: two to four entries, each a `label` shown to the human, a `value` passed back as the answer, and a `description`;
-- `multiSelect`: whether several options may be chosen.
-
-Every question SHALL include exactly one option whose `value` is null, meaning "no answer for now"; choosing it answers nothing. The run SHALL compose every part of a question itself; nothing in a question is left for the command to write. A question left out of the handoff SHALL still appear in its step's own report. With `--json` the handoff is the report's `handoff` field. Without `--json` the text report SHALL end with one line made of `handoff: ` and the same handoff as a single-line JSON document. A run that emits no handoff SHALL carry neither the field nor that line.
+A run SHALL emit the report's `handoff` only when it was invoked with `--apply`, without `--no-handoff`, and at least one executed step contributed a question. The `handoff` SHALL hold `questions`, at most 4 of them, and `remaining`, the number of contributed questions left out. Questions SHALL be taken in step order and, within a step, in that step's own order. A question left out of the handoff SHALL still appear in its step's own report.
 
 #### Scenario: Apply run with questions
 
@@ -190,6 +189,28 @@ Every question SHALL include exactly one option whose `value` is null, meaning "
 
 - **WHEN** a run is invoked with `--apply --no-handoff` and leaves questions for the human
 - **THEN** the report carries no `handoff`
+
+### Requirement: Handoff question fields
+
+Each handoff question SHALL carry `id`, an identifier that names the step and the question's target and is unique within the handoff; `step`, the id of the step that contributed it; `header`, at most 12 characters; `question`, the question text; `options`, two to four entries, each a `label` shown to the human, a `value` passed back as the answer, and a `description`; and `multiSelect`, whether several options may be chosen.
+
+#### Scenario: Question fields
+
+- **WHEN** a step contributes a question to the handoff
+- **THEN** the question carries `id`, `step`, a `header` of at most 12 characters, `question`, two to four `options` and `multiSelect`
+
+### Requirement: No-answer option
+
+Every handoff question SHALL include exactly one option whose `value` is null, meaning "no answer for now"; choosing it answers nothing. The run SHALL compose every part of a question itself; nothing in a question is left for the command to write.
+
+#### Scenario: Null option
+
+- **WHEN** a handoff question is emitted
+- **THEN** exactly one of its options has a null `value`, and every label, value and description is already written
+
+### Requirement: Handoff placement
+
+With `--json` the handoff is the report's `handoff` field. Without `--json` the text report SHALL end with one line made of `handoff: ` and the same handoff as a single-line JSON document. A run that emits no handoff SHALL carry neither the field nor that line.
 
 #### Scenario: Text report
 
@@ -212,24 +233,7 @@ The run SHALL accept `--no-handoff`, which prevents the report from carrying a `
 
 ### Requirement: Answer mode
 
-With one or more `--answer <id>=<value>[,<value>]` arguments, the run SHALL apply those answers and exit, and no step SHALL run. It needs neither quota nor a judgement. Answer mode SHALL require `--apply` and MAY be combined with `--json` only; `--answer` without `--apply`, with any other flag, with a value missing, or with the same id twice is a usage error. The run SHALL route each answer to the step or the transition its id names, and that step or the transition SHALL validate the answer and apply it under its own rules.
-
-Each answer SHALL be reported with its id, its labels, a status and a detail:
-
-| Status     | When                                                                                            |
-| ---------- | ----------------------------------------------------------------------------------------------- |
-| `applied`  | the answer was written and confirmed                                                            |
-| `skipped`  | its target no longer needs it                                                                   |
-| `rejected` | it is not valid for its question: unknown step or target, or a value the question does not accept |
-| `failed`   | a read or write failed                                                                          |
-
-With `--json` the report SHALL be one JSON document identified by `schema: "autonomous.answers.v1"`, holding the start time, the outcome and one entry per answer. Without `--json` it is a text report of the same information. When the configuration cannot be loaded, the error SHALL be printed on stderr and, with `--json`, the document SHALL hold the configuration path and the error and no answers. The answer report SHALL never carry a `handoff`.
-
-The exit code SHALL be:
-
-- 0 when every answer is applied or skipped;
-- 3 when any answer is rejected or failed, or the configuration cannot be loaded;
-- 1 for a usage error or a failure of the runner itself.
+With one or more `--answer <id>=<value>[,<value>]` arguments, the run SHALL apply those answers and exit; no step SHALL run. It needs neither quota nor a judgement. Answer mode SHALL require `--apply` and MAY be combined with `--json` only; `--answer` without `--apply`, with any other flag, with a value missing, or with the same id twice is a usage error. The run SHALL route each answer to the step or the transition its id names, which SHALL validate and apply it under its own rules.
 
 #### Scenario: Answers applied
 
@@ -246,15 +250,37 @@ The exit code SHALL be:
 - **WHEN** an answer's id names no step of the run and not the transition
 - **THEN** that answer is reported as `rejected`, the other answers are still processed, and the process exits with code 3
 
+#### Scenario: Transition answer
+
+- **WHEN** the run is invoked with `--apply --answer transition:linear:DOT-110=AFK` and DOT-110 still carries `grill-me`
+- **THEN** the transition is applied, the answer is reported as `applied` and the process exits with code 0
+
+### Requirement: Answer statuses
+
+Each answer SHALL be reported with its id, its labels, a status and a detail. The status SHALL be `applied` when the answer was written and confirmed; `skipped` when its target no longer needs it; `rejected` when it is not valid for its question: unknown step or target, or a value the question does not accept; `failed` when a read or write failed.
+
+#### Scenario: Target no longer needs the answer
+
+- **WHEN** an answer arrives whose target no longer needs it
+- **THEN** that answer is reported as `skipped` with its id, its labels and a detail
+
+### Requirement: Answer report
+
+With `--json` the answer report SHALL be one JSON document identified by `schema: "autonomous.answers.v1"`, holding the start time, the outcome and one entry per answer. Without `--json` it is a text report of the same information. When the configuration cannot be loaded, the error SHALL be printed on stderr and, with `--json`, the document SHALL hold the configuration path and the error and no answers. The answer report SHALL never carry a `handoff`.
+
 #### Scenario: Answer JSON report
 
 - **WHEN** the run is invoked with `--apply --json` and one `--answer`
 - **THEN** stdout contains exactly one JSON document with `schema` equal to `autonomous.answers.v1` and no `handoff`
 
-#### Scenario: Transition answer
+### Requirement: Answer exit code
 
-- **WHEN** the run is invoked with `--apply --answer transition:linear:DOT-110=AFK` and DOT-110 still carries `grill-me`
-- **THEN** the transition is applied, the answer is reported as `applied` and the process exits with code 0
+In answer mode the exit code SHALL be 0 when every answer is applied or skipped; 3 when any answer is rejected or failed, or the configuration cannot be loaded; 1 for a usage error or a failure of the runner itself.
+
+#### Scenario: Answer configuration unreadable
+
+- **WHEN** the run is invoked with `--apply --answer <id>=HITL` and the configuration cannot be loaded
+- **THEN** the error is printed on stderr and the process exits with code 3
 
 ### Requirement: Supplied task flags
 
@@ -296,7 +322,16 @@ With `--discard <attempt-id>`, the run SHALL discard that attempt and exit, and 
 
 ### Requirement: Transition mode
 
-With `--transition <source>:<task>`, the run SHALL run no step: it reads the task and acts by the stage label it carries. For `grill-me` it emits a handoff with the transition question and exits 0. For `proposal`, `implement`, `verify`, `code-review` or `external-review` with `HITL` it emits a handoff with the approval question and exits 0. For `proposal`, `implement`, `verify`, `code-review` or `external-review` with `AFK` it applies the transition to the next stage, `implement`, `verify`, `code-review`, `external-review` or `wrap-up`, itself, reads it back, emits no handoff and exits 0 when applied and 3 otherwise. For `ready-to-merge`, whatever the autonomy, it checks the ready to merge prerequisites again and either emits a handoff with the merge question and exits 0, or reports the one that failed, with no handoff, and exits 3. The mode SHALL require `--apply` and MAY be combined with `--from` and `--json` only. Any other combination, or a value without `:` or with an unknown source, is a usage error. `--from <stage>` names the stage the caller expects the task to leave, `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `external-review` or `ready-to-merge`: a task in another stage SHALL be reported with its labels, with no handoff and nothing written, and exit code 3. `--from` without `--transition`, with any other value, or given twice is a usage error. A task in none of these stages, a task in `proposal`, `implement`, `verify`, `code-review` or `external-review` whose autonomy is missing or in conflict, a task from a disabled source, or one that cannot be read SHALL be reported with the reason, with no handoff, and exit code 3.
+With `--transition <source>:<task>`, the run SHALL run no step: it reads the task and acts by the stage label it carries, as the requirements that follow define. The mode SHALL require `--apply` and MAY be combined with `--from` and `--json` only. Any other combination, or a value without `:` or with an unknown source, is a usage error.
+
+#### Scenario: Transition without apply
+
+- **WHEN** the run is invoked with `--transition linear:DOT-110` and without `--apply`
+- **THEN** the run prints a usage message and exits with code 1
+
+### Requirement: Transition by stage
+
+For `grill-me`, transition mode SHALL emit a handoff with the transition question and exit 0. For `proposal`, `implement`, `verify`, `code-review` or `external-review` with `HITL`, it SHALL emit a handoff with the approval question and exit 0. For those stages with `AFK`, it SHALL apply the transition to the next stage, `implement`, `verify`, `code-review`, `external-review` or `wrap-up`, itself, read it back, emit no handoff, and exit 0 when applied and 3 otherwise.
 
 #### Scenario: Task in grill-me
 
@@ -343,26 +378,6 @@ With `--transition <source>:<task>`, the run SHALL run no step: it reads the tas
 - **WHEN** the run is invoked with `--apply --transition linear:DOT-121`, DOT-121 carries `personal`, `HITL` and `code-review`, its work is finished and its findings are published
 - **THEN** no step runs, the report carries a handoff with the approval question, nothing is written, and the process exits with code 0
 
-#### Scenario: Task not in grill-me
-
-- **WHEN** the run is invoked with `--apply --transition linear:DOT-110` and DOT-110 carries `personal`, `AFK` and `wrap-up`
-- **THEN** the report says DOT-110 is in none of `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `external-review` and `ready-to-merge`, carries no handoff, and the process exits with code 3
-
-#### Scenario: Second run after a lost read-back
-
-- **WHEN** the run is invoked with `--apply --transition linear:DOT-121 --from implement` and DOT-121 carries `personal`, `AFK` and `verify`
-- **THEN** nothing is written, the report says DOT-121 is in `verify`, not `implement`, with its labels, carries no handoff, and the process exits with code 3
-
-#### Scenario: From names the stage the task is in
-
-- **WHEN** the run is invoked with `--apply --transition linear:DOT-121 --from verify`, DOT-121 carries `personal`, `AFK` and `verify`, and its work is finished
-- **THEN** DOT-121 carries `personal`, `AFK` and `code-review`, as without `--from`, and the process exits with code 0
-
-#### Scenario: From without transition
-
-- **WHEN** the run is invoked with `--apply --from verify` and without `--transition`
-- **THEN** the run prints a usage message and exits with code 1
-
 #### Scenario: implement not bootstrapped
 
 - **WHEN** the mode would apply the transition of an `AFK` task whose tracker has no `implement` label
@@ -383,11 +398,6 @@ With `--transition <source>:<task>`, the run SHALL run no step: it reads the tas
 - **WHEN** the mode would apply the transition of an `AFK` task in `code-review` whose tracker has no `external-review` label
 - **THEN** nothing is written, the report names `--bootstrap-labels`, and the process exits with code 3
 
-#### Scenario: Transition without apply
-
-- **WHEN** the run is invoked with `--transition linear:DOT-110` and without `--apply`
-- **THEN** the run prints a usage message and exits with code 1
-
 #### Scenario: AFK task in external-review
 
 - **WHEN** the run is invoked with `--apply --transition linear:DOT-121` for a task carrying `personal`, `AFK` and `external-review` whose open attempt holds a current, quiet publish receipt
@@ -403,6 +413,10 @@ With `--transition <source>:<task>`, the run SHALL run no step: it reads the tas
 - **WHEN** an `AFK` task in `external-review` is transitioned and its tracker lacks the label `wrap-up`
 - **THEN** nothing is written, the report names `--bootstrap-labels`, and the process exits with code 3
 
+### Requirement: Transition from ready-to-merge
+
+For a task in `ready-to-merge`, whatever the autonomy, transition mode SHALL check the ready to merge prerequisites again and either emit a handoff with the merge question and exit 0, or report the one that failed, with no handoff, and exit 3.
+
 #### Scenario: Task in ready-to-merge
 
 - **WHEN** the run is invoked with `--apply --transition linear:DOT-121` for a task carrying `personal`, `HITL` and `ready-to-merge` whose merge guards hold and whose branch adds at most one OpenSpec change
@@ -417,6 +431,34 @@ With `--transition <source>:<task>`, the run SHALL run no step: it reads the tas
 
 - **WHEN** the same run is invoked for a task in `ready-to-merge` whose pull request has an unresolved thread
 - **THEN** the report names the unresolved thread, carries no handoff, and the process exits with code 3
+
+### Requirement: Expected stage
+
+`--from <stage>` names the stage the caller expects the task to leave: `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `external-review` or `ready-to-merge`. A task in another stage SHALL be reported with its labels, with no handoff and nothing written, and exit code 3. `--from` without `--transition`, with any other value, or given twice SHALL be a usage error.
+
+#### Scenario: Second run after a lost read-back
+
+- **WHEN** the run is invoked with `--apply --transition linear:DOT-121 --from implement` and DOT-121 carries `personal`, `AFK` and `verify`
+- **THEN** nothing is written, the report says DOT-121 is in `verify`, not `implement`, with its labels, carries no handoff, and the process exits with code 3
+
+#### Scenario: From names the stage the task is in
+
+- **WHEN** the run is invoked with `--apply --transition linear:DOT-121 --from verify`, DOT-121 carries `personal`, `AFK` and `verify`, and its work is finished
+- **THEN** DOT-121 carries `personal`, `AFK` and `code-review`, as without `--from`, and the process exits with code 0
+
+#### Scenario: From without transition
+
+- **WHEN** the run is invoked with `--apply --from verify` and without `--transition`
+- **THEN** the run prints a usage message and exits with code 1
+
+### Requirement: Task the transition cannot act on
+
+In transition mode, a task in none of `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `external-review` and `ready-to-merge`, a task in `proposal`, `implement`, `verify`, `code-review` or `external-review` whose autonomy is missing or in conflict, a task from a disabled source, or one that cannot be read SHALL be reported with the reason, with no handoff, and exit code 3.
+
+#### Scenario: Task not in grill-me
+
+- **WHEN** the run is invoked with `--apply --transition linear:DOT-110` and DOT-110 carries `personal`, `AFK` and `wrap-up`
+- **THEN** the report says DOT-110 is in none of `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `external-review` and `ready-to-merge`, carries no handoff, and the process exits with code 3
 
 ### Requirement: Transition question
 
@@ -434,7 +476,7 @@ The transition question SHALL have an id that names the transition, the source a
 
 ### Requirement: Transition answers
 
-Answer mode SHALL route an answer whose id names the transition to it, and SHALL read the task again to know which transition it answers. For a task in `grill-me`, only a single `AFK` or `HITL` is valid. For a task in `proposal`, only a single `implement` is valid. For a task in `implement`, only a single `verify` is valid. For a task in `verify`, only a single `code-review` is valid. For a task in `code-review`, only a single `external-review` is valid. For a task in `external-review`, only a single `wrap-up` is valid. For a task in `ready-to-merge`, only a single `merge@<head>` or `later` is valid, as the ready to merge stage defines. Any other value, a malformed id or a disabled source is `rejected`. A task that carries none of these stages, or no longer the one the value answers, is `skipped`. A tracker lacking a label the transition adds makes the answer `failed`, naming `--bootstrap-labels`, before any write. Otherwise the transition is applied and read back; a failed write or read-back is `failed`.
+Answer mode SHALL route an answer whose id names the transition to it and read the task again to know which transition it answers. A malformed id or a disabled source is `rejected`. A task in none of `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `external-review` and `ready-to-merge`, or no longer in the one the value answers, is `skipped`.
 
 #### Scenario: Transition applied
 
@@ -466,16 +508,6 @@ Answer mode SHALL route an answer whose id names the transition to it, and SHALL
 - **WHEN** the answer `AFK` arrives for a task that no longer carries `grill-me`
 - **THEN** the answer is `skipped` and nothing is written
 
-#### Scenario: proposal not bootstrapped
-
-- **WHEN** the answer `HITL` arrives for a GitHub task whose repository has no `proposal` label
-- **THEN** the answer is `failed`, naming `--bootstrap-labels`, and the task's labels are unchanged
-
-#### Scenario: Value outside the options
-
-- **WHEN** the answer to the transition question is `grill-me`
-- **THEN** it is `rejected` and nothing is written
-
 #### Scenario: Autonomy answered for a task in proposal
 
 - **WHEN** the answer `AFK` arrives for a task carrying `HITL` and `proposal`
@@ -495,6 +527,24 @@ Answer mode SHALL route an answer whose id names the transition to it, and SHALL
 
 - **WHEN** the answer `later` arrives for a task carrying `ready-to-merge`
 - **THEN** the answer is `applied`, nothing is merged, and the task keeps `ready-to-merge`
+
+### Requirement: Transition answer writes
+
+For an answer neither `rejected` nor `skipped`, a tracker lacking a label the transition adds SHALL make it `failed`, naming `--bootstrap-labels`, before any write; otherwise the transition SHALL be applied and read back, and a failed write or read-back is `failed`.
+
+#### Scenario: proposal not bootstrapped
+
+- **WHEN** the answer `HITL` arrives for a GitHub task whose repository has no `proposal` label
+- **THEN** the answer is `failed`, naming `--bootstrap-labels`, and the task's labels are unchanged
+
+### Requirement: Valid transition answers
+
+A transition answer SHALL be valid only as a single value: `AFK` or `HITL` for a task in `grill-me`; `implement` in `proposal`; `verify` in `implement`; `code-review` in `verify`; `external-review` in `code-review`; `wrap-up` in `external-review`; `merge@<head>` or `later` in `ready-to-merge`, as the ready to merge stage defines. Any other value SHALL be `rejected`.
+
+#### Scenario: Value outside the options
+
+- **WHEN** the answer to the transition question is `grill-me`
+- **THEN** it is `rejected` and nothing is written
 
 #### Scenario: Stage value answered for a merge
 
@@ -776,7 +826,31 @@ When a transition is applied to a task that has an open attempt of the stage it 
 
 ### Requirement: Approval question
 
-The question for an `HITL` task in `proposal`, `implement`, `verify`, `code-review` or `external-review` SHALL have the same id shape and step as the transition question, and the same header rule with `approval` in place of `autonomy`. Its text names the source, task id, title and labels, and says that the proposal is ready, for a task in `proposal`, that the implementation is ready, for a task in `implement`, that the verification is ready, for a task in `verify`, that the code review is ready, for a task in `code-review`, or that the external review is ready, for a task in `external-review`. Its options SHALL be `Approve`, with the value of the next stage, `implement`, `verify`, `code-review`, `external-review` or `wrap-up`, and `Later`, with a null value, and it SHALL accept a single choice. It SHALL NOT ask for autonomy or scope.
+The question for an `HITL` task in `proposal`, `implement`, `verify`, `code-review` or `external-review` SHALL have the same id shape and step as the transition question, and the same header rule with `approval` in place of `autonomy`. Its text names the source, task id, title and labels, and says that the proposal, implementation, verification, code review or external review is ready, for a task in `proposal`, `implement`, `verify`, `code-review` or `external-review` respectively.
+
+#### Scenario: Implementation ready
+
+- **WHEN** the approval question is composed for a task carrying `personal`, `HITL` and `implement`
+- **THEN** it says the implementation is ready
+
+#### Scenario: Verification ready
+
+- **WHEN** the approval question is composed for a task carrying `personal`, `HITL` and `verify`
+- **THEN** it says the verification is ready
+
+#### Scenario: Code review ready
+
+- **WHEN** the approval question is composed for a task carrying `personal`, `HITL` and `code-review`
+- **THEN** it says the code review is ready
+
+#### Scenario: External review ready
+
+- **WHEN** the approval question is composed for a task carrying `personal`, `HITL` and `external-review`
+- **THEN** it says the external review is ready
+
+### Requirement: Approval options
+
+The approval question's options SHALL be `Approve`, with the value of the next stage, `implement`, `verify`, `code-review`, `external-review` or `wrap-up`, and `Later`, with a null value, and it SHALL accept a single choice. It SHALL NOT ask for autonomy or scope.
 
 #### Scenario: Options
 
@@ -788,25 +862,10 @@ The question for an `HITL` task in `proposal`, `implement`, `verify`, `code-revi
 - **WHEN** the human answers `Later`
 - **THEN** no answer is applied and the task keeps `proposal`
 
-#### Scenario: Implementation ready
+#### Scenario: Approve value per stage
 
-- **WHEN** the approval question is composed for a task carrying `personal`, `HITL` and `implement`
-- **THEN** it says the implementation is ready, and `Approve` carries the value `verify`
-
-#### Scenario: Verification ready
-
-- **WHEN** the approval question is composed for a task carrying `personal`, `HITL` and `verify`
-- **THEN** it says the verification is ready, and `Approve` carries the value `code-review`
-
-#### Scenario: Code review ready
-
-- **WHEN** the approval question is composed for a task carrying `personal`, `HITL` and `code-review`
-- **THEN** it says the code review is ready, and `Approve` carries the value `external-review`
-
-#### Scenario: External review ready
-
-- **WHEN** the approval question is composed for a task carrying `personal`, `HITL` and `external-review`
-- **THEN** it says the external review is ready, and `Approve` carries the value `wrap-up`
+- **WHEN** the approval question is composed for a task in `proposal`, `implement`, `verify`, `code-review` or `external-review`
+- **THEN** `Approve` carries the value `implement`, `verify`, `code-review`, `external-review` or `wrap-up` respectively
 
 ### Requirement: Triage questions mode
 

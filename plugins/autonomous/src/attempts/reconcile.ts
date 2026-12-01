@@ -419,8 +419,9 @@ function decide(observed: Observed, holds: boolean): Decision {
     return observed.state === "open" ? "observe" : "retain";
 }
 
-// An attempt of a stage with no implementation here belongs to a build that has one: it is
-// only observed, never retained or finalised, so that build can still finish it.
+// Spec "Attempts of unimplemented stages": an attempt of a stage with no
+// implementation here belongs to a build that has one: it is only observed,
+// never retained or finalised, so that build can still finish it.
 function decideFor(record: AttemptRecord, observed: Observed, holds: boolean): Decision {
     return STAGES.has(record.stage) ? decide(observed, holds) : "observe";
 }

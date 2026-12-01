@@ -14,8 +14,6 @@ The phase-1 report SHALL present, in this order:
 2. **One section per mirror**: SWS portfolio, tracking sheet, Cartera Viva. Each lists its findings with their severity, or states that the mirror agrees.
 3. **Movimientos** since the previous run.
 
-It SHALL also state how IBKR was read (MCP server, or user-confirmed screenshots) and the counts read: IBKR positions, IBKR active orders, SWS portfolio tickers and Cartera Viva tickers. It SHALL carry any unknown-IBKR-tool WARNING of the run (`stonks-inputs`).
-
 When phase 2 runs, the report SHALL add its result as `stonks-watchlist` defines it.
 
 #### Scenario: Unprotected position present
@@ -27,6 +25,15 @@ When phase 2 runs, the report SHALL add its result as `stonks-watchlist` defines
 
 - **WHEN** check A produces no finding
 - **THEN** the SWS portfolio section states that it agrees with IBKR
+
+### Requirement: Report states its sources
+
+The phase-1 report SHALL state how IBKR was read (MCP server, or user-confirmed screenshots) and the counts read: IBKR positions, IBKR active orders, SWS portfolio tickers and Cartera Viva tickers. It SHALL carry any unknown-IBKR-tool WARNING of the run (`stonks-inputs`).
+
+#### Scenario: Counts and IBKR source
+
+- **WHEN** a run reads IBKR through the MCP server, with 12 positions and 9 active orders, 20 SWS portfolio tickers and 15 Cartera Viva tickers
+- **THEN** the report states that IBKR was read through the MCP server and gives the counts 12, 9, 20 and 15
 
 ### Requirement: Tickers link to Simply Wall St
 
@@ -44,14 +51,12 @@ Every ticker in the report SHALL link to its Simply Wall St page when that page'
 
 ### Requirement: Movimientos
 
-The report SHALL list the movements between the previous run's IBKR positions and orders and the current ones, stating the date of the previous run:
+The report SHALL list the movements between the previous run's IBKR positions and orders and the current ones, stating the previous run's date:
 
-- **Fill**: a Position that is new or has grown, together with the live buy order that disappeared.
+- **Fill**: a new or grown Position, with the live buy order that disappeared.
 - **Triggered trailing stop or sell**: a Position that shrank or closed while a live sell order on it disappeared.
 - **New order**: an Active order not present before.
-- **Cancelled order**: an Active order that disappeared without a matching change in the Position.
-
-With no previous snapshot, the report SHALL say there is no previous run to compare with.
+- **Cancelled order**: an Active order that disappeared without a matching Position change.
 
 #### Scenario: Trailing stop triggered
 
@@ -67,6 +72,10 @@ With no previous snapshot, the report SHALL say there is no previous run to comp
 
 - **WHEN** a live buy order on `VNDL` present in the previous run is gone and the `VNDL` Position is unchanged
 - **THEN** Movimientos lists the `VNDL` order as cancelled
+
+### Requirement: Movimientos without a previous run
+
+With no previous snapshot, the report SHALL say there is no previous run to compare with.
 
 #### Scenario: First run
 
@@ -142,12 +151,16 @@ After phase 1, the report component SHALL keep on the local machine a snapshot o
 - IBKR Positions and Active orders;
 - the identifier and repeat count of every finding.
 
-When the pane ships, this snapshot SHALL live in the pane's own persistent store. In the markdown-only variant, the engine SHALL keep it in the plugin's local state directory. The snapshot SHALL be used only to compute Movimientos and repeat counters, never as input to a check, the gate or the watchlist plan. No earlier snapshot or browsable history SHALL be kept.
+When the pane ships, this snapshot SHALL live in the pane's own persistent store. In the markdown-only variant, the engine SHALL keep it in the plugin's local state directory. No earlier snapshot or browsable history SHALL be kept.
 
 #### Scenario: Snapshot replaced
 
 - **WHEN** a run completes phase 1
 - **THEN** its snapshot replaces the previous one, and only the new one remains
+
+### Requirement: Snapshot is not an input
+
+The previous-run snapshot SHALL be used only to compute Movimientos and repeat counters, never as input to a check, the gate or the watchlist plan.
 
 #### Scenario: Snapshot never substitutes an input
 

@@ -88,7 +88,7 @@ The context SHALL also hold what only some trackers record: for Linear, the task
 
 ### Requirement: The proposal prompt
 
-The prompt SHALL hold the shared frame, a Context section rendered from what the run read, the body of the `handoff` skill, and the stage's instructions. The instructions SHALL tell the agent to prepare the proposal by running the propose workflow with the task and its context, named as the repository provides it: the skill `openspec-propose` when it exists, the command `/opsx:propose` otherwise, to let OpenSpec name the change, to write exactly one proposal without splitting the task, and to edit no project code. When the workspace branch already has an open pull request, the prompt SHALL name it.
+The prompt SHALL hold the shared frame, a Context section rendered from what the run read, the body of the `handoff` skill, and the stage's instructions. The instructions SHALL tell the agent to prepare the proposal by running the propose workflow with the task and its context, named as "The propose workflow's name" defines, to let OpenSpec name the change, to write exactly one proposal without splitting the task, and to edit no project code.
 
 #### Scenario: Context in the prompt
 
@@ -105,10 +105,18 @@ The prompt SHALL hold the shared frame, a Context section rendered from what the
 - **WHEN** a proposal prompt is written
 - **THEN** it tells the agent to say when the proposal is too large for one task, and still to write one proposal and create no subtask
 
+### Requirement: The proposal prompt names an open pull request
+
+When the workspace branch already has an open pull request, the proposal prompt SHALL name it.
+
 #### Scenario: Pull request already open
 
 - **WHEN** the workspace branch has an open pull request when the prompt is written
 - **THEN** the prompt names that pull request and tells the agent to continue it
+
+### Requirement: The propose workflow's name
+
+The proposal prompt SHALL name the propose workflow as the repository provides it: the skill `openspec-propose` when it exists, the command `/opsx:propose` otherwise.
 
 #### Scenario: Skill named
 

@@ -162,12 +162,16 @@ The prompt SHALL tell the agent to run every check the repository defines, such 
 
 ### Requirement: The implementation prompt follows the autonomy
 
-The prompt SHALL be written for the task's autonomy. For `AFK` it SHALL tell the agent never to ask the human anything and to record each assumption in the change's design, the stage summary and the logbook entry. For `HITL` it SHALL let the agent ask, and SHALL tell it to show the human the implementation and its pull request for a quick look at anything that jars, saying that verification, code review and QA follow, and to fix only what the human clearly asks for, each round as a new commit, running the checks again after the last round that changed anything, before the transition.
+The prompt SHALL be written for the task's autonomy. For `AFK` it SHALL tell the agent never to ask the human anything and to record each assumption in the change's design, the stage summary and the logbook entry. For `HITL` it SHALL let the agent ask, and SHALL include the review step "The HITL review step" defines.
 
 #### Scenario: AFK task
 
 - **WHEN** an implementation prompt is written for a task carrying `AFK`
 - **THEN** it forbids questions to the human and has no review step
+
+### Requirement: The HITL review step
+
+For `HITL`, the implementation prompt SHALL tell the agent, before the transition, to show the human the implementation and its pull request for a quick look at anything that jars, saying that verification, code review and QA follow, and to fix only what the human clearly asks for, each round as a new commit, running the checks again after the last round that changed anything.
 
 #### Scenario: HITL task
 

@@ -79,12 +79,16 @@ A Linear read whose blocker relations for an open task (from `linear issue query
 
 ### Requirement: Blockers, children and priority
 
-For Beads and Linear, the step SHALL read each task's open blockers, the tasks it blocks, its open children and its tracker priority. A blocker or child counts as open unless it is closed: in Beads, unless its status is `closed`; in Linear, unless its state is completed or canceled. Beads decides which tasks are blocked by its own dependency rules. For GitHub, the step SHALL read each task's sub-issues as its children, open unless closed; GitHub tasks SHALL be treated as having no blockers and no tracker priority, and the report SHALL say that dependencies were not evaluated for GitHub.
+For Beads and Linear, the step SHALL read each task's open blockers, the tasks it blocks, its open children and its tracker priority. A blocker or child counts as open unless it is closed: in Beads, unless its status is `closed`; in Linear, unless its state is completed or canceled. Beads decides which tasks are blocked by its own dependency rules.
 
 #### Scenario: Linear blocker
 
 - **WHEN** Linear `DOT-111` is blocked by `DOT-108`, whose state is `backlog`
 - **THEN** `DOT-111` has the open blocker `DOT-108` and `DOT-108` blocks `DOT-111`
+
+### Requirement: GitHub dependencies
+
+For GitHub, the step SHALL read each task's sub-issues as its children, open unless closed. GitHub tasks SHALL be treated as having no blockers and no tracker priority, and the report SHALL say that dependencies were not evaluated for GitHub.
 
 #### Scenario: GitHub task
 
@@ -147,20 +151,35 @@ The next stage of a task SHALL be the stage label it carries: `grill-me`, `propo
 
 ### Requirement: Candidates and exclusions
 
-A task SHALL be a candidate, whatever its scope, unless an exclusion applies. Each excluded task SHALL be reported once, under the first that applies, in this order:
-
-1. **classification**: a scope, autonomy or stage group missing or in conflict, by present contract labels only; autonomy is not missing while the stage is `grill-me`;
-2. **taken**: it carries `taken`;
-3. **labelled this run**: `label-triage` labelled it, or tried to, this run;
-4. **unsupported stage**: its next stage is not supported;
-5. **blocked**: an open blocker;
-6. **split**: an open child, or, for a task whose next stage is `proposal`, any child, open or closed;
-7. **waiting for review bots**: its next stage is `external-review` and its pull request is not settled, or cannot be read, as the review bots define. It SHALL apply after the repository and repository prerequisites exclusions and before no free slot. This exclusion SHALL NOT apply to a task supplied with `--task`.
+A task SHALL be a candidate, whatever its scope, unless an exclusion applies. Each excluded task SHALL be reported once, under the first that applies, in this order: classification, taken, labelled this run, unsupported stage, blocked, split, waiting for review bots. "Classification exclusion", "Exclusions from taken to split" and "Waiting for review bots" define when each applies.
 
 #### Scenario: Small task that unblocks others
 
 - **WHEN** a `grill-me` task has no open blocker and blocks two other tasks
 - **THEN** it is a candidate and the tasks it blocks are part of what the comparison sees
+
+### Requirement: Classification exclusion
+
+A task SHALL be excluded under classification when a scope, autonomy or stage group is missing or in conflict, by present contract labels only. Autonomy SHALL NOT count as missing while the stage is `grill-me`.
+
+#### Scenario: Missing scope
+
+- **WHEN** a task carries `grill-me` and no scope label, even with an alias for `work`
+- **THEN** it is excluded under classification
+
+#### Scenario: Missing stage
+
+- **WHEN** a task carries `personal` and `AFK` and no stage label
+- **THEN** it is excluded under classification
+
+#### Scenario: Grill without autonomy
+
+- **WHEN** a task carries `work` and `grill-me` and nothing else excludes it
+- **THEN** it is a candidate
+
+### Requirement: Exclusions from taken to split
+
+A task SHALL be excluded as taken when it carries `taken`; as labelled this run when `label-triage` labelled it, or tried to, this run; as unsupported stage when its next stage is not supported; as blocked when it has an open blocker; and as split when it has an open child, or, for a task whose next stage is `proposal`, any child, open or closed.
 
 #### Scenario: Taken grill-me task
 
@@ -217,20 +236,9 @@ A task SHALL be a candidate, whatever its scope, unless an exclusion applies. Ea
 - **WHEN** a task carrying `personal` and `grill-me` has one child, closed
 - **THEN** it is not excluded as split
 
-#### Scenario: Missing scope
+### Requirement: Waiting for review bots
 
-- **WHEN** a task carries `grill-me` and no scope label, even with an alias for `work`
-- **THEN** it is excluded under classification
-
-#### Scenario: Missing stage
-
-- **WHEN** a task carries `personal` and `AFK` and no stage label
-- **THEN** it is excluded under classification
-
-#### Scenario: Grill without autonomy
-
-- **WHEN** a task carries `work` and `grill-me` and nothing else excludes it
-- **THEN** it is a candidate
+A task SHALL be excluded as waiting for review bots when its next stage is `external-review` and its pull request is not settled, or cannot be read, as the review bots define. This exclusion SHALL apply after the repository and repository prerequisites exclusions and before no free slot, and SHALL NOT apply to a task supplied with `--task`.
 
 #### Scenario: Review bot still reviewing
 
@@ -344,9 +352,7 @@ The text report SHALL show:
 - the selected work unit: source, id, title, next stage, autonomy (`none` for a task in `grill-me` without one), scope, explanation;
 - the machine-scope exception reason, when there is one;
 - the candidates compared;
-- the candidates set aside because a candidate at a more advanced stage exists, each with its source, id, title and stage;
 - the excluded tasks, grouped by reason, each with its source, id and title;
-- the tasks ready to close: each task excluded as split whose children are all closed;
 - the note that GitHub dependencies were not evaluated, when GitHub is enabled.
 
 #### Scenario: Selected task in the text report
@@ -359,6 +365,10 @@ The text report SHALL show:
 - **WHEN** a task carrying `personal` and `grill-me` only is selected
 - **THEN** the report gives its autonomy as `none`
 
+### Requirement: Tasks ready to close in the report
+
+The text report SHALL list as ready to close each task excluded as split whose children are all closed.
+
 #### Scenario: Parent ready to close
 
 - **WHEN** a task in `proposal` is excluded as split and every one of its children is closed
@@ -368,6 +378,10 @@ The text report SHALL show:
 
 - **WHEN** a task excluded as split still has an open child
 - **THEN** the report does not list it as ready to close
+
+### Requirement: Candidates set aside in the report
+
+The text report SHALL list the candidates set aside because a candidate at a more advanced stage exists, each with its source, id, title and stage.
 
 #### Scenario: Candidate set aside in the report
 
