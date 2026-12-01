@@ -142,12 +142,17 @@ After phase 1, the report component SHALL keep on the local machine a snapshot o
 - IBKR Positions and Active orders;
 - the identifier and repeat count of every finding.
 
-When the pane ships, this snapshot SHALL live in the pane's own persistent store. In the markdown-only variant, the engine SHALL keep it in the plugin's local state directory. The snapshot SHALL be used only to compute Movimientos and repeat counters, never as input to a check, the gate or the watchlist plan. No earlier snapshot or browsable history SHALL be kept.
+Only a run with mods enabled keeps a snapshot and compares with one. A run with mods disabled has no previous run to compare with and keeps no snapshot, so the next run compares with the last snapshot kept, whose date the report states. The snapshot SHALL be used only to compute Movimientos and repeat counters, never as input to a check, the gate or the watchlist plan. No earlier snapshot or browsable history SHALL be kept.
 
 #### Scenario: Snapshot replaced
 
-- **WHEN** a run completes phase 1
+- **WHEN** a run with mods enabled completes phase 1
 - **THEN** its snapshot replaces the previous one, and only the new one remains
+
+#### Scenario: Run with mods disabled
+
+- **WHEN** the last run kept a snapshot and the user runs a sync with mods disabled, then another with mods enabled
+- **THEN** the run with mods disabled states that there is no previous run to compare with, and the next run compares with the snapshot of the last run, stating its date
 
 #### Scenario: Snapshot never substitutes an input
 
