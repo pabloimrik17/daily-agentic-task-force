@@ -4,8 +4,7 @@
 
 import type { Result } from "../result.ts";
 import { readTransitioned } from "../transition/transitioned.ts";
-
-const LATER = "later";
+import { LATER } from "./value.ts";
 
 export async function answeredLater(dir: string): Promise<Result<boolean>> {
     const read = await readTransitioned(dir);

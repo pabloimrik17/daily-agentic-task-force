@@ -19,8 +19,8 @@ import type { Result } from "../result.ts";
 import { readTransitioned } from "../transition/transitioned.ts";
 import { removeCleanWorkspace } from "../workspace/clean.ts";
 import { finishMergedTask } from "./finish.ts";
+import { LATER } from "./value.ts";
 
-const LATER = "later";
 const MINUTE_MS = 60_000;
 
 export type MergeVerdict =
