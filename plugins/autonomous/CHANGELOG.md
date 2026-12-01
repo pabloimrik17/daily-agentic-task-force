@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.9.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.8.0...autonomous--v2.9.0) (2026-12-01)
+
+
+### Features
+
+* **autonomous:** add the ready-to-merge stage (DOT-186) ([#133](https://github.com/pabloimrik17/daily-agentic-task-force/issues/133)) ([d61d1fe](https://github.com/pabloimrik17/daily-agentic-task-force/commit/d61d1fe683a14d43bc274e0bac31dfe0983510a9))
+
+
+### Bug Fixes
+
+* **autonomous:** stop aoe add hanging on the repo-trust prompt (agentic-task-clgo) ([#124](https://github.com/pabloimrik17/daily-agentic-task-force/issues/124)) ([0334961](https://github.com/pabloimrik17/daily-agentic-task-force/commit/0334961456c48d7147c5c2bf25af2076c4743184))
+
+
+### Documentation
+
+* **openspec:** fit every requirement in 500 characters ([9a2902f](https://github.com/pabloimrik17/daily-agentic-task-force/commit/9a2902f1dd10cad2bc034013b055e15be35abaea))
+
 ## [2.8.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.7.0...autonomous--v2.8.0) (2026-11-29)
 
 
