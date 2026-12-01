@@ -1,8 +1,8 @@
 // Additive writes with read-back (spec label-triage, "Write only with
-// --apply, additively, with read-back" and "Labels missing on a tracker are
-// not written"): a write error, a read-back mismatch or a label listing that
-// fails stops writes to that source for the rest of the run; the other sources
-// keep going. A label the tracker lacks leaves its derivation proposed and the
+// --apply, additively", "Read back every additive write" and "Labels missing
+// on a tracker are not written"): a write error, a read-back mismatch or a
+// label listing that fails stops writes to that source for the rest of the
+// run; the other sources keep going. A label the tracker lacks leaves its derivation proposed and the
 // source keeps writing. The marks follow the same path; a removal of `triage-me`
 // that fails stops nothing.
 

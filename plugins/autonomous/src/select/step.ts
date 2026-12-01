@@ -1,13 +1,17 @@
 // The select step (spec work-selection): every read fails closed, and a failed
 // or rejected comparison makes the step not evaluable with no fallback order.
-// It never writes and never contributes questions.
+// It writes only with --apply (it marks an external-review draft ready and
+// finishes a ready-to-merge task whose pull request was merged: close, remove
+// the label, remove a clean workspace) and never contributes questions.
 
+import type { AttemptRecord } from "../attempts/record.ts";
 import { listRecords } from "../attempts/state.ts";
 import type { CapacityData } from "../capacity/step.ts";
 import type { AutonomousConfig, Scope, SelectionConfig } from "../config.ts";
 import { plural } from "../label-triage/render.ts";
 import type { TrackerResult } from "../label-triage/trackers/tracker.ts";
 import { readStuck } from "../loop/files.ts";
+import { mergeCheck } from "../merge/wait.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult, StepTier } from "../runner.ts";
 import { listRepositories } from "../workspace/infer.ts";
@@ -98,7 +102,13 @@ export function slots(ctx: RunContext): { full?: SlotsFull } {
     if (!ctx.args.loop || capacity === null || capacity === undefined) {
         return {};
     }
-    return { full: { grill: capacity.grill.full, work: capacity.work.full } };
+    return {
+        full: {
+            grill: capacity.grill.full,
+            work: capacity.work.full,
+            merge: capacity.merge.full,
+        },
+    };
 }
 
 // A read error carries the command; the source in front of it names the
@@ -160,6 +170,25 @@ async function readChecks(
     }
 }
 
+// The loop's effective interval is the flag, which only a loop has, over the file's.
+function mergeCheckOf(
+    ctx: RunContext,
+    config: AutonomousConfig,
+    records: readonly AttemptRecord[],
+) {
+    return mergeCheck({
+        state: ctx.io.state,
+        records,
+        now: ctx.now,
+        askAgainIterations: config.merge.askAgainIterations,
+        intervalMinutes: ctx.args.interval ?? config.runner.intervalMinutes,
+        apply: ctx.args.apply,
+        pullRequests: ctx.io.pullRequests,
+        git: ctx.io.git,
+        tracker: (source) => ctx.io.trackers(config)[source],
+    });
+}
+
 async function selectAmong(
     ctx: RunContext,
     config: AutonomousConfig,
@@ -185,6 +214,7 @@ async function selectAmong(
             apply: ctx.args.apply,
             now: ctx.now,
         }),
+        merge: mergeCheckOf(ctx, config, read.value.records),
     });
     if (!found.ok) {
         return result("not-evaluable", [found.error], known);

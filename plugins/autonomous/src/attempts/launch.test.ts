@@ -19,6 +19,7 @@ import type { SessionManager, SessionSpec } from "../sessions/manager.ts";
 import type { PullRequests } from "../pull-request/port.ts";
 import type { StagePrerequisites } from "../stages/stage.ts";
 import { grillMeStage } from "../stages/grill-me/stage.ts";
+import { readyToMergeStage } from "../stages/ready-to-merge/stage.ts";
 import { testStage } from "../stages/test.ts";
 import type { WorkspaceManager } from "../workspace/manager.ts";
 import { launchStep } from "./launch.ts";
@@ -32,6 +33,7 @@ import {
     resultPath,
     writeRecord,
 } from "./state.ts";
+import { writeTransitioned } from "../transition/transitioned.ts";
 import { fakeSessions, fakeWorkspace, record, tempState } from "./test-fixtures.ts";
 
 const SESSION = "336c83018fca4d13";
@@ -129,7 +131,7 @@ function capacityResult(full: { grill: boolean; work: boolean }): StepResult<Cap
         tier: "code",
         outcome: "advance",
         reasons: [],
-        data: { grill: kind(full.grill), work: kind(full.work) },
+        data: { grill: kind(full.grill), work: kind(full.work), merge: kind(false) },
     };
 }
 
@@ -262,6 +264,15 @@ describe("launch: the unit", () => {
 
     it("waits when the task is not an open task of its source", async () => {
         const { ctx } = setup({ tasks: [] });
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "wait",
+            reasons: ["linear:DOT-109 is not an open task"],
+        });
+    });
+
+    it("waits when the task is listed closed, with a finish after its merge left to do", async () => {
+        const { ctx } = setup({ tasks: [{ ...TASK, closed: true }] });
 
         expect(await launchStep.run(ctx)).toMatchObject({
             outcome: "wait",
@@ -474,6 +485,33 @@ describe("launch: select's exclusions leave launch's own checks alone", () => {
         expect(sessionCalls(sessions.calls)).toEqual([]);
         expect(workspace.calls).toEqual([]);
         expect(await readdir(join(state, "attempts", "linear", "DOT-109"))).toEqual(["test"]);
+    });
+});
+
+describe("launch: a supplied ready-to-merge task", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it("is not excluded as asked later: a launch runs no merge check", async () => {
+        const recent = new Date(NOW.getTime() - 30 * 60_000);
+        const id = "linear:DOT-109:ready-to-merge:1";
+        await writeRecord(
+            state,
+            record({ id, stage: "ready-to-merge", attempt: 1, state: "completed" }),
+        );
+        await writeTransitioned(attemptDir(state, id), ["later"], recent, "human");
+        vi.spyOn(readyToMergeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+        const merging = workTask("linear", "DOT-109", ["personal", "AFK", "ready-to-merge"]);
+        const { ctx } = setup({ tasks: [merging], args: { stage: "ready-to-merge" } });
+
+        vi.spyOn(readyToMergeStage, "prompt").mockReturnValue("merge");
+        const result = await launchStep.run(ctx);
+
+        expect(result).toMatchObject({
+            outcome: "advance",
+            data: { stage: "ready-to-merge", excluded: null },
+        });
     });
 });
 

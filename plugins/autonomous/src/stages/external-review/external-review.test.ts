@@ -336,7 +336,10 @@ describe("External review prerequisites", () => {
             state: {
                 ok: true,
                 value: {
+                    state: "OPEN",
+                    mergeStateStatus: "DRAFT",
                     draft: true,
+                    mergeQueue: false,
                     head: { sha: "0ddba11", committedAt: "2026-01-01T00:00:00Z" },
                     readyAt: null,
                 },

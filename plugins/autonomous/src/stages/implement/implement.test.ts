@@ -797,7 +797,9 @@ describe("The implementation prompt follows the autonomy", () => {
         expect(text).not.toContain("Give the human a quick look at the implementation");
         expect(text).not.toContain("Working with the human (HITL)");
     });
+});
 
+describe("The HITL review step", () => {
     it("HITL task: has the review step as a quick look before verification, code review and QA, and asks the approval question only after the human has seen the implementation", () => {
         const text = prompt({ autonomy: "HITL" });
         const closing = section(text, "Closing");

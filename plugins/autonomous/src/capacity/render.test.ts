@@ -16,8 +16,16 @@ describe("capacity report", () => {
         expect(text).toContain("[capacity] advance (code)");
         expect(text).toMatch(/grill slots\s+1\/1 {2}limit from file {2}full/);
         expect(text).toMatch(/work slots\s+1\/2 {2}limit from file\n/);
+        expect(text).toMatch(/merge slots\s+0\/2 {2}limit from file\n/);
         expect(text).toContain("    linear:DOT-120:grill-me:1");
         expect(text).toContain("    linear:DOT-109:test:1");
+    });
+
+    it("lists the open ready-to-merge attempts under the merge slots", async () => {
+        const text = await render({ attempts: [attempt("linear:DOT-121:ready-to-merge:1")] });
+        expect(text).toMatch(
+            /merge slots\s+1\/2 {2}limit from file\n {4}linear:DOT-121:ready-to-merge:1/,
+        );
     });
 
     it("says a kind is over its limit", async () => {
@@ -67,6 +75,7 @@ describe("capacity report", () => {
                 full: false,
             },
             work: { occupied: 0, limit: 2, source: "file", attempts: [], full: false },
+            merge: { occupied: 0, limit: 2, source: "file", attempts: [], full: false },
         });
     });
 });

@@ -1,5 +1,5 @@
-// The attempt record (spec stage-sessions, "An attempt", "Attempt states";
-// design D1): one launch of a managed session for one stage of one task,
+// The attempt record (spec stage-sessions, "An attempt", "The attempt record", "Stages an attempt
+// names", "Attempt states"; design D1): one launch of a managed session for one stage of one task,
 // kept as a JSON file in the local state directory, never in a tracker and
 // never in the workspace.
 

@@ -17,11 +17,13 @@ import { grillMeStage } from "../stages/grill-me/stage.ts";
 import { implementStage } from "../stages/implement/stage.ts";
 import { proposalStage } from "../stages/proposal/stage.ts";
 import type { Stage } from "../stages/stage.ts";
+import { NOW } from "../quota-gate/test-fixtures.ts";
 import { stateWithWorkspace } from "../transition/test-fixtures.ts";
 import blockedByCut from "./readers/fixtures/github-blockedby-cut.json";
 import { githubWorkReader } from "./readers/github.ts";
 import { selectStep } from "./step.ts";
 import {
+    closingTrackers,
     fakeChezmoi,
     fakePullRequests,
     locatedReader,
@@ -33,6 +35,7 @@ import {
     selectWorkspace,
     type SelectWorkspace,
     fakeReader,
+    readyToMergeState,
     REPOSITORY,
 } from "./test-fixtures.ts";
 
@@ -1310,7 +1313,7 @@ describe("select: stuck tasks", () => {
                         tier: "code",
                         outcome: "advance",
                         reasons: [],
-                        data: { grill: kind, work: kind },
+                        data: { grill: kind, work: kind, merge: { ...kind, full: false } },
                     },
                 ],
                 args: { loop: true },
@@ -1347,5 +1350,156 @@ describe("select: stuck tasks", () => {
                 scope: "personal",
             },
         ]);
+    });
+});
+
+describe("select: a ready-to-merge task", () => {
+    const kept: string[] = [];
+    const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000);
+    const MERGED = {
+        number: 12,
+        url: "https://example.test/pull/12",
+        title: "Build",
+        state: "MERGED",
+    } as const;
+    const merging = () => workTask("linear", "DOT-7", ["personal", "AFK", "ready-to-merge"]);
+    const implementing = () => workTask("linear", "DOT-8", ["personal", "AFK", "implement"]);
+
+    afterEach(() => {
+        for (const directory of kept.splice(0)) {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    });
+
+    interface Options {
+        laterAt?: Date;
+        facts?: PullRequestFacts;
+        args?: Parameters<typeof selectContext>[0]["args"];
+        others?: ReturnType<typeof workTask>[];
+    }
+
+    async function runWith(calls: string[], options: Options = {}) {
+        const state = await readyToMergeState(
+            { source: "linear", id: "DOT-7" },
+            options.laterAt === undefined ? {} : { laterAt: options.laterAt },
+        );
+        kept.push(state);
+        return selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: [locatedReader("linear", [merging(), ...(options.others ?? [])], calls)],
+                pullRequests: fakePullRequests(calls, options.facts ?? { any: null }),
+                trackers: closingTrackers(calls, "DOT-7", ["personal", "AFK", "ready-to-merge"]),
+                state,
+                args: options.args ?? {},
+                selection: fakeSelection((request) => ({
+                    ok: true,
+                    answer: {
+                        source: "linear",
+                        id: request.candidates[0]!.task.id,
+                        explanation: "only one",
+                        exception: null,
+                    },
+                })),
+            }),
+        );
+    }
+
+    it("Within the wait: the report excludes it as asked later and gives when the wait ends", async () => {
+        const result = await runWith([], { laterAt: ago(30) });
+
+        expect(result.outcome).toBe("wait");
+        expect(result.reasons).toEqual(["1 asked later"]);
+        expect(result.data.excluded).toMatchObject([
+            {
+                id: "DOT-7",
+                reason: "asked-later",
+                stuck: false,
+                until: new Date(NOW.getTime() + 70 * 60_000).toISOString(),
+            },
+        ]);
+    });
+
+    it("Wait over: the task is selected", async () => {
+        const result = await runWith([], { laterAt: ago(100) });
+
+        expect(result.data.selected).toMatchObject({ id: "DOT-7", stage: "ready-to-merge" });
+    });
+
+    it("Interval changed: the loop's interval of 5 minutes ends a wait begun 50 minutes ago", async () => {
+        const result = await runWith([], { laterAt: ago(50), args: { loop: true, interval: 5 } });
+
+        expect(result.data.selected).toMatchObject({ id: "DOT-7" });
+    });
+
+    it("Interval: outside a loop the interval of the configuration counts", async () => {
+        const result = await runWith([], { laterAt: ago(95) });
+
+        expect(result.data.excluded).toMatchObject([
+            { id: "DOT-7", reason: "asked-later", until: ago(-5).toISOString() },
+        ]);
+    });
+
+    it("Task asked later does not hold the others back: the implement task is selected", async () => {
+        const result = await runWith([], { laterAt: ago(30), others: [implementing()] });
+
+        expect(result.data.excluded).toMatchObject([{ id: "DOT-7", reason: "asked-later" }]);
+        expect(result.data.selected).toMatchObject({ id: "DOT-8", stage: "implement" });
+    });
+
+    it("Merged by hand: with --apply the task is closed and loses ready-to-merge, and no session is chosen", async () => {
+        const calls: string[] = [];
+        const result = await runWith(calls, { facts: { any: MERGED }, args: { apply: true } });
+
+        expect(result.data.excluded).toMatchObject([
+            {
+                id: "DOT-7",
+                reason: "merged",
+                stuck: false,
+                detail: "pull request #12 is merged; the task is closed and no longer carries ready-to-merge",
+            },
+        ]);
+        expect(result.data.selected).toBeNull();
+        expect(calls).toContain("linear:closeTask:DOT-7");
+        expect(calls).toContain("linear:removeLabel:DOT-7:ready-to-merge");
+    });
+
+    it("Dry run: the task is reported as merged and nothing is written", async () => {
+        const calls: string[] = [];
+        const result = await runWith(calls, { facts: { any: MERGED } });
+
+        expect(result.reasons).toEqual(["1 merged"]);
+        expect(result.data.excluded).toMatchObject([{ id: "DOT-7", reason: "merged" }]);
+        expect(calls.filter((call) => call.startsWith("linear:close"))).toEqual([]);
+        expect(calls.filter((call) => call.startsWith("linear:remove"))).toEqual([]);
+    });
+
+    it("Merged during the wait: the task is excluded as merged, not as asked later", async () => {
+        const result = await runWith([], { laterAt: ago(30), facts: { any: MERGED } });
+
+        expect(result.data.excluded).toMatchObject([{ id: "DOT-7", reason: "merged" }]);
+    });
+
+    it("Pull request merged by hand: no other task changes", async () => {
+        const calls: string[] = [];
+        await runWith(calls, {
+            facts: { any: MERGED },
+            args: { apply: true },
+            others: [implementing()],
+        });
+
+        expect(
+            calls.filter(
+                (call) => call.includes("DOT-8") && /^linear:(?:close|add|remove)/.test(call),
+            ),
+        ).toEqual([]);
+    });
+
+    it("A lookup that fails makes the step not evaluable with the reason", async () => {
+        const result = await runWith([], { facts: { any: "gh: rate limited" } });
+
+        expect(result.outcome).toBe("not-evaluable");
+        expect(result.reasons[0]).toContain("gh: rate limited");
     });
 });

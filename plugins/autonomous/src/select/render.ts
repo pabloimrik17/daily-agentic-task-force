@@ -1,4 +1,5 @@
 import { plural } from "../label-triage/render.ts";
+import { timeFormatter } from "../loop/time.ts";
 import type { StepResult } from "../runner.ts";
 import type { BotStatus } from "../review-bots/classify.ts";
 import { botStateText } from "../review-bots/render.ts";
@@ -17,6 +18,8 @@ const EXCLUSION_NAMES: Record<Exclusion, string> = {
     repository: "repository",
     "repository-prerequisites": "repository prerequisites",
     "waiting-for-review-bots": "waiting for review bots",
+    merged: "merged",
+    "asked-later": "asked later",
     "no-free-slot": "no free slot",
     prerequisites: "prerequisites",
     "unreadable-prerequisites": "unreadable prerequisites",
@@ -81,9 +84,18 @@ function renderExcluded(excluded: readonly Excluded[]): string[] {
         `  excluded: ${plural(excluded.length, "task")}`,
         ...byReason(excluded).flatMap((group) => [
             `    ${group.name}: ${group.tasks.length}`,
-            ...group.tasks.map((t) => `      ${t.source} → ${t.id} → ${t.title}${waitLine(t)}`),
+            ...group.tasks.map((t) => `      ${t.source} → ${t.id} → ${t.title}${explanation(t)}`),
         ]),
     ];
+}
+
+// What follows a task's title: the wait of external review, when an asked-later wait ends, or how a
+// merged task was or was not finished.
+function explanation(task: Excluded): string {
+    if (task.until !== undefined) {
+        return ` → waits until ${timeFormatter()(new Date(task.until))}`;
+    }
+    return task.reason === "merged" && task.detail !== null ? ` → ${task.detail}` : waitLine(task);
 }
 
 // The settled check's reasons name the bots still reviewing or waiting, with the minutes left, and

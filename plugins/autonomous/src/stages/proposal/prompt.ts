@@ -1,4 +1,5 @@
-// Spec proposal-stage, "The proposal prompt". The handoff body, the propose workflow's name, the
+// Spec proposal-stage, "The proposal prompt", "The propose workflow's name" and "The proposal
+// prompt names an open pull request". The handoff body, the propose workflow's name, the
 // task's context and the open pull request come from what the prerequisites read at launch, so
 // the prompt file keeps exactly the text this attempt's agent received.
 

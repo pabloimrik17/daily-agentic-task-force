@@ -1545,7 +1545,7 @@ describe("main --transition", () => {
         const report = documentOf(out);
         expect(report.outcome).toBe("not-evaluable");
         expect(report.reasons).toEqual([
-            "beads B-1 is in none of grill-me, proposal, implement, verify, code-review and external-review (labels [personal, AFK, wrap-up])",
+            "beads B-1 is in none of grill-me, proposal, implement, verify, code-review, external-review and ready-to-merge (labels [personal, AFK, wrap-up])",
         ]);
         expect(report).not.toHaveProperty("handoff");
         expect(calls).toEqual(["beads:readTask:B-1"]);
@@ -1872,6 +1872,7 @@ function fakePullRequests(log: string[]): PullRequests {
     return {
         defaultBranch: () => ok("defaultBranch", "main"),
         find: () => ok("find", null),
+        findAny: () => ok("findAny", null),
         ahead: () => ok("ahead", 1),
         commitsSince: () => ok("commitsSince", []),
         emptyCommit: () => ok("emptyCommit", undefined),
@@ -1889,11 +1890,15 @@ function fakePullRequests(log: string[]): PullRequests {
         unresolve: () => ok("unresolve", undefined),
         state: () =>
             ok("state", {
+                state: "OPEN" as const,
+                mergeStateStatus: "CLEAN",
                 draft: false,
+                mergeQueue: false,
                 head: { sha: "0ddba11", committedAt: "2026-11-25T09:00:00Z" },
                 readyAt: null,
             }),
         ready: () => ok("ready", undefined),
+        merge: () => ok("merge", undefined),
         checkRuns: () => ok("checkRuns", []),
         reviews: () => ok("reviews", []),
         dismiss: () => ok("dismiss", undefined),
@@ -2647,6 +2652,7 @@ describe("main configuration defaults", () => {
         "naming.effort",
         "runner.grills",
         "runner.parallel",
+        "runner.merges",
         "runner.intervalMinutes",
         "runner.updateCheckMinutes",
     ];
@@ -2735,7 +2741,7 @@ describe("main --loop", () => {
                 ...loop.overrides,
                 env: {
                     AUTONOMOUS_STATE: stateDir,
-                    AUTONOMOUS_CONFIG: configFile({ grills: 0, parallel: 0 }),
+                    AUTONOMOUS_CONFIG: configFile({ grills: 0, parallel: 0, merges: 0 }),
                 },
             },
         );
@@ -2747,7 +2753,7 @@ describe("main --loop", () => {
         expect(entries).toHaveLength(2);
         expect(entries[0]).toContain("outcome: wait");
         expect(entries[0]).toContain("every kind of slot is full: grill slots 0/0, work slots 0/0");
-        const summary = `${clock(0)} ⏸ nothing to launch: capacity: every kind of slot is full: grill slots 0/0, work slots 0/0 · next ${clock(10)}`;
+        const summary = `${clock(0)} ⏸ nothing to launch: capacity: every kind of slot is full: grill slots 0/0, work slots 0/0, merge slots 0/0 · next ${clock(10)}`;
         expect(read(stateDir, "loop.notices")).toBe(
             `${[summary, summary, `${clock(0)} ■ loop stopped: received SIGTERM`].join("\n")}\n`,
         );
@@ -2913,7 +2919,7 @@ describe("main --loop", () => {
         const { d } = deps([named("reconcile", "advance", [], RECONCILED), capacityStep], {
             env: {
                 AUTONOMOUS_STATE: stateDir,
-                AUTONOMOUS_CONFIG: configFile({ grills: 0, parallel: 0 }),
+                AUTONOMOUS_CONFIG: configFile({ grills: 0, parallel: 0, merges: 0 }),
             },
         });
         expect(await main(["--loop"], d)).toBe(2);

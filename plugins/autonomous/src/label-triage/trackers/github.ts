@@ -134,6 +134,42 @@ export function withinListCap<T>(command: string, result: TrackerResult<T[]>): T
     return result;
 }
 
+// The issues of every repo that match the filter, such as `--state open`.
+export async function listIssues(
+    exec: Exec,
+    repos: readonly string[],
+    filter: readonly string[],
+): Promise<TrackerResult<TrackerTask[]>> {
+    const tasks: TrackerTask[] = [];
+    for (const repo of repos) {
+        const command = `gh issue list --repo ${repo} ${filter.join(" ")} --json ${LIST_FIELDS}`;
+        const result = withinListCap(
+            command,
+            await runJson(
+                exec,
+                command,
+                [
+                    "issue",
+                    "list",
+                    "--repo",
+                    repo,
+                    ...filter,
+                    "--limit",
+                    LIST_LIMIT,
+                    "--json",
+                    LIST_FIELDS,
+                ],
+                parseTasks(repo),
+            ),
+        );
+        if (!result.ok) {
+            return result;
+        }
+        tasks.push(...result.value);
+    }
+    return { ok: true, value: tasks };
+}
+
 export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
     const repos = config.repos;
 
@@ -142,36 +178,8 @@ export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
         labelScopes: repos,
         createsLabels: true,
 
-        async listTasks(): Promise<TrackerResult<TrackerTask[]>> {
-            const tasks: TrackerTask[] = [];
-            for (const repo of repos) {
-                const command = `gh issue list --repo ${repo} --state open --json ${LIST_FIELDS}`;
-                const result = withinListCap(
-                    command,
-                    await runJson(
-                        exec,
-                        command,
-                        [
-                            "issue",
-                            "list",
-                            "--repo",
-                            repo,
-                            "--state",
-                            "open",
-                            "--limit",
-                            LIST_LIMIT,
-                            "--json",
-                            LIST_FIELDS,
-                        ],
-                        parseTasks(repo),
-                    ),
-                );
-                if (!result.ok) {
-                    return result;
-                }
-                tasks.push(...result.value);
-            }
-            return { ok: true, value: tasks };
+        listTasks(): Promise<TrackerResult<TrackerTask[]>> {
+            return listIssues(exec, repos, ["--state", "open"]);
         },
 
         readTask(id: string): Promise<TrackerResult<TrackerTask>> {
@@ -194,6 +202,21 @@ export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
 
         removeLabel(id: string, label: string): Promise<TrackerResult<void>> {
             return editLabel(exec, id, "--remove-label", label);
+        },
+
+        // `gh issue close` on a closed issue only says so and exits 0.
+        closeTask(id: string): Promise<TrackerResult<void>> {
+            return onIssue(id, (repo, number) =>
+                run(exec, `gh issue close ${number} --repo ${repo} --reason completed`, [
+                    "issue",
+                    "close",
+                    number,
+                    "--repo",
+                    repo,
+                    "--reason",
+                    "completed",
+                ]),
+            );
         },
 
         updateDescription(id: string, file: string): Promise<TrackerResult<void>> {

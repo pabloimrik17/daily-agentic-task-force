@@ -112,6 +112,7 @@ function fakePort(script: PortScript = {}): FakePort {
         defaultBranch: () => act("defaultBranch", [], () => "main"),
         find: (branch) =>
             act("find", [branch], () => (script.open === undefined ? OPEN : script.open)),
+        findAny: refuse("findAny"),
         ahead: refuse("ahead"),
         commitsSince: (base, since) =>
             act("commitsSince", [base, since], () => script.commits ?? []),
@@ -140,6 +141,7 @@ function fakePort(script: PortScript = {}): FakePort {
         unresolve: refuse("unresolve"),
         state: refuse("state"),
         ready: refuse("ready"),
+        merge: refuse("merge"),
         checkRuns: refuse("checkRuns"),
         reviews: refuse("reviews"),
         dismiss: refuse("dismiss"),

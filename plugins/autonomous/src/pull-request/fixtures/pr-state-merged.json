@@ -1,0 +1,25 @@
+{
+    "data": {
+        "repository": {
+            "pullRequest": {
+                "state": "MERGED",
+                "mergeStateStatus": "UNKNOWN",
+                "isDraft": false,
+                "isMergeQueueEnabled": false,
+                "commits": {
+                    "nodes": [
+                        {
+                            "commit": {
+                                "oid": "c919f10eeea5f9cfc8be9f0efd3cea6ea63b24c7",
+                                "committedDate": "2026-11-29T15:16:39Z"
+                            }
+                        }
+                    ]
+                },
+                "timelineItems": {
+                    "nodes": []
+                }
+            }
+        }
+    }
+}

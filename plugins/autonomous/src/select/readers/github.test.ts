@@ -58,10 +58,10 @@ it("leaves priority and children unevaluated for every GitHub task until detail"
     }
 });
 
-it("lists each configured repository once, asking for the blockers in the same call", async () => {
+it("lists the open issues of each configured repository once, asking for their blockers", async () => {
     const { exec, work } = reading(listing);
     await work.list();
-    expect(exec).toHaveBeenCalledTimes(2);
+    expect(exec).toHaveBeenCalledTimes(4);
     for (const [index, repo] of CONFIG.repos.entries()) {
         const args = exec.mock.calls[index]![0];
         expect(args.slice(0, 4)).toEqual(["issue", "list", "--repo", repo]);
@@ -177,6 +177,41 @@ it("fails the whole list when a later repository fails after an earlier one succ
             "gh issue list --repo demo/two --state open --json " +
             "number,title,body,labels,updatedAt,state,blockedBy,blocking: gh failed: HTTP 502",
     });
+});
+
+it("lists a closed issue only while it carries ready-to-merge", async () => {
+    const [issue] = listing;
+    const closed = [
+        { ...issue, number: 8, state: "CLOSED", labels: [{ name: "ready-to-merge" }] },
+        { ...issue, number: 9, state: "CLOSED" },
+    ];
+    const exec = vi
+        .fn<Exec>()
+        .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(listing) })
+        .mockResolvedValueOnce({ ok: true, stdout: "[]" })
+        .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(closed) })
+        .mockResolvedValueOnce({ ok: true, stdout: "[]" });
+    const result = await githubWorkReader(exec, CONFIG).list();
+    expect(result.ok && result.value.map(({ id, closed }) => ({ id, closed }))).toEqual([
+        { id: "demo/one#7", closed: false },
+        { id: "demo/one#8", closed: true },
+    ]);
+    expect(exec.mock.calls[2]).toEqual([
+        [
+            "issue",
+            "list",
+            "--repo",
+            "demo/one",
+            "--state",
+            "closed",
+            "--label",
+            "ready-to-merge",
+            "--limit",
+            "1001",
+            "--json",
+            "number,title,body,labels,updatedAt,state",
+        ],
+    ]);
 });
 
 it("reads the repository from each task id and no project", async () => {

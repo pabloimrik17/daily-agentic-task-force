@@ -7,11 +7,17 @@ import { vi } from "vitest";
 
 import type { RunArgs } from "../args.ts";
 import type { AutonomousConfig, ConfigLoad, Source } from "../config.ts";
+import { type AttemptRecord, type TaskRef } from "../attempts/record.ts";
+import { attemptDir, writeRecord } from "../attempts/state.ts";
+import { record as attemptRecord, tempState } from "../attempts/test-fixtures.ts";
 import type { Exec } from "../exec.ts";
 import { config, task, trackers, triageContext } from "../label-triage/test-fixtures.ts";
+import type { Trackers } from "../label-triage/trackers/tracker.ts";
+import { writeTransitioned } from "../transition/transitioned.ts";
 import type {
     CheckRun,
     PullRequest,
+    PullRequestLifecycle,
     PullRequests,
     PullRequestsFactory,
     ReviewThread,
@@ -177,10 +183,26 @@ const COMMITTED = new Date(NOW.getTime() - 18 * 60_000).toISOString();
 
 export interface PullRequestFacts {
     found?: PullRequest | null | string; // what find answers; a string makes it fail with it
+    any?: (PullRequest & { state: PullRequestLifecycle }) | null | string; // what findAny answers; absent, the open one of `found`
     draft?: boolean;
     readyError?: string;
     checkRuns?: CheckRun[];
     threads?: ReviewThread[];
+}
+
+function anyOf(
+    any: PullRequestFacts["any"],
+    found: PullRequest | null | string,
+): Result<(PullRequest & { state: PullRequestLifecycle }) | null> {
+    const chosen = any === undefined ? found : any;
+    if (typeof chosen === "string") {
+        return { ok: false, error: chosen };
+    }
+    if (chosen === null) {
+        return { ok: true, value: null };
+    }
+    const state = (chosen as { state?: PullRequestLifecycle }).state ?? "OPEN";
+    return { ok: true, value: { ...chosen, state } };
 }
 
 // Pull requests over `facts`, logging each call to `calls` as "pr <method> <argument>". Marking a
@@ -204,6 +226,7 @@ export function fakePullRequests(
                     ? { ok: false, error: found }
                     : { ok: true, value: found },
             ),
+        findAny: (branch) => answer(`pr findAny ${branch}`, anyOf(facts.any, found)),
         state: (number) =>
             answer(`pr state ${number}`, {
                 ok: true,
@@ -239,9 +262,11 @@ export function selectContext(options: {
     workspace?: SelectWorkspace;
     pullRequests?: PullRequestsFactory;
     state?: string; // wins over the workspace's
+    git?: Exec;
+    trackers?: Trackers;
 }): RunContext {
     const base = triageContext({
-        trackers: trackers(options.calls, {}),
+        trackers: options.trackers ?? trackers(options.calls, {}),
         ...configOf(options.config, options.workspace),
         ...(options.args === undefined ? {} : { args: options.args }),
     });
@@ -261,6 +286,62 @@ export function selectContext(options: {
                 fakeSelection(() => ({ ok: false, error: "selection was not expected" })),
             ...(options.pullRequests === undefined ? {} : { pullRequests: options.pullRequests }),
             ...(options.state === undefined ? {} : { state: options.state }),
+            ...(options.git === undefined ? {} : { git: options.git }),
+        },
+    };
+}
+
+// A state directory holding one completed ready-to-merge attempt of the task, whose workspace is
+// `path`. With `laterAt` the attempt's directory holds the answer `later`, given then.
+export async function readyToMergeState(
+    ref: TaskRef,
+    options: { laterAt?: Date; path?: string; stage?: AttemptRecord["stage"] } = {},
+): Promise<string> {
+    const state = tempState();
+    const stage = options.stage ?? "ready-to-merge";
+    const id = `${ref.source}:${ref.id}:${stage}:1` as const;
+    const base = attemptRecord();
+    await writeRecord(
+        state,
+        attemptRecord({
+            id,
+            task: { ...ref, title: "Task" },
+            stage,
+            attempt: 1,
+            state: "completed",
+            workspace: { ...base.workspace, path: options.path ?? base.workspace.path },
+        }),
+    );
+    if (options.laterAt !== undefined) {
+        await writeTransitioned(attemptDir(state, id), ["later"], options.laterAt, "human");
+    }
+    return state;
+}
+
+// Trackers whose linear task really closes and loses its label, as a tracker does, logging each
+// write as `linear:<method>:<id>`.
+export function closingTrackers(calls: string[], id: string, labels: string[]): Trackers {
+    const state = { closed: false, labels: [...labels] };
+    const base = trackers(calls, { linear: [task("linear", id, labels)] });
+    return {
+        ...base,
+        linear: {
+            ...base.linear,
+            readTask: () =>
+                Promise.resolve({
+                    ok: true,
+                    value: task("linear", id, state.labels, { closed: state.closed }),
+                }),
+            closeTask: () => {
+                calls.push(`linear:closeTask:${id}`);
+                state.closed = true;
+                return Promise.resolve({ ok: true, value: undefined });
+            },
+            removeLabel: (_id, label) => {
+                calls.push(`linear:removeLabel:${id}:${label}`);
+                state.labels = state.labels.filter((name) => name !== label);
+                return Promise.resolve({ ok: true, value: undefined });
+            },
         },
     };
 }

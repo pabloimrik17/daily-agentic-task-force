@@ -20,6 +20,7 @@ const WRITES = [
     "recolourLabel",
     "addComment",
     "updateDescription",
+    "closeTask",
 ] as const;
 
 // The fixture's trackers with every write method recorded and refused, so a test can assert

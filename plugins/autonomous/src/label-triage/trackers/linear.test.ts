@@ -598,6 +598,123 @@ describe("linearTracker", () => {
         });
     });
 
+    describe("closeTask", () => {
+        const QUERY =
+            "query($id: String!) { issue(id: $id) { state { name type } team { states { nodes { name type position } } } } }";
+        const READ_COMMAND = "linear api issue --variable id=DOT-82";
+        const TEAM_STATES = [
+            { name: "Triage", type: "triage", position: 0 },
+            { name: "Shipped", type: "completed", position: 5 },
+            { name: "Done", type: "completed", position: 4 },
+            { name: "Canceled", type: "canceled", position: 6 },
+        ];
+
+        function reading(state: { name: string; type: string }, states = TEAM_STATES): ExecResult {
+            return {
+                ok: true,
+                stdout: JSON.stringify({
+                    data: { issue: { state, team: { states: { nodes: states } } } },
+                }),
+            };
+        }
+
+        it("reads the team's states, then moves the issue to its first completed state", async () => {
+            const exec = fakeExec((args) =>
+                args[0] === "api"
+                    ? reading({ name: "In Review", type: "started" })
+                    : { ok: true, stdout: "" },
+            );
+            const result = await linearTracker(exec, CONFIG).closeTask("DOT-82");
+
+            expect(exec.calls).toEqual([
+                ["api", QUERY, "--variable", "id=DOT-82"],
+                ["issue", "update", "DOT-82", "--state", "Done"],
+            ]);
+            expect(result).toEqual({ ok: true, value: undefined });
+        });
+
+        it("succeeds without updating an issue that is already completed", async () => {
+            const exec = fakeExec(() => reading({ name: "Done", type: "completed" }));
+            const result = await linearTracker(exec, CONFIG).closeTask("DOT-82");
+
+            expect(exec.calls).toHaveLength(1);
+            expect(result).toEqual({ ok: true, value: undefined });
+        });
+
+        it("succeeds without updating an issue that is already canceled or a duplicate", async () => {
+            for (const state of [
+                { name: "Canceled", type: "canceled" },
+                { name: "Duplicate", type: "unstarted" },
+            ]) {
+                const exec = fakeExec(() => reading(state));
+                const result = await linearTracker(exec, CONFIG).closeTask("DOT-82");
+
+                expect(exec.calls).toHaveLength(1);
+                expect(result).toEqual({ ok: true, value: undefined });
+            }
+        });
+
+        it("fails when the team has no completed state, without updating", async () => {
+            const exec = fakeExec(() =>
+                reading({ name: "In Review", type: "started" }, [TEAM_STATES[0]!]),
+            );
+            const result = await linearTracker(exec, CONFIG).closeTask("DOT-82");
+
+            expect(exec.calls).toHaveLength(1);
+            expect(result).toEqual({
+                ok: false,
+                error: `${READ_COMMAND}: the issue's team has no state of type completed`,
+            });
+        });
+
+        it("reports a failed read naming its command", async () => {
+            const exec = fakeExec(() => ({ ok: false, error: "linear failed: boom" }));
+            const result = await linearTracker(exec, CONFIG).closeTask("DOT-82");
+
+            expect(result).toEqual({ ok: false, error: `${READ_COMMAND}: linear failed: boom` });
+        });
+
+        it("reports a reading of the wrong shape, naming the JSON path", async () => {
+            const exec = fakeExec(() => ({
+                ok: true,
+                stdout: JSON.stringify({ data: { issue: null } }),
+            }));
+            const result = await linearTracker(exec, CONFIG).closeTask("DOT-82");
+
+            expect(result).toEqual({
+                ok: false,
+                error: `${READ_COMMAND}: output does not match the expected shape: $.data.issue must be an object`,
+            });
+        });
+
+        it("reports a failed update naming its command", async () => {
+            const exec = fakeExec((args) =>
+                args[0] === "api"
+                    ? reading({ name: "In Review", type: "started" })
+                    : { ok: false, error: "linear failed: boom" },
+            );
+            const result = await linearTracker(exec, CONFIG).closeTask("DOT-82");
+
+            expect(result).toEqual({
+                ok: false,
+                error: "linear issue update DOT-82 --state Done: linear failed: boom",
+            });
+        });
+
+        it("maps the unauthenticated case naming linear auth login", async () => {
+            const exec = fakeExec(() => ({
+                ok: false,
+                error: "linear failed: Run `linear auth login` to authenticate.",
+            }));
+            const result = await linearTracker(exec, CONFIG).closeTask("DOT-82");
+
+            expect(result).toEqual({
+                ok: false,
+                error: `${READ_COMMAND}: Linear CLI is not authenticated, run \`linear auth login\``,
+            });
+        });
+    });
+
     describe("createLabel", () => {
         it("creates a workspace label with the exact argv", async () => {
             const exec = fakeExec(() => ({ ok: true, stdout: "" }));

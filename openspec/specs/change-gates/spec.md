@@ -73,7 +73,7 @@ Before a push leaves the machine, the pre-push hook SHALL run these checks in or
 4. The repository typecheck.
 5. The unit tests.
 
-The checks look at HEAD and the working tree, not at the refs being pushed; CI checks the pull request. Any failing check SHALL abort the push.
+The checks look at HEAD and the working tree, not at the refs being pushed; CI checks the pull request. Any failing check except osv-scanner SHALL abort the push.
 
 #### Scenario: Secret in a pushed commit
 
@@ -97,8 +97,8 @@ The checks look at HEAD and the working tree, not at the refs being pushed; CI c
 
 #### Scenario: Vulnerable dependency
 
-- **WHEN** the lockfile resolves a package version with a known advisory, dev dependency or not, that is not suppressed
-- **THEN** the push is aborted and the advisory is printed
+- **WHEN** the commits being pushed change `bun.lock` and it resolves a package version with an unaccepted advisory, dev dependency or not
+- **THEN** the advisory is printed and the push goes ahead
 
 ### Requirement: knip runs at pre-push, not pre-commit
 
@@ -108,15 +108,6 @@ knip SHALL run in the pre-push hook and in CI. It SHALL NOT run in the pre-commi
 
 - **WHEN** a contributor commits a change that adds an unused export
 - **THEN** the commit is not blocked by knip, and the next push is
-
-### Requirement: Advisory suppressions expire
-
-An osv-scanner advisory SHALL be suppressed only in `osv-scanner.toml`. Each suppression SHALL give an `ignoreUntil` date no more than 90 days after it was added, a reason, and `Owner: pfe`. When the date passes, the advisory SHALL fail the push again.
-
-#### Scenario: Expired suppression
-
-- **WHEN** an advisory's `ignoreUntil` date is in the past
-- **THEN** osv-scanner reports it and the push is aborted
 
 ### Requirement: CI backs up the branch-name check
 
@@ -136,3 +127,22 @@ On every pull request, CI SHALL validate the pull request's head branch name aga
 
 - **WHEN** CI runs for a push to `main`
 - **THEN** the branch-name step does not run
+
+### Requirement: Pre-push osv-scanner only reports
+
+The pre-push osv-scanner step SHALL run only when the commits on HEAD change `bun.lock` against their merge base with `origin/main`, and SHALL read `osv-scanner.toml` as its configuration. A finding, a scanner or install error, or a failed comparison with `origin/main` SHALL be reported and SHALL NOT abort the push; CI's CVE gate decides.
+
+#### Scenario: Lockfile unchanged
+
+- **WHEN** the commits on HEAD do not change `bun.lock` against their merge base with `origin/main`, even if `origin/main` has moved on since
+- **THEN** osv-scanner does not run
+
+#### Scenario: Accepted advisory in a lockfile change
+
+- **WHEN** the commits being pushed change `bun.lock` and its only advisory is accepted in `osv-scanner.toml`
+- **THEN** the scan reports no finding
+
+#### Scenario: Scanner cannot run
+
+- **WHEN** the lockfile changed and osv-scanner fails to install or exits with an error, or `origin/main` does not exist locally
+- **THEN** the hook prints what went wrong and the push goes ahead

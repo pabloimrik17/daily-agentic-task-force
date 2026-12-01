@@ -46,6 +46,8 @@ export type Exclusion =
     | "repository"
     | "repository-prerequisites"
     | "waiting-for-review-bots"
+    | "merged" // a ready-to-merge task whose pull request is merged
+    | "asked-later" // a ready-to-merge task whose merge question was answered `later`
     | "no-free-slot"
     | "prerequisites" // checked for the chosen task only, after the comparison
     | "unreadable-prerequisites"; // only in a loop, for a task whose read failed before
@@ -69,6 +71,7 @@ export interface Excluded {
     stuck: boolean; // only a person can remove the exclusion (isStuck)
     scope: Scope | null; // null only when the task fails classification
     wait?: ReviewBotsWait; // only under waiting-for-review-bots
+    until?: string; // only under asked-later: when the wait ends, ISO 8601
 }
 
 // Why a task in external-review waits (spec review-bots, "The wait is reported").

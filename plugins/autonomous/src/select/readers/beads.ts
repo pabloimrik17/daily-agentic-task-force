@@ -2,6 +2,7 @@ import type { BeadsConfig } from "../../config.ts";
 import type { Exec } from "../../exec.ts";
 import { task as beadsTask } from "../../label-triage/trackers/beads.ts";
 import { runJson } from "../../label-triage/trackers/cli-json.ts";
+import { leftToFinish, MERGE_LABEL } from "../../merge/finish.ts";
 import { array, number, object, optional, string, stringArray } from "../../validate.ts";
 import type { WorkReader, WorkTask } from "../types.ts";
 
@@ -54,8 +55,32 @@ export function beadsWorkReader(exec: Exec, config: BeadsConfig): WorkReader {
                 parseBlocked,
             );
             if (!blocked.ok) return blocked;
-            const tasks: WorkTask[] = listed.value
-                .filter(({ task }) => task.status === "open" || task.status === "in_progress")
+            // A closed task is listed only while a finish after its merge is left to do.
+            const unfinished = await runJson(
+                exec,
+                `bd list --status closed --label ${MERGE_LABEL} --json`,
+                [
+                    "-C",
+                    config.directory,
+                    "list",
+                    "--json",
+                    "--limit",
+                    "0",
+                    "--status",
+                    "closed",
+                    "--label",
+                    MERGE_LABEL,
+                ],
+                parseListing,
+            );
+            if (!unfinished.ok) return unfinished;
+            const tasks: WorkTask[] = [...listed.value, ...unfinished.value]
+                .filter(
+                    ({ task }) =>
+                        task.status === "open" ||
+                        task.status === "in_progress" ||
+                        leftToFinish(task),
+                )
                 .map(({ task, priority, parent }) => ({
                     ...task,
                     priority,

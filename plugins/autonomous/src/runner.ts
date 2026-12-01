@@ -30,7 +30,7 @@ export interface HandoffQuestion {
     step: string;
     header: string; // at most 12 characters
     question: string;
-    options: HandoffOption[]; // 2 to 4, exactly one with a null value
+    options: HandoffOption[]; // 2 to 4; one with a null value, except the merge question, whose Later is `later`
     multiSelect: boolean;
 }
 

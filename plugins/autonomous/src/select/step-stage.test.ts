@@ -117,6 +117,31 @@ describe("select: most advanced stage first", () => {
         expect(result.data.setAside.map((c) => c.id)).toEqual(["C-1"]);
     });
 
+    it("Ready to merge before external review: selects the ready-to-merge candidate and sets the external-review one aside", async () => {
+        const calls: string[] = [];
+        // E-1's pull request is settled, so it is a candidate and not waiting for its review bots.
+        const { state, workspace: path } = await stateWithWorkspace({
+            source: "linear",
+            id: "E-1",
+        });
+        kept.push(state, path);
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: readers(calls, [
+                    workTask("linear", "E-1", ["personal", "HITL", "external-review"]),
+                    workTask("linear", "M-1", ["personal", "AFK", "ready-to-merge"]),
+                ]),
+                pullRequests: fakePullRequests(calls, { checkRuns: ALL_PASSED }),
+                state,
+            }),
+        );
+
+        expect(result.data.selected).toMatchObject({ id: "M-1", stage: "ready-to-merge" });
+        expect(result.data.setAside.map((c) => c.id)).toEqual(["E-1"]);
+    });
+
     it("gives the LLM the two proposal candidates only", async () => {
         const calls: string[] = [];
         const selection = fakeSelection(() => ({
@@ -211,7 +236,7 @@ describe("select: most advanced stage first", () => {
 });
 
 describe("select: slots in a loop", () => {
-    function capacity(grillFull: boolean, workFull = false) {
+    function capacity(grillFull: boolean, workFull = false, mergeFull = false) {
         const kind = { occupied: 0, limit: 1, source: "default", attempts: [] };
         return {
             step: "capacity",
@@ -221,6 +246,7 @@ describe("select: slots in a loop", () => {
             data: {
                 grill: { ...kind, full: grillFull },
                 work: { ...kind, full: workFull },
+                merge: { ...kind, full: mergeFull },
             },
         };
     }
@@ -263,6 +289,62 @@ describe("select: slots in a loop", () => {
         expect(result.data.excluded).toMatchObject([{ id: "P-1", reason: "no-free-slot" }]);
         expect(result.data.selected).toMatchObject({ id: "G-1" });
         expect(result.data.setAside).toEqual([]);
+    });
+
+    it("Merge slot: excludes the ready-to-merge task as no free slot and selects the implement one, in a loop", async () => {
+        const calls: string[] = [];
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: readers(calls, [
+                    workTask("linear", "M-1", ["personal", "AFK", "ready-to-merge"]),
+                    workTask("linear", "I-1", ["personal", "AFK", "implement"]),
+                ]),
+                results: [capacity(false, false, true)],
+                args: { loop: true },
+                selection: fakeSelection(() => ({
+                    ok: true,
+                    answer: {
+                        source: "linear",
+                        id: "I-1",
+                        explanation: "only one",
+                        exception: null,
+                    },
+                })),
+            }),
+        );
+
+        expect(result.data.excluded).toMatchObject([{ id: "M-1", reason: "no-free-slot" }]);
+        expect(result.data.selected).toMatchObject({ id: "I-1", stage: "implement" });
+    });
+
+    it("Merge slot: selects the ready-to-merge task with a free merge slot while the work kind is full", async () => {
+        const calls: string[] = [];
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: readers(calls, [
+                    workTask("linear", "M-1", ["personal", "AFK", "ready-to-merge"]),
+                    workTask("linear", "I-1", ["personal", "AFK", "implement"]),
+                ]),
+                results: [capacity(false, true, false)],
+                args: { loop: true },
+                selection: fakeSelection(() => ({
+                    ok: true,
+                    answer: {
+                        source: "linear",
+                        id: "M-1",
+                        explanation: "only one",
+                        exception: null,
+                    },
+                })),
+            }),
+        );
+
+        expect(result.data.excluded).toMatchObject([{ id: "I-1", reason: "no-free-slot" }]);
+        expect(result.data.selected).toMatchObject({ id: "M-1", stage: "ready-to-merge" });
     });
 
     it("applies no slot outside a loop", async () => {

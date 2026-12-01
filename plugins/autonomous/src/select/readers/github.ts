@@ -6,9 +6,11 @@ import {
     LIST_FIELDS,
     LIST_LIMIT,
     listedIssue,
+    listIssues,
 } from "../../label-triage/trackers/github.ts";
+import type { TrackerResult, TrackerTask } from "../../label-triage/trackers/tracker.ts";
+import { leftToFinish, MERGE_LABEL } from "../../merge/finish.ts";
 import { array, type Json, number, object, ParseError, string } from "../../validate.ts";
-import type { TrackerResult } from "../../label-triage/trackers/tracker.ts";
 import type { TaskLink, WorkReader, WorkTask } from "../types.ts";
 
 const READER_FIELDS = `${LIST_FIELDS},blockedBy,blocking`;
@@ -119,6 +121,21 @@ function parseListing(repo: string, items: unknown[]): WorkTask[] {
     });
 }
 
+// A closed issue reaches selection only for the merged-by-hand rule, which reads no relations, so
+// they are neither read nor capped.
+function unfinishedTask(task: TrackerTask): WorkTask {
+    return {
+        ...task,
+        priority: null,
+        project: null,
+        repository: splitId(task.id).repository,
+        blockedBy: [],
+        children: null,
+        childCount: null,
+        blocks: [],
+    };
+}
+
 async function listRepository(exec: Exec, repo: string): Promise<TrackerResult<WorkTask[]>> {
     const command = `gh issue list --repo ${repo} --state open --json ${READER_FIELDS}`;
     const args = ["issue", "list", "--repo", repo, "--state", "open", "--limit", LIST_LIMIT];
@@ -146,6 +163,15 @@ export function githubWorkReader(exec: Exec, config: GithubConfig): WorkReader {
                 if (!result.ok) return result;
                 tasks.push(...result.value);
             }
+            // A closed task is listed only while a finish after its merge is left to do.
+            const closed = await listIssues(exec, config.repos, [
+                "--state",
+                "closed",
+                "--label",
+                MERGE_LABEL,
+            ]);
+            if (!closed.ok) return closed;
+            tasks.push(...closed.value.filter(leftToFinish).map(unfinishedTask));
             return { ok: true, value: tasks };
         },
         detail(task) {

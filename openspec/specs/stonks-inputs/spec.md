@@ -26,11 +26,11 @@ Every input a run uses SHALL be read during that run.
 
 ### Requirement: Inputs reach the engine without transcription
 
-The raw result of each IBKR read and of each browser collector SHALL reach the engine verbatim. It is captured from the tool's own result as the tool returns it, and Claude does not retype it.
+The raw result of each IBKR read and browser collector SHALL reach the engine verbatim, captured from the tool's own result. Claude does not retype it.
 
-Claude SHALL NOT write input data into a file, a command argument or the engine's standard input. The only exceptions are the confirmed IBKR screenshot fallback and the names of the available IBKR tools, which are not input data.
+Claude SHALL NOT write input data into a file, command argument or the engine's standard input, except the confirmed IBKR screenshot fallback and the names of the available IBKR tools, which are not input data.
 
-A captured browser result SHALL identify the collector that produced it and the run it belongs to. A result from another run SHALL be ignored.
+A captured browser result SHALL identify its collector and run. A result from another run SHALL be ignored.
 
 #### Scenario: IBKR read through the MCP server
 
@@ -60,7 +60,7 @@ Each input SHALL be validated against its expected shape before any check uses i
 
 IBKR positions and active orders SHALL be read through the IBKR MCP server registered as `ibkr`, with Claude Code as the MCP client. Only its position read and its order read SHALL be used.
 
-From the order read, the engine SHALL derive, per active order:
+Per active order, the engine SHALL derive from the order read:
 
 - the ticker;
 - the side;
@@ -69,7 +69,7 @@ From the order read, the engine SHALL derive, per active order:
 - the limit price, for a limit order;
 - the trail percentage, for a trailing stop.
 
-When the response does not expose a trailing stop's trail percentage, the percentage SHALL be recorded as unknown rather than guessed.
+A trail percentage the response does not expose SHALL be recorded as unknown, not guessed.
 
 #### Scenario: Trailing stop with its percentage
 
@@ -100,46 +100,51 @@ When an IBKR read fails or the MCP server asks for login, the command SHALL firs
 - **WHEN** the user declines to re-authenticate
 - **THEN** the command falls back to the screenshots
 
-### Requirement: IBKR screenshot fallback requires confirmation
+### Requirement: IBKR screenshot fallback
 
-The fallback applies only after the re-authentication offer has failed or been declined, when an IBKR read fails, the MCP server asks for login, or the response does not validate. In that case the command SHALL:
+Only after the re-authentication offer has failed or been declined, when an IBKR read fails, the MCP server asks for login or the response does not validate, the command SHALL:
 
 1. Ask the user for screenshots of their positions and of their active orders.
-2. Have Claude transcribe one table of positions and orders from the screenshots.
+2. Have Claude transcribe one table of positions and orders from them.
 3. Pass the table to the engine, which validates it and renders it back.
 4. Show the engine's rendering to the user.
-
-The run SHALL continue only after the user explicitly confirms that rendering. A table the user rejects SHALL NOT be used. The user may then supply more or corrected screenshots.
-
-The report SHALL state that IBKR came from user-confirmed screenshots.
 
 #### Scenario: MCP server needs login
 
 - **WHEN** the IBKR position read fails because the server requires authentication
 - **THEN** the command explains the failure and offers re-authentication through `/mcp` first; it asks for screenshots only if that fails or is declined
 
+#### Scenario: Orders screenshot missing
+
+- **WHEN** the screenshots show positions but no orders, and the user has not stated that no orders are active
+- **THEN** the command asks for the orders screenshot before rendering the table
+
+### Requirement: Screenshot table is confirmed before use
+
+The run SHALL continue only after the user explicitly confirms the engine's rendering of the screenshot table. A table the user rejects SHALL NOT be used. The user may then supply more or corrected screenshots.
+
 #### Scenario: Table confirmed
 
 - **WHEN** the user confirms the engine's rendering of the transcribed table
-- **THEN** phase 1 continues with that table as IBKR, and the report marks IBKR as read from confirmed screenshots
+- **THEN** phase 1 continues with that table as IBKR
 
 #### Scenario: Table rejected
 
 - **WHEN** the user says the rendered table is wrong
 - **THEN** no check runs on it, and the command asks for corrected or additional screenshots
 
-#### Scenario: Orders screenshot missing
+### Requirement: Screenshot source is reported
 
-- **WHEN** the screenshots show positions but no orders, and the user has not stated that no orders are active
-- **THEN** the command asks for the orders screenshot before rendering the table
+When IBKR came from the screenshot fallback, the report SHALL state that IBKR came from user-confirmed screenshots.
+
+#### Scenario: Report names the screenshot source
+
+- **WHEN** a run uses a confirmed screenshot table as IBKR
+- **THEN** the report states that IBKR came from user-confirmed screenshots
 
 ### Requirement: Unknown IBKR tools are reported
 
-The engine SHALL hold the set of IBKR MCP tools known to exist: the catalog the `ibkr` server exposed at first connect, 34 tools, among them the two reads, the three order-instruction tools and the alert, watchlist and feedback mutations. At the start of every run, the command SHALL pass the names of the `mcp__ibkr__*` tools available in the session to the engine. If any is outside the known set, the engine SHALL print a WARNING naming it, and the report SHALL carry it. The warning SHALL NOT stop the run, trip the gate or change any check. The tool is never called.
-
-`mcp__ibkr__authenticate` and `mcp__ibkr__complete_authentication` are Claude Code's own tools for a server that awaits login, not IBKR's, and SHALL NOT be reported. When they are the only `mcp__ibkr__*` names, the server's catalog is not visible yet: the engine SHALL say so, and after a re-authentication the command SHALL pass the names again, so that the check covers the catalog.
-
-The check exists because the managed settings deny exactly two IBKR tools by name, while IBKR's authorisation already advertises an order-submission scope that no public tool uses yet. A new order-capable tool would otherwise go unnoticed.
+The engine SHALL hold the set of IBKR MCP tools known to exist: the 34-tool catalog the `ibkr` server exposed at first connect, among them the two reads, the three order-instruction tools and the alert, watchlist and feedback mutations. At the start of every run, the command SHALL pass the names of the session's `mcp__ibkr__*` tools to the engine. For any name outside the known set, the engine SHALL print a WARNING naming it, and the report SHALL carry it.
 
 #### Scenario: Known tools only
 
@@ -151,15 +156,25 @@ The check exists because the managed settings deny exactly two IBKR tools by nam
 - **WHEN** the session exposes `mcp__ibkr__submit_order`, which the engine does not know
 - **THEN** the run prints a WARNING naming `mcp__ibkr__submit_order`, the report carries it, the run continues, and the tool is not called
 
-#### Scenario: Server awaiting login
+### Requirement: Unknown-tool warnings leave the run unchanged
 
-- **WHEN** the session exposes only `mcp__ibkr__authenticate` and `mcp__ibkr__complete_authentication`, and the user then re-authenticates through `/mcp`
-- **THEN** no WARNING is printed for those two names, the engine says the catalog is not visible yet, and the command passes the tool names again before repeating the reads
+The unknown-tool WARNING SHALL NOT stop the run, trip the gate or change any check. The tool is never called.
+
+The unknown-tool check exists because the managed settings deny exactly two IBKR tools by name, while IBKR's authorisation already advertises an order-submission scope that no public tool uses yet. A new order-capable tool would otherwise go unnoticed.
 
 #### Scenario: Names are not input data
 
 - **WHEN** the command passes the tool names to the engine
 - **THEN** no check, gate or plan depends on them
+
+### Requirement: Login tools are not reported
+
+`mcp__ibkr__authenticate` and `mcp__ibkr__complete_authentication` are Claude Code's own tools for a server that awaits login, not IBKR's, and SHALL NOT be reported as unknown tools. When they are the only `mcp__ibkr__*` names, the server's catalog is not visible yet: the engine SHALL say so, and after a re-authentication the command SHALL pass the names again, so that the unknown-tool check covers the catalog.
+
+#### Scenario: Server awaiting login
+
+- **WHEN** the session exposes only `mcp__ibkr__authenticate` and `mcp__ibkr__complete_authentication`, and the user then re-authenticates through `/mcp`
+- **THEN** no WARNING is printed for those two names, the engine says the catalog is not visible yet, and the command passes the tool names again before repeating the reads
 
 ### Requirement: Tracking sheet read through gws
 
@@ -179,18 +194,12 @@ The CLI being missing, unauthorised or failing SHALL make the tracking sheet unr
 
 ### Requirement: Tracking sheet parsing
 
-The header of the tracking sheet SHALL be exactly `Ticker`, `Sector`, `Estado`, `Cantidad`, `$/u`, in that order. A different header SHALL stop the run, naming the expected and the found columns. Each further row is one Entry:
+The tracking sheet header SHALL be exactly `Ticker`, `Sector`, `Estado`, `Cantidad`, `$/u`, in that order; a different header SHALL stop the run, naming the expected and the found columns. Each further row is one Entry:
 
 - **Sector** is ignored.
 - **Rows** that are blank in every column are skipped.
-- **Estado**, after trimming surrounding whitespace, SHALL be exactly one of `Invertido`, `Comprar`, `Vender`, `Operativa`, `En espera` or `Roger`. Any other value, including a blank Estado on a row that has a ticker, SHALL stop the run naming the row number and the value.
 - **Ticker**: a non-blank row without a ticker SHALL stop the run, naming the row number.
 - **Cantidad**: a blank value means zero shares.
-
-#### Scenario: Unknown Estado
-
-- **WHEN** row 9 holds ticker `GLBX` with Estado `Invertida`
-- **THEN** the run stops naming row 9 and `Invertida`, with no report and no watchlist change
 
 #### Scenario: Row without a ticker
 
@@ -206,6 +215,15 @@ The header of the tracking sheet SHALL be exactly `Ticker`, `Sector`, `Estado`, 
 
 - **WHEN** the header reads `Ticker`, `Estado`, `Sector`, `Cantidad`, `$/u`
 - **THEN** the run stops, naming the expected and the found header
+
+### Requirement: Tracking sheet Estado values
+
+Each Entry's Estado, after trimming surrounding whitespace, SHALL be exactly one of `Invertido`, `Comprar`, `Vender`, `Operativa`, `En espera` or `Roger`. Any other value, including a blank Estado on a row that has a ticker, SHALL stop the run naming the row number and the value.
+
+#### Scenario: Unknown Estado
+
+- **WHEN** row 9 holds ticker `GLBX` with Estado `Invertida`
+- **THEN** the run stops naming row 9 and `Invertida`, with no report and no watchlist change
 
 ### Requirement: SWS portfolio read
 
@@ -223,12 +241,16 @@ The SWS portfolio SHALL be read in the user's browser, from the URL in the confi
 
 ### Requirement: Watchlist read
 
-The Watchlist SHALL be read in the user's browser, from the URL in the configuration, which identifies the user's private watchlist; it SHALL NOT be made public to be read. The watchlist the page shows SHALL carry the name in the configuration. Otherwise the read SHALL be unreadable, so that no other watchlist is ever planned against. For every item, the read SHALL yield the exact `EXCHANGE:TICKER` listing, taken from the item's stock link or the page's embedded data. The read SHALL also yield the watchlist's current count and capacity as the page shows them.
+The Watchlist SHALL be read in the user's browser, from the URL in the configuration, which identifies the user's private watchlist; it SHALL NOT be made public to be read. The watchlist the page shows SHALL carry the name in the configuration. Otherwise the read SHALL be unreadable, so that no other watchlist is ever planned against.
 
 #### Scenario: Another watchlist is open
 
 - **WHEN** the page shows a watchlist whose name differs from the configured one
 - **THEN** the watchlist read is unreadable, naming both names, and no change is planned
+
+### Requirement: Watchlist items and capacity
+
+For every item, the Watchlist read SHALL yield the exact `EXCHANGE:TICKER` listing, taken from the item's stock link or the page's embedded data. It SHALL also yield the watchlist's current count and capacity as the page shows them.
 
 #### Scenario: Exchange-qualified items
 
@@ -274,7 +296,7 @@ A browser read may find the user logged out of Simply Wall St or of the Cartera 
 
 ### Requirement: Run data stays local and short-lived
 
-Everything a run captures or derives SHALL be stored only on the local machine, outside any repository, and readable only by the user. This includes raw responses, collector results, the confirmed screenshot table and engine outputs. Starting a run SHALL remove what the previous run stored this way. Two things are kept, and neither is ever used as input: the previous-run snapshot (`stonks-report`) and the learnt listings (`stonks-watchlist`). Nothing captured during a run SHALL be published to a hosted service.
+Everything a run captures or derives (raw responses, collector results, the confirmed screenshot table, engine outputs) SHALL be stored only on the local machine, outside any repository, readable only by the user. Starting a run SHALL remove what the previous run stored this way. Two things are kept, never used as input: the previous-run snapshot (`stonks-report`) and the learnt listings (`stonks-watchlist`). Nothing a run captures SHALL be published to a hosted service.
 
 #### Scenario: New run starts
 
