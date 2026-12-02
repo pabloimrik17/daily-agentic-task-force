@@ -425,13 +425,13 @@ A stage SHALL be launchable only when an implementation is registered for its id
 
 #### Scenario: Supplied task in a stage with no implementation
 
-- **WHEN** a task is supplied with `--task` and carries `qa`, which is declared and has no implementation
+- **WHEN** a task is supplied with `--task` and carries `wrap-up`, which is declared and has no implementation
 - **THEN** `launch` waits with `<source>:<id> is excluded: unsupported stage` and writes nothing
 
 #### Scenario: Declared stage without implementation reaches launch
 
-- **WHEN** `launch` is reached with the declared stage `qa`, which has no implementation
-- **THEN** `launch` waits with `stage qa has no implementation` and writes nothing
+- **WHEN** `launch` is reached with the declared stage `wrap-up`, which has no implementation
+- **THEN** `launch` waits with `stage wrap-up has no implementation` and writes nothing
 
 ### Requirement: The test stage
 
@@ -599,7 +599,7 @@ A stage MAY declare repository prerequisites: checks that read only the reposito
 
 #### Scenario: OpenSpec stages
 
-- **WHEN** the repository of a task in `proposal`, `implement`, `verify`, `code-review` or `external-review` has no OpenSpec root
+- **WHEN** the repository of a task in `proposal`, `implement`, `verify`, `code-review`, `qa` or `external-review` has no OpenSpec root
 - **THEN** the stage's repository prerequisites fail with a reason naming the repository and the missing OpenSpec root
 
 #### Scenario: Stage with no repository prerequisites

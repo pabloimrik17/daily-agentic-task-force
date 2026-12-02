@@ -453,9 +453,9 @@ A transition SHALL move a task out of its stage. It adds the next stage, if any,
 - **WHEN** adding `proposal` fails after `AFK` was added to a task carrying `work` and `grill-me`
 - **THEN** nothing is removed and the task still carries `grill-me`
 
-### Requirement: The seven transitions
+### Requirement: The eight transitions
 
-There SHALL be seven transitions: from `grill-me` to `proposal`, on a human's answer that sets the autonomy; from `proposal` to `implement`; from `implement` to `verify`; from `verify` to `code-review`; from `code-review` to `external-review`; from `external-review` to `wrap-up`; and out of `ready-to-merge`, which is the merge. The last six SHALL change no autonomy. The merge SHALL add no label: it removes `ready-to-merge`, and only once the task's pull request reads as merged.
+There SHALL be eight transitions: from `grill-me` to `proposal`, on a human's answer that sets the autonomy; from `proposal` to `implement`; from `implement` to `verify`; from `verify` to `code-review`; from `code-review` to `qa`; from `qa` to `external-review`; from `external-review` to `wrap-up`; and out of `ready-to-merge`, which is the merge. The last seven SHALL change no autonomy. The merge SHALL add no label: it removes `ready-to-merge`, only once the task's pull request reads as merged.
 
 #### Scenario: Proposal ready
 
@@ -475,7 +475,7 @@ There SHALL be seven transitions: from `grill-me` to `proposal`, on a human's an
 #### Scenario: Code review done
 
 - **WHEN** the transition out of `code-review` is applied to a task carrying `personal`, `HITL` and `code-review`
-- **THEN** the task carries `personal`, `HITL` and `external-review`, and `code-review` was removed
+- **THEN** the task carries `personal`, `HITL` and `qa`, and `code-review` was removed
 
 #### Scenario: External review done
 
@@ -491,6 +491,11 @@ There SHALL be seven transitions: from `grill-me` to `proposal`, on a human's an
 
 - **WHEN** the merge of the pull request fails
 - **THEN** the task still carries `ready-to-merge`
+
+#### Scenario: QA done
+
+- **WHEN** the transition out of `qa` is applied to a task carrying `personal`, `HITL` and `qa`
+- **THEN** the task carries `personal`, `HITL` and `external-review`, and `qa` was removed
 
 ### Requirement: The autonomy decides whether leaving proposal needs an answer
 
@@ -612,12 +617,12 @@ The transition from `verify` to `code-review` SHALL be applied without a human's
 
 ### Requirement: The autonomy decides whether leaving code-review needs an answer
 
-The transition from `code-review` to `external-review` SHALL be applied without a human's answer for a task carrying `AFK`, and only on a human's approval for a task carrying `HITL`. A task in `code-review` whose autonomy is missing or in conflict SHALL NOT be transitioned.
+The transition from `code-review` to `qa` SHALL be applied without a human's answer for a task carrying `AFK`, and only on a human's approval for a task carrying `HITL`. A task in `code-review` whose autonomy is missing or in conflict SHALL NOT be transitioned.
 
 #### Scenario: AFK task
 
 - **WHEN** the transition out of `code-review` is requested for a task carrying `work`, `AFK` and `code-review`, its work is finished and its findings are published
-- **THEN** it is applied with no question, and the task carries `work`, `AFK` and `external-review`
+- **THEN** it is applied with no question, and the task carries `work`, `AFK` and `qa`
 
 #### Scenario: HITL task not approved
 
@@ -661,3 +666,27 @@ The transition out of `ready-to-merge` SHALL be applied only on a human's answer
 
 - **WHEN** the human answers `Later` for a task carrying `HITL` and `ready-to-merge`
 - **THEN** the task keeps `ready-to-merge` and nothing is merged
+
+### Requirement: The autonomy decides whether leaving qa needs an answer
+
+The transition from `qa` to `external-review` SHALL be applied without a human's answer for a task carrying `AFK`, and only on a human's approval for a task carrying `HITL`. A task in `qa` whose autonomy is missing or in conflict SHALL NOT be transitioned.
+
+#### Scenario: AFK task
+
+- **WHEN** the transition out of `qa` is requested for a task carrying `work`, `AFK` and `qa`, its work is finished, its findings are published and its QA comment is published
+- **THEN** it is applied with no question, and the task carries `work`, `AFK` and `external-review`
+
+#### Scenario: HITL task not approved
+
+- **WHEN** the human answers "Later" for a task carrying `HITL` and `qa`
+- **THEN** the task keeps `qa` and nothing is written
+
+#### Scenario: Autonomy missing
+
+- **WHEN** the transition out of `qa` is requested for a task carrying `personal` and `qa` only
+- **THEN** nothing is written and the reason names the missing autonomy
+
+#### Scenario: Autonomy in conflict
+
+- **WHEN** the transition out of `qa` is requested for a task carrying `personal`, `AFK`, `HITL` and `qa`
+- **THEN** nothing is written and the reason names the autonomy conflict
