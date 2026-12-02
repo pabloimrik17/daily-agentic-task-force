@@ -136,7 +136,7 @@ For a scenario that ran on the base and on the head, or that failed and passed a
 
 ### Requirement: A scenario's captures match the commits it ran on
 
-One capture SHALL show one commit. The mode SHALL refuse the record, publishing nothing and naming the scenario, when a scenario that ran names no commit in `ranOn`, one not run or skipped names any, a pre-existing one does not name the base, it names the base with no `before` taken on it, it names another commit with no `after` taken on it unless its fix superseded that commit, or a capture names a commit `ranOn` does not.
+One capture SHALL show one commit. The mode SHALL refuse the record, publishing nothing and naming the scenario, when a scenario that ran names no commit in `ranOn`, one not run or skipped names any, a pre-existing one does not name the base and another commit, it names the base with no `before` taken on it, it names another commit with no `after` taken on it unless its fix superseded that commit, or a capture names a commit `ranOn` does not.
 
 #### Scenario: Base run without a before
 
@@ -166,6 +166,11 @@ One capture SHALL show one commit. The mode SHALL refuse the record, publishing 
 #### Scenario: Pre-existing scenario without the base
 
 - **WHEN** a scenario with the verdict `pre-existing` does not name the base in `ranOn`
+- **THEN** nothing is posted, and the report names the field and the base
+
+#### Scenario: Pre-existing scenario that ran on the base only
+
+- **WHEN** a scenario with the verdict `pre-existing` names only the base in `ranOn`
 - **THEN** nothing is posted, and the report names the field and the base
 
 #### Scenario: Flaky scenario declares its commits

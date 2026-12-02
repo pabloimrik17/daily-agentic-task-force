@@ -2816,12 +2816,13 @@ every scenario of the QA plan; for a QA skip it holds the skip instead:
   `before` or `after`, needs the `commit` the capture was taken on.
 - A scenario's `ranOn` names every commit it ran on: the base when it ran
   there, the head, and each fixed head a fix check ran it on. It names at least
-  one for `passed`, `flaky`, `failed` and `pre-existing`, the base included for
-  `pre-existing`, and none for `not run` and `skipped`. One capture shows one
-  commit: the base needs a capture taken on it with the role `before`, and every
-  other commit one with the role `after`, except a commit the scenario's fix
-  superseded (its `finding.fix` names another commit of `ranOn`), which needs
-  only its failing capture. A capture's `commit` must be one `ranOn` names.
+  one for `passed`, `flaky`, `failed` and `pre-existing`, the base and another
+  commit for `pre-existing`, and none for `not run` and `skipped`. One capture
+  shows one commit: the base needs a capture taken on it with the role `before`,
+  and every other commit one with the role `after`, except a commit the
+  scenario's fix superseded (its `finding.fix` names another commit of
+  `ranOn`), which needs only its failing capture. A capture's `commit` must be
+  one `ranOn` names.
 - A mock names whether QA wrote it (`writtenByQa`) and the proposed `followUp`
   for a real one. A scenario's `finding` can hold the finding thread's URL, the
   follow-up task and the fixing commit.

@@ -251,7 +251,7 @@ The QA comment mode enforces these rules, and reports every fault at once:
   `role` names its `commit`.
 - `ranOn` names at least one commit for `passed`, `flaky`, `failed` and
   `pre-existing`, and none for `not run` and `skipped`; a `pre-existing`
-  scenario names the base.
+  scenario names the base and the head it failed on too.
 - A commit in `ranOn` has a capture taken on it: the base a `before`, any
   other commit an `after`. A commit its fix superseded (the scenario's
   `finding.fix` names another commit in `ranOn`) needs only its failing

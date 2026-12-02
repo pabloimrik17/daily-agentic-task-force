@@ -462,10 +462,21 @@ function baseFaults(scenario: QaScenario, path: string, base: string): string[] 
           ];
 }
 
+// Design D9: a pre-existing failure shows on the base and on the head, so the head ran it too.
+function headRunFaults(scenario: QaScenario, path: string, base: string): string[] {
+    return scenario.verdict !== "pre-existing" ||
+        scenario.ranOn.some((ran) => !sameCommit(ran, base))
+        ? []
+        : [
+              `${path}.ranOn must name a head-side commit besides the base ${base}: a pre-existing scenario fails the same on the head`,
+          ];
+}
+
 function runFaults(scenario: QaScenario, base: string): string[] {
     const path = `$.scenarios[${scenario.id}]`;
     return [
         ...baseFaults(scenario, path, base),
+        ...headRunFaults(scenario, path, base),
         ...scenario.ranOn
             .filter((ran) => !sameCommit(ran, base))
             .flatMap((ran) => headFaults(scenario, path, ran)),
