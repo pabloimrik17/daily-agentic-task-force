@@ -30,11 +30,13 @@ export interface LimitFile {
     path: string; // as the record names it: relative to the attempt's directory
     bytes: number; // ignored when the file does not exist
     exists: boolean;
+    outside?: boolean; // its real path, symbolic links followed, is not under the evidence directory
     scenario?: string; // the scenario whose evidence it is, to name it in a fault
 }
 
 type LimitRule =
     | "missing"
+    | "outside-evidence"
     | "image-size"
     | "video-size"
     | "type"
@@ -108,6 +110,13 @@ function sizeFault(
 function fileFault(file: LimitFile, videoLimitBytes: number): LimitFault | undefined {
     if (!file.exists) {
         return fault(file, "missing", `${named(file)} does not exist`);
+    }
+    if (file.outside === true) {
+        return fault(
+            file,
+            "outside-evidence",
+            `${named(file)} leads outside the evidence directory through a symbolic link: only files under it are uploaded`,
+        );
     }
     const type = extensionOf(file.path);
     if (IMAGE_TYPES.includes(type)) {

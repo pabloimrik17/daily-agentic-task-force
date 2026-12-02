@@ -5,8 +5,8 @@
 // lock keeps two publications of one attempt apart. It never marks the pull request ready, and
 // never edits or deletes a comment.
 
-import { readFile, stat, writeFile } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { join, relative, sep } from "node:path";
 
 import { acquireLockAt } from "../attempts/lock.ts";
 import { readOpenAttempt } from "../attempts/open.ts";
@@ -28,6 +28,7 @@ import { destinationOf, type QaAttachment, qaAttachments, qaCommentBody } from "
 import { checkLimits, IMAGE_LIMIT_BYTES, type LimitFile, videoLimitFor } from "./limits.ts";
 import { parseQaMarker } from "./marker.ts";
 import {
+    QA_EVIDENCE_DIR,
     QA_FILE,
     QA_RECEIPT_FILE,
     QA_RECEIPT_SCHEMA,
@@ -324,12 +325,22 @@ async function videoLimit(
     return { ok: true, value: videoLimitFor(plan) };
 }
 
+// Spec "An invalid record publishes nothing": the record's path is checked as text, so a file, or
+// the evidence directory itself, that is a symbolic link is followed here, and one whose real path
+// leaves the attempt's evidence directory is refused rather than uploaded.
 async function statFiles(dir: string, attachments: readonly QaAttachment[]): Promise<LimitFile[]> {
+    const root = await realpath(dir).catch(() => dir);
+    const evidence = join(root, QA_EVIDENCE_DIR) + sep;
     return Promise.all(
         attachments.map(async ({ path, scenario }) => {
-            const found = await stat(join(dir, path)).catch(() => null);
+            const file = join(dir, path);
+            const [found, real] = await Promise.all([
+                stat(file).catch(() => null),
+                realpath(file).catch(() => ""),
+            ]);
             const exists = found?.isFile() === true;
-            return { path, bytes: exists ? found.size : 0, exists, scenario };
+            const outside = !real.startsWith(evidence);
+            return { path, bytes: exists ? found.size : 0, exists, outside, scenario };
         }),
     );
 }
