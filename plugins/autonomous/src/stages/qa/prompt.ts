@@ -321,6 +321,8 @@ const VERDICT_CHECK: Section = {
         "Before the adversarial review starts, a teammate who ran no scenario tries to refute each passing verdict from its QA evidence alone. A verdict it refutes, such as one whose screenshot does not show the expected result, is run again or becomes a finding. Never let whoever ran a scenario make its verdict check.",
         "",
         "The same teammate refuses a capture that shows a secret, personal data, an absolute path or a detail of this machine, such as the person's home directory in a terminal. A refused capture is taken again clean, or marked `withheld` in the record and described in words with the reason: it never reaches the QA comment as it is.",
+        "",
+        'Every capture taken after the verdict check, such as a fix check\'s "after", and every capture of an attempt blocked before it, gets the same check, by a teammate who did not take it, before either QA comment command runs. A capture that cannot be checked or taken again clean is marked `withheld` and described in words with the reason.',
     ],
 };
 

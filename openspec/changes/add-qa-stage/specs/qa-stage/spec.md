@@ -364,7 +364,7 @@ The QA evidence SHALL live in the `evidence/` directory inside the attempt's dir
 
 ### Requirement: The verdict check
 
-The prompt SHALL tell the agent to have a teammate who ran no scenario try to refute each passing verdict from its QA evidence alone. A verdict it refutes SHALL be run again or become a finding. The teammate SHALL also refuse a capture that shows a secret, personal data, an absolute path or a machine detail: that capture is taken again clean, or described in words with the reason.
+The prompt SHALL tell the agent to have a teammate who ran no scenario try to refute each passing verdict from its QA evidence alone. A verdict it refutes SHALL be run again or become a finding. The teammate SHALL also refuse a capture that shows a secret, personal data, an absolute path or a machine detail: that capture is taken again clean, or described in words with the reason. A capture taken after the check, or by an attempt blocked before it, SHALL get the same check before publication.
 
 #### Scenario: Evidence does not prove the verdict
 
@@ -375,6 +375,11 @@ The prompt SHALL tell the agent to have a teammate who ran no scenario try to re
 
 - **WHEN** a terminal capture shows the person's home directory
 - **THEN** the teammate refuses it, and it does not reach the QA comment as it is
+
+#### Scenario: Capture taken after the verdict check
+
+- **WHEN** a fix check's "after" capture, or a capture of an attempt blocked before the verdict check, shows the person's home directory
+- **THEN** a teammate who did not take it refuses it before the QA comment mode runs, and it does not reach the QA comment as it is
 
 #### Scenario: Runner checks nothing
 

@@ -878,6 +878,12 @@ describe("The verdict check", () => {
         expect(check()).toContain("it never reaches the QA comment as it is.");
     });
 
+    it("Capture taken after the verdict check: a fix check's or a blocked attempt's is checked before publishing", () => {
+        expect(check()).toContain(
+            'Every capture taken after the verdict check, such as a fix check\'s "after", and every capture of an attempt blocked before it, gets the same check, by a teammate who did not take it, before either QA comment command runs. A capture that cannot be checked or taken again clean is marked `withheld` and described in words with the reason.',
+        );
+    });
+
     it("Runner checks nothing: forbids whoever ran a scenario from making its verdict check", () => {
         expect(check()).toContain("Never let whoever ran a scenario make its verdict check.");
     });
