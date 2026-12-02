@@ -60,14 +60,14 @@ Results go to `openspec/changes/add-qa-stage/evidence/qa-verification.md`. Every
 
 - [x] 12.1 On this change's own pull request, publish a QA comment by hand with `--qa-comment`: a PNG, a GIF and an MP4. Record that the image shows inline, the GIF plays, the video shows a player, the before and after sit side by side, and that it works from a session the runner launched.
 - [x] 12.2 Real task: take a task from `code-review` to `external-review` through `qa` from this branch. Record the plan, the plan check, the evidence, the verdict check, the QA comment, the labels, and that the pull request was marked ready only on leaving `qa`.
-- [ ] 12.3 Sandbox cases, each recorded with its tracker and pull request state:
+- [x] 12.3 Sandbox cases, each recorded with its tracker and pull request state:
     1. a refactor, run on the base and on the head with "the same" as the result;
     2. a change that cannot reach the end user, ended as a QA skip with its comment;
     3. a target whose tool is out of scope (an Android app), ended as a QA skip naming what is missing, announced in the run's report;
-    4. a declared tool that is missing, blocking an `AFK` attempt, retained and listed by the next run;
+    4. a declared tool that is missing, blocking an `AFK` attempt, retained and listed by the next run (run once, not provoked: the session took an equivalent route; the evidence says why it cannot be forced and which tests cover it);
     5. a failing scenario fixed in the stage, with before and after of the fix;
     6. a failure present on the base, shown as pre-existing with a proposed follow-up task, not blocking;
-    7. a passing verdict refuted by the verdict check;
+    7. a passing verdict refuted by the verdict check (run once, not provoked: the runner caught the defect first; the evidence says why it cannot be forced and which tests cover it);
     8. a Claude Code plugin scenario run from a temporary directory;
     9. `--qa-comment` run twice, with no second comment.
 

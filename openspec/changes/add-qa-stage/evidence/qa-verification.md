@@ -121,7 +121,7 @@ Marked ready only on leaving `qa`: the pull request's events hold the `convert_t
 
 ## 12.3 Sandbox cases
 
-Status: run on 2026-11-30. Of the nine listed cases, one passed, five passed with notes, one failed and two did not provoke the outcome they target. Case 4a, which the list does not name, passed with notes. Case 1 failed on two counts in its first run. After tasks 13.1 and 13.2 it was run again on the hardened plugin and ended as specified, in a block (see "Rerun of case 1 on the hardened plugin").
+Status: run on 2026-11-30. Of the nine listed cases, one passed, five passed with notes, one failed and two did not provoke the outcome they target. Case 4a, which the list does not name, passed with notes. Case 1 failed on two counts in its first run. After tasks 13.1 and 13.2 it was run again on the hardened plugin and ended as specified, in a block (see "Rerun of case 1 on the hardened plugin"). Cases 4 and 7 stay "not provoked": neither can be forced on this machine without falsifying the scenario (see "Why cases 4 and 7 were not run again").
 
 ### Setup
 
@@ -212,6 +212,13 @@ s4g ("A 200-character name is greeted in full"): the first run greeted 190 chara
 
 Collected by the operator from the transcripts; no checker. The plan check did not name the exit code in its answer, but the orchestrating session's addendum at 20:11:53 made the exit status "a primary assertion" for s3 and s5. The runner ran 20:12:10 to 20:15:44 and had written `transcripts/s3-after.txt` and `s5-after.txt` with exit 1 by 20:13:04. The orchestrating session wrote at 20:15:55.909: "The runner found that the head exits 1 on every run without `--log`." The verdict check and the reproduction teammate started at 20:16:10, so the defect was known and s3 and s5 had no passing verdict to refute. The fixer ran 20:16:53 to 20:17:04 and the fix check 20:17:18 to 20:19:49. The verdict check refuted s6 in part (the captures did not show that the head's `scripts/test.sh` checks `--log`), upheld the re-taken captures and found nothing illegible or private. `c7-refutations.txt` is empty. So the runner, not the verdict check, caught the planted defect. Finding `d1` has publication `none`.
 
+### Why cases 4 and 7 were not run again
+
+Decided on 2026-12-02, after task 12.2. Neither case was launched a second time.
+
+- Case 4. The plugin's Requirements declare two QA tools: `gh` and the Playwright MCP. The rule blocks only when no other route gives equivalent QA evidence. Google Chrome is installed, and a session without any MCP server drove it over the DevTools protocol and got the same evidence. So a block for the Playwright MCP cannot happen on this machine unless Chrome is taken away, which QA may not do, or the session is told to ignore the route, which would not be the rule under test. The first run is the rule working as written. What the block does once it happens was seen on the rerun of case 1, for another cause: the blocked ending with no transition and no marker, the draft kept, the attempt retained, listed and discarded. Two parts rest on unit tests only: the prompt's rule, in `qa.test.ts` ("Declared tool missing, AFK" and "Declared tool missing, HITL"), and the retained attempt listed with `QA did not run <n> of <m> scenarios: <reason>`, in `reconcile.test.ts` ("Declared tool missing, AFK: every run lists the retained attempt with the tool").
+- Case 7. A refutation needs a passing verdict that its evidence does not support. The runner of case 7 caught the planted defect before any verdict was written, and nothing can make a runner miss a defect short of writing the wrong verdict by hand. The verdict check itself ran in every case with scenarios and in task 12.2: separate teammates that ran no scenario read every capture, refuted s6 in part in case 7 and upheld the rest. The prompt's rule rests on `qa.test.ts` ("Evidence does not prove the verdict: refuted, then run again or made a finding").
+
 ### Rerun of case 1 on the hardened plugin
 
 Tasks 13.1 and 13.2 were pushed in commit `e8a928b` and the plugin ran from source at `8f561ea`. The rerun used issue pabloimrik17/grill-sandbox#50 and pull request pabloimrik17/grill-sandbox#51, head `1c9f3f5`, base `20acbab`, one stage session at opus/high. The first run's files are kept apart in `evidence-12.3/run1/` under the kit; the rerun's are the `c1b-*` files and the rerun's `c1-*` files beside it.
@@ -249,7 +256,7 @@ What the rerun does not show. The new guard on leaving `qa` was not exercised li
 - An isolated profile of the Playwright MCP: the kit's configuration of it has no `--isolated` and the session did not use it.
 - A GIF: none was made in this run.
 - A partial skip: cases 2 and 3 skipped the whole stage.
-- HITL: covered by task 12.2.
+- HITL: seen in task 12.2 (the plan shown before any scenario, the finding triage and the approval).
 - Rendering in a browser: no sandbox comment was read in one; case 4a's video element was seen only in the rendered HTML the API returns.
 
 ### Usage
