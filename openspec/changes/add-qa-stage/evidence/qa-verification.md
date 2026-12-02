@@ -38,12 +38,86 @@ Reading the source of `gh` 2.100.0 (`internal/attachments/references.go`) showed
 
 ### Still open
 
-- The same command from a session the runner launched. It was run here from an interactive session. Task 12.2 covers it.
+- The same command from a session the runner launched: closed by task 12.2, see "The QA comment" there.
 - Watching the GIF animate in a browser.
 
 ## 12.2 Real task
 
-Not run.
+Status: run from 2026-11-30 to 2026-12-02. The task went from `code-review` to `external-review` through `qa`, the attempt ended `completed`, and the finalising run removed `taken` and the session.
+
+### Setup
+
+- Task: `linear:DOT-121` "Read GitHub blockers in the selection reader", `HITL`. Pull request [#90](https://github.com/pabloimrik17/daily-agentic-task-force/pull/90), change `read-github-blockers`.
+- The task had already passed a code review and two external review rounds and stood in `wrap-up`. It was put back by hand: label `wrap-up` to `code-review` on Linear, and #90 back to a draft (`convert_to_draft`, 2026-11-30 20:33). `main` was then merged into #90 and its delta rebuilt on main's rewritten specs (head `6addade`, merge base `9a2902f`).
+- The plugin ran from this branch at `1a9ce99`. The runner read a copy of the real configuration that differs only in `sessions`, whose binary is a wrapper loading this worktree with `--plugin-dir`. The state directory was the real one.
+- The session's environment pointed the runner at a configuration with every source disabled and at a throwaway state. A `PreToolUse` hook rewrote only this attempt's closing commands to the real configuration and state. It rewrote six: `--publish`, `--qa-comment`, `--persist`, `--transition`, `--answer` and `--log`. It denied none during the run.
+- Session: launched by the runner on 2026-12-01 22:34 with `--model opus --effort high`, as "auto 🧪 Read github task blockers (DOT-121)". The launch's reconcile changed no other attempt.
+
+### Labels and the draft state at each step
+
+| Step | Labels of DOT-121 | #90 |
+| --- | --- | --- |
+| Before | `HITL`, `personal`, `wrap-up` | ready |
+| Put back by hand | `HITL`, `code-review`, `personal` | draft |
+| Transition `code-review` to `qa`, question handed off | unchanged | draft |
+| The user's Approve applied (2026-11-30 21:12) | `HITL`, `personal`, `qa` | draft |
+| Launch (2026-12-01 22:34) | `HITL`, `personal`, `qa`, `taken` | draft |
+| QA comment published (2026-12-02 09:19) | unchanged | draft |
+| Transition `qa` to `external-review` (2026-12-02 13:06) | `HITL`, `external-review`, `personal`, `taken` | ready |
+| Finalising run (2026-12-02 13:28) | `HITL`, `external-review`, `personal` | ready |
+| Put back by hand, the user's choice | `HITL`, `personal`, `wrap-up` | ready |
+
+Marked ready only on leaving `qa`: the pull request's events hold the `convert_to_draft` of 2026-11-30 and then exactly one `ready_for_review`, at 2026-12-02 13:05:59, eight seconds before the transition's own time (13:06:07, `by: human`). The transition into `qa` marked nothing, and nothing was marked while QA ran. A dry run before the pull request was put back refused the launch: "pull request #90 is ready for review: QA runs on a draft, so it is left as it is".
+
+### The plan and the plan check
+
+- The planner teammate wrote a plan of 17 scenarios: ten from the acceptance criteria and the spec delta (s1 to s10), six regressions of flows the diff reaches (s11 to s16) and one exploratory pass of 13 probes (s17). It names what is not covered, with a reason for each item.
+- A separate teammate checked the plan before anything ran and found six gaps: no scrubbing of paths in the captures, a scenario that could prove nothing about the closed-task path, an expected result taken from the code, no world with two sources enabled, a shallow exploratory pass, and harness flaws. All six were closed, and the re-check found no new gap.
+- The user saw the checked plan and its coverage in the Plannotator Inbox before any scenario ran, and answered "Run it" (2026-12-02 08:24). No scenario had run until then.
+
+### The evidence
+
+- The end user is a person running `/autonomous:run`. Each scenario ran `bun plugins/autonomous/src/run.ts` dry, on the base in a detached worktree of `9a2902f` and on the head `6addade`. The base worktree was removed afterwards.
+- Nothing real was reachable: a closed `PATH` of shims the QA wrote (`gh`, `claude`, `openusage`, `chezmoi`, `aoe`, `linear`, and fail-only `bd`, `wt`, `git`, `openspec`, `plannotator`), with `HOME`, `AUTONOMOUS_CONFIG` and `AUTONOMOUS_STATE` inside the attempt's directory and synthetic trackers. No run had an unhandled shim call. The session's transcripts hold no runner call on the real configuration other than the six closing commands.
+- 48 captures, all images: one per scenario per commit it ran on, `before` on the base and `after` on the head, plus the two of the reproduction of s11 and the head-only probes of s17. Each is a scrubbed transcript rendered as HTML and shot with headless Chrome on an isolated profile. Every mock is declared `writtenByQa` with its follow-up task.
+- Verdicts: 16 `passed` and 1 `pre-existing` (s11). Nothing failed, nothing was fixed, and the stage made no commit.
+
+### The verdict check and the findings
+
+- Two teammates that ran no scenario checked every passing verdict against its captures (s1 to s10, and s12 to s17). They upheld all of them, refused no capture, and found no path, user name, host name or secret in any capture.
+- s11 failed on a clause the planner had read from the code: a closed task that still carries `ready-to-merge` is dropped from the report when the state holds no attempt record, on the base and on the head alike. The user was asked whether it counts, before any reproduction. A teammate that had not run it reproduced it on both commits, and the scenario ended `pre-existing`.
+- Findings record: f1 (WARNING, s11) deferred as pre-existing, its thread left open on #90; f2 (SUGGESTION, the printed `gh` command omits `--limit`) deferred to DOT-190, its thread resolved; d1, a doubt, settled. This is the deferral rule of task 13.4 on a real task: both deferred findings name a scenario that ended `passed` or `pre-existing`.
+- Follow-up tasks the user chose in the Inbox: DOT-190 and DOT-191 (a shared CLI fake in place of the shims) were created; the one for f1 stays proposed.
+
+### The QA comment
+
+- Published by the session's own `bun …/src/run.ts --apply --qa-comment linear:DOT-121:qa:1` at 2026-12-02 09:19:25: <https://github.com/pabloimrik17/daily-agentic-task-force/pull/90#issuecomment-7340728001>. This closes the open item of 12.1, the command run from a session the runner launched.
+- Its first line is the marker naming `linear:DOT-121:qa:1`, and the marker's digest equals the digest of `qa.json` and the receipt's (`2ce6cb2f…`).
+- The body holds 65 references to 48 distinct `user-attachments` assets (the 48 captures, 17 of them repeated as thumbnails in the summary table) and no local path. The rendered HTML holds 65 `<img>`. Each scenario with a base run shows its pair in one row, headed `before · 9a2902f` and `after · 6addade`.
+- The head reads "Commit tested `6addade` · base `9a2902f`" and "16 passed · 1 pre-existing".
+- The stage summary was saved on DOT-121 (`autonomous · qa · linear:DOT-121:qa:1 · stage summary saved`), and the logbook entry on #90 holds a `### QA` section with the comment's URL.
+
+### After the transition
+
+- The approval question ("the QA is ready. Approve it to move the task to external-review?") was asked in the session's pane. The user approved it at 13:05, and the session applied the answer, published the logbook entry and wrote `result.json` with `completed`.
+- The review bots started within 20 seconds of the ready mark: Pullfrog at 13:06:05 (ended 13:08, "No new issues found") and CodeRabbit at 13:06:17 (ended 13:10, approved).
+- The workspace was left clean and equal to its remote, with no base worktree left behind.
+- The finalising run, `--apply --task linear:DOT-121 --stage qa` from this branch, took the attempt from `started` to `completed`, removed `taken` and the session, and launched nothing: "pull request #90 is ready for review: QA runs on a draft, so it is left as it is". The user then chose to put DOT-121 back in `wrap-up` and leave #90 ready, with no further external review round.
+
+### Defects and notes
+
+1. The session wrote a multiple-choice Inbox question as `:::question multi`. The Inbox registered no question, so the user saw nothing pending and the session waited. The operator told the session, which sent it again as `:::question-multi`. The prompt does not carry the Inbox's question syntax. Status: recorded, no change.
+2. The summary lists s11 as `pre-existing` although the failed clause was an expectation of the plan, not a behaviour the definition asks for. The reproduction teammate said so and suggested a plan note instead. The user decided that it counts. Status: recorded, no change.
+3. The session waited on the approval for 3 hours 45 minutes with the question only in its pane. The watch logged `NEEDS-PERSON`; nothing reaches the user unless an operator relays it. Status: recorded, no change.
+4. The operator's watch does not survive a restart of the operator's session: it was down from 2026-12-01 22:58 to 2026-12-02 08:25 and was started again. No event was lost, since the session waited for the plan's approval through that time.
+
+5. A loop of the installed 2.8.0, which has no `qa` stage, was started on the real state after the transition and before the finalising run. It only observed the attempt (`started → started`, "session idle/open, marker ok") and left it for this branch to finish, as the spec's "Attempts of unimplemented stages" says. It held the run lock, so the first finalising run exited 3 and wrote nothing. The user stopped the loop.
+6. The finalising run needs the task to carry the next stage's label. The operator had moved DOT-121 to `wrap-up` while the loop held the lock, and the dry run then only observed the attempt. The label was set back to `external-review`, the run finalised it, and the label was moved to `wrap-up` again. A task moved by hand before its attempt is finalised stays open until a person does this. Status: recorded, no change.
+7. The same finalising run aborted `beads:agentic-task-ykli:grill-me:1`, a pending attempt with no session that the 2.8.0 loop had left when `aoe add` timed out after 120 s.
+
+### Not verified
+
+- How the QA comment shows in a browser, signed out too: checked only through the API's body and rendered HTML.
 
 ## 12.3 Sandbox cases
 

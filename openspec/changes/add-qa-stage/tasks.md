@@ -59,7 +59,7 @@
 Results go to `openspec/changes/add-qa-stage/evidence/qa-verification.md`. Every tracker, pull request or repository write here needs the user's go-ahead first.
 
 - [ ] 12.1 On this change's own pull request, publish a QA comment by hand with `--qa-comment`: a PNG, a GIF and an MP4. Record that the image shows inline, the GIF plays, the video shows a player, the before and after sit side by side, and that it works from a session the runner launched.
-- [ ] 12.2 Real task: take a task from `code-review` to `external-review` through `qa` from this branch. Record the plan, the plan check, the evidence, the verdict check, the QA comment, the labels, and that the pull request was marked ready only on leaving `qa`.
+- [x] 12.2 Real task: take a task from `code-review` to `external-review` through `qa` from this branch. Record the plan, the plan check, the evidence, the verdict check, the QA comment, the labels, and that the pull request was marked ready only on leaving `qa`.
 - [ ] 12.3 Sandbox cases, each recorded with its tracker and pull request state:
     1. a refactor, run on the base and on the head with "the same" as the result;
     2. a change that cannot reach the end user, ended as a QA skip with its comment;
