@@ -1303,6 +1303,31 @@ describe("selectCandidates: ready to merge", () => {
         expect(await evaluate([closed], {})).toEqual(empty);
     });
 
+    it("Finish left to a task loop: a closed task a live task loop follows is left out, and the check never runs", async () => {
+        const closed = { ...merging, closed: true };
+        const checked: string[] = [];
+        const merge: MergeCheck = (task) => {
+            checked.push(task.id);
+            return Promise.resolve({
+                ok: true,
+                value: { kind: "merged", detail: "pull request #12 is merged" },
+            });
+        };
+        const followed = [
+            { task: "linear:M-1" as const, dir: "/state/task-loops/linear-M-1", pid: 42 },
+        ];
+
+        expect(await evaluate([closed], { merge, followed })).toEqual({
+            ok: true,
+            value: { candidates: [], excluded: [], readyToClose: [] },
+        });
+        expect(checked).toEqual([]);
+        expect(await evaluate([closed], { merge })).toMatchObject({
+            ok: true,
+            value: { excluded: [{ id: "M-1", reason: "merged" }] },
+        });
+    });
+
     it("Finish left to an open attempt: a closed task an attempt holds is left out, and the check never runs", async () => {
         const closed = { ...merging, closed: true };
         const held = attemptRecord({

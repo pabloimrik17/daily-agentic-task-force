@@ -483,6 +483,32 @@ describe("launch: select's exclusions leave launch's own checks alone", () => {
         });
     });
 
+    it("a supplied task whose retained attempt keeps taken waits with the attempt's reason, not as taken", async () => {
+        await writeRecord(state, record({ state: "retained" }));
+        const taken = { ...TASK, labels: [...TASK.labels, "taken"] };
+        const { ctx, workspace, sessions } = setup({ tasks: [taken] });
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "wait",
+            reasons: [`attempt ${ATTEMPT} is retained`],
+            data: { waited: "open-attempt", excluded: null },
+        });
+        expect(workspace.calls).toEqual([]);
+        expect(sessionCalls(sessions.calls)).toEqual([]);
+    });
+
+    it("a supplied task whose attempt is still running keeps taken as the exclusion", async () => {
+        await writeRecord(state, record());
+        const taken = { ...TASK, labels: [...TASK.labels, "taken"] };
+        const { ctx } = setup({ tasks: [taken] });
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "wait",
+            reasons: ["linear:DOT-109 is excluded: taken"],
+            data: { waited: "excluded", excluded: { reason: "taken" } },
+        });
+    });
+
     it("Attempt opened between select and launch: waits with the attempt's reason and tries no other task", async () => {
         vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
         await writeRecord(state, record());

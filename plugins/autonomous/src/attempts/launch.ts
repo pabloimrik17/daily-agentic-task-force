@@ -66,7 +66,7 @@ export interface LaunchData {
 }
 
 // Design D3 of add-task-loop: which check stopped `launch` with `wait`, read by a task loop's end.
-export type LaunchWait =
+type LaunchWait =
     | "not-open" // closed, not listed by its source, or its source disabled
     | "excluded" // `excluded` names the exclusion
     | "no-implementation" // `stage` has no implementation
@@ -217,6 +217,14 @@ function titleOf(naming: Naming): LaunchData["title"] {
 
 type Selection = Extract<Awaited<ReturnType<typeof selectCandidates>>, { ok: true }>["value"];
 
+// What readUnit hands on: the records are read once, for the retained check, the stage's waits and
+// the preconditions.
+interface Read {
+    task: WorkTask;
+    stage: LaunchStage;
+    records: AttemptRecord[];
+}
+
 type StageWaits = Pick<Parameters<typeof selectCandidates>[1], "wait" | "merge" | "records">;
 
 // The task read again from its tracker and passed through select's exclusions,
@@ -227,48 +235,58 @@ async function readUnit(
     config: AutonomousConfig,
     unit: Unit,
     data: LaunchData,
-): Promise<Gate<{ task: WorkTask; stage: LaunchStage }>> {
+): Promise<Gate<Read>> {
     const read = await readTask(ctx.io.work(config), unit, inTaskLoop(ctx.args));
     if (!read.ok) {
         return read;
     }
     const { task, reader } = read.value;
     data.task = { source: task.source, id: task.id, title: task.title };
-    const waits = await stageWaits(ctx, config, task);
-    if (!waits.ok) {
-        return waits;
+    const records = await readRecords(ctx.io.state);
+    if (!records.ok) {
+        return records;
     }
+    const retained = retainedFirst(unit, task, records.value);
+    if (retained !== null) {
+        return retained;
+    }
+    const waits = stageWaits(ctx, config, task, records.value);
     const checked = await selectCandidates([task], {
         config,
         labelledThisRun: labelledThisRun(ctx.results),
         detail: (listed) => reader.detail(listed),
         stage: ctx.args.stage,
         ...slots(ctx),
-        ...waits.value,
+        ...waits,
     });
     if (!checked.ok) {
         return broken(`${unit.source}: ${checked.error}`);
     }
-    return admitted(ctx, unit, checked.value, data);
+    return admitted(ctx, unit, checked.value, records.value, data);
+}
+
+// A retained attempt keeps `taken`, which would exclude a supplied task first; the attempt is the
+// reason (spec task-loop, "The reason to end comes from the pass"), so a run given the task and a
+// task loop report the same. A running attempt keeps `taken` as the exclusion.
+function retainedFirst(unit: Unit, task: WorkTask, records: readonly AttemptRecord[]): Stop | null {
+    const open = unit.input === "supplied" ? holdingAttempt(records, task) : null;
+    return open?.state === "retained" ? wait(holdingReason(open), "open-attempt") : null;
 }
 
 // Design D7 of add-task-loop: a task loop's launch waits for the review bots and on a merge asked
 // later as select does, and finishes a merge by hand; a manual run --task keeps none of it. A
 // closed task is also given the records, so an attempt that still holds it is not finished under it.
-async function stageWaits(
+function stageWaits(
     ctx: RunContext,
     config: AutonomousConfig,
     task: WorkTask,
-): Promise<Gate<StageWaits>> {
+    records: AttemptRecord[],
+): StageWaits {
     if (!inTaskLoop(ctx.args)) {
-        return pass({});
+        return {};
     }
-    const records = await readRecords(ctx.io.state);
-    if (!records.ok) {
-        return records;
-    }
-    const checks = stageWaitChecks(ctx, config, records.value);
-    return pass(task.closed ? { ...checks, records: records.value } : checks);
+    const checks = stageWaitChecks(ctx, config, records);
+    return task.closed ? { ...checks, records } : checks;
 }
 
 // A closed task that is not finished as merged leaves no candidate and no exclusion.
@@ -276,8 +294,9 @@ function admitted(
     ctx: RunContext,
     unit: Unit,
     selection: Selection,
+    records: AttemptRecord[],
     data: LaunchData,
-): Gate<{ task: WorkTask; stage: LaunchStage }> {
+): Gate<Read> {
     const [excluded] = selection.excluded;
     if (excluded !== undefined) {
         data.excluded = excluded;
@@ -291,7 +310,7 @@ function admitted(
         return wait(`${unit.source}:${unit.id} is not an open task`, "not-open");
     }
     data.stage = ctx.args.stage ?? candidate.stage;
-    return pass({ task: candidate.task, stage: data.stage });
+    return pass({ task: candidate.task, stage: data.stage, records });
 }
 
 // A blocked task names its open blockers (design D3 of add-task-loop).
@@ -337,7 +356,7 @@ async function readTask(
 async function preconditions(
     ctx: RunContext,
     config: AutonomousConfig,
-    read: { task: WorkTask; stage: LaunchStage },
+    read: Read,
 ): Promise<Gate<Pick<Plan, "task" | "stage" | "context" | "records" | "repository">>> {
     const { task } = read;
     const stage = isStageId(read.stage) ? STAGES.get(read.stage) : undefined;
@@ -348,11 +367,8 @@ async function preconditions(
     if (!repository.ok) {
         return repository;
     }
-    const records = await readRecords(ctx.io.state);
-    if (!records.ok) {
-        return records;
-    }
-    const env = stageEnv(ctx, config, task, repository.value.path, records.value);
+    const { records } = read;
+    const env = stageEnv(ctx, config, task, repository.value.path, records);
     const ready = await stage.prerequisites(env);
     if (!ready.ok) {
         return unmet(ready);
@@ -361,7 +377,7 @@ async function preconditions(
     if (task.labels.includes(TAKEN)) {
         return wait(`${task.source}:${task.id} carries taken`, "taken");
     }
-    const open = holdingAttempt(records.value, task);
+    const open = holdingAttempt(records, task);
     if (open !== null) {
         return wait(holdingReason(open), "open-attempt");
     }
@@ -369,7 +385,7 @@ async function preconditions(
         task,
         stage,
         context: ready.context,
-        records: records.value,
+        records,
         repository: repository.value,
     });
 }

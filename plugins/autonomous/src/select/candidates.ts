@@ -343,12 +343,13 @@ function file(selection: Selection, task: WorkTask, verdict: Verdict): void {
 // at it, so a finish whose label removal failed after the close is tried again. Any other verdict
 // leaves it out, as a closed task always was. So does an attempt that still holds the task, as it
 // excludes an open one: its session's repeated answer finishes the task, and reconcile removes the
-// workspace the session runs in.
+// workspace the session runs in. A task a live task loop follows is left to it, which finishes the
+// merge by hand itself (design D5 of add-task-loop).
 async function judgeClosed(
     task: WorkTask,
     deps: CandidateDeps,
 ): Promise<TrackerResult<Verdict | null>> {
-    if (openAttempt(task, deps) !== null) {
+    if (openAttempt(task, deps) !== null || followed(task, deps) !== null) {
         return { ok: true, value: null };
     }
     const verdict = await mergeExclusion({ task, stage: "ready-to-merge" }, deps);

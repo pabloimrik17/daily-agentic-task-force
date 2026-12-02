@@ -11,7 +11,7 @@
 
 ## 3. The task loop's directory
 
-- [ ] 3.1 Add the task loop's directory, `<state>/task-loops/<key>/` with an encoded id (design D2), as one function that every loop mode uses to choose its directory from `args.task`. Verify with a unit test: `linear:DOT-120`, `beads:agentic-task-2x0` and `github:o/r#228` give distinct keys that hold no `/` or `#`, and a run without `--task` gets the state directory.
+- [x] 3.1 Add the task loop's directory, `<state>/task-loops/<key>/` with an encoded id (design D2), as one function that every loop mode uses to choose its directory from `args.task`. Verify with a unit test: `linear:DOT-120`, `beads:agentic-task-2x0` and `github:o/r#228` give distinct keys that hold no `/` or `#`, and a run without `--task` gets the state directory.
 - [x] 3.2 Verify that the loop lock, `files.ts`, `--notices` and `--stop-loop` work unchanged on that directory. Verify with tests in `lock.test.ts`, `files.test.ts`, `wait-notices.test.ts` and `stop.test.ts`: one test per scenario of "Task loops beside the loop", "A task loop's files", "Waiting for a task loop's notices" and "Stopping a task loop". A task loop and the loop each hold their lock at once, and a second task loop of one task is refused with code 3.
 
 ## 4. The driver
@@ -23,11 +23,11 @@
 
 ## 5. The task loop mode
 
-- [ ] 5.1 In `src/run.ts`, start a task loop for `--loop --apply --task`: `runLoop` with the task loop's directory, `pipelineReport` with `args.task` against the state directory, `ended` and `waitAfter` (design D1). Run the dry iteration for `--loop --task` without `--apply`. Verify with `run.test.ts`: the scenarios of "Starting a task loop", "A task loop's iteration" and "What a task loop shares with the loop". The task loop's notices must land in its directory, the loop's files stay untouched, and the next stage must launch in the iteration that finalises the previous one.
+- [x] 5.1 In `src/run.ts`, start a task loop for `--loop --apply --task`: `runLoop` with the task loop's directory, `pipelineReport` with `args.task` against the state directory, `ended` and `waitAfter` (design D1). Run the dry iteration for `--loop --task` without `--apply`. Verify with `run.test.ts`: the scenarios of "Starting a task loop", "A task loop's iteration" and "What a task loop shares with the loop". The task loop's notices must land in its directory, the loop's files stay untouched, and the next stage must launch in the iteration that finalises the previous one.
 - [x] 5.2 Make `capacity` and `slots(ctx)` bind only when `args.loop` is set and `args.task` is not (design D6). Verify with `capacity` and `select` tests: the scenarios of the modified "Only the loop is bound", including "Task loop over the limit", and that an iteration of the loop is still bound.
 - [x] 5.3 Give a task loop's `launch` the `wait` and `merge` checks of `select`, the merge one computed with its interval (design D7), and keep a manual `run --task` as it is. Verify with tests for the scenarios "Review bots still reviewing", the modified "Waiting for review bots", "A task asked later waits" and "A pull request merged by hand finishes the task". In each, a manual `run --task` of the same task must still launch at once.
-- [ ] 5.4 Filter the attempts `reconcile` takes (design D10): a task loop takes only its task's, and every other run drops those of live task loops' tasks, read as in design D5. Verify with `reconcile` and `run` tests: the scenarios of "Which attempts reconcile takes" and "Another task's attempt completed". `capacity` must still count every open attempt, and a run with no live task loop must take every attempt as today.
-- [ ] 5.5 Verify "The reason to end comes from the pass" with a test that runs a task loop's iteration and then a run given the same task on one fixture state. Both reports must give the same `launch` outcome and reason.
+- [x] 5.4 Filter the attempts `reconcile` takes (design D10): a task loop takes only its task's, and every other run drops those of live task loops' tasks, read as in design D5. Verify with `reconcile` and `run` tests: the scenarios of "Which attempts reconcile takes" and "Another task's attempt completed". `capacity` must still count every open attempt, and a run with no live task loop must take every attempt as today.
+- [x] 5.5 Verify "The reason to end comes from the pass" with a test that runs a task loop's iteration and then a run given the same task on one fixture state. Both reports must give the same `launch` outcome and reason.
 
 ## 6. The loop leaves a followed task alone
 
@@ -35,14 +35,14 @@
 
 ## 7. Restart, triage questions and commands
 
-- [ ] 7.1 Make `--restart-loop --task` restart that task loop from its directory and recorded arguments, with the "nothing to restart" lines and a start line that carry `--task` (design D8). Verify with `restart.test.ts`: the scenarios of "Restarting a task loop" and the modified "Restart and update check flags". The loop must receive no signal.
-- [ ] 7.2 Make `--triage-questions --task` read only the task's source and list only that task's questions. Verify with `label-triage` questions-mode tests: the scenarios of "Triage questions of one task" and "Combined with a task".
+- [x] 7.1 Make `--restart-loop --task` restart that task loop from its directory and recorded arguments, with the "nothing to restart" lines and a start line that carry `--task` (design D8). Verify with `restart.test.ts`: the scenarios of "Restarting a task loop" and the modified "Restart and update check flags". The loop must receive no signal.
+- [x] 7.2 Make `--triage-questions --task` read only the task's source and list only that task's questions. Verify with `label-triage` questions-mode tests: the scenarios of "Triage questions of one task" and "Combined with a task".
 - [x] 7.3 Update `commands/loop.md` (design D9): with `--task`, run the triage questions, `--notices` and the restart with the task, quoted. Update `commands/loop-stop.md` to accept and pass `--task`, with its argument hint, and `commands/loop-restart.md` to pass `--task` on. Verify by reading each step against "Questions before a task loop starts", "The relay of a task loop", the modified "The stop command", "Questions before a restart" and "The relay answers a restart line". Also check that `claude plugin validate` and `bun run lint:marketplace` pass.
 - [x] 7.4 In the README, add "The task loop" under the loop section: starting it, the cases in which it ends, running beside the loop, which runner reconciles which attempts, stopping and restarting it, its directory. Include the note to run `/reload-plugins` after an update before the first `/autonomous:loop --task` (design D9). Add `--task` to the loop, stop and restart commands in the command table. Verify with `bun run lint:markdownlint` and by reading every statement against the spec deltas, the glossary's "Task loop" and ADR 0011.
 
 ## 8. Integration
 
-- [ ] 8.1 Run the repository's checks: `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run typecheck` and `bun run test`. Verify that all pass.
+- [x] 8.1 Run the repository's checks: `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run typecheck` and `bun run test`. Verify that all pass.
 - [ ] 8.2 Exercise a real task loop with a temporary `AUTONOMOUS_STATE`. Start `--loop --apply --task` on a task chosen with the person, then check four things: the first iteration's summary line in its notices, `--notices --task`, `--stop-loop --task` stopping only it while a loop runs, and the loop's report naming the task as `task loop`. This writes to a real tracker (labels, `taken`), so run it only after the person's go-ahead, and record the run in `evidence/` of this change.
 - [ ] 8.3 Run `openspec validate add-task-loop --strict` and verify it passes.
 

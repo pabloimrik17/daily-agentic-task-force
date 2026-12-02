@@ -1,7 +1,7 @@
 // The select step beside task loops (spec work-selection, "A task a task loop follows is excluded";
 // spec slot-limits, "Only the loop is bound"; design D3, D5 and D6 of add-task-loop).
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,8 +16,11 @@ import { taskLoopDir } from "../loop/task-loops.ts";
 import type { StepResult } from "../runner.ts";
 import { selectStep, slots } from "./step.ts";
 import {
+    closingTrackers,
+    fakePullRequests,
     holdPrerequisites,
     locatedReader,
+    readyToMergeState,
     selectContext,
     selectWorkspace,
     type SelectWorkspace,
@@ -45,8 +48,12 @@ afterEach(async () => {
 });
 
 // The task loop of `task` in the state directory, its lock owned by `pid`, as `runLoop` leaves it.
-async function taskLoop(task: TaskRef, pid: number): Promise<string> {
-    const dir = taskLoopDir(workspace.state, task);
+async function taskLoop(
+    task: TaskRef,
+    pid: number,
+    state: string = workspace.state,
+): Promise<string> {
+    const dir = taskLoopDir(state, task);
     const held = await acquireLoopLock(dir, pid);
     if (!held.ok) {
         throw new Error(held.error);
@@ -213,6 +220,64 @@ describe("select: a task a task loop follows", () => {
 
         expect(result.outcome).toBe("not-evaluable");
         expect(result.data.taskLoopsUnreadable).toHaveLength(1);
+    });
+});
+
+describe("select: a closed ready-to-merge task a task loop follows", () => {
+    const MERGED = {
+        number: 12,
+        url: "https://example.test/pull/12",
+        title: "Build",
+        state: "MERGED",
+    } as const;
+    const LABELS = ["personal", "AFK", "ready-to-merge"];
+    const kept: string[] = [];
+
+    afterEach(() => {
+        for (const directory of kept.splice(0)) {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    });
+
+    // DOT-7 closed, its pull request merged by hand, its label not yet removed.
+    async function finishing(followed: boolean, calls: string[]) {
+        const state = await readyToMergeState({ source: "linear", id: "DOT-7" }, {});
+        kept.push(state);
+        if (followed) {
+            await taskLoop({ source: "linear", id: "DOT-7" }, process.pid, state);
+        }
+        const closed = { ...workTask("linear", "DOT-7", LABELS), closed: true };
+        return selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: [locatedReader("linear", [closed], calls)],
+                pullRequests: fakePullRequests(calls, { any: MERGED }),
+                trackers: closingTrackers(calls, "DOT-7", LABELS),
+                state,
+                args: { apply: true },
+            }),
+        );
+    }
+
+    it("Followed: select neither finishes nor lists it, so only its task loop does", async () => {
+        const calls: string[] = [];
+
+        const result = await finishing(true, calls);
+
+        expect(result.data.excluded).toEqual([]);
+        expect(result.data.selected).toBeNull();
+        expect(calls.filter((call) => call.startsWith("linear:remove"))).toEqual([]);
+        expect(calls.filter((call) => call.startsWith("linear:close"))).toEqual([]);
+    });
+
+    it("Not followed: select finishes it as before", async () => {
+        const calls: string[] = [];
+
+        const result = await finishing(false, calls);
+
+        expect(result.data.excluded).toMatchObject([{ id: "DOT-7", reason: "merged" }]);
+        expect(calls).toContain("linear:removeLabel:DOT-7:ready-to-merge");
     });
 });
 
