@@ -84,26 +84,29 @@ describe("The state of an attempt's QA comment", () => {
     it("is unpublished with no receipt", async () => {
         const dir = attemptDir();
         writeFileSync(join(dir, QA_FILE), RECORD);
-        expect(await qaCommentState(dir)).toEqual({ ok: true, value: "unpublished" });
+        expect(await qaCommentState(dir)).toEqual({ ok: true, value: { state: "unpublished" } });
     });
 
     it("is current when the receipt names the digest of the exact qa.json bytes", async () => {
         const dir = attemptDir();
         writeFileSync(join(dir, QA_FILE), RECORD);
         await writeQaReceipt(dir, receipt());
-        expect(await qaCommentState(dir)).toEqual({ ok: true, value: "current" });
+        expect(await qaCommentState(dir)).toEqual({
+            ok: true,
+            value: { state: "current", record: Buffer.from(RECORD) },
+        });
     });
 
     it("is stale once qa.json changed after the comment was published", async () => {
         const dir = attemptDir();
         writeFileSync(join(dir, QA_FILE), `${RECORD}\n`);
         await writeQaReceipt(dir, receipt());
-        expect(await qaCommentState(dir)).toEqual({ ok: true, value: "stale" });
+        expect(await qaCommentState(dir)).toEqual({ ok: true, value: { state: "stale" } });
     });
 
     it("is stale when qa.json is gone", async () => {
         const dir = attemptDir();
         await writeQaReceipt(dir, receipt());
-        expect(await qaCommentState(dir)).toEqual({ ok: true, value: "stale" });
+        expect(await qaCommentState(dir)).toEqual({ ok: true, value: { state: "stale" } });
     });
 });

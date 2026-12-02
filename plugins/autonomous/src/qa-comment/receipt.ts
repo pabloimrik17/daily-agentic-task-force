@@ -74,21 +74,31 @@ export async function writeQaReceipt(dir: string, receipt: QaReceipt): Promise<R
 // `stale` when `qa.json` is gone or its bytes are no longer the ones the receipt names.
 export type QaCommentState = "current" | "unpublished" | "stale";
 
-export async function qaCommentState(dir: string): Promise<Result<QaCommentState>> {
+// A current comment comes with the `qa.json` bytes whose digest was checked, so a reader judges
+// those bytes and not a record written since.
+export type QaComment = { state: "current"; record: Buffer } | { state: "unpublished" | "stale" };
+
+export async function qaCommentState(dir: string): Promise<Result<QaComment>> {
     const receipt = await readQaReceipt(dir);
     if (!receipt.ok) {
         return receipt;
     }
     if (receipt.value === null) {
-        return { ok: true, value: "unpublished" };
+        return { ok: true, value: { state: "unpublished" } };
     }
     const file = join(dir, QA_FILE);
     try {
-        const current = digestOf(await readFile(file)) === receipt.value.recordDigest;
-        return { ok: true, value: current ? "current" : "stale" };
+        const record = await readFile(file);
+        return {
+            ok: true,
+            value:
+                digestOf(record) === receipt.value.recordDigest
+                    ? { state: "current", record }
+                    : { state: "stale" },
+        };
     } catch (error) {
         return (error as NodeJS.ErrnoException).code === "ENOENT"
-            ? { ok: true, value: "stale" }
+            ? { ok: true, value: { state: "stale" } }
             : { ok: false, error: `cannot read ${file}: ${messageOf(error)}` };
     }
 }

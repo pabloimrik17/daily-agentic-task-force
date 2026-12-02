@@ -1,7 +1,8 @@
 // The transition waits for the persistence receipt, for a code review's, a QA's or an external
 // review's publish receipt, and for a QA's QA comment receipt (spec autonomous-run). The attempts
 // are read without the run lock: the checks only read, and a receipt that appears while they run
-// can only make them pass.
+// can only make them pass. The verdicts of a `qa.json` are read from the bytes whose digest was
+// checked, so a record written meanwhile cannot pass under a comment that shows another.
 
 import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -128,24 +129,17 @@ export function uncommentedReasons(state: string, ref: TaskRef): Promise<Result<
         return {
             ok: true,
             value:
-                comment.value === "current"
-                    ? await failedScenarios(attempt, dir)
-                    : uncommented(attempt, dir, comment.value),
+                comment.value.state === "current"
+                    ? failedScenarios(attempt, dir, comment.value.record)
+                    : uncommented(attempt, dir, comment.value.state),
         };
     });
 }
 
 // A failed scenario is fixed, flaky, pre-existing or blocks the attempt: it never leaves `qa`. A
-// flaky scenario does.
-async function failedScenarios(attempt: AttemptId, dir: string): Promise<string | null> {
-    const file = join(dir, QA_FILE);
-    let text: string;
-    try {
-        text = await readFile(file, "utf8");
-    } catch (error) {
-        return `qa attempt ${attempt} has a ${QA_FILE} that cannot be read, so its verdicts are unknown: ${messageOf(error)}`;
-    }
-    const record = parseQaRecord(text, file);
+// flaky scenario does. `bytes` are the `qa.json` bytes the QA comment receipt names.
+function failedScenarios(attempt: AttemptId, dir: string, bytes: Buffer): string | null {
+    const record = parseQaRecord(bytes.toString("utf8"), join(dir, QA_FILE));
     if (!record.ok) {
         return `qa attempt ${attempt} has a ${QA_FILE} that cannot be read, so its verdicts are unknown: ${record.error}`;
     }
