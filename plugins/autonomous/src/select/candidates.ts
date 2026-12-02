@@ -135,7 +135,7 @@ const BEFORE_DETAIL: readonly Check[] = [
         deps.labelledThisRun.has(taskKey(task.source, task.id)),
     ),
     when("unsupported-stage", isUnsupportedStage),
-    when("blocked", (task) => task.blockedBy !== null && task.blockedBy.length > 0),
+    when("blocked", (task) => task.blockedBy.length > 0),
 ];
 
 function exclusionBeforeDetail(task: WorkTask, deps: CandidateDeps): ExclusionVerdict | null {

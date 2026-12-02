@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { writeRecord } from "../attempts/state.ts";
 import { record } from "../attempts/test-fixtures.ts";
-import type { AutonomousConfig } from "../config.ts";
+import type { Exec } from "../exec.ts";
 import type { LabelTriageData } from "../label-triage/step.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { appendStuck, UNREAD_ONCE } from "../loop/files.ts";
@@ -19,6 +19,8 @@ import { proposalStage } from "../stages/proposal/stage.ts";
 import type { Stage } from "../stages/stage.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
 import { stateWithWorkspace } from "../transition/test-fixtures.ts";
+import blockedByCut from "./readers/fixtures/github-blockedby-cut.json";
+import { githubWorkReader } from "./readers/github.ts";
 import { selectStep } from "./step.ts";
 import {
     closingTrackers,
@@ -57,16 +59,8 @@ const EMPTY: SelectData = {
     setAside: [],
     excluded: [],
     readyToClose: [],
-    notEvaluated: [],
     comparison: null,
     unreadable: null,
-};
-
-const GITHUB_NOTE = ["github: dependencies"];
-
-const withoutGithub = (): AutonomousConfig => {
-    const settings = config();
-    return { ...settings, sources: { ...settings.sources, github: { enabled: false, repos: [] } } };
 };
 
 // Two in-scope grill-me candidates, one per source; the LLM picks DOT-120.
@@ -180,7 +174,7 @@ describe("select: reading the tasks again", () => {
             tier: "code",
             outcome: "not-evaluable",
             reasons: ["linear: linear issue view DOT-1: linear failed: boom"],
-            data: { ...EMPTY, machineScope: "personal", notEvaluated: GITHUB_NOTE },
+            data: { ...EMPTY, machineScope: "personal" },
         });
     });
 
@@ -199,6 +193,25 @@ describe("select: reading the tasks again", () => {
         expect(result.outcome).toBe("not-evaluable");
         expect(result.reasons).toEqual(["beads: bd list --json: bd CLI not found on PATH"]);
         expect(calls).not.toContain("linear:list");
+    });
+
+    it("is not evaluable naming the task when a GitHub blockedBy list is cut short", async () => {
+        const calls: string[] = [];
+        const exec = vi.fn<Exec>().mockResolvedValue({
+            ok: true,
+            stdout: JSON.stringify(blockedByCut),
+        });
+        const result = await selectStep.run(
+            selectContext({
+                calls,
+                readers: [githubWorkReader(exec, { enabled: true, repos: ["demo/one"] })],
+            }),
+        );
+        expect(result.outcome).toBe("not-evaluable");
+        expect(result.reasons).toEqual([
+            expect.stringContaining("demo/one#7 blockedBy has totalCount 51 but 50 nodes"),
+        ]);
+        expect(result.data.selected).toBeNull();
     });
 
     it("details each surviving task through the reader of its own source", async () => {
@@ -601,7 +614,6 @@ describe("select: JSON data", () => {
                 },
             ],
             readyToClose: [],
-            notEvaluated: GITHUB_NOTE,
             comparison: null,
             unreadable: null,
         });
@@ -667,19 +679,6 @@ describe("select: JSON data", () => {
         expect(result.outcome).toBe("advance");
         expect(data.selected).toMatchObject({ id: "DOT-1", stage: "grill-me", autonomy: null });
         expect(JSON.stringify(result.data)).toContain('"autonomy":null');
-    });
-
-    it("leaves the GitHub note out when GitHub is disabled", async () => {
-        const calls: string[] = [];
-        const result = await selectStep.run(
-            selectContext({
-                workspace,
-                calls,
-                config: withoutGithub(),
-                readers: [locatedReader("linear", [workTask("linear", "DOT-1")], calls)],
-            }),
-        );
-        expect(result.data.notEvaluated).toEqual([]);
     });
 });
 

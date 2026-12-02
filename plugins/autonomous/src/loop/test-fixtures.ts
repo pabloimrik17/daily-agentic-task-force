@@ -89,7 +89,6 @@ export function selected(
             setAside: [],
             excluded,
             readyToClose: [],
-            notEvaluated: [],
             comparison: null,
             unreadable,
         },

@@ -1,10 +1,19 @@
 import type { GithubConfig } from "../../config.ts";
 import type { Exec } from "../../exec.ts";
-import { runJson } from "../../label-triage/trackers/cli-json.ts";
-import { githubTracker, listIssues } from "../../label-triage/trackers/github.ts";
+import { parseError, runJson } from "../../label-triage/trackers/cli-json.ts";
+import {
+    withinListCap,
+    LIST_FIELDS,
+    LIST_LIMIT,
+    listedIssue,
+    listIssues,
+} from "../../label-triage/trackers/github.ts";
+import type { TrackerResult, TrackerTask } from "../../label-triage/trackers/tracker.ts";
 import { leftToFinish, MERGE_LABEL } from "../../merge/finish.ts";
-import { array, type Json, number, object, string } from "../../validate.ts";
+import { array, type Json, number, object, ParseError, string } from "../../validate.ts";
 import type { TaskLink, WorkReader, WorkTask } from "../types.ts";
+
+const READER_FIELDS = `${LIST_FIELDS},blockedBy,blocking`;
 
 // gh 2.100 gives a sub-issue node no repository field: its `url` is the only place a cross-repo
 // sub-issue names its own.
@@ -67,13 +76,93 @@ function parseDetail(value: unknown, task: WorkTask, repository: string, issue: 
     };
 }
 
+// gh asks for the first 50 nodes of each list: a higher totalCount, including a blocker the token
+// cannot see, means the read is incomplete.
+function openIds(entry: Json, key: string, path: string, id: string): string[] {
+    const listPath = `${path}.${key}`;
+    const list = object(entry[key], listPath);
+    const nodes = array(list.nodes, `${listPath}.nodes`);
+    const total = number(list, "totalCount", listPath);
+    if (total > nodes.length) {
+        throw new ParseError(
+            `${id} ${key} has totalCount ${total} but ${nodes.length} nodes; ` +
+                `some are missing or not visible`,
+        );
+    }
+    return nodes.flatMap((item, index) => {
+        const nodePath = `${listPath}.nodes[${index}]`;
+        const node = object(item, nodePath);
+        if (string(node, "state", nodePath) === "CLOSED") return [];
+        const repositoryPath = `${nodePath}.repository`;
+        const repository = string(
+            object(node.repository, repositoryPath),
+            "nameWithOwner",
+            repositoryPath,
+        );
+        return [`${repository}#${number(node, "number", nodePath)}`];
+    });
+}
+
+function parseListing(repo: string, items: unknown[]): WorkTask[] {
+    return items.map((item, index) => {
+        const path = `$[${index}]`;
+        const entry = object(item, path);
+        const task = listedIssue(repo, entry, path);
+        return {
+            ...task,
+            priority: null,
+            project: null,
+            repository: repo,
+            blockedBy: openIds(entry, "blockedBy", path, task.id),
+            children: null,
+            childCount: null,
+            blocks: openIds(entry, "blocking", path, task.id),
+        };
+    });
+}
+
+// A closed issue reaches selection only for the merged-by-hand rule, which reads no relations, so
+// they are neither read nor capped.
+function unfinishedTask(task: TrackerTask): WorkTask {
+    return {
+        ...task,
+        priority: null,
+        project: null,
+        repository: splitId(task.id).repository,
+        blockedBy: [],
+        children: null,
+        childCount: null,
+        blocks: [],
+    };
+}
+
+async function listRepository(exec: Exec, repo: string): Promise<TrackerResult<WorkTask[]>> {
+    const command = `gh issue list --repo ${repo} --state open --json ${READER_FIELDS}`;
+    const args = ["issue", "list", "--repo", repo, "--state", "open", "--limit", LIST_LIMIT];
+    const listed = withinListCap(
+        command,
+        await runJson(exec, command, [...args, "--json", READER_FIELDS], (value) =>
+            array(value, "$"),
+        ),
+    );
+    if (!listed.ok) return listed;
+    try {
+        return { ok: true, value: parseListing(repo, listed.value) };
+    } catch (error) {
+        return { ok: false, error: parseError(command, error) };
+    }
+}
+
 export function githubWorkReader(exec: Exec, config: GithubConfig): WorkReader {
-    const tracker = githubTracker(exec, config);
     return {
         source: "github",
         async list() {
-            const result = await tracker.listTasks();
-            if (!result.ok) return result;
+            const tasks: WorkTask[] = [];
+            for (const repo of config.repos) {
+                const result = await listRepository(exec, repo);
+                if (!result.ok) return result;
+                tasks.push(...result.value);
+            }
             // A closed task is listed only while a finish after its merge is left to do.
             const closed = await listIssues(exec, config.repos, [
                 "--state",
@@ -82,17 +171,7 @@ export function githubWorkReader(exec: Exec, config: GithubConfig): WorkReader {
                 MERGE_LABEL,
             ]);
             if (!closed.ok) return closed;
-            const listed = [...result.value, ...closed.value.filter(leftToFinish)];
-            const tasks: WorkTask[] = listed.map((task) => ({
-                ...task,
-                priority: null,
-                project: null,
-                repository: splitId(task.id).repository,
-                blockedBy: null,
-                children: null,
-                childCount: null,
-                blocks: [],
-            }));
+            tasks.push(...closed.value.filter(leftToFinish).map(unfinishedTask));
             return { ok: true, value: tasks };
         },
         detail(task) {
