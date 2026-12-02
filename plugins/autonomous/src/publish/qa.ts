@@ -29,8 +29,9 @@ function unlinked(entries: readonly RecordEntry[], threads: readonly ReviewThrea
 }
 
 // What an entry linked to a thread addressed to QA lacks: the scenario that tried it, and a flaky
-// scenario's proposed follow-up task, which the reply names and only the entry's scenario holds,
-// the entry being refuted and published as `none`.
+// scenario's proposed follow-up task, which only the entry's scenario holds. The reply names it when
+// the entry is refuted and published as `none`; a surviving finding deferred while its scenario
+// ended flaky is answered with its own proposed task, the scenario's still proposed beside it.
 function linkedFault({ id, scenario }: RecordEntry, url: string): string[] {
     if (scenario === undefined) {
         return [

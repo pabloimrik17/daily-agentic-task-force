@@ -1795,6 +1795,28 @@ describe("runPublish: a QA resolves the threads addressed to it that it accounts
         expect(report.threads.resolved).toEqual([]);
     });
 
+    it("Passed-on finding deferred while its scenario ended flaky: the reply names the finding's proposed task, and the thread stays open", async () => {
+        const deferred = answering({
+            destination: "defer",
+            publication: { state: "deferred", proposedTitle: "Report a busy port in one line" },
+            scenario: {
+                id: "s5",
+                verdict: "flaky",
+                steps: STEPS,
+                commit: "abc1234",
+                followUp: "Find why the revoked-token check fails now and then",
+            },
+        });
+        const { report, target, reply } = await answerPassedOn(deferred);
+        expect(report.outcome).toBe("advance");
+        expect(reply.split("\n").slice(0, 3)).toEqual([
+            "Scenario s5: flaky",
+            "",
+            'Status: deferred: follow-up proposed, "Report a busy port in one line"',
+        ]);
+        expect(target?.resolved).toBe(false);
+    });
+
     it("Refuted entry of a QA linked to a thread addressed to QA: one reply with the outcome and the reason, and resolved", async () => {
         const { target, reply } = await answerPassedOn(refuted);
         expect(target?.comments).toHaveLength(2);
