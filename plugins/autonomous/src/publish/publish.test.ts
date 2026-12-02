@@ -1588,7 +1588,7 @@ function answering(overrides: Partial<FindingEntry> = {}): FindingEntry {
     });
 }
 
-async function answerPassedOn(entry: FindingEntry) {
+async function answerPassedOn(entry: RecordEntry) {
     const port = fakePort({ threads: [passedOnThread()] });
     const harness = await qaRound([entry], port);
     const report = await publish(harness, QA_ATTEMPT);
@@ -1824,6 +1824,46 @@ describe("runPublish: a QA resolves the threads addressed to it that it accounts
             "Status: not published (refuted): Scenario s5 passed: the loop stops on a revoked token.",
         );
         expect(target?.resolved).toBe(true);
+    });
+
+    it("resolves a thread addressed to QA whose linked finding is dismissed with a reason", async () => {
+        const dismissed = answering({
+            destination: "dismiss",
+            refutation: { outcome: "not-refuted", reproduction: null },
+            publication: { state: "none" },
+            reason: "The project's style allows it.",
+            scenario: { id: "s5", verdict: "passed", steps: STEPS, commit: "abc1234" },
+        });
+        const { report, target, reply } = await answerPassedOn(dismissed);
+        expect(target?.comments).toHaveLength(2);
+        expect(reply.split("\n").slice(0, 3)).toEqual([
+            "Scenario s5: passed",
+            "",
+            "Status: not published (dismissed): The project's style allows it.",
+        ]);
+        expect(target?.resolved).toBe(true);
+        expect(report.threads.resolved).toEqual([{ finding: "q5", url: PASSED_ON_URL }]);
+    });
+
+    it("leaves open a thread addressed to QA whose linked entry is a doubt", async () => {
+        const settled = doubt({
+            id: "q6",
+            reporters: [{ reviewer: "qa", ids: ["s5"] }],
+            thread: "T9",
+            destination: "settled",
+            reason: "Scenario s5 passed: the definition answers it.",
+            scenario: { id: "s5", verdict: "passed", steps: STEPS, commit: "abc1234" },
+        });
+        const { report, target, reply } = await answerPassedOn(settled);
+        expect(report.outcome).toBe("advance");
+        expect(target?.comments).toHaveLength(2);
+        expect(reply.split("\n").slice(0, 3)).toEqual([
+            "Scenario s5: passed",
+            "",
+            "Status: not published (settled): Scenario s5 passed: the definition answers it.",
+        ]);
+        expect(target?.resolved).toBe(false);
+        expect(report.threads.resolved).toEqual([]);
     });
 });
 
