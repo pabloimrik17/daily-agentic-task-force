@@ -43,8 +43,8 @@
 ## 8. Integration
 
 - [x] 8.1 Run the repository's checks: `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run typecheck` and `bun run test`. Verify that all pass.
-- [ ] 8.2 Exercise a real task loop with a temporary `AUTONOMOUS_STATE`. Start `--loop --apply --task` on a task chosen with the person, then check four things: the first iteration's summary line in its notices, `--notices --task`, `--stop-loop --task` stopping only it while a loop runs, and the loop's report naming the task as `task loop`. This writes to a real tracker (labels, `taken`), so run it only after the person's go-ahead, and record the run in `evidence/` of this change.
-- [ ] 8.3 Run `openspec validate add-task-loop --strict` and verify it passes.
+- [x] 8.2 Exercise a real task loop with a temporary `AUTONOMOUS_STATE`. Start `--loop --apply --task` on a task chosen with the person, then check four things: the first iteration's summary line in its notices, `--notices --task`, `--stop-loop --task` stopping only it while a loop runs, and the loop's report naming the task as `task loop`. This writes to a real tracker (labels, `taken`), so run it only after the person's go-ahead, and record the run in `evidence/` of this change.
+- [x] 8.3 Run `openspec validate add-task-loop --strict` and verify it passes.
 
 ## Workflow follow-up
 
