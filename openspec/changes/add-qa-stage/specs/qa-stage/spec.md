@@ -384,7 +384,7 @@ The prompt SHALL tell the agent to run one review round of the adversarial revie
 #### Scenario: Nothing failed
 
 - **WHEN** every scenario passes its verdict check
-- **THEN** the record holds no finding, no refutation runs, and publish mode still runs on that record
+- **THEN** the record holds no finding of QA's own, only an entry linked to each open thread passed on to QA, no refutation runs, and publish mode still runs on that record
 
 #### Scenario: Nothing is passed on
 

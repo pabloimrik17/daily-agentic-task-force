@@ -886,10 +886,11 @@ describe("Failures go through the adversarial review", () => {
         );
     });
 
-    it("Nothing failed: the record holds no finding, and publish mode still runs on it", () => {
+    it("Nothing failed: the record holds no finding of QA's own, an entry per open thread passed on to QA, and publish mode still runs on it", () => {
         expect(section(prompt(), "QA")).toContain(
-            "When every scenario passes its verdict check, the record holds no finding and no refutation runs; publish mode still runs on that record at the closing.",
+            'When every scenario passes its verdict check, no refutation runs and the record holds no finding of QA\'s own, but still an entry linked to each open thread listed under "Findings passed on to QA", as the section "The findings record" says; publish mode still runs on that record at the closing.',
         );
+        expect(section(prompt(), "QA")).not.toContain("the record holds no finding and");
         expect(section(prompt(), "Closing")).toContain("It runs on a record with no entry too.");
     });
 

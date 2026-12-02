@@ -206,7 +206,7 @@ function qaSection(work: Work, autonomy: Autonomy): Section {
             `4. Have the plan checked, as the section "${PLAN_TITLE}" says, and correct it for each gap the check shows. No scenario runs on a plan that was not checked.${autonomy.plan.map((line) => ` ${line}`).join("")}`,
             `5. Run the scenarios, as the section "${RUN_TITLE}" sets out, and capture their QA evidence, as the section "${EVIDENCE_TITLE}" says.`,
             `6. Have every passing verdict checked, as the section "${VERDICT_TITLE}" says.`,
-            `7. Run one round of the adversarial review on the scenarios that failed, as the section "${REVIEW_TITLE}" sets it up. When every scenario passes its verdict check, the record holds no finding and no refutation runs; publish mode still runs on that record at the closing.`,
+            `7. Run one round of the adversarial review on the scenarios that failed, as the section "${REVIEW_TITLE}" sets it up. When every scenario passes its verdict check, no refutation runs and the record holds no finding of QA's own, but still an entry linked to each open thread listed under "${PASSED_ON}", as the section "${RECORD_TITLE}" says; publish mode still runs on that record at the closing.`,
             `8. ${splitStep(autonomy)}`,
             `9. ${artifactsStep(change, autonomy.artifacts)}`,
             `10. ${doubtsStep(autonomy.doubt)} ${NO_FAILED_DOUBT}`,

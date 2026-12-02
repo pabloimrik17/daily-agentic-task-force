@@ -6331,7 +6331,8 @@ the parameters the stage supplies:
 | Record of the findings  | `findings.json` in the attempt's directory                              |
 | Whether a human follows | Yes for `HITL`, no for `AFK`                                            |
 
-When every scenario passes its verdict check, the record holds no finding, no
+When every scenario passes its verdict check, the record holds no finding of
+QA's own, only an entry linked to each open thread passed on to QA, no
 refutation runs, and publish mode still runs on that record.
 
 - **The refutation is a reproduction.** Another teammate follows the scenario's
