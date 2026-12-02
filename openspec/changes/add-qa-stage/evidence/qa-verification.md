@@ -4,7 +4,7 @@ Results of section 12 of `tasks.md`. Times are UTC.
 
 ## 12.1 A QA comment published by hand
 
-Status: published and read back on 2026-11-29. One part is still open: the run from a session the runner launched (see the end of this section).
+Status: published and read back on 2026-11-29. Its two open parts were closed on 2026-12-02: the run from a session the runner launched (task 12.2) and the GIF seen animated.
 
 ### Setup
 
@@ -25,7 +25,7 @@ What the pull request shows, checked in the comment's body, in its rendered HTML
 | Check | Result |
 | --- | --- |
 | The image shows inline | Yes. Every `![…](…)` reference was rewritten to a `github.com/user-attachments/assets/…` URL; the rendered HTML holds seven `<img>` and the body holds no local path. |
-| The GIF plays | The GIF is served as a GIF asset and shows in place, in the table and in its scenario. The animation itself was not watched: the check was a still screenshot. The file holds eight frames and loops. |
+| The GIF plays | The GIF is served as a GIF asset and shows in place, in the table and in its scenario. The check here was a still screenshot; the user then watched it animate in a browser on 2026-12-02. The file holds eight frames and loops. |
 | The video shows a player | Yes. The reference standing alone in its paragraph became a bare asset URL, and GitHub renders a `<video>` player, 0:03 long, titled `progress.mp4`. |
 | Before and after sit side by side | Yes. One table row, two cells, headed `before · 277da3c` and `after · e29b846`. |
 | The summary table | Four rows with their verdicts. The three image scenarios show their first image as the thumbnail, at the width the column gives it (Markdown images take no width). The video scenario links to its evidence. |
@@ -36,10 +36,10 @@ What the pull request shows, checked in the comment's body, in its rendered HTML
 
 Reading the source of `gh` 2.100.0 (`internal/attachments/references.go`) showed that `--attach` rewrites only Markdown image and link nodes. The first body used `<img>` tags for the thumbnails and for the before and after pair, which `gh` would have left pointing at local paths. The body was changed to Markdown references before this run (commit `e29b846`). Paths that start with `../`, which the mode writes because the evidence lives outside the workspace, are matched and rewritten.
 
-### Still open
+### Closed since
 
 - The same command from a session the runner launched: closed by task 12.2, see "The QA comment" there.
-- Watching the GIF animate in a browser.
+- The GIF animating in a browser: the user watched the scenario "A GIF plays" animate on the pull request on 2026-12-02.
 
 ## 12.2 Real task
 
