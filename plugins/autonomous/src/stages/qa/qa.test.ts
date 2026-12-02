@@ -919,7 +919,7 @@ describe("Failures go through the adversarial review", () => {
 
     it("Nothing is passed on: a surviving finding is fixed, blocks, or goes to a follow-up task", () => {
         expect(section(prompt(), "The adversarial review")).toContain(
-            "- Later reviews: none. A QA passes no finding on: each surviving finding is fixed, blocks the stage, or, when it fails the same on the base, goes to a proposed follow-up task.",
+            "- Later reviews: none. A QA passes no finding on: each surviving finding is fixed, blocks the stage, or, when it fails the same on the base and is no acceptance criterion the head does not meet, goes to a proposed follow-up task.",
         );
         expect(section(prompt(), "The findings record")).toContain(
             "Never `passed-on`: publish mode refuses a QA's record that passes a finding on.",
@@ -966,8 +966,22 @@ describe("Findings split by where they fail", () => {
 
     it("Already broken: a proposed follow-up task, shown as pre-existing, and the transition follows", () => {
         expect(qa()).toContain(
-            "One that fails the same on the base is pre-existing: defer it to a proposed follow-up task, give its scenario the verdict `pre-existing` with that task in its finding, and go on: it does not block the stage.",
+            "Any other finding that fails the same on the base is pre-existing: defer it to a proposed follow-up task, give its scenario the verdict `pre-existing` with that task in its finding, and go on: it does not block the stage.",
         );
+    });
+
+    it("Unmet criterion already broken on the base: still the task's, never deferred", () => {
+        expect(qa()).toContain(
+            "An acceptance criterion the head does not meet stays the task's even when it fails the same on the base. Any other finding",
+        );
+        expect(qa()).toContain(
+            "`pre-existing`, because it fails the same on the base and its finding is no acceptance criterion the head does not meet,",
+        );
+        const review = section(prompt(), "The adversarial review");
+        expect(review).toContain(
+            "A finding that fails the same on the base goes to a proposed follow-up task whatever its severity, except an acceptance criterion the head does not meet: that one is the task's, never deferred.",
+        );
+        expect(review).not.toContain("whatever its severity.");
     });
 
     it("Below the floor, scenario passed: fixed, or deferred to a proposed follow-up task that AFK never creates and HITL shows the human", () => {

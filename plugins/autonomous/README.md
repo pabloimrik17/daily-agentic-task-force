@@ -6345,12 +6345,13 @@ refutation runs, and publish mode still runs on that record.
   fix check runs the scenario again on the fixed head, and the capture is the
   scenario's `after`.
 - **Where it fails decides.** A finding that fails on the head and not on the
-  base, or an acceptance criterion that is not met, is fixed or blocks the stage.
-  A finding that fails the same on the base goes to a proposed follow-up task, is
-  shown as `pre-existing` in the QA comment and does not block.
+  base, or an acceptance criterion that is not met, even one that fails the same
+  on the base, is fixed or blocks the stage. Any other finding that fails the
+  same on the base goes to a proposed follow-up task, is shown as `pre-existing`
+  in the QA comment and does not block.
 - **Nothing is passed on.** A QA finding is fixed, blocks the stage, or, when it
-  fails the same on the base, goes to a follow-up task. It is never passed on to
-  another stage.
+  fails the same on the base and is no unmet acceptance criterion, goes to a
+  follow-up task. It is never passed on to another stage.
 - **Below the floor.** A surviving finding below the floor is fixed, or deferred
   to a proposed follow-up task only when the scenario that tried it ended
   `passed`, `flaky` or `pre-existing`; otherwise it is fixed or blocks the

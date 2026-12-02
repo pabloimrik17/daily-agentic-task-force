@@ -403,7 +403,7 @@ The prompt SHALL tell the agent to run one review round of the adversarial revie
 #### Scenario: Nothing is passed on
 
 - **WHEN** a finding of a QA survives its refutation
-- **THEN** it is fixed, blocks the stage, or goes to a proposed follow-up task when it fails the same on the base or, below the floor, when the scenario that tried it ended `passed`, `flaky` or `pre-existing`: it is never passed on to another stage
+- **THEN** it is fixed, blocks the stage, or goes to a proposed follow-up task when it fails the same on the base and is no unmet acceptance criterion or, below the floor, when the scenario that tried it ended `passed`, `flaky` or `pre-existing`: it is never passed on to another stage
 
 ### Requirement: Refutation by reproduction and the fix check
 
@@ -426,7 +426,7 @@ The refutation of a QA finding SHALL be an attempt by another teammate to reprod
 
 ### Requirement: Findings split by where they fail
 
-A finding that fails on the head and not on the base, or an acceptance criterion that is not met, SHALL be fixed or block the stage, except that a surviving finding below the floor MAY go to a proposed follow-up task when the scenario that tried it ended `passed`, `flaky` or `pre-existing`. A finding that fails the same on the base SHALL go to a proposed follow-up task, be shown as pre-existing in the QA comment, and SHALL NOT block the stage.
+A finding that fails on the head and not on the base, or an acceptance criterion that is not met, even one that fails the same on the base, SHALL be fixed or block the stage, except that a surviving finding below the floor MAY go to a proposed follow-up task when the scenario that tried it ended `passed`, `flaky` or `pre-existing`. Any other finding that fails the same on the base SHALL go to a proposed follow-up task, be shown as pre-existing in the QA comment, and SHALL NOT block the stage.
 
 #### Scenario: Regression
 
@@ -437,6 +437,11 @@ A finding that fails on the head and not on the base, or an acceptance criterion
 
 - **WHEN** an acceptance criterion about new behaviour is not met on the head
 - **THEN** the finding is fixed in this stage, or the attempt is blocked
+
+#### Scenario: Unmet criterion already broken on the base
+
+- **WHEN** an acceptance criterion is not met on the head and fails the same on the base
+- **THEN** the finding is fixed in this stage, or the attempt is blocked: it is never deferred as pre-existing
 
 #### Scenario: Already broken
 
