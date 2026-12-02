@@ -8,14 +8,21 @@ import type { AutonomousConfig, Source } from "../config.ts";
 import type { Tracker } from "../label-triage/trackers/tracker.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
+import { inTaskLoop } from "../loop/task-loops.ts";
 import { labelledThisRun, selectCandidates } from "../select/candidates.ts";
-import { slots } from "../select/step.ts";
+import { slots, stageWaitChecks } from "../select/step.ts";
 import type { Excluded, SelectData, WorkReader, WorkTask } from "../select/types.ts";
 import type { SessionManager } from "../sessions/manager.ts";
 import { type Naming, nameSession } from "../sessions/naming.ts";
 import type { StageLabel } from "../label-contract/contract.ts";
 import { STAGES } from "../stages/registry.ts";
-import { isStageId, type Stage, type StageContext, type StageId } from "../stages/stage.ts";
+import {
+    isStageId,
+    type Stage,
+    type StageContext,
+    type StageId,
+    type StagePrerequisites,
+} from "../stages/stage.ts";
 import { groupFor, inferRepository, listRepositories } from "../workspace/infer.ts";
 import { exclusionName, renderLaunch } from "./launch-render.ts";
 import { holdingAttempt, holdingReason } from "./open-attempt.ts";
@@ -39,6 +46,8 @@ import { addTaken, TAKEN } from "./taken.ts";
 
 const LAUNCH = "launch";
 
+const READY_TO_MERGE: StageLabel = "ready-to-merge";
+
 // A unit's stage may be a stage label that is not a stage id (`ready-to-merge`).
 type LaunchStage = StageId | StageLabel;
 
@@ -53,7 +62,19 @@ export interface LaunchData {
     title: { value: string; source: "llm" | "fallback"; error: string | null } | null;
     workspace: { path: string; created: boolean } | null; // --apply only
     attempt: { id: AttemptId; state: AttemptState; session: string | null } | null; // --apply only; the record's last state
+    waited?: LaunchWait; // set when a check below stopped the step with `wait`
 }
+
+// Design D3 of add-task-loop: which check stopped `launch` with `wait`, read by a task loop's end.
+export type LaunchWait =
+    | "not-open" // closed, not listed by its source, or its source disabled
+    | "excluded" // `excluded` names the exclusion
+    | "no-implementation" // `stage` has no implementation
+    | "repository" // no repository inferred; the step's reason says why
+    | "prerequisites" // the stage's prerequisites failed; the step's reason says why
+    | "unreadable-prerequisites" // they could not be read
+    | "taken" // the task carries taken
+    | "open-attempt"; // an attempt of the task holds it
 
 const EMPTY: LaunchData = {
     task: null,
@@ -68,15 +89,20 @@ const EMPTY: LaunchData = {
     attempt: null,
 };
 
-// A failed precondition stops with `wait`, a failed read or write with
+// A failed precondition stops with `wait`, naming which one, a failed read or write with
 // `not-evaluable`.
-type Gate<T> =
-    | { ok: true; value: T }
-    | { ok: false; outcome: "wait" | "not-evaluable"; reason: string };
+type Stop =
+    | { ok: false; outcome: "wait"; reason: string; waited: LaunchWait }
+    | { ok: false; outcome: "not-evaluable"; reason: string };
 
-type Stop = Extract<Gate<never>, { ok: false }>;
+type Gate<T> = { ok: true; value: T } | Stop;
 
-const wait = (reason: string): Stop => ({ ok: false, outcome: "wait", reason });
+const wait = (reason: string, waited: LaunchWait): Stop => ({
+    ok: false,
+    outcome: "wait",
+    reason,
+    waited,
+});
 
 const broken = (reason: string): Stop => ({ ok: false, outcome: "not-evaluable", reason });
 
@@ -117,7 +143,8 @@ function result(
 }
 
 function stopped(stop: Stop, data: LaunchData): StepResult<LaunchData> {
-    return result(stop.outcome, [stop.reason], data);
+    const waited = stop.outcome === "wait" ? { waited: stop.waited } : {};
+    return result(stop.outcome, [stop.reason], { ...data, ...waited });
 }
 
 export const launchStep: Step<LaunchData> = {
@@ -188,6 +215,10 @@ function titleOf(naming: Naming): LaunchData["title"] {
     return { value: naming.title, source: naming.source, error: naming.error };
 }
 
+type Selection = Extract<Awaited<ReturnType<typeof selectCandidates>>, { ok: true }>["value"];
+
+type StageWaits = Pick<Parameters<typeof selectCandidates>[1], "wait" | "merge" | "records">;
+
 // The task read again from its tracker and passed through select's exclusions,
 // so a task taken since selection, or a supplied task select would exclude,
 // waits with the exclusion's name.
@@ -197,48 +228,106 @@ async function readUnit(
     unit: Unit,
     data: LaunchData,
 ): Promise<Gate<{ task: WorkTask; stage: LaunchStage }>> {
-    const read = await readTask(ctx.io.work(config), unit);
+    const read = await readTask(ctx.io.work(config), unit, inTaskLoop(ctx.args));
     if (!read.ok) {
         return read;
     }
     const { task, reader } = read.value;
     data.task = { source: task.source, id: task.id, title: task.title };
+    const waits = await stageWaits(ctx, config, task);
+    if (!waits.ok) {
+        return waits;
+    }
     const checked = await selectCandidates([task], {
         config,
         labelledThisRun: labelledThisRun(ctx.results),
         detail: (listed) => reader.detail(listed),
         stage: ctx.args.stage,
         ...slots(ctx),
+        ...waits.value,
     });
     if (!checked.ok) {
         return broken(`${unit.source}: ${checked.error}`);
     }
-    const [excluded] = checked.value.excluded;
+    return admitted(ctx, unit, checked.value, data);
+}
+
+// Design D7 of add-task-loop: a task loop's launch waits for the review bots and on a merge asked
+// later as select does, and finishes a merge by hand; a manual run --task keeps none of it. A
+// closed task is also given the records, so an attempt that still holds it is not finished under it.
+async function stageWaits(
+    ctx: RunContext,
+    config: AutonomousConfig,
+    task: WorkTask,
+): Promise<Gate<StageWaits>> {
+    if (!inTaskLoop(ctx.args)) {
+        return pass({});
+    }
+    const records = await readRecords(ctx.io.state);
+    if (!records.ok) {
+        return records;
+    }
+    const checks = stageWaitChecks(ctx, config, records.value);
+    return pass(task.closed ? { ...checks, records: records.value } : checks);
+}
+
+// A closed task that is not finished as merged leaves no candidate and no exclusion.
+function admitted(
+    ctx: RunContext,
+    unit: Unit,
+    selection: Selection,
+    data: LaunchData,
+): Gate<{ task: WorkTask; stage: LaunchStage }> {
+    const [excluded] = selection.excluded;
     if (excluded !== undefined) {
         data.excluded = excluded;
-        return wait(`${unit.source}:${unit.id} is excluded: ${exclusionName(excluded)}`);
+        return wait(
+            `${unit.source}:${unit.id} is excluded: ${exclusionText(excluded)}`,
+            "excluded",
+        );
     }
-    const candidate = checked.value.candidates[0]!; // one task in, not excluded
+    const [candidate] = selection.candidates;
+    if (candidate === undefined) {
+        return wait(`${unit.source}:${unit.id} is not an open task`, "not-open");
+    }
     data.stage = ctx.args.stage ?? candidate.stage;
     return pass({ task: candidate.task, stage: data.stage });
+}
+
+// A blocked task names its open blockers (design D3 of add-task-loop).
+function exclusionText(excluded: Excluded): string {
+    const name = exclusionName(excluded);
+    return excluded.reason === "blocked" && excluded.detail !== null
+        ? `${name} by ${excluded.detail}`
+        : name;
+}
+
+// In a task loop a closed task that still carries ready-to-merge goes on to the merged-by-hand
+// rule, so a merge by hand is finished (design D7 of add-task-loop); any other is not open.
+function isOpenFor(task: WorkTask, unit: Unit, taskLoop: boolean): boolean {
+    if (task.id !== unit.id) {
+        return false;
+    }
+    return !task.closed || (taskLoop && task.labels.includes(READY_TO_MERGE));
 }
 
 // A source with no reader is not enabled, so it has no open task.
 async function readTask(
     readers: readonly WorkReader[],
     unit: Unit,
+    taskLoop: boolean,
 ): Promise<Gate<{ task: WorkTask; reader: WorkReader }>> {
     const reader = readers.find((candidate) => candidate.source === unit.source);
     if (reader === undefined) {
-        return wait(`${unit.source}:${unit.id} is not an open task`);
+        return wait(`${unit.source}:${unit.id} is not an open task`, "not-open");
     }
     const listed = await reader.list();
     if (!listed.ok) {
         return broken(`${unit.source}: ${listed.error}`);
     }
-    const task = listed.value.find((candidate) => candidate.id === unit.id && !candidate.closed);
+    const task = listed.value.find((candidate) => isOpenFor(candidate, unit, taskLoop));
     return task === undefined
-        ? wait(`${unit.source}:${unit.id} is not an open task`)
+        ? wait(`${unit.source}:${unit.id} is not an open task`, "not-open")
         : pass({ task, reader });
 }
 
@@ -253,7 +342,7 @@ async function preconditions(
     const { task } = read;
     const stage = isStageId(read.stage) ? STAGES.get(read.stage) : undefined;
     if (stage === undefined) {
-        return wait(`stage ${read.stage} has no implementation`);
+        return wait(`stage ${read.stage} has no implementation`, "no-implementation");
     }
     const repository = await inferFor(config.workspace.root, task);
     if (!repository.ok) {
@@ -266,15 +355,15 @@ async function preconditions(
     const env = stageEnv(ctx, config, task, repository.value.path, records.value);
     const ready = await stage.prerequisites(env);
     if (!ready.ok) {
-        return wait(ready.reason);
+        return unmet(ready);
     }
     // Already an exclusion of readUnit; kept so the order of D2 reads here.
     if (task.labels.includes(TAKEN)) {
-        return wait(`${task.source}:${task.id} carries taken`);
+        return wait(`${task.source}:${task.id} carries taken`, "taken");
     }
     const open = holdingAttempt(records.value, task);
     if (open !== null) {
-        return wait(holdingReason(open));
+        return wait(holdingReason(open), "open-attempt");
     }
     return pass({
         task,
@@ -283,6 +372,13 @@ async function preconditions(
         records: records.value,
         repository: repository.value,
     });
+}
+
+function unmet(failed: Extract<StagePrerequisites, { ok: false }>): Stop {
+    return wait(
+        failed.reason,
+        failed.unreadable === true ? "unreadable-prerequisites" : "prerequisites",
+    );
 }
 
 async function readRecords(state: string): Promise<Gate<AttemptRecord[]>> {
@@ -306,7 +402,7 @@ async function inferFor(
     const inferred = inferRepository(task, repositories);
     return inferred.ok
         ? pass({ path: inferred.repository, inferredFrom: inferred.inferredFrom })
-        : wait(inferred.reason);
+        : wait(inferred.reason, "repository");
 }
 
 function dryRun({ task, stage, repository, branch, naming }: Plan): string[] {

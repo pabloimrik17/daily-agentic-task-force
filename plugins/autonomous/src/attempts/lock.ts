@@ -164,8 +164,15 @@ export function acquireLock(state: string, pid?: number, now?: Date): Promise<Lo
     return acquireLockAt(lockFile(state, RUN_LOCK), pid, now);
 }
 
-export function acquireLoopLock(state: string, pid?: number, now?: Date): Promise<LockResult> {
-    return acquireLockAt(lockFile(state, LOOP_LOCK), pid, now, "loop");
+// `holder` names who holds it in a refusal: a task loop is "task loop of <source>:<id>" (design D2
+// of add-task-loop).
+export function acquireLoopLock(
+    state: string,
+    pid?: number,
+    now?: Date,
+    holder: string = "loop",
+): Promise<LockResult> {
+    return acquireLockAt(lockFile(state, LOOP_LOCK), pid, now, holder);
 }
 
 // True while a live process holds the loop lock; never writes.

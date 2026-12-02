@@ -399,7 +399,7 @@ describe("selectCandidates", () => {
                         id: task.id,
                         title: task.title,
                         reason: "classification",
-                        detail: null,
+                        detail: "scope",
                         stuck: false,
                         scope: null,
                     },
@@ -432,7 +432,7 @@ describe("selectCandidates", () => {
                         id: "owner/repo#1",
                         title: "Synthetic issue",
                         reason: "split",
-                        detail: null,
+                        detail: "github:ghrecon-ec0359/sv-issues#10, github:ghrecon-ec0359/sv-issues#11",
                         stuck: false,
                         scope: "personal",
                     },
@@ -1058,7 +1058,7 @@ describe("selectCandidates: the repository", () => {
 
         expect(await evaluate([task], { workspace: workspace() })).toMatchObject({
             ok: true,
-            value: { excluded: [{ reason: "blocked", detail: null, stuck: false }] },
+            value: { excluded: [{ reason: "blocked", detail: "B-0", stuck: false }] },
         });
     });
 

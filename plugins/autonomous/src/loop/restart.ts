@@ -9,6 +9,7 @@ import { join } from "node:path";
 
 import { parseArgs } from "../args.ts";
 import { loopIsAlive, readLoopLock } from "../attempts/lock.ts";
+import { taskKey } from "../attempts/record.ts";
 import { CLI_TIMEOUT_MS } from "../exec.ts";
 import { shellQuote } from "../sessions/aoe.ts";
 import { rootHeldLine } from "../update/check.ts";
@@ -29,7 +30,7 @@ const WAIT_EXIT_CODE = 2;
 const FAILED_EXIT_CODE = 1;
 
 export interface RestartIo {
-    state: string;
+    state: string; // the loop's directory: a task loop's with a task (design D8 of add-task-loop)
     now: () => Date;
     wait: Wait;
     stdout: (text: string) => void;
@@ -47,8 +48,10 @@ function failed(io: RestartIo, message: string): number {
 }
 
 function notRunning(io: RestartIo): number {
+    const { task } = io.given;
+    const only = task === undefined ? "" : ` --task ${taskKey(task.source, task.id)}`;
     io.stdout("loop stopped: not running");
-    io.stdout("start one with /autonomous:loop --apply");
+    io.stdout(`start one with /autonomous:loop --apply${only}`);
     return WAIT_EXIT_CODE;
 }
 
@@ -84,6 +87,7 @@ function mergedFlags(recorded: LoopFlags, given: LoopFlags): LoopFlags {
         grills: given.grills ?? recorded.grills,
         parallel: given.parallel ?? recorded.parallel,
         interval: given.interval ?? recorded.interval,
+        task: given.task ?? recorded.task,
     };
 }
 

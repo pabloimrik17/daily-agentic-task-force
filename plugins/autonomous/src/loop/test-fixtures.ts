@@ -47,6 +47,11 @@ export function launched(stage: NonNullable<LaunchData["stage"]>, id: string): S
     return { step: "launch", tier: "code", outcome: "advance", reasons: ["launched"], data };
 }
 
+// A launch stopped with `wait` by the check `data.waited` names (design D3 of add-task-loop).
+export function launchWaited(reason: string, data: Partial<LaunchData>): StepResult {
+    return { step: "launch", tier: "code", outcome: "wait", reasons: [reason], data };
+}
+
 export function stopStep(step: string, outcome: StepOutcome, reasons: string[]): StepResult {
     return { step, tier: "code", outcome, reasons, data: null };
 }

@@ -466,7 +466,7 @@ function runStopLoopMode(deps: MainDeps): Promise<number> {
 // Spec autonomous-loop, "Restarting the loop" (design D9): like --stop-loop it reads the loop's
 // files and signals the owner; its update check holds the run lock.
 function runRestartLoopMode(args: RunArgs, deps: MainDeps): Promise<number> {
-    const { apply, force, json, grills, parallel, interval } = args;
+    const { apply, force, json, grills, parallel, interval, task } = args;
     return restartLoop({
         state: resolveStateDir(deps.env),
         now: deps.now,
@@ -474,7 +474,7 @@ function runRestartLoopMode(args: RunArgs, deps: MainDeps): Promise<number> {
         stdout: deps.stdout,
         stderr: deps.stderr,
         signal: deps.signalLoop,
-        given: { apply, force, json, grills, parallel, interval },
+        given: { apply, force, json, grills, parallel, interval, task },
         ...restartChecks(deps),
     });
 }

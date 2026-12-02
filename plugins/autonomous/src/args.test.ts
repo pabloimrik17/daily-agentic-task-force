@@ -34,8 +34,8 @@ const DEFAULTS: RunArgs = {
 
 const REQUIRE_LOOP = "--grills, --parallel and --interval require --loop or --restart-loop";
 const LOOP_ONLY =
-    "--loop can only be combined with --apply, --force, --json, --grills, --parallel and --interval";
-const NOTICES_ALONE = "--notices cannot be combined with other flags";
+    "--loop can only be combined with --apply, --force, --json, --grills, --parallel, --interval and --task";
+const NOTICES_ALONE = "--notices can only be combined with --task";
 const ACCOUNT_REMOVED =
     "--account is no longer accepted: the run evaluates the account Claude Code is logged in as";
 
@@ -617,7 +617,6 @@ describe("parseArgs", () => {
         [["--parallel", "3"], REQUIRE_LOOP],
         [["--apply", "--grills", "1"], REQUIRE_LOOP],
         [["--interval", "5"], REQUIRE_LOOP],
-        [["--loop", "--task", "linear:DOT-120"], LOOP_ONLY],
         [["--loop", "--no-handoff"], LOOP_ONLY],
         [["--loop", "--bootstrap-labels"], LOOP_ONLY],
         [["--loop", "--apply", "--answer", "a:b=HITL"], LOOP_ONLY],
@@ -641,7 +640,6 @@ describe("parseArgs", () => {
         [["--notices", "0", "--apply"], NOTICES_ALONE],
         [["--notices", "0", "--json"], NOTICES_ALONE],
         [["--notices", "0", "--force"], NOTICES_ALONE],
-        [["--notices", "0", "--task", "linear:DOT-120"], NOTICES_ALONE],
         [["--notices", "0", "--bootstrap-labels"], NOTICES_ALONE],
         [["--notices", "0", "--no-handoff"], NOTICES_ALONE],
         [["--notices", "0", "--loop", "--interval", "5"], NOTICES_ALONE],
@@ -775,7 +773,7 @@ describe("parseArgs loop flags", () => {
 });
 
 describe("parseArgs --triage-questions", () => {
-    const TRIAGE_ONLY = "--triage-questions can only be combined with --json";
+    const TRIAGE_ONLY = "--triage-questions can only be combined with --json and --task";
 
     it("reads --triage-questions alone", () => {
         expect(parseArgs(["--triage-questions"])).toEqual(accepted({ triageQuestions: true }));
@@ -789,7 +787,6 @@ describe("parseArgs --triage-questions", () => {
 
     it.each([
         [["--triage-questions", "--apply"]],
-        [["--triage-questions", "--task", "linear:DOT-120"]],
         [["--triage-questions", "--force"]],
         [["--triage-questions", "--loop"]],
         [["--triage-questions", "--answer", "linear:DOT-1:scope=personal"]],
@@ -806,12 +803,14 @@ describe("parseArgs --triage-questions", () => {
     });
 
     it("names the mode in the usage text", () => {
-        expect(USAGE).toContain("/autonomous:run --triage-questions [--json]");
+        expect(USAGE).toContain(
+            "/autonomous:run --triage-questions [--task <source>:<id>] [--json]",
+        );
     });
 });
 
 describe("parseArgs --stop-loop", () => {
-    const STOP_ALONE = "--stop-loop cannot be combined with other flags";
+    const STOP_ALONE = "--stop-loop can only be combined with --task";
 
     it("reads --stop-loop alone", () => {
         expect(parseArgs(["--stop-loop"])).toEqual(accepted({ stopLoop: true }));
@@ -824,7 +823,6 @@ describe("parseArgs --stop-loop", () => {
         [["--stop-loop", "--notices", "0"]],
         [["--notices", "0", "--stop-loop"]],
         [["--stop-loop", "--force"]],
-        [["--stop-loop", "--task", "linear:DOT-120"]],
         [["--stop-loop", "--triage-questions"]],
         [["--stop-loop", "--loop", "--interval", "5"]],
         [["--apply", "--stop-loop", "--persist", "linear:DOT-121:grill-me:1"]],
@@ -918,10 +916,10 @@ describe("parseArgs --update-check", () => {
     });
 
     it.each([
-        [["--stop-loop", "--update-check"], "--stop-loop cannot be combined with other flags"],
+        [["--stop-loop", "--update-check"], "--stop-loop can only be combined with --task"],
         [
             ["--triage-questions", "--update-check"],
-            "--triage-questions can only be combined with --json",
+            "--triage-questions can only be combined with --json and --task",
         ],
         [["--loop", "--update-check"], UPDATE_ONLY],
     ])("keeps the rule of the other mode for %j", (argv, error) => {
@@ -937,7 +935,7 @@ describe("parseArgs --update-check", () => {
 
 describe("parseArgs --restart-loop", () => {
     const RESTART_ONLY =
-        "--restart-loop can only be combined with --apply, --force, --json, --grills, --parallel and --interval";
+        "--restart-loop can only be combined with --apply, --force, --json, --grills, --parallel, --interval and --task";
 
     it("reads --restart-loop alone", () => {
         expect(parseArgs(["--restart-loop"])).toEqual(accepted({ restartLoop: true }));
@@ -977,7 +975,6 @@ describe("parseArgs --restart-loop", () => {
     });
 
     it.each([
-        [["--restart-loop", "--task", "linear:DOT-120"]],
         [["--restart-loop", "--loop"]],
         [["--restart-loop", "--notices", "0"]],
         [["--restart-loop", "--no-handoff"]],
@@ -994,10 +991,10 @@ describe("parseArgs --restart-loop", () => {
     });
 
     it.each([
-        [["--stop-loop", "--restart-loop"], "--stop-loop cannot be combined with other flags"],
+        [["--stop-loop", "--restart-loop"], "--stop-loop can only be combined with --task"],
         [
             ["--triage-questions", "--restart-loop"],
-            "--triage-questions can only be combined with --json",
+            "--triage-questions can only be combined with --json and --task",
         ],
         [["--restart-loop", "--interval", "0"], "--interval 0 must be an integer of 1 or more"],
     ])("keeps the rule of the other mode for %j", (argv, error) => {
@@ -1020,5 +1017,173 @@ describe("parseArgs the new flags on the other modes", () => {
         [["--notices", "0", "--restart-loop"]],
     ])("rejects %j", (argv) => {
         expect(parseArgs(argv).ok).toBe(false);
+    });
+});
+
+describe("parseArgs task loop flags", () => {
+    const TASK = { source: "linear", id: "DOT-120" } as const;
+    const NO_LIMITS = "--grills and --parallel cannot be combined with --task";
+    const STOP_ALONE = "--stop-loop can only be combined with --task";
+
+    it("reads --loop with a task and the flags a task loop accepts", () => {
+        expect(
+            parseArgs([
+                "--loop",
+                "--apply",
+                "--task",
+                "linear:DOT-120",
+                "--interval",
+                "5",
+                "--force",
+                "--json",
+            ]),
+        ).toEqual(
+            accepted({
+                loop: true,
+                apply: true,
+                force: true,
+                json: true,
+                interval: 5,
+                task: TASK,
+            }),
+        );
+    });
+
+    it("reads --loop with a task alone as a dry iteration", () => {
+        expect(parseArgs(["--loop", "--task", "linear:DOT-120"])).toEqual(
+            accepted({ loop: true, task: TASK }),
+        );
+    });
+
+    it.each([
+        [["--loop", "--task", "linear:DOT-120", "--parallel", "2"]],
+        [["--loop", "--task", "linear:DOT-120", "--grills", "1"]],
+        [["--restart-loop", "--task", "linear:DOT-120", "--parallel", "1"]],
+        [["--restart-loop", "--task", "linear:DOT-120", "--grills", "0"]],
+    ])("rejects a slot limit with a task in %j", (argv) => {
+        expect(parseArgs(argv)).toEqual({ ok: false, error: NO_LIMITS });
+    });
+
+    it("keeps the loop requirement of the limits without a loop", () => {
+        expect(parseArgs(["--task", "linear:DOT-120", "--parallel", "2"])).toEqual({
+            ok: false,
+            error: REQUIRE_LOOP,
+        });
+    });
+
+    it.each([
+        [["--loop", "--task", "linear:DOT-120", "--stage", "implement"]],
+        [["--loop", "--stage", "implement", "--task", "linear:DOT-120", "--apply"]],
+    ])("rejects --stage with --loop in %j", (argv) => {
+        expect(parseArgs(argv)).toEqual({ ok: false, error: LOOP_ONLY });
+    });
+
+    it("rejects --stage with --restart-loop", () => {
+        expect(
+            parseArgs(["--restart-loop", "--task", "linear:DOT-120", "--stage", "implement"]),
+        ).toEqual({
+            ok: false,
+            error: "--restart-loop can only be combined with --apply, --force, --json, --grills, --parallel, --interval and --task",
+        });
+    });
+
+    it("rejects the other modes' flags with a task loop", () => {
+        expect(parseArgs(["--loop", "--task", "linear:DOT-120", "--no-handoff"])).toEqual({
+            ok: false,
+            error: LOOP_ONLY,
+        });
+        expect(
+            parseArgs(["--loop", "--task", "linear:DOT-120", "--apply", "--discard", "beads:X-1"]),
+        ).toEqual({
+            ok: false,
+            error: "--task cannot be combined with --bootstrap-labels, --answer, --discard or --transition",
+        });
+    });
+
+    it("reads --restart-loop with a task and the flags it accepts", () => {
+        expect(parseArgs(["--restart-loop", "--task", "linear:DOT-120"])).toEqual(
+            accepted({ restartLoop: true, task: TASK }),
+        );
+        expect(
+            parseArgs([
+                "--restart-loop",
+                "--apply",
+                "--force",
+                "--json",
+                "--interval",
+                "5",
+                "--task",
+                "linear:DOT-120",
+            ]),
+        ).toEqual(
+            accepted({
+                restartLoop: true,
+                apply: true,
+                force: true,
+                json: true,
+                interval: 5,
+                task: TASK,
+            }),
+        );
+    });
+
+    it("reads --stop-loop with a task", () => {
+        expect(parseArgs(["--stop-loop", "--task", "linear:DOT-120"])).toEqual(
+            accepted({ stopLoop: true, task: TASK }),
+        );
+    });
+
+    it.each([
+        [["--stop-loop", "--task", "linear:DOT-120", "--apply"]],
+        [["--stop-loop", "--task", "linear:DOT-120", "--json"]],
+        [["--stop-loop", "--task", "linear:DOT-120", "--stage", "implement"]],
+        [["--stop-loop", "--task", "linear:DOT-120", "--loop"]],
+    ])("rejects another flag with --stop-loop and a task in %j", (argv) => {
+        expect(parseArgs(argv)).toEqual({ ok: false, error: STOP_ALONE });
+    });
+
+    it("reads --notices with a task", () => {
+        expect(parseArgs(["--notices", "7", "--task", "linear:DOT-120"])).toEqual(
+            accepted({ notices: 7, task: TASK }),
+        );
+    });
+
+    it.each([
+        [["--notices", "0", "--task", "linear:DOT-120", "--json"]],
+        [["--notices", "0", "--task", "linear:DOT-120", "--apply"]],
+        [["--notices", "0", "--task", "linear:DOT-120", "--loop"]],
+        [["--notices", "0", "--task", "linear:DOT-120", "--stage", "implement"]],
+        [["--notices", "0", "--task", "linear:DOT-120", "--force"]],
+    ])("rejects another flag with --notices and a task in %j", (argv) => {
+        expect(parseArgs(argv)).toEqual({ ok: false, error: NOTICES_ALONE });
+    });
+
+    it("reads --triage-questions with a task and --json", () => {
+        expect(parseArgs(["--triage-questions", "--task", "linear:DOT-120", "--json"])).toEqual(
+            accepted({ triageQuestions: true, task: TASK, json: true }),
+        );
+        expect(parseArgs(["--triage-questions", "--task", "linear:DOT-120"])).toEqual(
+            accepted({ triageQuestions: true, task: TASK }),
+        );
+    });
+
+    it("rejects --apply with --triage-questions and a task", () => {
+        expect(parseArgs(["--triage-questions", "--task", "linear:DOT-120", "--apply"])).toEqual({
+            ok: false,
+            error: "--triage-questions can only be combined with --json and --task",
+        });
+    });
+
+    it("keeps --task out of the update check", () => {
+        expect(parseArgs(["--update-check", "--task", "linear:DOT-120"]).ok).toBe(false);
+    });
+
+    it("names the task loop's forms in the usage text", () => {
+        expect(USAGE).toContain(
+            "/autonomous:loop --task <source>:<id> [--apply] [--force] [--json] [--interval <minutes>]",
+        );
+        expect(USAGE).toContain("run.ts --notices <n> [--task <source>:<id>]");
+        expect(USAGE).toContain("run.ts --stop-loop [--task <source>:<id>]");
+        expect(USAGE).toContain("[--interval <minutes>] [--task <source>:<id>]");
     });
 });

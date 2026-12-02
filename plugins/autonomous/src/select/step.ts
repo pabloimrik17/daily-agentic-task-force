@@ -11,7 +11,8 @@ import type { AutonomousConfig, Scope, SelectionConfig } from "../config.ts";
 import { plural } from "../label-triage/render.ts";
 import type { TrackerResult } from "../label-triage/trackers/tracker.ts";
 import { readStuck } from "../loop/files.ts";
-import { mergeCheck } from "../merge/wait.ts";
+import { liveTaskLoops, type TaskLoops } from "../loop/task-loops.ts";
+import { type MergeCheck, mergeCheck } from "../merge/wait.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult, StepTier } from "../runner.ts";
 import { listRepositories } from "../workspace/infer.ts";
@@ -41,7 +42,7 @@ import type {
     WorkReader,
     WorkTask,
 } from "./types.ts";
-import { reviewBotsCheck } from "./wait.ts";
+import { type ReviewBotsCheck, reviewBotsCheck } from "./wait.ts";
 
 const SELECT = "select";
 
@@ -97,13 +98,15 @@ export const selectStep: Step<SelectData> = {
     render: renderSelect,
 };
 
-// Only an iteration of the loop binds the slots, and only when `capacity` could tell.
+// Only an iteration of the loop binds the slots, and only when `capacity` could tell; an iteration
+// of a task loop does not (design D6 of add-task-loop).
 export function slots(ctx: RunContext): { full?: SlotsFull } {
     const capacity = ctx.results.find((r) => r.step === "capacity")?.data as
         | CapacityData
         | null
         | undefined;
-    if (!ctx.args.loop || capacity === null || capacity === undefined) {
+    const bound = ctx.args.loop && ctx.args.task === undefined;
+    if (!bound || capacity === null || capacity === undefined) {
         return {};
     }
     return {
@@ -193,13 +196,40 @@ function mergeCheckOf(
     });
 }
 
+// Design D7 of add-task-loop: the review-bots and merge checks of select, which a task loop's
+// launch also passes.
+export function stageWaitChecks(
+    ctx: RunContext,
+    config: AutonomousConfig,
+    records: readonly AttemptRecord[],
+): { wait: ReviewBotsCheck; merge: MergeCheck } {
+    return {
+        wait: reviewBotsCheck({
+            config: config.review.external,
+            state: ctx.io.state,
+            pullRequests: ctx.io.pullRequests,
+            apply: ctx.args.apply,
+            now: ctx.now,
+        }),
+        merge: mergeCheckOf(ctx, config, records),
+    };
+}
+
+// A task loop that cannot be read excludes nothing and is named in the data (design D5 of
+// add-task-loop); none leaves the data as it was.
+function withUnreadable(data: SelectData, { unreadable }: TaskLoops): SelectData {
+    return unreadable.length === 0 ? data : { ...data, taskLoopsUnreadable: unreadable };
+}
+
 async function selectAmong(
     ctx: RunContext,
     config: AutonomousConfig,
     machineScope: Scope,
     { tasks, detail }: Tasks,
-    known: SelectData,
+    given: SelectData,
 ): Promise<StepResult<SelectData>> {
+    const loops = await liveTaskLoops(ctx.io.state);
+    const known = withUnreadable(given, loops);
     const read = await readChecks(ctx, config);
     if (!read.ok) {
         return result("not-evaluable", [read.error], known);
@@ -208,17 +238,11 @@ async function selectAmong(
         config,
         labelledThisRun: labelledThisRun(ctx.results),
         detail,
+        followed: loops.live,
         ...slots(ctx),
         records: read.value.records,
         workspace: repositoryChecks(read.value.repositories),
-        wait: reviewBotsCheck({
-            config: config.review.external,
-            state: ctx.io.state,
-            pullRequests: ctx.io.pullRequests,
-            apply: ctx.args.apply,
-            now: ctx.now,
-        }),
-        merge: mergeCheckOf(ctx, config, read.value.records),
+        ...stageWaitChecks(ctx, config, read.value.records),
     });
     if (!found.ok) {
         return result("not-evaluable", [found.error], known);
