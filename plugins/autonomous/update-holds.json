@@ -1,1 +1,8 @@
-{ "holds": [] }
+{
+    "holds": [
+        {
+            "id": "qa-stage",
+            "reason": "QA runs what tasks deliver on this machine and publishes screenshots and videos on their pull requests"
+        }
+    ]
+}

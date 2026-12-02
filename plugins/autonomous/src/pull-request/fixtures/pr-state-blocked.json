@@ -6,6 +6,7 @@
                 "mergeStateStatus": "BLOCKED",
                 "isDraft": false,
                 "isMergeQueueEnabled": false,
+                "baseRefName": "main",
                 "commits": {
                     "nodes": [
                         {

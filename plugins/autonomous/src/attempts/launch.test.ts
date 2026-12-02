@@ -306,8 +306,8 @@ describe("launch: the unit", () => {
     });
 
     it("waits as excluded when a supplied task carries a stage with no implementation", async () => {
-        const qa = { ...TASK, labels: ["personal", "AFK", "qa"] };
-        const { ctx, workspace, sessions } = setup({ tasks: [qa], args: { stage: undefined } });
+        const wrapUp = { ...TASK, labels: ["personal", "AFK", "wrap-up"] };
+        const { ctx, workspace, sessions } = setup({ tasks: [wrapUp], args: { stage: undefined } });
 
         expect(await launchStep.run(ctx)).toMatchObject({
             outcome: "wait",
@@ -362,7 +362,7 @@ describe("launch: the slots of the loop", () => {
 describe("launch: preconditions", () => {
     // Selection excludes a task in a stage without an implementation, so none reaches this
     // guard; the args force a declared stage here.
-    it.each(["qa", "wrap-up"] as const)(
+    it.each(["wrap-up"] as const)(
         "Declared stage without implementation reaches launch: %s waits naming a stage without implementation, before any workspace",
         async (stage) => {
             const { ctx, workspace, sessions } = setup({ args: { stage } });

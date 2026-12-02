@@ -271,7 +271,7 @@ describe("select: outcome", () => {
                     locatedReader(
                         "beads",
                         ["B-1", "B-2", "B-3"].map((id) =>
-                            workTask("beads", id, ["personal", "AFK", "qa"]),
+                            workTask("beads", id, ["personal", "AFK", "wrap-up"]),
                         ),
                         calls,
                     ),

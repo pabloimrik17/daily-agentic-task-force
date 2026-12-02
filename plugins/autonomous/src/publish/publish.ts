@@ -1,6 +1,7 @@
 // Publish mode (spec autonomous-run, "Publish mode"; spec finding-threads; design D6 and D9 to
-// D13): posts a code-review or external-review attempt's findings as finding threads, one post at
-// a time, reads them back, brings the walkthrough up to date and writes `published.json`. It posts
+// D13): posts a code-review, qa or external-review attempt's findings as finding threads, one post
+// at a time, reads them back, brings the walkthrough up to date (a QA has none) and writes
+// `published.json`. It posts
 // only COMMENT reviews, replies and resolutions, and in an external review's quiet round the
 // dismissal of a review bot's request for changes (design D12 of add-external-review-stage): it
 // never marks a pull request ready, approves or requests changes. A failed post stops the run, and
@@ -19,6 +20,7 @@ import { continuingReply, firstComment, reviewBody, stateReply } from "./format.
 import { threadMarker } from "./markers.ts";
 import { type Planned, planEntries, showsState, wantsResolved } from "./plan.ts";
 import { type PrepareDeps, prepare, type Prepared, findAttempt } from "./prepare.ts";
+import { scenarioLead, unaccountedForQa } from "./qa.ts";
 import { settleQuietRound } from "./quiet.ts";
 import { PUBLISH_RECEIPT_SCHEMA, readPublishReceipt, writePublishReceipt } from "./receipt.ts";
 import { blankPublish, type PublishReport, type ThreadPost } from "./report.ts";
@@ -90,7 +92,7 @@ async function publishLocked(
 }
 
 async function publish(publishing: Publishing): Promise<string | null> {
-    const first = plan(publishing, publishing.threads);
+    const first = firstPlan(publishing);
     if (!first.ok) {
         return first.error;
     }
@@ -129,6 +131,15 @@ async function conclude(
         }
     }
     return finish(publishing, threaded, threads);
+}
+
+// A QA's record that leaves a thread addressed to QA unaccounted for publishes nothing.
+function firstPlan(publishing: Publishing): Result<Planned[]> {
+    const { findings, threads } = publishing;
+    const faults = unaccountedForQa(findings.attempt, findings.entries, threads);
+    return faults.length === 0
+        ? plan(publishing, threads)
+        : { ok: false, error: faults.join("; ") };
 }
 
 function plan(publishing: Publishing, threads: readonly ReviewThread[]): Result<Planned[]> {
@@ -310,7 +321,12 @@ async function reply(publishing: Publishing, planned: Threaded): Promise<string 
     }
     const body = match
         ? continuingReply(findings.attempt, entry, published)
-        : stateReply(findings.attempt, entry, published, mentionOf(publishing, planned));
+        : stateReply(
+              findings.attempt,
+              entry,
+              published,
+              scenarioLead(entry, thread) ?? mentionOf(publishing, planned),
+          );
     const posted = await port.reply(thread.id, body);
     if (!posted.ok) {
         return posted.error;
@@ -457,6 +473,9 @@ async function updateWalkthrough(
     notes: WalkthroughNote[],
 ): Promise<WalkthroughOutcome> {
     const { deps, dir, patch, files, pullRequest, record, report } = publishing;
+    if (record.stage === "qa") {
+        return { outcome: "none", reason: "a QA attempt publishes no walkthrough" };
+    }
     const last = await readPublishReceipt(dir);
     if (!last.ok) {
         report.notes.push(`${last.error}; the walkthrough is saved as if never saved before`);

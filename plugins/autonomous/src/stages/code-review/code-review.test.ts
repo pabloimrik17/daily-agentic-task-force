@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { parseArgs } from "../../args.ts";
 import { launchStep } from "../../attempts/launch.ts";
-import { ATTEMPT_SCHEMA, type AttemptId, type AttemptRecord } from "../../attempts/record.ts";
+import type { AttemptId } from "../../attempts/record.ts";
 import {
     attemptDir,
     logbookEntryPath,
@@ -28,12 +28,14 @@ import { stripFrontmatter } from "../skills.ts";
 import type { StageEnv, StagePrerequisites, StagePromptInput } from "../stage.ts";
 import {
     changeFiles,
+    findingThread,
     inOrder,
     installHandoff,
     loggingReaders,
     promptSection as section,
     repositoryAdding,
     selectedLaunch,
+    startedAttempt,
     temporaryDirectories,
 } from "../test-fixtures.ts";
 import { ADVERSARIAL_REVIEW_KEY, PLANNOTATOR_KEY, REVIEW_TEAM_KEY } from "./prompt.ts";
@@ -135,30 +137,8 @@ async function prerequisites(setup: Setup = {}) {
 const reasonOf = (ready: StagePrerequisites) => (ready.ok ? "" : ready.reason);
 const contextOf = (ready: StagePrerequisites) => (ready.ok ? ready.context : {});
 
-function record(id: AttemptId, attempt: number): AttemptRecord {
-    return {
-        schema: ATTEMPT_SCHEMA,
-        id,
-        task: { source: "linear", id: "DOT-121", title: "Read GitHub blockers" },
-        stage: "code-review",
-        attempt,
-        state: "started",
-        history: [{ state: "started", at: "2026-11-25T10:00:00Z" }],
-        taken: { added: "2026-11-25T10:00:00Z", removed: null },
-        workspace: {
-            manager: "worktrunk",
-            repository: "/home/me/WebstormProjects/repo",
-            inferredFrom: "project",
-            branch: BRANCH,
-            path: "/home/me/WebstormProjects/repo-worktrees/feature-DOT-121-read-github-blockers",
-        },
-        session: null,
-        observed: null,
-        cleanup: null,
-        retained: null,
-        agentArgs: null,
-    };
-}
+const record = (id: AttemptId, attempt: number) =>
+    startedAttempt(id, "code-review", attempt, BRANCH);
 
 interface PromptOptions {
     autonomy?: "AFK" | "HITL";
@@ -193,28 +173,8 @@ const prompt = (options: PromptOptions = {}) => codeReviewStage.prompt(promptInp
 const autonomyTitle = (autonomy: "AFK" | "HITL") =>
     autonomy === "AFK" ? "Working without a human \\(AFK\\)" : "Working with the human \\(HITL\\)";
 
-function thread(id: string, marker: string, overrides: Partial<ReviewThread> = {}): ReviewThread {
-    return {
-        id,
-        path: "src/a.ts",
-        subjectType: "LINE",
-        line: 42,
-        startLine: 40,
-        side: "RIGHT",
-        resolved: false,
-        outdated: false,
-        comments: [
-            {
-                id: `${id}-1`,
-                body: `issue: Finding ${id}.\n\nStatus: open\n${marker}`,
-                url: `${PULL_REQUEST.url}#discussion_${id}`,
-                author: "demo-user",
-                createdAt: "2026-11-25T10:00:00Z",
-            },
-        ],
-        ...overrides,
-    };
-}
+const thread = (id: string, marker: string, overrides: Partial<ReviewThread> = {}) =>
+    findingThread(PULL_REQUEST, id, marker, overrides);
 
 const finding = (attempt: string, id: string, addressed?: string) =>
     renderMarker({ kind: "finding", attempt, finding: id, ...(addressed && { for: addressed }) });
@@ -839,9 +799,7 @@ describe("The code review closing order", () => {
     it("Answer left for later: leaves the entry unpublished, the marker unwritten and the session open", () => {
         const closing = section(prompt({ autonomy: "HITL" }), "Closing");
 
-        expect(closing).toContain(
-            "whether to approve the code review and move the task to `external-review`",
-        );
+        expect(closing).toContain("whether to approve the code review and move the task to `qa`");
         expect(
             inOrder(closing, [
                 'When the human answers "Later", or the answer is not applied, stop here: publish no logbook entry, do not write the result marker, and leave this session open',
@@ -973,6 +931,7 @@ describe("The code review leaves the pull request a draft", () => {
                 text.split("\n").filter((line) => line.includes("ready for review")),
             ).toHaveLength(1);
             expect(text).not.toContain("gh pr ready");
+            expect(section(text, "Closing")).toContain("the task to `qa`");
         },
     );
 });
@@ -1028,18 +987,16 @@ describe("Code review completion", () => {
     const tracked = (labels: string[], closed = false) =>
         task("linear", "DOT-121", labels, { closed });
 
-    it("Transitioned: holds when the task carries personal, HITL and external-review", () => {
-        expect(codeReviewStage.completed(tracked(["personal", "HITL", "external-review"]))).toBe(
-            true,
-        );
+    it("Transitioned: holds when the task carries personal, HITL and qa", () => {
+        expect(codeReviewStage.completed(tracked(["personal", "HITL", "qa"]))).toBe(true);
     });
 
-    it.each([
-        [["personal", "HITL", "code-review"]],
-        [["personal", "HITL", "code-review", "external-review"]],
-    ])("Transition not applied: does not hold while the task carries code-review: %j", (labels) => {
-        expect(codeReviewStage.completed(tracked(labels))).toBe(false);
-    });
+    it.each([[["personal", "HITL", "code-review"]], [["personal", "HITL", "code-review", "qa"]]])(
+        "Transition not applied: does not hold while the task carries code-review: %j",
+        (labels) => {
+            expect(codeReviewStage.completed(tracked(labels))).toBe(false);
+        },
+    );
 
     it("Task closed: holds whatever its labels", () => {
         expect(codeReviewStage.completed(tracked(["personal", "HITL", "code-review"], true))).toBe(

@@ -24,6 +24,7 @@ import { readTransitioned } from "../transition/transitioned.ts";
 import { checkBody } from "./body.ts";
 import { type HeaderInput, renderHeader } from "./header.ts";
 import { hasEntry, LOGGED_SCHEMA, logbookMarker } from "./marker.ts";
+import { checkQaLink } from "./qa-link.ts";
 import { blankLog, type LogReport } from "./report.ts";
 
 const COMMENT_FILE = "logbook-comment.md";
@@ -91,6 +92,10 @@ async function check(attempt: AttemptId, deps: LogDeps, report: LogReport): Prom
     const body = await readBody(dir, deps.home, report);
     if (!body.ok) {
         return body;
+    }
+    const linked = await checkQaLink(record, dir, body.value);
+    if (!linked.ok) {
+        return linked;
     }
     const port = deps.pullRequests(record.workspace.path);
     const open = await findPullRequest(port, record.workspace.branch, report);

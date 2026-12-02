@@ -24,23 +24,29 @@ export interface NoticeTimes {
     next: string;
 }
 
-function finalised({ id, before, state, stageNow }: ReconciledAttempt): string[] {
+// A QA attempt's announcement ends its line, so the loop tells it once, with the attempt.
+function withQa(line: string, { qa }: ReconciledAttempt): string {
+    return qa === undefined ? line : `${line} · ${qa}`;
+}
+
+function finalised(attempt: ReconciledAttempt): string[] {
+    const { id, before, state, stageNow } = attempt;
     const parsed = parseAttemptId(id);
     if (before !== "started" || state !== "completed" || parsed === null) {
         return [];
     }
     const { task, stage } = parsed;
-    return [
-        `${DETAIL}✔ ${task.source}:${task.id} ${stage} → ${stageNow ?? "no single stage label"}`,
-    ];
+    const line = `${DETAIL}✔ ${task.source}:${task.id} ${stage} → ${stageNow ?? "no single stage label"}`;
+    return [withQa(line, attempt)];
 }
 
 // Told once: only by the iteration that moves the attempt to retained.
-function retained({ id, before, state, detail }: ReconciledAttempt): string[] {
+function retained(attempt: ReconciledAttempt): string[] {
+    const { id, before, state, detail } = attempt;
     if (before === "retained" || state !== "retained") {
         return [];
     }
-    return [`${DETAIL}⚠ retained ${id}: ${detail ?? "no reason recorded"}`];
+    return [withQa(`${DETAIL}⚠ retained ${id}: ${detail ?? "no reason recorded"}`, attempt)];
 }
 
 // A proposed or failed mark changed nothing, and a task that already carried the label is

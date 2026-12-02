@@ -6,6 +6,11 @@ import type { Result } from "../result.ts";
 import { gitHubPullRequests, hookedTimeoutMs } from "./github.ts";
 import checkRunsFixture from "./fixtures/check-runs.json";
 import comments from "./fixtures/pr-view-comments.json";
+import qaComments from "./fixtures/pr-view-qa-comments.json";
+import ownerOrganization from "./fixtures/repo-owner-organization.json";
+import ownerUser from "./fixtures/repo-owner-user.json";
+import accountPlanFree from "./fixtures/account-plan-free.json";
+import organizationNoPlan from "./fixtures/organization-no-plan.json";
 import blockedState from "./fixtures/pr-state-blocked.json";
 import closedState from "./fixtures/pr-state-closed.json";
 import dirtyState from "./fixtures/pr-state-dirty.json";
@@ -602,6 +607,7 @@ it("reads a ready pull request: not a draft, its head commit and its last ready 
             mergeStateStatus: "CLEAN",
             draft: false,
             mergeQueue: false,
+            base: "main",
             head: {
                 sha: "ae801318e07587f58ed3ab73392d79a4a80281b5",
                 committedAt: "2026-11-20T18:35:41Z",
@@ -613,7 +619,7 @@ it("reads a ready pull request: not a draft, its head commit and its last ready 
     expect(call.variables).toEqual(PR_42);
     expect(call.query).toMatchInlineSnapshot(`
       "query PullRequestState($owner: String!, $name: String!, $number: Int!) {
-        repository(owner: $owner, name: $name) { pullRequest(number: $number) { state mergeStateStatus isDraft isMergeQueueEnabled
+        repository(owner: $owner, name: $name) { pullRequest(number: $number) { state mergeStateStatus isDraft isMergeQueueEnabled baseRefName
           commits(last: 1) { nodes { commit { oid committedDate } } }
           timelineItems(last: 1, itemTypes: [READY_FOR_REVIEW_EVENT]) {
             nodes { ... on ReadyForReviewEvent { createdAt } }
@@ -631,6 +637,7 @@ it("reads a draft pull request that never was marked ready", async () => {
             mergeStateStatus: "DIRTY",
             draft: true,
             mergeQueue: false,
+            base: "main",
             head: {
                 sha: "e735b02a539cb4a7da064829c1f932c29a93b29f",
                 committedAt: "2026-11-27T09:19:56Z",
@@ -846,6 +853,129 @@ it("reports a GraphQL error in a 200 response to a dismissal with its label", as
         ok: false,
         error: "gh api graphql dismissPullRequestReview PRR_1: Can not dismiss a pending review",
     });
+});
+
+// The QA comment's port (add-qa-stage): the comment and its files in one command, the version it
+// needs, the read-back and the owner's plan.
+
+it("posts the comment and its attachments in one gh pr comment command", async () => {
+    const { execs, port } = setup();
+    const attachments = ["evidence/login.png#Login error", "evidence/flow.mp4"];
+    expect(await port.commentAttached(7, "/qa.md", attachments)).toEqual({
+        ok: true,
+        value: undefined,
+    });
+    expect(execs.gh).toHaveBeenCalledTimes(1);
+    expect(execs.gh).toHaveBeenCalledWith([
+        "pr",
+        "comment",
+        "7",
+        "--body-file",
+        "/qa.md",
+        "--attach",
+        "evidence/login.png#Login error",
+        "--attach",
+        "evidence/flow.mp4",
+    ]);
+});
+
+it("reports the failed attach command and gh's reason", async () => {
+    const error = errorOf(
+        await failing("HTTP 403: token cannot upload").commentAttached(7, "/qa.md", ["a.png"]),
+    );
+    expect(error).toBe(
+        "gh pr comment 7 --body-file /qa.md --attach a.png: HTTP 403: token cannot upload",
+    );
+});
+
+it("accepts a gh at the minimum version and a newer one", async () => {
+    for (const version of ["2.99.0", "2.100.0", "3.0.1"]) {
+        const { port } = setup(
+            `gh version ${version} (2026-09-03)\nhttps://github.com/cli/cli/releases/tag/v${version}\n`,
+        );
+        expect(await port.checkAttach()).toEqual({ ok: true, value: undefined });
+    }
+});
+
+it("names the gh version found and the one needed when gh is older", async () => {
+    for (const version of ["2.98.9", "2.9.0", "1.99.0"]) {
+        const { execs, port } = setup(`gh version ${version} (2026-01-01)\n`);
+        const error = errorOf(await port.checkAttach());
+        expect(error).toContain(`gh ${version}`);
+        expect(error).toContain("2.99.0");
+        expect(execs.gh).toHaveBeenCalledWith(["--version"]);
+    }
+});
+
+it("reports a gh --version output without a version", async () => {
+    const { port } = setup("hello\n");
+    expect(errorOf(await port.checkAttach())).toContain("gh --version: unparseable output");
+});
+
+it("reads the comments of a pull request with their URLs and bodies", async () => {
+    const { execs, port } = setup(JSON.stringify(qaComments));
+    const result = await port.commentRecords(7);
+    expect(execs.gh).toHaveBeenCalledWith(["pr", "view", "7", "--json", "comments"]);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.value.map(({ url }) => url)).toEqual([
+        "https://github.com/demo/repo/pull/7#issuecomment-1",
+        "https://github.com/demo/repo/pull/7#issuecomment-2",
+    ]);
+    const found = result.value.find(({ body }) => body.includes("autonomous:qa v1"));
+    expect(found?.url).toBe("https://github.com/demo/repo/pull/7#issuecomment-2");
+    expect(found?.body).toContain("https://github.com/user-attachments/assets/9f8e7d6c");
+});
+
+it("finds no QA comment among comments that hold no marker", async () => {
+    const { port } = setup(JSON.stringify({ comments: [qaComments.comments[0]] }));
+    const result = await port.commentRecords(7);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.value.some(({ body }) => body.includes("autonomous:qa v1"))).toBe(false);
+});
+
+it("reports a comment read-back that fails", async () => {
+    expect(errorOf(await failing("boom").commentRecords(7))).toBe("gh pr view 7: boom");
+});
+
+it("reports a comment without a URL on read-back", async () => {
+    const { port } = setup(JSON.stringify({ comments: [{ body: "b" }] }));
+    expect(errorOf(await port.commentRecords(7))).toContain("gh pr view 7: unparseable output");
+});
+
+it("reads the plan of a user who owns the repository", async () => {
+    const { execs, port } = setup();
+    execs.gh
+        .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(ownerUser) })
+        .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(accountPlanFree) });
+    expect(await port.ownerPlan()).toEqual({ ok: true, value: { owner: "demo", plan: "free" } });
+    expect(execs.gh).toHaveBeenNthCalledWith(1, ["api", "repos/{owner}/{repo}"]);
+    expect(execs.gh).toHaveBeenNthCalledWith(2, ["api", "user"]);
+});
+
+it("knows no plan when the token's own account is not the owner", async () => {
+    const { execs, port } = setup();
+    execs.gh
+        .mockResolvedValueOnce({
+            ok: true,
+            stdout: JSON.stringify({ owner: { login: "other", type: "User" } }),
+        })
+        .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(accountPlanFree) });
+    expect(await port.ownerPlan()).toEqual({ ok: true, value: { owner: "other", plan: null } });
+});
+
+it("knows no plan of an organization whose plan the token cannot read", async () => {
+    const { execs, port } = setup();
+    execs.gh
+        .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(ownerOrganization) })
+        .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(organizationNoPlan) });
+    expect(await port.ownerPlan()).toEqual({ ok: true, value: { owner: "acme", plan: null } });
+    expect(execs.gh).toHaveBeenNthCalledWith(2, ["api", "orgs/acme"]);
+});
+
+it("reports a failed owner plan read", async () => {
+    expect(errorOf(await failing("HTTP 404").ownerPlan())).toBe(
+        "gh api repos/{owner}/{repo}: HTTP 404",
+    );
 });
 
 // The merge (design D2 and D3 of add-ready-to-merge-stage).
