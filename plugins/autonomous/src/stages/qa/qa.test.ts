@@ -291,6 +291,16 @@ describe("QA prerequisites", () => {
         expect(calls.filter((call) => /^(?:ready|dismiss)/.test(call))).toEqual([]);
     });
 
+    it("Pull request state cannot be read: fails as unreadable with the read error", async () => {
+        const { ready } = await prerequisites({ state: { ok: false, error: "HTTP 502" } });
+
+        expect(ready).toEqual({
+            ok: false,
+            reason: "cannot read the state of pull request #90: HTTP 502",
+            unreadable: true,
+        });
+    });
+
     it("holds after the code review's checks, without the review team, then the threads and the draft, and only reads", async () => {
         const { ready, calls } = await prerequisites();
 
