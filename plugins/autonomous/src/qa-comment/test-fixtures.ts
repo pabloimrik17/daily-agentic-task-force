@@ -92,6 +92,8 @@ export interface PortScript {
     comments?: PullRequestComment[]; // already on the pull request
     gh?: string | null; // the error of checkAttach; null: a recent gh
     plan?: string | null;
+    ownerError?: string; // ownerPlan fails with it
+    recordsError?: string; // every commentRecords fails with it
     postError?: string; // commentAttached fails with it
     keepReference?: number; // gh leaves the reference of this attachment (by index) as it was
     lost?: boolean; // the comment never shows on read-back
@@ -122,6 +124,14 @@ export function fakeQaPort(log: string[], script: PortScript): PullRequests {
         log.push(name);
         return Promise.resolve({ ok: true as const, value });
     };
+    // The call fails with the error when one is given.
+    const okUnless = <T>(name: string, error: string | undefined, value: () => T) => {
+        if (error === undefined) {
+            return ok(name, value());
+        }
+        log.push(name);
+        return Promise.resolve({ ok: false as const, error });
+    };
     const owner: OwnerPlan = { owner: "o", plan: script.plan === undefined ? "pro" : script.plan };
     const methods: Partial<PullRequests> = {
         find: () =>
@@ -137,8 +147,9 @@ export function fakeQaPort(log: string[], script: PortScript): PullRequests {
                     : { ok: false as const, error: script.gh },
             );
         },
-        ownerPlan: () => ok("ownerPlan", owner),
-        commentRecords: () => ok("commentRecords", structuredClone(comments)),
+        ownerPlan: () => okUnless("ownerPlan", script.ownerError, () => owner),
+        commentRecords: () =>
+            okUnless("commentRecords", script.recordsError, () => structuredClone(comments)),
         commentAttached: (_number, file, attachments) => {
             log.push(`commentAttached ${attachments.length}`);
             if (script.postError !== undefined) {

@@ -1,4 +1,4 @@
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
@@ -76,6 +76,8 @@ async function setup(options: Setup = {}) {
 
 const posts = (log: readonly string[]) => log.filter((call) => call.startsWith("commentAttached"));
 
+const lockOf = (dir: string) => join(dir, "qa-comment.lock");
+
 const FORBIDDEN = ["ready", "edit", "comment", "review", "reply", "resolve", "dismiss", "push"];
 
 describe("QA comment mode", () => {
@@ -100,6 +102,31 @@ describe("QA comment mode", () => {
         expect(again).toMatchObject({ outcome: "advance", write: "existing", attachments: [] });
         expect(posts(log)).toHaveLength(1);
         expect(again.receipt).toBe(join(dir, QA_RECEIPT_FILE));
+    });
+});
+
+describe("QA comment mode: one publication per attempt at a time", () => {
+    it("posts nothing while another publication holds the attempt's lock", async () => {
+        const { run, log, dir } = await setup();
+        writeFileSync(lockOf(dir), JSON.stringify({ pid: process.pid, startedAt: "t" }));
+        const report = await run();
+        expect(report).toMatchObject({ outcome: "not-evaluable", write: "none", receipt: null });
+        expect(report.reasons).toEqual([
+            `another QA comment holds ${lockOf(dir)} (pid ${process.pid}, started t)`,
+        ]);
+        expect(log).toEqual(["find"]);
+        expect(existsSync(lockOf(dir))).toBe(true);
+        expect(await readQaReceipt(dir)).toEqual({ ok: true, value: null });
+    });
+
+    it("releases the lock when it ends, published or failed", async () => {
+        const published = await setup();
+        expect((await published.run()).outcome).toBe("advance");
+        expect(existsSync(lockOf(published.dir))).toBe(false);
+
+        const failed = await setup({ postError: "gh pr comment failed" });
+        expect((await failed.run()).reasons).toEqual(["gh pr comment failed"]);
+        expect(existsSync(lockOf(failed.dir))).toBe(false);
     });
 });
 
@@ -523,6 +550,27 @@ describe("A failed upload is reported", () => {
         const report = await run();
         expect(report).toMatchObject({ outcome: "not-evaluable", write: "none", receipt: null });
         expect(report.reasons).toEqual([error]);
+        expect(await readQaReceipt(dir)).toEqual({ ok: true, value: null });
+    });
+
+    it("Comments not listed: nothing uploaded or posted, the report names the failure, no receipt", async () => {
+        const error = "gh api repos/o/r/issues/7/comments: HTTP 502";
+        const { run, log, dir } = await setup({ recordsError: error });
+        const report = await run();
+        expect(report).toMatchObject({ outcome: "not-evaluable", write: "none", receipt: null });
+        expect(report.reasons).toEqual([error]);
+        expect(log).toEqual(["find", "commentRecords"]);
+        expect(await readQaReceipt(dir)).toEqual({ ok: true, value: null });
+    });
+
+    it("Plan not read: nothing uploaded or posted, the report names the failure, no receipt", async () => {
+        const error = "gh api users/o: HTTP 502";
+        const { run, log, dir } = await setup({ ownerError: error });
+        const report = await run();
+        expect(report).toMatchObject({ outcome: "not-evaluable", write: "none", receipt: null });
+        expect(report.reasons).toEqual([error]);
+        expect(log.slice(-2)).toEqual(["checkAttach", "ownerPlan"]);
+        expect(posts(log)).toEqual([]);
         expect(await readQaReceipt(dir)).toEqual({ ok: true, value: null });
     });
 
