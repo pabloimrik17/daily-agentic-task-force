@@ -1111,6 +1111,9 @@ describe("The QA closing order", () => {
         expect(section(text, "Closing")).toContain(
             'if it fails otherwise, or refuses again, treat it as a blocker: follow the section "If you are blocked", and run no transition.',
         );
+        expect(section(text, "Closing")).toContain(
+            "lacks an attachment, do not correct `qa.json` and do not run it again: that comment stays, no run posts another, and only discarding the attempt recovers",
+        );
         expect(section(text, "If you are blocked")).toContain("or a mode that fails");
     });
 

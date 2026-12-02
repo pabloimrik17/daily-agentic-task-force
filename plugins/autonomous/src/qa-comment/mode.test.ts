@@ -547,6 +547,7 @@ describe("A failed upload is reported", () => {
         const report = await run();
         expect(report.reasons).toEqual([
             "the QA comment read back holds 1 uploaded assets for 3 attachments, so evidence of the scenarios login is missing",
+            `${PR_URL}#issuecomment-1 stays on pull request #7 as the QA comment of linear:DOT-121:qa:1, and no run posts another for it, so neither running this again nor correcting qa.json completes it: only discarding the attempt recovers`,
         ]);
         expect(posts(log)).toEqual([]);
         expect(await readQaReceipt(dir)).toEqual({ ok: true, value: null });

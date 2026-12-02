@@ -384,7 +384,7 @@ When the upload or the post fails, the mode SHALL report the failed command and 
 #### Scenario: Attachment missing on read-back
 
 - **WHEN** the comment is read back and one expected attachment is not in it
-- **THEN** no receipt is written, the report names the scenario whose evidence is missing, and the mode exits with code 3
+- **THEN** no receipt is written, the comment stays as it is and no run posts another for the attempt, the report names the scenario whose evidence is missing and says that only discarding the attempt recovers, and the mode exits with code 3
 
 ### Requirement: Publishing the QA comment leaves the pull request a draft
 

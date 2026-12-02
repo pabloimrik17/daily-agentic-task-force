@@ -367,8 +367,12 @@ async function verified(
 ): Promise<string[]> {
     const missing = missingAttachments(publishing, comment.body);
     if (missing.length > 0) {
+        const { pullRequest, record } = publishing;
         publishing.report.write = "unconfirmed";
-        return missing;
+        return [
+            ...missing,
+            `${comment.url} stays on pull request #${pullRequest.number} as the QA comment of ${record.id}, and no run posts another for it, so neither running this again nor correcting qa.json completes it: only discarding the attempt recovers`,
+        ];
     }
     publishing.report.write = write;
     return receipt(publishing, comment.url);

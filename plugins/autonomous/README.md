@@ -2945,7 +2945,10 @@ record expects. Only then does it write `qa-published.json` in the attempt's
 directory, which holds the attempt id, the pull request, the comment's URL, the
 digest of the exact `qa.json` it published and the time. A comment not found,
 or one missing an attachment, writes no receipt and exits 3, naming the scenario
-whose evidence is missing. The transition out of `qa` waits for this receipt (see
+whose evidence is missing. A comment missing an attachment stays as it is and no
+run posts another for the attempt, so neither a rerun nor a corrected `qa.json`
+completes it: the report says that only discarding the attempt recovers. The
+transition out of `qa` waits for this receipt (see
 [The QA comment receipt](#the-qa-comment-receipt)).
 
 When the upload or the post fails, the mode reports the failed command and its
