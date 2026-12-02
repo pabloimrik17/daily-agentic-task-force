@@ -862,11 +862,10 @@ async function readOwnerPlan(gh: Exec): Promise<Result<OwnerPlan>> {
     const label = `gh api ${endpoint}`;
     const account = await run(gh, label, ["api", endpoint]);
     const read = account.ok ? parseJson(label, account.value, readPlan) : account;
-    if (!read.ok) {
-        return read;
-    }
+    // An account GitHub will not show (an organization behind SAML SSO, a token with no user of its
+    // own) is an unknown plan, as a missing field is; only the repository read fails the port.
     // `user` is the token's own account, which says nothing of another owner's plan.
-    const known = read.value.login === login ? read.value.plan : null;
+    const known = read.ok && read.value.login === login ? read.value.plan : null;
     return { ok: true, value: { owner: login, plan: known } };
 }
 
