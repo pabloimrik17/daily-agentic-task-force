@@ -255,8 +255,9 @@ function planSection({ change }: Work): Section {
     };
 }
 
-// Spec "The QA skip", "A QA skip still closes the stage" and "A partial QA skip".
-function skipSection({ record }: Work): Section {
+// Spec "The QA skip", "A QA skip does not stand over a thread passed on to QA", "A QA skip still
+// closes the stage" and "A partial QA skip".
+function skipSection({ record }: Work, autonomy: Autonomy): Section {
     return {
         title: SKIP_TITLE,
         lines: [
@@ -268,6 +269,8 @@ function skipSection({ record }: Work): Section {
             "Any other reason is neither of the two, and QA runs: a change is never skipped because it adds no new behaviour.",
             "",
             "Before a skip stands, a teammate who did not write its reason tries to refute it: to show a changed file the end user reaches, such as one that a command the end user runs loads, or a way to run here what the change reaches. A skip that is refuted does not take place: write a QA plan, and go on as for any QA.",
+            "",
+            `A QA skip does not stand while a thread listed under "${PASSED_ON}" is open, whatever its reason: a skip holds no scenario to try that finding, and the thread's entry needs one. The attempt fails, so ${autonomy.onFailure}; name the thread and what kept QA from running.`,
             "",
             "A QA skip still closes the stage, in the same order as a QA that ran: the record holds no scenario, the findings record no entry, and publish mode still runs on it; the QA comment mode publishes the skip with its justification; then the stage summary, the transition, the logbook entry and the result marker follow.",
             "",
@@ -484,7 +487,7 @@ function promptSections(input: StagePromptInput, autonomy: Autonomy): Section[] 
         qaSection(work, autonomy),
         threadsSection(input, work),
         planSection(work),
-        skipSection(work),
+        skipSection(work, autonomy),
         runSection(work, autonomy),
         evidenceSection(work),
         VERDICT_CHECK,

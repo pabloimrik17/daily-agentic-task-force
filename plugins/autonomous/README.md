@@ -6267,7 +6267,9 @@ The prompt allows a QA skip for two reasons only:
 
 "The change adds no new behaviour" is not one of them. A teammate who did not
 write the reason tries to refute it before the skip stands, and a refuted skip
-becomes a QA plan. A QA skip still closes the stage as a QA that ran does: it
+becomes a QA plan. No skip stands while the pull request holds an open thread
+passed on to QA, whatever its reason: the attempt fails, `AFK` blocks and `HITL`
+asks the person. A QA skip still closes the stage as a QA that ran does: it
 runs publish mode on an empty record, publishes its short QA comment with the
 justification (see [A QA skip](#a-qa-skip)), saves its stage summary, runs the
 transition, publishes its logbook entry and writes the result marker. A skip

@@ -670,6 +670,23 @@ describe("The QA skip", () => {
     });
 });
 
+describe("A QA skip does not stand over a thread passed on to QA", () => {
+    it.each([
+        [
+            "AFK",
+            'treat it as a blocker: follow the section "If you are blocked", and run no transition',
+        ],
+        ["HITL", "tell the human what it reported, and continue only as the human decides"],
+    ] as const)(
+        "Skip with a thread passed on to QA: no skip stands, and the %s attempt fails",
+        (autonomy, onFailure) => {
+            expect(section(prompt({ autonomy }), "The QA skip")).toContain(
+                `A QA skip does not stand while a thread listed under "Findings passed on to QA" is open, whatever its reason: a skip holds no scenario to try that finding, and the thread's entry needs one. The attempt fails, so ${onFailure}; name the thread and what kept QA from running.`,
+            );
+        },
+    );
+});
+
 describe("A QA skip still closes the stage", () => {
     it("Skip for something missing: the skip publishes its comment, runs the transition and is announced naming what is missing", () => {
         const skip = section(prompt(), "The QA skip");

@@ -208,6 +208,15 @@ The prompt SHALL allow a QA skip for two reasons only: the change cannot reach i
 - **WHEN** the only reason given is that the change adds no new behaviour
 - **THEN** the reason is not one of the two and QA runs
 
+### Requirement: A QA skip does not stand over a thread passed on to QA
+
+A QA skip SHALL not stand while the pull request holds an open thread carrying `for=qa`, whatever its reason: the attempt fails, `AFK` blocks, and `HITL` tells the person and continues only as they decide.
+
+#### Scenario: Skip with a thread passed on to QA
+
+- **WHEN** what the change reaches needs a device this machine does not have, and the pull request holds an open thread carrying `for=qa`
+- **THEN** no skip stands and the attempt fails: `AFK` blocks, naming the thread, and `HITL` tells the person and continues only as they decide
+
 ### Requirement: A QA skip still closes the stage
 
 A QA skip SHALL run publish mode on an empty record, publish its QA comment with the justification, save its stage summary, run the transition, publish its logbook entry and write the result marker, as a QA that ran does. A skip because something is missing SHALL be announced in the run's report, naming what is missing.
