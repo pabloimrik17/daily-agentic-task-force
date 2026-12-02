@@ -936,6 +936,12 @@ describe("Refutation by reproduction and the fix check", () => {
         );
     });
 
+    it("Reproduced: the record's reproduction is null, and the entry's scenario holds its id, steps and commit", () => {
+        expect(section(prompt(), "The findings record")).toContain(
+            "- `refutation`: its `outcome`, with `reproduction` `null`: a finding's reproduction is its scenario's id, its steps, and the commit it failed on, which `scenario` holds and publish mode writes in the finding's trace.",
+        );
+    });
+
     it("Fix accepted: the fix check runs the scenario again on the fixed head, and its after joins the evidence", () => {
         expect(review()).toContain(
             'Its fix check runs the scenario again on the fixed head and captures the "after", which the scenario\'s QA evidence gains.',
