@@ -607,6 +607,7 @@ it("reads a ready pull request: not a draft, its head commit and its last ready 
             mergeStateStatus: "CLEAN",
             draft: false,
             mergeQueue: false,
+            base: "main",
             head: {
                 sha: "ae801318e07587f58ed3ab73392d79a4a80281b5",
                 committedAt: "2026-11-20T18:35:41Z",
@@ -618,7 +619,7 @@ it("reads a ready pull request: not a draft, its head commit and its last ready 
     expect(call.variables).toEqual(PR_42);
     expect(call.query).toMatchInlineSnapshot(`
       "query PullRequestState($owner: String!, $name: String!, $number: Int!) {
-        repository(owner: $owner, name: $name) { pullRequest(number: $number) { state mergeStateStatus isDraft isMergeQueueEnabled
+        repository(owner: $owner, name: $name) { pullRequest(number: $number) { state mergeStateStatus isDraft isMergeQueueEnabled baseRefName
           commits(last: 1) { nodes { commit { oid committedDate } } }
           timelineItems(last: 1, itemTypes: [READY_FOR_REVIEW_EVENT]) {
             nodes { ... on ReadyForReviewEvent { createdAt } }
@@ -636,6 +637,7 @@ it("reads a draft pull request that never was marked ready", async () => {
             mergeStateStatus: "DIRTY",
             draft: true,
             mergeQueue: false,
+            base: "main",
             head: {
                 sha: "e735b02a539cb4a7da064829c1f932c29a93b29f",
                 committedAt: "2026-11-27T09:19:56Z",

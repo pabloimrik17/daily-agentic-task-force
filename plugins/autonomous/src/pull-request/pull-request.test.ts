@@ -128,6 +128,7 @@ function fakePort(script: PortScript = {}): FakePort {
                 mergeStateStatus: "CLEAN",
                 draft: false,
                 mergeQueue: false,
+                base: "main",
                 head: { sha: "0ddba11", committedAt: "2026-01-01T00:00:00Z" },
                 readyAt: null,
             })),

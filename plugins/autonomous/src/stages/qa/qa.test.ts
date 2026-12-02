@@ -88,6 +88,7 @@ const DRAFT: PullRequestState = {
     mergeStateStatus: "DRAFT",
     draft: true,
     mergeQueue: false,
+    base: "main",
     head: HEAD,
     readyAt: null,
 };
@@ -315,9 +316,24 @@ describe("QA prerequisites", () => {
             "git diff",
             "threads:90",
             "state:90",
-            "defaultBranch",
         ]);
         expect(JSON.parse(contextOf(ready)[QA_PULL_REQUEST_KEY] ?? "")).toEqual(READ);
+    });
+
+    it("Pull request against another branch than the default: the prompt's base is the pull request's", async () => {
+        const { ready } = await prerequisites({
+            state: { ok: true, value: { ...DRAFT, base: "release/2.x" } },
+        });
+
+        const context = contextOf(ready);
+        expect(JSON.parse(context[QA_PULL_REQUEST_KEY] ?? "")).toEqual({
+            ...READ,
+            base: "release/2.x",
+        });
+        const text = qaStage.prompt({ ...promptInput(), context });
+        expect(section(text, "QA")).toContain("whose base is `release/2.x`");
+        expect(text).toContain("run the scenario on the pull request's base, `release/2.x`,");
+        expect(text).not.toContain("base, `main`");
     });
 
     it("No review team skill: the prerequisites hold", async () => {
