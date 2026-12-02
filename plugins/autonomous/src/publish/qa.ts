@@ -79,7 +79,8 @@ function stateFor(entry: RecordEntry): ThreadState {
     const accounted =
         entry.kind === "finding" &&
         !seenOnce(entry) &&
-        (entry.refutation.outcome === "refuted" || entry.destination === "dismiss");
+        ((entry.refutation.outcome === "refuted" && entry.scenario?.verdict === "passed") ||
+            entry.destination === "dismiss");
     return accounted ? "resolved" : "open";
 }
 
