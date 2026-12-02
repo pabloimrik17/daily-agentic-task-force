@@ -71,7 +71,7 @@ See ADR 0011. Committing evidence, an orphan branch, Plannotator and the logbook
 
 - **Plan check**, before anything runs: coverage of the acceptance criteria, scenarios that are not what the end user does, flows the diff reaches that the plan does not regress, a shallow exploratory pass. For a QA skip, the check is of its reason.
 - **Verdict check**, before publishing: each passing verdict against its evidence alone, and each capture for what must not be public. A refuted verdict runs again or becomes a finding.
-- **Adversarial review** of failures, unchanged in shape: the refutation is a reproduction from the steps and the evidence, the fix adds a regression test where one is possible, the fix check reruns the scenario and its capture is the "after".
+- **Adversarial review** of failures, with the same phases: its skill now takes the report from the caller and accepts a reproduction made of steps. The refutation is a reproduction from the steps and the evidence, the fix adds a regression test where one is possible, the fix check reruns the scenario and its capture is the "after".
 
 A second tester running the whole plan was rejected as double the cost for little gain.
 
