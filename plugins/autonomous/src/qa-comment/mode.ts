@@ -244,7 +244,8 @@ function referenced(ready: Pick<Ready, "dir" | "record">, qa: QaRecord): QaRecor
 async function post(publishing: Publishing): Promise<string[]> {
     const { dir, port, pullRequest, qa, report } = publishing;
     const attachments = qaAttachments(qa);
-    const body = await prepareBody(publishing, attachments);
+    const references = attachments.map(({ path }) => referenceOf(publishing, path));
+    const body = await prepareBody(publishing, attachments, references);
     if (!body.ok) {
         return body.reasons;
     }
@@ -254,7 +255,6 @@ async function post(publishing: Publishing): Promise<string[]> {
     } catch (error) {
         return [`cannot write ${file}: ${messageOf(error)}`];
     }
-    const references = attachments.map(({ path }) => referenceOf(publishing, path));
     const posted = await port.commentAttached(pullRequest.number, file, references);
     if (!posted.ok) {
         return [posted.error];
@@ -267,6 +267,7 @@ async function post(publishing: Publishing): Promise<string[]> {
 async function prepareBody(
     publishing: Publishing,
     attachments: readonly QaAttachment[],
+    references: readonly string[],
 ): Promise<Checked<string>> {
     const { deps, digest, qa, record } = publishing;
     const stage = stageFor(QA_STAGE);
@@ -292,6 +293,7 @@ async function prepareBody(
         files,
         videoLimitBytes: limit.value,
         body,
+        references,
         home: deps.home,
         record: qa,
     });

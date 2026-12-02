@@ -3,6 +3,7 @@
 // it found; every fault is reported with its file, its size and the limit it breaks, and nothing is
 // dropped, shrunk or converted to get under a limit.
 
+import { destinationOf } from "./format.ts";
 import type { QaRecord } from "./record.ts";
 
 const MEGABYTE = 1024 * 1024;
@@ -54,6 +55,7 @@ export interface LimitInput {
     files: readonly LimitFile[];
     videoLimitBytes: number;
     body: string; // the rendered comment
+    references: readonly string[]; // the paths the body attaches by, which gh replaces with assets
     home: string; // the machine's home directory
     record: QaRecord;
 }
@@ -174,9 +176,18 @@ function holdsHome(text: string, home: string): boolean {
     );
 }
 
+// The body without its attachment references, in either form the body writes them: each is
+// replaced with its uploaded asset, and one climbs through the home directory when the workspace
+// is outside it and the state directory under it.
+function unreferenced(body: string, references: readonly string[]): string {
+    return references
+        .flatMap((reference) => [destinationOf(reference), reference])
+        .reduce((text, reference) => text.split(reference).join(""), body);
+}
+
 // Names the scenario (or the QA skip) whose text holds the home directory; the body is the last
 // resort for text the record does not hold.
-function homeFaults({ body, home, record }: LimitInput): LimitFault[] {
+function homeFaults({ body, references, home, record }: LimitInput): LimitFault[] {
     const parts: { where: string; scenario?: string; part: unknown }[] = [
         ...record.scenarios.map((part) => ({
             where: `scenario ${part.id}`,
@@ -196,7 +207,9 @@ function homeFaults({ body, home, record }: LimitInput): LimitFault[] {
     if (found.length > 0) {
         return found;
     }
-    return holdsHome(body, home) ? [wholeFault("home-directory", message("the comment"))] : [];
+    return holdsHome(unreferenced(body, references), home)
+        ? [wholeFault("home-directory", message("the comment"))]
+        : [];
 }
 
 export function checkLimits(input: LimitInput): LimitFault[] {

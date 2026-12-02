@@ -21,6 +21,7 @@ function check(overrides: Partial<LimitInput> = {}) {
         files: [file("evidence/a.png", 1)],
         videoLimitBytes: 100 * MB,
         body: "A short body",
+        references: [],
         home: HOME,
         record: record(),
         ...overrides,
