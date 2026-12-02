@@ -546,6 +546,15 @@ describe("The QA plan and its sources", () => {
         );
     });
 
+    it("Finding the verification passed on to QA: a scenario per finding under the heading QA of its stage summary", () => {
+        expect(plan()).toContain(
+            "and per finding under the heading `QA` of the verification's and of the code review's stage summaries, among the comments;",
+        );
+        expect(prompt()).toContain(
+            "The verification's and the code review's stage summaries, with the findings each passed on to QA under its heading `QA`, are among the comments",
+        );
+    });
+
     it("Scenario the end user does not perceive: gets no scenario and is named among what the plan does not cover", () => {
         expect(plan()).toContain(
             "A scenario the end user does not perceive, such as one that describes only how two modules call each other, gets none: name it among what the plan does not cover;",

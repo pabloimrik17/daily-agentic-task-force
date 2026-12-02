@@ -243,7 +243,7 @@ function planSection({ change }: Work): Section {
             "",
             "- one scenario per acceptance criterion of the task's definition, its description above;",
             `- one scenario per scenario of the change's proposal, under \`openspec/changes/${change}/\`, that the end user perceives. A scenario the end user does not perceive, such as one that describes only how two modules call each other, gets none: name it among what the plan does not cover;`,
-            `- one scenario per finding passed on to QA, listed under "${PASSED_ON}" in the section "${THREADS_TITLE}", and per finding under the heading \`QA\` of the code review's stage summary, among the comments;`,
+            `- one scenario per finding passed on to QA, listed under "${PASSED_ON}" in the section "${THREADS_TITLE}", and per finding under the heading \`QA\` of the verification's and of the code review's stage summaries, among the comments;`,
             "- an exploratory pass around the change, always: even when you judge that the scenarios already cover the change, the plan holds one.",
             "",
             "Each scenario holds the steps its end user would take and the expected result. Scenarios come from the definition, the proposal and the findings passed on, never from the diff: a scenario's expected result comes from the definition or the proposal, never from what the changed code does. Use the diff only to choose which existing flows to regress and where the exploratory pass looks: when it changes something an existing flow of the end user depends on, such as a shared helper, the plan holds a regression scenario for that flow.",
@@ -468,7 +468,7 @@ const PULL_REQUEST_RULES = [
 ];
 
 const WEIGH =
-    "The code review's stage summary, with the findings it passed on to QA under its heading `QA`, is among the comments, with the verification's, the implementation's and the proposal's, a grill's when the task had one, and the stage summary of each earlier QA attempt. Weigh it all with the description above, the change's artifacts and the branch's commits before you write the QA plan.";
+    "The verification's and the code review's stage summaries, with the findings each passed on to QA under its heading `QA`, are among the comments, with the implementation's and the proposal's, a grill's when the task had one, and the stage summary of each earlier QA attempt. Weigh it all with the description above, the change's artifacts and the branch's commits before you write the QA plan.";
 
 const SUMMARY_NAMES =
     "Name in it the pull request's URL, the OpenSpec change, the commit tested, the QA plan's coverage, the scenarios by verdict, each flaky one with its failing run and its proposed follow-up task, what was skipped and why, each finding by outcome (fixed, refuted, pre-existing or blocked) with its reason, the tools used and those missing, the mocks QA wrote, the proposed follow-up tasks, the assumptions, the URL of the QA comment, and any conflict with the base branch. It lists in full what the logbook entry only counts.";
