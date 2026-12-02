@@ -36,3 +36,27 @@ In an iteration of a task loop, `reconcile` SHALL take only the attempts of that
 
 - **WHEN** a started attempt exists and the session manager cannot list sessions
 - **THEN** the step is `not-evaluable` with a reason naming the command, and no attempt changes state
+
+### Requirement: Supplied task
+
+With `--task <source>:<id>`, the run SHALL skip `label-triage` and `select` and give that task to `launch` as the selected unit, with the task's next stage, or the stage named by `--stage`. `launch` SHALL apply every precondition as usual, except that a `retained` attempt of the task SHALL make it `wait` first, naming the attempt. `--stage` SHALL be accepted only together with `--task` and SHALL name a registered stage.
+
+#### Scenario: Supplied task with the test stage
+
+- **WHEN** the run is invoked with `--apply --task linear:DOT-109 --stage test`
+- **THEN** `reconcile`, `quota-gate` and `launch` run, `label-triage` and `select` do not, and an attempt `linear:DOT-109:test:<n>` is launched
+
+#### Scenario: Stage without task
+
+- **WHEN** the run is invoked with `--stage test` and no `--task`
+- **THEN** the run prints a usage message and exits with code 1
+
+#### Scenario: Supplied task excluded
+
+- **WHEN** the supplied task carries no scope label
+- **THEN** `launch` is `wait` with the exclusion reason
+
+#### Scenario: Supplied task with a retained attempt
+
+- **WHEN** the supplied task carries `taken` and its attempt `linear:DOT-109:implement:1` is `retained`
+- **THEN** `launch` is `wait` with the reason `attempt linear:DOT-109:implement:1 is retained`, not the exclusion `taken`

@@ -983,19 +983,19 @@ loop records its stop line, releases its lock and exits with 0:
 <time> ■ loop stopped: <source>:<id> <why>
 ```
 
-| The report shows                                                                                                                 | The why                                      |
-| -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| An attempt of the task is retained                                                                                               | `needs you: <attempt id> retained: <reason>` |
-| The task is not an open task                                                                                                     | `is not an open task`                        |
-| Its pull request was merged by hand                                                                                              | `merged by hand`                             |
-| Its next stage has no implementation                                                                                             | `reached <stage>, which has no stage yet`    |
-| It lacks a label group                                                                                                           | `needs you: <the groups it lacks>`           |
-| It carries `triage-me`                                                                                                           | `needs you: marked triage-me`                |
-| It is split                                                                                                                      | `split into <subtask refs>`                  |
-| It carries `taken` and no attempt of it is open in the state directory                                                           | `taken by someone else`                      |
-| No repository, repository prerequisites or prerequisites fail, or its prerequisites could not be read in two iterations in a row | `needs you: <reason>`                        |
+| The report shows                                                                                                                 | The why                                                                   |
+| -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| An attempt of the task is retained                                                                                               | `needs you: <attempt id> retained: <reason>`                              |
+| The task is not an open task                                                                                                     | `is not an open task`                                                     |
+| Its pull request was merged by hand                                                                                              | `merged by hand`                                                          |
+| Its next stage has no implementation                                                                                             | `reached <stage>, which has no stage yet`                                 |
+| It lacks a label group                                                                                                           | `needs you: <the groups it lacks>`                                        |
+| It carries `triage-me`                                                                                                           | `needs you: marked triage-me`                                             |
+| It is split                                                                                                                      | `split into <subtask refs>`; `split into its subtasks` when none is named |
+| It carries `taken` and no attempt of it is open in the state directory                                                           | `taken by someone else`                                                   |
+| No repository, repository prerequisites or prerequisites fail, or its prerequisites could not be read in two iterations in a row | `needs you: <reason>`                                                     |
 
-The `: <reason>` of a retained attempt is dropped when none is known. A task
+The `: <reason>` of a retained attempt is dropped when none is known. A stage label with no stage behind it reads as `reached <stage>, which has no stage yet`, and a missing group list as `needs you: lacks a label group`. A task
 that is closed, that no enabled source lists and that belongs to a disabled
 source all read as `is not an open task`. The reasons are the report's own text,
 so `/autonomous:run --task` given the same task at the same moment reports the
@@ -1024,7 +1024,8 @@ summary line's next time says so.
 **Beside the loop.** A task loop holds a lock of its own, named after its task,
 from its start to its end. It starts whether or not the loop or the task loops of
 other tasks are alive. A second task loop of the same task does not start: it
-names the first and exits with 3. A lock left by a process that no longer exists
+names the first, as in `another task loop of linear:DOT-120 holds <file> (pid 1234, started <time>)`,
+and exits with 3. A lock left by a process that no longer exists
 is reclaimed. The loop leaves a followed task alone: `select` excludes it as
 `task loop`, and a task loop that died excludes nothing, so its task returns to
 the loop with nothing to clean up.
@@ -3761,7 +3762,11 @@ In order, the step:
     follows, so the loop leaves it to that task loop between two of its stages.
     The exclusion reads the locks of the live task loops, and a task loop
     whose process no longer exists excludes nothing. It never applies to a task
-    supplied with `--task`, and it does not make the task stuck.
+    supplied with `--task`, and it does not make the task stuck. A task loop whose
+    lock or recorded task cannot be read is listed as `unreadable task loop: <entry>`
+    in the text report and in the step's data, and excludes nothing. A closed task
+    that still carries `ready-to-merge` and that a live task loop follows is left to
+    that task loop, which finishes the merge by hand itself.
 
     **Open attempt** comes before `taken` because a retained attempt keeps
     `taken`: the more specific reason wins. The attempt records are read once
@@ -3952,6 +3957,8 @@ The text report shows:
 - the `ready to close` tasks: the tasks excluded as split that have no open
   child, as `ready to close: N task(s)` followed by one line per task with its
   source, id and title. Nothing is written for them;
+- for a task a live task loop follows, the group `task loop: <n>` with the line
+  `<source> → <id> → <title> → pid <pid>`;
 - the note that GitHub dependencies were not evaluated, when GitHub is
   enabled.
 
@@ -3960,7 +3967,9 @@ task waiting for review bots included, with the ready
 to close tasks as `readyToClose`, `{ source, id, title }` each, plus the
 selection model and effort when the LLM was called. Every excluded task carries
 `detail`, the reason text of its exclusion (`null` when it has none), and
-`stuck`, whether it is a stuck task. `unreadable` is the task whose prerequisites
+`stuck`, whether it is a stuck task; a task a live task loop follows has the reason
+`task-loop` and the detail `pid <pid>`. `taskLoopsUnreadable` lists the task loops
+that could not be read, and is absent when there are none. `unreadable` is the task whose prerequisites
 could not be read, `{ source, id, reason }`, when that made the step
 `not-evaluable`, and `null` otherwise.
 
@@ -4419,7 +4428,9 @@ and `select` do not. The task is given to `launch`, with `input` `supplied`,
 and the stage is `--stage`, or the task's next stage when it is omitted.
 `launch` applies every precondition as usual: a supplied task without a scope
 label waits with the exclusion's reason, and a task that is not an open task of
-an enabled source waits too. A run given a task does not wait for the review bots, does not hold back a task
+an enabled source waits too. A supplied task with a `retained` attempt waits
+first, before every exclusion, with `attempt <id> is retained`, as a task loop's
+stop line names it; with a running attempt it waits as excluded: `taken`. A run given a task does not wait for the review bots, does not hold back a task
 asked later and does not finish a task merged by hand; a
 [task loop](#the-task-loop) does all three, as `select` does.
 

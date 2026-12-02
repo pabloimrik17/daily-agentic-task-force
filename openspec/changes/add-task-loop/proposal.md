@@ -18,6 +18,7 @@ The loop advances the backlog in the order it chooses, which suits the hundreds 
     - the task carries `taken` while no attempt of it is open on this machine.
 
     Otherwise it keeps waiting: for the quota, for a person's answer in a stage session, for the review bots, for a merge answered `Later`, and for an open blocker, which the summary line of each iteration names.
+- A supplied task with a `retained` attempt, in `run --task` and in a task loop, makes `launch` wait first, before every exclusion, with `attempt <id> is retained`. It used to wait with `<ref> is excluded: taken`; a running attempt still does.
 - The reason to end comes from the report of that same pass, so `run --task` and `loop --task` never disagree about a task.
 - Task loops **run beside the loop**, one per task and any number at once. Each has its own lock, log and notices under the state directory, and a second task loop for the same task is refused.
 - Each attempt is brought up to date by one runner. A task loop's `reconcile` takes only its task's attempts, and every other run's `reconcile` leaves them alone, so each completion or retention is told once, in the notices of whoever follows the task.
@@ -35,7 +36,7 @@ The loop advances the backlog in the order it chooses, which suits the hundreds 
 - `--stop-loop`, `--restart-loop` and `--notices` accept `--task` to reach that task loop, and so do `/autonomous:loop-stop` and `/autonomous:loop-restart`. Without `--task` they reach the loop, as today. The relay of a task loop answers a restart line with its task.
 - `--triage-questions` accepts `--task` and then lists only that task's questions. `/autonomous:loop --apply --task` asks only those before it starts.
 
-Not breaking: every invocation that works today behaves the same. `--loop --task` and `--restart-loop --task`, today usage errors, become valid.
+Not breaking: every invocation that works today behaves the same, with one difference in text: the reason and JSON of that wait. Its outcome and exit code are unchanged. `--loop --task` and `--restart-loop --task`, today usage errors, become valid.
 
 Out of scope:
 
