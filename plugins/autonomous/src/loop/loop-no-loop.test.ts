@@ -1,23 +1,32 @@
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { tempState } from "../attempts/test-fixtures.ts";
 import type { RunReport } from "../report.ts";
+import { selectStep } from "../select/step.ts";
+import { selectContext, selectWorkspace, type SelectWorkspace } from "../select/test-fixtures.ts";
 import type { SelectData } from "../select/types.ts";
 import { type LoopIo, runLoop } from "./loop.ts";
 import { iterationNotices } from "./notices.ts";
 import { NOW, report, RUNNING, selected, stuckTask } from "./test-fixtures.ts";
 
 const STATES: string[] = [];
+let workspace: SelectWorkspace;
+beforeEach(() => {
+    workspace = selectWorkspace();
+});
+afterEach(async () => {
+    await workspace.remove();
+});
 afterAll(() => {
     for (const dir of STATES) {
         rmSync(dir, { recursive: true, force: true });
     }
 });
 
-type NoLoop = SelectData["noLoop"];
+type NoLoop = NonNullable<SelectData["noLoop"]>;
 const task = (source: "linear" | "beads", id: string): NoLoop[number] => ({
     source,
     id,
@@ -29,10 +38,10 @@ const X_3 = task("beads", "X-3");
 const withNoLoop = (noLoop: NoLoop, ...excluded: Parameters<typeof selected>[0]): RunReport =>
     report("wait", [selected(excluded, "personal", null, noLoop)]);
 
-// A select step that could not read the tasks carries no `noLoop`.
-const unread = (): RunReport => {
-    const step = selected([]);
-    delete (step.data as Partial<SelectData>).noLoop;
+// The select step's own output when it cannot read the tasks: it carries no `noLoop`.
+const unread = async (): Promise<RunReport> => {
+    const config = { ok: false as const, path: "/home/me/config.json", error: "no config" };
+    const step = await selectStep.run(selectContext({ workspace, calls: [], readers: [], config }));
     return report("not-evaluable", [step]);
 };
 const capacity = (): RunReport => report("wait", []);
@@ -95,7 +104,7 @@ describe("the no-loop line", () => {
     });
 
     it("waits when the select step could not read the tasks (selection not evaluable)", async () => {
-        const lines = await notices(unread(), withNoLoop([DOT_142]));
+        const lines = await notices(await unread(), withNoLoop([DOT_142]));
         expect(noLoopLines(lines)).toEqual(["  ⏭ no-loop 1: linear:DOT-142"]);
     });
 

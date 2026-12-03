@@ -57,7 +57,6 @@ const EMPTY: SelectData = {
     setAside: [],
     excluded: [],
     readyToClose: [],
-    noLoop: [],
     notEvaluated: [],
     comparison: null,
     unreadable: null,
@@ -181,7 +180,7 @@ describe("select: reading the tasks again", () => {
             tier: "code",
             outcome: "not-evaluable",
             reasons: ["linear: linear issue view DOT-1: linear failed: boom"],
-            data: { ...EMPTY, machineScope: "personal", notEvaluated: GITHUB_NOTE },
+            data: { ...EMPTY, machineScope: "personal", noLoop: [], notEvaluated: GITHUB_NOTE },
         });
     });
 
@@ -1647,7 +1646,7 @@ describe("select: a no-loop task", () => {
             }),
         );
 
-        expect(result.data.noLoop.map(({ id }) => id)).toEqual(["DOT-1", "DOT-2"]);
+        expect(result.data.noLoop?.map(({ id }) => id)).toEqual(["DOT-1", "DOT-2"]);
         expect(result.outcome).toBe("wait");
         expect(result.reasons).toEqual(["2 no-loop"]);
     });

@@ -59,7 +59,6 @@ const EMPTY: SelectData = {
     setAside: [],
     excluded: [],
     readyToClose: [],
-    noLoop: [],
     notEvaluated: [],
     comparison: null,
     unreadable: null,
@@ -150,7 +149,7 @@ async function readTasks(readers: WorkReader[]): Promise<
     return { ok: true, value: { tasks, detail } };
 }
 
-function noLoopOf(tasks: readonly WorkTask[]): SelectData["noLoop"] {
+function noLoopOf(tasks: readonly WorkTask[]): NonNullable<SelectData["noLoop"]> {
     return tasks
         .filter((task) => !task.closed && task.labels.includes(NO_LOOP_LABEL))
         .map(({ source, id, title }) => ({ source, id, title }));
