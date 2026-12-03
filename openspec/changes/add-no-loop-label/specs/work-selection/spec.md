@@ -2,7 +2,7 @@
 
 ### Requirement: A task left out by no-loop is excluded
 
-A task that carries `no-loop` SHALL be excluded as **no-loop**, after the classification, open attempt, taken and triage-me exclusions and before every other, so that no detail or repository of it is read. A task excluded as no-loop SHALL NOT be stuck. The exclusion SHALL apply only to the task that carries the label, never to its subtasks.
+A task that carries `no-loop` SHALL be excluded as **no-loop**, after the classification, task loop, open attempt, taken and triage-me exclusions and before every other, so that no detail or repository of it is read. A task excluded as no-loop SHALL NOT be stuck. The exclusion SHALL apply only to the task that carries the label, never to its subtasks.
 
 #### Scenario: Task left out by no-loop
 

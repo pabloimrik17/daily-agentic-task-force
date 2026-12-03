@@ -2,13 +2,13 @@
 
 ## Context
 
-See proposal.md for the motivation. The select step judges each open task through `selectCandidates` (`select/candidates.ts`): a list of checks that need no read (`BEFORE_DETAIL`: classification, open attempt, taken, triage-me, labelled this run, unsupported stage, blocked), then the detail read and the checks after it (split, repository, repository prerequisites, waiting for review bots, merged, asked later, no free slot). The first that applies is the task's exclusion. `launch` calls the same function on the one task it is about to launch, whether `select` chose it or the run was given `--task`, without the attempt records, the workspace, the review-bot wait or the merge check, so a supplied task is still refused for classification, taken, triage-me, blocked and split, and for an unsupported stage when `--stage` is absent (`<id> is excluded: <name>`).
+See proposal.md for the motivation. The select step judges each open task through `selectCandidates` (`select/candidates.ts`): a list of checks that need no read (`BEFORE_DETAIL`: classification, task loop, open attempt, taken, triage-me, labelled this run, unsupported stage, blocked), then the detail read and the checks after it (split, repository, repository prerequisites, waiting for review bots, merged, asked later, no free slot). The first that applies is the task's exclusion. `launch` calls the same function on the one task it is about to launch, whether `select` chose it or the run was given `--task`, without the attempt records, the workspace, the review-bot wait or the merge check, so a supplied task is still refused for classification, taken, triage-me, blocked and split, and for an unsupported stage when `--stage` is absent (`<id> is excluded: <name>`).
 
 The finish of a `ready-to-merge` task whose pull request a person merged is the `merged` exclusion, reached after the detail read for an open task, and directly for a closed task that still carries `ready-to-merge` (`judgeClosed`). The loop's notices come from `loop/notices.ts`: one summary line per iteration and detail lines for finalised and retained attempts, newly marked tasks and stuck tasks; the stuck notices are remembered for the life of the loop's process.
 
 The contract's labels live in `label-contract/contract.ts` (`LABELS`, `UNGROUPED_LABELS`, `COLOURS`, `MEANINGS`; the last two are exhaustive records). Repository inference on Beads treats every label outside `LABELS` as a repository signal.
 
-`add-task-loop` (not merged yet) adds `/autonomous:loop --task`, whose passes run as `run --task` does, and its own exclusion for tasks a live task loop follows. This change is implemented after it is merged.
+`add-task-loop` (merged and archived) added `/autonomous:loop --task`, whose passes run as `run --task` does, and its own exclusion (`task-loop`, second in `BEFORE_DETAIL`) for tasks a live task loop follows.
 
 ## Goals / Non-Goals
 
@@ -31,11 +31,11 @@ The contract's labels live in `label-contract/contract.ts` (`LABELS`, `UNGROUPED
 
 ### D2. The exclusion comes before the detail read
 
-The check goes into `BEFORE_DETAIL` after `triage-me` and before `labelled-this-run`. Placed after the detail read, a no-loop task would pay the detail, repository and pull request reads for nothing, and a task whose repository cannot be inferred would be reported as stuck, a notice and a "need you" for a task a person left out on purpose. Placed before `taken` or `triage-me`, it would hide the reason that also blocks a named launch. The report and `EXCLUSION_NAMES` gain `no-loop` in that position. Since its children are never read, a no-loop parent whose children are all closed is not listed as ready to close; the person who left it out handles it.
+The check goes into `BEFORE_DETAIL` after `triage-me` and before `labelled-this-run`, so it follows `task-loop` too. Placed after the detail read, a no-loop task would pay the detail, repository and pull request reads for nothing, and a task whose repository cannot be inferred would be reported as stuck, a notice and a "need you" for a task a person left out on purpose. Placed before `taken` or `triage-me`, it would hide the reason that also blocks a named launch. The report and `EXCLUSION_NAMES` gain `no-loop` in that position. Since its children are never read, a no-loop parent whose children are all closed is not listed as ready to close; the person who left it out handles it.
 
 ### D3. A named launch is told, not inferred
 
-`CandidateDeps` gains `named?: boolean`, set by `launch` only when the run was given `--task`; with it, the no-loop check does not apply. The flag is explicit because the other "only from select" checks are switched off by the absence of what select passes (`records`, `wait`, `merge`), and `launch` also checks a unit select chose: a label added between the two must still refuse it. The task loop's passes reach `launch` with `--task` set, so they are named launches with no change of theirs; task 1.1 confirms it after the rebase.
+`CandidateDeps` gains `named?: boolean`, set by `launch` only when the run was given `--task`; with it, the no-loop check does not apply. The flag is explicit because the other "only from select" checks are switched off by the absence of what select passes (`records`, `wait`, `merge`), and `launch` also checks a unit select chose: a label added between the two must still refuse it. The task loop's passes reach `launch` with `--task` set, so they are named launches with no change of theirs; `run.ts` gives every iteration of a task loop the run's arguments with `task` set, so `launch` takes the supplied task (`unitOf`, `launch.ts`).
 
 ### D4. A merged no-loop task is still finished
 

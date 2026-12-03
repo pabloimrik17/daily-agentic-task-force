@@ -2,8 +2,8 @@
 
 ## 1. Before any code
 
-- [ ] 1.1 Rebase on `main` once `add-task-loop` is merged, copy every MODIFIED block of this change again from the main specs as they then stand, and place the no-loop exclusion relative to the task loop's own exclusion (no-loop after it, both before `labelled-this-run`), rewriting the position stated in the work-selection requirement "A task left out by no-loop is excluded" to name it. Confirm that a task loop's pass reaches `launch` with `--task` set, so it counts as a named launch (design D3). Verify with `openspec validate add-no-loop-label --strict` and a read of the task loop's launch path.
-- [ ] 1.2 Renumber ADR 0013 and its links in `GLOSSARY.md` if another branch merged an ADR with that number first. Confirm `bun run test`, `bun run typecheck` and `bun run lint:fallow` pass before any code change. Verify by running the three commands and `bun run lint:markdownlint`.
+- [x] 1.1 Rebase on `main` once `add-task-loop` is merged, copy every MODIFIED block of this change again from the main specs as they then stand, and place the no-loop exclusion relative to the task loop's own exclusion (no-loop after it, both before `labelled-this-run`), rewriting the position stated in the work-selection requirement "A task left out by no-loop is excluded" to name it. Confirm that a task loop's pass reaches `launch` with `--task` set, so it counts as a named launch (design D3). Verify with `openspec validate add-no-loop-label --strict` and a read of the task loop's launch path.
+- [x] 1.2 Renumber ADR 0013 and its links in `GLOSSARY.md` if another branch merged an ADR with that number first. Confirm `bun run test`, `bun run typecheck` and `bun run lint:fallow` pass before any code change. Verify by running the three commands and `bun run lint:markdownlint`.
 
 ## 2. The label
 
