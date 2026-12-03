@@ -41,7 +41,7 @@
 
 ## 9. The wrap-up stage
 
-- [ ] 9.1 Implement the prerequisites in `stages/wrap-up/`: external review's, with exactly one change active or archived, and what they read for the prompt (the report, the untrusted count and links, each bot's state, the change and its unchecked tasks, the commit the last QA comment tested and the commits after it, the rounds and the limit, whether the report is quiet). Verify with tests in temporary repositories with a fake pull-request port, one per scenario of "Wrap-up prerequisites" and "What the prerequisites read reaches the prompt".
+- [x] 9.1 Implement the prerequisites in `stages/wrap-up/`: external review's, with exactly one change active or archived, and what they read for the prompt (the report, the untrusted count and links, each bot's state, the change and its unchecked tasks, the commit the last QA comment tested and the commits after it, the rounds and the limit, whether the report is quiet). Verify with tests in temporary repositories with a fake pull-request port, one per scenario of "Wrap-up prerequisites" and "What the prerequisites read reaches the prompt".
 - [ ] 9.2 Implement the prompt (the `handoff`, adversarial review and `qa` skill bodies; decision threads for `AFK`; the base merge; the archive; the round order), `agentArgs`, the completion checks, the emoji 🎁, and register the stage; support `wrap-up` in selection before `ready-to-merge` (design D6, D9, D10). Verify with one test per remaining scenario of the wrap-up-stage spec and of the work-selection, stage-sessions and task-loop deltas, and that `bun run lint:fallow` reports no new duplication against `stages/external-review/prompt.ts`.
 
 ## 10. The update hold
