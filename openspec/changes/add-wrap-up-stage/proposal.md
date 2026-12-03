@@ -9,7 +9,7 @@ A task whose external review ends with a quiet round moves to `wrap-up`, a stage
 - **A new stage, `wrap-up`**, registered and supported, between `external-review` and `ready-to-merge`, in a work slot.
 - **Its report is what is still open on the pull request:** every unresolved review thread whose author is trusted (the repository's owner, a member, a collaborator or a configured review bot), the failed checks, a review bot's request for changes and a conflict with the default branch. A thread of anyone else never reaches the agent's report: an `HITL` session shows the human how many with their links, and an `AFK` one asks a trusted person in that thread whether to adopt or dismiss it.
 - **It settles the report through an adversarial review with no later review:** each finding is fixed, dismissed with its reason or deferred to a follow-up task, after the refutation checks on the current head whether it still holds. Publish mode answers each thread with its outcome and resolves it.
-- **What only the human can decide stays theirs:** doubts, human reviewers' threads, findings refuted twice, findings whose fix would change the change's artifacts, and follow-up tasks to create. An `HITL` session asks the human. An `AFK` one turns each into a **decision thread** on the pull request, with its options, the reply word of each and its recommendation, ends its round and frees its slot; selection leaves the task out until every decision thread has a trusted person's reply, and the next round takes the replies as decisions. Only the follow-up tasks the human confirms are created: in the session, or by a `defer` reply.
+- **What only the human can decide stays theirs:** doubts, human reviewers' threads, findings refuted twice, findings whose fix would change the change's artifacts, and follow-up tasks to create. An `HITL` session asks the human. An `AFK` one turns each into a **decision thread** on the pull request, with its options, the reply word of each and its recommendation, ends its round and frees its slot; selection, and a task loop, leave the task out until every decision thread has a trusted person's reply, and the next round takes the replies as decisions. Only the follow-up tasks the human confirms are created: in the session, or by a `defer` reply.
 - **QA replay:** it replays the QA scenarios whose behaviour later commits changed and publishes a new QA comment, or skips the replay and says why. A failed replay is a finding.
 - **The default branch is merged into the branch** when they conflict, with no rebase and no force push; a conflict it cannot resolve is a finding.
 - **The archive:** the round that leaves nothing open archives the change (`openspec archive <change> --yes`) as its last commit, unless tasks of it remain unchecked, and pushes.
@@ -32,7 +32,8 @@ Not in this change: an `AFK` stage that creates follow-up tasks without a person
 
 - `autonomous-run`: the transition `wrap-up` → `ready-to-merge` (table, expected stage, answers, approval question and options), the guard on leaving `wrap-up`, unchecked tasks no longer refusing an `HITL` task at any exit guard, persist, publish and QA comment modes accepting a `wrap-up` attempt, and the branch's change read archived or not.
 - `label-contract`: the ninth transition and the autonomy rule for leaving `wrap-up`.
-- `work-selection`: `wrap-up` supported and ordered before `ready-to-merge`, the wait for review bots extended to it, and the wait for replies in decision threads.
+- `work-selection`: `wrap-up` supported and ordered before `ready-to-merge`, the wait for review bots extended to it, and the waits for replies in decision threads and for a person's review, which hold in a task loop too.
+- `task-loop`: an iteration's `launch` waits for replies in decision threads and for a person's review as `select` would, and a task loop goes on from `external-review` into `wrap-up` instead of ending there.
 - `stage-sessions`: scenarios that used `wrap-up` as the stage with no implementation, and a wrap-up round that ends `round-ended`.
 - `implementation-stage`: an `HITL` transition no longer refused for a task left for after the merge.
 - `adversarial-review`: a caller with no later review, whose report is the pull request's open threads, failed checks, requests for changes and conflict.
@@ -46,7 +47,7 @@ Not in this change: an `AFK` stage that creates follow-up tasks without a person
 - **Round machinery generalised by stage:** `src/review-bots/` (`identify.ts`, `report.ts`, `settled.ts`) and `src/publish/` (`record.ts`, `plan.ts`, `prepare.ts`, `quiet.ts`, `publish.ts`, markers and format for decision threads).
 - **Transitions:** `src/transition/` (`table.ts`, `guards.ts`, `receipt.ts`, answer and transition modes), calling `src/merge/guards.ts` directly.
 - **Change lookup:** `src/stages/openspec-change.ts` and `src/stages/ready-to-merge/read.ts`, shared for wrap-up.
-- **Selection:** `src/select/` (supported stages, order, the two waits).
+- **Selection:** `src/select/` (supported stages, order, the two waits, which a task loop's `launch` applies too).
 - **Pull request reads:** `src/pull-request/port.ts`, `github.ts` and their fixtures gain `authorAssociation`.
 - **QA replay:** `src/qa-comment/mode.ts`, `src/logbook/qa-link.ts`.
 - **Release:** `update-holds.json` declares `wrap-up-stage`.

@@ -56,7 +56,7 @@ The next stage of a task SHALL be the stage label it carries: `grill-me`, `propo
 
 ### Requirement: Waiting for review bots
 
-A task SHALL be excluded as waiting for review bots when its next stage is `external-review` or `wrap-up` and its pull request is not settled, or cannot be read, as the review bots define. This exclusion SHALL apply after the repository and repository prerequisites exclusions and before no free slot, and SHALL NOT apply to a task supplied with `--task`.
+A task SHALL be excluded as waiting for review bots when its next stage is `external-review` or `wrap-up` and its pull request is not settled, or cannot be read, as the review bots define. This exclusion SHALL apply after the repository and repository prerequisites exclusions and before no free slot, and SHALL NOT apply to a task supplied with `--task`, except in a task loop.
 
 #### Scenario: Review bot still reviewing
 
@@ -77,6 +77,11 @@ A task SHALL be excluded as waiting for review bots when its next stage is `exte
 
 - **WHEN** a task carries `personal`, `AFK` and `external-review`, and repository inference finds no repository for it
 - **THEN** it is excluded as repository, and its pull request is not read
+
+#### Scenario: Task loop in external-review
+
+- **WHEN** an iteration of the task loop of the same task runs while a review bot is reviewing its pull request's head commit
+- **THEN** its `launch` waits with the task waiting for review bots, and the task loop keeps iterating
 
 #### Scenario: Wrap-up after the archive push
 
@@ -166,7 +171,7 @@ Before the choice, the step SHALL keep only the candidates whose next stage is t
 
 ### Requirement: A task waiting for replies in its decision threads is excluded
 
-A task in `wrap-up` SHALL be excluded as **waiting for your replies** while a decision thread of its latest wrap-up round has no reply from a trusted person, or while those threads cannot be read. The reason SHALL give the count, as in `waiting for your replies in 2 decision threads`, or the read error. It SHALL apply after the repository prerequisites exclusion and before waiting for review bots, SHALL NOT make the task stuck, and SHALL NOT apply to a task supplied with `--task`.
+A task in `wrap-up` SHALL be excluded as **waiting for your replies** while a decision thread of its latest wrap-up round has no reply from a trusted person or cannot be read. The reason SHALL give the count, as in `waiting for your replies in 2 decision threads`, or the read error. It SHALL apply after the repository prerequisites exclusion and before waiting for review bots, SHALL NOT make the task stuck, and SHALL NOT apply to a task supplied with `--task`, except in a task loop.
 
 #### Scenario: Decision threads without a reply
 
@@ -198,9 +203,14 @@ A task in `wrap-up` SHALL be excluded as **waiting for your replies** while a de
 - **WHEN** the same task is supplied with `--task` while one decision thread has no reply
 - **THEN** it is not excluded as waiting for your replies
 
+#### Scenario: Task loop waiting for replies
+
+- **WHEN** an iteration of the task loop of the same task runs while one decision thread has no reply
+- **THEN** its `launch` waits with the task waiting for your replies, and the task loop keeps iterating
+
 ### Requirement: A task waiting for a person's review is excluded
 
-A task in `wrap-up` SHALL be excluded as **waiting for a review** while its wrap-up report holds nothing open but standing requests for changes of persons, as the review bots define them. The reason SHALL name each person awaited, as in `waiting for a new review from octocat`. It SHALL apply after waiting for your replies and before waiting for review bots, SHALL NOT make the task stuck, and SHALL NOT apply to a task supplied with `--task`.
+A task in `wrap-up` SHALL be excluded as **waiting for a review** while its wrap-up report holds nothing open but standing requests for changes of persons, as the review bots define them. The reason SHALL name each person awaited, as in `waiting for a new review from octocat`. It SHALL apply after waiting for your replies and before waiting for review bots, SHALL NOT make the task stuck, and SHALL NOT apply to a task supplied with `--task`, except in a task loop.
 
 #### Scenario: Threads answered, request standing
 
@@ -221,3 +231,8 @@ A task in `wrap-up` SHALL be excluded as **waiting for a review** while its wrap
 
 - **WHEN** the same task is supplied with `--task` while `octocat`'s request stands alone
 - **THEN** it is not excluded as waiting for a review
+
+#### Scenario: Task loop waiting for a review
+
+- **WHEN** an iteration of the task loop of the same task runs while `octocat`'s request stands alone
+- **THEN** its `launch` waits with the task waiting for a new review from `octocat`, and the task loop keeps iterating
