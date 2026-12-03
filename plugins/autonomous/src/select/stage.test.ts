@@ -40,13 +40,19 @@ describe("nextStage", () => {
         expect(stage !== null && isSupported(stage)).toBe(true);
     });
 
+    it("Task ready for QA: gives qa, which is supported", () => {
+        const stage = nextStage(["personal", "HITL", "qa"]);
+        expect(stage).toBe("qa");
+        expect(stage !== null && isSupported(stage)).toBe(true);
+    });
+
     it("Task ready to merge: gives ready-to-merge, which is supported", () => {
         const stage = nextStage(["personal", "AFK", "ready-to-merge"]);
         expect(stage).toBe("ready-to-merge");
         expect(stage !== null && isSupported(stage)).toBe(true);
     });
 
-    it.each(["qa", "wrap-up"])("Task in a stage declared later: %s is not supported", (label) => {
+    it.each(["wrap-up"])("Task in a stage declared later: %s is not supported", (label) => {
         const stage = nextStage(["personal", "AFK", label]);
         expect(stage).toBe(label);
         expect(stage !== null && isSupported(stage)).toBe(false);
@@ -112,6 +118,18 @@ describe("splitByStage", () => {
             kept: [external],
             setAside: [review],
         });
+    });
+
+    it("QA before code review: keeps the qa candidate and sets the code-review one aside", () => {
+        const review = at("a", "code-review");
+        const qa = at("b", "qa");
+        expect(splitByStage([review, qa])).toEqual({ kept: [qa], setAside: [review] });
+    });
+
+    it("External review before QA: keeps the external-review candidate and sets the qa one aside", () => {
+        const qa = at("a", "qa");
+        const external = at("b", "external-review");
+        expect(splitByStage([qa, external])).toEqual({ kept: [external], setAside: [qa] });
     });
 
     it("Ready to merge before external review: keeps the ready-to-merge candidate and sets the external-review one aside", () => {

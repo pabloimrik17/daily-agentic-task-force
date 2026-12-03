@@ -1,5 +1,6 @@
-// Spec autonomous-run, "Leaving implement/verify/code-review needs the work finished" and "Leaving
-// external-review needs a quiet round"; designs D6, D13, and D14 of add-external-review-stage.
+// Spec autonomous-run, "Leaving implement/verify/code-review needs the work finished", "Leaving
+// qa needs the work finished and a current QA comment" and "Leaving external-review needs a quiet
+// round"; designs D6, D13, and D14 of add-external-review-stage, and D6 of add-qa-stage.
 // Every reason that holds comes back, so one run tells the human all there is to finish.
 
 import { access } from "node:fs/promises";
@@ -23,7 +24,7 @@ import type { Result } from "../result.ts";
 import { type PullRequestChecks, pullRequestChecks } from "../review-bots/classify.ts";
 import type { ReviewBot } from "../review-bots/types.ts";
 import { findBranchChange } from "../stages/openspec-change.ts";
-import { unpublishedReasons } from "./receipt.ts";
+import { uncommentedReasons, unpublishedReasons } from "./receipt.ts";
 import { type TransitionStage, transitionRow } from "./table.ts";
 
 export interface GuardTools {
@@ -63,9 +64,25 @@ export async function guardsOnLeaving(
         return [found.error];
     }
     const work = await workGuards(found.value, tools);
-    return from === "external-review"
-        ? [...work, ...(await roundGuards(found.value, ref, state, tools))]
-        : work;
+    return [...work, ...(await stageGuards(from, found.value, ref, state, tools))];
+}
+
+// What a stage adds to the guards on its work.
+async function stageGuards(
+    from: TransitionStage,
+    workspace: AttemptWorkspace,
+    ref: TaskRef,
+    state: string,
+    tools: GuardTools,
+): Promise<string[]> {
+    if (from === "external-review") {
+        return roundGuards(workspace, ref, state, tools);
+    }
+    if (from === "qa") {
+        const uncommented = await uncommentedReasons(state, ref);
+        return uncommented.ok ? uncommented.value : [uncommented.error];
+    }
+    return [];
 }
 
 async function workGuards(

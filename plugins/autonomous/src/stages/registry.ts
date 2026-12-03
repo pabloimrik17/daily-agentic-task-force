@@ -7,6 +7,7 @@ import { externalReviewStage } from "./external-review/stage.ts";
 import { grillMeStage } from "./grill-me/stage.ts";
 import { implementStage } from "./implement/stage.ts";
 import { proposalStage } from "./proposal/stage.ts";
+import { qaStage } from "./qa/stage.ts";
 import { readyToMergeStage } from "./ready-to-merge/stage.ts";
 import type { Stage, StageId } from "./stage.ts";
 import { testStage } from "./test.ts";
@@ -19,6 +20,7 @@ export const STAGES: ReadonlyMap<StageId, Stage> = new Map([
     [implementStage.id, implementStage],
     [verifyStage.id, verifyStage],
     [codeReviewStage.id, codeReviewStage],
+    [qaStage.id, qaStage],
     [externalReviewStage.id, externalReviewStage],
     [readyToMergeStage.id, readyToMergeStage],
 ]);

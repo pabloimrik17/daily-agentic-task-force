@@ -146,7 +146,7 @@ describe("the adversarial review skill", () => {
 
     it("Behaviour a test can show: survives only with a test that fails because of it", () => {
         expect(body).toContain(
-            "A finding survives only with its reproduction: a test that fails because of it, when a test can show it; otherwise, the exact text it contradicts or misses, beside the place that does so.",
+            "A finding survives only with its reproduction: a test that fails because of it, when a test can show it; the steps and QA evidence of a QA scenario that someone else can repeat, when the finding comes from running what the subject delivers; or else the exact text it contradicts or misses, beside the place that does so.",
         );
     });
 
@@ -211,13 +211,42 @@ describe("the adversarial review skill", () => {
         );
     });
 
-    it("Code review as caller: the two optional parameters are supplied by the caller, never asked for", () => {
-        expect(body).toContain("A caller may also supply these two.");
+    it("Code review as caller: the optional parameters are supplied by the caller, never asked for", () => {
+        expect(body).toContain("A caller may also supply these three.");
         expect(body).toContain("Never ask for them: without them, they do not apply.");
         expect(body).toContain("human rounds: further rounds that follow the human's comments;");
         expect(body).toContain(
-            "advisory reporters: the reporters whose findings the refutation only advises on.",
+            "advisory reporters: the reporters whose findings the refutation only advises on;",
         );
+    });
+
+    it("QA as caller: a caller that supplies the report instead of its procedure starts no reporter", () => {
+        expect(body).toContain(
+            "the report itself, instead of its procedure: a caller that already holds the findings has no reporter of its own, so none starts.",
+        );
+        expect(body).toContain(
+            "The procedure of the report is not missing when the caller supplies the report itself.",
+        );
+    });
+
+    it("Failure of a QA scenario: it survives when another teammate captures the same failure, with those steps and that evidence as its reproduction", () => {
+        expect(body).toContain("A teammate who did not run a QA scenario repeats its steps.");
+        expect(body).toContain(
+            "The same failure captured: the finding survives, with those steps and that evidence as its reproduction.",
+        );
+    });
+
+    it("Steps that do not fail again: the finding does not survive, and the record says what the repeat showed", () => {
+        expect(body).toContain(
+            "The expected result showing: the finding does not survive, and the record says what the repeat showed.",
+        );
+    });
+
+    it("Fix of a failed QA scenario: accepted only when the steps repeated with the fix no longer show the failure", () => {
+        expect(body).toContain(
+            "its reproduction, if it is made of steps, no longer shows the failure when the steps are repeated with the fix;",
+        );
+        expect(body).toContain("the fix does no more than its finding asks.");
     });
 
     it("Human round added: a human round runs the finding triage onwards on the human's comments, and no reviewer reports again", () => {

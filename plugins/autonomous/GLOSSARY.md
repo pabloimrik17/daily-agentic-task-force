@@ -8,12 +8,13 @@ Labels come in three groups: scope, autonomy and stage. Scope and autonomy are
 properties that persist, and each transition replaces the stage
 ([ADR 0001](docs/adr/0001-properties-persist-stages-replace.md)). The grill,
 proposal preparation, the implementation, the verification, the code review, the
-external review and the merge run as stages (see the README's
+QA, the external review and the merge run as stages (see the README's
 [grill-me stage](README.md#the-grill-me-stage),
 [proposal stage](README.md#the-proposal-stage),
 [implementation stage](README.md#the-implementation-stage),
 [verification stage](README.md#the-verification-stage),
 [code review stage](README.md#the-code-review-stage),
+[QA stage](README.md#the-qa-stage),
 [external review stage](README.md#the-external-review-stage) and
 [ready to merge stage](README.md#the-ready-to-merge-stage)).
 
@@ -64,9 +65,46 @@ threads on the pull request (see the README's
 _Avoid_: review, verification, external review, self review
 
 **QA**:
-The stage that runs what a task delivers, when it can be run, as its end user
-would, to see that it works. It does not exist yet.
+The review stage that runs what a task changes as its end user would, and
+leaves the QA evidence that it works: what the task adds and what it could have
+broken. Its purpose is the confidence of having been tried that way, since tests
+and checks catch most defects earlier. It runs as a stage between code review
+and external review, on the task's draft pull request, and publishes its QA
+evidence as one comment on it (see the README's
+[QA stage](README.md#the-qa-stage)).
 _Avoid_: acceptance, testing, end-to-end
+
+**QA evidence**:
+What a QA captures from a scenario so that a person can confirm its verdict at
+a glance, such as an annotated screenshot, a recording or the transcript of an
+exchange, shown before and after when that comparison is what proves it.
+_Avoid_: proof, artifacts, screenshots (alone)
+
+**QA skip**:
+A QA that runs no scenario and says why: the change cannot reach its end user,
+or what it reaches cannot be run on this machine, which it names. A change is
+never skipped for adding no new behaviour, since it can still break the old.
+_Avoid_: no-op, skipped stage
+
+**Verdict check**:
+The phase of a QA in which a teammate who ran no scenario tries to refute each
+passing verdict from its QA evidence alone. A verdict it refutes is run again or
+becomes a finding.
+_Avoid_: pass review, evidence review
+
+**End user**:
+Whoever uses what a task's repository delivers, through what it exposes: a
+person in a UI, a client of an API, an agent using a skill, someone running a
+CLI or a developer importing a package. It is not the human who answers a
+handoff.
+_Avoid_: user (alone), customer
+
+**QA plan**:
+The scenarios a QA writes before it runs anything, each with the steps its end
+user would take, the expected result and, once run, its evidence and verdict.
+They come from the definition and the proposal, plus an exploratory pass around
+the change.
+_Avoid_: test plan, test cases
 
 **Review stage**:
 A stage that judges what a task's implementation produced, each from its own
@@ -182,8 +220,9 @@ comprehension: what it cannot explain, it reports.
 _Avoid_: guide, explainer, tour
 
 **Reproduction**:
-The evidence that a finding holds: a test that fails because of it, or the
-exact text the work contradicts or misses beside the place that does so.
+The evidence that a finding holds: a test that fails because of it, the
+exact text the work contradicts or misses beside the place that does so, or the
+steps and QA evidence of a QA scenario that someone else can repeat.
 
 **Follow-up task**:
 A task proposed from a finding that is real but deferred: not for this task,
@@ -378,8 +417,8 @@ merge.
 
 **Orchestrator**:
 The agent of a stage session that shares the stage's work out among teammates
-and is the only one that commits it: the implementation, the verification and
-the code review each have one.
+and is the only one that commits it: the implementation, the verification, the
+code review and the QA each have one.
 _Avoid_: main agent, lead
 
 **Teammate**:
@@ -456,8 +495,10 @@ moves to `proposal` when the grill ends, a task in `proposal` moves to
 `implement` when its proposal preparation ends, a task in `implement` moves to
 `verify` when its implementation ends, a task in `verify` moves to
 `code-review` when its verification ends, a task in `code-review` moves to
-`external-review` when its code review ends, and a task in `external-review`
-moves to `wrap-up` when a quiet round ends its external review.
+`qa` when its code review ends, a task in `qa` moves to `external-review`
+when its QA ends, and a task in `external-review` moves to `wrap-up` when a
+quiet round ends its external review. `qa` means the task's pull request is
+still a draft while its QA runs what the task changes.
 `external-review` means the task's pull request is open to the review bots and
 the human reviewers, and its external review handles what they report. A task
 in `wrap-up` moves to `ready-to-merge` when its wrap-up ends, and the merge
@@ -488,9 +529,9 @@ to the human.
 A task leaving its stage: its stage label is replaced and, when the stage
 decided it, its autonomy label is set. It follows the human's answer to a
 question at the end of the stage, except when an `AFK` task leaves proposal
-preparation, implementation, verification, code review or external review,
+preparation, implementation, verification, code review, QA or external review,
 which needs no answer. The transition into `external-review` also marks the
-task's pull request ready for review, whichever stage it leaves. The transition
+task's pull request ready for review, which today is the one out of `qa`. The transition
 out of ready to merge is the merge: it always asks, whatever the autonomy, adds
 no label and removes `ready-to-merge`. A script applies it.
 

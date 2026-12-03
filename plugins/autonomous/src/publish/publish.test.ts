@@ -169,6 +169,10 @@ function fakePort(options: PortOptions = {}): FakePort {
         edit: unexpected("edit"),
         comment: unexpected("comment"),
         comments: unexpected("comments"),
+        commentAttached: unexpected("commentAttached"),
+        checkAttach: unexpected("checkAttach"),
+        commentRecords: unexpected("commentRecords"),
+        ownerPlan: unexpected("ownerPlan"),
         threads: () => call("threads", "", listed),
         pendingReview: () => call("pendingReview", "", () => fake.options.pending ?? null),
         review: (_number, body, threads) =>
@@ -1153,7 +1157,7 @@ describe("runPublish: preconditions", () => {
         const harness = await setup({ id });
         const report = await publish(harness, id);
         expect(report.reasons).toEqual([
-            `attempt ${id} belongs to the verify stage; publish mode publishes code-review and external-review attempts only`,
+            `attempt ${id} belongs to the verify stage; publish mode publishes code-review, qa and external-review attempts only`,
         ]);
         expect(harness.fake.calls).toEqual([]);
     });
@@ -1548,6 +1552,407 @@ describe("runPublish: the receipt records a quiet round", () => {
             readFileSync(join(round.dir, PUBLISH_RECEIPT_FILE), "utf8"),
         ) as Parameters<typeof isQuietReceipt>[0];
         expect("quiet" in plain).toBe(false);
+    });
+});
+
+// A QA attempt's record, its findings reported by `qa` and each naming the scenario that tried it.
+const QA_ATTEMPT = "linear:DOT-121:qa:1" as AttemptId;
+const STEPS = ["Open the login page", "Sign in with a revoked token"];
+
+function qaFinding(overrides: Partial<FindingEntry> = {}): FindingEntry {
+    return finding({
+        id: "q1",
+        reporters: [{ reviewer: "qa", ids: ["s3"] }],
+        refutation: { outcome: "survived", reproduction: null },
+        publication: { state: "fixed", commit: "def5678" },
+        scenario: { id: "s3", verdict: "failed", steps: STEPS, commit: "abc1234" },
+        ...overrides,
+    });
+}
+
+const qaRound = (entries: readonly RecordEntry[], port?: FakePort) =>
+    setup({ id: QA_ATTEMPT, entries, ...(port === undefined ? {} : { port }) });
+
+// The code review's finding f4, passed on to QA, as its open thread T9 shows it.
+const PASSED_ON = ROUND_ONE.find(({ id }) => id === "f4") as RecordEntry;
+const passedOnThread = () => published("T9", ATTEMPT, PASSED_ON, false);
+const PASSED_ON_URL = `${PR_URL}#discussion-T9-0`;
+
+function answering(overrides: Partial<FindingEntry> = {}): FindingEntry {
+    return qaFinding({
+        id: "q5",
+        title: PASSED_ON.title,
+        thread: "T9",
+        scenario: { id: "s5", verdict: "failed", steps: STEPS, commit: "abc1234" },
+        ...overrides,
+    });
+}
+
+async function answerPassedOn(entry: RecordEntry) {
+    const port = fakePort({ threads: [passedOnThread()] });
+    const harness = await qaRound([entry], port);
+    const report = await publish(harness, QA_ATTEMPT);
+    const target = port.threads.find(({ id }) => id === "T9");
+    return { report, port, target, reply: lastBody(target) };
+}
+
+describe("runPublish: a QA publishes its findings as finding threads", () => {
+    it("QA attempt published: the threads and replies are posted and read back, the receipt is written and no walkthrough is published", async () => {
+        const harness = await qaRound(
+            [qaFinding(), answering()],
+            fakePort({ threads: [passedOnThread()] }),
+        );
+        const report = await publish(harness, QA_ATTEMPT);
+        expect(report.outcome).toBe("advance");
+        expect(report.threads.opened.map(({ finding: id }) => id)).toEqual(["q1"]);
+        expect(report.threads.answered).toEqual([{ finding: "q5", url: PASSED_ON_URL }]);
+        expect(report.receipt).toBe(join(harness.dir, PUBLISH_RECEIPT_FILE));
+        expect(report.walkthrough).toEqual({
+            outcome: "none",
+            reason: "a QA attempt publishes no walkthrough",
+        });
+        expect(harness.walkthroughs).toEqual([]);
+        expect(harness.fake.reviews[0]?.body.split("\n")[0]).toBe("QA, round 1");
+    });
+
+    it("QA attempt: publish mode does not refuse it for its stage", async () => {
+        const report = await publish(await qaRound([qaFinding()]), QA_ATTEMPT);
+        expect(report.reasons).toEqual([]);
+        expect(report.outcome).toBe("advance");
+    });
+
+    it("Finding fixed by a QA: resolved, the status names the fix and the trace holds the steps of s3", async () => {
+        const harness = await qaRound([qaFinding()]);
+        await publish(harness, QA_ATTEMPT);
+        const opened = threadFor(harness.fake, "q1");
+        const body = opened?.comments[0]?.body ?? "";
+        expect(opened?.resolved).toBe(true);
+        expect(body).toContain("Status: fixed in def5678");
+        expect(body).toContain(
+            "scenario s3 on abc1234: 1. Open the login page 2. Sign in with a revoked token",
+        );
+    });
+
+    it("Blocked finding of a QA: published open, opening with issue (blocking):", async () => {
+        const blocked = qaFinding({
+            severity: "CRITICAL",
+            title: "The acceptance criterion on revoked tokens is not met.",
+            publication: { state: "blocked", reason: "The fix needs a decision on the API." },
+        });
+        const harness = await qaRound([blocked]);
+        await publish(harness, QA_ATTEMPT);
+        const opened = threadFor(harness.fake, "q1");
+        expect(opened?.resolved).toBe(false);
+        expect(opened?.comments[0]?.body.split("\n")[0]).toBe(
+            "issue (blocking): The acceptance criterion on revoked tokens is not met.",
+        );
+    });
+
+    it("Finding with no line: anchored at file level to the change's proposal.md", async () => {
+        const harness = await qaRound([qaFinding({ location: { scope: "change" } })]);
+        await publish(harness, QA_ATTEMPT);
+        expect(harness.fake.reviews[0]?.threads.map(({ anchor }) => anchor)).toEqual([
+            { kind: "file", path: `openspec/changes/${CHANGE}/proposal.md` },
+        ]);
+    });
+
+    it("QA with no finding: no review is posted, the receipt is written and the exit is 0", async () => {
+        const harness = await qaRound([]);
+        const report = await publish(harness, QA_ATTEMPT);
+        expect(posts(harness.fake.calls)).toEqual([]);
+        expect(report.outcome).toBe("advance");
+        expect(existsSync(join(harness.dir, PUBLISH_RECEIPT_FILE))).toBe(true);
+    });
+});
+
+describe("runPublish: a pre-existing finding is published as deferred", () => {
+    const preExisting = (publication: FindingEntry["publication"]) =>
+        qaFinding({
+            destination: "defer",
+            publication,
+            scenario: { id: "s4", verdict: "pre-existing", steps: STEPS, commit: "abc1234" },
+        });
+
+    it("Follow-up proposed: the thread is published open and its status line says pre-existing", async () => {
+        const proposed = preExisting({ state: "deferred", proposedTitle: "Stop the retry loop" });
+        const harness = await qaRound([proposed]);
+        await publish(harness, QA_ATTEMPT);
+        const opened = threadFor(harness.fake, "q1");
+        expect(opened?.resolved).toBe(false);
+        expect(opened?.comments[0]?.body).toContain(
+            'Status: pre-existing, deferred: follow-up proposed, "Stop the retry loop"',
+        );
+    });
+
+    it("Follow-up created: the thread is published resolved and its status holds pre-existing and the URL", async () => {
+        const followUp = "https://linear.app/monolab/issue/DOT-201";
+        const harness = await qaRound([preExisting({ state: "deferred", followUp })]);
+        await publish(harness, QA_ATTEMPT);
+        const opened = threadFor(harness.fake, "q1");
+        expect(opened?.resolved).toBe(true);
+        expect(opened?.comments[0]?.body).toContain(
+            `Status: pre-existing, deferred to ${followUp}`,
+        );
+    });
+});
+
+describe("runPublish: a QA accounts for the threads addressed to it", () => {
+    it("Thread with no entry: nothing is posted, the report names the thread's URL and the exit is 3", async () => {
+        const port = fakePort({ threads: [passedOnThread()] });
+        const report = await publish(await qaRound([qaFinding()], port), QA_ATTEMPT);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(report.reasons).toEqual([
+            `the thread ${PASSED_ON_URL} is addressed to QA and no entry of the record links to it: link the entry of the scenario that tried it`,
+        ]);
+        expect(posts(port.calls)).toEqual([]);
+    });
+
+    it("Entry with no scenario: nothing is posted and the report names the entry and the field", async () => {
+        const { scenario: _dropped, ...unnamed } = answering();
+        const { report, port } = await answerPassedOn(unnamed);
+        expect(report.reasons).toEqual([
+            `$.entries[q5].scenario is missing: the entry linked to the thread ${PASSED_ON_URL}, addressed to QA, must name the scenario that tried it`,
+        ]);
+        expect(posts(port.calls)).toEqual([]);
+    });
+
+    it("refuses a flaky scenario's entry that names no proposed follow-up task, naming the entry", async () => {
+        const flaky = answering({
+            refutation: { outcome: "refuted", reproduction: null },
+            publication: { state: "none" },
+            scenario: { id: "s5", verdict: "flaky", steps: STEPS, commit: "abc1234" },
+        });
+        const { report, port } = await answerPassedOn(flaky);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(report.reasons).toEqual([
+            `$.entries[q5].scenario.followUp is missing: the entry linked to the thread ${PASSED_ON_URL}, addressed to QA, has the flaky scenario s5: name its proposed follow-up task, as qa.json's finding.followUp names it`,
+        ]);
+        expect(posts(port.calls)).toEqual([]);
+    });
+
+    it("Reply says how: the reply names s5, its verdict and def5678", async () => {
+        const { reply } = await answerPassedOn(answering());
+        expect(reply.split("\n").slice(0, 3)).toEqual([
+            "Scenario s5: failed",
+            "",
+            "Status: fixed in def5678",
+        ]);
+    });
+});
+
+describe("runPublish: a QA resolves the threads addressed to it that it accounts for", () => {
+    const refuted = answering({
+        refutation: { outcome: "refuted", reproduction: null },
+        publication: { state: "none" },
+        reason: "Scenario s5 passed: the loop stops on a revoked token.",
+        scenario: { id: "s5", verdict: "passed", steps: STEPS, commit: "abc1234" },
+    });
+
+    it("Passed-on finding that does not reproduce: one reply naming the scenario and its verdict, and resolved", async () => {
+        const { report, target, reply } = await answerPassedOn(refuted);
+        expect(target?.comments).toHaveLength(2);
+        expect(reply.startsWith("Scenario s5: passed\n\n")).toBe(true);
+        expect(target?.resolved).toBe(true);
+        expect(report.threads.resolved).toEqual([{ finding: "q5", url: PASSED_ON_URL }]);
+    });
+
+    it("Passed-on finding fixed: a reply naming def5678, and resolved", async () => {
+        const { target, reply } = await answerPassedOn(answering());
+        expect(reply).toContain("Status: fixed in def5678");
+        expect(target?.resolved).toBe(true);
+    });
+
+    it("Passed-on finding blocked: a reply, and the thread stays open", async () => {
+        const blocked = answering({ publication: { state: "blocked", reason: "Needs the API." } });
+        const { report, target, reply } = await answerPassedOn(blocked);
+        expect(reply).toContain("Status: blocked: Needs the API.");
+        expect(target?.resolved).toBe(false);
+        expect(report.outcome).toBe("advance");
+    });
+
+    it("Passed-on finding whose scenario is flaky: one reply naming the scenario, flaky and the proposed follow-up task, and the thread stays open", async () => {
+        const flaky = answering({
+            refutation: { outcome: "refuted", reproduction: null },
+            publication: { state: "none" },
+            reason: "Scenario s5 failed once and passed three repeats.",
+            scenario: {
+                id: "s5",
+                verdict: "flaky",
+                steps: STEPS,
+                commit: "abc1234",
+                followUp: "Find why the revoked-token check fails now and then",
+            },
+        });
+        const { report, target, reply } = await answerPassedOn(flaky);
+        expect(report.outcome).toBe("advance");
+        expect(target?.comments).toHaveLength(2);
+        expect(reply.split("\n").slice(0, 3)).toEqual([
+            "Scenario s5: flaky",
+            "",
+            'Status: flaky, deferred: follow-up proposed, "Find why the revoked-token check fails now and then"',
+        ]);
+        expect(target?.resolved).toBe(false);
+        expect(report.threads.resolved).toEqual([]);
+    });
+
+    it("Passed-on finding deferred while its scenario ended flaky: the reply names the finding's proposed task, and the thread stays open", async () => {
+        const deferred = answering({
+            destination: "defer",
+            publication: { state: "deferred", proposedTitle: "Report a busy port in one line" },
+            scenario: {
+                id: "s5",
+                verdict: "flaky",
+                steps: STEPS,
+                commit: "abc1234",
+                followUp: "Find why the revoked-token check fails now and then",
+            },
+        });
+        const { report, target, reply } = await answerPassedOn(deferred);
+        expect(report.outcome).toBe("advance");
+        expect(reply.split("\n").slice(0, 3)).toEqual([
+            "Scenario s5: flaky",
+            "",
+            'Status: deferred: follow-up proposed, "Report a busy port in one line"',
+        ]);
+        expect(target?.resolved).toBe(false);
+    });
+
+    it("Refuted entry of a QA linked to a thread addressed to QA: one reply with the outcome and the reason, and resolved", async () => {
+        const { target, reply } = await answerPassedOn(refuted);
+        expect(target?.comments).toHaveLength(2);
+        expect(reply).toContain(
+            "Status: not published (refuted): Scenario s5 passed: the loop stops on a revoked token.",
+        );
+        expect(target?.resolved).toBe(true);
+    });
+
+    it("resolves a thread addressed to QA whose linked finding is dismissed with a reason", async () => {
+        const dismissed = answering({
+            destination: "dismiss",
+            refutation: { outcome: "not-refuted", reproduction: null },
+            publication: { state: "none" },
+            reason: "The project's style allows it.",
+            scenario: { id: "s5", verdict: "passed", steps: STEPS, commit: "abc1234" },
+        });
+        const { report, target, reply } = await answerPassedOn(dismissed);
+        expect(target?.comments).toHaveLength(2);
+        expect(reply.split("\n").slice(0, 3)).toEqual([
+            "Scenario s5: passed",
+            "",
+            "Status: not published (dismissed): The project's style allows it.",
+        ]);
+        expect(target?.resolved).toBe(true);
+        expect(report.threads.resolved).toEqual([{ finding: "q5", url: PASSED_ON_URL }]);
+    });
+
+    it("leaves open a thread addressed to QA whose linked entry is a doubt", async () => {
+        const settled = doubt({
+            id: "q6",
+            reporters: [{ reviewer: "qa", ids: ["s5"] }],
+            thread: "T9",
+            destination: "settled",
+            reason: "Scenario s5 passed: the definition answers it.",
+            scenario: { id: "s5", verdict: "passed", steps: STEPS, commit: "abc1234" },
+        });
+        const { report, target, reply } = await answerPassedOn(settled);
+        expect(report.outcome).toBe("advance");
+        expect(target?.comments).toHaveLength(2);
+        expect(reply.split("\n").slice(0, 3)).toEqual([
+            "Scenario s5: passed",
+            "",
+            "Status: not published (settled): Scenario s5 passed: the definition answers it.",
+        ]);
+        expect(target?.resolved).toBe(false);
+        expect(report.threads.resolved).toEqual([]);
+    });
+});
+
+describe("runPublish: a QA passes no finding on", () => {
+    it("Passed on by a QA: nothing is posted, the report names the entry and the destination and the exit is 3", async () => {
+        const passing = qaFinding({
+            destination: "pass-on",
+            refutation: { outcome: "not-refuted", reproduction: null },
+            publication: { state: "passed-on", stage: "external-review" },
+        });
+        const harness = await qaRound([passing]);
+        const report = await publish(harness, QA_ATTEMPT);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(report.reasons[0]).toContain(
+            "$.entries[q1] passes its finding on to external-review: a QA passes no finding on",
+        );
+        expect(posts(harness.fake.calls)).toEqual([]);
+    });
+
+    it("Doubt about a failed scenario: nothing is posted, the report names the entry and the scenario and the exit is 3", async () => {
+        const asking = doubt({
+            id: "q2",
+            reporters: [{ reviewer: "qa", ids: [] }],
+            destination: "publish",
+            scenario: { id: "s6", verdict: "failed", steps: STEPS, commit: "abc1234" },
+        });
+        const harness = await qaRound([asking]);
+        const report = await publish(harness, QA_ATTEMPT);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(report.reasons[0]).toContain(
+            "$.entries[q2] is a doubt about the failed scenario s6: a failed scenario is a finding, never a doubt",
+        );
+        expect(posts(harness.fake.calls)).toEqual([]);
+    });
+});
+
+describe("runPublish: a QA defers a finding only after its scenario passed", () => {
+    const deferred = (scenario: FindingEntry["scenario"]) =>
+        qaFinding({
+            id: "q7",
+            severity: "SUGGESTION",
+            label: "suggestion",
+            destination: "defer",
+            publication: { state: "deferred", proposedTitle: "Report a busy port in one line" },
+            ...(scenario === undefined ? {} : { scenario }),
+        });
+
+    it("Deferred with a passed scenario: its thread is published open as deferred and the exit is 0", async () => {
+        const passed = deferred({ id: "s7", verdict: "passed", steps: STEPS, commit: "abc1234" });
+        const harness = await qaRound([passed]);
+        const report = await publish(harness, QA_ATTEMPT);
+        expect(report.outcome).toBe("advance");
+        const opened = threadFor(harness.fake, "q7");
+        expect(opened?.resolved).toBe(false);
+        expect(opened?.comments[0]?.body).toContain(
+            'Status: deferred: follow-up proposed, "Report a busy port in one line"',
+        );
+    });
+
+    it("Deferred with a flaky scenario: its thread is published open as deferred and the exit is 0", async () => {
+        const flaky = deferred({ id: "s8", verdict: "flaky", steps: STEPS, commit: "abc1234" });
+        const harness = await qaRound([flaky]);
+        const report = await publish(harness, QA_ATTEMPT);
+        expect(report.outcome).toBe("advance");
+        const opened = threadFor(harness.fake, "q7");
+        expect(opened?.resolved).toBe(false);
+        expect(opened?.comments[0]?.body).toContain(
+            'Status: deferred: follow-up proposed, "Report a busy port in one line"',
+        );
+    });
+
+    it("Deferred with a failed scenario: nothing is posted, the report names the entry and the scenario and the exit is 3", async () => {
+        const failed = deferred({ id: "s6", verdict: "failed", steps: STEPS, commit: "abc1234" });
+        const harness = await qaRound([failed]);
+        const report = await publish(harness, QA_ATTEMPT);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(report.reasons[0]).toContain(
+            "$.entries[q7] is deferred, but its scenario s6 ended failed: a QA defers a surviving finding only when its scenario ended passed, flaky or pre-existing; fix it or block on it",
+        );
+        expect(posts(harness.fake.calls)).toEqual([]);
+    });
+
+    it("Deferred with no scenario: nothing is posted, the report names the entry and the exit is 3", async () => {
+        const { scenario: _dropped, ...unnamed } = deferred(undefined);
+        const harness = await qaRound([unnamed]);
+        const report = await publish(harness, QA_ATTEMPT);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(report.reasons[0]).toContain("$.entries[q7] is deferred and names no scenario");
+        expect(posts(harness.fake.calls)).toEqual([]);
     });
 });
 

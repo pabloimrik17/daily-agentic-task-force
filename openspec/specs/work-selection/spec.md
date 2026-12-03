@@ -107,7 +107,7 @@ For GitHub, the step SHALL read each task's sub-issues as its children, open unl
 
 ### Requirement: Next stage of a task
 
-The next stage of a task SHALL be the stage label it carries: `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up` or `ready-to-merge`. A task without a stage label has no next stage and is excluded under classification. The supported stages SHALL be `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `external-review` and `ready-to-merge`; a task whose next stage is any other is excluded as an unsupported stage.
+The next stage of a task SHALL be the stage label it carries: `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up` or `ready-to-merge`. A task without a stage label has no next stage and is excluded under classification. The supported stages SHALL be `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` and `ready-to-merge`; a task whose next stage is any other is excluded as an unsupported stage.
 
 #### Scenario: grill-me task
 
@@ -134,6 +134,11 @@ The next stage of a task SHALL be the stage label it carries: `grill-me`, `propo
 - **WHEN** a task carries `personal`, `AFK` and `code-review`
 - **THEN** its next stage is `code-review`, which is supported
 
+#### Scenario: Task ready for QA
+
+- **WHEN** a task carries `personal`, `HITL` and `qa`
+- **THEN** its next stage is `qa`, which is supported
+
 #### Scenario: Task waiting for external review
 
 - **WHEN** a task carries `personal`, `HITL` and `external-review`
@@ -141,8 +146,8 @@ The next stage of a task SHALL be the stage label it carries: `grill-me`, `propo
 
 #### Scenario: Task in a stage declared later
 
-- **WHEN** a task carries `personal`, `AFK` and one of `qa` or `wrap-up`
-- **THEN** its next stage is that label, which is not supported
+- **WHEN** a task carries `personal`, `AFK` and `wrap-up`
+- **THEN** its next stage is `wrap-up`, which is not supported
 
 #### Scenario: Task ready to merge
 
@@ -432,7 +437,7 @@ In an iteration of the loop, a candidate whose slot kind is full SHALL be exclud
 
 ### Requirement: Most advanced stage first
 
-Before the choice, the step SHALL keep only the candidates whose next stage is the most advanced among the candidates, in the order of the stage labels of the label contract: `grill-me`, then `proposal`, then `implement`, then `verify`, then `code-review`, then `external-review`, then `ready-to-merge`. The other candidates SHALL be set aside for this run and reported as such. The rule SHALL apply whatever the scope of the candidates, in a run and in an iteration.
+Before the choice, the step SHALL keep only the candidates whose next stage is the most advanced among the candidates, in the order of the stage labels of the label contract: `grill-me`, then `proposal`, then `implement`, then `verify`, then `code-review`, then `qa`, then `external-review`, then `ready-to-merge`. The other candidates SHALL be set aside for this run and reported as such. The rule SHALL apply whatever the scope of the candidates, in a run and in an iteration.
 
 #### Scenario: Proposal over grill
 
@@ -468,6 +473,16 @@ Before the choice, the step SHALL keep only the candidates whose next stage is t
 
 - **WHEN** one candidate is in `code-review` and one in `external-review`
 - **THEN** only the `external-review` candidate is kept, and the `code-review` candidate is set aside
+
+#### Scenario: QA before code review
+
+- **WHEN** one candidate is in `code-review` and one in `qa`
+- **THEN** only the `qa` candidate is kept, and the `code-review` candidate is set aside
+
+#### Scenario: External review before QA
+
+- **WHEN** one candidate is in `qa` and one in `external-review`
+- **THEN** only the `external-review` candidate is kept, and the `qa` candidate is set aside
 
 #### Scenario: Waiting task does not hold the others back
 

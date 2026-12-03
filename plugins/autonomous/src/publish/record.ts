@@ -3,6 +3,7 @@
 // mode refuses the whole record, naming every entry and field at fault, before it posts anything.
 
 import { parseAttemptId } from "../attempts/record.ts";
+import type { Verdict } from "../qa-comment/record.ts";
 import type { Result } from "../result.ts";
 import { skippedReviewer } from "../review-team/plan-file.ts";
 import { integerAtLeast, location, nonEmpty, oneLine } from "../review-team/schema.ts";
@@ -70,6 +71,26 @@ const PUBLICATION_STATES = [
     "none",
 ] as const satisfies readonly PublicationState[];
 
+// The QA scenario that tried a QA's entry (spec finding-threads, "A QA publishes its findings as
+// finding threads" and "A QA accounts for the threads addressed to it"): only a `qa` attempt's
+// record names one.
+interface EntryScenario {
+    id: string;
+    verdict: Verdict;
+    steps: string[];
+    commit: string; // the commit the scenario ran on
+    followUp?: string; // a flaky scenario's proposed follow-up task, as qa.json's finding.followUp
+}
+
+const SCENARIO_VERDICTS = [
+    "passed",
+    "flaky",
+    "failed",
+    "not run",
+    "skipped",
+    "pre-existing",
+] as const satisfies readonly Verdict[];
+
 interface EntryBase {
     id: string;
     round: number; // 1 is the stage's round; 2.. are human rounds
@@ -80,6 +101,7 @@ interface EntryBase {
     reason: string;
     publication: Publication;
     thread: string | null; // the node id of the existing thread this entry continues
+    scenario?: EntryScenario;
 }
 
 export interface FindingEntry extends EntryBase {
@@ -219,6 +241,26 @@ function deferred(value: Json, path: string): Publication {
     return { state: "deferred", proposedTitle: oneLine(value, "proposedTitle", path) };
 }
 
+function entryScenario(value: Json, key: string, path: string): EntryScenario {
+    const at = `${path}.${key}`;
+    const parent = object(value[key], at);
+    rejectUnknownKeys(parent, ["id", "verdict", "steps", "commit", "followUp"], at);
+    const steps = stringArray(parent, "steps", at);
+    if (steps.length === 0) {
+        throw new ParseError(`${at}.steps must name at least one step`);
+    }
+    const id = matching(parent, "id", at, ID, "made of [A-Za-z0-9._-]");
+    const verdict = choice(parent, "verdict", at, SCENARIO_VERDICTS);
+    const commit = matching(parent, "commit", at, COMMIT, "a commit id");
+    const followUp = optional(parent, "followUp", at, oneLine);
+    if (followUp !== undefined && verdict !== "flaky") {
+        throw new ParseError(
+            `${at}.followUp is only for a flaky scenario, and this one is ${verdict}`,
+        );
+    }
+    return { id, verdict, steps, commit, ...(followUp === undefined ? {} : { followUp }) };
+}
+
 function publication(parent: Json, path: string): Publication {
     const at = `${path}.publication`;
     const value = object(parent.publication, at);
@@ -236,6 +278,7 @@ const COMMON_READERS: Readonly<Record<string, FieldReader>> = {
     reason: (parent, path) => nonEmpty(parent, "reason", path),
     publication,
     thread,
+    scenario: (parent, path) => optional(parent, "scenario", path, entryScenario),
 };
 
 const FINDING_READERS: Readonly<Record<string, FieldReader>> = {
@@ -346,13 +389,16 @@ function entry(
     for (const key of Object.keys(parent)) {
         check(errors, () => rejectUnknownKeys({ [key]: null }, ENTRY_KEYS, path));
     }
-    const fields = {
+    const fields: Record<string, unknown> = {
         ...readFields(parent, path, readers, errors),
         destination: check(errors, () => destination(parent, path, parent.kind)),
         ...kindFields(parent, path, parent.kind, errors),
     };
     if (errors.length > before) {
         return undefined;
+    }
+    if (fields.scenario === undefined) {
+        delete fields.scenario;
     }
     const inconsistent = consistency(fields, path);
     if (inconsistent !== undefined) {
@@ -437,6 +483,65 @@ function quietFaults(value: { attempt?: string; entries: RecordEntry[] }): strin
         .map(({ id }) => `$.quiet marks a quiet round, but $.entries[${id}] is sent to fix`);
 }
 
+// Spec finding-threads, "A QA passes no finding on" and "A QA defers a finding only after its
+// scenario passed": a QA fixes a finding, is blocked by it or defers it, a failed scenario is a
+// finding, never a doubt, and a deferred finding names a scenario that ended in
+// DEFERRABLE_VERDICTS. Only a QA's entry names the scenario that tried it.
+function stageFaults(value: { attempt?: string; entries: RecordEntry[] }): string[] {
+    const qa = parseAttemptId(value.attempt ?? "")?.stage === "qa";
+    return value.entries.flatMap((item) =>
+        qa
+            ? [...passedOnByQa(item), ...doubtOnFailure(item), ...deferredByQa(item)]
+            : scenarioOutsideQa(item),
+    );
+}
+
+function passedOnByQa({ id, publication }: RecordEntry): string[] {
+    return publication.state === "passed-on"
+        ? [
+              `$.entries[${id}] passes its finding on to ${publication.stage}: a QA passes no finding on; fix it, block on it or defer it to a follow-up task`,
+          ]
+        : [];
+}
+
+function doubtOnFailure({ id, kind, scenario }: RecordEntry): string[] {
+    return kind === "doubt" && scenario?.verdict === "failed"
+        ? [
+              `$.entries[${id}] is a doubt about the failed scenario ${scenario.id}: a failed scenario is a finding, never a doubt; fix it, block on it, or record it pre-existing when it fails the same on the base`,
+          ]
+        : [];
+}
+
+// The verdicts of the scenario that let a QA defer a surviving finding. The record does not
+// know the stage's severity floor, so the rule holds for every deferred finding of a QA; a
+// pre-existing one fails the same on the base, whatever its severity, and a flaky scenario
+// already leaves qa with a follow-up task of its own.
+const DEFERRABLE_VERDICTS: readonly Verdict[] = ["passed", "flaky", "pre-existing"];
+const DEFERRABLE = `${DEFERRABLE_VERDICTS.slice(0, -1).join(", ")} or ${DEFERRABLE_VERDICTS.at(-1)}`;
+
+// Only a surviving finding is deferred: a refuted one is published as `none`.
+function deferredByQa({ id, publication, scenario }: RecordEntry): string[] {
+    if (publication.state !== "deferred") {
+        return [];
+    }
+    if (scenario === undefined) {
+        return [
+            `$.entries[${id}] is deferred and names no scenario: a QA defers a surviving finding only when the scenario that tried it ended ${DEFERRABLE}; name that scenario, or fix it or block on it`,
+        ];
+    }
+    return DEFERRABLE_VERDICTS.includes(scenario.verdict)
+        ? []
+        : [
+              `$.entries[${id}] is deferred, but its scenario ${scenario.id} ended ${scenario.verdict}: a QA defers a surviving finding only when its scenario ended ${DEFERRABLE}; fix it or block on it`,
+          ];
+}
+
+function scenarioOutsideQa({ id, scenario }: RecordEntry): string[] {
+    return scenario === undefined
+        ? []
+        : [`$.entries[${id}].scenario: only a QA's entry names the scenario that tried it`];
+}
+
 function record(
     input: unknown,
     errors: string[],
@@ -458,6 +563,7 @@ function record(
     if (marked !== undefined) {
         errors.push(...quietFaults(value));
     }
+    errors.push(...stageFaults(value));
     const read = marked === undefined ? value : { ...value, quiet: marked };
     return errors.length === 0 ? (read as FindingsRecord) : undefined;
 }

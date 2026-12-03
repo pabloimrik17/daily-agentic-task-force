@@ -281,7 +281,7 @@ describe("selectCandidates", () => {
         { labels: ["grill-me", "taken"], reason: "classification" },
         { labels: ["personal", "grill-me", "taken"], reason: "taken" },
         { labels: ["personal", "grill-me"], reason: "labelled-this-run", labelled: true },
-        { labels: ["personal", "AFK", "qa"], reason: "unsupported-stage" },
+        { labels: ["personal", "AFK", "wrap-up"], reason: "unsupported-stage" },
         { labels: ["personal", "grill-me"], reason: "blocked", blocked: true },
     ])("never reads detail for $reason", async ({ labels, reason, labelled, blocked }) => {
         const task = workTask("linear", "TEST-1", labels, {
@@ -341,6 +341,15 @@ describe("selectCandidates", () => {
         });
     });
 
+    it("Task ready for QA: is a candidate, not excluded as an unsupported stage", async () => {
+        const task = workTask("linear", "TEST-1", ["personal", "HITL", "qa"]);
+
+        expect(await evaluate([task])).toMatchObject({
+            ok: true,
+            value: { candidates: [{ task, autonomy: "HITL", stage: "qa" }], excluded: [] },
+        });
+    });
+
     it("Task ready to merge: is a candidate, not excluded as an unsupported stage", async () => {
         const task = workTask("linear", "TEST-1", ["personal", "AFK", "ready-to-merge"]);
 
@@ -353,7 +362,7 @@ describe("selectCandidates", () => {
         });
     });
 
-    it.each(["qa", "wrap-up"])(
+    it.each(["wrap-up"])(
         "Task in a stage declared later: %s is excluded as an unsupported stage",
         async (stage) => {
             const task = workTask("linear", "TEST-1", ["personal", "AFK", stage]);

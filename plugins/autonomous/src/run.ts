@@ -61,6 +61,12 @@ import { runPublish } from "./publish/publish.ts";
 import { renderPublishJson, renderPublishText, unconfiguredPublish } from "./publish/report.ts";
 import { updateWalkthrough } from "./publish/walkthrough.ts";
 import { renderPersistJson, renderPersistText, unconfiguredPersist } from "./persist/report.ts";
+import { runQaComment } from "./qa-comment/mode.ts";
+import {
+    renderQaCommentJson,
+    renderQaCommentText,
+    unconfiguredQaComment,
+} from "./qa-comment/report.ts";
 import { ghPullRequests } from "./pull-request/github.ts";
 import { runPullRequest } from "./pull-request/mode.ts";
 import type { PullRequestsFactory } from "./pull-request/port.ts";
@@ -205,6 +211,9 @@ function dispatch(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promis
 }
 
 function dispatchRest(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
+    if (args.qaComment !== undefined) {
+        return runQaCommentMode(args.qaComment, args, deps);
+    }
     if (args.answers.length > 0) {
         return runAnswers(args, steps, deps);
     }
@@ -747,6 +756,32 @@ async function runPublishMode(attempt: AttemptId, args: RunArgs, deps: MainDeps)
     };
     const report = await runPublish(attempt, publishDeps, startedAt);
     deps.stdout(args.json ? renderPublishJson(report) : renderPublishText(report));
+    return exitCodeFor(report.outcome);
+}
+
+// Design D6 of add-qa-stage: no run lock, as publish mode; it writes only the comment's body and
+// its receipt beside the attempt record, never the record.
+async function runQaCommentMode(
+    attempt: AttemptId,
+    args: RunArgs,
+    deps: MainDeps,
+): Promise<number> {
+    const startedAt = deps.now();
+    const load = modeConfig(args, deps, (path, error) =>
+        renderQaCommentJson(unconfiguredQaComment(attempt, path, error, startedAt)),
+    );
+    if (load === null) {
+        return exitCodeFor("not-evaluable");
+    }
+    const qaCommentDeps = {
+        config: load.config,
+        state: resolveStateDir(deps.env),
+        pullRequests: deps.pullRequests,
+        git: deps.git,
+        home: deps.env.HOME ?? homedir(),
+    };
+    const report = await runQaComment(attempt, qaCommentDeps, startedAt);
+    deps.stdout(args.json ? renderQaCommentJson(report) : renderQaCommentText(report));
     return exitCodeFor(report.outcome);
 }
 
