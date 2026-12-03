@@ -65,9 +65,15 @@ export const ALL_PASSED: CheckRun[] = [
 
 let next = 0;
 
-export function comment(author: string, body: string, createdAt = COMMITTED_AT): ThreadComment {
+export function comment(
+    author: string,
+    body: string,
+    createdAt = COMMITTED_AT,
+    association?: string,
+): ThreadComment {
     next += 1;
-    return { id: `c${next}`, body, url: `https://example.test/pull/7#c${next}`, author, createdAt };
+    const url = `https://example.test/pull/7#c${next}`;
+    return { id: `c${next}`, body, url, author, createdAt, ...(association && { association }) };
 }
 
 export function thread(

@@ -37,6 +37,7 @@ export interface ThreadComment {
     body: string;
     url: string;
     author: string; // login; empty when the account is gone
+    association?: string; // GitHub's authorAssociation; absent means untrusted (src/trust.ts)
     createdAt: string; // ISO 8601
 }
 
@@ -161,6 +162,7 @@ export interface CheckRun {
 export interface Review {
     id: string; // the GraphQL node id, which is what `dismiss` takes (not the REST number)
     author: string; // login as the API gives it; compare with a review bot's through review-bots/identify.ts
+    association?: string; // the reviewer's authorAssociation; absent means untrusted (src/trust.ts)
     state: string; // APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED or PENDING
     commit: string | null; // the commit it was left on
     body: string;

@@ -13,7 +13,7 @@
 
 ## 3. Trusted authors
 
-- [ ] 3.1 Read `authorAssociation` for every review thread comment and review in the pull-request port and its GitHub adapter, update the fixtures, and add the trust predicate: `OWNER`, `MEMBER` or `COLLABORATOR`, or a configured review bot by login (design D2). Verify with `github.test.ts` on a fake `Exec` and unit tests of the predicate, one per association.
+- [x] 3.1 Read `authorAssociation` for every review thread comment and review in the pull-request port and its GitHub adapter, update the fixtures, and add the trust predicate: `OWNER`, `MEMBER` or `COLLABORATOR`, or a configured review bot by login (design D2). Verify with `github.test.ts` on a fake `Exec` and unit tests of the predicate, one per association.
 
 ## 4. The round machinery, keyed by stage
 
