@@ -1570,6 +1570,11 @@ describe("selectCandidates: a no-loop task in ready-to-merge", () => {
 
         expect(found).toMatchObject({ value: { excluded: [{ reason: "no-loop" }] } });
         expect(detail).toHaveBeenCalledTimes(1);
+
+        const unlabelled = workTask("linear", "M-1", LABELS.slice(0, -1));
+        expect(await evaluate([unlabelled], { detail, merge: open })).toMatchObject({
+            value: { candidates: [{ stage: "ready-to-merge" }], excluded: [] },
+        });
     });
 
     it("A read that fails is an error, as for a task without the label", async () => {
