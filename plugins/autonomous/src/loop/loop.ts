@@ -182,14 +182,24 @@ function announcement(check: UpdateCheck, memory: LoopMemory, at: Date, time: st
     return [restartNotice(time, check.running.version ?? "unknown", next.installed ?? "unknown")];
 }
 
-// The check's detail lines, then its restart or held line.
-function checkNotices(check: UpdateCheck, memory: LoopMemory, at: Date, time: string): string[] {
+interface CheckNotices {
+    details: string[];
+    announced: string[]; // the restart or held line, recorded after every detail line
+}
+
+const NO_CHECK: CheckNotices = { details: [], announced: [] };
+
+function checkNotices(
+    check: UpdateCheck,
+    memory: LoopMemory,
+    at: Date,
+    time: string,
+): CheckNotices {
     noteOther(check, memory, at);
-    return [
-        ...failureLines(check, memory),
-        ...skippedLines(check, memory),
-        ...announcement(check, memory, at, time),
-    ];
+    return {
+        details: [...failureLines(check, memory), ...skippedLines(check, memory)],
+        announced: announcement(check, memory, at, time),
+    };
 }
 
 // Design D1, D6 of add-task-loop: a task loop's reason to end, which goes before the stop before
@@ -230,15 +240,17 @@ async function iteration(io: LoopIo, stop: AbortSignal, memory: LoopMemory): Pro
     const check = stop.aborted || end !== null ? null : await runCheck(io, memory);
     const ended = io.now();
     const time = io.formatTime(ended);
-    const updates = check === null ? [] : checkNotices(check, memory, ended, time);
+    const updates = check === null ? NO_CHECK : checkNotices(check, memory, ended, time);
     const next = await after(io, memory, ended, report, end);
     const times = { ended: time, next: io.formatTime(new Date(ended.getTime() + next.waitMs)) };
     // A stop asked during the check records none of its lines: a restart line would have the
     // relay start the stopping loop again. The next start checks anew.
-    const told = stop.aborted ? [] : updates;
+    const told = stop.aborted ? NO_CHECK : updates;
+    // Design D5: the no-loop line follows every other detail line, the check's included.
+    const last = [...told.details, ...noLoopLines(report, memory)];
     await appendNotices(io.state, [
-        ...iterationNotices(report, stuck.notices, times, noLoopLines(report, memory)),
-        ...told,
+        ...iterationNotices(report, stuck.notices, times, last),
+        ...told.announced,
     ]);
     return next;
 }

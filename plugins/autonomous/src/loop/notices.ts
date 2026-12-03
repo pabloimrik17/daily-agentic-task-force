@@ -151,12 +151,13 @@ export function noLoopNotice(report: RunReport): string[] | null {
 }
 
 // The summary line first, then the detail lines; `stuck` are the lines stuckNotices made and
-// `noLoop` the line noLoopNotice made, when this iteration tells it.
+// `last` the detail lines that follow them: the update check's, then the line noLoopNotice made,
+// when this iteration tells it.
 export function iterationNotices(
     report: RunReport,
     stuck: readonly string[],
     times: NoticeTimes,
-    noLoop: readonly string[] = [],
+    last: readonly string[] = [],
 ): string[] {
     const attempts = stepData<ReconcileData>(report, "reconcile")?.attempts ?? [];
     return [
@@ -164,7 +165,7 @@ export function iterationNotices(
         ...attempts.flatMap((attempt) => [...finalised(attempt), ...retained(attempt)]),
         ...newlyMarked(report),
         ...stuck,
-        ...noLoop,
+        ...last,
     ].map(oneLine);
 }
 
