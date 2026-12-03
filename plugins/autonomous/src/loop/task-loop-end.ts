@@ -93,8 +93,16 @@ const unclassified: Row = (pass) =>
 const marked: Row = (pass) =>
     excludedAs(pass, "triage-me") ? "needs you: marked triage-me" : null;
 
-const split: Row = (pass) =>
-    excludedAs(pass, "split") ? `split into ${detailOf(pass) ?? "its subtasks"}` : null;
+// A split parent names its open subtasks; with none named, every subtask is closed.
+const split: Row = (pass) => {
+    if (!excludedAs(pass, "split")) {
+        return null;
+    }
+    const subtasks = detailOf(pass);
+    return subtasks === null
+        ? "split; every subtask closed, ready to close"
+        : `split into ${subtasks}`;
+};
 
 // An open attempt or a pending cleanup of the task holds `taken` too: only one is left to
 // someone else.

@@ -983,17 +983,17 @@ loop records its stop line, releases its lock and exits with 0:
 <time> ■ loop stopped: <source>:<id> <why>
 ```
 
-| The report shows                                                                                                                 | The why                                                                   |
-| -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| An attempt of the task is retained                                                                                               | `needs you: <attempt id> retained: <reason>`                              |
-| The task is not an open task and no attempt of it is open in the state directory                                                 | `is not an open task`                                                     |
-| Its pull request was merged by hand                                                                                              | `merged by hand`                                                          |
-| Its next stage has no implementation                                                                                             | `reached <stage>, which has no stage yet`                                 |
-| It lacks a label group and no attempt of it is open in the state directory                                                       | `needs you: <the groups it lacks>`                                        |
-| It carries `triage-me`                                                                                                           | `needs you: marked triage-me`                                             |
-| It is split                                                                                                                      | `split into <subtask refs>`; `split into its subtasks` when none is named |
-| It carries `taken` and no attempt of it is open in the state directory                                                           | `taken by someone else`                                                   |
-| No repository, repository prerequisites or prerequisites fail, or its prerequisites could not be read in two iterations in a row | `needs you: <reason>`                                                     |
+| The report shows                                                                                                                 | The why                                                                                      |
+| -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| An attempt of the task is retained                                                                                               | `needs you: <attempt id> retained: <reason>`                                                 |
+| The task is not an open task and no attempt of it is open in the state directory                                                 | `is not an open task`                                                                        |
+| Its pull request was merged by hand                                                                                              | `merged by hand`                                                                             |
+| Its next stage has no implementation                                                                                             | `reached <stage>, which has no stage yet`                                                    |
+| It lacks a label group and no attempt of it is open in the state directory                                                       | `needs you: <the groups it lacks>`                                                           |
+| It carries `triage-me`                                                                                                           | `needs you: marked triage-me`                                                                |
+| It is split                                                                                                                      | `split into <subtask refs>`; `split; every subtask closed, ready to close` when none is open |
+| It carries `taken` and no attempt of it is open in the state directory                                                           | `taken by someone else`                                                                      |
+| No repository, repository prerequisites or prerequisites fail, or its prerequisites could not be read in two iterations in a row | `needs you: <reason>`                                                                        |
 
 A merge by hand whose finish failed, closing the task or removing `ready-to-merge`, does not end it: the next iteration tries the finish again. The `: <reason>` of a retained attempt is dropped when none is known. A stage label with no stage behind it reads as `reached <stage>, which has no stage yet`, and a missing group list as `needs you: lacks a label group`. A task
 that is closed, that no enabled source lists and that belongs to a disabled
