@@ -164,8 +164,15 @@ export function acquireLock(state: string, pid?: number, now?: Date): Promise<Lo
     return acquireLockAt(lockFile(state, RUN_LOCK), pid, now);
 }
 
-export function acquireLoopLock(state: string, pid?: number, now?: Date): Promise<LockResult> {
-    return acquireLockAt(lockFile(state, LOOP_LOCK), pid, now, "loop");
+// `holder` names who holds it in a refusal: a task loop is "task loop of <source>:<id>" (design D2
+// of add-task-loop).
+export function acquireLoopLock(
+    state: string,
+    pid?: number,
+    now?: Date,
+    holder: string = "loop",
+): Promise<LockResult> {
+    return acquireLockAt(lockFile(state, LOOP_LOCK), pid, now, holder);
 }
 
 // True while a live process holds the loop lock; never writes.
@@ -176,7 +183,7 @@ export async function loopIsAlive(state: string, now: Date = new Date()): Promis
 
 export type LoopLockRead =
     | { kind: "none" }
-    | { kind: "alive"; pid: number }
+    | { kind: "alive"; pid: number; startedAt: string }
     | { kind: "dead"; pid: number }
     | { kind: "ownerless" };
 
@@ -190,6 +197,6 @@ export async function readLoopLock(state: string): Promise<LoopLockRead> {
     if (seen.owner === null) {
         return { kind: "ownerless" };
     }
-    const { pid } = seen.owner;
-    return { kind: isAlive(pid) ? "alive" : "dead", pid };
+    const { pid, startedAt } = seen.owner;
+    return isAlive(pid) ? { kind: "alive", pid, startedAt } : { kind: "dead", pid };
 }

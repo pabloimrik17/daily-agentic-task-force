@@ -408,7 +408,7 @@ describe("selectCandidates", () => {
                         id: task.id,
                         title: task.title,
                         reason: "classification",
-                        detail: null,
+                        detail: "scope",
                         stuck: false,
                         scope: null,
                     },
@@ -441,7 +441,7 @@ describe("selectCandidates", () => {
                         id: "owner/repo#1",
                         title: "Synthetic issue",
                         reason: "split",
-                        detail: null,
+                        detail: "github:ghrecon-ec0359/sv-issues#10, github:ghrecon-ec0359/sv-issues#11",
                         stuck: false,
                         scope: "personal",
                     },
@@ -1067,7 +1067,7 @@ describe("selectCandidates: the repository", () => {
 
         expect(await evaluate([task], { workspace: workspace() })).toMatchObject({
             ok: true,
-            value: { excluded: [{ reason: "blocked", detail: null, stuck: false }] },
+            value: { excluded: [{ reason: "blocked", detail: "B-0", stuck: false }] },
         });
     });
 
@@ -1310,6 +1310,31 @@ describe("selectCandidates: ready to merge", () => {
 
         expect(await evaluate([closed], { merge: askedLater })).toEqual(empty);
         expect(await evaluate([closed], {})).toEqual(empty);
+    });
+
+    it("Finish left to a task loop: a closed task a live task loop follows is left out, and the check never runs", async () => {
+        const closed = { ...merging, closed: true };
+        const checked: string[] = [];
+        const merge: MergeCheck = (task) => {
+            checked.push(task.id);
+            return Promise.resolve({
+                ok: true,
+                value: { kind: "merged", detail: "pull request #12 is merged" },
+            });
+        };
+        const followed = [
+            { task: "linear:M-1" as const, dir: "/state/task-loops/linear-M-1", pid: 42 },
+        ];
+
+        expect(await evaluate([closed], { merge, followed })).toEqual({
+            ok: true,
+            value: { candidates: [], excluded: [], readyToClose: [] },
+        });
+        expect(checked).toEqual([]);
+        expect(await evaluate([closed], { merge })).toMatchObject({
+            ok: true,
+            value: { excluded: [{ id: "M-1", reason: "merged" }] },
+        });
     });
 
     it("Finish left to an open attempt: a closed task an attempt holds is left out, and the check never runs", async () => {

@@ -20,6 +20,7 @@ import {
 import {
     attempt,
     launched,
+    launchWaited,
     reconciled,
     report,
     selected,
@@ -239,6 +240,15 @@ describe("iterationNotices summary line", () => {
         const dry = { ...step, data: { ...(data as object), attempt: null } };
         expect(summary(report("advance", [reconciled([]), dry]))).toBe(
             "10:40 ⏸ nothing to launch: launch: launched · next 10:50",
+        );
+    });
+
+    it("names every open blocker of a task loop's task that waits (scenario Open blocker)", () => {
+        const blocked = launchWaited("linear:DOT-120 is excluded: blocked by DOT-119, DOT-118", {
+            waited: "excluded",
+        });
+        expect(summary(report("wait", [reconciled([]), blocked]))).toBe(
+            "10:40 ⏸ nothing to launch: launch: linear:DOT-120 is excluded: blocked by DOT-119, DOT-118 · next 10:50",
         );
     });
 
@@ -562,6 +572,14 @@ describe("a notice is one line", () => {
             "10:40 ✖ not evaluable: select: cannot read [31m/repo[0m prerequisites · next 10:50",
         );
         expect(summary).not.toMatch(/\p{Cc}/u);
+    });
+
+    it("flattens a task loop's long stop reason into one line (design D11 of add-task-loop)", () => {
+        const why = `needs you: linear:DOT-120:implement:1 retained: ${"session exited ".repeat(20)}\nwith code 1`;
+        const line = stopNotice("11:02", `linear:DOT-120 ${why}`);
+        expect(line.startsWith("11:02 ■ loop stopped: linear:DOT-120 needs you:")).toBe(true);
+        expect(line).not.toMatch(/[\r\n]/);
+        expect(line.endsWith("session exited with code 1")).toBe(true);
     });
 
     it("flattens the line breaks of the stop reason", () => {

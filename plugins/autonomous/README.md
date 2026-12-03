@@ -52,7 +52,7 @@ detect a change: version 2 names the label groups `scope`, `autonomy` and
 The plugin's terms (step, stage, work unit, machine scope, taken task,
 candidate, attempt, managed session, stage contract, workspace, result marker,
 retained attempt, pending cleanup, run lock, handoff, question, round, answer
-mode, update check, loop restart, update hold) are defined in [`GLOSSARY.md`](GLOSSARY.md).
+mode, update check, loop restart, update hold, task loop) are defined in [`GLOSSARY.md`](GLOSSARY.md).
 [ADR 0001](docs/adr/0001-properties-persist-stages-replace.md) records the
 label model of DOT-110: properties persist, stages replace. The
 [label contract](#the-label-contract) implements it, and the
@@ -83,6 +83,8 @@ external review. [ADR
 QA evidence lives in a pull request comment. [ADR
 0010](docs/adr/0010-the-relaying-session-restarts-the-loop.md) records why
 the session that relays the loop restarts it when a new version is installed.
+[ADR 0011](docs/adr/0011-task-loops-run-beside-the-loop.md) records why task
+loops run beside the loop instead of being the loop limited to one task.
 
 ## Install
 
@@ -193,7 +195,7 @@ adding the Linear CLI there is tracked as DOT-82 sub-issue 7.
 /autonomous:run [--force] [--json] [--apply] [--no-handoff]
 /autonomous:run --task <source>:<id> [--stage <stage>] [--force] [--json] [--apply] [--no-handoff]
 /autonomous:run --bootstrap-labels [--json]
-/autonomous:run --triage-questions [--json]
+/autonomous:run --triage-questions [--task <source>:<id>] [--json]
 /autonomous:run --apply --answer <id>=<value>[,<value>]... [--json]
 /autonomous:run --apply --discard <attempt-id|source:id> [--release-workspace] [--json]
 /autonomous:run --apply --transition <source>:<task> [--from <stage>] [--json]
@@ -203,11 +205,13 @@ adding the Linear CLI there is tracked as DOT-82 sub-issue 7.
 /autonomous:run --apply --publish <attempt-id> [--json]
 /autonomous:run --apply --qa-comment <attempt-id> [--json]
 /autonomous:loop [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>]
-/autonomous:loop-stop
-/autonomous:loop-restart [--no-handoff] [--next <m>] [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>]
+/autonomous:loop --task <source>:<id> [--apply] [--force] [--json] [--interval <minutes>]
+/autonomous:loop-stop [--task <source>:<id>]
+/autonomous:loop-restart [--no-handoff] [--next <m>] [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>] [--task <source>:<id>]
 bun src/run.ts --update-check [--apply] [--accept-hold <id>[,<id>]...] [--json]
-bun src/run.ts --restart-loop [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>]
-bun src/run.ts --notices <n>
+bun src/run.ts --restart-loop [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>] [--task <source>:<id>]
+bun src/run.ts --stop-loop [--task <source>:<id>]
+bun src/run.ts --notices <n> [--task <source>:<id>]
 ```
 
 The plugin has four commands: `/autonomous:run`, `/autonomous:loop`,
@@ -222,9 +226,9 @@ step runner.
 | `--no-handoff`                      | Emit no handoff; the questions stay in the step's report. For runs with no human present; the unattended way is the [loop](#the-loop). Not combined with `--bootstrap-labels`, `--answer`, `--transition` or `--persist`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `--answer <id>=<value>[,<value>]`   | [Answer mode](#answer-mode): apply the answer to the question `<id>` and exit, running no step. Repeat it once per question. Only combines with `--apply` and `--json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `--bootstrap-labels`                | Run only the label bootstrap and exit. Only combines with `--json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `--triage-questions`                | [Triage questions mode](#triage-questions-mode): read the tasks marked `triage-me` and list their questions, running no step and writing nothing. Only combines with `--json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `--task <source>:<id>`              | Give that task to `launch` instead of running `label-triage` and `select`. `<source>` is `linear`, `beads` or `github`, split at the first `:`. Given once. Not combined with `--bootstrap-labels`, `--answer`, `--discard`, `--transition` or `--persist`. See [The supplied task](#the-supplied-task)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `--stage <stage>`                   | The stage `launch` runs for the supplied task. Requires `--task`. Given once. Its name is checked when the arguments are parsed: a stage that is not registered is a usage error (exit 1) that names the registered stages                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `--triage-questions`                | [Triage questions mode](#triage-questions-mode): read the tasks marked `triage-me` and list their questions, running no step and writing nothing. Only combines with `--json` and `--task`; with `--task`, it lists only that task's questions                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `--task <source>:<id>`              | Give that task to `launch` instead of running `label-triage` and `select`. `<source>` is `linear`, `beads` or `github`, split at the first `:`. Given once. Not combined with `--bootstrap-labels`, `--answer`, `--discard`, `--transition` or `--persist`. Also combines with `--loop`, `--restart-loop`, `--stop-loop`, `--notices` and `--triage-questions`, where it names a [task loop](#the-task-loop). See [The supplied task](#the-supplied-task)                                                                                                                                                                                                                                                                                                                                                               |
+| `--stage <stage>`                   | The stage `launch` runs for the supplied task. Requires `--task`. Given once. Its name is checked when the arguments are parsed: a stage that is not registered is a usage error (exit 1) that names the registered stages. With `--loop` or `--restart-loop` it is a usage error too                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `--discard <attempt-id\|source:id>` | [Discard mode](#discard-mode): discard that attempt, or the one open attempt of that task, and exit, running no step. Requires `--apply`. Only combines with `--apply`, `--json` and `--release-workspace`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `--release-workspace`               | With `--discard`, also release the attempt's worktree. Requires `--discard`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `--transition <source>:<task>`      | [Transition mode](#transition-mode): read the task, which must carry `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` or `ready-to-merge`, and hand off the question that moves it to its next stage (for `ready-to-merge`, the merge question, whatever the autonomy), or move an `AFK` task in `proposal` to `implement`, in `implement` to `verify`, in `verify` to `code-review`, in `code-review` to `qa`, in `qa` to `external-review`, or in `external-review` to `wrap-up`, running no step. `<source>` is `linear`, `beads` or `github`, split at the first `:`. Requires `--apply`. Only combines with `--apply`, `--from` and `--json`. Given once. Not combined with `--no-handoff`, `--answer`, `--task`, `--stage`, `--discard`, `--persist` or `--bootstrap-labels` |
@@ -235,15 +239,15 @@ step runner.
 | `--publish <attempt-id>`            | [Publish mode](#publish-mode): publish the findings and the walkthrough of that open code review attempt, or the findings of that open QA attempt, as [finding threads](#finding-threads) on its pull request, or answer the threads of that open external review attempt's record, read them back and write the receipt, running no step. `<attempt-id>` is `<source>:<task>:<stage>:<n>`. Requires `--apply`. Only combines with `--apply` and `--json`. Given once                                                                                                                                                                                                                                                                                                                                                   |
 | `--qa-comment <attempt-id>`         | [QA comment mode](#qa-comment-mode): publish the QA comment of that open QA attempt on its pull request, uploading the evidence its `qa.json` names as attachments with `gh pr comment --attach`, read the comment back and write the receipt, running no step. `<attempt-id>` is `<source>:<task>:<stage>:<n>`. Requires `--apply`. Only combines with `--apply` and `--json`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `--persist <attempt-id>`            | [Persist mode](#persist-mode): save the definition and the stage summary of that open grill-me attempt, or the stage summary of that open proposal, implementation, verification, code review, QA or external review attempt, to its task and write the receipt, running no step. `<attempt-id>` is `<source>:<task>:<stage>:<n>`. Requires `--apply`. Only combines with `--apply` and `--json`. Given once                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `--loop`                            | Run an iteration of the loop, where the [slot limits](#slots-and-the-capacity-step) bind. Only combines with `--apply`, `--force`, `--json`, `--grills`, `--parallel` and `--interval`. Not combined with `--no-handoff`, `--bootstrap-labels`, `--answer`, `--task`, `--stage`, `--discard`, `--release-workspace`, `--transition`, `--persist`, `--pull-request`, `--title`, `--log`, `--notices` or `--stop-loop`                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `--grills <n>`                      | The limit of grill slots for this loop, an integer of 0 or more. Replaces `runner.grills`. Requires `--loop` or `--restart-loop`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `--parallel <n>`                    | The limit of work slots for this loop, an integer of 0 or more. Replaces `runner.parallel`. Requires `--loop` or `--restart-loop`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `--loop`                            | Run an iteration of the loop, where the [slot limits](#slots-and-the-capacity-step) bind. Only combines with `--apply`, `--force`, `--json`, `--grills`, `--parallel`, `--interval` and `--task`. With `--task` it runs an iteration of a [task loop](#the-task-loop), and only `--apply`, `--force`, `--json` and `--interval` combine with it. Not combined with `--no-handoff`, `--bootstrap-labels`, `--answer`, `--stage`, `--discard`, `--release-workspace`, `--transition`, `--persist`, `--pull-request`, `--title`, `--log`, `--notices` or `--stop-loop`                                                                                                                                                                                                                                                     |
+| `--grills <n>`                      | The limit of grill slots for this loop, an integer of 0 or more. Replaces `runner.grills`. Requires `--loop` or `--restart-loop`. Not combined with `--task`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `--parallel <n>`                    | The limit of work slots for this loop, an integer of 0 or more. Replaces `runner.parallel`. Requires `--loop` or `--restart-loop`. Not combined with `--task`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `--interval <minutes>`              | The time between two iterations, an integer of 1 or more. Replaces `runner.intervalMinutes`. Requires `--loop` or `--restart-loop`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `--notices <n>`                     | The count of notices already shown, an integer of 0 or more. Cannot be combined with any other flag. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `--stop-loop`                       | Stop the live loop: send its process one termination signal and wait up to 10 seconds. Cannot be combined with any other flag. Run by `/autonomous:loop-stop`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `--notices <n>`                     | The count of notices already shown, an integer of 0 or more. Only combines with `--task`, which selects the notices of that [task loop](#the-task-loop). Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `--stop-loop`                       | Stop the live loop: send its process one termination signal and wait up to 10 seconds. Only combines with `--task`, which stops only that [task loop](#the-task-loop). Run by `/autonomous:loop-stop`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `--update-check`                    | [The update check](#the-update-check) as a mode of its own: run one check, print its outcome line, then `root:` and a directory, and exit with 0 whatever the outcome. Only combines with `--apply`, `--json` and `--accept-hold`. Run by `/autonomous:loop --apply` and `/autonomous:loop-restart`. Turned off by `runner.updateCheckMinutes: 0`                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `--accept-hold <id>[,<id>]...`      | With `--update-check`, accept the [update holds](#update-holds) with those ids that are pending, and record them in the state directory. Requires `--update-check` and `--apply`. Given once, with no empty id. A command passes it only on a person's answer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `--restart-loop`                    | [Restart the live loop](#restarting-it) on the installed version, with the arguments it recorded. Only combines with `--apply`, `--force`, `--json`, `--grills`, `--parallel` and `--interval`; each of those given replaces the recorded one. Run by `/autonomous:loop-restart`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `--restart-loop`                    | [Restart the live loop](#restarting-it) on the installed version, with the arguments it recorded. Only combines with `--apply`, `--force`, `--json`, `--grills`, `--parallel`, `--interval` and `--task`; each of those given replaces the recorded one, and `--task` restarts only that [task loop](#the-task-loop). Run by `/autonomous:loop-restart`                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 The script can also be run directly, which is what a shell should branch on:
 
@@ -536,7 +540,8 @@ offers another version.
 The loop repeats iterations at a fixed interval. An iteration runs the steps of
 a run without a supplied task, in the same order and under the same rules, with
 the [slot limits](#slots-and-the-capacity-step) enforced and no handoff. It
-launches at most one session. The loop is the only thing the limits bind.
+launches at most one session. The loop is the only thing the limits bind. A
+[task loop](#the-task-loop), which advances one task, is not bound by them.
 
 ### Starting it
 
@@ -582,7 +587,7 @@ bun plugins/autonomous/src/run.ts --loop --apply
 The loop prints nothing to standard output. It exits with 0 when stopped, 1 on
 a runner error, and 3 when another loop is alive or the copy it runs from
 declares a pending update hold; the message on standard error names that loop
-or the hold. Only one loop runs per state directory. A manual
+or the hold. Only one loop runs per state directory; [task loops](#the-task-loop) run beside it. A manual
 `/autonomous:run` may run between two iterations, and an iteration that starts
 while a manual run holds the run lock is `not-evaluable`.
 
@@ -768,7 +773,8 @@ The lines of an update check join that write, after the others (see
 
 When the loop stops it records one line, with no next time:
 `<time> ■ loop stopped: received SIGINT`, `<time> ■ loop stopped: received SIGTERM`
-or `<time> ■ loop stopped: runner error: <message>`.
+or `<time> ■ loop stopped: runner error: <message>`. A [task loop](#the-task-loop)
+that ends by itself records `<time> ■ loop stopped: <source>:<id> <why>`.
 
 | Symbol | Line                                                                           |
 | ------ | ------------------------------------------------------------------------------ |
@@ -799,7 +805,8 @@ example, with locale `es-ES`:
 `next: <m>` with the new count, and exits with 0. While there is none and a
 loop is alive, it waits. With no live loop it first waits up to 10 seconds for
 one to start, then prints what it has, or prints `loop stopped: not running`
-and exits with 2. It takes no other flag.
+and exits with 2. It takes no other flag but `--task <source>:<id>`, which
+waits for the notices of that [task loop](#the-task-loop).
 
 ```bash
 bun plugins/autonomous/src/run.ts --notices 0
@@ -810,14 +817,14 @@ bun plugins/autonomous/src/run.ts --notices 0
 In the state directory (`$AUTONOMOUS_STATE`, else `$XDG_STATE_HOME/autonomous`,
 else `~/.local/state/autonomous`):
 
-| File             | Content                                                                                                                                                                                                                                                                                                                                      |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `loop.lock`      | The loop's pid and start time, held from start to end                                                                                                                                                                                                                                                                                        |
-| `loop.log`       | The report of every iteration with its start time, as text or, with `--json`, JSON; the only full report                                                                                                                                                                                                                                     |
-| `loop.log.1`     | The log of the previous loop; a new loop renames the log to it, so the log is bounded to two loops                                                                                                                                                                                                                                           |
-| `loop.notices`   | The notices of the current loop, one per line; emptied when a loop starts                                                                                                                                                                                                                                                                    |
-| `loop.args.json` | The arguments the live loop was started with and the plugin directory it runs from, as `{"args": [...], "root": "<directory>"}`: the flags after `--loop`, among `--apply`, `--force`, `--json`, `--grills`, `--parallel` and `--interval`. Written when the loop takes its lock, replacing an earlier loop's; read only by `--restart-loop` |
-| `loop.stuck`     | Every stuck task the loop has met, of any scope, one line per task with its exclusion and reason, and the tasks whose prerequisites could not be read once (`unreadable-once`); only stuck machine-scope ones are told; emptied when a loop starts                                                                                           |
+| File             | Content                                                                                                                                                                                                                                                                                                                                                                                       |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `loop.lock`      | The loop's pid and start time, held from start to end                                                                                                                                                                                                                                                                                                                                         |
+| `loop.log`       | The report of every iteration with its start time, as text or, with `--json`, JSON; the only full report                                                                                                                                                                                                                                                                                      |
+| `loop.log.1`     | The log of the previous loop; a new loop renames the log to it, so the log is bounded to two loops                                                                                                                                                                                                                                                                                            |
+| `loop.notices`   | The notices of the current loop, one per line; emptied when a loop starts                                                                                                                                                                                                                                                                                                                     |
+| `loop.args.json` | The arguments the live loop was started with and the plugin directory it runs from, as `{"args": [...], "root": "<directory>"}`: the flags after `--loop`, among `--apply`, `--force`, `--json`, `--grills`, `--parallel` and `--interval`. Written when the loop takes its lock, replacing an earlier loop's; read only by `--restart-loop`. A task loop also records `--task <source>:<id>` |
+| `loop.stuck`     | Every stuck task the loop has met, of any scope, one line per task with its exclusion and reason, and the tasks whose prerequisites could not be read once (`unreadable-once`); only stuck machine-scope ones are told; emptied when a loop starts                                                                                                                                            |
 
 ### Stopping it
 
@@ -946,6 +953,178 @@ start: bun '/home/user/.claude/plugins/cache/daily-agentic-task-force/autonomous
 
 The restart is a new loop, so it tells its stuck tasks again.
 
+### The task loop
+
+A task loop is a loop given one task. Each iteration advances only that task,
+as `/autonomous:run --task` would, and the task loop ends by itself once the
+task is closed or can no longer advance without a person. Several run at once,
+one per task, beside the loop, which never selects a task that a task loop
+follows ([ADR 0011](docs/adr/0011-task-loops-run-beside-the-loop.md)).
+
+**Starting it.** From an agent session:
+
+```text
+/autonomous:loop --apply --task <source>:<id>
+```
+
+```bash
+bun plugins/autonomous/src/run.ts --loop --apply --task <source>:<id>
+```
+
+The command does what `/autonomous:loop --apply` does: the update check, then
+the questions, then the start. The questions are only the task's:
+`--triage-questions --task <source>:<id>` lists its questions when it carries
+`triage-me` and none otherwise. With `Later` the task loop starts, and its first
+iteration ends it with `needs you: marked triage-me`. The command then waits for
+the task loop's notices with `--notices <n> --task <source>:<id>`, shows them
+and stops after its stop line. It reads the task from the arguments as typed and
+passes it verbatim in single quotes, because GitHub ids contain `#`.
+
+With `--task`, `--loop` combines only with `--apply`, `--force`, `--json` and
+`--interval`. `--grills` and `--parallel` with `--task`, and `--stage` with
+`--loop`, are usage errors (exit 1). Without `--apply` it runs one dry iteration
+as the loop's dry iteration does: it writes nothing, takes no loop lock (the
+run lock, yes) and no notice, and exits with the code of its outcome. Unlike a
+manual `/autonomous:run --task`, it gets reconcile's one-task filter and the
+task loop's review-bots and merge waits.
+
+After updating the plugin, run `/reload-plugins` before the first
+`/autonomous:loop --task`. A session that still holds the older command text
+starts the process but waits for notices without `--task`, so it relays the
+loop's notices, or prints `loop stopped: not running` and relays none while the
+task loop runs unseen. The task loop itself still runs and ends correctly, and
+`/autonomous:loop-stop --task` and `--notices <n> --task` from a reloaded
+session reach it.
+
+**An iteration.** It runs the steps of a run given the task (`reconcile`,
+`capacity`, `quota-gate` and `launch`) with no handoff, and launches at most one
+session, for the task's next stage. Two things differ from that run:
+
+- `reconcile` takes only the attempts of its task.
+- `launch` waits for the review bots before `external-review`, asks a merge
+  answered `Later` again `merge.askAgainIterations` iterations later, and finishes
+  a task whose pull request was merged by hand, as `select` does for the loop.
+
+The slot limits never refuse its launch, but each of its attempts occupies a
+slot that the loop counts. The interval, the log, the summary, detail and stop
+lines, the symbols and times, the update check before the start and between
+iterations, the restart and held lines, and the stop before its files are
+removed are those of the loop (see [Notices](#notices) and
+[Updating and restarting](#updating-and-restarting)). A restart line goes into
+the task loop's own notices.
+
+**When it ends.** After an iteration whose report shows one of these, the task
+loop records its stop line, releases its lock and exits with 0:
+
+```text
+<time> ■ loop stopped: <source>:<id> <why>
+```
+
+| The report shows                                                                                                                 | The why                                                                                      |
+| -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| An attempt of the task is retained                                                                                               | `needs you: <attempt id> retained: <reason>`                                                 |
+| The task is not an open task and no attempt of it is open in the state directory                                                 | `is not an open task`                                                                        |
+| Its pull request was merged by hand                                                                                              | `merged by hand`                                                                             |
+| Its next stage has no implementation                                                                                             | `reached <stage>, which has no stage yet`                                                    |
+| It lacks a label group and no attempt of it is open in the state directory                                                       | `needs you: <the groups it lacks>`                                                           |
+| It carries `triage-me`                                                                                                           | `needs you: marked triage-me`                                                                |
+| It is split                                                                                                                      | `split into <subtask refs>`; `split; every subtask closed, ready to close` when none is open |
+| It carries `taken` and no attempt of it is open in the state directory                                                           | `taken by someone else`                                                                      |
+| No repository, repository prerequisites or prerequisites fail, or its prerequisites could not be read in two iterations in a row | `needs you: <reason>`                                                                        |
+
+A merge by hand whose finish failed, closing the task or removing `ready-to-merge`, does not end it: the next iteration tries the finish again. The `: <reason>` of a retained attempt is dropped when none is known. A stage label with no stage behind it reads as `reached <stage>, which has no stage yet`, and a missing group list as `needs you: lacks a label group`. A task
+that is closed, that no enabled source lists and that belongs to a disabled
+source all read as `is not an open task`. The reasons are the report's own text,
+so `/autonomous:run --task` given the same task at the same moment reports the
+same reason, except `merged by hand`: only a task loop finishes a merge by hand.
+A task loop restarted after an unreadable read starts that count from nothing. For example:
+
+```text
+11:02 ■ loop stopped: linear:DOT-120 needs you: linear:DOT-120:implement:1 retained: session exited
+```
+
+Until the `wrap-up` stage exists, every task loop ends after the external review,
+and its stop line names `wrap-up`. Move the task on by hand and start the task
+loop again for `ready-to-merge`.
+
+**What keeps it waiting.** Any other `wait` or `not-evaluable` does not end it: an
+exhausted quota, an unreachable tracker, an open attempt of the task that is not
+retained (a session waiting for the person, a pending cleanup), the review bots,
+a merge answered `Later` and an open blocker. When the task has an open blocker
+the wait reason names each one, so the summary line of every iteration does:
+`linear:DOT-120 is excluded: blocked by DOT-119, DOT-118`. The task loop goes on
+by itself once the blocker closes, and `/autonomous:loop-stop --task` ends it.
+A task that is no longer open also keeps it waiting while an attempt of it is open: the merge closes the task before its `ready-to-merge` session ends, and the iteration that finalises the attempt records `→ closed` and ends the task loop. A task a person closes by hand while a session waits for them keeps the task loop waiting until that session ends or `/autonomous:loop-stop --task` stops it.
+When an iteration is `not-evaluable` because another process holds the run lock,
+the next one starts one minute after it ended instead of the interval, and the
+summary line's next time says so.
+
+**Beside the loop.** A task loop holds a lock of its own, named after its task,
+from its start to its end. It starts whether or not the loop or the task loops of
+other tasks are alive. A second task loop of the same task does not start: it
+names the first, as in `another task loop of linear:DOT-120 holds <file> (pid 1234, started <time>)`,
+and exits with 3. A lock left by a process that no longer exists
+is reclaimed. The loop leaves a followed task alone: `select` excludes it as
+`task loop`, and a task loop that died excludes nothing, so its task returns to
+the loop with nothing to clean up.
+
+The loop and the task loops take turns with the [run lock](#the-run-lock). A pass
+of the loop can hold it for minutes while it judges tasks, so a task loop tries
+again after a minute. An iteration of the loop that meets a task loop's pass is
+`not-evaluable` and waits its whole interval.
+
+**Which runner reconciles which attempts.** Each attempt is brought up to date by
+one runner:
+
+- A task loop takes only the attempts of its task.
+- Every other run, the loop and a manual `/autonomous:run` included, takes every
+  attempt except those of a task that a live task loop follows.
+- When a task loop's process no longer exists, the next run takes its task's
+  attempts like any other. A task loop that hangs without dying keeps them until
+  it is stopped; it still answers `--stop-loop --task`.
+
+So a stage that completes in a followed task is finalised, and told, by its task
+loop's notices, not by the loop's.
+
+**Stopping it.**
+
+```text
+/autonomous:loop-stop --task <source>:<id>
+```
+
+```bash
+bun plugins/autonomous/src/run.ts --stop-loop --task <source>:<id>
+```
+
+It asks the live task loop of that task to stop, with the lines and exit codes
+of [Stopping it](#stopping-it). It signals neither the loop nor any other task
+loop. With no live task loop of that task it prints `loop stopped: not running`
+and exits with 2.
+
+**Restarting it.**
+
+```text
+/autonomous:loop-restart --task <source>:<id> [--no-handoff] [--next <m>]
+```
+
+It restarts the live task loop of that task as [Restarting it](#restarting-it)
+restarts the loop, with the arguments that task loop recorded, `--task` among
+them. It asks only the task's questions, unless given `--no-handoff`. The loop
+receives no signal. With no live task loop of that task it prints
+`loop stopped: not running` and
+`start one with /autonomous:loop --apply --task <source>:<id>`, and exits with 2.
+A session that relays a task loop answers its restart line with
+`/autonomous:loop-restart --no-handoff --next <m> --task <source>:<id>`.
+
+**Its directory.** A task loop keeps its own files in
+`<state>/task-loops/<source>-<encoded id>/`, where the encoded id is the task id
+with `encodeURIComponent` applied, because GitHub ids hold `/` and `#`. It holds
+the files the loop keeps in the state directory, with the same contents (see
+[Files](#files)): `loop.lock`, `loop.log`, `loop.notices`, `loop.stuck` and
+`loop.args.json`. The attempts, the run lock and the configuration stay in the
+state directory. The directories of ended task loops are not removed: they keep
+the notices a person may read later.
+
 ## Update holds
 
 An update hold is a release's declaration that a person must act before a loop
@@ -1045,7 +1224,7 @@ remove the key from the configuration file.
 ## Triage questions mode
 
 ```text
-/autonomous:run --triage-questions [--json]
+/autonomous:run --triage-questions [--task <source>:<id>] [--json]
 ```
 
 Triage questions mode lists the questions of every task that carries
@@ -1055,8 +1234,11 @@ does (see [Questions of marked tasks](#questions-of-marked-tasks)). A marked
 task with a question that its source lists without a description (Linear) is
 read for it; when that read fails, the question is listed without one. It runs no
 step, requests no judgement, needs no quota and takes no lock, and it writes
-nothing. It only combines with `--json`: any other flag is a usage error (exit
-1).
+nothing. It only combines with `--json` and `--task`: any other flag is a usage error
+(exit 1). With `--task <source>:<id>` it reads only that task's source and
+lists only that task's questions: its questions when it carries `triage-me`,
+and none otherwise, a task that is not open included. `/autonomous:loop --apply
+--task` runs it so.
 
 The report carries the count of marked tasks read, every question in the order
 of the step, and a `handoff` of at most 4 questions with `remaining`, in the
@@ -4029,25 +4211,26 @@ In order, the step:
    selection only for the merged-by-hand rule, which reads none.
 3. Excludes tasks, each reported once, under the first reason that applies:
 
-    | Order | Exclusion                | When                                                                                                                                                                                                                           |
-    | ----- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-    | 1     | classification           | A scope, autonomy or stage group is missing or in conflict; autonomy is not missing while the stage is `grill-me`                                                                                                              |
-    | 2     | open attempt             | The task has an attempt, at any stage, that is open: `pending`, `created`, `started` or `retained`, or `completed` with a pending cleanup                                                                                      |
-    | 3     | taken                    | The task carries `taken`                                                                                                                                                                                                       |
-    | 4     | triage-me                | The task carries `triage-me`                                                                                                                                                                                                   |
-    | 5     | labelled this run        | `label-triage` applied a label to it in this run, or a write to it failed in this run                                                                                                                                          |
-    | 6     | unsupported stage        | Its next stage is not supported                                                                                                                                                                                                |
-    | 7     | blocked                  | It has an open blocker                                                                                                                                                                                                         |
-    | 8     | split                    | It has an open child, or its next stage is `proposal` and it has any child, open or closed                                                                                                                                     |
-    | 9     | repository               | Repository inference does not find exactly one repository                                                                                                                                                                      |
-    | 10    | repository prerequisites | Its repository fails a repository prerequisite of its next stage                                                                                                                                                               |
-    | 11    | waiting for review bots  | Its next stage is `external-review` and its pull request is not settled, or cannot be read (see [The wait](#the-wait)); never for a task supplied with `--task`                                                                |
-    | 12    | merged                   | Its next stage is `ready-to-merge` and the pull request of its latest attempt's branch was merged (see [A pull request merged by hand](#a-pull-request-merged-by-hand))                                                        |
-    | 13    | asked later              | Its next stage is `ready-to-merge` and the human answered `Later` to its merge question, less than `merge.askAgainIterations` intervals ago (see [Answering Later](#answering-later)); never for a task supplied with `--task` |
-    | 14    | no free slot             | Only in an iteration of the loop: the slot kind of its next stage is full                                                                                                                                                      |
+    | Order | Exclusion                | When                                                                                                                                                                                                                                                  |
+    | ----- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+    | 1     | classification           | A scope, autonomy or stage group is missing or in conflict; autonomy is not missing while the stage is `grill-me`                                                                                                                                     |
+    | 2     | task loop                | A live [task loop](#the-task-loop) follows the task; the detail is `pid <pid>` of that task loop                                                                                                                                                      |
+    | 3     | open attempt             | The task has an attempt, at any stage, that is open: `pending`, `created`, `started` or `retained`, or `completed` with a pending cleanup                                                                                                             |
+    | 4     | taken                    | The task carries `taken`                                                                                                                                                                                                                              |
+    | 5     | triage-me                | The task carries `triage-me`                                                                                                                                                                                                                          |
+    | 6     | labelled this run        | `label-triage` applied a label to it in this run, or a write to it failed in this run                                                                                                                                                                 |
+    | 7     | unsupported stage        | Its next stage is not supported                                                                                                                                                                                                                       |
+    | 8     | blocked                  | It has an open blocker                                                                                                                                                                                                                                |
+    | 9     | split                    | It has an open child, or its next stage is `proposal` and it has any child, open or closed                                                                                                                                                            |
+    | 10    | repository               | Repository inference does not find exactly one repository                                                                                                                                                                                             |
+    | 11    | repository prerequisites | Its repository fails a repository prerequisite of its next stage                                                                                                                                                                                      |
+    | 12    | waiting for review bots  | Its next stage is `external-review` and its pull request is not settled, or cannot be read (see [The wait](#the-wait)); never for a task supplied with `--task`, except in a task loop                                                                |
+    | 13    | merged                   | Its next stage is `ready-to-merge` and the pull request of its latest attempt's branch was merged (see [A pull request merged by hand](#a-pull-request-merged-by-hand))                                                                               |
+    | 14    | asked later              | Its next stage is `ready-to-merge` and the human answered `Later` to its merge question, less than `merge.askAgainIterations` intervals ago (see [Answering Later](#answering-later)); never for a task supplied with `--task`, except in a task loop |
+    | 15    | no free slot             | Only in an iteration of the loop: the slot kind of its next stage is full                                                                                                                                                                             |
 
-    After the choice (step 5), a fifteenth exclusion, **prerequisites**, applies
-    to the chosen task only. A sixteenth, **unreadable prerequisites**, applies
+    After the choice (step 5), a sixteenth exclusion, **prerequisites**, applies
+    to the chosen task only. A seventeenth, **unreadable prerequisites**, applies
     only in an iteration of the loop (see step 6).
 
     Classification counts present contract labels only: an alias or a
@@ -4064,6 +4247,17 @@ In order, the step:
     is also incomplete is excluded under classification. A task from which this
     run's `label-triage` removed `triage-me` is not excluded for it. The
     selection report names the exclusion `triage-me`, after `taken`.
+
+    **Task loop** comes right after classification and before every other
+    exclusion. It excludes the task that a live [task loop](#the-task-loop)
+    follows, so the loop leaves it to that task loop between two of its stages.
+    The exclusion reads the locks of the live task loops, and a task loop
+    whose process no longer exists excludes nothing. It never applies to a task
+    supplied with `--task`, and it does not make the task stuck. A task loop whose
+    lock or recorded task cannot be read is listed as `unreadable task loop: <entry>`
+    in the text report and in the step's data, and excludes nothing. A closed task
+    that still carries `ready-to-merge` and that a live task loop follows is left to
+    that task loop, which finishes the merge by hand itself.
 
     **Open attempt** comes before `taken` because a retained attempt keeps
     `taken`: the more specific reason wins. The attempt records are read once
@@ -4159,7 +4353,7 @@ A task is **stuck** when it is excluded as repository, repository
 prerequisites, prerequisites or unreadable prerequisites, or as open attempt
 with a `retained` attempt.
 No other exclusion makes a task stuck: a running attempt, a free slot that
-ends by itself, `taken` and the rest are not. The step writes nothing to any
+ends by itself, `taken`, a task loop and the rest are not. The step writes nothing to any
 tracker because a task is stuck: no `triage-me`, no label.
 
 A person releases a stuck task by removing what excludes it:
@@ -4254,6 +4448,8 @@ The text report shows:
 - the `ready to close` tasks: the tasks excluded as split that have no open
   child, as `ready to close: N task(s)` followed by one line per task with its
   source, id and title. Nothing is written for them;
+- for a task a live task loop follows, the group `task loop: <n>` with the line
+  `<source> → <id> → <title> → pid <pid>`;
 - the note that GitHub dependencies were not evaluated, when GitHub is
   enabled.
 
@@ -4262,7 +4458,9 @@ task waiting for review bots included, with the ready
 to close tasks as `readyToClose`, `{ source, id, title }` each, plus the
 selection model and effort when the LLM was called. Every excluded task carries
 `detail`, the reason text of its exclusion (`null` when it has none), and
-`stuck`, whether it is a stuck task. `unreadable` is the task whose prerequisites
+`stuck`, whether it is a stuck task; a task a live task loop follows has the reason
+`task-loop` and the detail `pid <pid>`. `taskLoopsUnreadable` lists the task loops
+that could not be read, and is absent when there are none. `unreadable` is the task whose prerequisites
 could not be read, `{ source, id, reason }`, when that made the step
 `not-evaluable`, and `null` otherwise.
 
@@ -4271,7 +4469,11 @@ could not be read, `{ source, id, reason }`, when that made the step
 First in the run, before `quota-gate`, so a stage that completed is recorded
 and its session removed even when no quota is left. It reads the attempts on
 disk, brings each one forward as described below and reports all of them. It
-never returns `wait`. It writes only with `--apply`; without it, it observes
+never returns `wait`. "Each" means each attempt the run takes: a run takes every
+attempt except those of a task that a live [task loop](#the-task-loop) follows,
+and an iteration of a task loop takes only the attempts of its own task, so
+each attempt is brought up to date by one runner. A task loop whose process no
+longer exists leaves its task's attempts to the next run. It writes only with `--apply`; without it, it observes
 and reports what it would do.
 
 ### Attempts
@@ -4513,8 +4715,8 @@ reason, the cleanup error, the adopted session id, or `null`.
 ## Slots and the `capacity` step
 
 A slot is one open attempt. Every open attempt occupies exactly one slot,
-whichever command launched it: the loop, `/autonomous:run`, or a run with
-`--task`. A retained attempt occupies its slot until it is discarded, and so
+whichever command launched it: the loop, a task loop, `/autonomous:run`, or a
+run with `--task`. A retained attempt occupies its slot until it is discarded, and so
 does a completed attempt whose cleanup is still owed. A session that no attempt
 records, such as one made by hand with the session manager, occupies none. A
 tracker status does not matter.
@@ -4531,11 +4733,13 @@ are equal to or above its limit, so a limit of 0 is full with no open attempt.
 The grill and work limits can be replaced for one loop with `--grills` and
 `--parallel`; the merge limit has no flag.
 
-**Only the loop is bound by the limits.** In an iteration (`--loop`), a launch
-goes only into a kind that has a free slot, as the
+**Only the loop is bound by the limits.** In an iteration of the loop (`--loop`
+without `--task`), a launch goes only into a kind that has a free slot, as the
 [`select` step](#the-select-step) applies it and the `launch` step checks again
-on the task as it is then. Outside the loop, a launch is
-never refused because a kind is full, and it still occupies its slot: a run
+on the task as it is then. Outside the loop, an iteration of a
+[task loop](#the-task-loop) included, a launch is
+never refused because a kind is full, and it still occupies its slot, so the
+loop counts it: a run
 with `--apply --task linear:DOT-120` launches the grill even when the grill
 kind is full, and the grill kind then reads over its limit.
 
@@ -4544,11 +4748,11 @@ from the attempts as `reconcile` left them, so an attempt finalised in the same
 run no longer counts. It writes nothing, with or without `--apply`, and its
 tier is `code`. Its outcomes:
 
-| Outcome         | Exit | When                                                                        |
-| --------------- | ---- | --------------------------------------------------------------------------- |
-| `advance`       | 0    | Outside the loop, whatever the counts; in an iteration, when a kind is free |
-| `wait`          | 2    | In an iteration, when all three kinds are full. No later step runs          |
-| `not-evaluable` | 3    | The configuration could not be loaded. The reason names the path            |
+| Outcome         | Exit | When                                                                                    |
+| --------------- | ---- | --------------------------------------------------------------------------------------- |
+| `advance`       | 0    | Outside the loop, whatever the counts; in an iteration of the loop, when a kind is free |
+| `wait`          | 2    | In an iteration of the loop, when all three kinds are full. No later step runs          |
+| `not-evaluable` | 3    | The configuration could not be loaded. The reason names the path                        |
 
 The text report shows, per kind, the occupied slots over the limit, where the
 limit came from (`flag`, `file` or `default`), the attempts that occupy the
@@ -4715,7 +4919,11 @@ and `select` do not. The task is given to `launch`, with `input` `supplied`,
 and the stage is `--stage`, or the task's next stage when it is omitted.
 `launch` applies every precondition as usual: a supplied task without a scope
 label waits with the exclusion's reason, and a task that is not an open task of
-an enabled source waits too.
+an enabled source waits too. A supplied task with a `retained` attempt waits
+first, before every exclusion, with `attempt <id> is retained`, as a task loop's
+stop line names it; with a running attempt it waits as excluded: `taken`. A run given a task does not wait for the review bots, does not hold back a task
+asked later and does not finish a task merged by hand; a
+[task loop](#the-task-loop) does all three, as `select` does.
 
 To validate the cycle end to end, launch the test stage, then run the same
 command again once the session has finished writing the marker; the second run
@@ -4737,7 +4945,9 @@ A run that finds the lock held by a live process runs no step: it is
 `not-evaluable`, exits 3, and names the other run, as in
 `another run holds <state>/run.lock (pid 1234, started 2026-10-17T10:00:00.000Z)`.
 Nothing is written. A lock left by a process that no longer exists is
-reclaimed, and the run goes on. A run does not wait and does not retry.
+reclaimed, and the run goes on. A run does not wait and does not retry. A
+[task loop](#the-task-loop) that finds the lock held starts its next iteration
+one minute later instead of after its interval.
 
 ### The `taken` label
 
@@ -6630,6 +6840,10 @@ marking did not happen and migrates the tasks already in `external-review`.
 Without `--apply` the report names the draft and nothing is written. Either
 way the task waits in that run.
 
+A [task loop](#the-task-loop) makes the same wait before it launches
+`external-review`: its `launch` waits while a review bot is still reviewing the
+pull request's head commit, and the task loop keeps iterating.
+
 For each task that waits, the text report shows the pull request, the state of
 each review bot with its reason, the checks that have not ended and the minutes
 left of a wait, and the JSON report holds the same.
@@ -6998,8 +7212,8 @@ recorded `later` is excluded from selection as **asked later** until
 answer. The interval is the loop's effective one, `--interval` over the file, in
 an iteration, and `runner.intervalMinutes` otherwise. With the shipped settings and
 an interval of 10 minutes, the wait is 100 minutes. The exclusion makes no task
-stuck, and does not apply to a task supplied with `--task`. The selection report
-gives the time the wait ends, in the machine's time zone.
+stuck, and does not apply to a task supplied with `--task`, except in a task loop. The
+selection report gives the time the wait ends, in the machine's time zone.
 
 The record is local, so another machine does not know the answer and may ask
 again. There is no timeout on an unanswered question: the session keeps its merge
@@ -7007,7 +7221,8 @@ slot until the human answers.
 
 ### A pull request merged by hand
 
-In the `select` step, a task in `ready-to-merge` whose latest attempt's branch
+In the `select` step, and in an iteration of a [task loop](#the-task-loop), a
+task in `ready-to-merge` whose latest attempt's branch
 has a merged pull request is excluded as **merged**, before the asked-later check,
 and no session is launched for it. With `--apply` the step closes the task,
 removes `ready-to-merge` from it and removes its workspace as after a merge; this
