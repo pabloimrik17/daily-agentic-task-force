@@ -1481,7 +1481,13 @@
         "command": "bunx vitest run plugins/autonomous/src/attempts/repro-a20.test.ts",
         "failure": "AssertionError: expected { step: 'launch', tier: 'code', …(3) } to match object { outcome: 'wait', …(2) }\n-     \"waited\": \"open-attempt\",\n+     \"waited\": \"excluded\",\n-     \"attempt linear:DOT-109:verify:1 is retained\",\n+     \"linear:DOT-109 is excluded: taken\",",
         "text": "import { rm } from \"node:fs/promises\";\n\nimport { afterEach, describe, expect, it } from \"vitest\";\n\nimport { trackers } from \"../label-triage/test-fixtures.ts\";\nimport { fakeReader, selectContext, workTask } from \"../select/test-fixtures.ts\";\nimport { launchStep } from \"./launch.ts\";\nimport { writeRecord } from \"./state.ts\";\nimport { record, tempState } from \"./test-fixtures.ts\";\n\n// A20: design D3 of add-task-loop, \"`launch` reports a retained attempt of a supplied task before\n// every exclusion, so `run --task` names the attempt, as the task loop's stop line does, instead\n// of `excluded: taken`\". A record of the task that sorts first and holds it too (completed with a\n// pending cleanup; legacy or hand-made data) must not hide the retained attempt.\n\nconst REF = { source: \"linear\" as const, id: \"DOT-109\" };\nconst RETAINED = \"linear:DOT-109:verify:1\" as const;\n\nconst kept: string[] = [];\nafterEach(async () => {\n    await Promise.all(kept.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));\n});\n\ndescribe(\"A20: a retained attempt shadowed by another holding record\", () => {\n    it(\"Supplied task: names the retained attempt, not excluded: taken\", async () => {\n        const state = tempState();\n        kept.push(state);\n        await writeRecord(\n            state,\n            record({\n                id: \"linear:DOT-109:code-review:1\",\n                stage: \"code-review\",\n                state: \"completed\",\n                cleanup: { pending: true, error: \"aoe: session still running\" },\n            }),\n        );\n        await writeRecord(\n            state,\n            record({\n                id: RETAINED,\n                stage: \"verify\",\n                state: \"retained\",\n                retained: {\n                    at: \"2026-10-17T12:30:00.000Z\",\n                    reason: \"session exited; stage not completed\",\n                },\n            }),\n        );\n        const calls: string[] = [];\n        const labels = [\"personal\", \"AFK\", \"verify\", \"taken\"];\n        const listed = workTask(\"linear\", REF.id, labels);\n        const ctx = selectContext({\n            calls,\n            readers: [fakeReader(\"linear\", [listed], calls)],\n            args: { apply: true, task: REF, stage: undefined },\n            trackers: trackers(calls, { linear: [listed] }),\n            state,\n        });\n\n        const result = await launchStep.run(ctx);\n\n        expect(result).toMatchObject({\n            outcome: \"wait\",\n            reasons: [`attempt ${RETAINED} is retained`],\n            data: { waited: \"open-attempt\" },\n        });\n    });\n});\n"
-      }
+      },
+      "created": "https://linear.app/monolab/issue/DOT-197 (labels personal, grill-me; related to DOT-128)"
+    },
+    {
+      "title": "Judge a task loop's lock by its process start time when starting, stopping and restarting it",
+      "from": "the A5 fixer's note (not a review finding)",
+      "created": "https://linear.app/monolab/issue/DOT-198 (labels personal, grill-me; related to DOT-128)"
     }
   ],
   "notes": [
@@ -1489,5 +1495,11 @@
     "A11 checker: design.md:72 still names the repository and prerequisites cases exclusions; a task loop gets them as waits.",
     "A26: the reproduction was repaired after A5 changed lock liveness (real-time lock); check 1 accepted on substitute evidence and check 2 with the repaired test."
   ],
-  "gates": "After the last commit: bun run test, typecheck, lint:eslint, lint:oxfmt, lint:knip, lint:markdownlint, lint:fallow and openspec validate --strict all pass."
+  "gates": "After the last commit: bun run test, typecheck, lint:eslint, lint:oxfmt, lint:knip, lint:markdownlint, lint:fallow and openspec validate --strict all pass.",
+  "closedTasks": [
+    {
+      "id": "DOT-195",
+      "reason": "Same defect as A15, fixed by 495b18f; closed as Done with a comment naming the commit."
+    }
+  ]
 }

@@ -41,9 +41,12 @@ The full record, with each reproduction, refutation reason and fix check, is in 
 - D1 (walkthrough-4): select's --json data now carries a non-null `detail`, although D3 says "the selection report stays as it is". closed by the human: the data change is designed.
 - D2 (walkthrough-5): capacity now sorts the open attempt ids (3b0d909). closed by the human: keep the sort.
 
-## Proposed follow-up tasks
+## Follow-up tasks
 
-- **retainedFirst names the retained attempt even when another record also holds the task**, from A20 (code-review-14). Holds, but only with old or hand-edited data, where a record completed with a pending cleanup hides a retained one. A manual run --task then reports "excluded: taken" instead of naming the retained attempt. Deferred by the human. Reproduction: `plugins/autonomous/src/attempts/repro-a20.test.ts`; its text is in record.json.
+- **retainedFirst names the retained attempt even when another record also holds the task**, from A20 (code-review-14). Holds, but only with old or hand-edited data, where a record completed with a pending cleanup hides a retained one. A manual run --task then reports "excluded: taken" instead of naming the retained attempt. Deferred by the human. Reproduction: `plugins/autonomous/src/attempts/repro-a20.test.ts`; its text is in adversarial-review-record.json. Created as DOT-197 (`personal`, `grill-me`).
+- **Judge a task loop's lock by its process start time when starting, stopping and restarting it**, from the A5 fixer's note (not a review finding). Created as DOT-198 (`personal`, `grill-me`).
+
+DOT-195 described the same defect as A15; it was closed as Done with a comment naming 495b18f.
 
 ## Notes
 
