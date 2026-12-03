@@ -4379,9 +4379,16 @@ describe("code-review-stage: The code review leaves the pull request a draft", (
     });
 });
 
-// A task in wrap-up whose open attempt published a quiet round, as the stage leaves it.
+// A task in wrap-up whose open attempt published a quiet round, and whose branch archived its
+// change, as the stage leaves it.
 function wrapping(source: Source, id: string, reviewed: Reviewed = {}, work: Work = {}) {
-    return reviewing(source, id, { stage: "wrap-up", attempt: 2, quiet: true, ...reviewed }, work);
+    const added = `openspec/changes/archive/2026-12-03-${CHANGE}/proposal.md\n`;
+    return reviewing(
+        source,
+        id,
+        { stage: "wrap-up", attempt: 2, quiet: true, ...reviewed },
+        { added, ...work },
+    );
 }
 
 describe("transition mode: wrap-up", () => {

@@ -1,6 +1,7 @@
 // Spec autonomous-run, "Leaving implement/verify/code-review needs the work finished", "Leaving
-// qa needs the work finished and a current QA comment" and "Leaving external-review needs a quiet
-// round"; designs D6, D13, and D14 of add-external-review-stage, and D6 of add-qa-stage.
+// qa needs the work finished and a current QA comment", "Leaving external-review needs a quiet
+// round" and "Leaving wrap-up needs a quiet round and the merge guards"; designs D6, D13, and D14
+// of add-external-review-stage, D6 of add-qa-stage, and D8 of add-wrap-up-stage.
 // Every reason that holds comes back, so one run tells the human all there is to finish.
 
 import { access } from "node:fs/promises";
@@ -15,6 +16,7 @@ import { listRecords } from "../attempts/state.ts";
 import type { Exec } from "../exec.ts";
 import type { AutonomyLabel } from "../label-contract/contract.ts";
 import { plural } from "../label-triage/render.ts";
+import { mergeGuards } from "../merge/guards.ts";
 import type {
     CheckRun,
     PullRequests,
@@ -87,10 +89,40 @@ async function stageGuards(
         return roundGuards(from, workspace, ref, state, tools);
     }
     if (from === "qa") {
-        const uncommented = await uncommentedReasons(state, ref);
-        return uncommented.ok ? uncommented.value : [uncommented.error];
+        return reasonsOf(await uncommentedReasons(state, ref, from));
     }
-    return [];
+    return from === "wrap-up" ? wrapUpGuards(workspace, ref, state, tools) : [];
+}
+
+const reasonsOf = (read: Result<string[]>) => (read.ok ? read.value : [read.error]);
+
+// D8 of add-wrap-up-stage: a current, quiet publish receipt, a current QA comment of a replay, and
+// the merge guards of ready to merge, called directly: the merge question's module imports these
+// guards. The merge guards read the checks, so the quiet round's own check reading is not repeated.
+async function wrapUpGuards(
+    workspace: AttemptWorkspace,
+    ref: TaskRef,
+    state: string,
+    tools: GuardTools,
+): Promise<string[]> {
+    return [
+        ...reasonsOf(await unpublishedReasons(state, ref, "wrap-up", true)),
+        ...reasonsOf(await uncommentedReasons(state, ref, "wrap-up")),
+        ...(await mergeReasons(workspace, tools)),
+    ];
+}
+
+// A pull request already merged passes: ready to merge finishes such a task (design D5 of
+// add-ready-to-merge-stage).
+async function mergeReasons(
+    { path, branch }: AttemptWorkspace,
+    tools: GuardTools,
+): Promise<string[]> {
+    const guards = await mergeGuards(tools.pullRequests(path), branch, tools.bots);
+    if (guards.outcome === "unreadable") {
+        return [`the merge guards of ready to merge cannot be read: ${guards.reason}`];
+    }
+    return guards.outcome === "failed" ? [guards.reason] : [];
 }
 
 // The text of each unchecked task of the branch's change, for the approval question of a HITL task
@@ -241,8 +273,8 @@ export async function workspaceOf(state: string, ref: TaskRef): Promise<Result<A
 }
 
 // Only wrap-up archives (design D5 of add-wrap-up-stage): a task leaving it has its change read
-// active or archived, and an unchecked task does not refuse it; the change's state is the wrap-up
-// guard's. The other stages need one active change.
+// active or archived, and an unchecked task does not refuse it, but a change every task of which is
+// checked must be archived (design D8). The other stages need one active change.
 function changeReason(
     from: TransitionStage,
     workspace: AttemptWorkspace,
@@ -263,9 +295,12 @@ async function wrapUpChange(
         return read.error;
     }
     const { base, change } = read.value;
-    return change === null
-        ? `${workspace.branch} adds no OpenSpec change under openspec/changes/, active or archived, compared with origin/${base}`
-        : null;
+    if (change === null) {
+        return `${workspace.branch} adds no OpenSpec change under openspec/changes/, active or archived, compared with origin/${base}`;
+    }
+    return change.archived || change.unchecked.length > 0
+        ? null
+        : `the change ${change.name} is not archived, and every task of it is checked; archive it with openspec archive before leaving wrap-up`;
 }
 
 // The change is read whatever the autonomy, so a branch with no change is refused; its unchecked
