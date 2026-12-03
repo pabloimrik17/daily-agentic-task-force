@@ -1,0 +1,134 @@
+import { readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+
+import { afterAll, describe, expect, it } from "vitest";
+
+import { tempState } from "../attempts/test-fixtures.ts";
+import type { RunReport } from "../report.ts";
+import type { SelectData } from "../select/types.ts";
+import { type LoopIo, runLoop } from "./loop.ts";
+import { iterationNotices } from "./notices.ts";
+import { NOW, report, RUNNING, selected, stuckTask } from "./test-fixtures.ts";
+
+const STATES: string[] = [];
+afterAll(() => {
+    for (const dir of STATES) {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+type NoLoop = SelectData["noLoop"];
+const task = (source: "linear" | "beads", id: string): NoLoop[number] => ({
+    source,
+    id,
+    title: `Task ${id}`,
+});
+const DOT_142 = task("linear", "DOT-142");
+const X_3 = task("beads", "X-3");
+
+const withNoLoop = (noLoop: NoLoop, ...excluded: Parameters<typeof selected>[0]): RunReport =>
+    report("wait", [selected(excluded, "personal", null, noLoop)]);
+
+// A select step that could not read the tasks carries no `noLoop`.
+const unread = (): RunReport => {
+    const step = selected([]);
+    delete (step.data as Partial<SelectData>).noLoop;
+    return report("not-evaluable", [step]);
+};
+const capacity = (): RunReport => report("wait", []);
+
+// Runs one loop process over the reports, one per iteration, and returns its notices.
+async function notices(...reports: RunReport[]): Promise<string[]> {
+    const dir = tempState();
+    STATES.push(dir);
+    const controller = new AbortController();
+    let count = 0;
+    const io: LoopIo = {
+        state: dir,
+        json: false,
+        now: () => NOW,
+        wait: () => {
+            if (count >= reports.length) {
+                controller.abort("received SIGTERM");
+            }
+            return Promise.resolve();
+        },
+        stopSignal: () => controller.signal,
+        iterate: () => Promise.resolve(reports[count++] ?? report("wait", [])),
+        render: () => "",
+        intervalMs: () => 600_000,
+        formatTime: (date) => date.toISOString().slice(11, 16),
+        stderr: () => undefined,
+        args: [],
+        version: RUNNING,
+        updateMinutes: () => 0,
+        updateCheck: () => Promise.reject(new Error("no update check is expected")),
+        orphanedAt: () => Promise.resolve(null),
+    };
+    await runLoop(io);
+    return readFileSync(join(dir, "loop.notices"), "utf8").split("\n").filter(Boolean);
+}
+
+const noLoopLines = (lines: string[]) => lines.filter((line) => line.includes("⏭"));
+
+describe("the no-loop line", () => {
+    it("is recorded by the first iteration (first iteration)", async () => {
+        const lines = await notices(withNoLoop([DOT_142, X_3]));
+        expect(lines[1]).toBe("  ⏭ no-loop 2: linear:DOT-142, beads:X-3");
+    });
+
+    it("goes after the other detail lines", async () => {
+        const lines = await notices(withNoLoop([DOT_142], stuckTask("X-12")));
+        expect(lines[1]).toMatch(/^ {2}⚠ stuck beads:X-12/);
+        expect(lines[2]).toBe("  ⏭ no-loop 1: linear:DOT-142");
+    });
+
+    it("is not recorded again by a later iteration (later iteration)", async () => {
+        const lines = await notices(withNoLoop([DOT_142, X_3]), withNoLoop([DOT_142, X_3]));
+        expect(noLoopLines(lines)).toHaveLength(1);
+    });
+
+    it("waits for the first selection that runs (first selection in a later iteration)", async () => {
+        const lines = await notices(capacity(), withNoLoop([DOT_142]), withNoLoop([DOT_142]));
+        expect(noLoopLines(lines)).toEqual(["  ⏭ no-loop 1: linear:DOT-142"]);
+        expect(lines.indexOf("  ⏭ no-loop 1: linear:DOT-142")).toBe(2);
+    });
+
+    it("waits when the select step could not read the tasks (selection not evaluable)", async () => {
+        const lines = await notices(unread(), withNoLoop([DOT_142]));
+        expect(noLoopLines(lines)).toEqual(["  ⏭ no-loop 1: linear:DOT-142"]);
+    });
+
+    it("names a task of the other scope (other scope)", async () => {
+        const lines = await notices(withNoLoop([task("linear", "W-1")]));
+        expect(noLoopLines(lines)).toEqual(["  ⏭ no-loop 1: linear:W-1"]);
+    });
+
+    it("names five tasks and ends with an ellipsis (many tasks)", async () => {
+        const many = ["a", "b", "c", "d", "e", "f", "g", "h"].map((id) => task("beads", id));
+        const lines = await notices(withNoLoop(many));
+        expect(noLoopLines(lines)).toEqual([
+            "  ⏭ no-loop 8: beads:a, beads:b, beads:c, beads:d, beads:e, …",
+        ]);
+    });
+
+    it("is not recorded, in that loop, when no task carries the label (no task)", async () => {
+        const lines = await notices(withNoLoop([]), withNoLoop([DOT_142]));
+        expect(noLoopLines(lines)).toEqual([]);
+    });
+
+    it("is recorded again by a new loop (new loop)", async () => {
+        const first = await notices(withNoLoop([DOT_142]));
+        const second = await notices(withNoLoop([DOT_142]));
+        expect(noLoopLines(first)).toEqual(noLoopLines(second));
+        expect(noLoopLines(second)).toHaveLength(1);
+    });
+
+    it("is not counted as needing the person (not counted)", () => {
+        const lines = iterationNotices(withNoLoop([DOT_142, X_3, task("beads", "X-4")]), [], {
+            ended: "10:40",
+            next: "10:50",
+        });
+        expect(lines[0]).not.toContain("need you");
+    });
+});

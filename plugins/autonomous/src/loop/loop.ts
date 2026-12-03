@@ -20,6 +20,7 @@ import {
 import {
     heldNotice,
     iterationNotices,
+    noLoopNotice,
     replacedReason,
     restartNotice,
     stopNotice,
@@ -68,6 +69,7 @@ interface UpdateMemory {
     announced: Announcement | null;
     failed: boolean; // whether the last check that ran failed
     skippedTold: boolean;
+    noLoopTold: boolean; // whether a select step has read the tasks, so the no-loop line is settled
     firstOther: Date | null; // the first check that found another installed version
 }
 
@@ -203,6 +205,17 @@ async function after(
     return end === null ? next : { ...next, reason: end };
 }
 
+// The no-loop line, told once per loop process: once a select step has read the tasks the line is
+// settled, whether or not any task carries the label.
+function noLoopLines(report: RunReport, memory: UpdateMemory): string[] {
+    if (memory.noLoopTold) {
+        return [];
+    }
+    const lines = noLoopNotice(report);
+    memory.noLoopTold = lines !== null;
+    return lines ?? [];
+}
+
 // Returns the wait that follows, and the stop reason (a task loop's end, or the stop before
 // removal), if any: the summary line's next time is read from the same wait, taken after the
 // update check. An iteration that ends a task loop runs no check, so no restart line follows it.
@@ -223,7 +236,10 @@ async function iteration(io: LoopIo, stop: AbortSignal, memory: UpdateMemory): P
     // A stop asked during the check records none of its lines: a restart line would have the
     // relay start the stopping loop again. The next start checks anew.
     const told = stop.aborted ? [] : updates;
-    await appendNotices(io.state, [...iterationNotices(report, stuck.notices, times), ...told]);
+    await appendNotices(io.state, [
+        ...iterationNotices(report, stuck.notices, times, noLoopLines(report, memory)),
+        ...told,
+    ]);
     return next;
 }
 
@@ -268,6 +284,7 @@ async function repeat(io: LoopIo, stop: AbortSignal): Promise<string> {
         announced: null,
         failed: false,
         skippedTold: false,
+        noLoopTold: false,
         firstOther: null,
     };
     while (!stop.aborted) {

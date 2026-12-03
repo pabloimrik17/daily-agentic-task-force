@@ -18,7 +18,7 @@
 
 ## 4. The loop
 
-- [ ] 4.1 Record the no-loop line `⏭ no-loop <n>: <names>` after the other detail lines of the first iteration of a loop whose select step read the tasks, once per loop process, and add `⏭` to the notice symbols (design D5). Verify with `notices.test.ts` and the loop tests, one test per scenario of the autonomous-loop delta (the ADDED requirement and the MODIFIED "Notice symbols" and "Detail lines"), the stuck notices and the `need you` count unchanged.
+- [x] 4.1 Record the no-loop line `⏭ no-loop <n>: <names>` after the other detail lines of the first iteration of a loop whose select step read the tasks, once per loop process, and add `⏭` to the notice symbols (design D5). Verify with `notices.test.ts` and the loop tests, one test per scenario of the autonomous-loop delta (the ADDED requirement and the MODIFIED "Notice symbols" and "Detail lines"), the stuck notices and the `need you` count unchanged.
 
 ## 5. Documentation
 
