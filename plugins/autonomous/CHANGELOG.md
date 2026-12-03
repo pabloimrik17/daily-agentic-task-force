@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.10.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.9.0...autonomous--v2.10.0) (2026-12-03)
+
+
+### Features
+
+* **autonomous:** add the QA stage (DOT-187) ([#131](https://github.com/pabloimrik17/daily-agentic-task-force/issues/131)) ([89287d5](https://github.com/pabloimrik17/daily-agentic-task-force/commit/89287d59539bda538bcf932e812cc574a718b931))
+* **autonomous:** add the task loop (DOT-128) ([#143](https://github.com/pabloimrik17/daily-agentic-task-force/issues/143)) ([06d2133](https://github.com/pabloimrik17/daily-agentic-task-force/commit/06d21331a7a00adea3ec10208fc79876d97aca92))
+
 ## [2.9.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.8.0...autonomous--v2.9.0) (2026-12-01)
 
 
