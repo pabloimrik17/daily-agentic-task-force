@@ -8,6 +8,7 @@ import type { RunReport } from "../report.ts";
 import { selectStep } from "../select/step.ts";
 import { excludedTask } from "../select/excluded.ts";
 import {
+    locatedReader,
     selectContext,
     selectWorkspace,
     type SelectWorkspace,
@@ -49,6 +50,15 @@ const unread = async (): Promise<RunReport> => {
     const config = { ok: false as const, path: "/home/me/config.json", error: "no config" };
     const step = await selectStep.run(selectContext({ workspace, calls: [], readers: [], config }));
     return report("not-evaluable", [step]);
+};
+// The select step's own output on a personal machine whose only task is a no-loop task of the
+// work scope.
+const otherScope = async (): Promise<RunReport> => {
+    const calls: string[] = [];
+    const tasks = [workTask("linear", "W-1", ["work", "AFK", "implement", "no-loop"])];
+    const readers = [locatedReader("linear", tasks, calls)];
+    const step = await selectStep.run(selectContext({ workspace, calls, readers }));
+    return report("wait", [step]);
 };
 const capacity = (): RunReport => report("wait", []);
 
@@ -115,7 +125,7 @@ describe("the no-loop line", () => {
     });
 
     it("names a task of the other scope (other scope)", async () => {
-        const lines = await notices(withNoLoop([task("linear", "W-1")]));
+        const lines = await notices(await otherScope());
         expect(noLoopLines(lines)).toEqual(["  ⏭ no-loop 1: linear:W-1"]);
     });
 
