@@ -504,6 +504,52 @@ describe("githubTracker", () => {
         });
     });
 
+    describe("cancelTask", () => {
+        it("GitHub cancellation: closes the issue with the reason not planned", async () => {
+            const exec = fakeExec(() => ({ ok: true, stdout: "" }));
+            const result = await githubTracker(exec, CONFIG).cancelTask(
+                "pabloimrik17/monolab#296",
+                "Not needed",
+            );
+
+            expect(exec.calls).toEqual([
+                [
+                    "issue",
+                    "close",
+                    "296",
+                    "--repo",
+                    "pabloimrik17/monolab",
+                    "--reason",
+                    "not planned",
+                ],
+            ]);
+            expect(result).toEqual({ ok: true, value: undefined });
+        });
+
+        it("succeeds for an issue that is already closed, as gh exits 0 on it", async () => {
+            const exec = fakeExec(() => ({ ok: true, stdout: "already closed" }));
+            const result = await githubTracker(exec, CONFIG).cancelTask(
+                "pabloimrik17/monolab#296",
+                "Not needed",
+            );
+
+            expect(result).toEqual({ ok: true, value: undefined });
+        });
+
+        it("reports a CLI error naming the command", async () => {
+            const exec = fakeExec(() => ({ ok: false, error: "gh failed: HTTP 403" }));
+            const result = await githubTracker(exec, CONFIG).cancelTask(
+                "pabloimrik17/monolab#296",
+                "Not needed",
+            );
+
+            expect(result).toEqual({
+                ok: false,
+                error: 'gh issue close 296 --repo pabloimrik17/monolab --reason "not planned": gh failed: HTTP 403',
+            });
+        });
+    });
+
     describe("listLabels", () => {
         it("lists labels per repo with the exact argv", async () => {
             const exec = fakeExec(() => ({

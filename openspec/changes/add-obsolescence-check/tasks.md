@@ -2,7 +2,7 @@
 
 ## 1. Baseline
 
-- [ ] 1.1 Verify the starting point: `bun run test`, `bun run typecheck`, `bun run lint:fallow` and `bun run lint:markdownlint` pass before any code change. The branch must already hold the grill's documents: the glossary terms Obsolescence check, Quick look, Full judgement, Obsolete task, Drifted task, Cancellation, Last definition, Lagging stage label and Return to the grill, and ADR 0014. Verify by running the four commands and reading the two files.
+- [x] 1.1 Verify the starting point: `bun run test`, `bun run typecheck`, `bun run lint:fallow` and `bun run lint:markdownlint` pass before any code change. The branch must already hold the grill's documents: the glossary terms Obsolescence check, Quick look, Full judgement, Obsolete task, Drifted task, Cancellation, Last definition, Lagging stage label and Return to the grill, and ADR 0014. Verify by running the four commands and reading the two files.
 
 ## 2. Configuration
 
@@ -10,13 +10,13 @@
 
 ## 3. Trackers
 
-- [ ] 3.1 Add `cancelTask(id, reason)` to the tracker port and its Linear, GitHub and Beads adapters (design D5). Verify with each adapter's test on a fake `Exec`:
+- [x] 3.1 Add `cancelTask(id, reason)` to the tracker port and its Linear, GitHub and Beads adapters (design D5). Verify with each adapter's test on a fake `Exec`:
     - the command;
     - the Linear canceled state read from the team, and a team without one;
     - an already closed task;
     - a failed call naming its command;
     - one test per scenario of "Closing as done or by cancellation in each tracker".
-- [ ] 3.2 Keep `createdAt` on every comment the readers return, and read the task's own creation time in each tracker: Linear through the per-issue `linear api` query, GitHub through `gh issue view --json createdAt`, Beads through `bd show --json` (design D2). Verify with each reader's test on fixtures taken from real responses with every account detail removed.
+- [x] 3.2 Keep `createdAt` on every comment the readers return, and read the task's own creation time in each tracker: Linear through the per-issue `linear api` query, GitHub through `gh issue view --json createdAt`, Beads through `bd show --json` (design D2). Verify with each reader's test on fixtures taken from real responses with every account detail removed.
 
 ## 4. The last definition and the threshold
 
