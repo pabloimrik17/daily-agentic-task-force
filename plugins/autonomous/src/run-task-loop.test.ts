@@ -771,7 +771,7 @@ describe("main --loop --task with the real steps", () => {
         const dir = loopDirOf(stateDir);
         const [looping] = loggedReports(dir);
         expect(notices(dir).at(-1)).toBe(
-            `${clock(0)} ■ loop stopped: ${TASK} needs you: linear:DOT-120:implement:1 retained`,
+            `${clock(0)} ■ loop stopped: ${TASK} needs you: linear:DOT-120:implement:1 retained: ${retained.reason}`,
         );
 
         const run = deps(stateDir, { ...w.overrides, steps: [reconcileStep, launchStep] });

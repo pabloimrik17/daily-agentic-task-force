@@ -194,7 +194,14 @@ function reconcile(r: Reconciler, record: AttemptRecord): Promise<Reconciled> {
     if (record.state === "completed" && record.cleanup !== null) {
         return reconcileCleanup(r, record, record.cleanup.error);
     }
-    return Promise.resolve(reported(record, record, { action: "none" }));
+    return Promise.resolve(
+        reported(record, record, { action: "none", detail: retainedReason(record) }),
+    );
+}
+
+// A retained record keeps its reason, so a later iteration still reports it.
+function retainedReason(record: AttemptRecord): string | null {
+    return record.state === "retained" ? (record.retained?.reason ?? null) : null;
 }
 
 function reported(
