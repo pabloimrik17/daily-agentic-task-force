@@ -326,7 +326,8 @@ async function afterDetail(task: WorkTask, deps: CandidateDeps): Promise<Tracker
 
 // Design D4 of add-no-loop-label: a no-loop task whose next stage is ready-to-merge is judged again
 // as if it did not carry the label, and only a `merged` verdict is kept; any other is no-loop. Only
-// the select step and a task loop's launch pass `merge`, so a manual run pays no read for it.
+// the select step reaches this with `merge` set (a task loop's passes are named launches, never
+// no-loop), so a launch pays no read for it.
 async function judgeNoLoop(
     task: WorkTask,
     excluded: ExclusionVerdict,
