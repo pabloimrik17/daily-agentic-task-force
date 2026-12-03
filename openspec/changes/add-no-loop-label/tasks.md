@@ -7,7 +7,7 @@
 
 ## 2. The label
 
-- [ ] 2.1 Add `no-loop` to the contract: the constant, `UNGROUPED_LABELS`, `COLOURS` (`#374151`) and `MEANINGS`, and reject configuration aliases for it (design D1). Verify with the contract, configuration and bootstrap tests, one test per scenario of the label-contract delta, `criteria.test.ts` unchanged and passing, and a Beads repository-inference test where `no-loop` is not a signal.
+- [x] 2.1 Add `no-loop` to the contract: the constant, `UNGROUPED_LABELS`, `COLOURS` (`#374151`) and `MEANINGS`, and reject configuration aliases for it (design D1). Verify with the contract, configuration and bootstrap tests, one test per scenario of the label-contract delta, `criteria.test.ts` unchanged and passing, and a Beads repository-inference test where `no-loop` is not a signal.
 
 ## 3. Selection
 

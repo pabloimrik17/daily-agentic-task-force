@@ -10,6 +10,7 @@ import {
     isAutonomyLabel,
     isContractLabel,
     isStageLabel,
+    isUngroupedLabel,
     isValidDecision,
     isValidGroup,
     LABELS,
@@ -42,6 +43,7 @@ describe("LABELS, GROUPS and COLOURS", () => {
             "ready-to-merge",
             "taken",
             "triage-me",
+            "no-loop",
         ]);
     });
 
@@ -84,6 +86,7 @@ describe("LABELS, GROUPS and COLOURS", () => {
             personal: "#27ae60",
             taken: "#95a2b3",
             "triage-me": "#f2c94c",
+            "no-loop": "#374151",
         });
     });
 
@@ -159,6 +162,17 @@ describe("LABELS, GROUPS and COLOURS", () => {
         }
         expect(COLOURS["triage-me"]).toBe("#f2c94c");
         expect(MEANINGS["triage-me"]).toBeTruthy();
+    });
+
+    it("keeps no-loop in the vocabulary, in no group, with its colour and a meaning", () => {
+        expect(LABELS).toContain("no-loop");
+        expect(isContractLabel("no-loop")).toBe(true);
+        expect(isUngroupedLabel("no-loop")).toBe(true);
+        for (const labels of Object.values(GROUPS)) {
+            expect(labels).not.toContain("no-loop");
+        }
+        expect(COLOURS["no-loop"]).toBe("#374151");
+        expect(MEANINGS["no-loop"]).toBeTruthy();
     });
 
     it("states that taken means someone is advancing the task now", () => {

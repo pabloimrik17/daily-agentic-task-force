@@ -18,9 +18,10 @@ const STAGE_LABELS = [
 ] as const;
 export const TAKEN_LABEL = "taken";
 export const TRIAGE_LABEL = "triage-me";
+const NO_LOOP_LABEL = "no-loop";
 // The labels outside every group: never required, never missing, never in conflict,
 // and never given an alias.
-const UNGROUPED_LABELS = [TAKEN_LABEL, TRIAGE_LABEL] as const;
+const UNGROUPED_LABELS = [TAKEN_LABEL, TRIAGE_LABEL, NO_LOOP_LABEL] as const;
 
 export type Scope = (typeof SCOPE_LABELS)[number];
 export type AutonomyLabel = (typeof AUTONOMY_LABELS)[number];
@@ -68,6 +69,7 @@ export const COLOURS: Record<ContractLabel, string> = {
     personal: "#27ae60",
     taken: "#95a2b3",
     "triage-me": "#f2c94c",
+    "no-loop": "#374151",
 };
 
 export const MEANINGS: Record<ContractLabel, string> = {
@@ -88,6 +90,8 @@ export const MEANINGS: Record<ContractLabel, string> = {
     taken: "An agent or a person is advancing the task now; it is not selected until the label is removed.",
     "triage-me":
         "The task's scope or autonomy could not be decided without the human; it is neither judged again nor selected until the label is removed.",
+    "no-loop":
+        "A person chose that only a named launch starts the task's stages; selection never chooses it while the label is on.",
 };
 
 export function isContractLabel(name: string): name is ContractLabel {
