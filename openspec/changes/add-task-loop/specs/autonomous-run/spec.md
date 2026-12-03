@@ -20,7 +20,7 @@ With `--task <source>:<id>`, `--triage-questions` SHALL read only that task's so
 
 ### Requirement: Triage questions flags and exit code
 
-`--triage-questions` MAY be combined with `--json` and `--task` only; any other flag SHALL be a usage error with exit code 1. The exit code SHALL be 0 when every enabled source was read, and 3 when a source or the configuration could not be read; in that case the report SHALL give the reason and print no question.
+`--triage-questions` MAY be combined with `--json` and `--task` only; any other flag SHALL be a usage error with exit code 1. The exit code SHALL be 0 when every enabled source was read (with `--task`, when that task's source was read), and 3 when a source or the configuration could not be read; in that case the report SHALL give the reason and print no question.
 
 #### Scenario: Source unreachable
 
