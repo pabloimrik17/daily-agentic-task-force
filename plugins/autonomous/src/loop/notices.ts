@@ -133,8 +133,7 @@ function summaryLine(report: RunReport, { ended, next }: NoticeTimes): string {
     return `${ended} ${whatHappened(report)}${needYou(report)} · next ${next}`;
 }
 
-// The no-loop line (design D5): `null` when the select step did not read the tasks, so the loop
-// keeps waiting to tell them; else the line, or none when no task carries the label.
+// `null` when the select step did not read the tasks, so the loop keeps waiting to tell them.
 export function noLoopNotice(report: RunReport): string[] | null {
     const noLoop = stepData<SelectData>(report, "select")?.noLoop;
     if (noLoop === undefined) {
@@ -150,9 +149,7 @@ export function noLoopNotice(report: RunReport): string[] | null {
     return [`${DETAIL}⏭ no-loop ${noLoop.length}: ${names.join(", ")}`];
 }
 
-// The summary line first, then the detail lines; `stuck` are the lines stuckNotices made and
-// `last` the detail lines that follow them: the update check's, then the line noLoopNotice made,
-// when this iteration tells it.
+// `stuck` are stuckNotices' lines; `last` the detail lines that follow them.
 export function iterationNotices(
     report: RunReport,
     stuck: readonly string[],

@@ -46,9 +46,7 @@ interface CandidateDeps {
     merge?: MergeCheck; // likewise: a ready-to-merge task merged by hand, or asked later
     // Set only by the select step, so launch never excludes for it (design D5 of add-task-loop).
     followed?: readonly LiveTaskLoop[];
-    // Judges the task as if it lacked no-loop. Set by `launch` only when the run was given `--task`
-    // (design D3 of add-no-loop-label), and by `judgeNoLoop` for its second judgement of a no-loop
-    // task in ready-to-merge (design D4). Absent, as for a unit select chose, the label excludes.
+    // Judges the task as if it lacked no-loop; absent, the label excludes.
     named?: boolean;
 }
 
@@ -324,10 +322,7 @@ async function afterDetail(task: WorkTask, deps: CandidateDeps): Promise<Tracker
     return { ok: true, value: hasNoFreeSlot(found, deps) ? { reason: "no-free-slot" } : { found } };
 }
 
-// Design D4 of add-no-loop-label: a no-loop task whose next stage is ready-to-merge is judged again
-// as if it did not carry the label, and only a `merged` verdict is kept; any other is no-loop. Only
-// the select step reaches this with `merge` set (a task loop's passes are named launches, never
-// no-loop), so a launch pays no read for it.
+// Only the select step sets `merge`, so a launch pays no read for this.
 async function judgeNoLoop(
     task: WorkTask,
     excluded: ExclusionVerdict,

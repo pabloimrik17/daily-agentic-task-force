@@ -246,7 +246,6 @@ async function iteration(io: LoopIo, stop: AbortSignal, memory: LoopMemory): Pro
     // A stop asked during the check records none of its lines: a restart line would have the
     // relay start the stopping loop again. The next start checks anew.
     const told = stop.aborted ? NO_CHECK : updates;
-    // Design D5: the no-loop line follows every other detail line, the check's included.
     const last = [...told.details, ...noLoopLines(report, memory)];
     await appendNotices(io.state, [
         ...iterationNotices(report, stuck.notices, times, last),

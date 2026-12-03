@@ -1,5 +1,3 @@
-// Refuter repro for code-review finding f8 (DOT-142): the no-loop line must come after the
-// iteration's other detail lines, the update check's detail line included.
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 

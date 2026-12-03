@@ -45,7 +45,6 @@ const X_3 = task("beads", "X-3");
 const withNoLoop = (noLoop: NoLoop, ...excluded: Parameters<typeof selected>[0]): RunReport =>
     report("wait", [selected(excluded, "personal", null, noLoop)]);
 
-// The select step's own output when it cannot read the tasks: it carries no `noLoop`.
 const unread = async (): Promise<RunReport> => {
     const config = { ok: false as const, path: "/home/me/config.json", error: "no config" };
     const step = await selectStep.run(selectContext({ workspace, calls: [], readers: [], config }));
@@ -62,7 +61,6 @@ const otherScope = async (): Promise<RunReport> => {
 };
 const capacity = (): RunReport => report("wait", []);
 
-// Runs one loop process over the reports, one per iteration, and returns its notices.
 async function notices(...reports: RunReport[]): Promise<string[]> {
     const dir = tempState();
     STATES.push(dir);

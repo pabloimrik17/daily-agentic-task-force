@@ -93,8 +93,7 @@ export const selectStep: Step<SelectData> = {
         if (!read.ok) {
             return result("not-evaluable", [read.error], known);
         }
-        // Design D5 of add-no-loop-label: named as soon as the tasks are read, so a later failure
-        // still carries them.
+        // Named as soon as the tasks are read, so a later failure still carries them.
         const withNoLoop = { ...known, noLoop: noLoopOf(read.value.tasks) };
         return selectAmong(ctx, config, scope.scope, read.value, withNoLoop);
     },

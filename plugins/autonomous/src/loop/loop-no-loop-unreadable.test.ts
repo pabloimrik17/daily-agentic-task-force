@@ -37,7 +37,6 @@ afterAll(() => {
     }
 });
 
-// The select step's own output when it cannot read the tasks, in each way it fails.
 async function unreadable(way: "config" | "scope" | "listing"): Promise<RunReport> {
     const calls: string[] = [];
     const context = selectContext({
