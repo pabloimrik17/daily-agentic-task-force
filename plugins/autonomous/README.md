@@ -4264,7 +4264,7 @@ In order, the step:
     `label-triage` write failed, because some labels may have landed. A task
     `label-triage` only proposed or asked about is not excluded, and neither is
     one whose label was skipped because its tracker lacks it. Tracker status does
-    not exclude a task; only `taken` does.
+    not exclude a task; the labels `taken` and `no-loop` do.
 
     A marked task is excluded as `triage-me` even when its labels are complete
     and the mark is only stale, as in a run without `--apply`. A marked task that
