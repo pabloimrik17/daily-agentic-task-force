@@ -120,13 +120,10 @@ const taken: Row = (pass) =>
 
 const STUCK_WAITS: readonly (LaunchData["waited"] | undefined)[] = ["repository", "prerequisites"];
 
-const stuck: Row = (pass) => {
-    const repository = excludedAs(pass, "repository", "repository-prerequisites", "prerequisites");
-    if (!repository && !STUCK_WAITS.includes(pass.launch.waited)) {
-        return null;
-    }
-    return `needs you: ${detailOf(pass) ?? pass.reason ?? "stuck"}`;
-};
+const stuck: Row = (pass) =>
+    STUCK_WAITS.includes(pass.launch.waited)
+        ? `needs you: ${detailOf(pass) ?? pass.reason ?? "stuck"}`
+        : null;
 
 const unreadableTwice: Row = ({ unreadableTwice: twice, reason }) =>
     twice ? `needs you: ${reason ?? "unreadable prerequisites"}` : null;
