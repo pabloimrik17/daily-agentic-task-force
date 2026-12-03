@@ -62,6 +62,7 @@ interface Autonomy {
     blocked: boolean; // whether the prompt gives the blocked path
     transition: (paths: Paths) => string;
     onFailure: string;
+    afterMerge: string; // what the closing check says of a task for after the merge
 }
 
 const AFK: Autonomy = {
@@ -81,6 +82,7 @@ const AFK: Autonomy = {
     blocked: true,
     transition: (paths) => afkTransition(paths, MOVE),
     onFailure: ON_FAILURE.AFK,
+    afterMerge: "",
 };
 
 const HITL: Autonomy = {
@@ -92,12 +94,14 @@ const HITL: Autonomy = {
             "- Ask the human when the proposal leaves a gap or a choice is theirs to make, rather than guessing.",
             "- Once every task is committed and pushed and the checks pass, show the human the implementation and the pull request's URL for a quick look at anything that jars, and tell them that verification, code review and QA follow. Fix only what the human clearly asks for. Commit and push each round as a new commit, and never amend or rewrite a pushed commit, so the pull request keeps the history of the review. Once a round changed anything, run the checks again before the transition.",
             "- The transition question comes only after the human has seen the implementation, because it asks them to approve the implementation as it stands.",
+            "- A task of the change that can only be done after the merge (a release, a check of the merged result) stays unchecked: finish every other task, then run the transition. Its approval question lists the unchecked tasks, and the human's `Approve` vouches that they are for after the merge (ADR 0012).",
         ],
     }),
     review: "Give the human a quick look at the implementation: show them the implementation and the pull request's URL for anything that jars, and tell them that verification, code review and QA follow. Fix only what the human clearly asks for, and commit and push each round as a new commit. Go on only when the human is done with it, and once a round changed anything, confirm again, as in the step before, that every check passes, nothing is left uncommitted and every commit is pushed.",
     blocked: false,
     transition: (paths) => hitlTransition(paths, MOVE, "the implementation"),
     onFailure: ON_FAILURE.HITL,
+    afterMerge: ", but a task that can only be done after the merge, which stays unchecked",
 };
 
 const AUTONOMIES: Record<AutonomyLabel, Autonomy> = { AFK, HITL };
@@ -143,7 +147,7 @@ function closing(paths: Paths, autonomy: Autonomy): Closing {
     return {
         done: "When every task of the change is done",
         steps: [
-            `Confirm that every check the repository defines passes, that every task of the change is checked in its \`tasks.md\`, that nothing is left uncommitted, and that every commit is pushed. If something is not, finish it first; if a check cannot be made to pass, or a push fails, ${autonomy.onFailure}.`,
+            `Confirm that every check the repository defines passes, that every task of the change is checked in its \`tasks.md\`${autonomy.afterMerge}, that nothing is left uncommitted, and that every commit is pushed. If something is not, finish it first; if a check cannot be made to pass, or a push fails, ${autonomy.onFailure}.`,
             ...(autonomy.review === null ? [] : [autonomy.review]),
         ],
         transition: autonomy.transition(paths),

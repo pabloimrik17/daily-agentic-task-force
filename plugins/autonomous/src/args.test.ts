@@ -198,6 +198,18 @@ describe("parseArgs", () => {
         );
     });
 
+    it("reads --apply --transition --from wrap-up", () => {
+        expect(
+            parseArgs(["--apply", "--transition", "linear:DOT-121", "--from", "wrap-up"]),
+        ).toEqual(
+            accepted({
+                apply: true,
+                transition: { source: "linear", id: "DOT-121" },
+                from: "wrap-up",
+            }),
+        );
+    });
+
     it("reads --apply --transition --from ready-to-merge", () => {
         expect(
             parseArgs(["--apply", "--transition", "linear:DOT-121", "--from", "ready-to-merge"]),
@@ -393,8 +405,8 @@ describe("parseArgs", () => {
             "--from requires a stage name",
         ],
         [
-            ["--apply", "--transition", "linear:DOT-110", "--from", "wrap-up"],
-            "--from wrap-up is not a stage a transition leaves (grill-me, proposal, implement, verify, code-review, qa, external-review, ready-to-merge)",
+            ["--apply", "--transition", "linear:DOT-110", "--from", "merged"],
+            "--from merged is not a stage a transition leaves (grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge)",
         ],
         [
             ["--apply", "--transition", "linear:DOT-110", "--from", "verify", "--from", "verify"],

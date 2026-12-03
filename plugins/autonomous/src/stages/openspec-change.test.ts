@@ -4,8 +4,10 @@ import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import type { PullRequests } from "../pull-request/port.ts";
 import { findBranchChange, readBranchChange } from "./openspec-change.ts";
-import { gitSync, isolatedGit as git } from "./test-fixtures.ts";
+import { wrapUpChangeCheck } from "./openspec-stage.ts";
+import { gitSync, isolatedGit as git, stageEnv } from "./test-fixtures.ts";
 
 let root: string;
 let clone: string;
@@ -238,5 +240,74 @@ describe("readBranchChange", () => {
         expect(read.ok).toBe(false);
         expect(!read.ok && read.unreadable).toBe(true);
         expect(!read.ok && read.error).toContain("fetching main and feature/work from origin");
+    });
+});
+
+// Wrap-up's change check reads the branch's change as ready to merge's prerequisites do (design D5
+// of add-wrap-up-stage): one change, active or archived, and its unchecked tasks refuse nothing.
+describe("wrapUpChangeCheck", () => {
+    function check() {
+        const defaultBranch: PullRequests["defaultBranch"] = () =>
+            Promise.resolve({ ok: true, value: "main" });
+        const env = stageEnv({ repository: clone, branch: "feature/work" });
+        return wrapUpChangeCheck(
+            {
+                ...env,
+                readers: {
+                    ...env.readers,
+                    git,
+                    pullRequests: { defaultBranch } as Partial<PullRequests> as PullRequests,
+                },
+            },
+            {},
+        );
+    }
+
+    it("Change not archived: the context names it, its unchecked task refusing nothing", async () => {
+        write(
+            "openspec/changes/add-export/tasks.md",
+            "- [x] 1.1 Done\n- [ ] 1.2 After the merge\n",
+        );
+        commit("propose");
+        push();
+
+        expect(await check()).toEqual({ ok: true, value: { change: "add-export" } });
+    });
+
+    it("Change archived by the branch: the context names the archived change", async () => {
+        write("openspec/changes/add-export/tasks.md", "- [x] 1.1 Done\n");
+        commit("propose");
+        archive("add-export");
+        commit("archive");
+        push();
+
+        expect(await check()).toEqual({ ok: true, value: { change: "add-export" } });
+    });
+
+    it("Branch without a change: refused, saying the branch adds no OpenSpec change", async () => {
+        write("docs/notes.md");
+        commit("notes");
+        push();
+
+        expect(await check()).toEqual({
+            ok: false,
+            error: "feature/work adds no OpenSpec change under openspec/changes/ compared with origin/main",
+        });
+    });
+
+    it("Branch adding more than one change: refused, naming both", async () => {
+        write("openspec/changes/one/proposal.md");
+        write("openspec/changes/two/proposal.md");
+        commit("propose");
+        archive("one");
+        commit("archive one");
+        push();
+
+        const found = await check();
+
+        expect(found.ok).toBe(false);
+        expect(!found.ok && found.error).toBe(
+            "feature/work adds more than one OpenSpec change compared with origin/main: one, two",
+        );
     });
 });

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { TaskRef } from "../attempts/record.ts";
 import { writeRecord } from "../attempts/state.ts";
 import { record, tempState } from "../attempts/test-fixtures.ts";
-import { guardsOnLeaving } from "./guards.ts";
+import { guardsOnLeaving, uncheckedOnLeaving } from "./guards.ts";
 import { run } from "../review-bots/test-fixtures.ts";
 import { digestOf } from "../publish/receipt.ts";
 import {
@@ -474,5 +474,138 @@ describe("guards: Leaving external-review needs a quiet round", () => {
         })();
 
         expect(reasons).toEqual([]);
+    });
+});
+
+describe("guards: An unchecked task does not refuse an HITL task", () => {
+    async function held(
+        autonomy: "AFK" | "HITL",
+        work: Work,
+        stage: "implement" | "external-review",
+    ) {
+        const made =
+            stage === "implement"
+                ? await stateWithWorkspace(TASK)
+                : await stateInReview(TASK, { stage, attempt: 2, quiet: true });
+        kept.push(made.state, made.workspace);
+        return guardsOnLeaving(stage, TASK, made.state, workTools(work), autonomy);
+    }
+
+    it("HITL task with an unchecked task: no reason, the other guards holding", async () => {
+        expect(await held("HITL", { completed: 11, total: 12 }, "implement")).toEqual([]);
+    });
+
+    it("AFK task with an unchecked task: external-review still refuses it, naming the change and the count", async () => {
+        expect(await held("AFK", { completed: 11, total: 12 }, "external-review")).toEqual([
+            `the change ${CHANGE} has 1 of 12 tasks unchecked`,
+        ]);
+    });
+
+    it("HITL task with an unchecked task and a guard that fails: only the unpushed commit is named", async () => {
+        const reasons = await held("HITL", { completed: 11, total: 12, ahead: 1 }, "implement");
+
+        expect(reasons).toEqual([`the branch ${BRANCH} has 1 commit origin/${BRANCH} lacks`]);
+    });
+
+    it("HITL task whose branch adds no change is still refused", async () => {
+        const made = await stateWithWorkspace(TASK);
+        kept.push(made.state, made.workspace);
+        const tools = workTools();
+        const git: typeof tools.git = (args) =>
+            args[2] === "diff" ? Promise.resolve({ ok: true, stdout: "" }) : tools.git(args);
+
+        const reasons = await guardsOnLeaving(
+            "implement",
+            TASK,
+            made.state,
+            { ...tools, git },
+            "HITL",
+        );
+
+        expect(reasons).toEqual([
+            "HEAD adds no OpenSpec change under openspec/changes/ compared with origin/main",
+        ]);
+    });
+
+    it("the unchecked tasks come back as the text of each, in order", async () => {
+        const { state, workspace } = await stateWithWorkspace(TASK);
+        kept.push(state, workspace);
+        const work = { unchecked: ["6.3 Guard leaving wrap-up", "7.1 Accept wrap-up attempts"] };
+
+        expect(await uncheckedOnLeaving("implement", TASK, state, workTools(work))).toEqual({
+            ok: true,
+            value: ["6.3 Guard leaving wrap-up", "7.1 Accept wrap-up attempts"],
+        });
+    });
+
+    it("Every task checked: none are listed", async () => {
+        const { state, workspace } = await stateWithWorkspace(TASK);
+        kept.push(state, workspace);
+
+        expect(await uncheckedOnLeaving("verify", TASK, state, workTools())).toEqual({
+            ok: true,
+            value: [],
+        });
+    });
+
+    it("a stage the table does not guard lists none and runs nothing", async () => {
+        const calls: string[] = [];
+
+        expect(
+            await uncheckedOnLeaving("proposal", TASK, tempState(), workTools({}, calls)),
+        ).toEqual({ ok: true, value: [] });
+        expect(calls).toEqual([]);
+    });
+});
+
+describe("guards: Wrap-up reads the branch's change archived or not", () => {
+    const ARCHIVED = `openspec/changes/archive/2026-12-03-${CHANGE}/proposal.md\n`;
+
+    async function leavingWrapUp(work: Work, calls: string[] = [], autonomy?: "AFK" | "HITL") {
+        const made = await stateInReview(TASK, { stage: "wrap-up", attempt: 2, quiet: true });
+        kept.push(made.state, made.workspace);
+        return guardsOnLeaving("wrap-up", TASK, made.state, workTools(work, calls), autonomy);
+    }
+
+    it("Change archived by the branch: the archived change does not refuse the task", async () => {
+        const calls: string[] = [];
+
+        expect(await leavingWrapUp({ added: ARCHIVED }, calls)).toEqual([]);
+        expect(calls).toContain(
+            `git diff --name-only --no-renames --diff-filter=A origin/main...origin/${BRANCH} -- openspec/changes/`,
+        );
+        expect(calls.filter((call) => call.startsWith("openspec "))).toEqual([]);
+    });
+
+    it("Branch without a change: refused, saying the branch adds no OpenSpec change", async () => {
+        expect(await leavingWrapUp({ added: "docs/notes.md\n" })).toEqual([
+            `${BRANCH} adds no OpenSpec change under openspec/changes/, active or archived, compared with origin/main`,
+        ]);
+    });
+
+    it("Branch adding more than one change: refused, naming both", async () => {
+        const added =
+            "openspec/changes/archive/2026-12-03-one/proposal.md\nopenspec/changes/two/proposal.md\n";
+
+        expect(await leavingWrapUp({ added })).toEqual([
+            `${BRANCH} adds more than one OpenSpec change compared with origin/main: one, two`,
+        ]);
+    });
+
+    it("AFK task with an unchecked task: not refused for it", async () => {
+        const work = { completed: 11, total: 12, unchecked: ["12.1 Release the plugin"] };
+
+        expect(await leavingWrapUp(work, [], "AFK")).toEqual([]);
+    });
+
+    it("HITL task: the unchecked tasks of an archived change are listed for the approval question", async () => {
+        const made = await stateInReview(TASK, { stage: "wrap-up", attempt: 2, quiet: true });
+        kept.push(made.state, made.workspace);
+        const work = { added: ARCHIVED, unchecked: ["12.1 Release the plugin"] };
+
+        expect(await uncheckedOnLeaving("wrap-up", TASK, made.state, workTools(work))).toEqual({
+            ok: true,
+            value: ["12.1 Release the plugin"],
+        });
     });
 });

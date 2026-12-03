@@ -40,6 +40,8 @@ export const PULL_REQUEST = 7;
 export interface Work {
     completed?: number;
     total?: number;
+    unchecked?: string[]; // the text of each unchecked task of the change's tasks.md, as git shows it
+    added?: string; // the files the branch adds under openspec/changes/, as `git diff --name-only` lists them
     status?: string; // `git status --porcelain --untracked-files=normal`
     remote?: boolean; // whether origin/<branch> exists
     ahead?: number;
@@ -51,6 +53,9 @@ export interface Work {
     checkRunsError?: string;
 }
 
+const tasksFile = (unchecked: readonly string[]) =>
+    ["- [x] 1.1 Done", ...unchecked.map((text) => `- [ ] ${text}`)].join("\n");
+
 // Fake git and openspec execs that answer by their arguments and log "<command> <arguments>".
 export function workTools(work: Work = {}, calls: string[] = []): GuardTools {
     const { completed = 12, total = 12, status = "", remote = true, ahead = 0 } = work;
@@ -60,10 +65,12 @@ export function workTools(work: Work = {}, calls: string[] = []): GuardTools {
         const answers: Record<string, ExecResult> = {
             fetch: work.fetchError === undefined ? { ok: true, stdout: "" } : fail(work.fetchError),
             "merge-base": { ok: true, stdout: "5ca1ab1e\n" },
-            diff: { ok: true, stdout: `openspec/changes/${CHANGE}/proposal.md\n` },
+            diff: { ok: true, stdout: work.added ?? `openspec/changes/${CHANGE}/proposal.md\n` },
             status: { ok: true, stdout: status },
             "rev-parse": remote ? { ok: true, stdout: "0ddba11\n" } : fail("unknown revision"),
             "rev-list": { ok: true, stdout: `${ahead}\n` },
+            "ls-tree": { ok: true, stdout: `openspec/changes/${CHANGE}/tasks.md\n` },
+            show: { ok: true, stdout: tasksFile(work.unchecked ?? []) },
         };
         return Promise.resolve(answers[verb ?? ""] ?? fail(`git ${verb} was not expected`));
     };

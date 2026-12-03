@@ -2781,6 +2781,139 @@ describe("transition guards: Leaving verify needs the work finished", () => {
     });
 });
 
+describe("transition: An unchecked task does not refuse an HITL task", () => {
+    const TASKS = ["12.1 Release the plugin", "12.2 Check the merged result"];
+
+    it("HITL task with an unchecked task: the approval question lists it, nothing is written, exit 0", async () => {
+        const calls: string[] = [];
+        const given = linear(calls, ["personal", "HITL", "implement"]);
+        const { state, tools } = await guarded("linear", "DOT-110", {
+            completed: 11,
+            total: 12,
+            unchecked: ["12.1 Release the plugin"],
+        });
+
+        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+
+        expect(report).toMatchObject({ outcome: "advance", applied: false, reasons: [] });
+        expect(report.handoff?.questions[0]?.question.split("\n").slice(1)).toEqual([
+            "Labels: [personal, HITL, implement]",
+            "1 unchecked task of the change; approving vouches that they are for after the merge:",
+            "  - 12.1 Release the plugin",
+        ]);
+        expect(exitCodeFor(report.outcome)).toBe(0);
+        expect(writes(calls)).toEqual([]);
+    });
+
+    it("HITL task in wrap-up with unchecked tasks: the approval question lists the two tasks", async () => {
+        const calls: string[] = [];
+        const given = linear(calls, ["personal", "HITL", "wrap-up"]);
+        const { state, tools } = await wrapping(
+            "linear",
+            "DOT-110",
+            {},
+            { completed: 10, total: 12, unchecked: TASKS },
+        );
+
+        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+
+        expect(report).toMatchObject({ outcome: "advance", applied: false, reasons: [] });
+        expect(report.handoff?.questions[0]?.question.split("\n").slice(2)).toEqual([
+            "2 unchecked tasks of the change; approving vouches that they are for after the merge:",
+            "  - 12.1 Release the plugin",
+            "  - 12.2 Check the merged result",
+        ]);
+        expect(writes(calls)).toEqual([]);
+    });
+
+    it("Approved with an unchecked task: the answer verify is applied", async () => {
+        const calls: string[] = [];
+        const given = linear(calls, ["personal", "HITL", "implement"]);
+        const { state, tools } = await guarded("linear", "DOT-110", { completed: 11, total: 12 });
+
+        const [record] = await transitionHandler(state, tools).answer(
+            [answer(APPROVE, "verify")],
+            context(given),
+        );
+
+        expect(record).toMatchObject({ id: APPROVE, labels: ["verify"], status: "applied" });
+        expect(await labelsOf(given, "linear", "DOT-110")).toEqual(["personal", "HITL", "verify"]);
+    });
+
+    it("AFK task with an unchecked task: nothing is written, the report names the change and the count, exit 3", async () => {
+        const calls: string[] = [];
+        const given = linear(calls, ["personal", "AFK", "external-review"]);
+        const { state, tools } = await rounding(
+            "linear",
+            "DOT-110",
+            {},
+            { completed: 11, total: 12, checkRuns: [checkRun("main")] },
+        );
+
+        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+
+        expect(report).toMatchObject({
+            outcome: "not-evaluable",
+            applied: false,
+            reasons: [`the change ${CHANGE} has 1 of 12 tasks unchecked`],
+        });
+        expect(exitCodeFor(report.outcome)).toBe(3);
+        expect(writes(calls)).toEqual([]);
+    });
+
+    it("HITL task with an unchecked task and a guard that fails: no question, the unpushed commit is named, exit 3", async () => {
+        const calls: string[] = [];
+        const given = linear(calls, ["personal", "HITL", "code-review"]);
+        const { state, tools } = await reviewing(
+            "linear",
+            "DOT-110",
+            {},
+            { completed: 11, total: 12, ahead: 1, unchecked: ["12.1 Release the plugin"] },
+        );
+
+        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+
+        expect(report).toMatchObject({
+            outcome: "not-evaluable",
+            reasons: [`the branch ${BRANCH} has 1 commit origin/${BRANCH} lacks`],
+        });
+        expect(report).not.toHaveProperty("handoff");
+        expect(exitCodeFor(report.outcome)).toBe(3);
+        expect(writes(calls)).toEqual([]);
+    });
+
+    it("Every task checked: the approval question lists no task", async () => {
+        const given = trackers([], {
+            linear: [task("linear", "DOT-110", ["personal", "HITL", "verify"])],
+        });
+        const { state, tools } = await guarded("linear", "DOT-110");
+
+        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+
+        expect(report.handoff?.questions[0]?.question).not.toContain("unchecked");
+    });
+});
+
+describe("transition answers: Merge value answered in wrap-up", () => {
+    it("the answer merge@<head> is rejected and nothing is written", async () => {
+        const calls: string[] = [];
+        const given = linear(calls, ["personal", "HITL", "wrap-up"]);
+        const { state, tools } = await wrapping("linear", "DOT-110");
+
+        const [record] = await transitionHandler(state, tools).answer(
+            [answer(APPROVE, "merge@4f2a9c1")],
+            context(given),
+        );
+
+        expect(record).toMatchObject({
+            status: "rejected",
+            detail: "invalid for wrap-up: expected ready-to-merge",
+        });
+        expect(writes(calls)).toEqual([]);
+        expect(await labelsOf(given, "linear", "DOT-110")).toEqual(["personal", "HITL", "wrap-up"]);
+    });
+});
+
 async function reviewing(
     source: Source,
     id: string,
@@ -4387,7 +4520,7 @@ describe("transition answers: wrap-up", () => {
         ]);
     });
 
-    it("an answer other than ready-to-merge for a task in external-review is skipped and nothing is written", async () => {
+    it("Ready to merge answered for a task in external-review: skipped and nothing is written", async () => {
         const calls: string[] = [];
         const given = linear(calls, ["personal", "HITL", "external-review"]);
 
@@ -4464,6 +4597,8 @@ describe("transition: The autonomy decides whether leaving wrap-up needs an answ
         expect(report.reasons).toEqual([
             "linear DOT-110 in wrap-up has no autonomy: expected one of AFK, HITL",
         ]);
+        expect(report).not.toHaveProperty("handoff");
+        expect(exitCodeFor(report.outcome)).toBe(3);
         expect(writes(calls)).toEqual([]);
     });
 

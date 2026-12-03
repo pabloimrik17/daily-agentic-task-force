@@ -16,7 +16,7 @@ import type { TrackerTask } from "../label-triage/trackers/tracker.ts";
 import { MAX_WORDS, REQUIRED_SECTIONS } from "../logbook/body.ts";
 import type { PullRequest } from "../pull-request/port.ts";
 import { stageAutonomy, type TransitionStage, transitionRow } from "../transition/table.ts";
-import { findBranchChange } from "./openspec-change.ts";
+import { findBranchChange, readBranchChange } from "./openspec-change.ts";
 import { findWorkflow, missingWorkflow } from "./openspec-workflows.ts";
 import { loadPluginSkill, type PluginSkillOptions } from "./plugin-skill.ts";
 import { renderPrompt } from "./prompt.ts";
@@ -262,7 +262,7 @@ export function afkTransition({ task, attempt, entry }: Paths, { left, reached }
 
 // `approves` is what the human approves, e.g. "the implementation".
 export function hitlTransition({ task }: Paths, { left, reached }: Move, approves: string): string {
-    return `Run \`/autonomous:run --apply --transition ${task} --from ${left}\`. It asks the human whether to approve ${approves} and move the task to \`${reached}\`, and applies the answer. If it exits non-zero, the transition was refused (for example a task of the change is unchecked or a commit is unpushed) and it asked no question: tell the human what it reported and stop as for "Later". When the human answers "Later", or the answer is not applied, stop here: publish no logbook entry, do not write the result marker, and leave this session open, so the human can come back to it.`;
+    return `Run \`/autonomous:run --apply --transition ${task} --from ${left}\`. It asks the human whether to approve ${approves} and move the task to \`${reached}\`, and applies the answer. If it exits non-zero, the transition was refused (for example an uncommitted change is left or a commit is unpushed) and it asked no question: tell the human what it reported and stop as for "Later". When the human answers "Later", or the answer is not applied, stop here: publish no logbook entry, do not write the result marker, and leave this session open, so the human can come back to it.`;
 }
 
 export const REVIEW_TITLE = "The adversarial review";
@@ -547,18 +547,46 @@ const openPullRequest =
 // Design D3 of the implementation stage: the change the workspace branch adds, compared with the
 // repository's default branch. It runs in the repository, where the branch the proposal stage
 // pushed is a local ref.
-export const changeCheck: Check = async ({ repository, branch, readers }) => {
-    const base = await readers.pullRequests.defaultBranch();
-    if (!base.ok) {
-        return unreadable(`cannot read the default branch of ${repository}: ${base.error}`);
-    }
-    const change = await findBranchChange(readers.git, {
-        directory: repository,
-        base: base.value,
-        ref: branch,
+export const changeCheck: Check = ({ repository, branch, readers }) =>
+    withDefaultBranch(repository, readers, async (base) => {
+        const change = await findBranchChange(readers.git, {
+            directory: repository,
+            base,
+            ref: branch,
+        });
+        return change.ok ? { ok: true, value: { [CHANGE_KEY]: change.value } } : change;
     });
-    return change.ok ? { ok: true, value: { [CHANGE_KEY]: change.value } } : change;
-};
+
+// Design D5 of the wrap-up stage: only wrap-up archives, so its change is read as ready to merge's
+// prerequisites read it, the one change the branch adds, active or archived. Its unchecked tasks do
+// not refuse the stage.
+export const wrapUpChangeCheck: Check = ({ repository, branch, readers }) =>
+    withDefaultBranch(repository, readers, async (base) => {
+        const change = await readBranchChange(readers.git, {
+            directory: repository,
+            base,
+            ref: branch,
+        });
+        if (!change.ok) {
+            return change;
+        }
+        return change.value === null
+            ? failed(
+                  `${branch} adds no OpenSpec change under openspec/changes/ compared with origin/${base}`,
+              )
+            : { ok: true, value: { [CHANGE_KEY]: change.value.name } };
+    });
+
+async function withDefaultBranch(
+    repository: string,
+    readers: StageEnv["readers"],
+    then: (base: string) => Promise<ReadResult<StageContext>>,
+): Promise<ReadResult<StageContext>> {
+    const base = await readers.pullRequests.defaultBranch();
+    return base.ok
+        ? then(base.value)
+        : unreadable(`cannot read the default branch of ${repository}: ${base.error}`);
+}
 
 // A skill this plugin ships, read from the plugin this run belongs to, never from an installed
 // copy (design D3), under the context key `key`.
