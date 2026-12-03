@@ -1,4 +1,5 @@
 import {
+    type CarriedDecision,
     type Decision,
     type DoubtEntry,
     type FindingEntry,
@@ -70,6 +71,25 @@ export function decided(overrides: Partial<FindingEntry> = {}): FindingEntry {
         publication: { state: "asked" },
         reason: "Refuted twice: the token is checked before the loop.",
         decision: DECISION,
+        ...overrides,
+    });
+}
+
+// A Pullfrog finding whose decision the person made, dismissed on it (design D3 of
+// add-wrap-up-stage).
+export function carried(
+    chosen: CarriedDecision,
+    overrides: Partial<FindingEntry> = {},
+): FindingEntry {
+    return finding({
+        id: "p1",
+        reporters: [{ reviewer: "pullfrog", ids: [] }],
+        destination: "dismiss",
+        refutation: { outcome: "not-refuted", reproduction: null },
+        publication: { state: "none" },
+        reason: "Refuted twice: the token is checked before the loop.",
+        thread: "P1",
+        decided: chosen,
         ...overrides,
     });
 }

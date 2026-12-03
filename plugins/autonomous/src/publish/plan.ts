@@ -13,6 +13,7 @@ import type { Result } from "../result.ts";
 import { botOf, type RoundStage, roundStage } from "../review-bots/identify.ts";
 import type { ReviewBot } from "../review-bots/types.ts";
 import { anchorFor, type DiffFile } from "./anchor.ts";
+import { carriedOut } from "./decided.ts";
 import { sameTitle, titleOf } from "./format.ts";
 import { type Marker, parseMarkers, threadMarker } from "./markers.ts";
 import { outcomeOf, type Published } from "./outcome.ts";
@@ -184,14 +185,16 @@ export function planEntries(input: PlanInput): Result<Planned[]> {
         if (!target.ok) {
             return target;
         }
-        if (target.value.kind === "thread") {
-            taken.add(target.value.thread.id);
+        const thread = target.value.kind === "thread" ? target.value.thread : null;
+        if (thread !== null) {
+            taken.add(thread.id);
         }
+        // A person's decision is final: its thread is resolved even when a review bot started it.
         planned.push({
             entry,
-            published: answeredForQa(entry, published, target.value),
+            published: carriedOut(entry, answeredForQa(entry, published, target.value), thread),
             target: target.value,
-            held: holds(input, target.value),
+            held: entry.decided === undefined && holds(input, target.value),
         });
     }
     return { ok: true, value: planned };

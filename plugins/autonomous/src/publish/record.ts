@@ -105,6 +105,16 @@ export interface Decision {
     recommended: string; // one of the options' words
 }
 
+// A person's decision a wrap-up entry carries out (spec finding-threads, "A trusted person's reply
+// carries out the decision" and "A decision made in an HITL session"): the option chosen, and where
+// the person chose it: a reply in the entry's decision thread, named by its URL as the wrap-up
+// report quotes it, or the session of an `HITL` wrap-up.
+export type CarriedDecision =
+    | { option: string; source: "reply"; reply: string }
+    | { option: string; source: "session" };
+
+const DECIDED_SOURCES = ["reply", "session"] as const;
+
 interface EntryBase {
     id: string;
     round: number; // 1 is the stage's round; 2.. are human rounds
@@ -117,6 +127,7 @@ interface EntryBase {
     thread: string | null; // the node id of the existing thread this entry continues
     scenario?: EntryScenario;
     decision?: Decision; // only a wrap-up's entry leaves its decision to the person
+    decided?: CarriedDecision; // only a wrap-up's entry carries out a person's decision
 }
 
 export interface FindingEntry extends EntryBase {
@@ -313,6 +324,19 @@ function decision(value: Json, key: string, path: string): Decision {
     return { options, recommended };
 }
 
+function decided(value: Json, key: string, path: string): CarriedDecision {
+    const at = `${path}.${key}`;
+    const parent = object(value[key], at);
+    const source = choice(parent, "source", at, DECIDED_SOURCES);
+    const option = matching(parent, "option", at, WORD, "one lower-case word");
+    if (source === "session") {
+        rejectUnknownKeys(parent, ["option", "source"], at);
+        return { option, source };
+    }
+    rejectUnknownKeys(parent, ["option", "source", "reply"], at);
+    return { option, source, reply: httpUrl(parent, "reply", at) };
+}
+
 function publication(parent: Json, path: string): Publication {
     const at = `${path}.publication`;
     const value = object(parent.publication, at);
@@ -332,6 +356,7 @@ const COMMON_READERS: Readonly<Record<string, FieldReader>> = {
     thread,
     scenario: (parent, path) => optional(parent, "scenario", path, entryScenario),
     decision: (parent, path) => optional(parent, "decision", path, decision),
+    decided: (parent, path) => optional(parent, "decided", path, decided),
 };
 
 const FINDING_READERS: Readonly<Record<string, FieldReader>> = {
@@ -444,6 +469,51 @@ function decisionFault(fields: Record<string, unknown>, path: string): string | 
         : `${path}.publication.state ${JSON.stringify(state)} does not fit a decision left to the person (expected asked)`;
 }
 
+// What a finding must record for each option a person can choose: the fix or the follow-up task
+// the option asks for, or a dismissal, which may close a finding the agent refuted; `adopt` takes
+// an untrusted author's thread as a finding, whatever its triage. A doubt the person decided is
+// settled.
+type Fields = Record<string, unknown>;
+
+const OPTION_FITS: Readonly<
+    Record<string, (fields: Fields, outcome: string | undefined) => boolean>
+> = {
+    fix: (fields, outcome) => fields.destination === "fix" && outcome === "survived",
+    defer: (fields, outcome) => fields.destination === "defer" && outcome === "survived",
+    dismiss: (fields, outcome) => fields.destination === "dismiss" || outcome === "refuted",
+    adopt: () => true,
+};
+
+function optionFault(fields: Fields, chosen: CarriedDecision, path: string): string | undefined {
+    if (fields.kind === "doubt") {
+        return fields.destination === "settled"
+            ? undefined
+            : `${path}.decided: a doubt the person decided is settled (got the destination ${JSON.stringify(fields.destination)})`;
+    }
+    const fits = OPTION_FITS[chosen.option];
+    const outcome = (fields.refutation as Refutation | undefined)?.outcome;
+    if (fits === undefined) {
+        return `${path}.decided.option: a finding's reply words are ${FINDING_WORDS.join(", ")} (got ${JSON.stringify(chosen.option)})`;
+    }
+    return fits(fields, outcome)
+        ? undefined
+        : `${path}.decided.option ${JSON.stringify(chosen.option)} does not fit the destination ${JSON.stringify(fields.destination)} and the refutation ${JSON.stringify(outcome)}`;
+}
+
+function decidedFault(fields: Fields, path: string): string | undefined {
+    const chosen = fields.decided as CarriedDecision | undefined;
+    if (chosen === undefined) {
+        return undefined;
+    }
+    if (fields.decision !== undefined) {
+        return `${path}: an entry either leaves its decision to the person or carries one out, not both`;
+    }
+    if (chosen.source === "reply" && fields.thread === null) {
+        return `${path}.decided.reply: a reply is named in the entry's decision thread, and the entry links no thread`;
+    }
+    return optionFault(fields, chosen, path);
+}
+
 // The entry's path names its id when it has a usable one, so the report names the entry.
 function entryPath(parent: Json, index: number): string {
     const id = parent.id;
@@ -473,10 +543,13 @@ function entry(
     if (errors.length > before) {
         return undefined;
     }
-    for (const key of ["scenario", "decision"].filter((name) => fields[name] === undefined)) {
+    for (const key of ["scenario", "decision", "decided"].filter(
+        (name) => fields[name] === undefined,
+    )) {
         delete fields[key];
     }
-    const inconsistent = consistency(fields, path) ?? decisionFault(fields, path);
+    const inconsistent =
+        consistency(fields, path) ?? decisionFault(fields, path) ?? decidedFault(fields, path);
     if (inconsistent !== undefined) {
         errors.push(inconsistent);
         return undefined;
@@ -581,13 +654,24 @@ function stageFaults(value: { attempt?: string; entries: RecordEntry[] }): strin
 }
 
 // Spec finding-threads, "A wrap-up record leaves decisions to the person": only a wrap-up puts a
-// decision to the person in a decision thread.
-function decisionOutsideWrapUp({ id, decision }: RecordEntry, stage: string | undefined): string[] {
-    return decision === undefined
-        ? []
-        : [
-              `$.entries[${id}].decision: only a wrap-up's entry leaves its decision to the person, not a ${stage ?? "unknown"} attempt's`,
-          ];
+// decision to the person in a decision thread, and only a wrap-up carries one out.
+function decisionOutsideWrapUp(
+    { id, decision, decided: chosen }: RecordEntry,
+    stage: string | undefined,
+): string[] {
+    const attempt = `not a ${stage ?? "unknown"} attempt's`;
+    return [
+        ...(decision === undefined
+            ? []
+            : [
+                  `$.entries[${id}].decision: only a wrap-up's entry leaves its decision to the person, ${attempt}`,
+              ]),
+        ...(chosen === undefined
+            ? []
+            : [
+                  `$.entries[${id}].decided: only a wrap-up's entry carries out a person's decision, ${attempt}`,
+              ]),
+    ];
 }
 
 function passedOnByQa({ id, publication }: RecordEntry): string[] {

@@ -11,13 +11,16 @@ import { acquireLockAt } from "../attempts/lock.ts";
 import type { AttemptId } from "../attempts/record.ts";
 import { publishLockPath } from "../attempts/state.ts";
 import type { Exec } from "../exec.ts";
+import { isAutonomyLabel } from "../label-contract/contract.ts";
+import type { Trackers } from "../label-triage/trackers/tracker.ts";
 import type { ReviewThread } from "../pull-request/port.ts";
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
 import { botOf, roundReply } from "../review-bots/identify.ts";
 import { guideAvailability } from "../review-team/availability.ts";
+import { decidedFaults } from "./decided.ts";
 import { continuingReply, decisionReply, firstComment, reviewBody, stateReply } from "./format.ts";
-import { threadMarker } from "./markers.ts";
+import { parseMarkers, threadMarker } from "./markers.ts";
 import { type Planned, planEntries, showsState, wantsResolved } from "./plan.ts";
 import { type PrepareDeps, prepare, type Prepared, findAttempt } from "./prepare.ts";
 import { scenarioLead, unaccountedForQa } from "./qa.ts";
@@ -38,6 +41,9 @@ export interface PublishDeps extends PrepareDeps {
         plannotator: PlannotatorAccess,
     ) => Promise<WalkthroughOutcome>;
     wait?: Wait;
+    // Read only for a wrap-up decision made in the session, which only an `HITL` task's human makes;
+    // without it, such a decision is refused.
+    trackers?: Trackers;
 }
 
 interface Publishing extends Prepared {
@@ -92,7 +98,7 @@ async function publishLocked(
 }
 
 async function publish(publishing: Publishing): Promise<string | null> {
-    const first = firstPlan(publishing);
+    const first = await firstPlan(publishing);
     if (!first.ok) {
         return first.error;
     }
@@ -145,13 +151,33 @@ async function conclude(
     return finish(publishing, threaded, threads);
 }
 
-// A QA's record that leaves a thread addressed to QA unaccounted for publishes nothing.
-function firstPlan(publishing: Publishing): Result<Planned[]> {
-    const { findings, threads } = publishing;
-    const faults = unaccountedForQa(findings.attempt, findings.entries, threads);
+// A QA's record that leaves a thread addressed to QA unaccounted for publishes nothing, nor does a
+// wrap-up's whose decisions or links the threads do not bear out.
+async function firstPlan(publishing: Publishing): Promise<Result<Planned[]>> {
+    const { deps, findings, threads } = publishing;
+    const faults = [
+        ...unaccountedForQa(findings.attempt, findings.entries, threads),
+        ...(await decidedFaults({
+            attempt: findings.attempt,
+            entries: findings.entries,
+            threads,
+            bots: deps.config.review.external.bots,
+            autonomy: () => autonomyOf(publishing),
+        })),
+    ];
     return faults.length === 0
         ? plan(publishing, threads)
         : { ok: false, error: faults.join("; ") };
+}
+
+// Read from the tracker now, as log mode reads it: the attempt record names the task, not its
+// labels.
+async function autonomyOf({ deps, record }: Publishing): Promise<Result<string | null>> {
+    if (deps.trackers === undefined) {
+        return { ok: false, error: "publish mode was given no tracker to read it from" };
+    }
+    const read = await deps.trackers[record.task.source].readTask(record.task.id);
+    return read.ok ? { ok: true, value: read.value.labels.find(isAutonomyLabel) ?? null } : read;
 }
 
 function plan(publishing: Publishing, threads: readonly ReviewThread[]): Result<Planned[]> {
@@ -373,11 +399,12 @@ function mentionOf({ deps, findings }: Publishing, { entry, target }: Threaded):
 }
 
 // True when another external review or wrap-up attempt, so an earlier one, already replied in the
-// thread.
+// thread: answered it, or put a decision to the person there.
 function answeredBefore(thread: ReviewThread, attempt: string): boolean {
     return thread.comments.some(({ body }) => {
-        const reply = roundReply(body);
-        return reply !== null && reply.attempt !== attempt;
+        const reply = roundReply(body)?.attempt;
+        const asked = parseMarkers(body).find(({ kind }) => kind === "decision")?.attempt;
+        return [reply, asked].some((other) => other !== undefined && other !== attempt);
     });
 }
 

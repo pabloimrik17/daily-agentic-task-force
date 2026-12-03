@@ -53,7 +53,7 @@ export function trustedComment(
 
 // A trusted person's comment that carries no marker of the runner. A review bot is trusted by
 // `isTrustedAuthor` and is no reply.
-function isReply(comment: ThreadComment, isBot: IsBot): boolean {
+export function isReply(comment: ThreadComment, isBot: IsBot): boolean {
     return (
         parseMarkers(comment.body).length === 0 &&
         !isBot(comment.author) &&

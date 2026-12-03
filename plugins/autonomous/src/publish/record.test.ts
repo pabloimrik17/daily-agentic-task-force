@@ -4,6 +4,7 @@ import type { Verdict } from "../qa-comment/record.ts";
 import { parseFindingsRecord } from "./record.ts";
 import {
     ATTEMPT,
+    carried,
     DECISION,
     decided,
     doubt,
@@ -511,6 +512,107 @@ describe("A wrap-up record leaves decisions to the person", () => {
         });
         expect(refusal([settled])).toContain(
             '$.entries[d1].decision: a doubt leaves its decision to the person only with the destination "ask"',
+        );
+    });
+});
+
+describe("A wrap-up record carries out a person's decision", () => {
+    const WRAP_UP = "linear:DOT-121:wrap-up:2";
+    const OPTIONS = { reporters: ["ci", "pullfrog"] };
+    const REPLY = "https://github.com/owner/repo/pull/7#discussion_r12";
+
+    const read = (entries: readonly unknown[], attempt = WRAP_UP) =>
+        parseFindingsRecord(recordText(entries, { attempt }), FILE, OPTIONS);
+
+    const refusal = (entries: readonly unknown[], attempt = WRAP_UP) => {
+        const parsed = read(entries, attempt);
+        return parsed.ok ? "" : parsed.error;
+    };
+
+    it("reads a finding dismissed on a reply in its decision thread, named by its URL", () => {
+        const entry = carried({ option: "dismiss", source: "reply", reply: REPLY });
+        const parsed = read([entry]);
+        expect(parsed.ok && parsed.value.entries[0]).toEqual(entry);
+    });
+
+    it("reads a decision made in the session, and a fix and a follow-up the person chose", () => {
+        const fixed = carried(
+            { option: "fix", source: "session" },
+            {
+                destination: "fix",
+                refutation: { outcome: "survived", reproduction: null },
+                publication: { state: "fixed", commit: "def5678" },
+            },
+        );
+        const deferred = carried(
+            { option: "defer", source: "reply", reply: REPLY },
+            {
+                id: "p2",
+                destination: "defer",
+                refutation: { outcome: "survived", reproduction: null },
+                publication: { state: "deferred", followUp: "https://linear.app/x/issue/DOT-9" },
+            },
+        );
+        expect(read([fixed, deferred]).ok).toBe(true);
+    });
+
+    it("reads a refuted finding the person dismissed", () => {
+        const refuted = carried(
+            { option: "dismiss", source: "reply", reply: REPLY },
+            { destination: "fix", refutation: { outcome: "refuted", reproduction: null } },
+        );
+        expect(read([refuted]).ok).toBe(true);
+    });
+
+    it("refuses an option that does not fit the entry's destination, naming the entry", () => {
+        const entry = carried({ option: "fix", source: "reply", reply: REPLY });
+        expect(refusal([entry])).toContain(
+            '$.entries[p1].decided.option "fix" does not fit the destination "dismiss" and the refutation "not-refuted"',
+        );
+    });
+
+    it("refuses an entry that both leaves its decision to the person and carries one out", () => {
+        const both = decided({ decided: { option: "dismiss", source: "session" } });
+        expect(refusal([both])).toContain(
+            "$.entries[p1]: an entry either leaves its decision to the person or carries one out, not both",
+        );
+    });
+
+    it("refuses a reply that is not a URL, and one named by an entry that links no thread", () => {
+        const loose = carried({ option: "dismiss", source: "reply", reply: "r12" });
+        const unlinked = carried(
+            { option: "dismiss", source: "reply", reply: REPLY },
+            { id: "p2", thread: null },
+        );
+        const error = refusal([loose, unlinked]);
+        expect(error).toContain('$.entries[p1].decided.reply must be a URL (got "r12")');
+        expect(error).toContain(
+            "$.entries[p2].decided.reply: a reply is named in the entry's decision thread",
+        );
+    });
+
+    it("refuses a doubt the person decided unless it is settled", () => {
+        const asked = doubt({
+            destination: "ask",
+            publication: { state: "asked" },
+            thread: "D1",
+            decided: { option: "stop", source: "reply", reply: REPLY },
+        });
+        expect(refusal([asked])).toContain(
+            '$.entries[d1].decided: a doubt the person decided is settled (got the destination "ask")',
+        );
+        expect(
+            read([{ ...asked, destination: "settled", publication: { state: "none" } }]).ok,
+        ).toBe(true);
+    });
+
+    it("refuses a carried-out decision in a code review record, naming the entry and the stage", () => {
+        const entry = carried(
+            { option: "dismiss", source: "session" },
+            { reporters: [{ reviewer: "code-review", ids: [] }] },
+        );
+        expect(refusal([entry], ATTEMPT)).toContain(
+            "$.entries[p1].decided: only a wrap-up's entry carries out a person's decision, not a code-review attempt's",
         );
     });
 });
