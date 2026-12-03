@@ -2,10 +2,10 @@
 
 ## 1. Before any code
 
-- [ ] 1.1 Confirm `bun run test`, `bun run typecheck` and `bun run lint:fallow` pass before any code change, and that the branch holds the grill's documents: the glossary terms Wrap-up, Quiet round, Review round, Transition and Decision thread, ADR 0012, and the amended ADRs 0004 and 0008. Verify by running the three commands and `bun run lint:markdownlint`.
-- [ ] 1.2 Check whether pull request #127 (trusted authors of tracker comments) has merged. If it has, reuse its trust predicate in 3.1; if not, write the predicate so #127 can reuse it. Verify by naming, in the commit body of 3.1, which change owns the predicate.
+- [x] 1.1 Confirm `bun run test`, `bun run typecheck` and `bun run lint:fallow` pass before any code change, and that the branch holds the grill's documents: the glossary terms Wrap-up, Quiet round, Review round, Transition and Decision thread, ADR 0012, and the amended ADRs 0004 and 0008. Verify by running the three commands and `bun run lint:markdownlint`.
+- [x] 1.2 Check whether pull request #127 (trusted authors of tracker comments) has merged. If it has, reuse its trust predicate in 3.1; if not, write the predicate so #127 can reuse it. Verify by naming, in the commit body of 3.1, which change owns the predicate.
 
-- [ ] 1.3 Before the apply, check whether another change that modifies the same requirements (for example the transitions of `label-contract`, renamed here to "The nine transitions", or `work-selection` and `stage-sessions`) reached `main` first; peer work on a cancelled stage and an exclusion tag is under way. If one did, merge `main` into the branch (no rebase: the branch is pushed) and copy again every MODIFIED and RENAMED block of this change from the main specs as they then stand. The task loop (#143) was reconciled before the first push. Verify with `openspec validate add-wrap-up-stage --strict` and a scratch archive whose `openspec validate --specs --strict` passes.
+- [x] 1.3 Before the apply, check whether another change that modifies the same requirements (for example the transitions of `label-contract`, renamed here to "The nine transitions", or `work-selection` and `stage-sessions`) reached `main` first; peer work on a cancelled stage and an exclusion tag is under way. If one did, merge `main` into the branch (no rebase: the branch is pushed) and copy again every MODIFIED and RENAMED block of this change from the main specs as they then stand. The task loop (#143) was reconciled before the first push. Verify with `openspec validate add-wrap-up-stage --strict` and a scratch archive whose `openspec validate --specs --strict` passes.
 
 ## 2. Archived changes are found
 
