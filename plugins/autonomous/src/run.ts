@@ -488,8 +488,10 @@ function runStopLoopMode(task: TaskRef | undefined, deps: MainDeps): Promise<num
 // task's task loop from its own directory and recorded arguments (design D8 of add-task-loop).
 function runRestartLoopMode(args: RunArgs, deps: MainDeps): Promise<number> {
     const { apply, force, json, grills, parallel, interval, task } = args;
+    const state = resolveStateDir(deps.env);
     return restartLoop({
-        state: loopDir(resolveStateDir(deps.env), task),
+        state: loopDir(state, task),
+        stateDir: state,
         now: deps.now,
         wait: deps.wait,
         stdout: deps.stdout,

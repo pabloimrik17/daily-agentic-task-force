@@ -31,6 +31,7 @@ const FAILED_EXIT_CODE = 1;
 
 export interface RestartIo {
     state: string; // the loop's directory: a task loop's with a task (design D8 of add-task-loop)
+    stateDir?: string; // the state directory, where accepted holds are recorded; absent, state
     now: () => Date;
     wait: Wait;
     stdout: (text: string) => void;
@@ -164,9 +165,9 @@ async function checkAgain(io: RestartIo): Promise<UpdateCheck | null> {
 }
 
 // A file read, as withRootHolds does: the holds the copy declares and this machine has not accepted.
-async function declaresPendingHold(state: string, root: string): Promise<boolean> {
+async function declaresPendingHold(io: RestartIo, root: string): Promise<boolean> {
     const declared = await readDeclaredHolds(root);
-    return pendingHolds(declared, await readAcceptedHolds(state)).length > 0;
+    return pendingHolds(declared, await readAcceptedHolds(io.stateDir ?? io.state)).length > 0;
 }
 
 // A hold found by the second check starts the loop again on the copy it ran from, recorded with
@@ -174,7 +175,7 @@ async function declaresPendingHold(state: string, root: string): Promise<boolean
 // /autonomous:loop --apply asks it.
 async function startPrevious(check: UpdateCheck, flags: LoopFlags, io: RestartIo) {
     const root = (await readLoopRoot(io.state)) ?? check.running.directory;
-    if (await declaresPendingHold(io.state, root)) {
+    if (await declaresPendingHold(io, root)) {
         io.stdout("loop restart: waiting for you; the loop stopped and nothing started");
         return WAIT_EXIT_CODE;
     }
