@@ -8,9 +8,10 @@
 // next one.
 
 import { parseAttemptId } from "../attempts/record.ts";
-import type { ReviewThread, ThreadAnchor } from "../pull-request/port.ts";
+import type { ReviewThread, ThreadAnchor, ThreadComment } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
-import { roundStage } from "../review-bots/identify.ts";
+import { botOf, type RoundStage, roundStage } from "../review-bots/identify.ts";
+import type { ReviewBot } from "../review-bots/types.ts";
 import { anchorFor, type DiffFile } from "./anchor.ts";
 import { sameTitle, titleOf } from "./format.ts";
 import { type Marker, parseMarkers, threadMarker } from "./markers.ts";
@@ -29,9 +30,10 @@ export interface Planned {
     entry: RecordEntry;
     published: Published;
     target: Target;
-    // A round's thread, of external review or wrap-up, that no stage of the runner published:
-    // answered, never resolved or unresolved, since a review bot or a person may still contest the
-    // answer (design D1 of add-wrap-up-stage).
+    // A thread a round answers but leaves to the quiet round, never resolved or unresolved, since its
+    // reviewer may still contest the answer: for an external review, any thread no stage of the
+    // runner published; for a wrap-up, a review bot's (spec finding-threads, "A wrap-up answers the
+    // threads it accounts for"; design D1 of add-wrap-up-stage).
     held: boolean;
 }
 
@@ -40,7 +42,8 @@ export interface PlanInput {
     entries: readonly RecordEntry[];
     threads: readonly ReviewThread[];
     files: readonly DiffFile[];
-    change: string;
+    changeDir: string; // the branch's change, under the archive once archived
+    bots: readonly ReviewBot[]; // review.external.bots
 }
 
 // A thread a code review published, whichever attempt.
@@ -123,7 +126,7 @@ function targetOf(
     if (posted !== undefined) {
         return { ok: true, value: { kind: "thread", thread: posted, match: false } };
     }
-    const anchor = anchorFor(entry.location, input.files, input.change);
+    const anchor = anchorFor(entry.location, input.files, input.changeDir);
     const matched = anchor === null ? undefined : exactMatch(input, entry, anchor, taken);
     return {
         ok: true,
@@ -145,11 +148,25 @@ function held(input: PlanInput): Set<string> {
     );
 }
 
+// A thread no stage of the runner published, which a round leaves to its quiet round: any such
+// thread for an external review, a review bot's for a wrap-up.
+function heldBy(
+    stage: RoundStage,
+    first: ThreadComment | undefined,
+    bots: readonly ReviewBot[],
+): boolean {
+    if (threadMarker(first?.body ?? "") !== null) {
+        return false;
+    }
+    return stage === "external-review" || botOf(first?.author ?? "", bots) !== null;
+}
+
 function holds(input: PlanInput, target: Target): boolean {
+    const stage = roundStage(parseAttemptId(input.attempt)?.stage);
     return (
         target.kind === "thread" &&
-        roundStage(parseAttemptId(input.attempt)?.stage) !== null &&
-        threadMarker(target.thread.comments[0]?.body ?? "") === null
+        stage !== null &&
+        heldBy(stage, target.thread.comments[0], input.bots)
     );
 }
 

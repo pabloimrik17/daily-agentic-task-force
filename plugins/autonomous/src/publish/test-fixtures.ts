@@ -1,4 +1,5 @@
 import {
+    type Decision,
     type DoubtEntry,
     type FindingEntry,
     FINDINGS_SCHEMA,
@@ -9,6 +10,8 @@ import {
 export const ATTEMPT = "linear:DOT-121:code-review:1";
 
 export const CHANGE = "add-code-review-stage";
+
+export const CHANGE_DIR = `openspec/changes/${CHANGE}`;
 
 export function finding(overrides: Partial<FindingEntry> = {}): FindingEntry {
     return {
@@ -47,6 +50,28 @@ export function doubt(overrides: Partial<DoubtEntry> = {}): DoubtEntry {
         thread: null,
         ...overrides,
     };
+}
+
+// A decision left to the person on a finding refuted twice (design D3 of add-wrap-up-stage).
+export const DECISION: Decision = {
+    options: [
+        { word: "fix", text: "Fix it in the next round." },
+        { word: "defer", text: "Create a follow-up task for it." },
+        { word: "dismiss", text: "Close the thread with your reason." },
+    ],
+    recommended: "dismiss",
+};
+
+export function decided(overrides: Partial<FindingEntry> = {}): FindingEntry {
+    return finding({
+        id: "p1",
+        reporters: [{ reviewer: "pullfrog", ids: [] }],
+        refutation: { outcome: "refuted", reproduction: null },
+        publication: { state: "asked" },
+        reason: "Refuted twice: the token is checked before the loop.",
+        decision: DECISION,
+        ...overrides,
+    });
 }
 
 export const ROUND_ONE: readonly RecordEntry[] = [

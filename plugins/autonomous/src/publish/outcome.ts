@@ -66,9 +66,27 @@ function placement(entry: FindingEntry): Placement | null {
     }
 }
 
+// Spec finding-threads, "A decision is put to the person in a decision thread" and "A decision
+// thread's label, state and idempotency": a decision is published whatever the entry's triage,
+// opens with its label decorated `blocking`, and keeps its thread open until the person decides.
+const ASKED = "asked: waiting for your decision";
+
+function asked(entry: RecordEntry): Published {
+    return {
+        state: "open",
+        status: ASKED,
+        label: entry.kind === "doubt" ? "question" : entry.label,
+        blocking: true,
+        publication: entry.publication.state,
+    };
+}
+
 // Null when the entry is not published: a refuted, dismissed or fixed-SUGGESTION finding, or a
 // doubt the record does not mark for publication.
 export function publicationOf(entry: RecordEntry): Published | null {
+    if (entry.decision !== undefined) {
+        return asked(entry);
+    }
     if (entry.kind === "doubt") {
         return entry.destination === "publish"
             ? {

@@ -9,7 +9,7 @@
 
 ## 2. Archived changes are found
 
-- [ ] 2.1 Make everything that looks for the change of a `wrap-up` task or attempt read it as ready to merge's prerequisites do (name, archived, unchecked tasks): the stage's change check, publish's final diff and file-level anchor, and the leaving-wrap-up guard (design D5). The other stages keep requiring one active change. Verify with tests in temporary repositories: an active change, an archived one, none, and two, one test per scenario of the autonomous-run delta "Wrap-up reads the branch's change archived or not".
+- [x] 2.1 Make everything that looks for the change of a `wrap-up` task or attempt read it as ready to merge's prerequisites do (name, archived, unchecked tasks): the stage's change check, publish's final diff and file-level anchor, and the leaving-wrap-up guard (design D5). The other stages keep requiring one active change. Verify with tests in temporary repositories: an active change, an archived one, none, and two, one test per scenario of the autonomous-run delta "Wrap-up reads the branch's change archived or not".
 
 ## 3. Trusted authors
 

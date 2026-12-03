@@ -19,7 +19,7 @@ import type {
 } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
 import { roundStage } from "../review-bots/identify.ts";
-import { findBranchChange } from "../stages/openspec-change.ts";
+import { findBranchChange, readBranchChange } from "../stages/openspec-change.ts";
 import { unpushedCommits } from "../transition/guards.ts";
 import { type DiffFile, parseDiff } from "./anchor.ts";
 import { digestOf, FINDINGS_FILE } from "./receipt.ts";
@@ -45,7 +45,7 @@ interface Attempt {
 interface FinalDiff {
     patch: string;
     files: DiffFile[];
-    change: string;
+    changeDir: string; // the branch's change, repository-relative
 }
 
 export interface Prepared extends Attempt, FinalDiff {
@@ -90,7 +90,7 @@ export async function prepare(
     if (!open.ok) {
         return open;
     }
-    const diff = await finalDiff(port, record.workspace.path, deps.git);
+    const diff = await finalDiff(port, record, deps.git);
     if (!diff.ok) {
         return diff;
     }
@@ -213,7 +213,12 @@ export async function pushed(path: string, branch: string, git: Exec): Promise<s
 
 // The diff of the pull request: from the merge base with its base branch, the repository's
 // default one, to HEAD, with the walkthrough's fixed prefixes.
-async function finalDiff(port: PullRequests, path: string, git: Exec): Promise<Result<FinalDiff>> {
+async function finalDiff(
+    port: PullRequests,
+    record: AttemptRecord,
+    git: Exec,
+): Promise<Result<FinalDiff>> {
+    const { path } = record.workspace;
     const base = await port.defaultBranch();
     if (!base.ok) {
         return base;
@@ -239,11 +244,42 @@ async function finalDiff(port: PullRequests, path: string, git: Exec): Promise<R
     if (!diff.ok) {
         return { ok: false, error: `computing the final diff: ${diff.error}` };
     }
-    const change = await findBranchChange(git, { directory: path, base: base.value, ref: "HEAD" });
-    return change.ok
+    const changeDir = await branchChangeDir(git, record, base.value);
+    return changeDir.ok
         ? {
               ok: true,
-              value: { patch: diff.stdout, files: parseDiff(diff.stdout), change: change.value },
+              value: {
+                  patch: diff.stdout,
+                  files: parseDiff(diff.stdout),
+                  changeDir: changeDir.value,
+              },
           }
-        : change;
+        : changeDir;
+}
+
+// The directory of the branch's change. Only wrap-up archives, so a wrap-up attempt reads the one
+// change the branch adds, active or archived, as ready to merge's prerequisites read it, its
+// unchecked tasks refusing nothing; every other stage needs one active change (spec autonomous-run,
+// "Wrap-up reads the branch's change archived or not"; design D5 of add-wrap-up-stage). The reader
+// reads the pushed branch, which `pushed` already compared with HEAD.
+async function branchChangeDir(
+    git: Exec,
+    record: AttemptRecord,
+    base: string,
+): Promise<Result<string>> {
+    const { path, branch } = record.workspace;
+    if (record.stage !== "wrap-up") {
+        const name = await findBranchChange(git, { directory: path, base, ref: "HEAD" });
+        return name.ok ? { ok: true, value: `openspec/changes/${name.value}` } : name;
+    }
+    const change = await readBranchChange(git, { directory: path, base, ref: branch });
+    if (!change.ok) {
+        return change;
+    }
+    return change.value === null
+        ? {
+              ok: false,
+              error: `${branch} adds no OpenSpec change under openspec/changes/ compared with origin/${base}`,
+          }
+        : { ok: true, value: change.value.dir };
 }

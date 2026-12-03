@@ -7,7 +7,7 @@ export type Marker =
     | { kind: FindingKind; attempt: string; finding: string; for?: string }
     | { kind: "resolution"; attempt: string; finding: string; state: string }
     | { kind: "review"; attempt: string; round: number }
-    | { kind: "decision"; attempt: string; finding: string }; // a decision thread of a round (design D3 of add-wrap-up-stage)
+    | { kind: "decision"; attempt: string; finding: string; options?: string[] }; // a decision thread of a round, with its reply words (design D3 of add-wrap-up-stage)
 
 const TOKEN = /^[^\s=]+$/u;
 const MARKER =
@@ -26,11 +26,17 @@ export function renderMarker(marker: Marker): string {
                     ["finding", marker.finding],
                     ["state", marker.state],
                 ]
-              : [
-                    ["attempt", marker.attempt],
-                    ["finding", marker.finding],
-                    ["for", marker.kind === "decision" ? undefined : marker.for],
-                ];
+              : marker.kind === "decision"
+                ? [
+                      ["attempt", marker.attempt],
+                      ["finding", marker.finding],
+                      ["options", marker.options?.join(",")],
+                  ]
+                : [
+                      ["attempt", marker.attempt],
+                      ["finding", marker.finding],
+                      ["for", marker.for],
+                  ];
     const pairs = fields.filter(([, value]) => value !== undefined).map(pair);
     return `<!-- autonomous:${marker.kind} v1 ${pairs.join(" ")} -->`;
 }
@@ -78,7 +84,8 @@ function ofFinding(
     fields: Map<string, string>,
 ): Marker | null {
     if (kind === "decision") {
-        return { kind, ...base };
+        const options = fields.get("options")?.split(",");
+        return options === undefined ? { kind, ...base } : { kind, ...base, options };
     }
     if (kind === "resolution") {
         const state = fields.get("state");

@@ -16,7 +16,7 @@ import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
 import { botOf, roundReply } from "../review-bots/identify.ts";
 import { guideAvailability } from "../review-team/availability.ts";
-import { continuingReply, firstComment, reviewBody, stateReply } from "./format.ts";
+import { continuingReply, decisionReply, firstComment, reviewBody, stateReply } from "./format.ts";
 import { threadMarker } from "./markers.ts";
 import { type Planned, planEntries, showsState, wantsResolved } from "./plan.ts";
 import { type PrepareDeps, prepare, type Prepared, findAttempt } from "./prepare.ts";
@@ -110,7 +110,19 @@ async function publish(publishing: Publishing): Promise<string | null> {
         return answered;
     }
     const back = await readBack(publishing, threaded);
-    return back.ok ? conclude(publishing, threaded, back.value) : back.error;
+    if (!back.ok) {
+        return back.error;
+    }
+    publishing.report.decisions = decisionThreads(threaded);
+    return conclude(publishing, threaded, back.value);
+}
+
+// Spec finding-threads, "A decision thread's label, state and idempotency": every decision thread
+// of the record, posted by this run or an earlier one.
+function decisionThreads(threaded: readonly Threaded[]): ThreadPost[] {
+    return threaded
+        .filter(({ entry }) => entry.decision !== undefined)
+        .map(({ entry, target }) => ({ finding: entry.id, url: urlOf(target.thread) }));
 }
 
 // A quiet round settles the threads its entries answered before the receipt is written.
@@ -143,13 +155,14 @@ function firstPlan(publishing: Publishing): Result<Planned[]> {
 }
 
 function plan(publishing: Publishing, threads: readonly ReviewThread[]): Result<Planned[]> {
-    const { findings, files, change } = publishing;
+    const { deps, findings, files, changeDir } = publishing;
     return planEntries({
         attempt: findings.attempt,
         entries: findings.entries,
         threads,
         files,
-        change,
+        changeDir,
+        bots: deps.config.review.external.bots,
     });
 }
 
@@ -314,20 +327,12 @@ interface Settling {
 
 async function reply(publishing: Publishing, planned: Threaded): Promise<string | null> {
     const { findings, port, report } = publishing;
-    const { entry, published, target } = planned;
+    const { entry, target } = planned;
     const { thread, match } = target;
     if (!match && showsState(thread, findings.attempt, planned)) {
         return null;
     }
-    const body = match
-        ? continuingReply(findings.attempt, entry, published)
-        : stateReply(
-              findings.attempt,
-              entry,
-              published,
-              scenarioLead(entry, thread) ?? mentionOf(publishing, planned),
-          );
-    const posted = await port.reply(thread.id, body);
+    const posted = await port.reply(thread.id, replyBody(publishing, planned));
     if (!posted.ok) {
         return posted.error;
     }
@@ -337,6 +342,23 @@ async function reply(publishing: Publishing, planned: Threaded): Promise<string 
         report.matches.push(post);
     }
     return null;
+}
+
+// A decision is put to the person whatever the thread, with no lead: it mentions no review bot.
+function replyBody(publishing: Publishing, planned: Threaded): string {
+    const { attempt } = publishing.findings;
+    const { entry, published, target } = planned;
+    if (entry.decision !== undefined) {
+        return decisionReply(attempt, entry, published);
+    }
+    return target.match
+        ? continuingReply(attempt, entry, published)
+        : stateReply(
+              attempt,
+              entry,
+              published,
+              scenarioLead(entry, target.thread) ?? mentionOf(publishing, planned),
+          );
 }
 
 // Spec finding-threads, "A reply may mention its review bot": in the thread of a review bot that

@@ -52,6 +52,7 @@ export interface PublishReport {
         unresolved: ThreadPost[];
     };
     matches: ThreadPost[]; // the exact matches this run continued
+    decisions: ThreadPost[]; // every decision thread of the record, whichever run posted it
     reviews: PublishedReview[]; // one per round whose new threads the run posted
     dismissed: DismissedReview[]; // only a quiet round of external review dismisses
     walkthrough: PublishWalkthrough | null; // null when the run stopped before it
@@ -72,6 +73,7 @@ export function blankPublish(attempt: AttemptId, startedAt: Date): PublishReport
         pullRequest: null,
         threads: { opened: [], answered: [], resolved: [], unresolved: [] },
         matches: [],
+        decisions: [],
         reviews: [],
         dismissed: [],
         walkthrough: null,
@@ -117,6 +119,10 @@ export function renderPublishText(report: PublishReport): string {
         ...posts("threads resolved", threads.resolved),
         ...posts("threads unresolved", threads.unresolved),
         ...posts("exact matches", report.matches),
+        ...section(
+            "decision threads",
+            report.decisions.map(({ finding, url }) => `${finding}: ${url}`),
+        ),
         ...section(
             "reviews",
             report.reviews.map(({ round, url }) => `round ${round}: ${url}`),

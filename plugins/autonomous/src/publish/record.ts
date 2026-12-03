@@ -92,6 +92,19 @@ const SCENARIO_VERDICTS = [
     "pre-existing",
 ] as const satisfies readonly Verdict[];
 
+// A decision only the person can make, put to them in a decision thread (spec finding-threads, "A
+// wrap-up record leaves decisions to the person"; design D3 of add-wrap-up-stage): each option and
+// the reply word that picks it, and the one the agent recommends.
+interface DecisionOption {
+    word: string;
+    text: string;
+}
+
+export interface Decision {
+    options: DecisionOption[];
+    recommended: string; // one of the options' words
+}
+
 interface EntryBase {
     id: string;
     round: number; // 1 is the stage's round; 2.. are human rounds
@@ -103,6 +116,7 @@ interface EntryBase {
     publication: Publication;
     thread: string | null; // the node id of the existing thread this entry continues
     scenario?: EntryScenario;
+    decision?: Decision; // only a wrap-up's entry leaves its decision to the person
 }
 
 export interface FindingEntry extends EntryBase {
@@ -138,6 +152,7 @@ const ID = /^[\w.-]+$/u;
 const COMMIT = /^[0-9a-f]{7,40}$/u;
 const STAGE = /^[a-z][a-z0-9-]*$/u;
 const HTTP_URL = /^https?:\/\/\S+$/u;
+const WORD = /^[a-z][a-z0-9-]*$/u;
 
 function matching(parent: Json, key: string, path: string, pattern: RegExp, what: string): string {
     const value = string(parent, key, path);
@@ -262,6 +277,42 @@ function entryScenario(value: Json, key: string, path: string): EntryScenario {
     return { id, verdict, steps, commit, ...(followUp === undefined ? {} : { followUp }) };
 }
 
+function decisionOption(value: unknown, path: string): DecisionOption {
+    const parent = object(value, path);
+    rejectUnknownKeys(parent, ["word", "text"], path);
+    return {
+        word: matching(parent, "word", path, WORD, "one lower-case word"),
+        text: oneLine(parent, "text", path),
+    };
+}
+
+// A reply's first word picks the option, so each word picks one, and the one recommended is listed.
+function decision(value: Json, key: string, path: string): Decision {
+    const at = `${path}.${key}`;
+    const parent = object(value[key], at);
+    rejectUnknownKeys(parent, ["options", "recommended"], at);
+    const options = array(parent.options, `${at}.options`).map((item, index) =>
+        decisionOption(item, `${at}.options[${index}]`),
+    );
+    if (options.length < 2) {
+        throw new ParseError(`${at}.options must name at least two options`);
+    }
+    const words = options.map(({ word }) => word);
+    const twice = words.find((word, index) => words.indexOf(word) !== index);
+    if (twice !== undefined) {
+        throw new ParseError(
+            `${at}.options use the reply word ${JSON.stringify(twice)} more than once`,
+        );
+    }
+    const recommended = string(parent, "recommended", at);
+    if (!words.includes(recommended)) {
+        throw new ParseError(
+            `${at}.recommended ${JSON.stringify(recommended)} is not one of its options (${words.join(", ")})`,
+        );
+    }
+    return { options, recommended };
+}
+
 function publication(parent: Json, path: string): Publication {
     const at = `${path}.publication`;
     const value = object(parent.publication, at);
@@ -280,6 +331,7 @@ const COMMON_READERS: Readonly<Record<string, FieldReader>> = {
     publication,
     thread,
     scenario: (parent, path) => optional(parent, "scenario", path, entryScenario),
+    decision: (parent, path) => optional(parent, "decision", path, decision),
 };
 
 const FINDING_READERS: Readonly<Record<string, FieldReader>> = {
@@ -364,9 +416,32 @@ function consistency(fields: Record<string, unknown>, path: string): string | un
         return `${path}.refutation.outcome ${JSON.stringify(outcome)} does not fit the destination ${JSON.stringify(fields.destination)}`;
     }
     const state = (fields.publication as Publication).state;
-    return fitting.includes(state)
+    return fitting.includes(state) || fields.decision !== undefined
         ? undefined
         : `${path}.publication.state ${JSON.stringify(state)} does not fit ${key} (expected ${fitting.join(" or ")})`;
+}
+
+// A finding's reply words are `fix`, `defer` and `dismiss`, and `adopt` for an untrusted
+// author's thread; a doubt's are the agent's own, put to the person as the doubt's `ask`. Either is
+// recorded `asked`, whatever its triage, until the person decides (design D3 of add-wrap-up-stage).
+const FINDING_WORDS: readonly string[] = ["fix", "defer", "dismiss", "adopt"];
+
+function decisionFault(fields: Record<string, unknown>, path: string): string | undefined {
+    const decided = fields.decision as Decision | undefined;
+    if (decided === undefined) {
+        return undefined;
+    }
+    if (fields.kind === "doubt" && fields.destination !== "ask") {
+        return `${path}.decision: a doubt leaves its decision to the person only with the destination "ask"`;
+    }
+    const foreign = decided.options.find(({ word }) => !FINDING_WORDS.includes(word));
+    if (fields.kind === "finding" && foreign !== undefined) {
+        return `${path}.decision.options: a finding's reply words are ${FINDING_WORDS.join(", ")} (got ${JSON.stringify(foreign.word)})`;
+    }
+    const state = (fields.publication as Publication).state;
+    return state === "asked"
+        ? undefined
+        : `${path}.publication.state ${JSON.stringify(state)} does not fit a decision left to the person (expected asked)`;
 }
 
 // The entry's path names its id when it has a usable one, so the report names the entry.
@@ -398,10 +473,10 @@ function entry(
     if (errors.length > before) {
         return undefined;
     }
-    if (fields.scenario === undefined) {
-        delete fields.scenario;
+    for (const key of ["scenario", "decision"].filter((name) => fields[name] === undefined)) {
+        delete fields[key];
     }
-    const inconsistent = consistency(fields, path);
+    const inconsistent = consistency(fields, path) ?? decisionFault(fields, path);
     if (inconsistent !== undefined) {
         errors.push(inconsistent);
         return undefined;
@@ -497,11 +572,22 @@ function stageFaults(value: { attempt?: string; entries: RecordEntry[] }): strin
     if (stage === "wrap-up") {
         return [];
     }
-    return value.entries.flatMap((item) =>
-        stage === "qa"
+    return value.entries.flatMap((item) => [
+        ...decisionOutsideWrapUp(item, stage),
+        ...(stage === "qa"
             ? [...passedOnByQa(item), ...doubtOnFailure(item), ...deferredByQa(item)]
-            : scenarioOutsideQa(item),
-    );
+            : scenarioOutsideQa(item)),
+    ]);
+}
+
+// Spec finding-threads, "A wrap-up record leaves decisions to the person": only a wrap-up puts a
+// decision to the person in a decision thread.
+function decisionOutsideWrapUp({ id, decision }: RecordEntry, stage: string | undefined): string[] {
+    return decision === undefined
+        ? []
+        : [
+              `$.entries[${id}].decision: only a wrap-up's entry leaves its decision to the person, not a ${stage ?? "unknown"} attempt's`,
+          ];
 }
 
 function passedOnByQa({ id, publication }: RecordEntry): string[] {

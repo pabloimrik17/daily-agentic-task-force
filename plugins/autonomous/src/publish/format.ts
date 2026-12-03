@@ -46,12 +46,31 @@ function trace(entry: RecordEntry): string {
     return all.join(" · ");
 }
 
+// Spec finding-threads, "A decision is put to the person in a decision thread": each option with its
+// reply word, the one recommended with the record's reason, and how a reply decides. No review bot
+// is mentioned: the person decides.
+function decisionLines({ decision, reason }: RecordEntry): string[] {
+    if (decision === undefined) {
+        return [];
+    }
+    const why = reason.split(/\s+/u).filter(Boolean).join(" ");
+    return [
+        "Only you can decide this. Reply with a comment that starts with one of these words; the rest of your reply is the reason.",
+        "",
+        ...decision.options.map(({ word, text }) => `- \`${word}\`: ${text}`),
+        "",
+        `Recommended: \`${decision.recommended}\` — ${why}`,
+        "",
+    ];
+}
+
 function comment(entry: RecordEntry, published: Published): string {
     return [
         opening(entry, published),
         "",
         entry.statement.trim(),
         "",
+        ...decisionLines(entry),
         `Status: ${published.status}`,
         "<details><summary>Trace</summary>",
         "",
@@ -69,6 +88,13 @@ function resolutionMarker(attempt: string, entry: RecordEntry, published: Publis
     });
 }
 
+function decisionMarker(attempt: string, entry: RecordEntry): string {
+    const options = entry.decision?.options.map(({ word }) => word) ?? [];
+    return renderMarker({ kind: "decision", attempt, finding: entry.id, options });
+}
+
+// A new decision thread's first comment carries the decision's marker beside the finding's (spec
+// finding-threads, "Hidden markers").
 export function firstComment(attempt: string, entry: RecordEntry, published: Published): string {
     const marker = renderMarker({
         kind: entry.kind,
@@ -76,7 +102,21 @@ export function firstComment(attempt: string, entry: RecordEntry, published: Pub
         finding: entry.id,
         ...(published.for === undefined ? {} : { for: published.for }),
     });
-    return `${comment(entry, published)}\n${marker}`;
+    const decided = entry.decision === undefined ? "" : `\n${decisionMarker(attempt, entry)}`;
+    return `${comment(entry, published)}\n${marker}${decided}`;
+}
+
+// A decision put to the person in an existing thread: its label, its options and its status, under
+// the decision's marker alone, so no round counts it as an answer. It quotes nothing of the thread,
+// which an untrusted author may have started.
+export function decisionReply(attempt: string, entry: RecordEntry, published: Published): string {
+    return [
+        opening(entry, published),
+        "",
+        ...decisionLines(entry),
+        `Status: ${published.status}`,
+        decisionMarker(attempt, entry),
+    ].join("\n");
 }
 
 // `lead`: what the reply starts with, its own paragraph so the status line still starts a line: a
