@@ -183,7 +183,7 @@ export async function loopIsAlive(state: string, now: Date = new Date()): Promis
 
 export type LoopLockRead =
     | { kind: "none" }
-    | { kind: "alive"; pid: number }
+    | { kind: "alive"; pid: number; startedAt: string }
     | { kind: "dead"; pid: number }
     | { kind: "ownerless" };
 
@@ -197,6 +197,6 @@ export async function readLoopLock(state: string): Promise<LoopLockRead> {
     if (seen.owner === null) {
         return { kind: "ownerless" };
     }
-    const { pid } = seen.owner;
-    return { kind: isAlive(pid) ? "alive" : "dead", pid };
+    const { pid, startedAt } = seen.owner;
+    return isAlive(pid) ? { kind: "alive", pid, startedAt } : { kind: "dead", pid };
 }

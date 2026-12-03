@@ -174,12 +174,14 @@ const clock = (minutes: number) =>
     timeFormatter(localeFromEnv({}))(new Date(NOW.getTime() + minutes * 60_000));
 
 // A loop lock owned by `pid`, with the arguments its loop recorded.
-function lockOf(dir: string, pid: number, args?: string[]): void {
+function lockOf(
+    dir: string,
+    pid: number,
+    args?: string[],
+    startedAt = "2026-11-14T08:00:00.000Z",
+): void {
     mkdirSync(dir, { recursive: true });
-    writeFileSync(
-        join(dir, "loop.lock"),
-        JSON.stringify({ pid, startedAt: "2026-11-14T08:00:00.000Z" }),
-    );
+    writeFileSync(join(dir, "loop.lock"), JSON.stringify({ pid, startedAt }));
     if (args !== undefined) {
         writeFileSync(join(dir, "loop.args.json"), JSON.stringify({ args }));
     }
@@ -722,7 +724,9 @@ describe("main --loop --task with the real steps", () => {
         const stateDir = state();
         await writeRecord(stateDir, attemptOf(PROPOSAL));
         const before = recordText(stateDir, PROPOSAL);
-        lockOf(loopDirOf(stateDir), process.pid, ["--apply", "--task", TASK]);
+        // Taken now: a lock taken before this process started names a pid it reused.
+        const taken = new Date().toISOString();
+        lockOf(loopDirOf(stateDir), process.pid, ["--apply", "--task", TASK], taken);
         const w = world(IMPLEMENT, running);
         const loop = looped(1);
         const { d } = deps(stateDir, {

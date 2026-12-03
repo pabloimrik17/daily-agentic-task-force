@@ -23,7 +23,7 @@ async function liveLoop(state: string): Promise<string> {
     mkdirSync(at, { recursive: true });
     writeFileSync(
         join(at, "loop.lock"),
-        JSON.stringify({ pid: process.pid, startedAt: NOW.toISOString() }),
+        JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }),
     );
     await writeLoopArgs(at, ["--loop", "--apply", "--task", "beads:X-12"]);
     return at;

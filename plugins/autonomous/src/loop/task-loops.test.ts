@@ -37,7 +37,7 @@ async function taskLoop(
     } else if (held.pid !== undefined) {
         writeFileSync(
             join(at, "loop.lock"),
-            JSON.stringify({ pid: held.pid, startedAt: NOW.toISOString() }),
+            JSON.stringify({ pid: held.pid, startedAt: new Date().toISOString() }),
         );
     }
     if (held.args !== undefined) {

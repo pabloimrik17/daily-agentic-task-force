@@ -6,9 +6,16 @@ import { join } from "node:path";
 import type { RunArgs } from "../args.ts";
 import { readLoopLock } from "../attempts/lock.ts";
 import { parseTaskRef, type TaskKey, type TaskRef, taskKey } from "../attempts/record.ts";
+import { execCommand } from "../exec.ts";
 import { readLoopArgs } from "./files.ts";
 
 const TASK_LOOPS = "task-loops";
+
+const ps = execCommand("ps", 10_000);
+
+// A lock's owner starts before it takes the lock. The slack absorbs `ps`'s whole seconds and a
+// small clock step; judging a live task loop gone would let two runners follow its task.
+const PID_START_SLACK_MS = 60_000;
 
 // GitHub ids hold `/` and `#`, so the id is encoded; no source holds `-`.
 export function taskLoopKey(task: TaskRef): string {
@@ -67,7 +74,27 @@ function recordedTask(args: readonly string[] | null): TaskRef | null {
 
 type Seen = { live: LiveTaskLoop } | { unreadable: string } | null;
 
-// A lock whose owner is gone, or no lock, excludes nothing.
+// `ps -o etime=` prints [[dd-]hh:]mm:ss on macOS and Linux alike; NaN when it does not parse.
+function elapsedMs(etime: string): number {
+    const match = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(etime.trim());
+    if (match === null) {
+        return Number.NaN;
+    }
+    const [, days = "0", hours = "0", minutes, seconds] = match;
+    const total = ((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60;
+    return (total + Number(seconds)) * 1000;
+}
+
+// True when the process holding `pid` started after the lock was taken, so it reused the pid of a
+// task loop that is gone. Any doubt (`ps` fails, a time does not parse) keeps the lock live.
+async function reusedPid(pid: number, startedAt: string): Promise<boolean> {
+    const now = Date.now();
+    const result = await ps(["-o", "etime=", "-p", String(pid)]);
+    const start = now - (result.ok ? elapsedMs(result.stdout) : Number.NaN);
+    return start > Date.parse(startedAt) + PID_START_SLACK_MS;
+}
+
+// A lock whose owner is gone, or whose pid a later process holds, or no lock, excludes nothing.
 async function look(dir: string): Promise<Seen> {
     const lock = await readLoopLock(dir);
     if (lock.kind === "none" || lock.kind === "dead") {
@@ -75,6 +102,9 @@ async function look(dir: string): Promise<Seen> {
     }
     if (lock.kind === "ownerless") {
         return { unreadable: `${dir}: the loop lock names no owner` };
+    }
+    if (await reusedPid(lock.pid, lock.startedAt)) {
+        return null;
     }
     const task = recordedTask(await readLoopArgs(dir));
     if (task === null) {

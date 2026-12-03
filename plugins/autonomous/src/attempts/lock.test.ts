@@ -210,7 +210,11 @@ describe("readLoopLock", () => {
 
     it("reports a live owner with its pid", async () => {
         await acquireLoopLock(state, process.pid, NOW);
-        expect(await readLoopLock(state)).toEqual({ kind: "alive", pid: process.pid });
+        expect(await readLoopLock(state)).toEqual({
+            kind: "alive",
+            pid: process.pid,
+            startedAt: NOW.toISOString(),
+        });
     });
 
     it("reports a dead owner with its pid, and leaves the file", async () => {
@@ -243,8 +247,16 @@ describe("the loop lock of a task loop", () => {
         await acquireLoopLock(state, process.pid, NOW);
         const lock = await acquireLoopLock(dirOf(DOT), process.pid, NOW);
         expect(lock.ok).toBe(true);
-        expect(await readLoopLock(state)).toEqual({ kind: "alive", pid: process.pid });
-        expect(await readLoopLock(dirOf(DOT))).toEqual({ kind: "alive", pid: process.pid });
+        expect(await readLoopLock(state)).toEqual({
+            kind: "alive",
+            pid: process.pid,
+            startedAt: NOW.toISOString(),
+        });
+        expect(await readLoopLock(dirOf(DOT))).toEqual({
+            kind: "alive",
+            pid: process.pid,
+            startedAt: NOW.toISOString(),
+        });
     });
 
     it("is held by two tasks' loops at once", async () => {
@@ -269,7 +281,11 @@ describe("the loop lock of a task loop", () => {
         );
         const lock = await acquireLoopLock(dirOf(DOT), process.pid, NOW);
         expect(lock.ok).toBe(true);
-        expect(await readLoopLock(dirOf(DOT))).toEqual({ kind: "alive", pid: process.pid });
+        expect(await readLoopLock(dirOf(DOT))).toEqual({
+            kind: "alive",
+            pid: process.pid,
+            startedAt: NOW.toISOString(),
+        });
     });
 
     it("leaves the state directory with no lock of its own, and the run lock free", async () => {
