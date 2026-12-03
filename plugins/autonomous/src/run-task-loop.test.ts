@@ -336,6 +336,30 @@ describe("main --loop --task: what a task loop shares with the loop", () => {
         ]);
         expect(existsSync(join(dir, "loop.lock"))).toBe(false);
     });
+
+    it("keeps its memory across iterations: waits on a first unreadable read, ends on the second in a row", async () => {
+        const stateDir = state();
+        const reason = "cannot read the pull request: gh exited 1";
+        const loop = looped(3);
+        const { d } = deps(stateDir, {
+            steps: [
+                fixed(reconciled([])),
+                fixed(launchWaited(reason, { waited: "unreadable-prerequisites" })),
+            ],
+            ...loop.overrides,
+        });
+
+        expect(await main(["--loop", "--apply", "--task", TASK], d)).toBe(0);
+
+        expect(loop.waits).toEqual([600_000]);
+        const dir = loopDirOf(stateDir);
+        expect(notices(dir)).toEqual([
+            `${clock(0)} ⏸ nothing to launch: launch: ${reason} · next ${clock(10)}`,
+            `${clock(0)} ⏸ nothing to launch: launch: ${reason} · next ${clock(10)}`,
+            `${clock(0)} ■ loop stopped: ${TASK} needs you: ${reason}`,
+        ]);
+        expect(existsSync(join(dir, "loop.lock"))).toBe(false);
+    });
 });
 
 describe("main --loop --task: a merged task", () => {
