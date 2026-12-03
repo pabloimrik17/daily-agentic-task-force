@@ -7336,7 +7336,8 @@ Run `/autonomous:run --bootstrap-labels` once to create it on Linear and on
 GitHub, with the colour `#374151`; Beads needs no bootstrap, where labels exist
 by use (see [The label contract](#the-label-contract)). Until then, `no-loop`
 cannot be added on those trackers. A configuration that declares aliases for it
-is rejected.
+is rejected. So is one that lists `no-loop` as an alias of another label, such
+as `grill-me`, which loaded before this release.
 
 A task you kept out of the loop by marking it `taken` is unaffected, and `taken`
 still refuses your own named launches. Replace it with `no-loop` to launch the
