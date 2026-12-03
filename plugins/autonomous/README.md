@@ -948,8 +948,10 @@ passes it verbatim in single quotes, because GitHub ids contain `#`.
 With `--task`, `--loop` combines only with `--apply`, `--force`, `--json` and
 `--interval`. `--grills` and `--parallel` with `--task`, and `--stage` with
 `--loop`, are usage errors (exit 1). Without `--apply` it runs one dry iteration
-as `/autonomous:run --task` would without `--apply`: it writes nothing, takes no
-lock and no notice, and exits with the code of its outcome.
+as the loop's dry iteration does: it writes nothing, takes no loop lock (the
+run lock, yes) and no notice, and exits with the code of its outcome. Unlike a
+manual `/autonomous:run --task`, it gets reconcile's one-task filter and the
+task loop's review-bots and merge waits.
 
 After updating the plugin, run `/reload-plugins` before the first
 `/autonomous:loop --task`. A session that still holds the older command text

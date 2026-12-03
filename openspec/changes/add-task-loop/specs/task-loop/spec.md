@@ -8,7 +8,7 @@ Advances one task a person chose through its stages, one iteration at a time at 
 
 ### Requirement: Starting a task loop
 
-`--loop --task <source>:<id>` SHALL start a task loop for that task, and `/autonomous:loop --task <source>:<id>` SHALL run the step runner with its arguments unchanged, as `/autonomous:loop` does. With `--apply` it SHALL start the task loop. Without `--apply` it SHALL run one dry iteration, as the loop's dry iteration does: it writes nothing, takes no lock, writes no notice and exits with the code of its outcome.
+`--loop --task <source>:<id>` SHALL start a task loop for that task, and `/autonomous:loop --task <source>:<id>` SHALL run the step runner with its arguments unchanged, as `/autonomous:loop` does. With `--apply` it SHALL start the task loop. Without `--apply` it SHALL run one dry iteration, as the loop's dry iteration does: it writes nothing, takes no loop lock, writes no notice and exits with the code of its outcome.
 
 #### Scenario: Task loop started
 
