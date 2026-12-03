@@ -1,8 +1,8 @@
 // Everything publish mode reads before its first post (spec autonomous-run, "Publish
 // preconditions"; spec finding-threads, "An invalid record publishes nothing"; design D6, D9 and
-// Risks): the open code-review, qa or external-review attempt, its whole record, the pull request
-// with no pending review of this account, the pushed branch, the final diff and the threads. Any
-// failure posts nothing.
+// Risks): the open code-review, qa, external-review or wrap-up attempt, its whole record, the pull
+// request with no pending review of this account, the pushed branch, the final diff and the
+// threads. Any failure posts nothing.
 
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -18,6 +18,7 @@ import type {
     ReviewThread,
 } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
+import { roundStage } from "../review-bots/identify.ts";
 import { findBranchChange } from "../stages/openspec-change.ts";
 import { unpushedCommits } from "../transition/guards.ts";
 import { type DiffFile, parseDiff } from "./anchor.ts";
@@ -55,12 +56,13 @@ export interface Prepared extends Attempt, FinalDiff {
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-const PUBLISHED_STAGES: readonly string[] = ["code-review", "qa", "external-review"];
+const PUBLISHED_STAGES: readonly string[] = ["code-review", "qa", "external-review", "wrap-up"];
 
-// An external review's record names the reporters of its report: `ci` and the review bots
-// (design D7 of add-external-review-stage). A QA's report is its failed scenarios, reported by `qa`.
+// A round's record, of external review or wrap-up, names the reporters of its report: `ci` and the
+// review bots (design D7 of add-external-review-stage, D1 of add-wrap-up-stage). A QA's report is
+// its failed scenarios, reported by `qa`.
 function recordOptions(record: AttemptRecord, config: AutonomousConfig): RecordOptions {
-    if (record.stage === "external-review") {
+    if (roundStage(record.stage) !== null) {
         return { reporters: ["ci", ...config.review.external.bots.map(({ id }) => id)] };
     }
     return record.stage === "qa" ? { reporters: ["qa"] } : {};

@@ -85,6 +85,15 @@ describe("The record may mark a quiet round", () => {
             "$.quiet must be true",
         );
     });
+
+    it("Quiet mark on a wrap-up record: reads quiet: true on a wrap-up record that sends nothing to fix", () => {
+        const wrapUp = "linear:DOT-121:wrap-up:1";
+        const parsed = parseFindingsRecord(recordText([], { attempt: wrapUp, quiet: true }), FILE);
+        expect(parsed.ok && parsed.value.quiet).toBe(true);
+        expect(
+            errorOf(recordText([finding({ id: "f8" })], { attempt: wrapUp, quiet: true })),
+        ).toContain("$.entries[f8] is sent to fix");
+    });
 });
 
 describe("Reporters of an external review", () => {

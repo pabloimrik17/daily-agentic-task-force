@@ -1,11 +1,11 @@
 // Publish mode (spec autonomous-run, "Publish mode"; spec finding-threads; design D6 and D9 to
-// D13): posts a code-review, qa or external-review attempt's findings as finding threads, one post
-// at a time, reads them back, brings the walkthrough up to date (a QA has none) and writes
-// `published.json`. It posts
-// only COMMENT reviews, replies and resolutions, and in an external review's quiet round the
-// dismissal of a review bot's request for changes (design D12 of add-external-review-stage): it
-// never marks a pull request ready, approves or requests changes. A failed post stops the run, and
-// the next run continues from the markers.
+// D13): posts a code-review, qa, external-review or wrap-up attempt's findings as finding threads,
+// one post at a time, reads them back, brings the walkthrough up to date (a QA has none) and
+// writes `published.json`. It posts only COMMENT reviews, replies and resolutions, and in the
+// quiet round of an external review or a wrap-up the dismissal of a review bot's request for
+// changes (design D12 of add-external-review-stage, D1 of add-wrap-up-stage): it never marks a
+// pull request ready, approves or requests changes. A failed post stops the run, and the next run
+// continues from the markers.
 
 import { acquireLockAt } from "../attempts/lock.ts";
 import type { AttemptId } from "../attempts/record.ts";
@@ -14,7 +14,7 @@ import type { Exec } from "../exec.ts";
 import type { ReviewThread } from "../pull-request/port.ts";
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
-import { botOf, externalReviewReply } from "../review-bots/identify.ts";
+import { botOf, roundReply } from "../review-bots/identify.ts";
 import { guideAvailability } from "../review-team/availability.ts";
 import { continuingReply, firstComment, reviewBody, stateReply } from "./format.ts";
 import { threadMarker } from "./markers.ts";
@@ -350,10 +350,11 @@ function mentionOf({ deps, findings }: Publishing, { entry, target }: Threaded):
     return bot !== null && reported && first ? bot.mention : null;
 }
 
-// True when another external review attempt, so an earlier one, already replied in the thread.
+// True when another external review or wrap-up attempt, so an earlier one, already replied in the
+// thread.
 function answeredBefore(thread: ReviewThread, attempt: string): boolean {
     return thread.comments.some(({ body }) => {
-        const reply = externalReviewReply(body);
+        const reply = roundReply(body);
         return reply !== null && reply.attempt !== attempt;
     });
 }

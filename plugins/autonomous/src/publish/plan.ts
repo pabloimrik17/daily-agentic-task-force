@@ -10,6 +10,7 @@
 import { parseAttemptId } from "../attempts/record.ts";
 import type { ReviewThread, ThreadAnchor } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
+import { roundStage } from "../review-bots/identify.ts";
 import { anchorFor, type DiffFile } from "./anchor.ts";
 import { sameTitle, titleOf } from "./format.ts";
 import { type Marker, parseMarkers, threadMarker } from "./markers.ts";
@@ -28,8 +29,9 @@ export interface Planned {
     entry: RecordEntry;
     published: Published;
     target: Target;
-    // An external review's thread that no stage of the runner published: answered, never resolved
-    // or unresolved, since a review bot or a person may still contest the answer.
+    // A round's thread, of external review or wrap-up, that no stage of the runner published:
+    // answered, never resolved or unresolved, since a review bot or a person may still contest the
+    // answer (design D1 of add-wrap-up-stage).
     held: boolean;
 }
 
@@ -146,7 +148,7 @@ function held(input: PlanInput): Set<string> {
 function holds(input: PlanInput, target: Target): boolean {
     return (
         target.kind === "thread" &&
-        parseAttemptId(input.attempt)?.stage === "external-review" &&
+        roundStage(parseAttemptId(input.attempt)?.stage) !== null &&
         threadMarker(target.thread.comments[0]?.body ?? "") === null
     );
 }

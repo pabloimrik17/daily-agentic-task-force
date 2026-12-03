@@ -1,14 +1,14 @@
-// The quiet round of an external review (spec finding-threads, "The quiet round resolves the
-// answered threads", "The quiet round dismisses a review bot's request for changes" and "The
-// receipt records a quiet round"; design D12 of add-external-review-stage). After the record's
-// entries are read back, it resolves the threads an external review answered for good, dismisses
-// the request for changes of each review bot left with no open thread, and reads both back; the
-// receipt is written only after that. It never approves.
+// The quiet round of an external review or a wrap-up (spec finding-threads, "The quiet round
+// resolves the answered threads", "The quiet round dismisses a review bot's request for changes"
+// and "The receipt records a quiet round"; design D12 of add-external-review-stage, D1 of
+// add-wrap-up-stage). After the record's entries are read back, it resolves the threads a round of
+// either stage answered for good, dismisses the request for changes of each review bot left with
+// no open thread, and reads both back; the receipt is written only after that. It never approves.
 
 import type { PullRequests, Review, ReviewThread } from "../pull-request/port.ts";
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
-import { botOf, externalReviewReply } from "../review-bots/identify.ts";
+import { botOf, roundReply } from "../review-bots/identify.ts";
 import type { ReviewBot } from "../review-bots/types.ts";
 import { parseMarkers } from "./markers.ts";
 import { statusOf } from "./plan.ts";
@@ -41,17 +41,18 @@ const FIXED = /^fixed in /u;
 
 const urlOf = (thread: ReviewThread) => thread.comments[0]?.url ?? "";
 
-// The status of the thread's last external review reply, or null when it holds none.
+// The status of the thread's last reply of an external review or a wrap-up, or null when it holds
+// none.
 function answered(thread: ReviewThread): string | null {
-    const reply = thread.comments.findLast(({ body }) => externalReviewReply(body) !== null);
+    const reply = thread.comments.findLast(({ body }) => roundReply(body) !== null);
     return reply === undefined ? null : statusOf(reply.body);
 }
 
-// The status of the thread's last comment when an external review wrote it; a later comment
-// contests the answer.
+// The status of the thread's last comment when an external review or a wrap-up wrote it; a later
+// comment contests the answer.
 function lastAnswer(thread: ReviewThread): string | null {
     const body = thread.comments.at(-1)?.body ?? "";
-    return externalReviewReply(body) === null ? null : statusOf(body);
+    return roundReply(body) === null ? null : statusOf(body);
 }
 
 // A human reviewer's thread: its first comment is neither a review bot's nor marked by the runner.

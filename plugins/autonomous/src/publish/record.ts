@@ -5,6 +5,7 @@
 import { parseAttemptId } from "../attempts/record.ts";
 import type { Verdict } from "../qa-comment/record.ts";
 import type { Result } from "../result.ts";
+import { roundStage } from "../review-bots/identify.ts";
 import { skippedReviewer } from "../review-team/plan-file.ts";
 import { integerAtLeast, location, nonEmpty, oneLine } from "../review-team/schema.ts";
 import {
@@ -124,7 +125,7 @@ export interface FindingsRecord {
     attempt: string;
     review: { tier: Tier; skipped: SkippedReviewer[] }; // the review team run of the stage's round
     entries: RecordEntry[];
-    quiet?: true; // an external review's quiet round (design D12 of add-external-review-stage)
+    quiet?: true; // a quiet round of external review or wrap-up (design D1 of add-wrap-up-stage)
 }
 
 export interface RecordOptions {
@@ -456,8 +457,9 @@ function entries(parent: Json, errors: string[], options: RecordOptions): Record
 }
 
 // Spec finding-threads, "The record may mark a quiet round": only `true`, and only for an
-// external review whose round sends nothing to fix. A refuted finding keeps the destination it
-// was triaged to, so only a surviving one counts as sent to fix.
+// external review or a wrap-up whose round sends nothing to fix (design D1 of add-wrap-up-stage).
+// A refuted finding keeps the destination it was triaged to, so only a surviving one counts as
+// sent to fix.
 function quiet(parent: Json): true | undefined {
     if (!("quiet" in parent)) {
         return undefined;
@@ -470,8 +472,10 @@ function quiet(parent: Json): true | undefined {
 
 function quietFaults(value: { attempt?: string; entries: RecordEntry[] }): string[] {
     const stage = parseAttemptId(value.attempt ?? "")?.stage;
-    if (stage !== undefined && stage !== "external-review") {
-        return [`$.quiet marks an external review's quiet round, not a ${stage} attempt's record`];
+    if (stage !== undefined && roundStage(stage) === null) {
+        return [
+            `$.quiet marks an external review's quiet round or a wrap-up's, not a ${stage} attempt's record`,
+        ];
     }
     return value.entries
         .filter(

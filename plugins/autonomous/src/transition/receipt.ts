@@ -15,6 +15,7 @@ import {
     type TaskRef,
 } from "../attempts/record.ts";
 import { attemptDir, listRecords, receiptPath } from "../attempts/state.ts";
+import { stageName } from "../publish/outcome.ts";
 import {
     digestOf,
     FINDINGS_FILE,
@@ -99,8 +100,9 @@ export async function exists(file: string): Promise<boolean> {
 }
 
 // The publish receipt each open attempt of `stage` lacks: none, one whose digest is not its
-// record's, or, with `quiet` (spec autonomous-run, "Leaving external-review needs a quiet round"),
-// one that is not a quiet round's. A receipt that cannot be read is the error.
+// record's, or, with `quiet` (spec autonomous-run, "Leaving external-review needs a quiet round";
+// design D1 of add-wrap-up-stage), one that is not a quiet round's. A receipt that cannot be read
+// is the error.
 export function unpublishedReasons(
     state: string,
     ref: TaskRef,
@@ -225,7 +227,7 @@ async function unpublished(
         return `${stage} attempt ${attempt} has a ${FINDINGS_FILE} that differs from the one published, so its record is not published; ${publish}, or discard the attempt`;
     }
     return quiet && !isQuietReceipt(receipt)
-        ? `${stage} attempt ${attempt} has a publish receipt at ${file} that is not a quiet round's, so the external review is not over; leave the task to its next round, or discard the attempt`
+        ? `${stage} attempt ${attempt} has a publish receipt at ${file} that is not a quiet round's, so the ${stageName(stage)} is not over; leave the task to its next round, or discard the attempt`
         : null;
 }
 

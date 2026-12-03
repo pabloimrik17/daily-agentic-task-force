@@ -84,7 +84,7 @@ async function stageGuards(
     tools: GuardTools,
 ): Promise<string[]> {
     if (from === "external-review") {
-        return roundGuards(workspace, ref, state, tools);
+        return roundGuards(from, workspace, ref, state, tools);
     }
     if (from === "qa") {
         const uncommented = await uncommentedReasons(state, ref);
@@ -153,15 +153,16 @@ async function workGuards(
     return reasons.filter((reason) => reason !== null);
 }
 
-// D14: the open attempt's publish receipt is current and a quiet round's, and every check of the
-// head commit has ended without failing.
+// D14: the open attempt of the round's stage has a current publish receipt of a quiet round
+// (design D1 of add-wrap-up-stage), and every check of the head commit has ended without failing.
 async function roundGuards(
+    stage: TransitionStage,
     workspace: AttemptWorkspace,
     ref: TaskRef,
     state: string,
     tools: GuardTools,
 ): Promise<string[]> {
-    const unpublished = await unpublishedReasons(state, ref, "external-review", true);
+    const unpublished = await unpublishedReasons(state, ref, stage, true);
     const read = await readChecks(workspace, tools);
     const sha = read.ok ? read.value.state.head.sha : "";
     const checks = read.ok

@@ -388,9 +388,9 @@ function changesRequested(id: string, author: string): Review {
     };
 }
 
-// A quiet round of the second external review attempt, whose record holds no entry.
-const quietRound = (port: FakePort, bots: readonly ReviewBot[] = BOTS) =>
-    setup({ id: QUIET, port, entries: [], quiet: true, bots });
+// A quiet round of the second external review attempt (or of `id`), whose record holds no entry.
+const quietRound = (port: FakePort, bots: readonly ReviewBot[] = BOTS, id: AttemptId = QUIET) =>
+    setup({ id, port, entries: [], quiet: true, bots });
 
 const POSTS: readonly string[] = ["review", "reply", "resolve", "unresolve", "dismiss"];
 
@@ -1157,7 +1157,7 @@ describe("runPublish: preconditions", () => {
         const harness = await setup({ id });
         const report = await publish(harness, id);
         expect(report.reasons).toEqual([
-            `attempt ${id} belongs to the verify stage; publish mode publishes code-review, qa and external-review attempts only`,
+            `attempt ${id} belongs to the verify stage; publish mode publishes code-review, qa, external-review and wrap-up attempts only`,
         ]);
         expect(harness.fake.calls).toEqual([]);
     });
@@ -1552,6 +1552,113 @@ describe("runPublish: the receipt records a quiet round", () => {
             readFileSync(join(round.dir, PUBLISH_RECEIPT_FILE), "utf8"),
         ) as Parameters<typeof isQuietReceipt>[0];
         expect("quiet" in plain).toBe(false);
+    });
+});
+
+// A round of wrap-up, keyed by its stage as an external review's is (design D1 of
+// add-wrap-up-stage).
+const WRAP_UP = "linear:DOT-121:wrap-up:1" as AttemptId;
+const QUIET_WRAP_UP = "linear:DOT-121:wrap-up:2" as AttemptId;
+
+async function quietWrapUp(threads: ReviewThread[], reviews: Review[] = []) {
+    const port = fakePort({ threads, reviews });
+    const harness = await quietRound(port, BOTS, QUIET_WRAP_UP);
+    const report = await publish(harness, QUIET_WRAP_UP);
+    return { port, report, dir: harness.dir };
+}
+
+describe("runPublish: a wrap-up rounds as an external review does", () => {
+    it("Linked entry of a wrap-up: the bot's thread gains a reply naming the commit, and is not resolved before the quiet round", async () => {
+        const port = fakePort({ threads: [botThread("C1", CODERABBIT, ["Bound the loop."])] });
+        const entry = reportedBy("coderabbit", { id: "c1", thread: "C1" });
+        const report = await publish(await setup({ id: WRAP_UP, port, entries: [entry] }), WRAP_UP);
+        expect(report.outcome).toBe("advance");
+        expect(posts(port.calls)).toEqual(["reply C1"]);
+        expect(lastBody(port.threads[0])).toContain(`attempt=${WRAP_UP} finding=c1 state=fixed`);
+        expect(port.threads[0]?.resolved).toBe(false);
+    });
+
+    it("Bot thread fixed by a wrap-up: the Greptile thread gains a reply naming the commit, and stays open until a quiet round resolves it", async () => {
+        const port = fakePort({ threads: [botThread("G1", GREPTILE, ["**P1** It loops."])] });
+        const entry = reportedBy("greptile", { id: "g1", thread: "G1" });
+        expect(
+            (await publish(await setup({ id: WRAP_UP, port, entries: [entry] }), WRAP_UP)).outcome,
+        ).toBe("advance");
+        expect(lastBody(port.threads[0])).toContain("Status: fixed in abc1234");
+        expect(port.threads[0]?.resolved).toBe(false);
+        const quiet = await publish(await quietRound(port, BOTS, QUIET_WRAP_UP), QUIET_WRAP_UP);
+        expect(quiet.outcome).toBe("advance");
+        expect(port.threads[0]?.resolved).toBe(true);
+    });
+
+    it("Doubt of the code review settled: the question thread gains a reply saying settled, and a quiet round resolves it", async () => {
+        const port = fakePort({ threads: [published("E1", ATTEMPT, doubt({ id: "d2" }), false)] });
+        const settled = doubt({
+            id: "d4",
+            thread: "E1",
+            destination: "settled",
+            reason: "The definition answers it.",
+        });
+        expect(
+            (await publish(await setup({ id: WRAP_UP, port, entries: [settled] }), WRAP_UP))
+                .outcome,
+        ).toBe("advance");
+        expect(lastBody(port.threads[0])).toContain("Status: not published (settled)");
+        expect(port.threads[0]?.resolved).toBe(false);
+        expect(
+            (await publish(await quietRound(port, BOTS, QUIET_WRAP_UP), QUIET_WRAP_UP)).outcome,
+        ).toBe("advance");
+        expect(posts(port.calls).at(-1)).toBe("resolve E1");
+    });
+
+    it("Quiet mark on a wrap-up record: the answered threads are resolved and the bot's request for changes is dismissed", async () => {
+        const fixed = reportedBy("coderabbit", { id: "c1", thread: "C1" });
+        const { port, report, dir } = await quietWrapUp(
+            [botThread("C1", CODERABBIT, ["Bound the loop.", replyOf(WRAP_UP, fixed)])],
+            [changesRequested("R9", "coderabbitai[bot]")],
+        );
+        expect(report.outcome).toBe("advance");
+        expect(posts(port.calls)).toEqual(["resolve C1", "dismiss R9"]);
+        const receipt = JSON.parse(
+            readFileSync(join(dir, PUBLISH_RECEIPT_FILE), "utf8"),
+        ) as Parameters<typeof isQuietReceipt>[0];
+        expect(isQuietReceipt(receipt)).toBe(true);
+    });
+
+    it("Wrap-up reply naming the fix: a quiet round of wrap-up resolves the Greptile thread", async () => {
+        const entry = reportedBy("greptile", { id: "g2", thread: "G2" });
+        const { port, report } = await quietWrapUp([
+            botThread("G2", GREPTILE, ["**P2** Bound it.", replyOf(WRAP_UP, entry)]),
+        ]);
+        expect(posts(port.calls)).toEqual(["resolve G2"]);
+        expect(report.threads.resolved).toEqual([
+            { finding: "g2", url: `${PR_URL}#discussion-G2-0` },
+        ]);
+    });
+
+    it("Thread an external review answered, in a quiet round of wrap-up: publish mode resolves it", async () => {
+        const entry = reportedBy("coderabbit", { id: "c3", thread: "C3" });
+        const { port } = await quietWrapUp([
+            botThread("C3", CODERABBIT, ["Check the token.", replyOf(EXTERNAL, entry)]),
+        ]);
+        expect(posts(port.calls)).toEqual(["resolve C3"]);
+        expect(port.threads[0]?.resolved).toBe(true);
+    });
+
+    it("Wrap-up answers after an external review: the reply in the Pullfrog thread holds no @pullfrog", async () => {
+        const bots = BOTS.map((bot) =>
+            bot.id === "pullfrog" ? { ...bot, mention: "@pullfrog" } : bot,
+        );
+        const refuted = refutedBy("pullfrog", { id: "p1", thread: "P1" });
+        const port = fakePort({
+            threads: [
+                botThread("P1", "pullfrog", ["The loop never stops.", replyOf(EXTERNAL, refuted)]),
+            ],
+        });
+        const harness = await setup({ id: WRAP_UP, port, entries: [refuted], bots });
+        expect((await publish(harness, WRAP_UP)).outcome).toBe("advance");
+        expect(posts(port.calls)).toEqual(["reply P1"]);
+        expect(lastBody(port.threads[0])).not.toContain("@pullfrog");
     });
 });
 

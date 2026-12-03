@@ -7,6 +7,7 @@ import type { TaskRef } from "../attempts/record.ts";
 import { writeRecord } from "../attempts/state.ts";
 import { record, tempState } from "../attempts/test-fixtures.ts";
 import { guardsOnLeaving, uncheckedOnLeaving } from "./guards.ts";
+import { unpublishedReasons } from "./receipt.ts";
 import { run } from "../review-bots/test-fixtures.ts";
 import { digestOf } from "../publish/receipt.ts";
 import {
@@ -474,6 +475,23 @@ describe("guards: Leaving external-review needs a quiet round", () => {
         })();
 
         expect(reasons).toEqual([]);
+    });
+});
+
+describe("guards: the quiet-round check is keyed by the round's stage", () => {
+    it("names a wrap-up attempt's receipt that is not a quiet round's, so the wrap-up is not over", async () => {
+        const made = await stateInReview(TASK, { stage: "wrap-up", quiet: false });
+        kept.push(made.state, made.workspace);
+
+        const reasons = await unpublishedReasons(made.state, TASK, "wrap-up", true);
+
+        expect(reasons).toEqual({
+            ok: true,
+            value: [
+                `wrap-up attempt ${made.attempt} has a publish receipt at ${join(made.dir, "published.json")} ` +
+                    "that is not a quiet round's, so the wrap-up is not over; leave the task to its next round, or discard the attempt",
+            ],
+        });
     });
 });
 

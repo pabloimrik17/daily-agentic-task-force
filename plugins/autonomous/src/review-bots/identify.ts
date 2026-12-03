@@ -21,7 +21,7 @@ const ROUND_STAGES = ["external-review", "wrap-up"] as const;
 
 export type RoundStage = (typeof ROUND_STAGES)[number];
 
-function roundStage(value: string | undefined): RoundStage | null {
+export function roundStage(value: string | undefined): RoundStage | null {
     return ROUND_STAGES.find((stage) => stage === value) ?? null;
 }
 

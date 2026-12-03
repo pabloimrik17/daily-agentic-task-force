@@ -17,7 +17,7 @@
 
 ## 4. The round machinery, keyed by stage
 
-- [ ] 4.1 Take the round's stage from the attempt id instead of `external-review` in the round marker of replies, the count of rounds that pushed, the quiet record's validation, the threads a round holds open, the stages publish accepts and the quiet-round guard; count rounds per stage, and only rounds that pushed (design D1). Verify that every external review test passes unchanged, plus one test per new scenario of the review-bots and finding-threads deltas on rounds.
+- [x] 4.1 Take the round's stage from the attempt id instead of `external-review` in the round marker of replies, the count of rounds that pushed, the quiet record's validation, the threads a round holds open, the stages publish accepts and the quiet-round guard; count rounds per stage, and only rounds that pushed (design D1). Verify that every external review test passes unchanged, plus one test per new scenario of the review-bots and finding-threads deltas on rounds.
 - [ ] 4.2 Build wrap-up's report: every open thread whose author is trusted, the failed checks, a review bot's request for changes, a trusted person's standing request for changes (read with the reviewer's association) and a conflict with the base, with the count and links of the threads left out; extend the settled rule and the waits to `wrap-up` (design D2). Verify with the review-bots tests, one per scenario of its delta.
 
 ## 5. Decision threads
