@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,16 +13,29 @@ import type { Exec } from "../exec.ts";
 import { config, trackers } from "../label-triage/test-fixtures.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
 import type { RunContext, StepResult } from "../runner.ts";
-import { fakeReader, selectContext, workTask } from "../select/test-fixtures.ts";
+import { taskLoopDir } from "../loop/task-loops.ts";
+import { writeLoopArgs } from "../loop/files.ts";
+import {
+    closingTrackers,
+    fakePullRequests,
+    fakeReader,
+    type PullRequestFacts,
+    readyToMergeState,
+    selectContext,
+    workTask,
+} from "../select/test-fixtures.ts";
 import type { SelectData, SelectedUnit, WorkTask } from "../select/types.ts";
 import type { SessionManager, SessionSpec } from "../sessions/manager.ts";
 import type { PullRequests } from "../pull-request/port.ts";
 import type { StagePrerequisites } from "../stages/stage.ts";
+import { externalReviewStage } from "../stages/external-review/stage.ts";
 import { grillMeStage } from "../stages/grill-me/stage.ts";
 import { readyToMergeStage } from "../stages/ready-to-merge/stage.ts";
 import { testStage } from "../stages/test.ts";
 import type { WorkspaceManager } from "../workspace/manager.ts";
+import { stateWithWorkspace } from "../transition/test-fixtures.ts";
 import { launchStep } from "./launch.ts";
+import { acquireLoopLock } from "./lock.ts";
 import { renderLaunch } from "./launch-render.ts";
 import type { AttemptId, AttemptRecord } from "./record.ts";
 import {
@@ -312,7 +325,12 @@ describe("launch: the unit", () => {
         expect(await launchStep.run(ctx)).toMatchObject({
             outcome: "wait",
             reasons: ["linear:DOT-109 is excluded: unsupported stage"],
-            data: { input: "supplied", excluded: { id: "DOT-109", reason: "unsupported-stage" } },
+            data: {
+                input: "supplied",
+                waited: "excluded",
+                stage: null,
+                excluded: { id: "DOT-109", reason: "unsupported-stage", detail: "wrap-up" },
+            },
         });
         expect(workspace.calls).toEqual([]);
         expect(sessionCalls(sessions.calls)).toEqual([]);
@@ -465,6 +483,32 @@ describe("launch: select's exclusions leave launch's own checks alone", () => {
         });
     });
 
+    it("a supplied task whose retained attempt keeps taken waits with the attempt's reason, not as taken", async () => {
+        await writeRecord(state, record({ state: "retained" }));
+        const taken = { ...TASK, labels: [...TASK.labels, "taken"] };
+        const { ctx, workspace, sessions } = setup({ tasks: [taken] });
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "wait",
+            reasons: [`attempt ${ATTEMPT} is retained`],
+            data: { waited: "open-attempt", excluded: null },
+        });
+        expect(workspace.calls).toEqual([]);
+        expect(sessionCalls(sessions.calls)).toEqual([]);
+    });
+
+    it("a supplied task whose attempt is still running keeps taken as the exclusion", async () => {
+        await writeRecord(state, record());
+        const taken = { ...TASK, labels: [...TASK.labels, "taken"] };
+        const { ctx } = setup({ tasks: [taken] });
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "wait",
+            reasons: ["linear:DOT-109 is excluded: taken"],
+            data: { waited: "excluded", excluded: { reason: "taken" } },
+        });
+    });
+
     it("Attempt opened between select and launch: waits with the attempt's reason and tries no other task", async () => {
         vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
         await writeRecord(state, record());
@@ -494,7 +538,7 @@ describe("launch: a supplied ready-to-merge task", () => {
         vi.restoreAllMocks();
     });
 
-    it("is not excluded as asked later: a launch runs no merge check", async () => {
+    it("is not excluded as asked later: a manual launch runs no merge check", async () => {
         const recent = new Date(NOW.getTime() - 30 * 60_000);
         const id = "linear:DOT-109:ready-to-merge:1";
         await writeRecord(
@@ -1138,5 +1182,494 @@ describe("renderLaunch", () => {
         const { ctx } = setup({ tasks: [{ ...TASK, labels: ["personal", "grill-me", "taken"] }] });
 
         expect(renderLaunch(await launchStep.run(ctx))).toContain("  excluded    taken");
+    });
+});
+
+describe("launch: which check waited", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it("not-open: the task is not an open task of its source", async () => {
+        const { ctx } = setup({ tasks: [] });
+
+        expect((await launchStep.run(ctx)).data.waited).toBe("not-open");
+    });
+
+    it("not-open: the task's source has no reader", async () => {
+        const { ctx } = setup({ args: { task: { source: "beads", id: "B-1" } } });
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "wait",
+            reasons: ["beads:B-1 is not an open task"],
+            data: { waited: "not-open" },
+        });
+    });
+
+    it("excluded: select's exclusion, which the data names", async () => {
+        const { ctx } = setup({ tasks: [workTask("linear", "DOT-109", ["grill-me"])] });
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "wait",
+            reasons: ["linear:DOT-109 is excluded: classification"],
+            data: { waited: "excluded", excluded: { reason: "classification" } },
+        });
+    });
+
+    it("no-implementation: the stage, which the data names, has none", async () => {
+        const { ctx } = setup({ args: { stage: "wrap-up" } });
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "wait",
+            data: { waited: "no-implementation", stage: "wrap-up" },
+        });
+    });
+
+    it("repository: no repository is inferred, with the inference's reason", async () => {
+        const { ctx } = setup({ details: { "DOT-109": { project: "Elsewhere" } } });
+
+        const result = await launchStep.run(ctx);
+
+        expect(result).toMatchObject({ outcome: "wait", data: { waited: "repository" } });
+        expect(result.reasons[0]).toContain("Elsewhere");
+    });
+
+    it("prerequisites: the stage's prerequisites failed, with their reason", async () => {
+        vi.spyOn(testStage, "prerequisites").mockResolvedValue({ ok: false, reason: "no skill" });
+        const { ctx } = setup();
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "wait",
+            reasons: ["no skill"],
+            data: { waited: "prerequisites" },
+        });
+    });
+
+    it("unreadable-prerequisites: the stage's prerequisites could not be read", async () => {
+        vi.spyOn(testStage, "prerequisites").mockResolvedValue({
+            ok: false,
+            reason: "gh: offline",
+            unreadable: true,
+        });
+        const { ctx } = setup();
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "wait",
+            reasons: ["gh: offline"],
+            data: { waited: "unreadable-prerequisites" },
+        });
+    });
+
+    it("taken: the task read in detail carries taken", async () => {
+        const { ctx } = setup({
+            details: { "DOT-109": { project: "Dotfiles", labels: [...TASK.labels, "taken"] } },
+        });
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "wait",
+            reasons: ["linear:DOT-109 carries taken"],
+            data: { waited: "taken", excluded: null },
+        });
+    });
+
+    it("open-attempt: an attempt of the task holds it", async () => {
+        await writeRecord(state, record());
+        const { ctx } = setup();
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "wait",
+            reasons: [`attempt ${ATTEMPT} is started`],
+            data: { waited: "open-attempt" },
+        });
+    });
+
+    it("is absent when nothing was selected, when the step is not evaluable and when it launches", async () => {
+        const nothing = await launchStep.run(setup(SELECTED_PATH).ctx);
+        const broken = await launchStep.run(setup({ tasks: "linear: offline" }).ctx);
+        const launched = await launchStep.run(setup().ctx);
+
+        expect(nothing.data).not.toHaveProperty("waited");
+        expect(broken).toMatchObject({ outcome: "not-evaluable" });
+        expect(broken.data).not.toHaveProperty("waited");
+        expect(launched).toMatchObject({ outcome: "advance" });
+        expect(launched.data).not.toHaveProperty("waited");
+    });
+});
+
+describe("launch: a blocked task", () => {
+    it("waits naming its open blockers", async () => {
+        const blocked = workTask("linear", "DOT-109", ["personal", "grill-me"], {
+            blockedBy: ["DOT-119", "DOT-118"],
+        });
+        const { ctx, workspace } = setup({ tasks: [blocked] });
+
+        const result = await launchStep.run(ctx);
+
+        expect(result).toMatchObject({
+            outcome: "wait",
+            reasons: ["linear:DOT-109 is excluded: blocked by DOT-119, DOT-118"],
+            data: {
+                waited: "excluded",
+                excluded: { reason: "blocked", detail: "DOT-119, DOT-118" },
+            },
+        });
+        expect(renderLaunch(result)).toContain("  excluded    blocked\n");
+        expect(workspace.calls).toEqual([]);
+    });
+});
+
+// An iteration of the task loop of DOT-109 (design D6, D7 of add-task-loop): `--loop --task`, its
+// stage read from its labels.
+const TASK_LOOP = { loop: true, stage: undefined } as const;
+
+const MANUAL = { stage: undefined } as const;
+
+describe("launch: the slots in a task loop", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it("Task loop over the limit: launches although every kind is full", async () => {
+        const moved = { ...TASK, labels: ["personal", "AFK", "grill-me"] };
+        vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+        vi.spyOn(grillMeStage, "prompt").mockReturnValue("THE PROMPT");
+        const { ctx } = setup({
+            tasks: [moved],
+            args: TASK_LOOP,
+            results: [capacityResult({ grill: true, work: true })],
+        });
+
+        const result = await launchStep.run(ctx);
+
+        expect(result).toMatchObject({ outcome: "advance", data: { excluded: null } });
+        expect((await readAttempt("linear:DOT-109:grill-me:1")).state).toBe("started");
+    });
+});
+
+describe("launch: a supplied task a task loop follows", () => {
+    it("Supplied task: is not excluded as task loop, and launches", async () => {
+        const dir = taskLoopDir(state, { source: "linear", id: "DOT-109" });
+        expect((await acquireLoopLock(dir, process.pid)).ok).toBe(true);
+        await writeLoopArgs(dir, ["--apply", "--task", "linear:DOT-109"]);
+        const { ctx } = setup();
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "advance",
+            data: { excluded: null },
+        });
+    });
+});
+
+describe("launch: the waits of a task loop", () => {
+    const kept: string[] = [];
+    const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000);
+    const MERGING = ["personal", "AFK", "ready-to-merge"];
+    const MERGED = {
+        number: 12,
+        url: "https://example.test/pull/12",
+        title: "Build",
+        state: "MERGED",
+    } as const;
+
+    afterEach(async () => {
+        vi.restoreAllMocks();
+        await Promise.all(kept.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+    });
+
+    interface Waiting extends Setup {
+        state: string;
+        facts?: PullRequestFacts;
+        closing?: boolean; // trackers whose DOT-109 closes and loses its labels
+    }
+
+    // `setup` over `state`, with pull requests over `facts`.
+    function waiting(options: Waiting) {
+        kept.push(options.state);
+        const made = setup(options);
+        const labels = (options.tasks as WorkTask[] | undefined)?.[0]?.labels ?? TASK.labels;
+        const closing = closingTrackers(made.calls, "DOT-109", labels);
+        const ctx: RunContext = {
+            ...made.ctx,
+            io: {
+                ...made.ctx.io,
+                state: options.state,
+                pullRequests: fakePullRequests(made.calls, options.facts ?? {}),
+                ...(options.closing === true ? { trackers: () => closing } : {}),
+            },
+        };
+        return { ...made, ctx };
+    }
+
+    const prCalls = (calls: readonly string[]) => calls.filter((call) => call.startsWith("pr "));
+
+    describe("Review bots still reviewing", () => {
+        const reviewing = workTask("linear", "DOT-109", ["personal", "AFK", "external-review"]);
+
+        async function reviewState(): Promise<string> {
+            const made = await stateWithWorkspace({ source: "linear", id: "DOT-109" });
+            kept.push(made.workspace);
+            return made.state;
+        }
+
+        it("Task loop in external-review: waits with the task waiting for review bots, and launches nothing", async () => {
+            const { ctx, workspace, sessions } = waiting({
+                state: await reviewState(),
+                tasks: [reviewing],
+                args: TASK_LOOP,
+            });
+
+            const result = await launchStep.run(ctx);
+
+            expect(result).toMatchObject({
+                outcome: "wait",
+                reasons: ["linear:DOT-109 is excluded: waiting for review bots"],
+                data: { waited: "excluded", excluded: { reason: "waiting-for-review-bots" } },
+            });
+            expect(workspace.calls).toEqual([]);
+            expect(sessionCalls(sessions.calls)).toEqual([]);
+        });
+
+        it("Manual run: launches at once and reads no pull request", async () => {
+            vi.spyOn(externalReviewStage, "prerequisites").mockResolvedValue({
+                ok: true,
+                context: {},
+            });
+            vi.spyOn(externalReviewStage, "prompt").mockReturnValue("review");
+            const { ctx, calls } = waiting({
+                state: await reviewState(),
+                tasks: [reviewing],
+                args: MANUAL,
+            });
+
+            expect(await launchStep.run(ctx)).toMatchObject({
+                outcome: "advance",
+                data: { stage: "external-review" },
+            });
+            expect(prCalls(calls)).toEqual([]);
+        });
+    });
+
+    describe("A task asked later waits", () => {
+        const merging = workTask("linear", "DOT-109", MERGING);
+
+        const laterState = () =>
+            readyToMergeState({ source: "linear", id: "DOT-109" }, { laterAt: ago(30) });
+
+        it("Task loop within the wait: waits with the task asked later, until the wait ends", async () => {
+            const { ctx, workspace } = waiting({
+                state: await laterState(),
+                tasks: [merging],
+                args: { ...TASK_LOOP, interval: 10 },
+                facts: { any: null },
+            });
+
+            expect(await launchStep.run(ctx)).toMatchObject({
+                outcome: "wait",
+                reasons: ["linear:DOT-109 is excluded: asked later"],
+                data: {
+                    waited: "excluded",
+                    excluded: {
+                        reason: "asked-later",
+                        until: new Date(NOW.getTime() + 70 * 60_000).toISOString(),
+                    },
+                },
+            });
+            expect(workspace.calls).toEqual([]);
+        });
+
+        it("Supplied task: a manual run within the wait launches at once", async () => {
+            vi.spyOn(readyToMergeStage, "prerequisites").mockResolvedValue({
+                ok: true,
+                context: {},
+            });
+            vi.spyOn(readyToMergeStage, "prompt").mockReturnValue("merge");
+            const { ctx, calls } = waiting({
+                state: await laterState(),
+                tasks: [merging],
+                args: MANUAL,
+                facts: { any: null },
+            });
+
+            expect(await launchStep.run(ctx)).toMatchObject({
+                outcome: "advance",
+                data: { stage: "ready-to-merge" },
+            });
+            expect(prCalls(calls)).toEqual([]);
+        });
+    });
+
+    describe("A pull request merged by hand finishes the task", () => {
+        const mergeState = () => readyToMergeState({ source: "linear", id: "DOT-109" });
+
+        it("Merged by hand while a task loop follows it: the task is closed and loses ready-to-merge, and no session is launched", async () => {
+            const { ctx, calls, workspace, sessions } = waiting({
+                state: await mergeState(),
+                tasks: [workTask("linear", "DOT-109", MERGING)],
+                args: TASK_LOOP,
+                facts: { any: MERGED },
+                closing: true,
+            });
+
+            const result = await launchStep.run(ctx);
+
+            expect(result).toMatchObject({
+                outcome: "wait",
+                reasons: ["linear:DOT-109 is excluded: merged"],
+                data: {
+                    waited: "excluded",
+                    excluded: {
+                        reason: "merged",
+                        detail: "pull request #12 is merged; the task is closed and no longer carries ready-to-merge",
+                    },
+                },
+            });
+            expect(calls).toContain("linear:closeTask:DOT-109");
+            expect(calls).toContain("linear:removeLabel:DOT-109:ready-to-merge");
+            expect(workspace.calls).toEqual([]);
+            expect(sessionCalls(sessions.calls)).toEqual([]);
+        });
+
+        it("Dry run: the task loop reports it merged and writes nothing", async () => {
+            const { ctx, calls } = waiting({
+                state: await mergeState(),
+                tasks: [workTask("linear", "DOT-109", MERGING)],
+                args: { ...TASK_LOOP, apply: false },
+                facts: { any: MERGED },
+                closing: true,
+            });
+
+            expect(await launchStep.run(ctx)).toMatchObject({
+                outcome: "wait",
+                data: { excluded: { reason: "merged" } },
+            });
+            expect(calls.filter((call) => /^linear:(?:close|remove)/.test(call))).toEqual([]);
+        });
+
+        it("Finish left to do: a closed task that still carries ready-to-merge is finished", async () => {
+            const { ctx, calls, sessions } = waiting({
+                state: await mergeState(),
+                tasks: [{ ...workTask("linear", "DOT-109", MERGING), closed: true }],
+                args: TASK_LOOP,
+                facts: { any: MERGED },
+                closing: true,
+            });
+
+            expect(await launchStep.run(ctx)).toMatchObject({
+                outcome: "wait",
+                reasons: ["linear:DOT-109 is excluded: merged"],
+                data: { waited: "excluded", excluded: { reason: "merged" } },
+            });
+            expect(calls).toContain("linear:removeLabel:DOT-109:ready-to-merge");
+            expect(sessionCalls(sessions.calls)).toEqual([]);
+        });
+
+        it("A closed task not merged by hand is not an open task", async () => {
+            const { ctx } = waiting({
+                state: await mergeState(),
+                tasks: [{ ...workTask("linear", "DOT-109", MERGING), closed: true }],
+                args: TASK_LOOP,
+                facts: { any: null },
+            });
+
+            expect(await launchStep.run(ctx)).toMatchObject({
+                outcome: "wait",
+                reasons: ["linear:DOT-109 is not an open task"],
+                data: { waited: "not-open", excluded: null },
+            });
+        });
+
+        it("A closed task an attempt still holds is not an open task, and its pull request is not read", async () => {
+            const held = await mergeState();
+            await writeRecord(held, record());
+            const { ctx, calls } = waiting({
+                state: held,
+                tasks: [{ ...workTask("linear", "DOT-109", MERGING), closed: true }],
+                args: TASK_LOOP,
+                facts: { any: MERGED },
+                closing: true,
+            });
+
+            expect(await launchStep.run(ctx)).toMatchObject({
+                outcome: "wait",
+                data: { waited: "not-open" },
+            });
+            expect(prCalls(calls)).toEqual([]);
+            expect(calls.filter((call) => /^linear:(?:close|remove)/.test(call))).toEqual([]);
+        });
+
+        it("A closed task without ready-to-merge is not an open task, and its pull request is not read", async () => {
+            const { ctx, calls } = waiting({
+                state: await mergeState(),
+                tasks: [
+                    {
+                        ...workTask("linear", "DOT-109", ["personal", "AFK", "implement"]),
+                        closed: true,
+                    },
+                ],
+                args: TASK_LOOP,
+                facts: { any: MERGED },
+            });
+
+            expect(await launchStep.run(ctx)).toMatchObject({
+                outcome: "wait",
+                reasons: ["linear:DOT-109 is not an open task"],
+                data: { waited: "not-open" },
+            });
+            expect(prCalls(calls)).toEqual([]);
+        });
+
+        it("Manual run: a task merged by hand is launched at once, and nothing is finished", async () => {
+            vi.spyOn(readyToMergeStage, "prerequisites").mockResolvedValue({
+                ok: true,
+                context: {},
+            });
+            vi.spyOn(readyToMergeStage, "prompt").mockReturnValue("merge");
+            const { ctx, calls } = waiting({
+                state: await mergeState(),
+                tasks: [workTask("linear", "DOT-109", MERGING)],
+                args: MANUAL,
+                facts: { any: MERGED },
+            });
+
+            expect(await launchStep.run(ctx)).toMatchObject({
+                outcome: "advance",
+                data: { stage: "ready-to-merge" },
+            });
+            expect(calls.filter((call) => /^linear:(?:close|remove)/.test(call))).toEqual([]);
+        });
+
+        it("Manual run: a closed task is not an open task, as before", async () => {
+            const { ctx, calls } = waiting({
+                state: await mergeState(),
+                tasks: [{ ...workTask("linear", "DOT-109", MERGING), closed: true }],
+                args: MANUAL,
+                facts: { any: MERGED },
+                closing: true,
+            });
+
+            expect(await launchStep.run(ctx)).toMatchObject({
+                outcome: "wait",
+                reasons: ["linear:DOT-109 is not an open task"],
+            });
+            expect(prCalls(calls)).toEqual([]);
+        });
+    });
+
+    it("is not evaluable in a task loop when the attempt records cannot be read", async () => {
+        const broken = tempState();
+        mkdirSync(join(broken, "attempts", "broken"), { recursive: true });
+        writeFileSync(join(broken, "attempts", "broken", "record.json"), "{");
+        const { ctx, calls } = waiting({
+            state: broken,
+            tasks: [workTask("linear", "DOT-109", MERGING)],
+            args: TASK_LOOP,
+        });
+
+        const result = await launchStep.run(ctx);
+
+        expect(result.outcome).toBe("not-evaluable");
+        expect(result.reasons[0]).toContain("record.json");
+        expect(result.data).not.toHaveProperty("waited");
+        expect(prCalls(calls)).toEqual([]);
     });
 });

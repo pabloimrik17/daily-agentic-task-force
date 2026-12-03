@@ -17,6 +17,7 @@ import { isStageId, type RepositoryPrerequisites, type StageId } from "../stages
 import { inferRepository } from "../workspace/infer.ts";
 import { type ExclusionVerdict, excludedTask, scopeOf } from "./excluded.ts";
 import { isSupported, nextStage } from "./stage.ts";
+import type { LiveTaskLoop } from "../loop/task-loops.ts";
 import type {
     Candidate,
     Excluded,
@@ -29,7 +30,8 @@ import type {
 import type { ReviewBotsCheck } from "./wait.ts";
 
 // `records` and `workspace` are given by the select step only: `launch` keeps its own checks for
-// them, with their own reasons and order (design D5).
+// them, with their own reasons and order (design D5). A task loop's launch gives `records` for a
+// closed task alone, so an attempt that still holds it keeps it from being finished.
 interface CandidateDeps {
     config: AutonomousConfig;
     labelledThisRun: ReadonlySet<TaskKey>;
@@ -38,8 +40,12 @@ interface CandidateDeps {
     full?: SlotsFull; // set only in a loop iteration; absent, no task is excluded for a slot
     records?: readonly AttemptRecord[]; // absent, no task is excluded for an open attempt
     workspace?: RepositoryChecks; // absent, no task is excluded for its repository
-    wait?: ReviewBotsCheck; // set only by the select step: launch, and so a supplied task, never waits
+    // Set by the select step and a task loop's launch (design D7 of add-task-loop); a manual run's
+    // launch, and so a supplied task outside a task loop, never waits for them.
+    wait?: ReviewBotsCheck;
     merge?: MergeCheck; // likewise: a ready-to-merge task merged by hand, or asked later
+    // Set only by the select step, so launch never excludes for it (design D5 of add-task-loop).
+    followed?: readonly LiveTaskLoop[];
 }
 
 export interface RepositoryChecks {
@@ -97,20 +103,34 @@ export function labelledThisRun(results: readonly StepResult[]): Set<TaskKey> {
     return keys;
 }
 
+type Check = (task: WorkTask, deps: CandidateDeps) => ExclusionVerdict | null;
+
 // Classification (spec work-selection): every group present, or autonomy deferred
-// while the stage is grill-me.
-function isClassified(task: WorkTask, config: AutonomousConfig): boolean {
+// while the stage is grill-me. The detail names the groups that are missing or in conflict, so a
+// task loop's stop line needs no second read (design D3 of add-task-loop).
+const classification: Check = (task, { config }) => {
     const { groups } = detect(task, config.sources[task.source]);
-    return Object.values(groups).every(isComplete);
+    const lacking = Object.entries(groups)
+        .filter(([, state]) => !isComplete(state))
+        .map(([group]) => group);
+    return lacking.length === 0 ? null : { reason: "classification", detail: lacking.join(", ") };
+};
+
+// The next stage's label, when the task has one, names the stage with no implementation (design
+// D3 of add-task-loop).
+function unsupported(task: WorkTask): ExclusionVerdict {
+    const stage = nextStage(task.labels);
+    return stage === null
+        ? { reason: "unsupported-stage" }
+        : { reason: "unsupported-stage", detail: stage };
 }
 
 // A task without a next stage cannot pass classification, but would count as unsupported.
-function isUnsupportedStage(task: WorkTask, deps: CandidateDeps): boolean {
+const unsupportedStage: Check = (task, deps) => {
     const stage = nextStage(task.labels);
-    return deps.stage === undefined && (stage === null || !isSupported(stage));
-}
-
-type Check = (task: WorkTask, deps: CandidateDeps) => ExclusionVerdict | null;
+    const supported = deps.stage !== undefined || (stage !== null && isSupported(stage));
+    return supported ? null : unsupported(task);
+};
 
 const when =
     (reason: Exclusion, applies: (task: WorkTask, deps: CandidateDeps) => boolean): Check =>
@@ -126,16 +146,30 @@ const openAttempt: Check = (task, { records }) => {
         : { reason: "open-attempt", detail: holdingReason(attempt), attempt };
 };
 
+// Design D5 of add-task-loop: a task a live task loop follows is left to it, named by its pid.
+const followed: Check = (task, deps) => {
+    const key = taskKey(task.source, task.id);
+    const loop = deps.followed?.find((live) => live.task === key);
+    return loop === undefined ? null : { reason: "task-loop", detail: `pid ${loop.pid}` };
+};
+
+// The open blockers name what the task waits for (design D3 of add-task-loop).
+const blocked: Check = (task) =>
+    task.blockedBy !== null && task.blockedBy.length > 0
+        ? { reason: "blocked", detail: task.blockedBy.join(", ") }
+        : null;
+
 const BEFORE_DETAIL: readonly Check[] = [
-    when("classification", (task, { config }) => !isClassified(task, config)),
+    classification,
+    followed,
     openAttempt,
     when("taken", (task) => task.labels.includes(TAKEN_LABEL)),
     when("triage-me", (task) => task.labels.includes(TRIAGE_LABEL)),
     when("labelled-this-run", (task, deps) =>
         deps.labelledThisRun.has(taskKey(task.source, task.id)),
     ),
-    when("unsupported-stage", isUnsupportedStage),
-    when("blocked", (task) => task.blockedBy !== null && task.blockedBy.length > 0),
+    unsupportedStage,
+    blocked,
 ];
 
 function exclusionBeforeDetail(task: WorkTask, deps: CandidateDeps): ExclusionVerdict | null {
@@ -234,7 +268,7 @@ function mergeVerdict(verdict: MergeVerdict | null): ExclusionVerdict | null {
         return null;
     }
     return verdict.kind === "merged"
-        ? { reason: "merged", detail: verdict.detail }
+        ? { reason: "merged", detail: verdict.detail, retry: verdict.retry }
         : { reason: "asked-later", until: verdict.until.toISOString() };
 }
 
@@ -250,13 +284,23 @@ async function stageWait(
         : { ok: true, value: { reason: "waiting-for-review-bots", wait } };
 }
 
+// The open subtasks a split names, so a task loop's stop line needs no second read (design D3 of
+// add-task-loop); a parent whose subtasks are all closed names none.
+function splitVerdict(task: WorkTask): Verdict {
+    if (!hasOpenChild(task)) {
+        return { reason: "split", readyToClose: true };
+    }
+    const detail = task.children!.map((child) => `${task.source}:${child}`).join(", ");
+    return { reason: "split", detail, readyToClose: false };
+}
+
 async function afterDetail(task: WorkTask, deps: CandidateDeps): Promise<TrackerResult<Verdict>> {
     if (isSplit(task)) {
-        return { ok: true, value: { reason: "split", readyToClose: !hasOpenChild(task) } };
+        return { ok: true, value: splitVerdict(task) };
     }
     const found = candidate(task);
     if (found === null) {
-        return { ok: true, value: { reason: "unsupported-stage" } };
+        return { ok: true, value: unsupported(task) };
     }
     const repository = await repositoryExclusion(found, deps.workspace);
     if (!repository.ok) {
@@ -299,12 +343,13 @@ function file(selection: Selection, task: WorkTask, verdict: Verdict): void {
 // at it, so a finish whose label removal failed after the close is tried again. Any other verdict
 // leaves it out, as a closed task always was. So does an attempt that still holds the task, as it
 // excludes an open one: its session's repeated answer finishes the task, and reconcile removes the
-// workspace the session runs in.
+// workspace the session runs in. A task a live task loop follows is left to it, which finishes the
+// merge by hand itself (design D5 of add-task-loop).
 async function judgeClosed(
     task: WorkTask,
     deps: CandidateDeps,
 ): Promise<TrackerResult<Verdict | null>> {
-    if (openAttempt(task, deps) !== null) {
+    if (openAttempt(task, deps) !== null || followed(task, deps) !== null) {
         return { ok: true, value: null };
     }
     const verdict = await mergeExclusion({ task, stage: "ready-to-merge" }, deps);

@@ -19,12 +19,16 @@ import { removeCleanWorkspace } from "../workspace/clean.ts";
 import { STAGES } from "../stages/registry.ts";
 import type { Stage, StageId } from "../stages/stage.ts";
 import { exists, isCurrentFindings } from "../transition/receipt.ts";
+import { inTaskLoop, liveTaskLoops } from "../loop/task-loops.ts";
 import {
     type AttemptId,
     type AttemptRecord,
     type AttemptSession,
     type AttemptState,
+    holdsTask,
+    isTaskRecord,
     OPEN_STATES,
+    taskKey,
 } from "./record.ts";
 import { renderReconcile } from "./reconcile-render.ts";
 import { type MarkerOutcome, readMarker } from "./result.ts";
@@ -83,6 +87,9 @@ export interface ReconcileData {
     cleanups: AttemptId[]; // ids completed with cleanup still pending
     needsHuman: AttemptId[]; // ids whose session is open and needs a person
     errors: string[]; // manager/tracker command failures, one per attempt that hit one
+    // Design D10 of add-task-loop: the open attempts this run left to another runner. `capacity`
+    // counts them; nothing else reports them.
+    leftOpen?: AttemptId[];
 }
 
 const EMPTY: ReconcileData = {
@@ -132,8 +139,10 @@ export const reconcileStep: Step<ReconcileData> = {
         } catch (error) {
             return result("not-evaluable", [messageOf(error)], EMPTY);
         }
-        if (records.length === 0) {
-            return result("advance", ["nothing to reconcile"], EMPTY);
+        const { taken, leftOpen } = await takenBy(ctx, records);
+        if (taken.length === 0) {
+            const data = leftOpen.length === 0 ? EMPTY : { ...EMPTY, leftOpen };
+            return result("advance", ["nothing to reconcile"], data);
         }
         const { config } = ctx.config;
         const reconciler = {
@@ -145,13 +154,37 @@ export const reconcileStep: Step<ReconcileData> = {
             git: ctx.io.git,
         };
         const done: Reconciled[] = [];
-        for (const record of records) {
+        for (const record of taken) {
             done.push(await announced(reconciler, await reconcile(reconciler, record)));
         }
-        return summarise(done, ctx);
+        return summarise(done, ctx, leftOpen);
     },
     render: renderReconcile,
 };
+
+// Spec stage-sessions "Which attempts reconcile takes"; design D10 of add-task-loop. An iteration
+// of a task loop takes only its task's attempts; every other run, all but those of a task a live
+// task loop follows. What it leaves alone is neither observed nor changed nor reported: only the
+// ids of the open ones are kept, because `capacity` still counts them (ADR 0005).
+async function takenBy(
+    ctx: RunContext,
+    records: readonly AttemptRecord[],
+): Promise<{ taken: AttemptRecord[]; leftOpen: AttemptId[] }> {
+    const { task } = ctx.args;
+    let keep: (record: AttemptRecord) => boolean = () => true;
+    if (inTaskLoop(ctx.args) && task !== undefined) {
+        keep = (record) => isTaskRecord(record, task);
+    } else {
+        // An unreadable task loop directory is listed apart and follows nothing.
+        const followed = new Set((await liveTaskLoops(ctx.io.state)).live.map((loop) => loop.task));
+        if (followed.size > 0) {
+            keep = ({ task: each }) => !followed.has(taskKey(each.source, each.id));
+        }
+    }
+    const taken = records.filter(keep);
+    const left = records.filter((record) => !keep(record));
+    return { taken, leftOpen: left.filter(holdsTask).map(({ id }) => id) };
+}
 
 function reconcile(r: Reconciler, record: AttemptRecord): Promise<Reconciled> {
     if (record.state === "pending") {
@@ -166,7 +199,14 @@ function reconcile(r: Reconciler, record: AttemptRecord): Promise<Reconciled> {
     if (record.state === "completed" && record.cleanup !== null) {
         return reconcileCleanup(r, record, record.cleanup.error);
     }
-    return Promise.resolve(reported(record, record, { action: "none" }));
+    return Promise.resolve(
+        reported(record, record, { action: "none", detail: retainedReason(record) }),
+    );
+}
+
+// A retained record keeps its reason, so a later iteration still reports it.
+function retainedReason(record: AttemptRecord): string | null {
+    return record.state === "retained" ? (record.retained?.reason ?? null) : null;
 }
 
 // Spec qa-stage, "A QA skip still closes the stage" and "A partial QA skip": every run until the
@@ -693,7 +733,11 @@ async function removeOwedWorkspace(
     return removeMergedWorkspace(r, record, read.ok ? read.marker.outcome : null);
 }
 
-function summarise(done: readonly Reconciled[], ctx: RunContext): StepResult<ReconcileData> {
+function summarise(
+    done: readonly Reconciled[],
+    ctx: RunContext,
+    leftOpen: readonly AttemptId[],
+): StepResult<ReconcileData> {
     const attempts = done.map((entry) => entry.attempt);
     const ids = (keep: (entry: Reconciled) => boolean) =>
         done.filter(keep).map((entry) => entry.attempt.id);
@@ -705,6 +749,7 @@ function summarise(done: readonly Reconciled[], ctx: RunContext): StepResult<Rec
             ({ attempt }) => attempt.session?.state === "open" && attempt.session.needsHuman,
         ),
         errors: done.flatMap((entry) => (entry.error === null ? [] : [entry.error])),
+        ...(leftOpen.length === 0 ? {} : { leftOpen: [...leftOpen] }),
     };
     if (data.errors.length > 0) {
         return result("not-evaluable", data.errors, data);

@@ -47,11 +47,13 @@ function kindOf(ids: readonly AttemptId[], { value, source }: Setting): KindCapa
 // attempts the real iteration would no longer find open.
 const LEAVING: ReadonlySet<string> = new Set(["finalised", "aborted"]);
 
-function openIds({ attempts, cleanups }: ReconcileData): AttemptId[] {
-    return attempts
+// The open attempts `reconcile` left to another runner count as they are (design D10 of add-task-loop).
+function openIds({ attempts, cleanups, leftOpen = [] }: ReconcileData): AttemptId[] {
+    const taken = attempts
         .filter(({ action }) => !LEAVING.has(action))
         .filter(({ id, state }) => OPEN_STATES.includes(state) || cleanups.includes(id))
         .map(({ id }) => id);
+    return [...taken, ...leftOpen].sort();
 }
 
 // Spec "Kinds of slot": grill-me is a grill slot, ready-to-merge a merge slot, any other a work slot.
@@ -90,7 +92,14 @@ export const capacityStep: Step<CapacityData | null> = {
             summary("work slots", data.work),
             summary("merge slots", data.merge),
         ];
-        if (ctx.args.loop && data.grill.full && data.work.full && data.merge.full) {
+        // Spec slot-limits "Only the loop is bound": a task loop's iteration is never held back.
+        if (
+            ctx.args.loop &&
+            ctx.args.task === undefined &&
+            data.grill.full &&
+            data.work.full &&
+            data.merge.full
+        ) {
             return Promise.resolve(
                 result("wait", [`every kind of slot is full: ${sums.join(", ")}`], data),
             );

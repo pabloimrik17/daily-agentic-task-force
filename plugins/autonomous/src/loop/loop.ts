@@ -1,7 +1,7 @@
 // The loop (spec autonomous-loop; design D5 to D7): holds the loop lock for its whole
 // life and repeats an iteration, the interval apart. Every outcome of an iteration
-// goes on; only a stop request, its own directory about to be removed, or a thrown error
-// ends it. Its standard output stays empty: each report goes to the log, and what the agent
+// goes on; only a stop request, its own directory about to be removed, a task loop's task that
+// cannot advance (spec task-loop), or a thrown error ends it. Its standard output stays empty: each report goes to the log, and what the agent
 // must hear to the notices: one summary line, its detail lines and the update check's lines,
 // written together at the end of the iteration.
 
@@ -49,6 +49,11 @@ export interface LoopIo {
     updateMinutes: () => number; // read after each iteration; 0 = no check
     updateCheck: () => Promise<LoopUpdate>; // one check with --apply, under the run lock
     orphanedAt: () => Promise<Date | null>; // the replacement mark of the loop's own directory
+    // Design D1, D6 of add-task-loop, given only by a task loop: the reason its task can no longer
+    // advance, else null; the wait after an iteration, else the interval; who holds the loop lock.
+    ended?: (report: RunReport) => string | null;
+    waitAfter?: (report: RunReport) => number;
+    holder?: string;
 }
 
 const MINUTE_MS = 60_000;
@@ -185,8 +190,22 @@ function checkNotices(check: UpdateCheck, memory: UpdateMemory, at: Date, time: 
     ];
 }
 
-// Returns the wait that follows, and the stop reason before removal, if any: the summary line's
-// next time is read from the same wait, taken after the update check.
+// Design D1, D6 of add-task-loop: a task loop's reason to end, which goes before the stop before
+// removal, and its wait after the iteration; the loop passes neither.
+async function after(
+    io: LoopIo,
+    memory: UpdateMemory,
+    at: Date,
+    report: RunReport,
+    end: string | null,
+): Promise<Removal> {
+    const next = await removal(io, memory, at, io.waitAfter?.(report) ?? io.intervalMs());
+    return end === null ? next : { ...next, reason: end };
+}
+
+// Returns the wait that follows, and the stop reason (a task loop's end, or the stop before
+// removal), if any: the summary line's next time is read from the same wait, taken after the
+// update check. An iteration that ends a task loop runs no check, so no restart line follows it.
 async function iteration(io: LoopIo, stop: AbortSignal, memory: UpdateMemory): Promise<Removal> {
     const report = await io.iterate();
     await appendLog(io.state, io.json ? JSON.stringify(report) : `${io.render(report)}\n`);
@@ -194,11 +213,12 @@ async function iteration(io: LoopIo, stop: AbortSignal, memory: UpdateMemory): P
     for (const entry of stuck.entries) {
         await appendStuck(io.state, entry);
     }
-    const check = stop.aborted ? null : await runCheck(io, memory);
+    const end = io.ended?.(report) ?? null;
+    const check = stop.aborted || end !== null ? null : await runCheck(io, memory);
     const ended = io.now();
     const time = io.formatTime(ended);
     const updates = check === null ? [] : checkNotices(check, memory, ended, time);
-    const next = await removal(io, memory, ended, io.intervalMs());
+    const next = await after(io, memory, ended, report, end);
     const times = { ended: time, next: io.formatTime(new Date(ended.getTime() + next.waitMs)) };
     // A stop asked during the check records none of its lines: a restart line would have the
     // relay start the stopping loop again. The next start checks anew.
@@ -281,7 +301,7 @@ async function run(io: LoopIo): Promise<number> {
 }
 
 export async function runLoop(io: LoopIo): Promise<number> {
-    const lock = await acquireLoopLock(io.state, process.pid, io.now());
+    const lock = await acquireLoopLock(io.state, process.pid, io.now(), io.holder);
     if (!lock.ok) {
         io.stderr(lock.error);
         return exitCodeFor("not-evaluable");

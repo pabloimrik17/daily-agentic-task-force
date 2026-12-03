@@ -78,7 +78,7 @@ Each kind SHALL have a limit: `runner.grills` for grill slots, `runner.parallel`
 
 ### Requirement: Only the loop is bound
 
-In an iteration, `capacity` SHALL be `wait` when every kind is full, and `advance` otherwise. Outside an iteration it SHALL be `advance` whatever the counts, and a launch SHALL NOT be refused because a kind is full.
+In an iteration of the loop, `capacity` SHALL be `wait` when every kind is full, and `advance` otherwise. In an iteration of a task loop, and outside an iteration, it SHALL be `advance` whatever the counts, and a launch SHALL NOT be refused because a kind is full.
 
 #### Scenario: Iteration with every kind full
 
@@ -99,6 +99,11 @@ In an iteration, `capacity` SHALL be `wait` when every kind is full, and `advanc
 
 - **WHEN** an iteration finds 1 of 1 grill slots, 2 of 2 work slots and 1 of 2 merge slots occupied
 - **THEN** `capacity` is `advance`
+
+#### Scenario: Task loop over the limit
+
+- **WHEN** an iteration of the task loop of `linear:DOT-120` finds every kind full and the task in `implement`
+- **THEN** `capacity` is `advance`, the attempt is launched and 3 of 2 work slots are occupied
 
 ### Requirement: Capacity report
 

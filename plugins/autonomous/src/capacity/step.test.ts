@@ -213,6 +213,47 @@ describe("capacity: only the loop is bound", () => {
     });
 });
 
+describe("capacity: task loops", () => {
+    const FULL = [attempt(GRILL), attempt(TEST), attempt(TEST_2), attempt(MERGE), attempt(MERGE_2)];
+
+    it("Task loop over the limit: advances whatever the counts", async () => {
+        const result = await capacityStep.run(
+            capacityContext({
+                attempts: [...FULL, attempt(TEST_3)],
+                args: { loop: true, task: { source: "linear", id: "DOT-120" } },
+            }),
+        );
+        expect(result.outcome).toBe("advance");
+        expect(result.data?.work).toMatchObject({ occupied: 3, limit: 2, full: true });
+    });
+
+    it("still binds an iteration of the loop with every kind full", async () => {
+        const result = await capacityStep.run(
+            capacityContext({ attempts: FULL, args: { loop: true } }),
+        );
+        expect(result.outcome).toBe("wait");
+    });
+
+    it("counts the open attempts reconcile left to a task loop", async () => {
+        const result = await capacityStep.run(
+            capacityContext({
+                attempts: [attempt(GRILL), attempt(TEST)],
+                leftOpen: [TEST_2, MERGE, MERGE_2],
+                args: { loop: true },
+            }),
+        );
+        expect(result.outcome).toBe("wait");
+        expect(result.data?.work).toMatchObject({ occupied: 2, attempts: [TEST_2, TEST] });
+        expect(result.data?.merge).toMatchObject({ occupied: 2, attempts: [MERGE, MERGE_2] });
+    });
+
+    it("counts them without letting a manual run be held back", async () => {
+        const result = await capacityStep.run(capacityContext({ leftOpen: [GRILL, GRILL_2] }));
+        expect(result.outcome).toBe("advance");
+        expect(result.data?.grill).toMatchObject({ occupied: 2, full: true });
+    });
+});
+
 describe("capacity: not evaluable", () => {
     it("names the path when the configuration cannot be loaded", async () => {
         const path = "/home/me/.config/autonomous/config.json";

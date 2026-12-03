@@ -50,7 +50,8 @@ export type Exclusion =
     | "asked-later" // a ready-to-merge task whose merge question was answered `later`
     | "no-free-slot"
     | "prerequisites" // checked for the chosen task only, after the comparison
-    | "unreadable-prerequisites"; // only in a loop, for a task whose read failed before
+    | "unreadable-prerequisites" // only in a loop, for a task whose read failed before
+    | "task-loop"; // only in select: a live task loop follows the task (design D5 of add-task-loop)
 
 type Autonomy = AutonomyLabel;
 
@@ -67,11 +68,14 @@ export interface Excluded {
     id: string;
     title: string;
     reason: Exclusion;
-    detail: string | null; // the reason text: launch's, or the open attempt's id and state
+    // The reason text: launch's, the open attempt's id and state, the open blockers or subtasks
+    // (design D3 of add-task-loop), or the pid of the task loop that follows the task.
+    detail: string | null;
     stuck: boolean; // only a person can remove the exclusion (isStuck)
     scope: Scope | null; // null only when the task fails classification
     wait?: ReviewBotsWait; // only under waiting-for-review-bots
     until?: string; // only under asked-later: when the wait ends, ISO 8601
+    retry?: true; // only under merged: finishing the task failed, so the next run tries again
 }
 
 // Why a task in external-review waits (spec review-bots, "The wait is reported").
@@ -130,4 +134,5 @@ export interface SelectData {
     notEvaluated: string[]; // e.g. "github: dependencies"
     comparison: { model: string; effort: string } | null; // set only when the LLM was called
     unreadable: Unreadable | null; // the task whose prerequisites made the step not evaluable
+    taskLoopsUnreadable?: string[]; // task loops whose lock or arguments cannot be read; absent: none
 }

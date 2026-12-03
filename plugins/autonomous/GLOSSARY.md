@@ -367,19 +367,29 @@ when it shares a workspace path with an attempt.
 **Slot**:
 The unit of capacity for managed sessions. Every open attempt occupies one,
 whichever command launched it, until it is finalised or discarded; a session
-made by hand occupies none. Only the loop is bound by the slot limits: a launch
-a person asks for is never refused for capacity, and still occupies its slot
+made by hand occupies none. Only the loop is bound by the slot limits, never a
+task loop: a launch a person asks for is never refused for capacity, and still
+occupies its slot
 ([ADR 0005](docs/adr/0005-slot-limits-bind-only-the-loop.md)).
 _Avoid_: runner slot, seat
 
 **Loop**:
 The continuous mode of the runner: it repeats iterations at a fixed interval
-until a person stops it. Only one loop runs at a time.
+until a person stops it. Only one loop runs at a time; task loops run beside
+it.
 _Avoid_: watch, daemon
 
+**Task loop**:
+A loop given one task: each iteration advances only that task, as a run given
+that task would, and it ends by itself once the task is closed or can no longer
+advance without a person. Several can run at once, one per task, beside the
+loop, which never selects a task that a task loop follows
+([ADR 0011](docs/adr/0011-task-loops-run-beside-the-loop.md)).
+_Avoid_: single-task run, full run, drive
+
 **Iteration**:
-One pass of the loop: it brings the open attempts up to date and then launches
-at most one session, into a free slot.
+One pass of a loop or a task loop: it brings its open attempts up to date and
+then launches at most one session, into a free slot for the loop.
 _Avoid_: tick, cycle, round
 
 **Update check**:
@@ -391,8 +401,8 @@ going on its own version until one happens.
 _Avoid_: upgrade, self-update
 
 **Loop restart**:
-Stopping the live loop and starting it again on the installed version of the
-plugin, with the arguments it was started with except those given anew. It
+Stopping a live loop or task loop and starting it again on the installed
+version of the plugin, with the arguments it was started with except those given anew. It
 never starts a loop when none is alive
 ([ADR 0010](docs/adr/0010-the-relaying-session-restarts-the-loop.md)).
 _Avoid_: reload, relaunch
