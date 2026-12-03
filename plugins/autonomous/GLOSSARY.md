@@ -127,17 +127,27 @@ the README's [review bots](README.md#the-review-bots)).
 _Avoid_: external agent, bot reviewer
 
 **Quiet round**:
-The review round of an external review in which no review bot brings a new
-finding or contests an answer not already judged twice, and the pull request's
-checks pass. It is the
-only one that resolves the review bots' threads and ends with the transition.
+The review round of an external review or a wrap-up in which no review bot
+brings a new finding or contests an answer not already judged twice, and the
+pull request's checks pass; in a wrap-up, nothing else is left open either. It
+is the only one that resolves the review bots' threads and ends with the
+transition.
 _Avoid_: final round, clean round
 
 **Wrap-up**:
-The stage that follows external review and precedes ready to merge. It checks
-that nothing is left to do before the merge, and archives the task's proposal
-unless tasks remain that can only be done after the merge. It does not exist
-yet.
+The stage that follows external review and precedes ready to merge, where
+everything still open on the task's pull request is settled before the merge.
+It runs an adversarial review whose report is every open thread on the pull
+request, the failed checks, the requests for changes and any conflict with the
+default branch, and which passes nothing on, since no review follows. It
+replays the QA scenarios whose behaviour later commits changed, and archives
+the task's proposal unless tasks remain that can only be done after the merge.
+Like the external review, it runs one review round per attempt until a quiet
+round. What only the human can decide, such as a doubt or a follow-up task to
+create, it asks them: in the session for an `HITL` task, and in a decision
+thread for an `AFK` task, whose next round waits for their reply. It does not
+exist yet.
+_Avoid_: debt, cleanup, closing stage
 
 **Ready to merge**:
 The last stage of a task: it asks the human whether to merge the task's pull
@@ -159,7 +169,8 @@ check (see the README's
 **Review round**:
 One pass of an adversarial review through its phases, from one report to its
 fix checks. A review stage runs one, and an `HITL` code review adds human
-rounds after it. An external review runs one per attempt, up to its limit.
+rounds after it. An external review and a wrap-up each run one per attempt, up to their
+limit.
 _Avoid_: round (alone), pass, iteration
 
 **Human round**:
@@ -211,6 +222,14 @@ resolved, with a reply saying how, once it is accounted for. It holds the
 finding's state: every other place that shows the finding is a view of it
 ([ADR 0008](docs/adr/0008-findings-live-in-pull-request-threads.md)).
 _Avoid_: review comment, inline comment
+
+**Decision thread**:
+A finding thread in which an `AFK` wrap-up puts to the human a decision only
+they can make, with its options, the reply word of each, and its
+recommendation. It stays open until the repository's owner, a member or a
+collaborator replies with one of those words, and the next round takes that
+reply as the decision. While one waits, the task holds no slot.
+_Avoid_: question, block
 
 **Walkthrough**:
 The explanation of a task's pull request for the human who reviews it: the
@@ -529,8 +548,8 @@ to the human.
 A task leaving its stage: its stage label is replaced and, when the stage
 decided it, its autonomy label is set. It follows the human's answer to a
 question at the end of the stage, except when an `AFK` task leaves proposal
-preparation, implementation, verification, code review, QA or external review,
-which needs no answer. The transition into `external-review` also marks the
+preparation, implementation, verification, code review, QA, external review or
+wrap-up, which needs no answer. The transition into `external-review` also marks the
 task's pull request ready for review, which today is the one out of `qa`. The transition
 out of ready to merge is the merge: it always asks, whatever the autonomy, adds
 no label and removes `ready-to-merge`. A script applies it.
