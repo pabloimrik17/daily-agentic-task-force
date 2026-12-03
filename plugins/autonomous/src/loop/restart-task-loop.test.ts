@@ -112,13 +112,13 @@ describe("restartLoop of a task loop", () => {
         expect(h.out.at(-1)).toBe(`${START} --apply --task linear:DOT-120`);
     });
 
-    it("carries a GitHub task as given", async () => {
+    it("carries a GitHub task in single quotes", async () => {
         const task = { source: "github", id: "o/r#228" } as const;
         const h = setup({}, task);
         loopLock(h.at, process.pid);
         await writeLoopArgs(h.at, ["--apply", "--task", "github:o/r#228"]);
         expect(await restartLoop(h.io)).toBe(0);
-        expect(h.out.at(-1)).toBe(`${START} --apply --task github:o/r#228`);
+        expect(h.out.at(-1)).toBe(`${START} --apply --task 'github:o/r#228'`);
     });
 
     it.each([

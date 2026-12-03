@@ -118,9 +118,13 @@ async function ended(io: RestartIo, left: number): Promise<boolean> {
     }
 }
 
+// The line is run in a shell: a word with a character the shell reads (a GitHub id's `#`) is quoted.
 function startLine(root: string, flags: LoopFlags): string {
     const script = shellQuote(join(root, "src", "run.ts"));
-    return `start: bun ${script} --loop ${loopFlags(flags).join(" ")}`;
+    const words = loopFlags(flags).map((word) =>
+        /^[\w.:/=@-]+$/.test(word) ? word : shellQuote(word),
+    );
+    return `start: bun ${script} --loop ${words.join(" ")}`;
 }
 
 // The wait counts from the restart's start: `deadline` is 9 minutes after it, the update check
