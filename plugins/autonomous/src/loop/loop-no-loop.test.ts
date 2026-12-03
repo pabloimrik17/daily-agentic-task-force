@@ -6,10 +6,16 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { tempState } from "../attempts/test-fixtures.ts";
 import type { RunReport } from "../report.ts";
 import { selectStep } from "../select/step.ts";
-import { selectContext, selectWorkspace, type SelectWorkspace } from "../select/test-fixtures.ts";
+import { excludedTask } from "../select/excluded.ts";
+import {
+    selectContext,
+    selectWorkspace,
+    type SelectWorkspace,
+    workTask,
+} from "../select/test-fixtures.ts";
 import type { SelectData } from "../select/types.ts";
 import { type LoopIo, runLoop } from "./loop.ts";
-import { iterationNotices } from "./notices.ts";
+import { iterationNotices, noLoopNotice } from "./notices.ts";
 import { NOW, report, RUNNING, selected, stuckTask } from "./test-fixtures.ts";
 
 const STATES: string[] = [];
@@ -134,10 +140,17 @@ describe("the no-loop line", () => {
     });
 
     it("is not counted as needing the person (not counted)", () => {
-        const lines = iterationNotices(withNoLoop([DOT_142, X_3, task("beads", "X-4")]), [], {
-            ended: "10:40",
-            next: "10:50",
-        });
+        const tasks = [DOT_142, X_3, task("beads", "X-4")];
+        const excluded = tasks.map(({ source, id }) =>
+            excludedTask(workTask(source, id, ["personal", "grill-me", "no-loop"]), {
+                reason: "no-loop",
+            }),
+        );
+        const iteration = withNoLoop(tasks, ...excluded);
+        const lines = iterationNotices(iteration, [], { ended: "10:40", next: "10:50" }, [
+            ...(noLoopNotice(iteration) ?? []),
+        ]);
+        expect(lines).toContain("  ⏭ no-loop 3: linear:DOT-142, beads:X-3, beads:X-4");
         expect(lines[0]).not.toContain("need you");
     });
 });
