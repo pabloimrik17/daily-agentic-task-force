@@ -46,8 +46,9 @@ interface CandidateDeps {
     merge?: MergeCheck; // likewise: a ready-to-merge task merged by hand, or asked later
     // Set only by the select step, so launch never excludes for it (design D5 of add-task-loop).
     followed?: readonly LiveTaskLoop[];
-    // Set by `launch` only when the run was given `--task` (design D3 of add-no-loop-label): a
-    // named launch ignores no-loop. Absent, as for a unit select chose, the label still excludes.
+    // Judges the task as if it lacked no-loop. Set by `launch` only when the run was given `--task`
+    // (design D3 of add-no-loop-label), and by `judgeNoLoop` for its second judgement of a no-loop
+    // task in ready-to-merge (design D4). Absent, as for a unit select chose, the label excludes.
     named?: boolean;
 }
 
