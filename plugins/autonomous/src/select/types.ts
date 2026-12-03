@@ -45,6 +45,8 @@ export type Exclusion =
     | "split"
     | "repository"
     | "repository-prerequisites"
+    | "waiting-for-replies" // a task in wrap-up whose decision threads hold no reply
+    | "waiting-for-review" // a task in wrap-up awaiting a person's new review
     | "waiting-for-review-bots"
     | "merged" // a ready-to-merge task whose pull request is merged
     | "asked-later" // a ready-to-merge task whose merge question was answered `later`

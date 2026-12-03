@@ -297,6 +297,16 @@ describe("taskLoopEnd: the waits that do not end it", () => {
         expect(end(iteration(excludedAs("waiting-for-review-bots")))).toBeNull();
     });
 
+    it("waits for replies in decision threads (scenario Decision threads without a reply)", () => {
+        const said = "waiting for your replies in 2 decision threads";
+        expect(end(iteration(excludedAs("waiting-for-replies", said, said)))).toBeNull();
+    });
+
+    it("waits for a person's new review (scenario Task loop waiting for a review)", () => {
+        const said = "waiting for a new review from octocat";
+        expect(end(iteration(excludedAs("waiting-for-review", said, said)))).toBeNull();
+    });
+
     it("waits on an open blocker (scenario Open blocker)", () => {
         expect(end(iteration(excludedAs("blocked", "DOT-119", "blocked by DOT-119")))).toBeNull();
     });

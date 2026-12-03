@@ -18,6 +18,8 @@ const EXCLUSION_NAMES: Record<Exclusion, string> = {
     split: "split",
     repository: "repository",
     "repository-prerequisites": "repository prerequisites",
+    "waiting-for-replies": "waiting for your replies",
+    "waiting-for-review": "waiting for a review",
     "waiting-for-review-bots": "waiting for review bots",
     merged: "merged",
     "asked-later": "asked later",
@@ -102,7 +104,12 @@ function renderExcluded(excluded: readonly Excluded[]): string[] {
 }
 
 // The exclusions whose detail follows the task's title in the report.
-const NAMED_DETAIL: readonly Exclusion[] = ["merged", "task-loop"];
+const NAMED_DETAIL: readonly Exclusion[] = [
+    "merged",
+    "task-loop",
+    "waiting-for-replies",
+    "waiting-for-review",
+];
 
 // What follows a task's title: the wait of external review, when an asked-later wait ends, how a
 // merged task was or was not finished, or the task loop that follows it.

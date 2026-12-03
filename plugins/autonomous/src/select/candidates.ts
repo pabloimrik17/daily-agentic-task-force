@@ -27,7 +27,7 @@ import type {
     StageName,
     WorkTask,
 } from "./types.ts";
-import type { ReviewBotsCheck } from "./wait.ts";
+import type { ReviewBotsCheck, WrapUpCheck } from "./wait.ts";
 
 // `records` and `workspace` are given by the select step only: `launch` keeps its own checks for
 // them, with their own reasons and order (design D5). A task loop's launch gives `records` for a
@@ -43,6 +43,7 @@ interface CandidateDeps {
     // Set by the select step and a task loop's launch (design D7 of add-task-loop); a manual run's
     // launch, and so a supplied task outside a task loop, never waits for them.
     wait?: ReviewBotsCheck;
+    wrapUp?: WrapUpCheck; // a task in wrap-up waiting for replies or for a person's review
     merge?: MergeCheck; // likewise: a ready-to-merge task merged by hand, or asked later
     // Set only by the select step, so launch never excludes for it (design D5 of add-task-loop).
     followed?: readonly LiveTaskLoop[];
@@ -272,12 +273,24 @@ function mergeVerdict(verdict: MergeVerdict | null): ExclusionVerdict | null {
         : { reason: "asked-later", until: verdict.until.toISOString() };
 }
 
-// What a task of a stage may be waiting for after the repository checks: the review bots, or the
-// merge decision. Only a task that would otherwise be a candidate pays the reads.
+// Design D3 of add-wrap-up-stage: the replies in the decision threads, then a person's review.
+async function wrapUpExclusion(
+    { task, stage }: Candidate,
+    { wrapUp }: CandidateDeps,
+): Promise<ExclusionVerdict | null> {
+    return stage === "wrap-up" && wrapUp !== undefined ? wrapUp(task) : null;
+}
+
+// What a task of a stage may be waiting for after the repository checks: a person in wrap-up, the
+// review bots, or the merge decision. Only a task that would otherwise be a candidate pays the reads.
 async function stageWait(
     found: Candidate,
     deps: CandidateDeps,
 ): Promise<TrackerResult<ExclusionVerdict | null>> {
+    const person = await wrapUpExclusion(found, deps);
+    if (person !== null) {
+        return { ok: true, value: person };
+    }
     const wait = await reviewBotsWait(found, deps);
     return wait === null
         ? mergeExclusion(found, deps)

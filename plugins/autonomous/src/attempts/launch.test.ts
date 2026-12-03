@@ -34,6 +34,8 @@ import { readyToMergeStage } from "../stages/ready-to-merge/stage.ts";
 import { testStage } from "../stages/test.ts";
 import type { WorkspaceManager } from "../workspace/manager.ts";
 import { stateWithWorkspace } from "../transition/test-fixtures.ts";
+import { renderMarker } from "../publish/markers.ts";
+import { ALL_PASSED, comment, review, thread } from "../review-bots/test-fixtures.ts";
 import { launchStep } from "./launch.ts";
 import { acquireLoopLock } from "./lock.ts";
 import { renderLaunch } from "./launch-render.ts";
@@ -1445,6 +1447,106 @@ describe("launch: the waits of a task loop", () => {
                 outcome: "advance",
                 data: { stage: "external-review" },
             });
+            expect(prCalls(calls)).toEqual([]);
+        });
+    });
+
+    describe("A task in wrap-up waits on a person", () => {
+        const wrapping = workTask("linear", "DOT-109", ["personal", "AFK", "wrap-up"]);
+        // wrap-up has no implementation yet, so `--stage` lets the task past the stage check.
+        const LOOP = { ...TASK_LOOP, stage: "wrap-up" } as const;
+        const OWNER = { association: "OWNER" };
+
+        async function wrapUpState(): Promise<string> {
+            const made = await stateWithWorkspace({ source: "linear", id: "DOT-109" });
+            kept.push(made.workspace);
+            return made.state;
+        }
+
+        const asking = (finding: string) =>
+            thread([
+                {
+                    ...comment("octocat", `Fix or defer?\n${asked(finding)}`),
+                    ...OWNER,
+                },
+            ]);
+
+        const asked = (finding: string) =>
+            renderMarker({ kind: "decision", attempt: "linear:DOT-109:wrap-up:1", finding });
+
+        it("Task loop waiting for replies: waits with the task waiting for your replies, and launches nothing", async () => {
+            const { ctx, workspace, sessions } = waiting({
+                state: await wrapUpState(),
+                tasks: [wrapping],
+                args: LOOP,
+                facts: { threads: [asking("f1"), asking("f2")] },
+            });
+
+            const result = await launchStep.run(ctx);
+
+            expect(result).toMatchObject({
+                outcome: "wait",
+                reasons: [
+                    "linear:DOT-109 is excluded: waiting for your replies in 2 decision threads",
+                ],
+                data: { waited: "excluded", excluded: { reason: "waiting-for-replies" } },
+            });
+            expect(workspace.calls).toEqual([]);
+            expect(sessionCalls(sessions.calls)).toEqual([]);
+        });
+
+        it("Task loop waiting for a review: waits with the task waiting for a new review, and launches nothing", async () => {
+            const answered = thread([
+                { ...comment("octocat", "Rename this."), ...OWNER },
+                {
+                    ...comment(
+                        "octocat",
+                        renderMarker({
+                            kind: "resolution",
+                            attempt: "linear:DOT-109:wrap-up:1",
+                            finding: "f1",
+                            state: "answered",
+                        }),
+                    ),
+                    ...OWNER,
+                },
+            ]);
+            const { ctx, workspace, sessions } = waiting({
+                state: await wrapUpState(),
+                tasks: [wrapping],
+                args: LOOP,
+                facts: {
+                    threads: [answered],
+                    reviews: [
+                        review("octocat", "Needs work.", { state: "CHANGES_REQUESTED", ...OWNER }),
+                    ],
+                    checkRuns: ALL_PASSED,
+                },
+            });
+
+            const result = await launchStep.run(ctx);
+
+            expect(result).toMatchObject({
+                outcome: "wait",
+                reasons: ["linear:DOT-109 is excluded: waiting for a new review from octocat"],
+                data: { waited: "excluded", excluded: { reason: "waiting-for-review" } },
+            });
+            expect(workspace.calls).toEqual([]);
+            expect(sessionCalls(sessions.calls)).toEqual([]);
+        });
+
+        it("Manual run: reads no pull request, as no wait is given", async () => {
+            const { ctx, calls } = waiting({
+                state: await wrapUpState(),
+                tasks: [wrapping],
+                args: { ...MANUAL, stage: "wrap-up" },
+                facts: { threads: [asking("f1")] },
+            });
+
+            const result = await launchStep.run(ctx);
+
+            expect(result.data.excluded).toBeNull();
+            expect(result.data.waited).not.toBe("excluded");
             expect(prCalls(calls)).toEqual([]);
         });
     });

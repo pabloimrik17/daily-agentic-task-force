@@ -20,6 +20,7 @@ import type {
     PullRequestLifecycle,
     PullRequests,
     PullRequestsFactory,
+    Review,
     ReviewThread,
 } from "../pull-request/port.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
@@ -188,6 +189,8 @@ export interface PullRequestFacts {
     readyError?: string;
     checkRuns?: CheckRun[];
     threads?: ReviewThread[];
+    reviews?: Review[];
+    mergeState?: string; // the merge state GitHub reports; CLEAN when absent
 }
 
 function anyOf(
@@ -230,7 +233,14 @@ export function fakePullRequests(
         state: (number) =>
             answer(`pr state ${number}`, {
                 ok: true,
-                value: prState({ draft, readyAt, head: { sha: HEAD, committedAt: COMMITTED } }),
+                value: prState({
+                    draft,
+                    readyAt,
+                    head: { sha: HEAD, committedAt: COMMITTED },
+                    ...(facts.mergeState === undefined
+                        ? {}
+                        : { mergeStateStatus: facts.mergeState }),
+                }),
             }),
         ready: (number) => {
             if (facts.readyError !== undefined) {
@@ -244,7 +254,8 @@ export function fakePullRequests(
             answer(`pr checkRuns ${sha}`, { ok: true, value: facts.checkRuns ?? [] }),
         threads: (number) =>
             answer(`pr threads ${number}`, { ok: true, value: facts.threads ?? [] }),
-        reviews: (number) => answer(`pr reviews ${number}`, { ok: true, value: [] }),
+        reviews: (number) =>
+            answer(`pr reviews ${number}`, { ok: true, value: facts.reviews ?? [] }),
     };
     return () => port as PullRequests;
 }

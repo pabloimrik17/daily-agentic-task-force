@@ -11,7 +11,7 @@ import type { RunContext, Step, StepResult } from "../runner.ts";
 import { inTaskLoop } from "../loop/task-loops.ts";
 import { labelledThisRun, selectCandidates } from "../select/candidates.ts";
 import { slots, stageWaitChecks } from "../select/step.ts";
-import type { Excluded, SelectData, WorkReader, WorkTask } from "../select/types.ts";
+import type { Excluded, Exclusion, SelectData, WorkReader, WorkTask } from "../select/types.ts";
 import type { SessionManager } from "../sessions/manager.ts";
 import { type Naming, nameSession } from "../sessions/naming.ts";
 import type { StageLabel } from "../label-contract/contract.ts";
@@ -225,7 +225,10 @@ interface Read {
     records: AttemptRecord[];
 }
 
-type StageWaits = Pick<Parameters<typeof selectCandidates>[1], "wait" | "merge" | "records">;
+type StageWaits = Pick<
+    Parameters<typeof selectCandidates>[1],
+    "wait" | "wrapUp" | "merge" | "records"
+>;
 
 // The task read again from its tracker and passed through select's exclusions,
 // so a task taken since selection, or a supplied task select would exclude,
@@ -273,8 +276,8 @@ function retainedFirst(unit: Unit, task: WorkTask, records: readonly AttemptReco
     return open?.state === "retained" ? wait(holdingReason(open), "open-attempt") : null;
 }
 
-// Design D7 of add-task-loop: a task loop's launch waits for the review bots and on a merge asked
-// later as select does, and finishes a merge by hand; a manual run --task keeps none of it. A
+// Design D7 of add-task-loop: a task loop's launch waits for the review bots, for replies in decision
+// threads and for a person's new review, and on a merge asked later as select does, and finishes a merge by hand; a manual run --task keeps none of it. A
 // closed task is also given the records, so an attempt that still holds it is not finished under it.
 function stageWaits(
     ctx: RunContext,
@@ -313,12 +316,19 @@ function admitted(
     return pass({ task: candidate.task, stage: data.stage, records });
 }
 
-// A blocked task names its open blockers (design D3 of add-task-loop).
+const PERSON_WAITS: readonly Exclusion[] = ["waiting-for-replies", "waiting-for-review"];
+
+// A blocked task names its open blockers (design D3 of add-task-loop); a task waiting for a person
+// gives the wait as its detail words it (design D3 of add-wrap-up-stage).
 function exclusionText(excluded: Excluded): string {
     const name = exclusionName(excluded);
-    return excluded.reason === "blocked" && excluded.detail !== null
-        ? `${name} by ${excluded.detail}`
-        : name;
+    if (excluded.detail === null) {
+        return name;
+    }
+    if (excluded.reason === "blocked") {
+        return `${name} by ${excluded.detail}`;
+    }
+    return PERSON_WAITS.includes(excluded.reason) ? excluded.detail : name;
 }
 
 // In a task loop a closed task that still carries ready-to-merge goes on to the merged-by-hand
