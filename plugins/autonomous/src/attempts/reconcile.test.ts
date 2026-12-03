@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ConfigLoad } from "../config.ts";
 import type { Exec } from "../exec.ts";
-import { task, trackers, triageContext } from "../label-triage/test-fixtures.ts";
+import { config, task, trackers, triageContext } from "../label-triage/test-fixtures.ts";
 import type { Trackers } from "../label-triage/trackers/tracker.ts";
 import { digestOf, FINDINGS_FILE, writePublishReceipt } from "../publish/receipt.ts";
 import { QA_FILE } from "../qa-comment/receipt.ts";
@@ -18,6 +18,8 @@ import type { RunContext } from "../runner.ts";
 import { mapStatus } from "../sessions/aoe.ts";
 import type { Observed, SessionManager } from "../sessions/manager.ts";
 import { STAGES } from "../stages/registry.ts";
+import { selectCandidates } from "../select/candidates.ts";
+import { workTask } from "../select/test-fixtures.ts";
 import type { Stage } from "../stages/stage.ts";
 import { testStage } from "../stages/test.ts";
 import type { AttemptId, AttemptRecord } from "./record.ts";
@@ -501,6 +503,40 @@ describe("reconcile: an ended round completes its attempt", () => {
         expect((await stored(ROUND)).taken.removed).toBe(AT);
         const after = await fakes.linear.readTask("DOT-121");
         expect(after.ok && after.value.labels).toEqual(["external-review"]);
+    });
+
+    // Spec work-selection, "A task left out by no-loop": the label stops selection, not reconcile.
+    it("Round ended on a task that carries no-loop: finalises as usual, keeps external-review and is then left out as no-loop", async () => {
+        const fakes = await ended({}, ["taken", "external-review", "no-loop"]);
+        const result = await run(fakes);
+        expect(result.data.attempts[0]).toMatchObject({
+            marker: { ok: true },
+            state: "completed",
+            action: "finalised",
+            stageNow: "external-review",
+        });
+        expect((await stored(ROUND)).taken.removed).toBe(AT);
+        const after = await fakes.linear.readTask("DOT-121");
+        expect(after.ok && after.value.labels).toEqual(["external-review", "no-loop"]);
+
+        const selection = await selectCandidates(
+            [
+                workTask("linear", "DOT-121", [
+                    "personal",
+                    "AFK",
+                    ...(after.ok ? after.value.labels : []),
+                ]),
+            ],
+            {
+                config: config(),
+                labelledThisRun: new Set(),
+                detail: (each) => Promise.resolve({ ok: true, value: each }),
+            },
+        );
+        expect(selection).toMatchObject({
+            ok: true,
+            value: { candidates: [], excluded: [{ id: "DOT-121", reason: "no-loop" }] },
+        });
     });
 
     it("Round ended without a publish receipt: is not completed and is retained when its session ends", async () => {
