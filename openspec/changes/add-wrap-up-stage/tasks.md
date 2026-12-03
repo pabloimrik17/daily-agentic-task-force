@@ -46,7 +46,7 @@
 
 ## 10. The update hold
 
-- [ ] 10.1 Declare the hold `wrap-up-stage` in `update-holds.json` with its reason (design D11). Verify with the update-holds tests that the file validates and the hold is pending on a fresh state directory.
+- [x] 10.1 Declare the hold `wrap-up-stage` in `update-holds.json` with its reason (design D11). Verify with the update-holds tests that the file validates and the hold is pending on a fresh state directory.
 
 ## 11. Documentation
 
