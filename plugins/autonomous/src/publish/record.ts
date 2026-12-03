@@ -486,11 +486,15 @@ function quietFaults(value: { attempt?: string; entries: RecordEntry[] }): strin
 // Spec finding-threads, "A QA passes no finding on" and "A QA defers a finding only after its
 // scenario passed": a QA fixes a finding, is blocked by it or defers it, a failed scenario is a
 // finding, never a doubt, and a deferred finding names a scenario that ended in
-// DEFERRABLE_VERDICTS. Only a QA's entry names the scenario that tried it.
+// DEFERRABLE_VERDICTS. Only a QA's entry, or a wrap-up's whose replayed scenario failed (design D4
+// of add-wrap-up-stage), names the scenario that tried it.
 function stageFaults(value: { attempt?: string; entries: RecordEntry[] }): string[] {
-    const qa = parseAttemptId(value.attempt ?? "")?.stage === "qa";
+    const stage = parseAttemptId(value.attempt ?? "")?.stage;
+    if (stage === "wrap-up") {
+        return [];
+    }
     return value.entries.flatMap((item) =>
-        qa
+        stage === "qa"
             ? [...passedOnByQa(item), ...doubtOnFailure(item), ...deferredByQa(item)]
             : scenarioOutsideQa(item),
     );
@@ -539,7 +543,9 @@ function deferredByQa({ id, publication, scenario }: RecordEntry): string[] {
 function scenarioOutsideQa({ id, scenario }: RecordEntry): string[] {
     return scenario === undefined
         ? []
-        : [`$.entries[${id}].scenario: only a QA's entry names the scenario that tried it`];
+        : [
+              `$.entries[${id}].scenario: only a QA's or a wrap-up's entry names the scenario that tried it`,
+          ];
 }
 
 function record(

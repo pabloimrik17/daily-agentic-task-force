@@ -271,8 +271,14 @@ describe("The record of a QA", () => {
     it("refuses a scenario on another stage's record", () => {
         const named = finding({ scenario: { ...scenario, steps: [...scenario.steps] } });
         expect(errorOf(recordText([named]))).toContain(
-            "$.entries[f1].scenario: only a QA's entry names the scenario that tried it",
+            "$.entries[f1].scenario: only a QA's or a wrap-up's entry names the scenario that tried it",
         );
+    });
+
+    it("Replayed scenario fails: a wrap-up record's finding names the replayed scenario that tried it", () => {
+        const wrapUp = "linear:DOT-121:wrap-up:1";
+        const parsed = parseFindingsRecord(recordText([tried], { attempt: wrapUp }), FILE, OPTIONS);
+        expect(parsed.ok && parsed.value.entries[0]).toEqual(tried);
     });
 
     it("Passed on by a QA: the record is refused, naming the entry and the destination", () => {

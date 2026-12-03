@@ -37,7 +37,7 @@
 
 ## 8. Persist and log modes
 
-- [ ] 8.1 Accept `wrap-up` attempts in persist mode, with the header `autonomous · wrap-up · <attempt-id> · stage summary saved`, and in log mode with the section `### Wrap-up`. Verify with `persist.test.ts` and the log mode tests, every existing test unchanged plus one per new scenario.
+- [x] 8.1 Accept `wrap-up` attempts in persist mode, with the header `autonomous · wrap-up · <attempt-id> · stage summary saved`, and in log mode with the section `### Wrap-up`. Verify with `persist.test.ts` and the log mode tests, every existing test unchanged plus one per new scenario.
 
 ## 9. The wrap-up stage
 

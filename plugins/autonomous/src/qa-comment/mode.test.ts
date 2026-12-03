@@ -1,13 +1,14 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { tempState } from "../attempts/test-fixtures.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { digestOf } from "../publish/receipt.ts";
 import { startAttempt } from "../persist/test-fixtures.ts";
-import type { StageId } from "../stages/stage.ts";
+import { STAGES } from "../stages/registry.ts";
+import type { Stage, StageId } from "../stages/stage.ts";
 import { renderQaMarker } from "./marker.ts";
 import { runQaComment } from "./mode.ts";
 import { QA_FILE, QA_RECEIPT_FILE, QA_RECEIPT_SCHEMA, readQaReceipt } from "./receipt.ts";
@@ -614,5 +615,53 @@ describe("Publishing the QA comment leaves the pull request a draft", () => {
             "find",
             "ownerPlan",
         ]);
+    });
+});
+
+// Until the wrap-up stage is registered, the comment's heading has no emoji to take from it.
+describe("QA comment mode: wrap-up replays", () => {
+    const WRAP = "linear:DOT-121:wrap-up:1";
+    const registry = STAGES as Map<StageId, Stage>;
+    let added = false;
+    beforeAll(() => {
+        if (!registry.has("wrap-up")) {
+            registry.set("wrap-up", { ...registry.get("qa")!, id: "wrap-up", emoji: "🎁" });
+            added = true;
+        }
+    });
+    afterAll(() => {
+        if (added) {
+            registry.delete("wrap-up");
+        }
+    });
+
+    it("Wrap-up attempt: the QA comment is published and read back, and its receipt is in the wrap-up attempt's directory", async () => {
+        const { run, log, dir, id } = await setup({ stage: "wrap-up" });
+        const report = await run();
+        expect(id).toBe(WRAP);
+        expect(report).toMatchObject({
+            outcome: "advance",
+            write: "published",
+            receipt: join(dir, QA_RECEIPT_FILE),
+        });
+        expect(posts(log)).toEqual(["commentAttached 3"]);
+        const receipt = await readQaReceipt(dir);
+        expect(receipt.ok ? receipt.value?.attempt : null).toBe(WRAP);
+    });
+
+    it("A QA's comment is left as it is: a new comment is published for the wrap-up attempt", async () => {
+        const qa = {
+            url: `${PR_URL}#issuecomment-1`,
+            body: `${renderQaMarker({ attempt: "linear:DOT-121:qa:2", digest: "b".repeat(64) })}\nold`,
+        };
+        const { run, log, port } = await setup({ stage: "wrap-up", comments: [qa] });
+        expect(await run()).toMatchObject({
+            outcome: "advance",
+            comment: `${PR_URL}#issuecomment-2`,
+        });
+        const listed = await port.commentRecords(7);
+        expect(listed.ok ? listed.value[0] : null).toEqual(qa);
+        expect(listed.ok ? listed.value[1]?.body : "").toContain(`attempt=${WRAP} `);
+        expect(posts(log)).toHaveLength(1);
     });
 });

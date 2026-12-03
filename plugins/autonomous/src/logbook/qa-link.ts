@@ -1,5 +1,5 @@
 // A QA's logbook entry links to its QA comment (spec qa-evidence, "The logbook entry links to the QA
-// comment"): log mode publishes the entry of a `qa` attempt only with the URL `qa-published.json`
+// comment"): log mode publishes the entry of a `qa` or `wrap-up` attempt only with the URL `qa-published.json`
 // names. With no receipt, it refuses the entry of an attempt whose transition is recorded, and
 // publishes that of a blocked attempt whose QA comment mode failed, which has neither (design D6).
 
@@ -16,7 +16,7 @@ export async function checkQaLink(
     dir: string,
     body: string,
 ): Promise<Linked> {
-    if (record.stage !== "qa") {
+    if (record.stage !== "qa" && record.stage !== "wrap-up") {
         return { ok: true };
     }
     const receipt = await readQaReceipt(dir);
@@ -24,7 +24,8 @@ export async function checkQaLink(
         return { ok: false, reasons: [receipt.error] };
     }
     if (receipt.value === null) {
-        return checkUnpublished(record, dir);
+        // A wrap-up that skipped its replay has no QA comment, whatever its transition.
+        return record.stage === "qa" ? checkUnpublished(record, dir) : { ok: true };
     }
     const { comment } = receipt.value;
     return body.includes(comment)
@@ -32,7 +33,7 @@ export async function checkQaLink(
         : {
               ok: false,
               reasons: [
-                  `the logbook entry of a qa attempt must hold the URL of its QA comment, ${comment}, and this one does not`,
+                  `the logbook entry of a ${record.stage} attempt must hold the URL of its QA comment, ${comment}, and this one does not`,
               ],
           };
 }

@@ -2,7 +2,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { type AttemptId, type AttemptRecord } from "../attempts/record.ts";
 import {
@@ -20,6 +20,8 @@ import type { PullRequest, PullRequests } from "../pull-request/port.ts";
 import { READ_BACK_DELAYS_MS, READ_BACK_TRIES } from "../read-back.ts";
 import { QA_RECEIPT_SCHEMA, writeQaReceipt } from "../qa-comment/receipt.ts";
 import { exitCodeFor } from "../report.ts";
+import { STAGES } from "../stages/registry.ts";
+import type { Stage, StageId } from "../stages/stage.ts";
 import type { Result } from "../result.ts";
 import { writeTransitioned } from "../transition/transitioned.ts";
 import { checkBody, MAX_WORDS } from "./body.ts";
@@ -665,5 +667,74 @@ describe("log: The logbook entry links to the QA comment", () => {
         expect(report.reasons).toHaveLength(1);
         expect(report.reasons[0]).toContain(transitionedPath(dir));
         expect(fake.calls).toEqual([]);
+    });
+});
+
+describe("log: Wrap-up entries", () => {
+    const WRAP_ID = "linear:DOT-121:wrap-up:1" as AttemptId;
+    const COMMENT = "https://github.com/owner/repo/pull/42#issuecomment-2002";
+    const registry = STAGES as Map<StageId, Stage>;
+    let added = false;
+    beforeAll(() => {
+        if (!registry.has("wrap-up")) {
+            registry.set("wrap-up", { ...registry.get("grill-me")!, id: "wrap-up", emoji: "🎁" });
+            added = true;
+        }
+    });
+    afterAll(() => {
+        if (added) {
+            registry.delete("wrap-up");
+        }
+    });
+
+    async function arrangeWrap(body: string, published: boolean, answer = true) {
+        const arranged = await arrange({
+            record: grillAttempt({ id: WRAP_ID, stage: "wrap-up" }),
+            body,
+            ...(answer ? { answer: ["ready-to-merge"] as const, by: "agent" as const } : {}),
+        });
+        if (published) {
+            await writeQaReceipt(arranged.dir, {
+                schema: QA_RECEIPT_SCHEMA,
+                attempt: WRAP_ID,
+                pullRequest: { number: OPEN.number, url: OPEN.url },
+                comment: COMMENT,
+                recordDigest: "0".repeat(64),
+                publishedAt: "2026-11-13T10:39:00.000Z",
+            });
+        }
+        return arranged;
+    }
+
+    it("Wrap-up section: a wrap-up entry with its section is published", async () => {
+        const body = `${BODY}\n\n### Wrap-up\nThe round was quiet.`;
+        const { run, fake } = await arrangeWrap(body, false);
+        expect((await run()).outcome).toBe("advance");
+        expect(fake.comments()[0]).toContain("### Wrap-up\nThe round was quiet.\n");
+    });
+
+    it("Wrap-up entry with the link: published with the replay's QA comment URL", async () => {
+        const { run, fake } = await arrangeWrap(
+            `${BODY}\n\n### Wrap-up\nQA comment: ${COMMENT}`,
+            true,
+        );
+        expect((await run()).outcome).toBe("advance");
+        expect(fake.comments()[0]).toContain(COMMENT);
+    });
+
+    it("Wrap-up entry without the link: nothing is published and the report names the rule", async () => {
+        const { run, fake } = await arrangeWrap(BODY, true);
+        const report = await run();
+        expect(exitCodeFor(report.outcome)).toBe(3);
+        expect(report.reasons).toEqual([
+            `the logbook entry of a wrap-up attempt must hold the URL of its QA comment, ${COMMENT}, and this one does not`,
+        ]);
+        expect(fake.calls).toEqual([]);
+    });
+
+    it("Wrap-up quiet round without a replay: a recorded transition and no receipt publish the entry unlinked", async () => {
+        const { run, fake } = await arrangeWrap(BODY, false);
+        expect(await run()).toMatchObject({ outcome: "advance", entry: "published" });
+        expect(fake.comments()).toHaveLength(1);
     });
 });
