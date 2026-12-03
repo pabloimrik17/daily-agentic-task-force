@@ -63,7 +63,7 @@ Alternative: one directory for every task loop, with the task in each file name.
 | --- | --- |
 | `reconcile`: an attempt of the task newly retained, or `launch`: waits with `attempt <id> is retained` (`waited` is `open-attempt`, no `excluded`) | `needs you: <attempt> retained: <reason>` |
 | `launch`: the task is not an open task, and no attempt of the task is open | `is not an open task` |
-| `launch`: excluded as merged | `merged by hand` |
+| `launch`: excluded as merged, and finishing the task did not fail | `merged by hand` |
 | `launch`: excluded as unsupported stage, or the stage has no implementation | `reached <stage>, which has no stage yet` |
 | `launch`: excluded under classification, and no attempt of the task is open | `needs you: <the groups it lacks>` |
 | `launch`: excluded as `triage-me` | `needs you: marked triage-me` |
@@ -72,7 +72,7 @@ Alternative: one directory for every task loop, with the task in each file name.
 | `launch`: excluded as repository or repository prerequisites, or prerequisites that failed | `needs you: <reason>` |
 | `launch`: prerequisites unreadable for the second iteration in a row | `needs you: <reason>` |
 
-Anything else is a wait: the quota, an unreachable tracker, a held run lock, an open attempt that is not retained (a pending cleanup included, even though `launch` reports it as taken), the review bots, an open blocker, and asked later. "Not an open task" stays the report's own reason instead of "closed", because the same text covers a task that was never found and a disabled source. The detail line `→ closed` already tells a merge. The reasons are the report's own text, so a run given the same task shows the same reason. The function is pure and is tested with report fixtures, one per row. To keep each function within the complexity budget, every row is one small predicate in a list.
+Anything else is a wait: the quota, an unreachable tracker (a merge by hand whose finish failed included, so the next iteration tries the finish again), a held run lock, an open attempt that is not retained (a pending cleanup included, even though `launch` reports it as taken), the review bots, an open blocker, and asked later. "Not an open task" stays the report's own reason instead of "closed", because the same text covers a task that was never found and a disabled source. The detail line `→ closed` already tells a merge. The reasons are the report's own text, so a run given the same task shows the same reason. The function is pure and is tested with report fixtures, one per row. To keep each function within the complexity budget, every row is one small predicate in a list.
 
 When the split exclusion does not carry the open subtasks, the step adds their ids to its data, so the stop line can name them without a second tracker read. Likewise, the blocked exclusion carries the task's open blockers as its detail, and `launch` names them in its wait reason: `linear:DOT-120 is excluded: blocked by DOT-119`. Each summary line of a waiting task loop then says what it waits for, and a manual `run --task` shows the same reason. The selection report stays as it is.
 

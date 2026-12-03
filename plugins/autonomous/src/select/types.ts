@@ -75,6 +75,7 @@ export interface Excluded {
     scope: Scope | null; // null only when the task fails classification
     wait?: ReviewBotsWait; // only under waiting-for-review-bots
     until?: string; // only under asked-later: when the wait ends, ISO 8601
+    retry?: true; // only under merged: finishing the task failed, so the next run tries again
 }
 
 // Why a task in external-review waits (spec review-bots, "The wait is reported").

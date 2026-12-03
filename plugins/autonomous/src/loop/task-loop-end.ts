@@ -62,7 +62,9 @@ const notOpen: Row = (pass) =>
         ? "is not an open task"
         : null;
 
-const merged: Row = (pass) => (excludedAs(pass, "merged") ? "merged by hand" : null);
+// A merge by hand whose finish failed waits, so the next iteration tries the finish again.
+const merged: Row = (pass) =>
+    excludedAs(pass, "merged") && pass.launch.excluded?.retry !== true ? "merged by hand" : null;
 
 // A stage label with no stage behind it is excluded before launch names the stage: the
 // exclusion's detail names it, else the stage the iteration's finalised attempt left the task at.

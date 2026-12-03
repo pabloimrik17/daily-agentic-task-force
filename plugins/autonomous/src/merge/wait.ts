@@ -23,8 +23,9 @@ import { LATER } from "./value.ts";
 
 const MINUTE_MS = 60_000;
 
+// `retry`: finishing the merged task failed, so the next run tries it again.
 export type MergeVerdict =
-    | { kind: "merged"; detail: string }
+    | { kind: "merged"; detail: string; retry?: true }
     | { kind: "asked-later"; until: Date };
 
 export interface MergeWaitDeps {
@@ -78,10 +79,13 @@ async function mergedByHand(
         return { ok: true, value: null };
     }
     const merged = `pull request #${found.value.number} is merged`;
-    const detail = deps.apply
-        ? `${merged}; ${await finish(task, latest.workspace, deps)}`
-        : `${merged}; run with --apply to finish the task`;
-    return { ok: true, value: { kind: "merged", detail } };
+    const finished = deps.apply
+        ? await finish(task, latest.workspace, deps)
+        : { detail: "run with --apply to finish the task" };
+    return {
+        ok: true,
+        value: { kind: "merged", ...finished, detail: `${merged}; ${finished.detail}` },
+    };
 }
 
 // A failure leaves the task as it was: the next run finds the merged pull request again.
@@ -89,17 +93,20 @@ async function finish(
     task: TaskRef,
     workspace: AttemptWorkspace,
     deps: MergeWaitDeps,
-): Promise<string> {
+): Promise<{ detail: string; retry?: true }> {
     const done = await finishMergedTask({
         tracker: deps.tracker(task.source),
         id: task.id,
         wait: deps.wait,
     });
     if (!done.ok) {
-        return `cannot finish the task: ${done.error}; the next run tries again`;
+        return {
+            detail: `cannot finish the task: ${done.error}; the next run tries again`,
+            retry: true,
+        };
     }
     const removal = await removeWorkspace(workspace, deps.git);
-    return `the task is closed and no longer carries ready-to-merge${removal}`;
+    return { detail: `the task is closed and no longer carries ready-to-merge${removal}` };
 }
 
 // Empty when the worktree is already gone: there is nothing to remove or to keep. Any other

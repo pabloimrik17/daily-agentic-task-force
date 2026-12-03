@@ -268,7 +268,7 @@ function mergeVerdict(verdict: MergeVerdict | null): ExclusionVerdict | null {
         return null;
     }
     return verdict.kind === "merged"
-        ? { reason: "merged", detail: verdict.detail }
+        ? { reason: "merged", detail: verdict.detail, retry: verdict.retry }
         : { reason: "asked-later", until: verdict.until.toISOString() };
 }
 
