@@ -81,6 +81,12 @@ describe("taskLoopEnd: the rows of design D3", () => {
         expect(end(iteration(NOT_OPEN))).toBe(`${REF} is not an open task`);
     });
 
+    it("ends on a task never found, with no attempt and reconcile through (nothing to reconcile)", () => {
+        const nothing = reconciled([]);
+        nothing.reasons = ["nothing to reconcile"];
+        expect(end(report("wait", [nothing, NOT_OPEN]))).toBe(`${REF} is not an open task`);
+    });
+
     it("ends on a merged task once its last stage is finalised (scenario Task merged)", () => {
         const merge = own({
             id: "linear:DOT-120:ready-to-merge:1" as AttemptId,
@@ -160,6 +166,46 @@ describe("taskLoopEnd: the rows of design D3", () => {
         expect(end(iteration(launchWaited(reason, { waited: "prerequisites" })))).toBe(
             `${REF} needs you: ${reason}`,
         );
+    });
+});
+
+describe("taskLoopEnd: a closed task whose attempt is still open", () => {
+    const MERGE = "linear:DOT-120:ready-to-merge:1" as AttemptId;
+
+    it("waits while the task's ready-to-merge attempt is started", () => {
+        const merge = own({ id: MERGE, before: "started", state: "started" });
+        expect(end(iteration(NOT_OPEN, [merge]))).toBeNull();
+    });
+
+    it("waits while the attempt is completed with a cleanup pending", () => {
+        const merge = own({
+            id: MERGE,
+            before: "started",
+            state: "completed",
+            action: "cleanup-pending",
+            stageNow: "closed",
+        });
+        const step = reconciled([merge]);
+        step.data.cleanups = [MERGE];
+        expect(end(report("wait", [step, NOT_OPEN]))).toBeNull();
+    });
+
+    it("waits when reconcile did not run through", () => {
+        const failed = stopStep("reconcile", "not-evaluable", ["cannot list attempts"]);
+        expect(end(report("not-evaluable", [failed, NOT_OPEN]))).toBeNull();
+    });
+
+    it("ends on the iteration that finalises the attempt (scenario Task merged)", () => {
+        const running = own({ id: MERGE, before: "started", state: "started" });
+        expect(end(iteration(NOT_OPEN, [running]))).toBeNull();
+        const finalised = own({
+            id: MERGE,
+            before: "started",
+            state: "completed",
+            action: "finalised",
+            stageNow: "closed",
+        });
+        expect(end(iteration(NOT_OPEN, [finalised]))).toBe(`${REF} is not an open task`);
     });
 });
 

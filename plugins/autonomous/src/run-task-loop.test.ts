@@ -17,7 +17,7 @@ import type { TriageQuestionsReport } from "./label-triage/questions-mode.ts";
 import type { Trackers } from "./label-triage/trackers/tracker.ts";
 import { readLoopArgs, writeLoopArgs } from "./loop/files.ts";
 import { taskLoopDir } from "./loop/task-loops.ts";
-import { DEAD, launched, launchWaited } from "./loop/test-fixtures.ts";
+import { attempt, DEAD, launched, launchWaited, reconciled } from "./loop/test-fixtures.ts";
 import { localeFromEnv, timeFormatter } from "./loop/time.ts";
 import type { PullRequests } from "./pull-request/port.ts";
 import { NOW } from "./quota-gate/test-fixtures.ts";
@@ -323,7 +323,7 @@ describe("main --loop --task: what a task loop shares with the loop", () => {
         const stateDir = state();
         const reason = `${TASK} is not an open task`;
         const { d } = deps(stateDir, {
-            steps: [fixed(launchWaited(reason, { waited: "not-open" }))],
+            steps: [fixed(reconciled([])), fixed(launchWaited(reason, { waited: "not-open" }))],
         });
 
         expect(await main(["--loop", "--apply", "--task", TASK], d)).toBe(0);
@@ -334,6 +334,47 @@ describe("main --loop --task: what a task loop shares with the loop", () => {
             `${clock(0)} ■ loop stopped: ${reason}`,
         ]);
         expect(existsSync(join(dir, "loop.lock"))).toBe(false);
+    });
+});
+
+describe("main --loop --task: a merged task", () => {
+    it("Task merged: keeps iterating while the ready-to-merge attempt runs, then tells it and stops", async () => {
+        const stateDir = state();
+        const reason = `${TASK} is not an open task`;
+        const merge = "linear:DOT-120:ready-to-merge:1" as AttemptId;
+        const running = attempt({ id: merge, before: "started", state: "started" });
+        const finalised = attempt({
+            id: merge,
+            before: "started",
+            state: "completed",
+            action: "finalised",
+            session: null,
+            stageNow: "closed",
+        });
+        let iteration = 0;
+        // The first iteration finds the attempt busy, the second finalises it.
+        const reconcile: Step = {
+            id: "reconcile",
+            run: () => {
+                iteration += 1;
+                return Promise.resolve(reconciled([iteration === 1 ? running : finalised]));
+            },
+            render: () => "[reconcile]",
+        };
+        const { d } = deps(stateDir, {
+            steps: [reconcile, fixed(launchWaited(reason, { waited: "not-open" }))],
+            wait: () => Promise.resolve(),
+        });
+
+        expect(await main(["--loop", "--apply", "--task", TASK], d)).toBe(0);
+
+        expect(iteration).toBe(2);
+        expect(notices(loopDirOf(stateDir))).toEqual([
+            `${clock(0)} ⏸ nothing to launch: launch: ${reason} · next ${clock(10)}`,
+            `${clock(0)} ⏸ nothing to launch: launch: ${reason} · next ${clock(10)}`,
+            `  ✔ ${TASK} ready-to-merge → closed`,
+            `${clock(0)} ■ loop stopped: ${reason}`,
+        ]);
     });
 });
 

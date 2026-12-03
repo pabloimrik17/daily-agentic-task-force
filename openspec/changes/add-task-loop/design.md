@@ -62,7 +62,7 @@ Alternative: one directory for every task loop, with the task in each file name.
 | What the report shows (step, fact) | Why in the stop line |
 | --- | --- |
 | `reconcile`: an attempt of the task newly retained, or `launch`: waits with `attempt <id> is retained` (`waited` is `open-attempt`, no `excluded`) | `needs you: <attempt> retained: <reason>` |
-| `launch`: the task is not an open task | `is not an open task` |
+| `launch`: the task is not an open task, and no attempt of the task is open | `is not an open task` |
 | `launch`: excluded as merged | `merged by hand` |
 | `launch`: excluded as unsupported stage, or the stage has no implementation | `reached <stage>, which has no stage yet` |
 | `launch`: excluded under classification | `needs you: <the groups it lacks>` |
@@ -77,6 +77,8 @@ Anything else is a wait: the quota, an unreachable tracker, a held run lock, an 
 When the split exclusion does not carry the open subtasks, the step adds their ids to its data, so the stop line can name them without a second tracker read. Likewise, the blocked exclusion carries the task's open blockers as its detail, and `launch` names them in its wait reason: `linear:DOT-120 is excluded: blocked by DOT-119`. Each summary line of a waiting task loop then says what it waits for, and a manual `run --task` shows the same reason. The selection report stays as it is.
 
 `launch` reports a retained attempt of a supplied task before every exclusion, so `run --task` names the attempt, as the task loop's stop line does, instead of `excluded: taken`. A running attempt still gives `taken`.
+
+A task that is not open ends the task loop only when no attempt of it is open in the state directory (an open state, or completed with a pending cleanup). The merge closes the task while its `ready-to-merge` session still runs for seconds or a minute. Ending in that window lost the `✔ … ready-to-merge → closed` detail line and left the attempt to other runs. The cost: a task a person closes by hand while a HITL session waits keeps its task loop waiting until that session ends (finalised or retained) or the person stops the task loop.
 
 Alternative: end only on the cases `launch` names, and treat a retained attempt as a wait. Rejected. A retained attempt holds the task until a person discards it, so the task loop would wait forever.
 

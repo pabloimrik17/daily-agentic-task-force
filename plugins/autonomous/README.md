@@ -986,7 +986,7 @@ loop records its stop line, releases its lock and exits with 0:
 | The report shows                                                                                                                 | The why                                                                   |
 | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | An attempt of the task is retained                                                                                               | `needs you: <attempt id> retained: <reason>`                              |
-| The task is not an open task                                                                                                     | `is not an open task`                                                     |
+| The task is not an open task and no attempt of it is open in the state directory                                                 | `is not an open task`                                                     |
 | Its pull request was merged by hand                                                                                              | `merged by hand`                                                          |
 | Its next stage has no implementation                                                                                             | `reached <stage>, which has no stage yet`                                 |
 | It lacks a label group                                                                                                           | `needs you: <the groups it lacks>`                                        |
@@ -1017,6 +1017,7 @@ a merge answered `Later` and an open blocker. When the task has an open blocker
 the wait reason names each one, so the summary line of every iteration does:
 `linear:DOT-120 is excluded: blocked by DOT-119, DOT-118`. The task loop goes on
 by itself once the blocker closes, and `/autonomous:loop-stop --task` ends it.
+A task that is no longer open also keeps it waiting while an attempt of it is open: the merge closes the task before its `ready-to-merge` session ends, and the iteration that finalises the attempt records `→ closed` and ends the task loop. A task a person closes by hand while a session waits for them keeps the task loop waiting until that session ends or `/autonomous:loop-stop --task` stops it.
 When an iteration is `not-evaluable` because another process holds the run lock,
 the next one starts one minute after it ended instead of the interval, and the
 summary line's next time says so.

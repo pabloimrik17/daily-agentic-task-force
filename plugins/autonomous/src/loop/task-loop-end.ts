@@ -54,7 +54,13 @@ const retained: Row = ({ attempts }) => {
     return `needs you: ${found.id} retained${found.detail === null ? "" : `: ${found.detail}`}`;
 };
 
-const notOpen: Row = ({ launch }) => (launch.waited === "not-open" ? "is not an open task" : null);
+// A merge closes the task while its ready-to-merge session may still run: the task loop ends only
+// once reconcile ran through and no attempt of the task is open, so the iteration that finalises
+// the attempt still tells it. Until then launch's wait is the task loop's wait.
+const notOpen: Row = (pass) =>
+    pass.launch.waited === "not-open" && pass.reconciled && !holdsOpen(pass)
+        ? "is not an open task"
+        : null;
 
 const merged: Row = (pass) => (excludedAs(pass, "merged") ? "merged by hand" : null);
 
