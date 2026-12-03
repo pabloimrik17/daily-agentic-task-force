@@ -6,7 +6,7 @@ The loop advances the backlog in the order it chooses, which suits the hundreds 
 
 ## What Changes
 
-- `/autonomous:loop --task <source>:<id>` starts a **task loop**. Each of its iterations is the pass `/autonomous:run --task` makes once: it brings the task's attempts up to date, checks the quota and launches the task's next stage. It repeats at the loop's interval until the task can no longer advance.
+- `/autonomous:loop --apply --task <source>:<id>` starts a **task loop**. Each of its iterations is the pass `/autonomous:run --task` makes once: it brings the task's attempts up to date, checks the quota and launches the task's next stage. It repeats at the loop's interval until the task can no longer advance.
 - Three things a supplied task skips today apply in a task loop, as they do in the loop: the wait for the review bots, the wait on a merge answered `Later`, and finishing a task whose pull request a person merged by hand.
 - A task loop **ends by itself** and records why in its stop line, in any of these cases:
     - the task is not open (closed, not found, or its source disabled), or was merged by hand;

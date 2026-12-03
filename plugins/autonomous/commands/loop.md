@@ -20,13 +20,16 @@ itself when the task cannot advance without a person. Read the task from
 below say `<task>`, because GitHub ids contain `#`. Every step not named below
 is the same.
 
+`<flags>` below is `$ARGUMENTS` with every flag kept as typed, and the value of
+`--task`, when given, in single quotes.
+
 ## Without `--apply`
 
 Run exactly this, once, in the foreground, with the Bash tool's `timeout` set
 to `600000`:
 
 ```bash
-bun "${CLAUDE_PLUGIN_ROOT}/src/run.ts" --loop $ARGUMENTS
+bun "${CLAUDE_PLUGIN_ROOT}/src/run.ts" --loop <flags>
 ```
 
 Relay the script's stdout and stderr verbatim, in a code block, followed by its
@@ -130,7 +133,7 @@ installing, and carries the update line. Then end the command.
    root from step 1 literally into the path, not as a variable:
 
     ```bash
-    bun "<root>/src/run.ts" --loop $ARGUMENTS
+    bun "<root>/src/run.ts" --loop <flags>
     ```
 
     If it exits at once with code 1 or 3 (another loop is alive, or with `--task`

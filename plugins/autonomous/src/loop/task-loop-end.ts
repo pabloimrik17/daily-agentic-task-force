@@ -1,7 +1,8 @@
 // The end of a task loop (spec task-loop, "A task loop ends when its task cannot advance",
 // "A task loop keeps waiting"; design D3, D4, D11 of add-task-loop): read from the iteration's
-// report alone, so a run given the same task reports the same reason. Each row of D3's table is
-// one predicate, in its order; the first that holds gives the why. Anything else is a wait.
+// report alone, so a run given the same task reports the same reason, except a merge by hand,
+// which only a task loop finishes (D7). Each row of D3's table is one predicate, in its order;
+// the first that holds gives the why. Anything else is a wait.
 
 import type { LaunchData } from "../attempts/launch.ts";
 import type { ReconciledAttempt, ReconcileData } from "../attempts/reconcile.ts";

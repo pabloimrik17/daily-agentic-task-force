@@ -1,11 +1,11 @@
 # Task loops run beside the loop
 
 A person who needs one task done now starts a task loop for it with
-`/autonomous:loop --task <task>`. It repeats, at the loop's interval, the pass
-that `/autonomous:run --task` makes once, and ends by itself when the task is
-closed or can no longer advance without a person. We decided that task loops
-run beside the loop, any number at once and one per task, instead of being the
-loop limited to one task. The loop keeps working through the backlog in the
+`/autonomous:loop --apply --task <task>`. It repeats, at the loop's interval,
+the pass that `/autonomous:run --task` makes once, and ends by itself when the
+task is closed or can no longer advance without a person. We decided that task
+loops run beside the loop, any number at once and one per task, instead of being
+the loop limited to one task. The loop keeps working through the backlog in the
 order it chooses, and never selects a task that a live task loop follows.
 
 ## Considered Options

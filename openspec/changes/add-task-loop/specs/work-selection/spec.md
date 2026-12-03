@@ -8,7 +8,7 @@ The `select` step SHALL exclude a task that a live task loop follows as **task l
 
 #### Scenario: Task followed between two stages
 
-- **WHEN** an iteration of the loop finalises `linear:DOT-120:proposal:1` while a task loop of `linear:DOT-120` is alive, and the task now carries `implement`
+- **WHEN** the task loop of `linear:DOT-120` is alive and has finalised `linear:DOT-120:proposal:1`, the task now carries `implement`, and an iteration of the loop then runs
 - **THEN** `select` excludes `linear:DOT-120` as task loop and the iteration does not launch it
 
 #### Scenario: Task loop that died

@@ -1036,8 +1036,8 @@ A merge by hand whose finish failed, closing the task or removing `ready-to-merg
 that is closed, that no enabled source lists and that belongs to a disabled
 source all read as `is not an open task`. The reasons are the report's own text,
 so `/autonomous:run --task` given the same task at the same moment reports the
-same reason. A task loop restarted after an unreadable read starts that count
-from nothing. For example:
+same reason, except `merged by hand`: only a task loop finishes a merge by hand.
+A task loop restarted after an unreadable read starts that count from nothing. For example:
 
 ```text
 11:02 ■ loop stopped: linear:DOT-120 needs you: linear:DOT-120:implement:1 retained: session exited

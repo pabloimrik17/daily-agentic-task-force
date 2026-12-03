@@ -18,7 +18,7 @@ Advances one task a person chose through its stages, one iteration at a time at 
 #### Scenario: Dry iteration of a task loop
 
 - **WHEN** the user runs `/autonomous:loop --task linear:DOT-120` without `--apply`
-- **THEN** one iteration runs as `/autonomous:run --task linear:DOT-120` would without `--apply`, its report is printed, nothing is written, and the process exits with the code of its outcome
+- **THEN** one iteration of the task loop runs as it would without `--apply`, its report is printed, nothing is written, and the process exits with the code of its outcome
 
 ### Requirement: A task loop's iteration
 
@@ -195,7 +195,7 @@ An iteration that ends in `wait` or `not-evaluable` for any other reason SHALL N
 
 ### Requirement: The reason to end comes from the pass
 
-The cases in which a task loop ends SHALL be read from the report of its iteration and the attempts it left. For each of those cases, a run given the same task at the same moment SHALL report the same reason.
+The cases in which a task loop ends SHALL be read from the report of its iteration and the attempts it left. For each of those cases except a merge by hand, which only a task loop finishes, a run given the same task at the same moment SHALL report the same reason.
 
 #### Scenario: Same reason in a run
 
