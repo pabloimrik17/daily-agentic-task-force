@@ -1325,18 +1325,24 @@ const TASK_LOOP = { loop: true, stage: undefined } as const;
 const MANUAL = { stage: undefined } as const;
 
 describe("launch: the slots in a task loop", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
     it("Task loop over the limit: launches although every kind is full", async () => {
-        const moved = { ...TASK, labels: ["personal", "AFK", "proposal"] };
+        const moved = { ...TASK, labels: ["personal", "AFK", "grill-me"] };
+        vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+        vi.spyOn(grillMeStage, "prompt").mockReturnValue("THE PROMPT");
         const { ctx } = setup({
             tasks: [moved],
-            args: { loop: true },
+            args: TASK_LOOP,
             results: [capacityResult({ grill: true, work: true })],
         });
 
         const result = await launchStep.run(ctx);
 
         expect(result).toMatchObject({ outcome: "advance", data: { excluded: null } });
-        expect((await readAttempt()).state).toBe("started");
+        expect((await readAttempt("linear:DOT-109:grill-me:1")).state).toBe("started");
     });
 });
 
