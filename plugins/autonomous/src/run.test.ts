@@ -1036,6 +1036,7 @@ describe("main with the real steps", () => {
             comparison: { model: "sonnet", effort: "high" },
             unreadable: null,
             readyToClose: [],
+            noLoop: [],
         } satisfies SelectData);
     });
 

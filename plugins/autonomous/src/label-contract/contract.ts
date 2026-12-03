@@ -18,7 +18,7 @@ const STAGE_LABELS = [
 ] as const;
 export const TAKEN_LABEL = "taken";
 export const TRIAGE_LABEL = "triage-me";
-const NO_LOOP_LABEL = "no-loop";
+export const NO_LOOP_LABEL = "no-loop";
 // The labels outside every group: never required, never missing, never in conflict,
 // and never given an alias.
 const UNGROUPED_LABELS = [TAKEN_LABEL, TRIAGE_LABEL, NO_LOOP_LABEL] as const;

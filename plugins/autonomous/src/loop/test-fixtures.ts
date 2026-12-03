@@ -94,6 +94,7 @@ export function selected(
             setAside: [],
             excluded,
             readyToClose: [],
+            noLoop: [],
             notEvaluated: [],
             comparison: null,
             unreadable,

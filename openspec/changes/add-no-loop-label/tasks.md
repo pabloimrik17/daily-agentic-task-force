@@ -11,10 +11,10 @@
 
 ## 3. Selection
 
-- [ ] 3.1 Add the `no-loop` exclusion to `select/types.ts`, `BEFORE_DETAIL` after `triage-me`, and `EXCLUSION_NAMES` in the same position (design D2). Verify with `candidates.test.ts` and `render.test.ts`, one test per scenario of the work-selection requirement "A task left out by no-loop is excluded", and the existing exclusion tests unchanged.
-- [ ] 3.2 Add `named` to `CandidateDeps`, set by `launch` only when the run was given `--task` (design D3). Verify with `launch.test.ts` on fakes, one test per scenario of "A named launch ignores no-loop".
-- [ ] 3.3 Judge a no-loop task whose next stage is `ready-to-merge` again as if it did not carry the label, and keep only a `merged` verdict (design D4). Verify with `candidates.test.ts` and `step.test.ts`, one test per scenario of "A merged no-loop task is finished".
-- [ ] 3.4 Add `noLoop` to `SelectData`, filled as soon as the tasks are read with every open task that carries the label, of every scope, and to the JSON data (design D5). Verify with `step.test.ts`, one test per scenario of "Tasks that carry no-loop in the step's data".
+- [x] 3.1 Add the `no-loop` exclusion to `select/types.ts`, `BEFORE_DETAIL` after `triage-me`, and `EXCLUSION_NAMES` in the same position (design D2). Verify with `candidates.test.ts` and `render.test.ts`, one test per scenario of the work-selection requirement "A task left out by no-loop is excluded", and the existing exclusion tests unchanged.
+- [x] 3.2 Add `named` to `CandidateDeps`, set by `launch` only when the run was given `--task` (design D3). Verify with `launch.test.ts` on fakes, one test per scenario of "A named launch ignores no-loop".
+- [x] 3.3 Judge a no-loop task whose next stage is `ready-to-merge` again as if it did not carry the label, and keep only a `merged` verdict (design D4). Verify with `candidates.test.ts` and `step.test.ts`, one test per scenario of "A merged no-loop task is finished".
+- [x] 3.4 Add `noLoop` to `SelectData`, filled as soon as the tasks are read with every open task that carries the label, of every scope, and to the JSON data (design D5). Verify with `step.test.ts`, one test per scenario of "Tasks that carry no-loop in the step's data".
 
 ## 4. The loop
 

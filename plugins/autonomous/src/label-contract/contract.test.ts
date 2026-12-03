@@ -242,6 +242,11 @@ describe("isContractLabel", () => {
         expect(isContractLabel("taken")).toBe(true);
         expect(isContractLabel("Taken")).toBe(false);
     });
+
+    it("accepts no-loop and rejects No-Loop", () => {
+        expect(isContractLabel("no-loop")).toBe(true);
+        expect(isContractLabel("No-Loop")).toBe(false);
+    });
 });
 
 describe("isAutonomyLabel, isStageLabel and hasStageLabel", () => {
