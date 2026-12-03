@@ -82,8 +82,9 @@ const noStage: Row = (pass) =>
         ? `reached ${reachedStage(pass)}, which has no stage yet`
         : null;
 
+// The task's own session can leave two stage labels for a moment while it moves the task on.
 const unclassified: Row = (pass) =>
-    excludedAs(pass, "classification")
+    excludedAs(pass, "classification") && pass.reconciled && !holdsOpen(pass)
         ? `needs you: ${detailOf(pass) ?? "lacks a label group"}`
         : null;
 

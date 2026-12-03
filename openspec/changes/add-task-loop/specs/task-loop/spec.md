@@ -112,7 +112,7 @@ For itself, a task loop SHALL follow what the loop's requirements say of the int
 
 ### Requirement: A task loop ends when its task cannot advance
 
-A task loop SHALL end after an iteration whose report shows any of these: its task is not open while no attempt of it is open in the state directory; it was merged by hand; its next stage has no implementation; an attempt of it is retained; it is stuck; it carries `triage-me` or lacks a label group; it is excluded as split; or it carries `taken` while no attempt of it is open in the state directory. The task loop SHALL then record its stop line, release its lock and exit with code 0.
+A task loop SHALL end after an iteration whose report shows any of these: it was merged by hand; its next stage has no implementation; an attempt of it is retained; it is stuck; it carries `triage-me`; it is excluded as split; or, while no attempt of it is open in the state directory, its task is not open, lacks a label group or carries `taken`. The task loop SHALL then record its stop line, release its lock and exit with code 0.
 
 #### Scenario: Task merged
 

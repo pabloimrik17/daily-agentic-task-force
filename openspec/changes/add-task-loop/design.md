@@ -65,7 +65,7 @@ Alternative: one directory for every task loop, with the task in each file name.
 | `launch`: the task is not an open task, and no attempt of the task is open | `is not an open task` |
 | `launch`: excluded as merged | `merged by hand` |
 | `launch`: excluded as unsupported stage, or the stage has no implementation | `reached <stage>, which has no stage yet` |
-| `launch`: excluded under classification | `needs you: <the groups it lacks>` |
+| `launch`: excluded under classification, and no attempt of the task is open | `needs you: <the groups it lacks>` |
 | `launch`: excluded as `triage-me` | `needs you: marked triage-me` |
 | `launch`: excluded as split | `split into <subtask>, …` |
 | `launch`: excluded as taken, and no attempt of the task is open | `taken by someone else` |

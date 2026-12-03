@@ -989,7 +989,7 @@ loop records its stop line, releases its lock and exits with 0:
 | The task is not an open task and no attempt of it is open in the state directory                                                 | `is not an open task`                                                     |
 | Its pull request was merged by hand                                                                                              | `merged by hand`                                                          |
 | Its next stage has no implementation                                                                                             | `reached <stage>, which has no stage yet`                                 |
-| It lacks a label group                                                                                                           | `needs you: <the groups it lacks>`                                        |
+| It lacks a label group and no attempt of it is open in the state directory                                                       | `needs you: <the groups it lacks>`                                        |
 | It carries `triage-me`                                                                                                           | `needs you: marked triage-me`                                             |
 | It is split                                                                                                                      | `split into <subtask refs>`; `split into its subtasks` when none is named |
 | It carries `taken` and no attempt of it is open in the state directory                                                           | `taken by someone else`                                                   |
