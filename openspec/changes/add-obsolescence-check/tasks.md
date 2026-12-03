@@ -24,7 +24,7 @@
 
 ## 5. The lagging stage label
 
-- [ ] 5.1 Implement the lagging check (design D6): the branch the run infers for the task, the diff from the default branch, the workspace's uncommitted and untracked changes, the allowlist, the pull request's state, and `unreadable` on a failed read. Verify with unit tests on a fake `Exec`, one per scenario of "A lagging stage label" and "A lagging stage label makes the task stuck".
+- [x] 5.1 Implement the lagging check (design D6): the branch the run infers for the task, the diff from the default branch, the workspace's uncommitted and untracked changes, the allowlist, the pull request's state, and `unreadable` on a failed read. Verify with unit tests on a fake `Exec`, one per scenario of "A lagging stage label" and "A lagging stage label makes the task stuck".
 - [ ] 5.2 Add the check to the prerequisites of grill-me and proposal. Verify with `grill-me` and `proposal` stage tests for the scenarios "Lagging stage label", "Implementation already committed" and "Earlier proposal attempt", and with a `select` test showing such a task reported as stuck with the reason. Document the reason in the README's stuck-task section.
 
 ## 6. Return mode

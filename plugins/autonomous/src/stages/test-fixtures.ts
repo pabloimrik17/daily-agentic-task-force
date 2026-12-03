@@ -89,6 +89,21 @@ export function stageEnv(overrides: Partial<StageEnv> = {}): StageEnv {
     };
 }
 
+// Readers on which a stage label does not lag (obsolescence/lagging.ts): git finds no local branch
+// and no workspace, and the branch has no pull request, `found` when given. `readers` answers the
+// rest.
+export function unlagged(
+    readers: StageEnv["readers"] = stageEnv().readers,
+    found: Awaited<ReturnType<PullRequests["findAny"]>> = { ok: true, value: null },
+): StageEnv["readers"] {
+    const findAny = () => Promise.resolve(found);
+    const pullRequests = new Proxy(readers.pullRequests, {
+        get: (target, name, receiver) =>
+            name === "findAny" ? findAny : (Reflect.get(target, name, receiver) as unknown),
+    });
+    return { ...readers, git: () => Promise.resolve({ ok: true, stdout: "" }), pullRequests };
+}
+
 // The temporary directories a test makes, all removed by `removeAll` after it.
 export interface TemporaryDirectories {
     make(name: string): string;
