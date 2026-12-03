@@ -2,12 +2,12 @@
 // its own under the state directory, and every other run reads which tasks the live ones follow.
 
 import { readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { RunArgs } from "../args.ts";
 import { readLoopLock } from "../attempts/lock.ts";
 import { parseTaskRef, type TaskKey, type TaskRef, taskKey } from "../attempts/record.ts";
 import { execCommand } from "../exec.ts";
-import { readLoopArgs } from "./files.ts";
+import { loopArgsMissing, readLoopArgs } from "./files.ts";
 
 const TASK_LOOPS = "task-loops";
 
@@ -72,6 +72,24 @@ function recordedTask(args: readonly string[] | null): TaskRef | null {
     return value === undefined ? null : parseTaskRef(value);
 }
 
+// The task a task loop's directory is named after, as taskLoopKey encodes it; null for another name.
+function namedTask(dir: string): TaskRef | null {
+    const [source, ...id] = basename(dir).split("-");
+    try {
+        return parseTaskRef(`${source}:${decodeURIComponent(id.join("-"))}`);
+    } catch {
+        return null;
+    }
+}
+
+// The recorded task, or the directory's while no arguments are recorded: a task loop takes its
+// lock before it writes them. Missing is read first, so arguments written in between still count.
+async function followedTask(dir: string): Promise<TaskRef | null> {
+    const missing = await loopArgsMissing(dir);
+    const task = recordedTask(await readLoopArgs(dir));
+    return task ?? (missing ? namedTask(dir) : null);
+}
+
 type Seen = { live: LiveTaskLoop } | { unreadable: string } | null;
 
 // `ps -o etime=` prints [[dd-]hh:]mm:ss on macOS and Linux alike; NaN when it does not parse.
@@ -106,7 +124,7 @@ async function look(dir: string): Promise<Seen> {
     if (await reusedPid(lock.pid, lock.startedAt)) {
         return null;
     }
-    const task = recordedTask(await readLoopArgs(dir));
+    const task = await followedTask(dir);
     if (task === null) {
         return { unreadable: `${dir}: the recorded arguments name no task` };
     }

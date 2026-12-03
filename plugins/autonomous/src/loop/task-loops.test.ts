@@ -160,8 +160,17 @@ describe("liveTaskLoops", () => {
         expect(unreadable).toEqual([`${at}: the loop lock names no owner`]);
     });
 
+    it("lists a live owner with no recorded arguments as following its directory's task", async () => {
+        const dir = state();
+        const task = { source: "github", id: "o/r#228" } as const;
+        const at = await taskLoop(dir, task, { pid: process.pid });
+        expect(await liveTaskLoops(dir)).toEqual({
+            live: [{ task: "github:o/r#228", dir: at, pid: process.pid }],
+            unreadable: [],
+        });
+    });
+
     it.each([
-        ["no recorded arguments", undefined],
         ["arguments without --task", ["--apply", "--interval", "5"]],
         ["a --task with no value", ["--apply", "--task"]],
         ["a --task that is not a task ref", ["--task", "DOT-120"]],

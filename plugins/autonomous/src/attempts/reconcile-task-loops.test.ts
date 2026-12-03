@@ -1,5 +1,6 @@
-import { rmSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -106,6 +107,10 @@ describe("reconcile: which attempts it takes", () => {
 
     it("excludes nothing for a task loop whose arguments are unreadable", async () => {
         await taskLoop("linear:DOT-120", { args: false });
+        writeFileSync(
+            join(taskLoopDir(state, { source: "linear", id: "DOT-120" }), "loop.args.json"),
+            "{",
+        );
         await given(attemptOf(FOLLOWED));
         const { data } = await run().result;
         expect(data.attempts.map(({ id }) => id)).toEqual([FOLLOWED]);
