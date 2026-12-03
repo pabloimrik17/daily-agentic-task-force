@@ -5,12 +5,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import { config } from "../label-triage/test-fixtures.ts";
 import { renderMarker } from "../publish/markers.ts";
 import type { Review, ReviewThread, ThreadComment } from "../pull-request/port.ts";
+import { NOW } from "../quota-gate/test-fixtures.ts";
 import { ALL_PASSED, CONFIG, comment, review, run, thread } from "../review-bots/test-fixtures.ts";
-import { stateWithWorkspace } from "../transition/test-fixtures.ts";
+import { BRANCH, stateWithWorkspace } from "../transition/test-fixtures.ts";
 import { selectCandidates } from "./candidates.ts";
 import { fakePullRequests, type PullRequestFacts, workTask } from "./test-fixtures.ts";
 import type { WorkTask } from "./types.ts";
-import { wrapUpCheck } from "./wait.ts";
+import { reviewBotsCheck, wrapUpCheck } from "./wait.ts";
 
 const TASK = workTask("linear", "DOT-7", ["personal", "AFK", "wrap-up"]);
 const ATTEMPT = "linear:DOT-7:wrap-up:";
@@ -396,6 +397,108 @@ describe("selectCandidates: waiting for your replies in decision threads", () =>
                 excludedAs("waiting for your replies in 1 decision thread"),
             );
             expect(calls.filter((call) => call.startsWith("pr reviews"))).toEqual([]);
+        });
+    });
+});
+
+describe("selectCandidates: a task in wrap-up waiting for review bots", () => {
+    const kept: string[] = [];
+
+    afterEach(() => {
+        for (const directory of kept.splice(0)) {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    });
+
+    // The task's latest attempt record is a wrap-up attempt whose workspace exists.
+    async function evaluate(
+        facts: PullRequestFacts,
+        options: { apply?: boolean; wrapUp?: boolean } = {},
+    ) {
+        const made = await stateWithWorkspace(
+            { source: TASK.source, id: TASK.id },
+            { id: `${ATTEMPT}1`, stage: "wrap-up" },
+        );
+        kept.push(made.state, made.workspace);
+        const calls: string[] = [];
+        const pullRequests = fakePullRequests(calls, facts);
+        const result = await selectCandidates([TASK], {
+            config: config(),
+            labelledThisRun: new Set(),
+            detail: (task) => Promise.resolve({ ok: true, value: task }),
+            stage: "wrap-up",
+            wait: reviewBotsCheck({
+                config: CONFIG,
+                state: made.state,
+                pullRequests,
+                apply: options.apply ?? false,
+                now: NOW,
+            }),
+            ...(options.wrapUp === true
+                ? { wrapUp: wrapUpCheck({ bots: CONFIG.bots, state: made.state, pullRequests }) }
+                : {}),
+        });
+        return { result, calls };
+    }
+
+    const reviewing = [...ALL_PASSED.slice(1), run("CodeRabbit", { status: "in_progress" })];
+
+    it("Task in wrap-up: the pull request of its wrap-up attempt's branch is read, and a reviewing bot keeps it waiting", async () => {
+        const { result, calls } = await evaluate({ checkRuns: reviewing });
+
+        expect(result).toMatchObject({
+            ok: true,
+            value: {
+                candidates: [],
+                excluded: [
+                    {
+                        id: "DOT-7",
+                        reason: "waiting-for-review-bots",
+                        stuck: false,
+                        wait: { draft: null, reasons: ["coderabbit is reviewing"] },
+                    },
+                ],
+            },
+        });
+        expect(calls[0]).toBe(`pr find ${BRANCH}`);
+    });
+
+    it("is a candidate once its pull request is settled", async () => {
+        const { result } = await evaluate({ checkRuns: ALL_PASSED });
+
+        expect(result).toMatchObject({ ok: true, value: { candidates: [{ stage: "wrap-up" }] } });
+    });
+
+    it("Converted to a draft by hand: with --apply the pull request stays a draft, the wait names it", async () => {
+        const { result, calls } = await evaluate(
+            { checkRuns: ALL_PASSED, draft: true },
+            { apply: true },
+        );
+
+        expect(result).toMatchObject({
+            ok: true,
+            value: {
+                candidates: [],
+                excluded: [
+                    {
+                        reason: "waiting-for-review-bots",
+                        wait: { draft: "left-draft", reasons: ["the pull request is a draft"] },
+                    },
+                ],
+            },
+        });
+        expect(calls.filter((call) => call.startsWith("pr ready"))).toEqual([]);
+    });
+
+    it("waits for a person's review before the review bots", async () => {
+        const reviews = [
+            review("octocat", "Needs work.", { state: "CHANGES_REQUESTED", association: "OWNER" }),
+        ];
+        const { result } = await evaluate({ checkRuns: reviewing, reviews }, { wrapUp: true });
+
+        expect(result).toMatchObject({
+            ok: true,
+            value: { excluded: [{ reason: "waiting-for-review" }] },
         });
     });
 });

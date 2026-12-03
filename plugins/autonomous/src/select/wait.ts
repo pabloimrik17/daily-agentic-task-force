@@ -1,6 +1,7 @@
 // The wait for the review bots (spec work-selection, "Waiting for review bots"; spec review-bots,
-// "The pull request of a task in external-review" and "A draft pull request in external-review is
-// marked ready"; design D5). The pull request is found as the transition guards find it.
+// "The pull request of a task in external-review or wrap-up", "A draft pull request in
+// external-review is marked ready" and "A draft pull request in wrap-up waits"; design D5). The
+// pull request is found as the transition guards find it.
 
 import { plural } from "../label-triage/render.ts";
 import type {
@@ -11,14 +12,14 @@ import type {
 } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
 import { pullRequestChecks } from "../review-bots/classify.ts";
+import { threadsWithoutReply } from "../review-bots/decisions.ts";
 import { botOf } from "../review-bots/identify.ts";
 import { type ExternalReviewRead, readExternalReview } from "../review-bots/read.ts";
 import type { ExternalReviewConfig, ReviewBot } from "../review-bots/types.ts";
 import { workspaceOf } from "../transition/guards.ts";
-import { threadsWithoutReply } from "./decision-threads.ts";
 import type { ExclusionVerdict } from "./excluded.ts";
 import { openBesides, requestingPersons } from "./person-review.ts";
-import type { ReviewBotsWait, WorkTask } from "./types.ts";
+import type { ReviewBotsWait, StageName, WorkTask } from "./types.ts";
 
 interface WaitDeps {
     config: ExternalReviewConfig;
@@ -28,8 +29,8 @@ interface WaitDeps {
     now: Date;
 }
 
-// Null when the task's pull request is settled.
-export type ReviewBotsCheck = (task: WorkTask) => Promise<ReviewBotsWait | null>;
+// Null when the task's pull request is settled. `stage`: the stage the task is selected for.
+export type ReviewBotsCheck = (task: WorkTask, stage?: StageName) => Promise<ReviewBotsWait | null>;
 
 interface Found {
     port: PullRequests;
@@ -87,13 +88,15 @@ function waitOf(
 }
 
 // Either way the task waits this run: marking it ready starts the review bots' wait (design D4).
+// A pull request in wrap-up was converted to a draft by a person, so it stays one.
 async function draftWait(
     found: Found,
     read: ExternalReviewRead,
     deps: WaitDeps,
+    stage: StageName | undefined,
 ): Promise<ReviewBotsWait> {
     const { port, pullRequest } = found;
-    if (!deps.apply) {
+    if (!deps.apply || stage === "wrap-up") {
         return waitOf(pullRequest, read, "left-draft");
     }
     const marked = await port.ready(pullRequest.number);
@@ -110,7 +113,7 @@ async function draftWait(
 }
 
 export function reviewBotsCheck(deps: WaitDeps): ReviewBotsCheck {
-    return async (task) => {
+    return async (task, stage) => {
         const found = await pullRequestOf(task, deps);
         if (!found.ok) {
             return unreadable(null, found.error);
@@ -121,7 +124,7 @@ export function reviewBotsCheck(deps: WaitDeps): ReviewBotsCheck {
             return unreadable(pullRequest, read.error);
         }
         if (read.value.draft) {
-            return draftWait(found.value, read.value, deps);
+            return draftWait(found.value, read.value, deps, stage);
         }
         return read.value.settled.settled ? null : waitOf(pullRequest, read.value, null);
     };

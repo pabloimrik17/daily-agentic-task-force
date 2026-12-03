@@ -13,7 +13,7 @@ import type { ReviewBot } from "./types.ts";
 
 const STAGE = "external-review";
 
-interface ThreadLink {
+export interface ThreadLink {
     id: string; // GraphQL node id, what a record entry's `thread` names
     url: string;
 }
@@ -86,11 +86,11 @@ export interface ReportInput {
     bots: readonly ReviewBot[];
 }
 
-function quoted({ author, url, createdAt, body }: ThreadComment): QuotedComment {
+export function quoted({ author, url, createdAt, body }: ThreadComment): QuotedComment {
     return { author, url, createdAt, body };
 }
 
-function linkOf(thread: ReviewThread): ThreadLink {
+export function linkOf(thread: ReviewThread): ThreadLink {
     return { id: thread.id, url: thread.comments[0]?.url ?? "" };
 }
 
@@ -222,7 +222,7 @@ function sortThreads(threads: readonly ReviewThread[], bots: readonly ReviewBot[
     return result;
 }
 
-function failedCheck({ name, title, summary, url }: CheckRun): CheckFinding {
+export function failedCheck({ name, title, summary, url }: CheckRun): CheckFinding {
     return { reporter: "ci", severity: "CRITICAL", name, title, summary, url };
 }
 

@@ -117,6 +117,22 @@ export function externalReply(attempt: number, finding: string, state: string): 
     return `Status: not published (refuted): the guard already covers it\n${marker}`;
 }
 
+// A wrap-up attempt's reply, posted with the person's own account, so its author is trusted.
+export function wrapUpReply(
+    attempt: number,
+    finding: string,
+    state: string,
+    status = "not published (refuted): the guard already covers it",
+): ThreadComment {
+    const marker = renderMarker({
+        kind: "resolution",
+        attempt: `linear:DOT-7:wrap-up:${attempt}`,
+        finding,
+        state,
+    });
+    return comment("octocat", `Status: ${status}\n${marker}`, COMMITTED_AT, "OWNER");
+}
+
 // The real first lines of review bot comments on pull requests #96–#110 of this repository.
 export const FIRST_LINES = {
     coderabbitMajor: [

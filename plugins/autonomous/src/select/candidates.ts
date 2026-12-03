@@ -243,12 +243,15 @@ async function repositoryExclusion(
 }
 
 // Design D5: after split and the repository checks, so only a task that would otherwise be a
-// candidate pays the GitHub reads.
+// candidate pays the GitHub reads. A task in wrap-up waits for them as in external review (design
+// D1 of add-wrap-up-stage).
+const WAITING_STAGES: readonly StageName[] = ["external-review", "wrap-up"];
+
 async function reviewBotsWait(
     { task, stage }: Candidate,
     { wait }: CandidateDeps,
 ): Promise<ReviewBotsWait | null> {
-    return stage === "external-review" && wait !== undefined ? wait(task) : null;
+    return WAITING_STAGES.includes(stage) && wait !== undefined ? wait(task, stage) : null;
 }
 
 // Design D7, D9: a ready-to-merge task merged by hand, then one asked later. A read that failed is
