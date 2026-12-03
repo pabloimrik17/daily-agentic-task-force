@@ -83,6 +83,15 @@ async function look(dir: string): Promise<Seen> {
     return { live: { task: taskKey(task.source, task.id), dir, pid: lock.pid } };
 }
 
+// A lock or arguments file that exists but cannot be read (EACCES, EISDIR) is unreadable.
+async function lookSafely(dir: string): Promise<Seen> {
+    try {
+        return await look(dir);
+    } catch (error) {
+        return { unreadable: `${dir}: ${error instanceof Error ? error.message : String(error)}` };
+    }
+}
+
 // Design D5: the tasks the live task loops follow. Nothing here throws for one directory: an
 // unreadable one is listed and excludes nothing.
 export async function liveTaskLoops(state: string): Promise<TaskLoops> {
@@ -95,7 +104,7 @@ export async function liveTaskLoops(state: string): Promise<TaskLoops> {
         return found;
     }
     for (const dir of dirs) {
-        const seen = await look(dir);
+        const seen = await lookSafely(dir);
         if (seen !== null && "live" in seen) {
             found.live.push(seen.live);
         } else if (seen !== null) {
