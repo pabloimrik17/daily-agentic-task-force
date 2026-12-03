@@ -27,7 +27,7 @@
 ## 6. Integration
 
 - [x] 6.1 Run the full toolchain (`bun run test`, `bun run typecheck`, `bun run lint:eslint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run lint:oxfmt`, `bun run lint:markdownlint`, `bun run lint:marketplace`) and `openspec validate add-no-loop-label --strict`. Verify that all pass.
-- [ ] 6.2 With the person's go-ahead, add `no-loop` to a Beads task (Beads needs no bootstrap) and run this worktree's runner, not the installed copy: `bun plugins/autonomous/src/run.ts --loop` (one dry iteration) and `bun plugins/autonomous/src/run.ts --task beads:<id>`, both without `--apply`. Verify that the dry iteration's report lists the task under no-loop and that the supplied run reaches `launch` without the no-loop exclusion.
+- [x] 6.2 With the person's go-ahead, add `no-loop` to a Beads task (Beads needs no bootstrap) and run this worktree's runner, not the installed copy: `bun plugins/autonomous/src/run.ts --loop` (one dry iteration) and `bun plugins/autonomous/src/run.ts --task beads:<id>`, both without `--apply`. Verify that the dry iteration's report lists the task under no-loop and that the supplied run reaches `launch` without the no-loop exclusion.
 
 ## Workflow follow-up
 
