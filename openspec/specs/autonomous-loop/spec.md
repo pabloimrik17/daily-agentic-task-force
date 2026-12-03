@@ -157,7 +157,7 @@ When `--notices <n>` finds no live loop, it SHALL first wait up to 10 seconds fo
 
 ### Requirement: Loop flags
 
-`--loop` SHALL combine only with `--apply`, `--force`, `--json`, `--grills`, `--parallel` and `--interval`. `--grills`, `--parallel` and `--interval` SHALL require `--loop` or `--restart-loop`. `--notices` SHALL combine with nothing. `--stop-loop` SHALL combine with nothing. A broken combination or a value that is not an integer in range SHALL be a usage error with exit code 1.
+`--loop` SHALL combine only with `--apply`, `--force`, `--json`, `--grills`, `--parallel`, `--interval` and `--task`, as the task loop's flags allow. `--grills`, `--parallel` and `--interval` SHALL require `--loop` or `--restart-loop`. `--notices` SHALL combine only with `--task`. `--stop-loop` SHALL combine only with `--task`. A broken combination or a value that is not an integer in range SHALL be a usage error with exit code 1.
 
 #### Scenario: Limit flag on a run
 
@@ -167,7 +167,7 @@ When `--notices <n>` finds no live loop, it SHALL first wait up to 10 seconds fo
 #### Scenario: Loop with a supplied task
 
 - **WHEN** the step runner is invoked with `--loop --task linear:DOT-120`
-- **THEN** it prints a usage message and exits with code 1
+- **THEN** it runs the dry iteration of a task loop of `linear:DOT-120`
 
 #### Scenario: Interval of zero
 
@@ -183,6 +183,16 @@ When `--notices <n>` finds no live loop, it SHALL first wait up to 10 seconds fo
 
 - **WHEN** the step runner is invoked with `--restart-loop --parallel 1`
 - **THEN** the flag is accepted and replaces the recorded `--parallel`
+
+#### Scenario: Stop of a task loop
+
+- **WHEN** the step runner is invoked with `--stop-loop --task linear:DOT-120`
+- **THEN** the flags are accepted and only the task loop of `linear:DOT-120` is asked to stop
+
+#### Scenario: Notices with another flag
+
+- **WHEN** the step runner is invoked with `--notices 0 --json`
+- **THEN** it prints a usage message and exits with code 1
 
 ### Requirement: Questions before the loop starts
 
@@ -295,7 +305,7 @@ When `--stop-loop` finds no live loop it SHALL print `loop stopped: not running`
 
 ### Requirement: The stop command
 
-The plugin SHALL expose `/autonomous:loop-stop`, which takes no arguments, asks nothing, executes the step runner once with `--stop-loop`, and shows its standard output and standard error verbatim followed by its exit code. It SHALL add no text of its own.
+The plugin SHALL expose `/autonomous:loop-stop`, which takes no argument other than an optional `--task <source>:<id>`, asks nothing, executes the step runner once with `--stop-loop` and that argument, and shows its standard output and standard error verbatim followed by its exit code. It SHALL add no text of its own.
 
 #### Scenario: Loop stopped from a new session
 
@@ -306,6 +316,11 @@ The plugin SHALL expose `/autonomous:loop-stop`, which takes no arguments, asks 
 
 - **WHEN** the user runs `/autonomous:loop-stop` and no loop is alive
 - **THEN** the session shows `loop stopped: not running` and exit code 2, and nothing else
+
+#### Scenario: Task loop stopped
+
+- **WHEN** the user runs `/autonomous:loop-stop --task linear:DOT-120` while that task loop and the loop are alive
+- **THEN** the step runner is executed with `--stop-loop --task linear:DOT-120`, the session shows `loop stopped` and exit code 0, and the loop keeps running
 
 ### Requirement: The active account is read in every iteration
 
@@ -850,7 +865,7 @@ The plugin SHALL expose `/autonomous:loop-restart`, taking the flags of `--resta
 
 ### Requirement: Questions before a restart
 
-Unless given `--no-handoff`, `/autonomous:loop-restart` SHALL ask the questions of the tasks marked `triage-me` after the loop has ended and before it starts the loop again, as `/autonomous:loop --apply` does before it starts the loop. With `--no-handoff` it SHALL ask nothing.
+Unless given `--no-handoff`, `/autonomous:loop-restart` SHALL ask the questions of the tasks marked `triage-me` after the loop has ended and before it starts the loop again, as `/autonomous:loop --apply` does before it starts the loop. For a task loop it SHALL ask only that task's questions. With `--no-handoff` it SHALL ask nothing.
 
 #### Scenario: Questions waiting at a restart
 
@@ -862,14 +877,19 @@ Unless given `--no-handoff`, `/autonomous:loop-restart` SHALL ask the questions 
 - **WHEN** the relay runs `/autonomous:loop-restart --no-handoff` and two tasks are marked `triage-me`
 - **THEN** no question is asked
 
+#### Scenario: Questions at a task loop's restart
+
+- **WHEN** the user runs `/autonomous:loop-restart --task linear:DOT-120`, that task is marked `triage-me` and two other tasks are marked
+- **THEN** the command asks only the question of `linear:DOT-120` after the task loop has ended, and then starts it again
+
 ### Requirement: Restart and update check flags
 
-`--restart-loop` SHALL combine only with `--apply`, `--force`, `--json`, `--grills`, `--parallel` and `--interval`. `--update-check` SHALL combine only with `--apply`, `--json` and `--accept-hold`, and `--accept-hold` SHALL require `--update-check` and `--apply`. A broken combination SHALL be a usage error with exit code 1.
+`--restart-loop` SHALL combine only with `--apply`, `--force`, `--json`, `--grills`, `--parallel`, `--interval` and `--task`, as the task loop's flags allow. `--update-check` SHALL combine only with `--apply`, `--json` and `--accept-hold`, and `--accept-hold` SHALL require `--update-check` and `--apply`. A broken combination SHALL be a usage error with exit code 1.
 
 #### Scenario: Restart with a supplied task
 
 - **WHEN** the step runner is invoked with `--restart-loop --task linear:DOT-120`
-- **THEN** it prints a usage message and exits with code 1
+- **THEN** the flags are accepted and only the task loop of `linear:DOT-120` is restarted
 
 #### Scenario: Update check with a loop flag
 
@@ -878,7 +898,7 @@ Unless given `--no-handoff`, `/autonomous:loop-restart` SHALL ask the questions 
 
 ### Requirement: The relay answers a restart line
 
-While it relays notices, `/autonomous:loop --apply` and `/autonomous:loop-restart` SHALL, after showing a batch that holds a restart line, run `/autonomous:loop-restart --no-handoff --next <m>` once, with the count that batch printed, instead of waiting again. A held update's line SHALL NOT start a restart.
+While it relays notices, `/autonomous:loop --apply` and `/autonomous:loop-restart` SHALL, after showing a batch that holds a restart line, run `/autonomous:loop-restart --no-handoff --next <m>` once, with the count that batch printed and, when they relay a task loop, `--task <source>:<id>`, instead of waiting again. A held update's line SHALL NOT start a restart.
 
 #### Scenario: Restart line relayed
 
@@ -889,6 +909,11 @@ While it relays notices, `/autonomous:loop --apply` and `/autonomous:loop-restar
 
 - **WHEN** the wait prints a `⚠ update 2.7.0 → 2.8.0 waits for you:` line and `next: 7`
 - **THEN** the agent shows that line and waits again with `--notices 7`
+
+#### Scenario: Restart line of a task loop
+
+- **WHEN** the agent relays the task loop of `linear:DOT-120` and the wait prints a restart line and `next: 7`
+- **THEN** the agent shows that line and runs `/autonomous:loop-restart --no-handoff --next 7 --task linear:DOT-120`
 
 ### Requirement: A new version that does not start
 
