@@ -154,6 +154,11 @@ describe("taskLoopEnd: the rows of design D3", () => {
         expect(end(iteration(TAKEN))).toBe(`${REF} taken by someone else`);
     });
 
+    it("ends on taken when launch's own check found it, with no attempt of the task open", () => {
+        const carriesTaken = launchWaited(`${REF} carries taken`, { waited: "taken" });
+        expect(end(iteration(carriesTaken))).toBe(`${REF} taken by someone else`);
+    });
+
     it("gives the stuck reason of a task with no repository (scenario No repository)", () => {
         const reason = "no repository label names a directory of the workspace";
         expect(end(iteration(launchWaited(reason, { waited: "repository" })))).toBe(
