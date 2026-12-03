@@ -22,7 +22,7 @@
 
 ## 5. Documentation
 
-- [ ] 5.1 Update the README: the label contract section (the advice for work by hand moves from `taken` to `no-loop`, and `taken` is described as the runner's mark), the colour table, the `select` step's exclusions and report, the select step's JSON data (`noLoop` beside `readyToClose`), the supplied task, the `taken` label section, the loop's notices, the external review upgrade note that says to mark a task `taken` to keep it out, and upgrade notes that say to run `/autonomous:run --bootstrap-labels`. Update `commands/loop.md` if it lists notice kinds. Verify with `bun run lint:markdownlint`, `bun run lint:oxfmt` and a read against the specs and `GLOSSARY.md`.
+- [x] 5.1 Update the README: the label contract section (the advice for work by hand moves from `taken` to `no-loop`, and `taken` is described as the runner's mark), the colour table, the `select` step's exclusions and report, the select step's JSON data (`noLoop` beside `readyToClose`), the supplied task, the `taken` label section, the loop's notices, the external review upgrade note that says to mark a task `taken` to keep it out, and upgrade notes that say to run `/autonomous:run --bootstrap-labels`. Update `commands/loop.md` if it lists notice kinds. Verify with `bun run lint:markdownlint`, `bun run lint:oxfmt` and a read against the specs and `GLOSSARY.md`.
 
 ## 6. Integration
 
