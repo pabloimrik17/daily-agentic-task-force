@@ -33,7 +33,7 @@
 
 ## 7. The QA replay
 
-- [ ] 7.1 Accept `wrap-up` attempts in QA comment mode, with the receipt in the attempt's directory; link a wrap-up attempt's QA comment from its logbook entry; accept a scenario on a wrap-up record's entry (design D4). Verify with the QA comment and logbook tests, one per scenario of the qa-evidence delta and of the autonomous-run delta "QA comment preconditions".
+- [x] 7.1 Accept `wrap-up` attempts in QA comment mode, with the receipt in the attempt's directory; link a wrap-up attempt's QA comment from its logbook entry; accept a scenario on a wrap-up record's entry (design D4). Verify with the QA comment and logbook tests, one per scenario of the qa-evidence delta and of the autonomous-run delta "QA comment preconditions".
 
 ## 8. Persist and log modes
 

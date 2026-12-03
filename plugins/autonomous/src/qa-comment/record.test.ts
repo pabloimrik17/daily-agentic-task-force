@@ -8,6 +8,9 @@ import {
     FIX,
     flakyScenario,
     qaRecord as record,
+    REPLAY_HEAD,
+    replayRecord,
+    replayScenario,
     scenario,
     screenshot,
 } from "./test-fixtures.ts";
@@ -448,5 +451,73 @@ describe("A flaky scenario's record holds its failing run and its repeats", () =
         expect(faultsOf(record({ scenarios: [marked] }))).toEqual([
             "$.scenarios[login].evidence[0].failing is only for a flaky scenario's failing run, and this one is failed",
         ]);
+    });
+});
+
+// Spec qa-evidence, "The record of a replay": the rules of a wrap-up attempt's record.
+describe("The record of a replay", () => {
+    const replay = (value: unknown) => parseQaRecord(JSON.stringify(value), FILE, true);
+
+    function replayFaultsOf(value: unknown): string[] {
+        const parsed = replay(value);
+        if (parsed.ok) {
+            throw new Error("expected the replay to be refused");
+        }
+        return parsed.faults;
+    }
+
+    it("Record of a replay: s2 and s5 only, naming the QA comment, the commit it tested and the later commit of each", () => {
+        const parsed = replay(replayRecord());
+        expect(parsed).toEqual({ ok: true, value: replayRecord() });
+        if (!parsed.ok) {
+            return;
+        }
+        expect(parsed.value.scenarios.map(({ id }) => id)).toEqual(["s2", "s5"]);
+        expect(parsed.value.replays).toEqual(replayRecord().replays);
+        expect(parsed.value.commit).toBe(REPLAY_HEAD);
+        expect(parsed.value.scenarios.map(({ changedBy }) => changedBy)).toEqual([[FIX], [FIX]]);
+    });
+
+    it("Replayed scenario with no later commit: the fault names the scenario and the field", () => {
+        const faults = replayFaultsOf(
+            replayRecord({
+                scenarios: [replayScenario("s2", { changedBy: [] }), replayScenario("s5")],
+            }),
+        );
+        expect(faults).toHaveLength(1);
+        expect(faults[0]).toContain("$.scenarios[s2].changedBy");
+        const absent = replayScenario("s2");
+        delete absent.changedBy;
+        expect(replayFaultsOf(replayRecord({ scenarios: [absent] }))).toEqual([
+            expect.stringContaining("$.scenarios[s2].changedBy"),
+        ]);
+    });
+
+    it("Replay that names no QA comment: refused", () => {
+        const { replays: _replays, ...bare } = replayRecord();
+        expect(replayFaultsOf(bare)).toEqual([expect.stringContaining("$.replays is required")]);
+        expect(
+            replayFaultsOf({ ...bare, replays: { comment: "not a url", commit: COMMIT } }),
+        ).toEqual([expect.stringContaining("$.replays.comment must be a URL")]);
+    });
+
+    it("Replay with no scenario: the fault says a skipped replay publishes no QA comment", () => {
+        expect(replayFaultsOf(replayRecord({ scenarios: [] }))).toEqual([
+            expect.stringContaining("a skipped replay publishes no QA comment"),
+        ]);
+    });
+
+    it("Replay that is a QA skip: the same fault", () => {
+        const skipped = replayRecord({
+            scenarios: [],
+            skip: { reason: "not-runnable-here", justification: [], missing: "a browser" },
+        });
+        expect(replayFaultsOf(skipped)).toEqual([
+            expect.stringContaining("a skipped replay publishes no QA comment"),
+        ]);
+    });
+
+    it("A guard reading any attempt's record accepts the replay's fields", () => {
+        expect(parse(replayRecord()).ok).toBe(true);
     });
 });

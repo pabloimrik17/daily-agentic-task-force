@@ -84,6 +84,7 @@ interface QaFinding {
 
 export interface QaScenario {
     id: string;
+    changedBy?: string[]; // a replay only: the later commits that changed its behaviour
     title: string;
     source: string; // where it comes from: an acceptance criterion, the proposal, exploration
     steps: string[];
@@ -104,12 +105,20 @@ export interface QaSkip {
     missing?: string;
 }
 
+// What a replay (a wrap-up attempt's record, design D4) replays: the last QA comment before it, the
+// QA's or an earlier replay's, and the commit that comment tested.
+export interface QaReplays {
+    comment: string; // the URL of that QA comment
+    commit: string; // the commit it tested
+}
+
 export interface QaRecord {
     schema: typeof QA_SCHEMA;
-    commit: string; // the commit tested
+    commit: string; // the commit tested; for a replay, the one it ran on
     base: string; // the merge base
     scenarios: QaScenario[]; // empty for a QA skip
     skip?: QaSkip;
+    replays?: QaReplays; // a replay only
 }
 
 // `faults` holds one entry per fault; `error` is the same, led by the file.
@@ -309,6 +318,7 @@ function steps(parent: Json, path: string): string[] {
 
 const SCENARIO_READERS: Readers = {
     id: (parent, path) => shaped(parent, "id", path, ID, "made of [A-Za-z0-9._-]"),
+    changedBy: (parent, path) => optional(parent, "changedBy", path, commitIds),
     title: (parent, path) => oneLine(parent, "title", path),
     source: (parent, path) => oneLine(parent, "source", path),
     steps,
@@ -548,20 +558,59 @@ function shapeFaults(count: number, skipped: boolean): string[] {
     return count === 0 ? ["$.scenarios must hold at least one scenario unless $.skip is set"] : [];
 }
 
-// Read from the input itself, so that a fault in one scenario does not hide these.
-function crossFaults(parent: Json, skip: QaSkip | undefined): string[] {
+function idsOf(parent: Json): string[] {
     const raw: unknown[] = Array.isArray(parent.scenarios) ? parent.scenarios : [];
-    const ids = raw
+    return raw
         .map((entry) =>
             typeof entry === "object" && entry !== null ? (entry as Json).id : undefined,
         )
         .filter((id): id is string => typeof id === "string");
+}
+
+const NO_REPLAY =
+    "a skipped replay publishes no QA comment: a replay record holds at least one replayed scenario and is no QA skip";
+
+// Spec qa-evidence, "The record of a replay": a replay is no QA skip and holds no empty set of
+// scenarios; it names the QA comment it replays, and for each scenario the later commits that
+// changed its behaviour.
+function replayFaults(parent: Json, scenarios: readonly QaScenario[]): string[] {
+    if ("skip" in parent || (Array.isArray(parent.scenarios) && parent.scenarios.length === 0)) {
+        return [NO_REPLAY];
+    }
     return [
-        ...duplicateIds(ids),
-        ...(Array.isArray(parent.scenarios) ? shapeFaults(raw.length, "skip" in parent) : []),
+        ...("replays" in parent
+            ? []
+            : [
+                  "$.replays is required for a replay: name the QA comment it replays and the commit that comment tested",
+              ]),
+        ...scenarios
+            .filter(({ changedBy }) => (changedBy ?? []).length === 0)
+            .map(
+                ({ id }) =>
+                    `$.scenarios[${id}].changedBy is required for a replayed scenario: name the later commits that changed its behaviour`,
+            ),
+    ];
+}
+
+// What a QA record's shape asks of its scenarios and its skip.
+function shapeOf(parent: Json, skip: QaSkip | undefined): string[] {
+    return [
+        ...(Array.isArray(parent.scenarios)
+            ? shapeFaults(parent.scenarios.length, "skip" in parent)
+            : []),
         ...(skip === undefined ? [] : skipFaults(skip)),
     ];
 }
+
+// Read from the input itself, so that a fault in one scenario does not hide these.
+function crossFaults(parent: Json, skip: QaSkip | undefined): string[] {
+    return [...duplicateIds(idsOf(parent)), ...shapeOf(parent, skip)];
+}
+
+const REPLAYS_READERS: Readers = {
+    comment: (parent, path) => httpUrl(parent, "comment", path),
+    commit: (parent, path) => commitId(parent, "commit", path),
+};
 
 const RECORD_READERS: Readers = {
     schema: (parent, path) => choice(parent, "schema", path, [QA_SCHEMA]),
@@ -573,24 +622,34 @@ const RECORD_READERS: Readers = {
         "skip" in parent
             ? readAs<QaSkip>(parent.skip, `${path}.skip`, SKIP_READERS, faults)
             : undefined,
+    replays: (parent, path, faults) =>
+        "replays" in parent
+            ? readAs<QaReplays>(parent.replays, `${path}.replays`, REPLAYS_READERS, faults)
+            : undefined,
 };
 
-function readRecord(input: unknown, faults: Faults): QaRecord | undefined {
+function readRecord(input: unknown, faults: Faults, replay: boolean): QaRecord | undefined {
     const parent = tried(faults, () => object(input, "$"));
     if (parent === undefined) {
         return undefined;
     }
     const fields = readFields(parent, "$", RECORD_READERS, faults);
-    faults.push(...crossFaults(parent, fields.skip as QaSkip | undefined));
     const { base, scenarios = [] } = fields as Partial<QaRecord>;
+    faults.push(
+        ...(replay
+            ? [...duplicateIds(idsOf(parent)), ...replayFaults(parent, scenarios)]
+            : crossFaults(parent, fields.skip as QaSkip | undefined)),
+    );
     if (base !== undefined) {
         faults.push(...scenarios.flatMap((scenario) => runFaults(scenario, base)));
     }
     return fields as unknown as QaRecord;
 }
 
-// `file` names the record in the error, which lists every fault found.
-export function parseQaRecord(text: string, file: string): QaRecordResult {
+// `file` names the record in the error, which lists every fault found. `replay` holds the record
+// to the rules of a wrap-up attempt's replay; without it a record may still carry the replay's
+// fields, so that a guard reading any attempt's record accepts both.
+export function parseQaRecord(text: string, file: string, replay = false): QaRecordResult {
     let input: unknown;
     try {
         input = JSON.parse(text);
@@ -599,7 +658,7 @@ export function parseQaRecord(text: string, file: string): QaRecordResult {
         return { ok: false, error: fault, faults: [fault] };
     }
     const faults: Faults = [];
-    const value = readRecord(input, faults);
+    const value = readRecord(input, faults, replay);
     return value !== undefined && faults.length === 0
         ? { ok: true, value }
         : { ok: false, error: `${file} is invalid: ${faults.join("; ")}`, faults };

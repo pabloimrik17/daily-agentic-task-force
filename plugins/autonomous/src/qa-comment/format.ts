@@ -13,6 +13,7 @@ import {
     type QaEvidence,
     type QaMock,
     type QaRecord,
+    type QaReplays,
     type QaScenario,
     type QaSkip,
     sameCommit,
@@ -25,6 +26,7 @@ export interface QaCommentInput {
     attempt: string;
     digest: string; // of the exact qa.json bytes
     emoji: string; // the stage's
+    stage?: string; // a `wrap-up` attempt's record is a replay, whose head says what it replays
 }
 
 // A file the body references, which the mode attaches in the one command that posts the comment.
@@ -133,17 +135,46 @@ function counts(scenarios: readonly QaScenario[]): string {
     }).join(SEPARATOR);
 }
 
+// Spec "A replay shows what changed since the QA": what the replay replays, when this is one.
+function replayOf({ record, stage }: QaCommentInput): QaReplays | undefined {
+    return stage === "wrap-up" ? record.replays : undefined;
+}
+
+function title({ record, attempt, emoji }: QaCommentInput, replay?: QaReplays): string {
+    const kind =
+        replay === undefined
+            ? `QA${record.skip === undefined ? "" : " skip"}`
+            : "wrap-up QA replay";
+    return `### ${emoji} ${kind}${SEPARATOR}attempt ${attemptNumber(attempt)}`;
+}
+
 function head(input: QaCommentInput): string[] {
-    const { record, attempt, emoji } = input;
-    const title = `### ${emoji} QA${record.skip === undefined ? "" : " skip"}${SEPARATOR}attempt ${attemptNumber(attempt)}`;
+    const { record } = input;
+    const replay = replayOf(input);
     const base = ranOnBase(record) ? [`base ${code(short(record.base))}`] : [];
-    const tested = [`Commit tested ${code(short(record.commit))}`, ...base];
+    const tested = [
+        `${replay === undefined ? "Commit tested" : "Replay ran on"} ${code(short(record.commit))}`,
+        ...base,
+    ];
     return [
-        title,
+        title(input, replay),
         "",
         tested.join(SEPARATOR),
+        ...(replay === undefined
+            ? []
+            : [
+                  "",
+                  `Replays [the QA comment](${replay.comment}), which tested ${code(short(replay.commit))}`,
+              ]),
         ...(record.skip === undefined ? ["", counts(record.scenarios)] : []),
     ];
+}
+
+// The later commits that changed a replayed scenario's behaviour, in its row and its part.
+function changedIn({ changedBy = [] }: QaScenario): string {
+    return changedBy.length === 0
+        ? ""
+        : `changed in ${changedBy.map((commit) => code(short(commit))).join(", ")}`;
 }
 
 function anchorOf(scenario: QaScenario): string {
@@ -160,13 +191,18 @@ function thumbnail(scenario: QaScenario): string {
     return scenario.evidence.length === 0 ? "none" : `[evidence](#${anchorOf(scenario)})`;
 }
 
+function rowChange(scenario: QaScenario): string {
+    const changed = changedIn(scenario);
+    return changed === "" ? "" : `${SEPARATOR}${changed}`;
+}
+
 function table(scenarios: readonly QaScenario[]): string[] {
     return [
         "| Scenario | Verdict | Evidence |",
         "| --- | --- | --- |",
         ...scenarios.map(
             (scenario) =>
-                `| ${cell(scenario.title)} | ${VERDICT_LABELS[scenario.verdict]} | ${thumbnail(scenario)} |`,
+                `| ${cell(scenario.title)}${rowChange(scenario)} | ${VERDICT_LABELS[scenario.verdict]} | ${thumbnail(scenario)} |`,
         ),
     ];
 }
@@ -320,6 +356,11 @@ function evidenceBlocks(scenario: QaScenario): string[][] {
     ];
 }
 
+function partChange(scenario: QaScenario): string[] {
+    const changed = changedIn(scenario);
+    return changed === "" ? [] : ["", `Behaviour ${changed} since the QA.`];
+}
+
 function scenarioPart(scenario: QaScenario, record: QaRecord): string {
     const notes = noteLines(scenario, record);
     const lines = [
@@ -328,6 +369,7 @@ function scenarioPart(scenario: QaScenario, record: QaRecord): string {
         `#### ${scenario.title}${SEPARATOR}${VERDICT_LABELS[scenario.verdict]}`,
         "",
         `Source: ${scenario.source}`,
+        ...partChange(scenario),
         "",
         "Steps:",
         ...scenario.steps.map((step, index) => `${index + 1}. ${step}`),

@@ -119,7 +119,7 @@ async function check(
             `attempt ${attempt} belongs to the ${record.stage} stage; QA comment mode publishes qa and wrap-up attempts only`,
         );
     }
-    const read = await readQa(dir);
+    const read = await readQa(dir, record.stage === "wrap-up");
     if (!read.ok) {
         return read;
     }
@@ -131,9 +131,13 @@ async function check(
         : open;
 }
 
-// The digest is of the bytes validated, so the marker and the receipt name exactly the record
+// A wrap-up attempt's record is held to the rules of a replay (spec qa-evidence, "The record of a
+// replay"). The digest is of the bytes validated, so the marker and the receipt name exactly the record
 // published.
-async function readQa(dir: string): Promise<Checked<Pick<Ready, "qa" | "digest">>> {
+async function readQa(
+    dir: string,
+    replay: boolean,
+): Promise<Checked<Pick<Ready, "qa" | "digest">>> {
     const file = join(dir, QA_FILE);
     let bytes: Buffer;
     try {
@@ -142,7 +146,7 @@ async function readQa(dir: string): Promise<Checked<Pick<Ready, "qa" | "digest">
         const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
         return refused(missing ? `${file} is missing` : `cannot read ${file}: ${messageOf(error)}`);
     }
-    const parsed = parseQaRecord(bytes.toString("utf8"), file);
+    const parsed = parseQaRecord(bytes.toString("utf8"), file, replay);
     return parsed.ok
         ? { ok: true, value: { qa: parsed.value, digest: digestOf(bytes) } }
         : refused(parsed.error);
@@ -290,6 +294,7 @@ async function prepareBody(
         attempt: record.id,
         digest,
         emoji: stage.emoji,
+        stage: record.stage,
     });
     const files = await statFiles(publishing.dir, attachments);
     const faults = checkLimits({
