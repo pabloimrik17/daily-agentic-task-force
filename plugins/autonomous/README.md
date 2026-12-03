@@ -4275,8 +4275,8 @@ In order, the step:
     **No-loop** comes right after `triage-me`, so no detail or repository of the
     task is read, and it does not make the task stuck. It applies only to the task
     that carries `no-loop`, never to its subtasks. A task that is also taken,
-    marked `triage-me`, incomplete or followed by a task loop keeps that earlier
-    reason. A task in `external-review` that carries it has its pull request left
+    marked `triage-me`, incomplete, followed by a task loop or with an open
+    attempt keeps that earlier reason. A task in `external-review` that carries it has its pull request left
     unread, and a parent in `proposal` that carries it is excluded as no-loop,
     not listed as ready to close. A named launch ignores it (see
     [The supplied task](#the-supplied-task)). With `--apply`, a task in
