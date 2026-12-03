@@ -44,8 +44,9 @@ function detailOf(pass: Pass): string | null {
     return pass.launch.excluded?.detail ?? null;
 }
 
-// A retained attempt keeps `taken`, so launch reports it as taken: the row reads the attempt
-// itself, newly retained or not.
+// Launch reports a supplied task's retained attempt as an `open-attempt` wait, before the `taken`
+// exclusion: the row reads reconcile's attempts instead, so it also catches an attempt retained
+// during this iteration.
 const retained: Row = ({ attempts }) => {
     const found = attempts.find(({ state }) => state === "retained");
     if (found === undefined) {
