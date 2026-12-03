@@ -39,7 +39,7 @@ export const CHANGE_KEY = "change"; // the name of the OpenSpec change the branc
 
 type OpenspecStage = Extract<
     TransitionStage,
-    "proposal" | "implement" | "verify" | "code-review" | "qa" | "external-review"
+    "proposal" | "implement" | "verify" | "code-review" | "qa" | "external-review" | "wrap-up"
 >;
 
 type OpenspecWorkflow = Parameters<typeof findWorkflow>[1];

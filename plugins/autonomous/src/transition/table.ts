@@ -78,6 +78,13 @@ const TRANSITIONS = {
         persisted: "stage summary",
         guarded: true,
     },
+    "wrap-up": {
+        to: "ready-to-merge",
+        asks: "approval",
+        ready: "the wrap-up is ready",
+        persisted: "stage summary",
+        guarded: true,
+    },
     "ready-to-merge": {
         to: null,
         asks: "merge",

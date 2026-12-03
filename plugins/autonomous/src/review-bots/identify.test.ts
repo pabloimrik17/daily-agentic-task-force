@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { renderMarker } from "../publish/markers.ts";
-import { bareLogin, botOf, externalReviewReply } from "./identify.ts";
+import { bareLogin, botOf, externalReviewReply, roundReply } from "./identify.ts";
 import { CONFIG } from "./test-fixtures.ts";
 
 describe("identify", () => {
@@ -29,5 +29,24 @@ describe("identify", () => {
             state: "fixed",
         });
         expect(externalReviewReply(marker("code-review"))).toBeNull();
+        expect(externalReviewReply(marker("wrap-up"))).toBeNull();
+    });
+
+    it("reads a reply of an external review or a wrap-up round with the stage it names", () => {
+        const marker = (stage: string) =>
+            renderMarker({
+                kind: "resolution",
+                attempt: `linear:DOT-7:${stage}:2`,
+                finding: "f1",
+                state: "deferred",
+            });
+        expect(roundReply(marker("wrap-up"))).toEqual({
+            attempt: "linear:DOT-7:wrap-up:2",
+            stage: "wrap-up",
+            state: "deferred",
+        });
+        expect(roundReply(marker("external-review"))?.stage).toBe("external-review");
+        expect(roundReply(marker("wrap-up"), ["external-review"])).toBeNull();
+        expect(roundReply(marker("qa"))).toBeNull();
     });
 });

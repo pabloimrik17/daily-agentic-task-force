@@ -204,7 +204,7 @@ export interface Reviewed {
     persisted?: boolean; // the persistence receipt
     findings?: string | null; // the bytes of findings.json; null writes none
     published?: string | null; // the digest published.json names; null writes none
-    stage?: "code-review" | "qa" | "external-review";
+    stage?: "code-review" | "qa" | "external-review" | "wrap-up";
     attempt?: number;
     quiet?: boolean; // whether the publish receipt marks a quiet round
     // A qa attempt only: the bytes of qa.json and the digest qa-published.json names, by default

@@ -70,6 +70,7 @@ const CONTRACT = [
     "qa",
     "external-review",
     "wrap-up",
+    "ready-to-merge",
     "taken",
 ];
 
@@ -327,9 +328,9 @@ describe("transition mode: Transition mode", () => {
         expect(calls).toEqual(["linear:readTask:DOT-110"]);
     });
 
-    it("Task not in grill-me: in none of grill-me, proposal, implement, verify, code-review, qa, external-review and ready-to-merge, no handoff and exit 3", async () => {
+    it("Task not in grill-me: in none of grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up and ready-to-merge, no handoff and exit 3", async () => {
         const calls: string[] = [];
-        const given = linear(calls, ["personal", "AFK", "wrap-up"]);
+        const given = linear(calls, ["personal", "AFK"]);
 
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
@@ -343,10 +344,10 @@ describe("transition mode: Transition mode", () => {
             source: "linear",
             id: "DOT-110",
             title: "Grill-me stage",
-            labels: ["personal", "AFK", "wrap-up"],
+            labels: ["personal", "AFK"],
         });
         expect(report.reasons).toEqual([
-            "linear DOT-110 is in none of grill-me, proposal, implement, verify, code-review, qa, external-review and ready-to-merge (labels [personal, AFK, wrap-up])",
+            "linear DOT-110 is in none of grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up and ready-to-merge (labels [personal, AFK])",
         ]);
         expect(report).not.toHaveProperty("handoff");
         expect(exitCodeFor(report.outcome)).toBe(3);
@@ -550,7 +551,7 @@ describe("transition mode: Transition mode", () => {
         expect(calls).toEqual(["linear:readTask:DOT-110"]);
     });
 
-    it("--from verify on a task already in wrap-up: in none of the stages, nothing written", async () => {
+    it("--from verify on a task already in wrap-up: refused, naming wrap-up, nothing written", async () => {
         const calls: string[] = [];
         const given = linear(calls, ["personal", "AFK", "wrap-up"]);
 
@@ -563,7 +564,7 @@ describe("transition mode: Transition mode", () => {
 
         expect(report.outcome).toBe("not-evaluable");
         expect(report.reasons).toEqual([
-            "linear DOT-110 is in none of grill-me, proposal, implement, verify, code-review, qa, external-review and ready-to-merge (labels [personal, AFK, wrap-up])",
+            "linear DOT-110 is in wrap-up, not verify (labels [personal, AFK, wrap-up])",
         ]);
         expect(calls).toEqual(["linear:readTask:DOT-110"]);
     });
@@ -945,7 +946,7 @@ describe("transition mode: Transition report", () => {
     });
 
     it("the text of a task in neither stage lists the reason and no handoff", async () => {
-        const given = linear([], ["personal", "AFK", "wrap-up"]);
+        const given = linear([], ["personal", "AFK"]);
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
             modeDeps(given),
@@ -956,9 +957,9 @@ describe("transition mode: Transition report", () => {
             [
                 "autonomous transition — started 2026-11-01T09:00:00.000Z",
                 "outcome: not-evaluable",
-                'task: linear DOT-110 → "Grill-me stage" → labels [personal, AFK, wrap-up]',
+                'task: linear DOT-110 → "Grill-me stage" → labels [personal, AFK]',
                 "reasons:",
-                "  - linear DOT-110 is in none of grill-me, proposal, implement, verify, code-review, qa, external-review and ready-to-merge (labels [personal, AFK, wrap-up])",
+                "  - linear DOT-110 is in none of grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up and ready-to-merge (labels [personal, AFK])",
             ].join("\n"),
         );
     });
@@ -1103,7 +1104,7 @@ describe("transition answers: Transition answers", () => {
         );
 
         const detail =
-            "invalid for the transition: expected one of AFK, HITL, implement, verify, code-review, qa, external-review, wrap-up, merge@<head>, later";
+            "invalid for the transition: expected one of AFK, HITL, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, merge@<head>, later";
         expect(records).toEqual([
             {
                 id: "transition:linear:DOT-110",
@@ -2085,11 +2086,11 @@ describe("transition receipt: The transition waits for the persistence receipt",
     it("a task in none of the stages is reported as such, whatever its attempts hold", async () => {
         const state = await stateWith({});
 
-        const result = await report(linear([], ["personal", "AFK", "wrap-up"]), state);
-        const skipped = await answered(linear([], ["work", "AFK", "wrap-up"]), state);
+        const result = await report(linear([], ["personal", "AFK"]), state);
+        const skipped = await answered(linear([], ["work", "AFK"]), state);
 
         expect(result.reasons).toEqual([
-            "linear DOT-110 is in none of grill-me, proposal, implement, verify, code-review, qa, external-review and ready-to-merge (labels [personal, AFK, wrap-up])",
+            "linear DOT-110 is in none of grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up and ready-to-merge (labels [personal, AFK])",
         ]);
         expect(skipped.status).toBe("skipped");
     });
@@ -4242,5 +4243,263 @@ describe("code-review-stage: The code review leaves the pull request a draft", (
         expect(report).toMatchObject({ outcome: "advance", applied: true, reasons: [] });
         expect(report.task?.labels).toEqual(["personal", "AFK", "qa"]);
         expect(prCalls).not.toContain(`pr ready ${PULL_REQUEST}`);
+    });
+});
+
+// A task in wrap-up whose open attempt published a quiet round, as the stage leaves it.
+function wrapping(source: Source, id: string, reviewed: Reviewed = {}, work: Work = {}) {
+    return reviewing(source, id, { stage: "wrap-up", attempt: 2, quiet: true, ...reviewed }, work);
+}
+
+describe("transition mode: wrap-up", () => {
+    it("AFK task in wrap-up: ready-to-merge replaces wrap-up, applied, no handoff and exit 0", async () => {
+        const calls: string[] = [];
+        const given = linear(calls, ["personal", "AFK", "wrap-up"]);
+        const { state, tools } = await wrapping("linear", "DOT-110");
+
+        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+
+        expect(report).toMatchObject({ outcome: "advance", applied: true, reasons: [] });
+        expect(report.task?.labels).toEqual(["personal", "AFK", "ready-to-merge"]);
+        expect(report).not.toHaveProperty("handoff");
+        expect(exitCodeFor(report.outcome)).toBe(0);
+        expect(writes(calls)).toEqual([
+            "linear:addLabel:DOT-110:ready-to-merge",
+            "linear:removeLabel:DOT-110:wrap-up",
+        ]);
+    });
+
+    it("HITL task in wrap-up: the approval question, nothing written and exit 0", async () => {
+        const calls: string[] = [];
+        const given = linear(calls, ["personal", "HITL", "wrap-up"]);
+        const { state, tools } = await wrapping("linear", "DOT-110");
+
+        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+
+        expect(report).toMatchObject({ outcome: "advance", applied: false, reasons: [] });
+        expect(report.handoff?.questions.map(({ id, options }) => ({ id, options }))).toEqual([
+            {
+                id: APPROVE,
+                options: [
+                    {
+                        label: "Approve",
+                        value: "ready-to-merge",
+                        description: "Move the task to ready-to-merge",
+                    },
+                    { label: "Later", value: null, description: "Leave the task in wrap-up" },
+                ],
+            },
+        ]);
+        expect(exitCodeFor(report.outcome)).toBe(0);
+        expect(calls).toEqual(["linear:readTask:DOT-110"]);
+    });
+
+    it("ready-to-merge not bootstrapped: nothing is written, the reason names --bootstrap-labels and exit 3", async () => {
+        const calls: string[] = [];
+        const given = linear(calls, ["personal", "AFK", "wrap-up"], {
+            labels: LINEAR_LABELS.filter((label) => label.name !== "ready-to-merge"),
+        });
+        const { state, tools } = await wrapping("linear", "DOT-110");
+
+        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+
+        expect(report).toMatchObject({
+            outcome: "not-evaluable",
+            applied: false,
+            reasons: ["ready-to-merge is missing on linear; run --bootstrap-labels"],
+        });
+        expect(exitCodeFor(report.outcome)).toBe(3);
+        expect(writes(calls)).toEqual([]);
+    });
+
+    it("From names wrap-up: a task already in ready-to-merge is refused with its labels and nothing is written", async () => {
+        const calls: string[] = [];
+        const given = linear(calls, ["personal", "AFK", "ready-to-merge"]);
+
+        const report = await runTransition(REF, modeDeps(given), STARTED, "wrap-up");
+
+        expect(report).toMatchObject({ outcome: "not-evaluable", applied: false });
+        expect(report.reasons).toEqual([
+            "linear DOT-110 is in ready-to-merge, not wrap-up (labels [personal, AFK, ready-to-merge])",
+        ]);
+        expect(report).not.toHaveProperty("handoff");
+        expect(exitCodeFor(report.outcome)).toBe(3);
+        expect(calls).toEqual(["linear:readTask:DOT-110"]);
+    });
+
+    it("--from wrap-up names the stage the task is in: the transition is applied", async () => {
+        const given = linear([], ["personal", "AFK", "wrap-up"]);
+        const { state, tools } = await wrapping("linear", "DOT-110");
+
+        const report = await runTransition(
+            REF,
+            modeDeps(given, config(), state, tools),
+            STARTED,
+            "wrap-up",
+        );
+
+        expect(report).toMatchObject({ outcome: "advance", applied: true });
+    });
+});
+
+describe("transition mode: Approval question for wrap-up", () => {
+    it("Wrap-up ready: the question says so and Approve carries ready-to-merge", async () => {
+        const given = trackers([], {
+            linear: [task("linear", "DOT-110", ["personal", "HITL", "wrap-up"])],
+        });
+        const { state, tools } = await wrapping("linear", "DOT-110");
+
+        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const question = report.handoff?.questions[0];
+
+        expect(question?.question.split("\n")[0]).toBe(
+            'linear DOT-110 "Task DOT-110": the wrap-up is ready. Approve it to move the task to ready-to-merge?',
+        );
+        expect(question?.options[0]).toEqual({
+            label: "Approve",
+            value: "ready-to-merge",
+            description: "Move the task to ready-to-merge",
+        });
+    });
+});
+
+describe("transition answers: wrap-up", () => {
+    it("Wrap-up approved: personal, HITL, wrap-up + ready-to-merge → personal, HITL, ready-to-merge", async () => {
+        const calls: string[] = [];
+        const given = linear(calls, ["personal", "HITL", "wrap-up"]);
+        const { state, tools } = await wrapping("linear", "DOT-110");
+
+        const [record] = await transitionHandler(state, tools).answer(
+            [answer(APPROVE, "ready-to-merge")],
+            context(given),
+        );
+
+        expect(record).toEqual({
+            id: APPROVE,
+            labels: ["ready-to-merge"],
+            status: "applied",
+            detail: "added ready-to-merge, removed wrap-up on linear DOT-110, read back",
+        });
+        expect(await labelsOf(given, "linear", "DOT-110")).toEqual([
+            "personal",
+            "HITL",
+            "ready-to-merge",
+        ]);
+    });
+
+    it("an answer other than ready-to-merge for a task in external-review is skipped and nothing is written", async () => {
+        const calls: string[] = [];
+        const given = linear(calls, ["personal", "HITL", "external-review"]);
+
+        const record = await transition(given, APPROVE, "ready-to-merge");
+
+        expect(record).toMatchObject({
+            status: "skipped",
+            detail: "already moved on: stage [external-review]",
+        });
+        expect(writes(calls)).toEqual([]);
+    });
+});
+
+describe("transition: A transition replaces the stage, wrap-up", () => {
+    it("Wrap-up done: personal, HITL, wrap-up → personal, HITL, ready-to-merge, and only wrap-up was removed", async () => {
+        const calls: string[] = [];
+        const given = linear(calls, ["personal", "HITL", "wrap-up"]);
+        const { state, tools } = await wrapping("linear", "DOT-110");
+
+        await transitionHandler(state, tools).answer(
+            [answer(APPROVE, "ready-to-merge")],
+            context(given),
+        );
+
+        expect(writes(calls)).toEqual([
+            "linear:addLabel:DOT-110:ready-to-merge",
+            "linear:removeLabel:DOT-110:wrap-up",
+        ]);
+        expect(await labelsOf(given, "linear", "DOT-110")).toEqual([
+            "personal",
+            "HITL",
+            "ready-to-merge",
+        ]);
+    });
+});
+
+describe("transition: The autonomy decides whether leaving wrap-up needs an answer", () => {
+    it("AFK task: applied with no question, work, AFK, wrap-up → work, AFK, ready-to-merge", async () => {
+        const given = linear([], ["work", "AFK", "wrap-up"]);
+        const { state, tools } = await wrapping("linear", "DOT-110");
+
+        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+
+        expect(report.applied).toBe(true);
+        expect(report).not.toHaveProperty("handoff");
+        expect(await labelsOf(given, "linear", "DOT-110")).toEqual([
+            "work",
+            "AFK",
+            "ready-to-merge",
+        ]);
+    });
+
+    it("HITL task not approved: Later sends no answer, so the task keeps wrap-up and nothing is written", async () => {
+        const calls: string[] = [];
+        const given = linear(calls, ["HITL", "wrap-up"]);
+        const { state, tools } = await wrapping("linear", "DOT-110");
+
+        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const later = report.handoff?.questions[0]?.options.find(
+            (option) => option.label === "Later",
+        );
+
+        expect(later?.value).toBeNull();
+        expect(writes(calls)).toEqual([]);
+        expect(await labelsOf(given, "linear", "DOT-110")).toEqual(["HITL", "wrap-up"]);
+    });
+
+    it("Autonomy missing: personal and wrap-up only, nothing is written and the reason names the missing autonomy", async () => {
+        const calls: string[] = [];
+        const given = linear(calls, ["personal", "wrap-up"]);
+
+        const report = await runTransition(REF, modeDeps(given), STARTED);
+
+        expect(report.reasons).toEqual([
+            "linear DOT-110 in wrap-up has no autonomy: expected one of AFK, HITL",
+        ]);
+        expect(writes(calls)).toEqual([]);
+    });
+
+    it("Autonomy in conflict: personal, AFK, HITL and wrap-up, nothing is written and the reason names the conflict", async () => {
+        const calls: string[] = [];
+        const given = linear(calls, ["personal", "AFK", "HITL", "wrap-up"]);
+
+        const report = await runTransition(REF, modeDeps(given), STARTED);
+
+        expect(report.reasons).toEqual([
+            "linear DOT-110 in wrap-up has conflicting autonomy [AFK, HITL]: expected one of AFK, HITL",
+        ]);
+        expect(writes(calls)).toEqual([]);
+    });
+});
+
+describe("transition receipt: The transition waits for the persistence receipt, wrap-up", () => {
+    it("Wrap-up summary not persisted: nothing is written, the report names the attempt and the receipt, exit 3", async () => {
+        const calls: string[] = [];
+        const given = linear(calls, ["personal", "AFK", "wrap-up"]);
+        const { state, tools, attempt, dir } = await wrapping("linear", "DOT-110", {
+            persisted: false,
+        });
+
+        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+
+        expect(attempt).toBe("linear:DOT-110:wrap-up:2");
+        expect(report).toMatchObject({
+            outcome: "not-evaluable",
+            applied: false,
+            reasons: [
+                `wrap-up attempt ${attempt} has no persistence receipt at ${receiptPath(dir)}; ` +
+                    `persist its stage summary with --apply --persist ${attempt}, or discard the attempt`,
+            ],
+        });
+        expect(exitCodeFor(report.outcome)).toBe(3);
+        expect(calls).toEqual(["linear:readTask:DOT-110"]);
     });
 });
