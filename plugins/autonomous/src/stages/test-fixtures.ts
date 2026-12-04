@@ -4,7 +4,7 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
-import { expect } from "vitest";
+import { expect, onTestFinished } from "vitest";
 
 import { ATTEMPT_SCHEMA, type AttemptId, type AttemptRecord } from "../attempts/record.ts";
 import { fakeSessions, fakeWorkspace } from "../attempts/test-fixtures.ts";
@@ -27,7 +27,8 @@ import { fakeReader, selectContext, workTask } from "../select/test-fixtures.ts"
 import type { StageName, WorkTask } from "../select/types.ts";
 import type { SessionSpec } from "../sessions/manager.ts";
 import { SKILLS_PLUGIN } from "./grill-me/prompt.ts";
-import type { StageEnv, StageId } from "./stage.ts";
+import { STAGES } from "./registry.ts";
+import type { Stage, StageEnv, StageId } from "./stage.ts";
 
 const GIT_TIMEOUT_MS = 120_000;
 
@@ -453,4 +454,19 @@ export function findingThread(
         ],
         ...overrides,
     };
+}
+
+// Every declared stage has an implementation (design D10 of add-wrap-up-stage), so a test of a
+// declared stage this build does not implement takes `id` out of the registry, for that test
+// alone; the registry is restored in its order once the test finishes.
+export function withoutImplementation(id: StageId): void {
+    const stages = STAGES as Map<StageId, Stage>;
+    const registered = [...stages];
+    stages.delete(id);
+    onTestFinished(() => {
+        stages.clear();
+        for (const [key, stage] of registered) {
+            stages.set(key, stage);
+        }
+    });
 }

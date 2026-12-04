@@ -20,7 +20,19 @@ import {
     selectWorkspace,
     type SelectWorkspace,
 } from "./test-fixtures.ts";
-import type { ReviewBotsWait, SelectData, SelectionAnswer } from "./types.ts";
+import type { ReviewBotsWait, SelectData, SelectionAnswer, StageName } from "./types.ts";
+
+// Every declared stage is supported (design D10 of add-wrap-up-stage), so this file's tasks in
+// `wrap-up` stand for tasks in a stage this build does not support.
+const unsupported = vi.hoisted(() => new Set<string>(["wrap-up"]));
+
+vi.mock("./stage.ts", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("./stage.ts")>();
+    return {
+        ...actual,
+        isSupported: (stage: StageName) => !unsupported.has(stage) && actual.isSupported(stage),
+    };
+});
 
 let workspace: SelectWorkspace;
 

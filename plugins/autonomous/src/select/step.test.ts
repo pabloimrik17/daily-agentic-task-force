@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -48,7 +48,26 @@ afterEach(async () => {
     vi.restoreAllMocks();
     await workspace.remove();
 });
-import type { SelectData } from "./types.ts";
+import type { SelectData, StageName } from "./types.ts";
+
+// Every declared stage is supported (design D10 of add-wrap-up-stage), so a test of a stage this
+// build does not support names it here, for that test alone.
+const unsupported = vi.hoisted(() => new Set<string>());
+
+vi.mock("./stage.ts", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("./stage.ts")>();
+    return {
+        ...actual,
+        isSupported: (stage: StageName) => !unsupported.has(stage) && actual.isSupported(stage),
+    };
+});
+
+function notSupported(stage: StageName): void {
+    unsupported.add(stage);
+    onTestFinished(() => {
+        unsupported.delete(stage);
+    });
+}
 
 const EMPTY: SelectData = {
     machineScope: null,
@@ -262,6 +281,7 @@ describe("select: reading the tasks again", () => {
 
 describe("select: outcome", () => {
     it("waits with exit 2 and a count per reason when three are unsupported and one is taken", async () => {
+        notSupported("wrap-up");
         const calls: string[] = [];
         const result = await selectStep.run(
             selectContext({

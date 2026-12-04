@@ -117,7 +117,14 @@ export function contextSection(
 }
 
 interface LogbookSection {
-    name: "Proposal" | "Implementation" | "Verification" | "Code review" | "QA" | "External review";
+    name:
+        | "Proposal"
+        | "Implementation"
+        | "Verification"
+        | "Code review"
+        | "QA"
+        | "External review"
+        | "Wrap-up";
     holds: string;
 }
 

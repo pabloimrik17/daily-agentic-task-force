@@ -12,6 +12,7 @@ import { readyToMergeStage } from "./ready-to-merge/stage.ts";
 import type { Stage, StageId } from "./stage.ts";
 import { testStage } from "./test.ts";
 import { verifyStage } from "./verify/stage.ts";
+import { wrapUpStage } from "./wrap-up/stage.ts";
 
 export const STAGES: ReadonlyMap<StageId, Stage> = new Map([
     [testStage.id, testStage],
@@ -22,6 +23,7 @@ export const STAGES: ReadonlyMap<StageId, Stage> = new Map([
     [codeReviewStage.id, codeReviewStage],
     [qaStage.id, qaStage],
     [externalReviewStage.id, externalReviewStage],
+    [wrapUpStage.id, wrapUpStage],
     [readyToMergeStage.id, readyToMergeStage],
 ]);
 

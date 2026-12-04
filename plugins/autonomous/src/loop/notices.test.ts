@@ -6,6 +6,7 @@ import type { LabelTriageData } from "../label-triage/step.ts";
 import type { MarkRecord } from "../label-triage/write.ts";
 import type { RunReport } from "../report.ts";
 import type { StepResult } from "../runner.ts";
+import { withoutImplementation } from "../stages/test-fixtures.ts";
 import { type StuckEntry, UNREAD_ONCE } from "./files.ts";
 import {
     heldNotice,
@@ -182,6 +183,7 @@ describe("iterationNotices summary line", () => {
     });
 
     it("leaves out the emoji and its space for a stage that declares none", () => {
+        withoutImplementation("wrap-up");
         const steps = [launched("wrap-up", "X-12")];
         expect(summary(report("advance", steps))).toBe(
             "10:40 ▶ launched wrap-up beads:X-12 · next 10:50",
