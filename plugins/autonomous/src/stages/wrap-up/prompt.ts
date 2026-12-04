@@ -128,7 +128,7 @@ const ROUND_STATEMENTS: Record<Shape, (read: WrapUpContext) => string> = {
     archive: () =>
         `The report is quiet, but the change is still active and every task of it is checked: this round archives it, as the section "${ARCHIVE_TITLE}" says, pushes the archive commit and ends as a round that acted, so the checks and the review bots run on the head that holds the archive. The transition waits for a later quiet round.`,
     quiet: () =>
-        "The report is quiet: it holds no open thread, no failed check, no conflict with the base, no decision and no request for changes, and nothing is left to archive. This round is the quiet round, unless the replay of QA scenarios fails or a finding taken from the report's material survives the refutation.",
+        "The report is quiet: it holds no open thread, no failed check, no conflict with the base, no decision and no standing request for changes of a person, and nothing is left to archive. This round is the quiet round, unless the replay of QA scenarios fails or a finding taken from the report's material survives the refutation.",
 };
 
 const roundStatement = ({ read, shape }: Work) => ROUND_STATEMENTS[shape](read);
@@ -326,7 +326,7 @@ const ARCHIVE_RULES: Record<"archived" | "unchecked" | "active", (change: Branch
         unchecked: ({ name, unchecked }) =>
             `Do not archive the change \`${name}\`: these tasks of it are unchecked, ${unchecked.map((task) => `\`${task}\``).join(", ")}. List them in the stage summary and the logbook entry, and say that the person archives the change after the merge.`,
         active: ({ name }) =>
-            `The change \`${name}\` is active and every task of it is checked. The round that leaves nothing open (every finding fixed, dismissed or deferred, no decision left to the person, no finding blocked and no request for changes standing) archives it: run \`openspec archive ${name} --yes\`, and commit what it changes as the round's last commit, after the fixes and the merge, pushed with them in the round's single push. The archive is the only change wrap-up makes to the change and the main specs, and it is made once. A round that pushes it ends as a round that acted, so the checks and the review bots run on the head that holds it; what they report there is the next round's report.`,
+            `The change \`${name}\` is active and every task of it is checked. The round that leaves nothing open (every finding fixed, dismissed or deferred, no decision left to the person, no finding blocked and no standing request for changes of a person) archives it: run \`openspec archive ${name} --yes\`, and commit what it changes as the round's last commit, after the fixes and the merge, pushed with them in the round's single push. The archive is the only change wrap-up makes to the change and the main specs, and it is made once. A round that pushes it ends as a round that acted, so the checks and the review bots run on the head that holds it; what they report there is the next round's report.`,
     };
 
 function archiveKind({ archived, unchecked }: BranchChange): keyof typeof ARCHIVE_RULES {
