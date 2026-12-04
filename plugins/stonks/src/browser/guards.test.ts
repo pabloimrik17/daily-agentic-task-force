@@ -20,6 +20,8 @@ const ACME = "/stocks/us/software/nyse-acme/acme-corp";
 const WNYE = "/stocks/us/media/nyse-wnye/wynne-media";
 const ETF = "/etfs/gb/lse-ffix/fixture-funds";
 const OTHER_ETF = "/etfs/us/nyse-zzzz/other-fund";
+// Pinned as a literal on purpose (design D3): the fake page answers queries by
+// exact selector string, so changing the production selector must fail here.
 const LISTING_LINKS = 'a[href*="/stocks/"], a[href*="/etfs/"]';
 
 class FakeElement {
