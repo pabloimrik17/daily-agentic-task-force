@@ -560,6 +560,9 @@ describe("A person's request for changes is theirs to lift", () => {
         expect(section(text, "Wrap-up")).toContain(
             "never dismiss, re-request or comment on the review itself",
         );
+        expect(section(text, "Wrap-up")).toContain(
+            "A later review of theirs that only comments, or requests changes again, leaves it standing.",
+        );
         expect(section(text, "The report")).toContain(`- \`octocat\`, ${request.url}:`);
     });
 

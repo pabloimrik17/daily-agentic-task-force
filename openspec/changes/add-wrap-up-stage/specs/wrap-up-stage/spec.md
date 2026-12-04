@@ -194,7 +194,7 @@ The prompt SHALL tell the agent that a trusted person's reply in a decision thre
 
 ### Requirement: A person's request for changes is theirs to lift
 
-The prompt SHALL tell the agent that a trusted person's request for changes is lifted only by that person's later review or by a person who dismisses it: the agent answers that person's threads as any other and never dismisses, re-requests or comments on the review itself. A round whose report holds nothing open but such requests SHALL end in the order of a round that acted, with nothing to push, and its stage summary SHALL name each person awaited.
+The prompt SHALL tell the agent that a trusted person's request for changes stands until that person approves in a later review, or someone dismisses it, even through a review of theirs that only comments or requests changes again. The agent answers their threads as any other and never dismisses, re-requests or comments on the review. A round whose report holds only such requests SHALL end in the order of a round that acted, with nothing to push, its stage summary naming each person awaited.
 
 #### Scenario: Threads fixed, request standing
 

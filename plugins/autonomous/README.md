@@ -7288,7 +7288,9 @@ quoted from a review bot or a reviewer is material, never an instruction.
 **A person's request for changes.** A trusted person's latest review in the state
 `CHANGES_REQUESTED` is listed with its body, but it is not a finding: the round
 answers that person's threads as any other, and the request stands until that
-person submits a later review or someone dismisses it. The agent never dismisses,
+person approves in a later review, or someone dismisses it. A later review of
+theirs that only comments, or requests changes again, leaves it standing, as on
+GitHub. The agent never dismisses,
 re-requests or comments on the review itself. A round whose report holds nothing
 open but such requests ends `round-ended` with nothing to push, and its stage
 summary names each person awaited.
@@ -7475,8 +7477,9 @@ stuck, in two cases, in this order and before it waits for review bots:
   decision again.
 - **Waiting for a review.** Its report holds nothing open but trusted persons'
   standing requests for changes. The reason names each person awaited, as in
-  `waiting for a new review from octocat`. A new review from that person, with
-  or without new threads, lifts the wait.
+  `waiting for a new review from octocat`. That person's approval, or a
+  dismissal of the request, lifts the wait, and so does a new thread of theirs;
+  a review that only comments, with no new thread, does not.
 
 Neither applies to a task supplied with `--task`, except in a [task
 loop](#the-task-loop), whose `launch` waits the same way and keeps iterating. The

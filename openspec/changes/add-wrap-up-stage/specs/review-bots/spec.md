@@ -54,7 +54,7 @@ The report of a wrap-up round SHALL also hold: one finding of the reviewer `ci` 
 
 ### Requirement: A person's request for changes in the report of a wrap-up
 
-The report of a wrap-up round SHALL list each trusted person, other than a review bot, whose latest review on the pull request is `CHANGES_REQUESTED`, with its body as quoted material. Such a request SHALL stand until that person submits a later review or someone dismisses it; it is not a finding of its own, and the round answers that person's threads as any other. Reading the pull request's reviews SHALL read each reviewer's association with the repository.
+The report of a wrap-up round SHALL list each trusted person's standing request for changes, review bots aside, with its body as quoted material. Such a request SHALL stand until that person approves in a later review, or someone dismisses it. A later review of theirs that only comments, or requests changes again, leaves it standing. It is not a finding: the round answers that person's threads as any other. Reading the reviews SHALL read each reviewer's association with the repository.
 
 #### Scenario: Collaborator requested changes
 
@@ -63,8 +63,13 @@ The report of a wrap-up round SHALL list each trusted person, other than a revie
 
 #### Scenario: Request lifted by a later review
 
-- **WHEN** that collaborator then submits a review that approves or comments
+- **WHEN** that collaborator then submits a review that approves
 - **THEN** the report lists no request of theirs
+
+#### Scenario: Comment-only review
+
+- **WHEN** that collaborator then submits a review that only comments
+- **THEN** the report still lists their request
 
 #### Scenario: Request dismissed
 
@@ -120,7 +125,7 @@ A human reviewer's thread SHALL be accounted for as answered, and not reported, 
 
 #### Scenario: Person's thread answered, no request standing
 
-- **WHEN** `hubot`'s latest review is `COMMENTED` and the last comment of `hubot`'s thread is the reply of `linear:DOT-121:wrap-up:1` naming the fixing commit
+- **WHEN** `hubot`'s only review is `COMMENTED` and the last comment of `hubot`'s thread is the reply of `linear:DOT-121:wrap-up:1` naming the fixing commit
 - **THEN** the report holds a finding of the reviewer `human` for it
 
 ### Requirement: A review bot's thread is judged twice at most across wrap-up

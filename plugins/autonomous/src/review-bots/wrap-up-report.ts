@@ -100,6 +100,9 @@ export interface WrapUpInput extends ReportInput {
 // Merge states of a pull request that cannot merge as it is: a conflict with the base, or behind it.
 const CONFLICTING = ["DIRTY", "BEHIND"];
 
+// Review states that decide nothing on a pull request: a pending review and one that only comments.
+const UNDECIDED = ["PENDING", "COMMENTED"];
+
 // The answers that account for a finding, as the quiet round reads them (publish/quiet.ts): fixed,
 // refuted, dismissed, settled, or deferred to a created task. Blocked and asked do not.
 const ACCOUNTED = /^(?:fixed in |not published \((?:refuted|dismissed|settled)\)|deferred to )/u;
@@ -346,16 +349,17 @@ function botRequests(input: ReportInput): ReviewBody[] {
     });
 }
 
+// Each author's latest review that decides, as GitHub's latestOpinionatedReviews reads them.
 function latestReviews(reviews: readonly Review[]): Review[] {
     const latest = new Map<string, Review>();
-    for (const review of reviews.filter(({ state }) => state !== "PENDING")) {
+    for (const review of reviews.filter(({ state }) => !UNDECIDED.includes(state))) {
         latest.set(bareLogin(review.author), review);
     }
     return [...latest.values()];
 }
 
-// Each trusted person, no review bot, whose latest review requests changes, in the order of their
-// reviews: a later review of theirs lifts it, and a dismissal leaves it DISMISSED.
+// Each trusted person, no review bot, whose latest review that decides requests changes, in the
+// order of their reviews: only their later approval lifts it, and a dismissal leaves it DISMISSED.
 export function personRequests(reviews: readonly Review[], isBot: IsBot): PersonRequest[] {
     return latestReviews(reviews)
         .filter((review) => review.state === "CHANGES_REQUESTED")

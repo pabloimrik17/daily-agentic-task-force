@@ -249,17 +249,27 @@ describe("A person's request for changes in the report of a wrap-up", () => {
         ]);
     });
 
-    it.each(["APPROVED", "COMMENTED"])(
-        "Request lifted by a later review: a later %s review lists no request of theirs",
-        (state) => {
-            const reviews = [
-                requested("hubot", "COLLABORATOR"),
-                review("hubot", "Better.", { id: "r2", state, association: "COLLABORATOR" }),
-            ];
+    it("Request lifted by a later review: a later approval lists no request of theirs", () => {
+        const reviews = [
+            requested("hubot", "COLLABORATOR"),
+            review("hubot", "Better.", {
+                id: "r2",
+                state: "APPROVED",
+                association: "COLLABORATOR",
+            }),
+        ];
 
-            expect(report({ reviews }).personRequests).toEqual([]);
-        },
-    );
+        expect(report({ reviews }).personRequests).toEqual([]);
+    });
+
+    it("Comment-only review: a later review that only comments leaves the request listed", () => {
+        const reviews = [
+            requested("hubot", "COLLABORATOR"),
+            review("hubot", "Thanks.", { id: "r2", association: "COLLABORATOR" }),
+        ];
+
+        expect(report({ reviews }).personRequests.map(({ author }) => author)).toEqual(["hubot"]);
+    });
 
     it("Request dismissed: a dismissed review lists no request of theirs", () => {
         const reviews = [requested("hubot", "COLLABORATOR", { state: "DISMISSED" })];

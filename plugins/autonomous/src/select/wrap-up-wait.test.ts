@@ -356,7 +356,7 @@ describe("selectCandidates: waiting for your replies in decision threads", () =>
             expect(result).toMatchObject(waitingFor("octocat"));
         });
 
-        it("New review: a later review that only comments lifts the request", async () => {
+        it("Comment-only review: a later review that only comments leaves the task waiting", async () => {
             const { result } = await evaluate({
                 threads: [answeredThread()],
                 reviews: [
@@ -365,7 +365,7 @@ describe("selectCandidates: waiting for your replies in decision threads", () =>
                 ],
             });
 
-            expect(result).toMatchObject(kept_);
+            expect(result).toMatchObject(waitingFor("octocat"));
         });
 
         it("Something else open: a trusted thread nobody answered keeps it a candidate", async () => {
