@@ -614,6 +614,35 @@ describe("Decision threads in the report of a wrap-up", () => {
         expect(result.decisions).toEqual([]);
         expect(result.accounted.map(({ reason }) => reason)).toEqual(["answered"]);
     });
+
+    it("accounts for a resolved decision thread a later round carried out", () => {
+        const done = thread(
+            [
+                comment("greptile-apps", FIRST_LINES.greptileP1),
+                asked(1, "f1"),
+                person("hubot", "fix"),
+                wrapUpReply(2, "f1", "fixed", "fixed in def5678"),
+            ],
+            { resolved: true },
+        );
+        const result = report({ threads: [done] });
+
+        expect(result.decisions).toEqual([]);
+        expect(result.accounted.map(({ reason }) => reason)).toEqual(["resolved"]);
+        expect(result.quiet).toBe(true);
+    });
+
+    it("reads a decision thread resolved by hand with no reply as closed by the person", () => {
+        const closed = thread([comment("greptile-apps", FIRST_LINES.greptileP1), asked(1, "f1")], {
+            resolved: true,
+        });
+        const result = report({ threads: [closed] });
+
+        expect(result.decisions).toEqual([]);
+        expect(result.waiting).toEqual([]);
+        expect(result.accounted.map(({ reason }) => reason)).toEqual(["resolved"]);
+        expect(result.quiet).toBe(true);
+    });
 });
 
 describe("A quiet report of wrap-up", () => {

@@ -253,13 +253,7 @@ function sortOpen(thread: ReviewThread, subject: Subject, ctx: Context, sorted: 
     });
 }
 
-function sortDecided(
-    thread: ReviewThread,
-    decided: Decided,
-    trusted: boolean,
-    ctx: Context,
-    sorted: Sorted,
-): void {
+function sortDecided(thread: ReviewThread, decided: Decided, ctx: Context, sorted: Sorted): void {
     const { option, reason } = optionOf(decided.reply.body, decided.options);
     sorted.decisions.push({
         thread: linkOf(thread),
@@ -272,9 +266,6 @@ function sortDecided(
         comments: trustedOf(thread, ctx.isBot).map(quoted),
         leftOut: untrustedLinks(thread, ctx.isBot),
     });
-    if (!trusted) {
-        sorted.leftOut.push(linkOf(thread));
-    }
 }
 
 // The subject of a thread a trusted author started or a trusted person adopted; null for an
@@ -287,6 +278,12 @@ function trustedSubject(thread: ReviewThread, first: ThreadComment, ctx: Context
     return adoption === null ? null : adoptedSubject(thread, adoption, ctx);
 }
 
+// The reply that adopted the thread is carried out as its finding, not as a decision.
+function decisionOf(thread: ReviewThread, subject: Subject | null, isBot: IsBot): Decided | null {
+    const decided = decidedIn(thread, isBot);
+    return decided !== null && decided.reply.url !== subject?.statement.url ? decided : null;
+}
+
 function sortUnresolved(
     thread: ReviewThread,
     first: ThreadComment,
@@ -294,10 +291,12 @@ function sortUnresolved(
     sorted: Sorted,
 ): void {
     const subject = trustedSubject(thread, first, ctx);
-    const decided = decidedIn(thread, ctx.isBot);
-    // The reply that adopted the thread is carried out as its finding, not as a decision.
-    if (decided !== null && decided.reply.url !== subject?.statement.url) {
-        sortDecided(thread, decided, subject !== null, ctx, sorted);
+    const decided = decisionOf(thread, subject, ctx.isBot);
+    if (decided !== null) {
+        sortDecided(thread, decided, ctx, sorted);
+        if (subject === null) {
+            sorted.leftOut.push(linkOf(thread));
+        }
         return;
     }
     const pending = ctx.waiting.has(thread.id);
@@ -318,6 +317,13 @@ function sortThread(thread: ReviewThread, ctx: Context, sorted: Sorted): void {
     }
     if (!thread.resolved) {
         sortUnresolved(thread, first, ctx, sorted);
+        return;
+    }
+    // Resolving a decision thread by hand closes it only when no trusted person replied: a reply
+    // stays the decision until a round's reply carries it out.
+    const decided = decisionOf(thread, trustedSubject(thread, first, ctx), ctx.isBot);
+    if (decided !== null) {
+        sortDecided(thread, decided, ctx, sorted);
         return;
     }
     if (trustedComment(first, ctx.isBot)) {
