@@ -197,6 +197,44 @@ describe("readBranchChange", () => {
         expect(read.ok && read.value?.unchecked).toEqual(["2.1 After the merge"]);
     });
 
+    it("Change with loosely written task lines: the unchecked ones are listed as OpenSpec counts them", async () => {
+        write("openspec/changes/add-export/proposal.md");
+        write(
+            "openspec/changes/add-export/tasks.md",
+            [
+                "-[ ] tight",
+                "-  [ ] wide",
+                "-\t[ ] tab",
+                "- [] empty box",
+                "- [  ] padded box",
+                "- [ ]",
+                "- [~] partial",
+                "- [ ] crlf\r",
+                "- [x] done",
+                "- [ ](./link.md)",
+                "- [A](./link.md)",
+                "- [Some doc](./doc.md)",
+                "",
+            ].join("\n"),
+        );
+        commit("propose");
+        push();
+
+        const read = await readBranchChange(git, lookup());
+
+        expect(read.ok && read.value?.unchecked).toEqual([
+            "tight",
+            "wide",
+            "tab",
+            "empty box",
+            "padded box",
+            "- [ ]",
+            "partial",
+            "crlf",
+            "(./link.md)",
+        ]);
+    });
+
     it("Change without a tasks.md: it has no unchecked task", async () => {
         write("openspec/changes/add-export/proposal.md");
         commit("propose");

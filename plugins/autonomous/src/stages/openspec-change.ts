@@ -118,12 +118,20 @@ function addedChanges(paths: string): AddedChange[] {
     return [...changes.values()];
 }
 
-const UNCHECKED = /^\s*- \[ \] (.+)$/;
+// OpenSpec's TASK_LINE_PATTERN (task-progress.js), so the reader lists the task lines it counts:
+// any CommonMark list marker, a loose checkbox, and a description that may be empty. Group 1 is
+// the checkbox mark: only `x`/`X` is done, any other mark (or none) is unchecked. The mark's
+// `\s*([^\]\s]?)\s*` is split for the linter. `.` stops before a CRLF's `\r`.
+const TASK_LINE = /^\s*(?:[-*+]|\d{1,9}[.)])\s*\[(?:\s*(?:([^\]\s])\s*)?\](?![([])|\s+\])\s*(.*)/;
 
 function uncheckedTasks(tasks: string): string[] {
     return tasks.split("\n").flatMap((line) => {
-        const text = UNCHECKED.exec(line)?.[1]?.trim();
-        return text === undefined ? [] : [text];
+        const match = TASK_LINE.exec(line);
+        if (match === null || (match[1] ?? "").toLowerCase() === "x") {
+            return [];
+        }
+        // A task without a description is listed as its own line.
+        return [match[2]?.trim() || line.trim()];
     });
 }
 
