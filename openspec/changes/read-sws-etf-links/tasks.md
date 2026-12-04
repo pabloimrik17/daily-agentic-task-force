@@ -11,8 +11,8 @@
 
 ## 2. Collect /etfs/ links in the browser
 
-- [ ] 2.1 Define one link selector, `a[href*="/stocks/"], a[href*="/etfs/"]`, as a constant in `plugins/stonks/src/browser/`, and use it in the SWS portfolio collector (`plugins/stonks/src/browser/sws-portfolio.ts`), keeping the footer, nav and header exclusion (design D3). Update the collector's header comment. In `plugins/stonks/src/browser/guards.test.ts`, replace the pinned `STOCK_LINKS` with the new string, and add an `/etfs/` holding to `swsPortfolioPage` and an `/etfs/` link to its footer. Verify that the `sws-portfolio` describe block collects the `/etfs/` holding and not the footer's `/etfs/` link.
-- [ ] 2.2 Use the same constant in `plugins/stonks/src/browser/watchlist.ts`, in the shared `ROWS` definition, the per-row link in `COLLECT` and the row-menu path guard, and update the `ROWS` doc comment ("each stock link"). Verify in `plugins/stonks/src/browser/guards.test.ts`:
+- [x] 2.1 Define one link selector, `a[href*="/stocks/"], a[href*="/etfs/"]`, as a constant in `plugins/stonks/src/browser/`, and use it in the SWS portfolio collector (`plugins/stonks/src/browser/sws-portfolio.ts`), keeping the footer, nav and header exclusion (design D3). Update the collector's header comment. In `plugins/stonks/src/browser/guards.test.ts`, replace the pinned `STOCK_LINKS` with the new string, and add an `/etfs/` holding to `swsPortfolioPage` and an `/etfs/` link to its footer. Verify that the `sws-portfolio` describe block collects the `/etfs/` holding and not the footer's `/etfs/` link.
+- [x] 2.2 Use the same constant in `plugins/stonks/src/browser/watchlist.ts`, in the shared `ROWS` definition, the per-row link in `COLLECT` and the row-menu path guard, and update the `ROWS` doc comment ("each stock link"). Verify in `plugins/stonks/src/browser/guards.test.ts`:
     - the watchlist collector returns a row linked under `/etfs/` with its href;
     - `watchlist-row-menu` opens the menu of a row linked to an `/etfs/` path, and dispatches nothing when that row links elsewhere.
 

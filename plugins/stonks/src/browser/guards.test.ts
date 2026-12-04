@@ -6,7 +6,7 @@ import { parseListing } from "../ticker.ts";
 import { carteraVivaCollector } from "./cartera-viva.ts";
 import { clickRowAction } from "./dropdown.ts";
 import { swsPortfolioCollector } from "./sws-portfolio.ts";
-import { removeFromMenuAction, watchlistRowMenuAction } from "./watchlist.ts";
+import { removeFromMenuAction, watchlistCollector, watchlistRowMenuAction } from "./watchlist.ts";
 
 // The row actions act on an index from an earlier read, so each checks that
 // the row still shows what the engine chose before it dispatches anything,
@@ -18,7 +18,9 @@ const ORIGIN = "https://simplywall.st";
 const HOOL = "/stocks/us/tech/nasdaq-hool/hoolihan-systems";
 const ACME = "/stocks/us/software/nyse-acme/acme-corp";
 const WNYE = "/stocks/us/media/nyse-wnye/wynne-media";
-const STOCK_LINKS = 'a[href*="/stocks/"]';
+const ETF = "/etfs/gb/lse-ffix/fixture-funds";
+const OTHER_ETF = "/etfs/us/nyse-zzzz/other-fund";
+const LISTING_LINKS = 'a[href*="/stocks/"], a[href*="/etfs/"]';
 
 class FakeElement {
     readonly events: string[] = [];
@@ -111,12 +113,12 @@ function watchlistPage(hrefs: string[]) {
         anchor.parentElement = new FakeElement(
             {},
             "",
-            { [STOCK_LINKS]: [anchor], 'button[aria-label="More Options"]': [button] },
+            { [LISTING_LINKS]: [anchor], 'button[aria-label="More Options"]': [button] },
             "tr",
         );
         return button;
     });
-    return { buttons, page: { [STOCK_LINKS]: anchors } };
+    return { buttons, page: { [LISTING_LINKS]: anchors } };
 }
 
 /** Search results, one per symbol, each with the label a selection clicks. */
@@ -189,16 +191,26 @@ function carteraVivaPage(card: string[], closed: string[]): Record<string, FakeE
  */
 function swsPortfolioPage(container: "table" | "ul"): Record<string, FakeElement[]> {
     const holding = new FakeElement({ href: HOOL }, "HOOL", {}, "a");
-    const holdings = new FakeElement({}, "HOOL", { [STOCK_LINKS]: [holding] }, container);
+    const fund = new FakeElement({ href: ETF }, "FFIX", {}, "a");
+    const holdings = new FakeElement(
+        {},
+        "HOOL FFIX",
+        { [LISTING_LINKS]: [holding, fund] },
+        container,
+    );
     const trending = new FakeElement({ href: WNYE }, "WNYE", {}, "a");
+    const trendingFund = new FakeElement({ href: OTHER_ETF }, "ZZZZ", {}, "a");
     holding.parentElement = holdings;
-    trending.parentElement = new FakeElement({}, "Trending today: WNYE", {}, "footer");
-    const links = [holding, trending];
-    const text = "My Portfolio\n1 holding\nHOOL\nTrending today: WNYE";
+    fund.parentElement = holdings;
+    const footer = new FakeElement({}, "Trending today: WNYE ZZZZ", {}, "footer");
+    trending.parentElement = footer;
+    trendingFund.parentElement = footer;
+    const links = [holding, fund, trending, trendingFund];
+    const text = "My Portfolio\n2 holdings\nHOOL\nFFIX\nTrending today: WNYE ZZZZ";
     return {
-        body: [new FakeElement({}, text, { [STOCK_LINKS]: links }, "body")],
+        body: [new FakeElement({}, text, { [LISTING_LINKS]: links }, "body")],
         "table, [role=table], [role=grid]": container === "table" ? [holdings] : [],
-        [STOCK_LINKS]: links,
+        [LISTING_LINKS]: links,
     };
 }
 
@@ -224,6 +236,40 @@ describe("watchlist-row-menu", () => {
             reason: `the row links to ${ACME}, not ${HOOL}`,
         });
         expect(buttons.flatMap((button) => button.events)).toEqual([]);
+    });
+});
+
+describe("watchlist-row-menu on an ETF row", () => {
+    it("opens the menu of the row that links to the expected /etfs/ path", () => {
+        const { buttons, page } = watchlistPage([ACME, ETF]);
+        const answer = run(watchlistRowMenuAction(RUN, 1, ETF), page);
+        expect(answer.data).toEqual({ done: true });
+        expect(buttons[1]?.events).toHaveLength(5);
+    });
+
+    it("dispatches nothing when the /etfs/ row links elsewhere", () => {
+        const { buttons, page } = watchlistPage([ETF]);
+        const answer = run(watchlistRowMenuAction(RUN, 0, OTHER_ETF), page);
+        expect(answer.data).toEqual({
+            done: false,
+            reason: `the row links to ${ETF}, not ${OTHER_ETF}`,
+        });
+        expect(buttons.flatMap((button) => button.events)).toEqual([]);
+    });
+});
+
+describe("watchlist", () => {
+    it("collects a row linked under /etfs/ with its href", () => {
+        const { page } = watchlistPage([ACME, ETF]);
+        const answer = run(watchlistCollector(RUN), page);
+        expect(answer.data).toEqual({
+            title: null,
+            counter: null,
+            rows: [
+                { href: ACME, text: "", uniqueSymbol: null },
+                { href: ETF, text: "", uniqueSymbol: null },
+            ],
+        });
     });
 });
 
@@ -291,9 +337,13 @@ describe("sws-portfolio", () => {
         );
         expect(answer.data).toEqual({
             path: PORTFOLIO,
-            count: 1,
-            links: [{ href: HOOL, text: "HOOL" }],
+            count: 2,
+            links: [
+                { href: HOOL, text: "HOOL" },
+                { href: ETF, text: "FFIX" },
+            ],
         });
         expect(JSON.stringify(answer.data)).not.toContain("WNYE");
+        expect(JSON.stringify(answer.data)).not.toContain(OTHER_ETF);
     });
 });
