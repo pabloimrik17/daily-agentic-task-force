@@ -191,6 +191,7 @@ export interface PullRequestFacts {
     threads?: ReviewThread[];
     reviews?: Review[];
     mergeState?: string; // the merge state GitHub reports; CLEAN when absent
+    failing?: Partial<Record<"threads" | "reviews" | "state" | "checkRuns", string>>; // reads that fail with it
 }
 
 function anyOf(
@@ -220,6 +221,13 @@ export function fakePullRequests(
         calls.push(call);
         return Promise.resolve(value);
     };
+    const failed = <T>(
+        read: keyof NonNullable<PullRequestFacts["failing"]>,
+        value: T,
+    ): Result<T> => {
+        const error = facts.failing?.[read];
+        return error === undefined ? { ok: true, value } : { ok: false, error };
+    };
     const found = facts.found === undefined ? PULL_REQUEST : facts.found;
     const port: Partial<PullRequests> = {
         find: (branch) =>
@@ -231,17 +239,20 @@ export function fakePullRequests(
             ),
         findAny: (branch) => answer(`pr findAny ${branch}`, anyOf(facts.any, found)),
         state: (number) =>
-            answer(`pr state ${number}`, {
-                ok: true,
-                value: prState({
-                    draft,
-                    readyAt,
-                    head: { sha: HEAD, committedAt: COMMITTED },
-                    ...(facts.mergeState === undefined
-                        ? {}
-                        : { mergeStateStatus: facts.mergeState }),
-                }),
-            }),
+            answer(
+                `pr state ${number}`,
+                failed(
+                    "state",
+                    prState({
+                        draft,
+                        readyAt,
+                        head: { sha: HEAD, committedAt: COMMITTED },
+                        ...(facts.mergeState === undefined
+                            ? {}
+                            : { mergeStateStatus: facts.mergeState }),
+                    }),
+                ),
+            ),
         ready: (number) => {
             if (facts.readyError !== undefined) {
                 return answer(`pr ready ${number}`, { ok: false, error: facts.readyError });
@@ -251,11 +262,9 @@ export function fakePullRequests(
             return answer(`pr ready ${number}`, { ok: true, value: undefined });
         },
         checkRuns: (sha) =>
-            answer(`pr checkRuns ${sha}`, { ok: true, value: facts.checkRuns ?? [] }),
-        threads: (number) =>
-            answer(`pr threads ${number}`, { ok: true, value: facts.threads ?? [] }),
-        reviews: (number) =>
-            answer(`pr reviews ${number}`, { ok: true, value: facts.reviews ?? [] }),
+            answer(`pr checkRuns ${sha}`, failed("checkRuns", facts.checkRuns ?? [])),
+        threads: (number) => answer(`pr threads ${number}`, failed("threads", facts.threads ?? [])),
+        reviews: (number) => answer(`pr reviews ${number}`, failed("reviews", facts.reviews ?? [])),
     };
     return () => port as PullRequests;
 }

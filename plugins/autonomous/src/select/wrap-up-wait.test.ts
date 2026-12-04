@@ -200,7 +200,7 @@ describe("selectCandidates: waiting for your replies in decision threads", () =>
         expect(result).toMatchObject(kept_);
     });
 
-    it("excludes a task whose threads cannot be read, with the error", async () => {
+    it("excludes a task whose pull request cannot be found, with the error", async () => {
         const { result } = await evaluate({ found: null });
 
         expect(result).toMatchObject(
@@ -209,6 +209,31 @@ describe("selectCandidates: waiting for your replies in decision threads", () =>
             ),
         );
     });
+
+    it.each([
+        ["review threads", "threads"],
+        ["reviews", "reviews"],
+        ["state", "state"],
+        ["check runs", "checkRuns"],
+    ] as const)(
+        "excludes a task whose %s cannot be read, with the error, not stuck",
+        async (what, read) => {
+            const requested = review("octocat", "Needs work.", {
+                state: "CHANGES_REQUESTED",
+                association: "OWNER",
+            });
+            const { result } = await evaluate({
+                reviews: [requested],
+                failing: { [read]: "rate limited" },
+            });
+
+            expect(result).toMatchObject(
+                excludedAs(
+                    `waiting for your replies: cannot read the ${what} of pull request #12: rate limited`,
+                ),
+            );
+        },
+    );
 
     it("reads no pull request for a task in another stage", async () => {
         const implement = workTask("linear", "DOT-7", ["personal", "AFK", "implement"]);
