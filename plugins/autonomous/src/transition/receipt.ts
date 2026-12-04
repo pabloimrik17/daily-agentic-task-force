@@ -30,6 +30,7 @@ import {
     qaCommentState,
 } from "../qa-comment/receipt.ts";
 import { parseQaRecord } from "../qa-comment/record.ts";
+import type { PullRequestState } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
 import { type TransitionStage, transitionRow } from "./table.ts";
 
@@ -112,6 +113,38 @@ export function unpublishedReasons(
         return receipt.ok
             ? { ok: true, value: await unpublished({ stage, attempt, dir }, receipt.value, quiet) }
             : receipt;
+    });
+}
+
+// The head commit of a pull request by its number; null when the pull request is no longer open.
+export type HeadOf = (pullRequest: number) => Promise<Result<PullRequestState["head"] | null>>;
+
+// Spec wrap-up-stage, "The archive push is reviewed like any other": a quiet round published before
+// the head commit was committed did not read that head, so the transition waits for a later one. A
+// missing, unreadable or not quiet receipt is `unpublishedReasons`'s to report.
+export function quietBeforeHeadReasons(
+    state: string,
+    ref: TaskRef,
+    stage: TransitionStage,
+    headOf: HeadOf,
+): Promise<Result<string[]>> {
+    return openReasons(state, ref, stage, async (attempt, dir) => {
+        const receipt = await readPublishReceipt(dir);
+        if (!receipt.ok || receipt.value === null || !isQuietReceipt(receipt.value)) {
+            return { ok: true, value: null };
+        }
+        const { pullRequest, publishedAt } = receipt.value;
+        const head = await headOf(pullRequest.number);
+        if (!head.ok || head.value === null) {
+            return head.ok ? { ok: true, value: null } : head;
+        }
+        return {
+            ok: true,
+            value:
+                Date.parse(head.value.committedAt) > Date.parse(publishedAt)
+                    ? `${stage} attempt ${attempt} has a quiet round's publish receipt at ${join(dir, PUBLISH_RECEIPT_FILE)} published before the head commit ${head.value.sha} of pull request #${pullRequest.number} was committed, so the quiet round did not read that head; leave the task to its next round, or discard the attempt`
+                    : null,
+        };
     });
 }
 

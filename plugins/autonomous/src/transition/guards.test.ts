@@ -728,6 +728,7 @@ describe("guards: Leaving wrap-up needs a quiet round and the merge guards", () 
 
         expect(reasons).toEqual([]);
         expect(calls.filter((call) => call.startsWith("pr "))).toEqual([
+            "pr state 7",
             `pr findAny ${BRANCH}`,
             "pr state 7",
             "pr checkRuns 0ddba11",

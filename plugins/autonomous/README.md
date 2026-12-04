@@ -2059,6 +2059,9 @@ autonomy, when:
   refuse it);
 - an open attempt of the stage has no publish receipt, has one whose digest is
   not its record's, or has one that is not a quiet round's;
+- an open attempt's quiet round was published before the open pull request's
+  head commit was committed, so it did not read that head: the archive push waits
+  for a later quiet round;
 - the [merge guards](#the-merge-guards) of ready to merge fail or cannot be read:
   a draft pull request, a base branch that requires a merge queue, a failed or
   running check of the head commit (which holds the archive), an unresolved

@@ -27,7 +27,12 @@ import {
     findBranchChange,
     readBranchChange,
 } from "../stages/openspec-change.ts";
-import { uncommentedReasons, unpublishedReasons } from "./receipt.ts";
+import {
+    type HeadOf,
+    quietBeforeHeadReasons,
+    uncommentedReasons,
+    unpublishedReasons,
+} from "./receipt.ts";
 import { type TransitionStage, transitionRow } from "./table.ts";
 
 export interface GuardTools {
@@ -100,12 +105,28 @@ async function wrapUpGuards(
     state: string,
     tools: GuardTools,
 ): Promise<string[]> {
+    const headOf = openHead(tools.pullRequests(workspace.path));
     return [
         ...reasonsOf(await unpublishedReasons(state, ref, "wrap-up", true)),
+        ...reasonsOf(await quietBeforeHeadReasons(state, ref, "wrap-up", headOf)),
         ...reasonsOf(await uncommentedReasons(state, ref, "wrap-up")),
         ...(await mergeReasons(workspace, tools)),
     ];
 }
+
+// A pull request already merged has no head left to review, as `mergeReasons` passes it.
+const openHead =
+    (pullRequests: PullRequests): HeadOf =>
+    async (number) => {
+        const read = await pullRequests.state(number);
+        if (!read.ok) {
+            return {
+                ok: false,
+                error: `cannot read the state of pull request #${number}: ${read.error}`,
+            };
+        }
+        return { ok: true, value: read.value.state === "OPEN" ? read.value.head : null };
+    };
 
 // A pull request already merged passes: ready to merge finishes such a task.
 async function mergeReasons(
