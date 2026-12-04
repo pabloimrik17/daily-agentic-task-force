@@ -243,8 +243,7 @@ async function repositoryExclusion(
 }
 
 // Design D5: after split and the repository checks, so only a task that would otherwise be a
-// candidate pays the GitHub reads. A task in wrap-up waits for them as in external review (design
-// D1 of add-wrap-up-stage).
+// candidate pays the GitHub reads. A task in wrap-up waits for them as in external review.
 const WAITING_STAGES: readonly StageName[] = ["external-review", "wrap-up"];
 
 async function reviewBotsWait(
@@ -276,7 +275,6 @@ function mergeVerdict(verdict: MergeVerdict | null): ExclusionVerdict | null {
         : { reason: "asked-later", until: verdict.until.toISOString() };
 }
 
-// Design D3 of add-wrap-up-stage: the replies in the decision threads, then a person's review.
 async function wrapUpExclusion(
     { task, stage }: Candidate,
     { wrapUp }: CandidateDeps,
@@ -284,8 +282,7 @@ async function wrapUpExclusion(
     return stage === "wrap-up" && wrapUp !== undefined ? wrapUp(task) : null;
 }
 
-// What a task of a stage may be waiting for after the repository checks: a person in wrap-up, the
-// review bots, or the merge decision. Only a task that would otherwise be a candidate pays the reads.
+// Only a task that would otherwise be a candidate pays the reads.
 async function stageWait(
     found: Candidate,
     deps: CandidateDeps,

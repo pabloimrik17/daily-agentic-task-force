@@ -247,8 +247,7 @@ function fixedAttempt(marker: Marker, body: string, stage: RoundStage): string |
     return fixed ? marker.attempt : null;
 }
 
-// Distinct attempts of `stage`, never an attempt's number: a discarded attempt raises it without a
-// round. Each stage counts its own rounds (design D1 of add-wrap-up-stage).
+// Distinct attempts of `stage`, never an attempt's number: a discarded attempt raises it without a round.
 export function fixedRounds(threads: readonly ReviewThread[], stage: RoundStage = STAGE): number {
     const attempts = new Set<string>();
     for (const { body } of threads.flatMap(({ comments }) => comments)) {

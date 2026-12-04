@@ -1,4 +1,4 @@
-// Finds the OpenSpec change a branch adds (design D3, and D5 of the wrap-up stage), with git alone: the pull request's
+// Finds the OpenSpec change a branch adds, with git alone: the pull request's
 // file list from `gh` is capped, and git sees the same diff without the cap.
 
 import type { Exec } from "../exec.ts";
@@ -12,7 +12,6 @@ export interface ChangeLookup {
 
 const CHANGES_DIR = "openspec/changes/";
 
-// The OpenSpec change a branch adds, active or archived on it.
 export interface BranchChange {
     name: string;
     archived: boolean; // it sits under `openspec/changes/archive/`

@@ -1,7 +1,5 @@
-// Spec external-review-stage, "External review prerequisites" and "What the prerequisites read
-// reaches the prompt"; design D5, D7 and D9. The read is selection's wait (review-bots/read.ts), so a
-// launch by hand with `--task` waits for what a selected task waits for. Wrap-up waits the same way
-// (design D1 of add-wrap-up-stage), reading its own report.
+// The read is selection's wait (review-bots/read.ts), so a launch by hand with `--task` waits for
+// what a selected task waits for. Wrap-up waits the same way, reading its own report.
 
 import type { BotStatus } from "../../review-bots/classify.ts";
 import type { RoundStage } from "../../review-bots/identify.ts";

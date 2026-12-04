@@ -1,7 +1,4 @@
-// The wait for the review bots (spec work-selection, "Waiting for review bots"; spec review-bots,
-// "The pull request of a task in external-review or wrap-up", "A draft pull request in
-// external-review is marked ready" and "A draft pull request in wrap-up waits"; design D5). The
-// pull request is found as the transition guards find it.
+// The wait for the review bots. The pull request is found as the transition guards find it.
 
 import { plural } from "../label-triage/render.ts";
 import type {
@@ -29,7 +26,7 @@ interface WaitDeps {
     now: Date;
 }
 
-// Null when the task's pull request is settled. `stage`: the stage the task is selected for.
+// Null when the task's pull request is settled.
 export type ReviewBotsCheck = (task: WorkTask, stage?: StageName) => Promise<ReviewBotsWait | null>;
 
 interface Found {
@@ -130,9 +127,7 @@ export function reviewBotsCheck(deps: WaitDeps): ReviewBotsCheck {
     };
 }
 
-// The waits of a task in wrap-up on a person (spec work-selection, "A task waiting for replies in
-// its decision threads is excluded" and "A task waiting for a person's review is excluded"; design
-// D2, D3 of add-wrap-up-stage). Null when nothing is waited for.
+// The waits of a task in wrap-up on a person. Null when nothing is waited for.
 export type WrapUpCheck = (task: WorkTask) => Promise<ExclusionVerdict | null>;
 
 type WrapUpDeps = Pick<WaitDeps, "state" | "pullRequests"> & { bots: readonly ReviewBot[] };

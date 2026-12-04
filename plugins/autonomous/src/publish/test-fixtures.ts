@@ -53,7 +53,7 @@ export function doubt(overrides: Partial<DoubtEntry> = {}): DoubtEntry {
     };
 }
 
-// A decision left to the person on a finding refuted twice (design D3 of add-wrap-up-stage).
+// A decision left to the person on a finding refuted twice.
 export const DECISION: Decision = {
     options: [
         { word: "fix", text: "Fix it in the next round." },
@@ -75,8 +75,7 @@ export function decided(overrides: Partial<FindingEntry> = {}): FindingEntry {
     });
 }
 
-// A Pullfrog finding whose decision the person made, dismissed on it (design D3 of
-// add-wrap-up-stage).
+// A Pullfrog finding whose decision the person made, dismissed on it.
 export function carried(
     chosen: CarriedDecision,
     overrides: Partial<FindingEntry> = {},

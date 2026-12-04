@@ -1,9 +1,7 @@
-// The quiet round of an external review or a wrap-up (spec finding-threads, "The quiet round
-// resolves the answered threads", "The quiet round dismisses a review bot's request for changes"
-// and "The receipt records a quiet round"; design D12 of add-external-review-stage, D1 of
-// add-wrap-up-stage). After the record's entries are read back, it resolves the threads a round of
-// either stage answered for good, dismisses the request for changes of each review bot left with
-// no open thread, and reads both back; the receipt is written only after that. It never approves.
+// The quiet round of an external review or a wrap-up. After the record's entries are read back, it
+// resolves the threads a round of either stage answered for good, dismisses the request for changes of
+// each review bot left with no open thread, and reads both back; the receipt is written only after that.
+// It never approves.
 
 import type { PullRequests, Review, ReviewThread } from "../pull-request/port.ts";
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
@@ -19,8 +17,7 @@ export interface QuietRound {
     port: PullRequests;
     number: number; // the pull request's
     bots: readonly ReviewBot[];
-    // A wrap-up reads past the comments of untrusted authors (spec finding-threads, "Comments of
-    // untrusted authors do not hold a wrap-up thread open"); an external review reads every one.
+    // A wrap-up reads past the comments of untrusted authors; an external review reads every one.
     trustedOnly: boolean;
     report: PublishReport;
     wait?: Wait | undefined;
@@ -45,15 +42,11 @@ const FIXED = /^fixed in /u;
 
 const urlOf = (thread: ReviewThread) => thread.comments[0]?.url ?? "";
 
-// The status of the thread's last reply of an external review or a wrap-up, or null when it holds
-// none.
 function answered(thread: ReviewThread): string | null {
     const reply = thread.comments.findLast(({ body }) => roundReply(body) !== null);
     return reply === undefined ? null : statusOf(reply.body);
 }
 
-// The thread's last comment, or its last comment of a trusted author when the round reads past
-// the others.
 function lastComment(thread: ReviewThread, round: QuietRound): string {
     const counted = round.trustedOnly
         ? thread.comments.filter((comment) =>

@@ -1,6 +1,5 @@
-// A person's standing request for changes (spec work-selection, "A task waiting for a person's
-// review is excluded"; design D2 of add-wrap-up-stage). The persons and what else is open come from
-// the wrap-up report, so selection waits exactly when a round holds nothing but those requests.
+// A person's standing request for changes. The persons and what else is open come from the wrap-up
+// report, so selection waits exactly when a round holds nothing but those requests.
 
 import type { Review } from "../pull-request/port.ts";
 import type { IsBot } from "../review-bots/decisions.ts";
@@ -10,7 +9,6 @@ import {
     type WrapUpInput,
 } from "../review-bots/wrap-up-report.ts";
 
-// The persons whose latest review requests changes, in the order of their reviews.
 export function requestingPersons(reviews: readonly Review[], isBot: IsBot): string[] {
     return personRequests(reviews, isBot).map(({ author }) => author);
 }

@@ -66,9 +66,7 @@ function placement(entry: FindingEntry): Placement | null {
     }
 }
 
-// Spec finding-threads, "A decision is put to the person in a decision thread" and "A decision
-// thread's label, state and idempotency": a decision is published whatever the entry's triage,
-// opens with its label decorated `blocking`, and keeps its thread open until the person decides.
+// Published whatever the entry's triage; its thread stays open until the person decides.
 const ASKED = "asked: waiting for your decision";
 
 function asked(entry: RecordEntry): Published {

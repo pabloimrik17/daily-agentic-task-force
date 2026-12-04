@@ -1,9 +1,7 @@
 // The transition waits for the persistence receipt, for a code review's, a QA's or an external
-// review's publish receipt, and for a QA's or a wrap-up replay's QA comment receipt (spec
-// autonomous-run). The attempts
-// are read without the run lock: the checks only read, and a receipt that appears while they run
-// can only make them pass. The verdicts of a `qa.json` are read from the bytes whose digest was
-// checked, so a record written meanwhile cannot pass under a comment that shows another.
+// review's publish receipt, and for a QA's or a wrap-up replay's QA comment receipt. The attempts are read
+// without the run lock: the checks only read, and a receipt that appears while they run can only
+// make them pass. The verdicts of a `qa.json` are read from the bytes whose digest was checked, so a record written meanwhile cannot pass under a comment that shows another.
 
 import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -101,8 +99,7 @@ export async function exists(file: string): Promise<boolean> {
 }
 
 // The publish receipt each open attempt of `stage` lacks: none, one whose digest is not its
-// record's, or, with `quiet` (spec autonomous-run, "Leaving external-review needs a quiet round";
-// design D1 of add-wrap-up-stage), one that is not a quiet round's. A receipt that cannot be read
+// record's, or, with `quiet`, one that is not a quiet round's. A receipt that cannot be read
 // is the error.
 export function unpublishedReasons(
     state: string,
@@ -118,8 +115,7 @@ export function unpublishedReasons(
     });
 }
 
-// The stages whose attempts publish a QA comment: a QA's, and a wrap-up attempt's replay (design D4
-// of add-wrap-up-stage), with what the comment shows.
+// The stages whose attempts publish a QA comment: a QA's, and a wrap-up attempt's replay.
 type QaStage = Extract<TransitionStage, "qa" | "wrap-up">;
 
 const QA_WORK: Record<QaStage, string> = { qa: "QA", "wrap-up": "QA replay" };
@@ -131,12 +127,9 @@ interface QaAttempt {
 }
 
 // The QA comment receipt each open attempt of `stage` lacks: none, or one whose digest is not its
-// current `qa.json`'s (spec autonomous-run, "Leaving qa needs the work finished and a current QA
-// comment"; design D6 of add-qa-stage). With a current one, the record that holds a `failed`
-// scenario, or cannot be read (spec "Leaving qa needs no failed scenario"; design D9). A wrap-up
-// attempt that wrote no `qa.json` skipped its replay and needs none (spec "Leaving wrap-up needs a
-// current replay QA comment"). Each attempt's receipt is read from its own directory, so another
-// attempt's never counts. A receipt that cannot be read is the error.
+// current `qa.json`'s. With a current one, the record that holds a `failed` scenario, or cannot be
+// read. A wrap-up attempt that wrote no `qa.json` skipped its replay and needs none. Each attempt's
+// receipt is read from its own directory, so another attempt's never counts. A receipt that cannot be read is the error.
 export function uncommentedReasons(
     state: string,
     ref: TaskRef,

@@ -1,7 +1,7 @@
-// A QA's logbook entry links to its QA comment (spec qa-evidence, "The logbook entry links to the QA
-// comment"): log mode publishes the entry of a `qa` or `wrap-up` attempt only with the URL `qa-published.json`
-// names. With no receipt, it refuses the entry of an attempt whose transition is recorded, and
-// publishes that of a blocked attempt whose QA comment mode failed, which has neither (design D6).
+// A QA's logbook entry links to its QA comment: log mode publishes the entry of a `qa` or `wrap-up`
+// attempt only with the URL `qa-published.json` names. With no receipt, it refuses the entry of an
+// attempt whose transition is recorded, and publishes that of a blocked attempt whose QA comment mode
+// failed, which has neither.
 
 import { join } from "node:path";
 

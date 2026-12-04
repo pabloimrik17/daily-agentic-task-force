@@ -1,6 +1,3 @@
-// Spec wrap-up-stage, "The wrap-up stage" and "Wrap-up completion"; design D9 of add-wrap-up-stage.
-// External review's session in a work slot, with wrap-up's prerequisites and prompt.
-
 import { leftStage, openspecRepository } from "../openspec-stage.ts";
 import { opusHighArgs, type Stage } from "../stage.ts";
 import { wrapUpPrerequisites } from "./prerequisites.ts";

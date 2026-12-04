@@ -52,8 +52,8 @@ import {
 import { writeTransitioned } from "../transition/transitioned.ts";
 import { fakeSessions, fakeWorkspace, record, tempState } from "./test-fixtures.ts";
 
-// Every declared stage is supported (design D10 of add-wrap-up-stage), so a test of a stage this
-// build does not support names it here, for that test alone.
+// Every declared stage is supported, so a test of a stage this build does not support names it
+// here, for that test alone.
 const unsupported = vi.hoisted(() => new Set<string>());
 
 vi.mock("../select/stage.ts", async (importOriginal) => {
@@ -64,7 +64,6 @@ vi.mock("../select/stage.ts", async (importOriginal) => {
     };
 });
 
-// A declared stage with no implementation: unsupported by selection and missing from the registry.
 function unimplemented(stage: StageId): void {
     unsupported.add(stage);
     onTestFinished(() => {

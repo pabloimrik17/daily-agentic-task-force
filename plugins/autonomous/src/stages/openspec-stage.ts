@@ -285,7 +285,6 @@ export const PROPOSED_FOLLOW_UPS =
 
 export const NO_FOLLOW_UPS = "Create none: no human vets them.";
 
-// Where a follow-up task is created and how it is labelled and related, for AFK and HITL alike.
 export const FOLLOW_UP_PLACEMENT =
     "in the task's own tracker, labelled at creation by following the autonomous plugin's `labelling-new-tasks` skill. Relate each one to the task, never as its subtask: on Linear, `linear issue relation add <new> related <task>`; on Beads, `bd dep add <new> <task> --type related`; on GitHub, which has no such relation, a link to the task in the new issue's body.";
 
@@ -567,9 +566,8 @@ export const changeCheck: Check = ({ repository, branch, readers }) =>
         return change.ok ? { ok: true, value: { [CHANGE_KEY]: change.value } } : change;
     });
 
-// Design D5 of the wrap-up stage: only wrap-up archives, so its change is read as ready to merge's
-// prerequisites read it, the one change the branch adds, active or archived. Its unchecked tasks do
-// not refuse the stage.
+// Only wrap-up archives, so it reads its change as ready to merge's prerequisites do: the one
+// change the branch adds, active or archived, whose unchecked tasks do not refuse the stage.
 export const wrapUpChangeCheck: Check = ({ repository, branch, readers }) =>
     withDefaultBranch(repository, readers, async (base) => {
         const change = await readBranchChange(readers.git, {

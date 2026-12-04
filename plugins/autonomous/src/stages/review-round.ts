@@ -1,7 +1,5 @@
-// What the prompts of the stages that run review rounds on a pull request's report share, external
-// review and wrap-up (design D1 of add-wrap-up-stage: one round machinery, keyed by stage), so the
-// two cannot drift on how a review bot writes, the commit rules, the push, publish mode and the
-// pull request rules.
+// What the prompts of external review and wrap-up share for a round on a pull request's report,
+// so the two cannot drift.
 
 import type { RecordParts } from "./code-review/prompt.ts";
 import { fixCommitsSection, type Section } from "./openspec-stage.ts";
@@ -13,15 +11,13 @@ export const BOT_FORMATS =
 export const ANSWERED_BY_PUBLISH =
     "Link each finding the report lists with a thread to that thread in its record entry's `thread`: publish mode answers it there at the closing, with its outcome and reason. Never reply in, resolve or dismiss anything on the pull request yourself, by any means.";
 
-// Spec "The stage never merges and never marks ready", and publish mode answers every thread.
 export const PULL_REQUEST_RULES = [
     "- Never merge the pull request, approve it, request changes on it, mark it ready for review or convert it to a draft, and open no other pull request.",
     "- Never reply in, resolve, unresolve or dismiss anything on the pull request yourself, by `gh` or any other means, and post no comment on it: publish mode answers the threads the record links to, and log mode posts the logbook entry.",
     "- Never ask a review bot for a review: post no comment such as `@greptile review` or `@coderabbitai review`. The round's push is what starts the review bots again.",
 ];
 
-// Spec "The fixes of a round are pushed once": each push starts every review bot again. `push`
-// says which commits the single push carries.
+// Each push starts every review bot again, so a round pushes once.
 export function roundCommitsSection(push: string): Section {
     return fixCommitsSection(
         ["- Commit a fix only once its fix check accepts it.", "- Never create an empty commit."],
@@ -29,13 +25,10 @@ export function roundCommitsSection(push: string): Section {
     );
 }
 
-// `which` says what the single push carries, `quiet` what the quiet round pushes.
 export function roundPushStep(which: string, quiet: string, onFailure: string): string {
     return `Run every check the repository defines, locally: its tests, linters and type checks, and whatever its contributor instructions or scripts name. Fix what fails, commit the fix by the rules of the commits section, and run them again until they all pass; then confirm that nothing is left uncommitted. Only then push ${which}, in a single push. ${quiet} If a check cannot be made to pass, or the push fails, ${onFailure}.`;
 }
 
-// `does` says what publish mode does beyond answering the linked entries, `quiet` what it does in
-// the quiet round.
 export interface RoundPublish {
     attempt: string;
     does: string;
@@ -47,7 +40,7 @@ export function roundPublishStep({ attempt, does, quiet, onFailure }: RoundPubli
     return `In the quiet round, first add \`"quiet": true\` to the record. Then run \`/autonomous:run --apply --publish ${attempt}\`. It validates the record and answers in its thread each entry the record links to${does}; in the quiet round it also resolves the threads ${quiet}, dismisses a review bot's request for changes once none of its threads is open, and marks its receipt quiet, which the transition waits for. If it exits non-zero, ${onFailure}.`;
 }
 
-// The record publish mode validates (src/publish/record.ts); `review` is required there, and no
+// The record publish mode validates (src/publish/record.ts): `review` is required there, though no
 // review team runs in a round.
 export const ROUND_RECORD: RecordParts = {
     review: [

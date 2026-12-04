@@ -1,7 +1,5 @@
-// Spec wrap-up-stage, "Wrap-up prerequisites"; design D5 and D9 of add-wrap-up-stage. External
-// review's checks, with the change read active or archived, and wrap-up's read of the pull request
-// in place of external review's. The threads a code review published are in wrap-up's report. The
-// qa skill is read for the replay of QA scenarios, as a QA reads it.
+// External review's checks, with the change read active or archived, and wrap-up's read of the
+// pull request in place of external review's. The qa skill is read for the replay of QA scenarios.
 
 import { ADVERSARIAL_REVIEW_KEY } from "../code-review/prompt.ts";
 import {

@@ -570,9 +570,6 @@ function idsOf(parent: Json): string[] {
 const NO_REPLAY =
     "a skipped replay publishes no QA comment: a replay record holds at least one replayed scenario and is no QA skip";
 
-// Spec qa-evidence, "The record of a replay": a replay is no QA skip and holds no empty set of
-// scenarios; it names the QA comment it replays, and for each scenario the later commits that
-// changed its behaviour.
 function replayFaults(parent: Json, scenarios: readonly QaScenario[]): string[] {
     if ("skip" in parent || (Array.isArray(parent.scenarios) && parent.scenarios.length === 0)) {
         return [NO_REPLAY];
@@ -591,7 +588,6 @@ function replayFaults(parent: Json, scenarios: readonly QaScenario[]): string[] 
             ),
     ];
 }
-
 // What a QA record's shape asks of its scenarios and its skip.
 function shapeOf(parent: Json, skip: QaSkip | undefined): string[] {
     return [
@@ -646,9 +642,8 @@ function readRecord(input: unknown, faults: Faults, replay: boolean): QaRecord |
     return fields as unknown as QaRecord;
 }
 
-// `file` names the record in the error, which lists every fault found. `replay` holds the record
-// to the rules of a wrap-up attempt's replay; without it a record may still carry the replay's
-// fields, so that a guard reading any attempt's record accepts both.
+// Without `replay` a record may still carry the replay's fields, so that a guard reading any
+// attempt's record accepts both.
 export function parseQaRecord(text: string, file: string, replay = false): QaRecordResult {
     let input: unknown;
     try {

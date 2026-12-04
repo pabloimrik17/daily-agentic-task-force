@@ -92,9 +92,6 @@ const SCENARIO_VERDICTS = [
     "pre-existing",
 ] as const satisfies readonly Verdict[];
 
-// A decision only the person can make, put to them in a decision thread (spec finding-threads, "A
-// wrap-up record leaves decisions to the person"; design D3 of add-wrap-up-stage): each option and
-// the reply word that picks it, and the one the agent recommends.
 interface DecisionOption {
     word: string;
     text: string;
@@ -105,10 +102,8 @@ export interface Decision {
     recommended: string; // one of the options' words
 }
 
-// A person's decision a wrap-up entry carries out (spec finding-threads, "A trusted person's reply
-// carries out the decision" and "A decision made in an HITL session"): the option chosen, and where
-// the person chose it: a reply in the entry's decision thread, named by its URL as the wrap-up
-// report quotes it, or the session of an `HITL` wrap-up.
+// Where the person chose: a reply in the entry's decision thread, named by its URL as the wrap-up report
+// quotes it, or the session of an `HITL` wrap-up.
 export type CarriedDecision =
     | { option: string; source: "reply"; reply: string }
     | { option: string; source: "session" };
@@ -150,7 +145,7 @@ export interface FindingsRecord {
     attempt: string;
     review: { tier: Tier; skipped: SkippedReviewer[] }; // the review team run of the stage's round
     entries: RecordEntry[];
-    quiet?: true; // a quiet round of external review or wrap-up (design D1 of add-wrap-up-stage)
+    quiet?: true; // a quiet round of external review or wrap-up
 }
 
 export interface RecordOptions {
@@ -448,7 +443,7 @@ function consistency(fields: Record<string, unknown>, path: string): string | un
 
 // A finding's reply words are `fix`, `defer` and `dismiss`, and `adopt` for an untrusted
 // author's thread; a doubt's are the agent's own, put to the person as the doubt's `ask`. Either is
-// recorded `asked`, whatever its triage, until the person decides (design D3 of add-wrap-up-stage).
+// recorded `asked`, whatever its triage, until the person decides.
 const FINDING_WORDS: readonly string[] = ["fix", "defer", "dismiss", "adopt"];
 
 function decisionFault(fields: Record<string, unknown>, path: string): string | undefined {
@@ -469,10 +464,7 @@ function decisionFault(fields: Record<string, unknown>, path: string): string | 
         : `${path}.publication.state ${JSON.stringify(state)} does not fit a decision left to the person (expected asked)`;
 }
 
-// What a finding must record for each option a person can choose: the fix or the follow-up task
-// the option asks for, or a dismissal, which may close a finding the agent refuted; `adopt` takes
-// an untrusted author's thread as a finding, whatever its triage. A doubt the person decided is
-// settled.
+// `adopt` takes an untrusted author's thread as a finding, whatever its triage.
 type Fields = Record<string, unknown>;
 
 const OPTION_FITS: Readonly<
@@ -605,7 +597,7 @@ function entries(parent: Json, errors: string[], options: RecordOptions): Record
 }
 
 // Spec finding-threads, "The record may mark a quiet round": only `true`, and only for an
-// external review or a wrap-up whose round sends nothing to fix (design D1 of add-wrap-up-stage).
+// external review or a wrap-up whose round sends nothing to fix.
 // A refuted finding keeps the destination it was triaged to, so only a surviving one counts as
 // sent to fix.
 function quiet(parent: Json): true | undefined {
@@ -638,8 +630,8 @@ function quietFaults(value: { attempt?: string; entries: RecordEntry[] }): strin
 // Spec finding-threads, "A QA passes no finding on" and "A QA defers a finding only after its
 // scenario passed": a QA fixes a finding, is blocked by it or defers it, a failed scenario is a
 // finding, never a doubt, and a deferred finding names a scenario that ended in
-// DEFERRABLE_VERDICTS. Only a QA's entry, or a wrap-up's whose replayed scenario failed (design D4
-// of add-wrap-up-stage), names the scenario that tried it.
+// DEFERRABLE_VERDICTS. Only a QA's entry, or a wrap-up's whose replayed scenario failed, names the
+// scenario that tried it.
 function stageFaults(value: { attempt?: string; entries: RecordEntry[] }): string[] {
     const stage = parseAttemptId(value.attempt ?? "")?.stage;
     if (stage === "wrap-up") {
@@ -653,8 +645,7 @@ function stageFaults(value: { attempt?: string; entries: RecordEntry[] }): strin
     ]);
 }
 
-// Spec finding-threads, "A wrap-up record leaves decisions to the person": only a wrap-up puts a
-// decision to the person in a decision thread, and only a wrap-up carries one out.
+// Only a wrap-up puts a decision to the person in a decision thread, and only a wrap-up carries one out.
 function decisionOutsideWrapUp(
     { id, decision, decided: chosen }: RecordEntry,
     stage: string | undefined,

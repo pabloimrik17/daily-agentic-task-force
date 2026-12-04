@@ -1,6 +1,5 @@
-// What the replay of QA scenarios starts from (spec wrap-up-stage, "What the prerequisites read
-// reaches the prompt"; design D4 of add-wrap-up-stage): the last QA comment of the pull request, the
-// QA's or an earlier replay's, the commit it tested, and the branch's commits after that commit.
+// What the replay of QA scenarios starts from: the last QA comment of the pull request, the QA's
+// or an earlier replay's, the commit it tested, and the branch's commits after that commit.
 
 import { parseAttemptId } from "../../attempts/record.ts";
 import type { PullRequestComment } from "../../pull-request/port.ts";
@@ -23,7 +22,6 @@ export interface QaTested extends QaComment {
     after: BranchCommit[]; // the branch's commits after the tested one, oldest first
 }
 
-// The stages whose attempts publish a QA comment.
 const QA_STAGES: ReadonlySet<string> = new Set(["qa", "wrap-up"]);
 
 // The head qa-comment/format.ts writes: "Commit tested" for a QA, "Replay ran on" for a replay,

@@ -31,10 +31,9 @@ export interface Planned {
     entry: RecordEntry;
     published: Published;
     target: Target;
-    // A thread a round answers but leaves to the quiet round, never resolved or unresolved, since its
-    // reviewer may still contest the answer: for an external review, any thread no stage of the
-    // runner published; for a wrap-up, a review bot's (spec finding-threads, "A wrap-up answers the
-    // threads it accounts for"; design D1 of add-wrap-up-stage).
+    // A thread a round answers but leaves to the quiet round, since its reviewer may still contest the
+    // answer: for an external review, any thread no stage of the runner published; for a wrap-up, a review
+    // bot's.
     held: boolean;
 }
 
@@ -149,8 +148,6 @@ function held(input: PlanInput): Set<string> {
     );
 }
 
-// A thread no stage of the runner published, which a round leaves to its quiet round: any such
-// thread for an external review, a review bot's for a wrap-up.
 function heldBy(
     stage: RoundStage,
     first: ThreadComment | undefined,

@@ -135,7 +135,6 @@ function counts(scenarios: readonly QaScenario[]): string {
     }).join(SEPARATOR);
 }
 
-// Spec "A replay shows what changed since the QA": what the replay replays, when this is one.
 function replayOf({ record, stage }: QaCommentInput): QaReplays | undefined {
     return stage === "wrap-up" ? record.replays : undefined;
 }
@@ -170,7 +169,6 @@ function head(input: QaCommentInput): string[] {
     ];
 }
 
-// The later commits that changed a replayed scenario's behaviour, in its row and its part.
 function changedIn({ changedBy = [] }: QaScenario): string {
     return changedBy.length === 0
         ? ""

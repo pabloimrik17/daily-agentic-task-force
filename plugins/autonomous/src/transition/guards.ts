@@ -1,7 +1,3 @@
-// Spec autonomous-run, "Leaving implement/verify/code-review needs the work finished", "Leaving
-// qa needs the work finished and a current QA comment", "Leaving external-review needs a quiet
-// round" and "Leaving wrap-up needs a quiet round and the merge guards"; designs D6, D13, and D14
-// of add-external-review-stage, D6 of add-qa-stage, and D8 of add-wrap-up-stage.
 // Every reason that holds comes back, so one run tells the human all there is to finish.
 
 import { access } from "node:fs/promises";
@@ -57,8 +53,8 @@ interface TaskCount {
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 // The reasons that stop a task leaving the stage; none for a stage the table does not guard. An
-// unchecked task is one only for an AFK task (design D7 of add-wrap-up-stage): the approval
-// question of a HITL task lists it instead, see `uncheckedOnLeaving`.
+// unchecked task is one only for an AFK task: the approval question of a HITL task lists it
+// instead, see `uncheckedOnLeaving`.
 export async function guardsOnLeaving(
     from: TransitionStage,
     ref: TaskRef,
@@ -96,9 +92,8 @@ async function stageGuards(
 
 const reasonsOf = (read: Result<string[]>) => (read.ok ? read.value : [read.error]);
 
-// D8 of add-wrap-up-stage: a current, quiet publish receipt, a current QA comment of a replay, and
-// the merge guards of ready to merge, called directly: the merge question's module imports these
-// guards. The merge guards read the checks, so the quiet round's own check reading is not repeated.
+// The merge guards of ready to merge are called directly, as the merge question's module imports
+// these guards. They read the checks, so the quiet round's own check reading is not repeated.
 async function wrapUpGuards(
     workspace: AttemptWorkspace,
     ref: TaskRef,
@@ -112,8 +107,7 @@ async function wrapUpGuards(
     ];
 }
 
-// A pull request already merged passes: ready to merge finishes such a task (design D5 of
-// add-ready-to-merge-stage).
+// A pull request already merged passes: ready to merge finishes such a task.
 async function mergeReasons(
     { path, branch }: AttemptWorkspace,
     tools: GuardTools,
@@ -126,8 +120,8 @@ async function mergeReasons(
 }
 
 // The text of each unchecked task of the branch's change, for the approval question of a HITL task
-// (design D7); none for a stage the table does not guard. Called once the guards hold, so the
-// workspace and the pushed branch exist.
+// none for a stage the table does not guard. Called once the guards hold, so the workspace and the
+// pushed branch exist.
 export async function uncheckedOnLeaving(
     from: TransitionStage,
     ref: TaskRef,
@@ -145,8 +139,7 @@ export async function uncheckedOnLeaving(
     return read.ok ? { ok: true, value: read.value.change?.unchecked ?? [] } : read;
 }
 
-// The one change the branch adds, active or archived, as ready to merge's prerequisites read it
-// (design D5 of add-wrap-up-stage), with the default branch it was compared with.
+// The one change the branch adds, active or archived, with the default branch it was compared with.
 async function readChange(
     { path, branch }: AttemptWorkspace,
     tools: GuardTools,
@@ -185,8 +178,8 @@ async function workGuards(
     return reasons.filter((reason) => reason !== null);
 }
 
-// D14: the open attempt of the round's stage has a current publish receipt of a quiet round
-// (design D1 of add-wrap-up-stage), and every check of the head commit has ended without failing.
+// D14: the open attempt of the round's stage has a current publish receipt of a quiet round,
+// and every check of the head commit has ended without failing.
 async function roundGuards(
     stage: TransitionStage,
     workspace: AttemptWorkspace,
@@ -272,9 +265,9 @@ export async function workspaceOf(state: string, ref: TaskRef): Promise<Result<A
     return { ok: true, value: workspace };
 }
 
-// Only wrap-up archives (design D5 of add-wrap-up-stage): a task leaving it has its change read
+// Only wrap-up archives: a task leaving it has its change read
 // active or archived, and an unchecked task does not refuse it, but a change every task of which is
-// checked must be archived (design D8). The other stages need one active change.
+// checked must be archived. The other stages need one active change.
 function changeReason(
     from: TransitionStage,
     workspace: AttemptWorkspace,

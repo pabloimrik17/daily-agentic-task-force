@@ -50,7 +50,7 @@ afterEach(async () => {
 });
 import type { SelectData, StageName } from "./types.ts";
 
-// Every declared stage is supported (design D10 of add-wrap-up-stage), so a test of a stage this
+// Every declared stage is supported, so a test of a stage this
 // build does not support names it here, for that test alone.
 const unsupported = vi.hoisted(() => new Set<string>());
 

@@ -1,7 +1,5 @@
-// Spec wrap-up-stage, "Wrap-up prerequisites" and "What the prerequisites read reaches the prompt";
-// design D1, D2, D4, D5 and D9 of add-wrap-up-stage. External review's wait for the review bots
-// (external-review/read.ts) with wrap-up's report, then what the round is planned from: the change,
-// archived or not, and where the replay of QA scenarios starts.
+// External review's wait for the review bots (external-review/read.ts) with wrap-up's report,
+// then what the round is planned from: the change, and where the replay of QA scenarios starts.
 
 import type { BotStatus } from "../../review-bots/classify.ts";
 import { readWrapUp } from "../../review-bots/read.ts";
@@ -28,8 +26,6 @@ export interface WrapUpContext {
     rounds: { pushed: number; limit: number };
 }
 
-// The change as the stage's change check found it, read again for whether it is archived and its
-// unchecked tasks.
 async function changeOf({
     repository,
     branch,
@@ -53,7 +49,6 @@ async function changeOf({
         : { ok: true, value: change.value };
 }
 
-// What the round is planned from besides the pull request's report.
 async function planOf(
     env: StageEnv,
     number: number,

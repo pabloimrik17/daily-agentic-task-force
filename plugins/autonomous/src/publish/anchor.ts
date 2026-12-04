@@ -220,9 +220,8 @@ function lineAnchor(location: Extract<Location, { scope: "line" }>, path: string
         : { kind: "line", path, line: location.endLine, startLine: location.startLine, side };
 }
 
-// `changeDir`: the change's directory, `openspec/changes/<name>`, or under the archive once the
-// branch archived it (spec finding-threads, "A change archived on the branch is anchored at its
-// archived path").
+// `changeDir`: the change's directory, `openspec/changes/<name>`, or its path under the archive once the
+// branch archived it.
 export function proposalPath(changeDir: string): string {
     return `${changeDir}/proposal.md`;
 }

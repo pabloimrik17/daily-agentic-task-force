@@ -59,9 +59,8 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 const PUBLISHED_STAGES: readonly string[] = ["code-review", "qa", "external-review", "wrap-up"];
 
 // A round's record, of external review or wrap-up, names the reporters of its report: `ci` and the
-// review bots (design D7 of add-external-review-stage, D1 of add-wrap-up-stage). A QA's report is
-// its failed scenarios, reported by `qa`; so is a wrap-up's, whose replay of QA scenarios makes a
-// failed one a finding of the round (design D4 of add-wrap-up-stage).
+// review bots. A QA's report is its failed scenarios, reported by `qa`; so is a wrap-up's, whose replay of
+// QA scenarios makes a failed one a finding of the round.
 function recordOptions(record: AttemptRecord, config: AutonomousConfig): RecordOptions {
     const bots = config.review.external.bots.map(({ id }) => id);
     if (roundStage(record.stage) !== null) {
@@ -259,11 +258,9 @@ async function finalDiff(
         : changeDir;
 }
 
-// The directory of the branch's change. Only wrap-up archives, so a wrap-up attempt reads the one
-// change the branch adds, active or archived, as ready to merge's prerequisites read it, its
-// unchecked tasks refusing nothing; every other stage needs one active change (spec autonomous-run,
-// "Wrap-up reads the branch's change archived or not"; design D5 of add-wrap-up-stage). The reader
-// reads the pushed branch, which `pushed` already compared with HEAD.
+// Only wrap-up archives, so a wrap-up attempt reads the one change the branch adds, active or archived,
+// its unchecked tasks refusing nothing; every other stage needs one active change. The reader reads the
+// pushed branch, which `pushed` already compared with HEAD.
 async function branchChangeDir(
     git: Exec,
     record: AttemptRecord,

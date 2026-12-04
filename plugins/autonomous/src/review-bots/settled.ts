@@ -1,6 +1,5 @@
-// A settled pull request (spec review-bots, "A settled pull request"; design D6, and D1 of
-// add-wrap-up-stage). Every reason it is not settled is a line of the run's report, so each one
-// names what is missing.
+// Every reason a pull request is not settled is a line of the run's report, so each one names what is
+// missing.
 
 import type { PullRequestState, ReviewThread } from "../pull-request/port.ts";
 import { type BotStatus, MINUTE_MS, type PullRequestChecks } from "./classify.ts";
@@ -32,9 +31,8 @@ interface Reply {
     stage: RoundStage;
 }
 
-// The newest reply of an external review or wrap-up attempt posted after the head commit: the wait
-// of a round that pushed nothing, which a push resets because the bots then answer through their
-// check runs (design D1 of add-wrap-up-stage).
+// A push resets the wait of a round that pushed nothing, because the bots then answer through their
+// check runs.
 function newestReply(threads: readonly ReviewThread[], after: number): Reply | null {
     let newest: Reply | null = null;
     for (const comment of threads.flatMap(({ comments }) => comments)) {

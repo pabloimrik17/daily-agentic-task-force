@@ -3,7 +3,7 @@
 // one post at a time, reads them back, brings the walkthrough up to date (a QA has none) and
 // writes `published.json`. It posts only COMMENT reviews, replies and resolutions, and in the
 // quiet round of an external review or a wrap-up the dismissal of a review bot's request for
-// changes (design D12 of add-external-review-stage, D1 of add-wrap-up-stage): it never marks a
+// changes (design D12 of add-external-review-stage): it never marks a
 // pull request ready, approves or requests changes. A failed post stops the run, and the next run
 // continues from the markers.
 
@@ -123,8 +123,7 @@ async function publish(publishing: Publishing): Promise<string | null> {
     return conclude(publishing, threaded, back.value);
 }
 
-// Spec finding-threads, "A decision thread's label, state and idempotency": every decision thread
-// of the record, posted by this run or an earlier one.
+// Every decision thread of the record, posted by this run or an earlier one.
 function decisionThreads(threaded: readonly Threaded[]): ThreadPost[] {
     return threaded
         .filter(({ entry }) => entry.decision !== undefined)

@@ -1,7 +1,5 @@
-// Spec wrap-up-stage, "The wrap-up prompt" and the requirements after it; design D1 to D6, D9 and
-// D10 of add-wrap-up-stage. Everything the round works from was read by the prerequisites at launch
-// (./read.ts), so the prompt file keeps exactly the text the agent received. The round's shape is
-// decided here by code, from the report, the change and the rounds.
+// Everything the round works from was read by the prerequisites at launch (./read.ts), so the
+// prompt file keeps exactly the text the agent received. The round's shape is decided here by code.
 
 import { dirname, join } from "node:path";
 
@@ -73,8 +71,6 @@ const REPLAY_TITLE = "The replay of QA scenarios";
 const HUMAN_TITLE = "What only the person decides";
 const ARCHIVE_TITLE = "The archive";
 
-// The five shapes of a round, decided by code (spec "The quiet round ends the stage", "The round
-// limit", "A person's request for changes is theirs to lift" and "The archive").
 type Shape = "round" | "limit" | "requests" | "archive" | "quiet";
 
 interface Work {
@@ -281,7 +277,6 @@ function reportSection(work: Work): Section {
     };
 }
 
-// Spec "The replay of QA scenarios"; design D4.
 function replayIntro({ qa }: WrapUpContext): string {
     if (qa === null) {
         return "The pull request holds no QA comment, so there is no QA plan to replay: skip the replay, write no `qa.json`, and say in the stage summary and the logbook entry that the replay was skipped and why.";
@@ -363,8 +358,6 @@ function reviewSection(input: StagePromptInput, work: Work, autonomy: Autonomy):
     };
 }
 
-// The fields a wrap-up entry adds (src/publish/record.ts): a decision left to the person, one a
-// person made, and the replayed scenario that failed.
 const WRAP_UP_ENTRY = [
     '      "decision": { "options": [{ "word": "fix", "text": "..." }, { "word": "dismiss", "text": "..." }], "recommended": "dismiss" },',
     "                                    // only for a decision left to the person; its publication is `asked`",
@@ -471,8 +464,7 @@ const SUMMARY_NAMES =
 const INTRO =
     "Run one round of wrap-up of the task above's OpenSpec change as the orchestrator: settle everything still open on its pull request, replay the QA scenarios later commits touched, archive the change when nothing is left open, have publish mode answer every thread the round accounts for, then close the round. Read every section before you start.";
 
-// Never a rebase; a merge only of the base, as the wrap-up section says (spec "The default branch
-// is merged into the branch").
+// Never a rebase; a merge only of the base, as the wrap-up section says.
 const MERGE_RULE =
     "- Never rebase the branch and never rewrite its history: merge the pull request's base into it only as the wrap-up section says.";
 

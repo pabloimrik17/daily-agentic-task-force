@@ -1,8 +1,5 @@
-// The report of a wrap-up round, built from the pull request by code (spec review-bots, "The report
-// of a wrap-up round" to "A quiet report of wrap-up"; design D2 of add-wrap-up-stage): every open
-// thread a trusted author started, whichever stage or reviewer, the failed checks, the requests for
-// changes and a conflict with the base. An untrusted author's comment never reaches it as text,
-// only as a link.
+// The report of a wrap-up round, built from the pull request by code. An untrusted author's comment
+// never reaches it as text, only as a link.
 
 import { parseAttemptId } from "../attempts/record.ts";
 import type { Review, ReviewThread, ThreadComment } from "../pull-request/port.ts";
@@ -39,9 +36,9 @@ interface WrapUpFinding {
     severity: Severity;
     location: string;
     thread: ThreadLink;
-    statement: QuotedComment; // the thread's first comment, or the reply that adopted the thread
-    comments: QuotedComment[]; // the later comments of trusted authors
-    leftOut: string[]; // the links of the comments of untrusted authors, never quoted
+    statement: QuotedComment;
+    comments: QuotedComment[];
+    leftOut: string[];
     // Contested: the bot answered a round's reply. Judged twice: two attempts replied, so the
     // person decides.
     mark: "contested" | "judged-twice" | null;
@@ -50,13 +47,13 @@ interface WrapUpFinding {
 interface WrapUpDecision {
     thread: ThreadLink;
     location: string;
-    attempt: string; // the round that asked
-    finding: string; // the entry it asked on
-    reply: QuotedComment; // the latest reply of a trusted person
+    attempt: string;
+    finding: string;
+    reply: QuotedComment;
     option: string | null; // the option its first word names; null: a decision to put again
-    reason: string; // the rest of the reply
-    comments: QuotedComment[]; // the thread's comments of trusted authors
-    leftOut: string[]; // the links of the comments of untrusted authors, never quoted
+    reason: string;
+    comments: QuotedComment[];
+    leftOut: string[];
 }
 
 interface WaitingDecision {
@@ -67,7 +64,7 @@ interface WaitingDecision {
 export interface PersonRequest {
     author: string;
     url: string;
-    body: string; // quoted material
+    body: string;
 }
 
 interface WrapUpAccounted {
@@ -80,35 +77,33 @@ interface WrapUpAccounted {
 export interface WrapUpReport {
     findings: WrapUpFinding[];
     failedChecks: CheckFinding[];
-    botRequests: ReviewBody[]; // the review bots' reviews requesting changes
-    personRequests: PersonRequest[]; // the trusted persons' standing requests for changes
+    botRequests: ReviewBody[];
+    personRequests: PersonRequest[];
     conflict: string | null; // the merge state when it conflicts with the base or is behind it
     leftOut: ThreadLink[]; // the open threads untrusted authors started, never quoted
-    decisions: WrapUpDecision[]; // decision threads a trusted person replied to
-    waiting: WaitingDecision[]; // decision threads of the latest round with no reply
+    decisions: WrapUpDecision[];
+    waiting: WaitingDecision[];
     accounted: WrapUpAccounted[];
-    fixedRounds: number; // the wrap-up rounds that pushed fixes
+    fixedRounds: number;
     // Anything open but the persons' requests: while nothing is, the task waits for their review.
     openBesidesRequests: boolean;
     quiet: boolean;
 }
 
 export interface WrapUpInput extends ReportInput {
-    mergeState: string; // GitHub's mergeStateStatus
+    mergeState: string;
 }
 
-// Merge states of a pull request that cannot merge as it is: a conflict with the base, or behind it.
 const CONFLICTING = ["DIRTY", "BEHIND"];
 
-// Review states that decide nothing on a pull request: a pending review and one that only comments.
 const UNDECIDED = ["PENDING", "COMMENTED"];
 
 // The answers that account for a finding, as the quiet round reads them (publish/quiet.ts): fixed,
 // refuted, dismissed, settled, or deferred to a created task. Blocked and asked do not.
 const ACCOUNTED = /^(?:fixed in |not published \((?:refuted|dismissed|settled)\)|deferred to )/u;
 
-// Replies of external review and wrap-up attempts count together (design D16 of
-// add-external-review-stage): a bot's thread two attempts replied in is left to the person.
+// Replies of external review and wrap-up attempts count together: a bot's thread two attempts replied
+// in is left to the person.
 const JUDGED_ATTEMPTS = 2;
 
 const REPORTED_BY = /^Reported by ([^·<\r\n]+)/mu;
@@ -117,7 +112,7 @@ const TRACE_SEVERITY = /^Reported by [^\r\n]*? · (CRITICAL|WARNING|SUGGESTION)\
 interface Context {
     bots: readonly ReviewBot[];
     isBot: IsBot;
-    waiting: ReadonlySet<string>; // the ids of the decision threads with no reply
+    waiting: ReadonlySet<string>;
     requesting: ReadonlySet<string>; // the bare logins of the persons whose request stands
 }
 
@@ -129,7 +124,6 @@ interface Sorted {
     leftOut: ThreadLink[];
 }
 
-// Who started the thread: a review bot, a stage of the runner by its marker, or a person.
 type Starter = { kind: "bot"; bot: ReviewBot } | { kind: "runner" } | { kind: "human" };
 
 function starterOf(first: ThreadComment, bots: readonly ReviewBot[]): Starter {
@@ -173,7 +167,6 @@ function untrustedLinks(thread: ReviewThread, isBot: IsBot): string[] {
     );
 }
 
-// The last trusted comment is a reply of a round of `stages` that accounts for the finding.
 function answered(trusted: readonly ThreadComment[], stages?: readonly RoundStage[]): boolean {
     const last = trusted.at(-1);
     return (
@@ -203,7 +196,7 @@ interface Subject {
     reporters: string[];
     severity: Severity;
     statement: QuotedComment;
-    later: ThreadComment[]; // the comments of trusted authors after the statement
+    later: ThreadComment[];
 }
 
 function subjectOf(thread: ReviewThread, first: ThreadComment, ctx: Context): Subject {
@@ -217,8 +210,7 @@ function subjectOf(thread: ReviewThread, first: ThreadComment, ctx: Context): Su
     };
 }
 
-// A trusted person's `adopt` makes an untrusted author's thread a finding of `human`, answered as
-// any other (spec review-bots, "Decision threads in the report of a wrap-up").
+// A trusted person's `adopt` makes an untrusted author's thread a finding of `human`, answered as any other.
 function adoptedSubject(thread: ReviewThread, adoption: ThreadComment, ctx: Context): Subject {
     const { reason } = optionOf(adoption.body, ["adopt"]);
     const after = thread.comments.slice(thread.comments.indexOf(adoption) + 1);
@@ -242,7 +234,6 @@ function answeredFor({ starter, statement, later }: Subject, ctx: Context): bool
     return ctx.requesting.has(bareLogin(statement.author)) && answered(later, ["wrap-up"]);
 }
 
-// An open thread no decision is pending in: accounted for once answered, otherwise a finding.
 function sortOpen(thread: ReviewThread, subject: Subject, ctx: Context, sorted: Sorted): void {
     const { starter, reporters, later } = subject;
     const location = locationOf(thread);
@@ -339,7 +330,6 @@ function sortThread(thread: ReviewThread, ctx: Context, sorted: Sorted): void {
     }
 }
 
-// Each review bot's review requesting changes, as the quiet round dismisses them.
 function botRequests(input: ReportInput): ReviewBody[] {
     return input.reviews.flatMap(({ author, state, url, body }) => {
         const bot = botOf(author, input.bots);
@@ -358,8 +348,7 @@ function latestReviews(reviews: readonly Review[]): Review[] {
     return [...latest.values()];
 }
 
-// Each trusted person, no review bot, whose latest review that decides requests changes, in the
-// order of their reviews: only their later approval lifts it, and a dismissal leaves it DISMISSED.
+// Only a person's later approval lifts a request for changes; a dismissal leaves it DISMISSED.
 export function personRequests(reviews: readonly Review[], isBot: IsBot): PersonRequest[] {
     return latestReviews(reviews)
         .filter((review) => review.state === "CHANGES_REQUESTED")

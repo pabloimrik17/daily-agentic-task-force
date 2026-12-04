@@ -68,8 +68,7 @@ describe("nextStage", () => {
         expect(stage !== null && isSupported(stage)).toBe(true);
     });
 
-    // Design D10 of add-wrap-up-stage: every stage the label contract declares today is supported,
-    // so a stage declared later is one this build does not list.
+    // A stage declared later is one this build does not list.
     it("Task in a stage declared later: a stage not among the supported ones is not supported", () => {
         expect(STAGE_ORDER.filter((label) => !isSupported(label))).toEqual([]);
         expect(isSupported("merge-queue" as StageName)).toBe(false);
@@ -195,8 +194,7 @@ describe("splitByStage", () => {
 });
 
 describe("the most advanced stage among the candidates", () => {
-    // Spec work-selection, "Most advanced stage first": an excluded task is no candidate, so it
-    // holds no stage back.
+    // An excluded task is no candidate, so it holds no stage back.
     it("Task waiting for replies does not hold the others back: the implement candidate is kept", async () => {
         const wrapping = workTask("linear", "DOT-7", ["personal", "AFK", "wrap-up"]);
         const implement = workTask("linear", "DOT-9", ["personal", "AFK", "implement"]);

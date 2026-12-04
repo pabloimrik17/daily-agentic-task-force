@@ -1,7 +1,5 @@
-// The decision threads of wrap-up rounds (spec review-bots, "Decision threads in the report of a
-// wrap-up"; spec work-selection, "A task waiting for replies in its decision threads is excluded";
-// design D3 of add-wrap-up-stage). The runner posts with the person's own account, so its hidden
-// marker, not the author, tells its comments from a reply (ADR 0008).
+// The runner posts with the person's own account, so its hidden marker, not the author, tells its
+// comments from a reply (ADR 0008).
 
 import { parseAttemptId } from "../attempts/record.ts";
 import type { ReviewThread, ThreadComment } from "../pull-request/port.ts";
@@ -15,8 +13,7 @@ export type IsBot = (login: string) => boolean;
 
 type DecisionMarker = Extract<Marker, { kind: "decision" }>;
 
-// The wrap-up decision a comment carries, of its highest round, or null. The marker sits on the
-// first comment of a thread of its own, or on a reply in a finding's thread.
+// The marker sits on the first comment of a thread of its own, or on a reply in a finding's thread.
 function decisionMarker(comment: ThreadComment): { marker: DecisionMarker; round: number } | null {
     let found: { marker: DecisionMarker; round: number } | null = null;
     for (const marker of parseMarkers(comment.body)) {
@@ -42,8 +39,7 @@ function latestRound(threads: readonly ReviewThread[]): number | null {
     return rounds.length === 0 ? null : Math.max(...rounds);
 }
 
-// Whether the comment's author is trusted (spec review-bots, "Trusted authors"). GitHub's
-// association is absent for an author it gives none, who is not trusted.
+// GitHub's association is absent for an author it gives none, who is not trusted.
 export function trustedComment(
     { author, association }: Pick<ThreadComment, "author" | "association">,
     isBot: IsBot,
@@ -51,8 +47,7 @@ export function trustedComment(
     return isTrustedAuthor({ login: author, association: association ?? null }, isBot);
 }
 
-// A trusted person's comment that carries no marker of the runner. A review bot is trusted by
-// `isTrustedAuthor` and is no reply.
+// A review bot is trusted by `isTrustedAuthor` yet is no reply.
 export function isReply(comment: ThreadComment, isBot: IsBot): boolean {
     return (
         parseMarkers(comment.body).length === 0 &&
@@ -66,7 +61,6 @@ function unreplied({ comments }: ReviewThread, round: number, isBot: IsBot): boo
     return asked !== -1 && !comments.slice(asked + 1).some((comment) => isReply(comment, isBot));
 }
 
-// The open decision threads of the latest wrap-up round that hold no reply.
 export function threadsWithoutReply(
     threads: readonly ReviewThread[],
     isBot: IsBot,

@@ -7,7 +7,7 @@ export type Marker =
     | { kind: FindingKind; attempt: string; finding: string; for?: string }
     | { kind: "resolution"; attempt: string; finding: string; state: string }
     | { kind: "review"; attempt: string; round: number }
-    | { kind: "decision"; attempt: string; finding: string; options?: string[] }; // a decision thread of a round, with its reply words (design D3 of add-wrap-up-stage)
+    | { kind: "decision"; attempt: string; finding: string; options?: string[] }; // a decision thread of a round, with its reply words
 
 const TOKEN = /^[^\s=]+$/u;
 const MARKER =

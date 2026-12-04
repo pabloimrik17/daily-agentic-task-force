@@ -16,7 +16,6 @@ export function botOf(author: string, bots: readonly ReviewBot[]): ReviewBot | n
     return bots.find(({ login }) => bareLogin(login) === bare) ?? null;
 }
 
-// The stages whose rounds answer threads with a resolution marker (design D1 of add-wrap-up-stage).
 const ROUND_STAGES = ["external-review", "wrap-up"] as const;
 
 export type RoundStage = (typeof ROUND_STAGES)[number];
@@ -25,7 +24,6 @@ export function roundStage(value: string | undefined): RoundStage | null {
     return ROUND_STAGES.find((stage) => stage === value) ?? null;
 }
 
-// The attempt of a round of one of `stages` that wrote the comment as a reply, or null.
 export function roundReply(
     body: string,
     stages: readonly RoundStage[] = ROUND_STAGES,
@@ -42,7 +40,6 @@ export function roundReply(
     return null;
 }
 
-// The attempt of the external review that wrote the comment as a reply, or null.
 export function externalReviewReply(body: string): { attempt: string; state: string } | null {
     const reply = roundReply(body, ["external-review"]);
     return reply === null ? null : { attempt: reply.attempt, state: reply.state };

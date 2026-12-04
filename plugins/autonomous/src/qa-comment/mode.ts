@@ -39,7 +39,7 @@ import {
 import { type QaEvidence, type QaRecord, parseQaRecord } from "./record.ts";
 import { blankQaComment, type QaCommentReport } from "./report.ts";
 
-// The stages whose attempts publish a QA comment: a QA's, and a wrap-up's replay (design D4).
+// The stages whose attempts publish a QA comment: a QA's, and a wrap-up's replay.
 const QA_STAGES: readonly StageId[] = ["qa", "wrap-up"];
 
 const BODY_FILE = "qa-comment.md";
@@ -101,8 +101,7 @@ export async function runQaComment(
     return report;
 }
 
-// Spec "QA comment preconditions": the open `qa` or `wrap-up` attempt, its valid record, the open pull request
-// of its branch and the branch pushed, since the comment names the commit tested.
+// The branch must be pushed because the comment names the commit tested.
 async function check(
     attempt: AttemptId,
     deps: QaCommentDeps,
@@ -131,9 +130,7 @@ async function check(
         : open;
 }
 
-// A wrap-up attempt's record is held to the rules of a replay (spec qa-evidence, "The record of a
-// replay"). The digest is of the bytes validated, so the marker and the receipt name exactly the record
-// published.
+// The digest is of the bytes validated, so the marker and the receipt name exactly the record published.
 async function readQa(
     dir: string,
     replay: boolean,

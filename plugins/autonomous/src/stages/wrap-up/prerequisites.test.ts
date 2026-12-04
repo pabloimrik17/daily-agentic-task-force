@@ -92,7 +92,6 @@ function pushedRepository(
     return directory;
 }
 
-// The full ids of the branch's last `count` commits, newest first.
 async function commitsOf(directory: string, count: number): Promise<string[]> {
     const log = await isolatedGit(["-C", directory, "log", `-${count}`, "--format=%H"]);
     return log.ok ? log.stdout.trim().split("\n") : [];
@@ -105,7 +104,6 @@ interface Setup {
     comments?: Result<PullRequestComment[]>;
 }
 
-// loggingReaders, with the pull request's comments, where the last QA comment is read.
 function readers(calls: string[], setup: Setup): StageEnv["readers"] {
     const base = loggingReaders(calls, PULL_REQUEST, setup.threads, {
         checkRuns: { ok: true, value: setup.checkRuns ?? ALL_PASSED },
@@ -139,7 +137,6 @@ function readOf(ready: StagePrerequisites) {
     return wrapUpOf(ready.ok ? ready.context : {});
 }
 
-// The writes a pull request port offers: none may be called.
 const WRITES = /^(?:ready|dismiss|comment|reply|resolve|unresolve|review|push|merge|edit|open):/u;
 
 describe("Wrap-up prerequisites", () => {
@@ -276,7 +273,6 @@ describe("What the prerequisites read reaches the prompt", () => {
             writeFileSync(join(directory, "README.md"), "Retries are bounded.\n");
             commitAll(directory, "docs: note the retry");
         });
-        // The QA tested the proposal's commit, and the replay the fix.
         const [docs = "", fix = "", proposed = ""] = await commitsOf(repository, 3);
         const qaUrl = `${PULL_REQUEST.url}#issuecomment-1`;
         const replayUrl = `${PULL_REQUEST.url}#issuecomment-2`;

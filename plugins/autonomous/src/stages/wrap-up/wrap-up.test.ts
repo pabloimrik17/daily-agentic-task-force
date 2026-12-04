@@ -947,14 +947,12 @@ describe("The stage never merges and never marks ready", () => {
     });
 });
 
-// Spec stage-sessions, "An ended round completes its attempt".
 describe("An ended wrap-up round completes its attempt", () => {
     it("Wrap-up round that opened decision threads: finalised, its slot freed, and the task keeps wrap-up", async () => {
         const state = dirs.track(tempState());
         const round: AttemptId = "linear:DOT-121:wrap-up:2";
         await writeRecord(state, record(round, 2));
         const dir = attemptDir(state, round);
-        // Two entries left to the person: the round opened two decision threads.
         const findings = JSON.stringify({ attempt: round, entries: ["d1", "d2"] });
         writeFileSync(join(dir, FINDINGS_FILE), findings);
         await writeJsonAtomic(receiptPath(dir), { schema: "x" });

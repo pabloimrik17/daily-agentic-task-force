@@ -450,7 +450,6 @@ describe("selectCandidates: a task in wrap-up waiting for review bots", () => {
         }
     });
 
-    // The task's latest attempt record is a wrap-up attempt whose workspace exists.
     async function evaluate(
         facts: PullRequestFacts,
         options: { apply?: boolean; wrapUp?: boolean } = {},

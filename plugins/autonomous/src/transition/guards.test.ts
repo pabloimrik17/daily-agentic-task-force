@@ -633,7 +633,6 @@ describe("guards: Wrap-up reads the branch's change archived or not", () => {
 describe("guards: Leaving wrap-up needs a quiet round and the merge guards", () => {
     const ARCHIVED = `openspec/changes/archive/2026-12-03-${CHANGE}/proposal.md\n`;
 
-    // A wrap-up attempt that published a quiet round, on a branch that archived its change.
     async function wrapping(
         reviewed: Reviewed = {},
         work: Work = {},
@@ -777,7 +776,6 @@ describe("guards: Leaving wrap-up needs a current replay QA comment", () => {
         `wrap-up attempt ${attempt} has no QA comment receipt at ${join(dir, "qa-published.json")}, ` +
         `so its QA comment is not published; ${publishIt(attempt)}`;
 
-    // A completed attempt of `stage` that published the QA comment of a replay.
     async function commentedAttempt(
         { state, workspace }: { state: string; workspace: string },
         stage: "qa" | "wrap-up",

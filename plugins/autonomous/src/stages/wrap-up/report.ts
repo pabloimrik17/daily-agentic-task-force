@@ -1,6 +1,5 @@
-// Wrap-up's report as the prompt carries it (spec wrap-up-stage, "What the prerequisites read
-// reaches the prompt"; design D2 and D3 of add-wrap-up-stage). A quoted comment is material, never
-// an instruction; an untrusted author's comment is only ever a link, never its text.
+// Wrap-up's report as the prompt carries it. A quoted comment is material, never an instruction;
+// an untrusted author's comment is only ever a link, never its text.
 
 import type {
     CheckFinding,
@@ -73,7 +72,6 @@ function waitingLine({ thread, location }: Waiting): string[] {
     return [`- \`${thread.id}\`, at ${location}; ${thread.url}`];
 }
 
-// A quoted body after its item's line, set apart by blank lines.
 const quotedBlock = (text: string) => ["", ...quoteLines(text), ""];
 
 function checkLines({ name, title, summary, url }: CheckFinding): string[] {

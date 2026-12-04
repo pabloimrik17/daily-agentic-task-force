@@ -456,9 +456,8 @@ export function findingThread(
     };
 }
 
-// Every declared stage has an implementation (design D10 of add-wrap-up-stage), so a test of a
-// declared stage this build does not implement takes `id` out of the registry, for that test
-// alone; the registry is restored in its order once the test finishes.
+// A test of a declared stage this build does not implement takes `id` out of the registry for that
+// test alone; the registry is restored in its order once the test finishes.
 export function withoutImplementation(id: StageId): void {
     const stages = STAGES as Map<StageId, Stage>;
     const registered = [...stages];

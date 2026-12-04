@@ -281,8 +281,8 @@ describe("readBranchChange", () => {
     });
 });
 
-// Wrap-up's change check reads the branch's change as ready to merge's prerequisites do (design D5
-// of add-wrap-up-stage): one change, active or archived, and its unchecked tasks refuse nothing.
+// Wrap-up reads the branch's change as ready to merge's prerequisites do: one change, active or
+// archived, and its unchecked tasks refuse nothing.
 describe("wrapUpChangeCheck", () => {
     function check() {
         const defaultBranch: PullRequests["defaultBranch"] = () =>

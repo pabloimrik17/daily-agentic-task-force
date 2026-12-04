@@ -197,7 +197,7 @@ function mergeCheckOf(
 }
 
 // Design D7 of add-task-loop: the review-bots and merge checks of select, which a task loop's
-// launch also passes, with wrap-up's waits on a person (design D3 of add-wrap-up-stage).
+// launch also passes, with wrap-up's waits on a person.
 export function stageWaitChecks(
     ctx: RunContext,
     config: AutonomousConfig,

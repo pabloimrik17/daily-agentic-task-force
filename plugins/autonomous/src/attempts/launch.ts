@@ -276,9 +276,9 @@ function retainedFirst(unit: Unit, task: WorkTask, records: readonly AttemptReco
     return open?.state === "retained" ? wait(holdingReason(open), "open-attempt") : null;
 }
 
-// Design D7 of add-task-loop: a task loop's launch waits for the review bots, for replies in decision
-// threads and for a person's new review, and on a merge asked later as select does, and finishes a merge by hand; a manual run --task keeps none of it. A
-// closed task is also given the records, so an attempt that still holds it is not finished under it.
+// A task loop's launch waits for the review bots, for replies in decision threads and for a person's
+// new review, and on a merge asked later as select does, and finishes a merge by hand; a manual run
+// --task keeps none of it. A closed task is also given the records, so an attempt that still holds it is not finished under it.
 function stageWaits(
     ctx: RunContext,
     config: AutonomousConfig,
@@ -318,8 +318,8 @@ function admitted(
 
 const PERSON_WAITS: readonly Exclusion[] = ["waiting-for-replies", "waiting-for-review"];
 
-// A blocked task names its open blockers (design D3 of add-task-loop); a task waiting for a person
-// gives its wait detail as the whole reason (design D3 of add-wrap-up-stage).
+// A blocked task names its open blockers; a task waiting for a person gives its wait detail as the
+// whole reason.
 function exclusionText(excluded: Excluded): string {
     const name = exclusionName(excluded);
     if (excluded.detail === null) {

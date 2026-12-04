@@ -1583,8 +1583,7 @@ describe("runPublish: the receipt records a quiet round", () => {
     });
 });
 
-// A round of wrap-up, keyed by its stage as an external review's is (design D1 of
-// add-wrap-up-stage).
+// A round of wrap-up, keyed by its stage as an external review's is.
 const WRAP_UP = "linear:DOT-121:wrap-up:1" as AttemptId;
 const QUIET_WRAP_UP = "linear:DOT-121:wrap-up:2" as AttemptId;
 
@@ -1690,8 +1689,7 @@ describe("runPublish: a wrap-up rounds as an external review does", () => {
     });
 });
 
-// Spec qa-evidence, "A failed replayed scenario is a finding of the wrap-up": the wrap-up's
-// replay reports it by `qa`, and no other round stage does.
+// The wrap-up's replay reports a failed scenario by `qa`, and no other round stage does.
 describe("runPublish: a failed replayed scenario is a finding of the wrap-up", () => {
     const replayed = () =>
         qaFinding({
@@ -1723,7 +1721,6 @@ describe("runPublish: a failed replayed scenario is a finding of the wrap-up", (
     });
 });
 
-// Spec finding-threads, the decision threads of a wrap-up (design D3 of add-wrap-up-stage).
 const SECOND_WRAP_UP = "linear:DOT-121:wrap-up:2" as AttemptId;
 const PULLFROG = "pullfrog";
 const PULLFROG_THREAD = () => botThread("P1", PULLFROG, ["The loop never stops."]);
@@ -1731,7 +1728,6 @@ const PULLFROG_THREAD = () => botThread("P1", PULLFROG, ["The loop never stops."
 const decisionMarkerOf = (body: string) =>
     parseMarkers(body).find((marker) => marker.kind === "decision");
 
-// The decision an attempt put to the person in an existing thread, as publish mode writes it.
 function askedOf(attempt: string, entry: RecordEntry): string {
     const outcome = publicationOf(entry);
     if (outcome === null) {
@@ -1740,7 +1736,6 @@ function askedOf(attempt: string, entry: RecordEntry): string {
     return decisionReply(attempt, entry, outcome);
 }
 
-// A thread whose every comment is by `author`, with that association.
 function threadBy(id: string, author: string, association: string, bodies: string[]): ReviewThread {
     const made = thread(id, bodies);
     return { ...made, comments: made.comments.map((item) => ({ ...item, author, association })) };
@@ -1948,9 +1943,8 @@ describe("runPublish: a decision thread's label, state and idempotency", () => {
     });
 });
 
-// Spec finding-threads, "Comments of untrusted authors do not hold a wrap-up thread open".
+// A stranger's comment does not hold a wrap-up thread open.
 describe("runPublish: comments of untrusted authors do not hold a wrap-up thread open", () => {
-    // A CodeRabbit thread answered as fixed by `attempt`, then commented on by a stranger.
     function answeredThenStranger(attempt: AttemptId): ReviewThread {
         const fixed = reportedBy("coderabbit", { id: "c1", thread: "C1" });
         const made = botThread("C1", CODERABBIT, ["Bound the loop.", replyOf(attempt, fixed)]);
@@ -1976,8 +1970,7 @@ describe("runPublish: comments of untrusted authors do not hold a wrap-up thread
     });
 });
 
-// Spec finding-threads, "A wrap-up answers the threads it accounts for": only a review bot's thread
-// waits for the quiet round; any other is answered as any linked entry.
+// Only a review bot's thread waits for the quiet round; any other is answered as any linked entry.
 describe("runPublish: a wrap-up answers the threads it accounts for", () => {
     it("Human comment fixed by a wrap-up: the human reviewer's thread gains a reply naming the commit and is resolved", async () => {
         const port = fakePort({ threads: [human("H1")] });
@@ -1998,8 +1991,7 @@ describe("runPublish: a wrap-up answers the threads it accounts for", () => {
     });
 });
 
-// Spec finding-threads, carrying out a person's decision (design D3 of add-wrap-up-stage): a trusted
-// person's reply in a decision thread, or the human of an HITL session.
+// A trusted person's reply in a decision thread, or the human of an HITL session, carries out a decision.
 const REVIEWER = { author: "reviewer", association: "MEMBER" };
 
 // `thread` with `body` appended as a comment of `by`; the comment's URL names it in a record.
@@ -2016,7 +2008,6 @@ const replyUrl = (item: ReviewThread) => item.comments.at(-1)?.url ?? "";
 
 const GREPTILE_REPORTED = { reporters: [{ reviewer: "greptile", ids: [] }], thread: "G1" };
 
-// A Greptile thread whose decision attempt 1 put to the person, and the person's reply to it.
 function decidedGreptile(reply: string): ReviewThread {
     const asked = askedOf(WRAP_UP, decided({ id: "g1", ...GREPTILE_REPORTED }));
     return repliedIn(botThread("G1", GREPTILE, ["**P1** It loops.", asked]), reply);
@@ -2142,7 +2133,6 @@ describe("runPublish: a trusted person's reply carries out the decision", () => 
     });
 });
 
-// The task's labels, as the tracker gives them when publish mode reads its autonomy.
 const labelled = (...labels: string[]) =>
     trackers([], { linear: [task("linear", "DOT-121", ["autonomous", ...labels])] });
 
@@ -2206,7 +2196,6 @@ describe("runPublish: a decision made in an HITL session", () => {
     });
 });
 
-// An untrusted author's thread, and the decision attempt 1 put to the person in it.
 const UNTRUSTED_TEXT = "Cache the token by its raw value.";
 const UNTRUSTED_DECISION = {
     options: [
@@ -2329,8 +2318,8 @@ describe("runPublish: a wrap-up sets aside a human reviewer's finding only on a 
     });
 });
 
-// Spec autonomous-run, "Wrap-up reads the branch's change archived or not": publish mode reads the
-// branch's change in a temporary repository whose branch is pushed, its pull request faked.
+// Publish mode reads the branch's change in a temporary repository whose branch is pushed, its pull
+// request faked.
 describe("runPublish: wrap-up reads the branch's change archived or not", () => {
     const repos = temporaryDirectories("publish-change");
     afterAll(() => repos.removeAll());

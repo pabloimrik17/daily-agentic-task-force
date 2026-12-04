@@ -453,7 +453,6 @@ describe("A flaky scenario's record holds its failing run and its repeats", () =
         ]);
     });
 });
-
 // Spec qa-evidence, "The record of a replay": the rules of a wrap-up attempt's record.
 describe("The record of a replay", () => {
     const replay = (value: unknown) => parseQaRecord(JSON.stringify(value), FILE, true);

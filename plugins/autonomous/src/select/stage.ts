@@ -1,6 +1,5 @@
 // A task without exactly one stage label has no next stage, and selection excludes it under
-// classification before it asks. Every declared stage label has a stage behind it (design D10 of
-// add-wrap-up-stage); a label declared later and not listed here is unsupported.
+// classification before it asks. Every declared stage label has a stage behind it; a label declared later and not listed here is unsupported.
 
 import { isStageLabel, STAGE_ORDER } from "../label-contract/contract.ts";
 import type { StageName } from "./types.ts";

@@ -1,6 +1,5 @@
-// Reproduction of finding F3 of add-wrap-up-stage (spec finding-threads, "A thread of an untrusted
-// author"): `adopt` makes the thread a finding of the reviewer `human`, "answered as any other", and
-// the wrap-up prompt puts a refuted human finding to the person with fix, defer and dismiss.
+// Regression: `adopt` makes an untrusted author's thread a finding of the reviewer `human`, answered as
+// any other, so the wrap-up prompt puts a refuted one to the person with fix, defer and dismiss.
 
 import { describe, expect, it } from "vitest";
 
@@ -12,9 +11,8 @@ import { decided } from "./test-fixtures.ts";
 const ATTEMPT = "linear:DOT-121:wrap-up:2";
 const URL = "https://github.com/owner/repo/pull/7#discussion-U1-0";
 
-// A thread of an untrusted author the person adopted in round 1: the author's comment, the runner's
-// decision offering adopt and dismiss (posted with the person's own account, told by its marker),
-// then the person's `adopt` reply.
+// The person adopted an untrusted author's thread in round 1. The runner's decision was posted with
+// the person's own account, so only its marker tells it apart.
 const ADOPTED: ReviewThread = {
     id: "U1",
     path: "src/cache.ts",
@@ -59,7 +57,6 @@ const ADOPTED: ReviewThread = {
 
 describe("decidedFaults: an adopted thread of an untrusted author", () => {
     it("Untrusted thread adopted: a refuted finding of human is put to the person with fix, defer and dismiss", async () => {
-        // Round 2: the finding of `human` on the adopted thread is refuted, so it is the person's.
         const entry = decided({
             id: "u1",
             reporters: [{ reviewer: "human", ids: [] }],

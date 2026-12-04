@@ -824,9 +824,8 @@ describe("main --loop --task with the real steps", () => {
         expect(stepOf(looping, "launch")?.data).toMatchObject({ waited: "open-attempt" });
         expect(stepOf(manual, "launch")?.data).toMatchObject({ waited: "open-attempt" });
     });
-    // Design D1 and D3 of add-wrap-up-stage: a task in wrap-up waits, in its task loop's launch, for
-    // its review bots and for replies in its decision threads, read from the pull request of its last
-    // attempt's workspace, which must exist.
+    // A task in wrap-up waits, in its task loop's launch, for its review bots and for replies in its
+    // decision threads, read from the pull request of its last attempt's workspace, which must exist.
     describe("a task in wrap-up", () => {
         const WRAP_UP = ["personal", "AFK", "wrap-up"];
         const OWNER = { association: "OWNER" };
@@ -840,7 +839,6 @@ describe("main --loop --task with the real steps", () => {
             vi.spyOn(wrapUpStage, "prompt").mockReturnValue("the prompt");
         }
 
-        // A decision thread the first wrap-up round opened, with a trusted person's reply when given one.
         const decisionThread = (finding: string, reply?: string) => {
             const marker = renderMarker({
                 kind: "decision",

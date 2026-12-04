@@ -1,7 +1,5 @@
 // The one read of a pull request that selection's wait, the stage's prerequisites and the
 // transition guards share (design D1, D5, D6, D13, D14): the GitHub reads here, the rest pure.
-// External review and wrap-up read the same pull request, each building its own report (design D2
-// of add-wrap-up-stage).
 
 import type {
     CheckRun,
