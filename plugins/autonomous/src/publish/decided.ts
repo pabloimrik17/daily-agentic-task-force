@@ -7,7 +7,13 @@
 import { parseAttemptId } from "../attempts/record.ts";
 import type { ReviewThread, ThreadComment } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
-import { type IsBot, isReply, optionOf, trustedComment } from "../review-bots/decisions.ts";
+import {
+    adoptedIn,
+    type IsBot,
+    isReply,
+    optionOf,
+    trustedComment,
+} from "../review-bots/decisions.ts";
 import { botOf } from "../review-bots/identify.ts";
 import type { ReviewBot } from "../review-bots/types.ts";
 import { parseMarkers, threadMarker } from "./markers.ts";
@@ -29,12 +35,14 @@ export interface DecidedInput {
 }
 
 // Who started a thread: the runner (its marker on a trusted comment), a review bot, a trusted
-// person (a human reviewer), or an author who is not trusted.
-type Starter = "runner" | "bot" | "person" | "untrusted";
+// person (a human reviewer), or an author who is not trusted, whose thread a trusted person may
+// have adopted.
+type Starter = "runner" | "bot" | "person" | "untrusted" | "adopted";
 
-function starterOf(first: ThreadComment | undefined, isBot: IsBot): Starter {
+function starterOf(thread: ReviewThread, isBot: IsBot): Starter {
+    const first = thread.comments[0];
     if (first === undefined || !trustedComment(first, isBot)) {
-        return "untrusted";
+        return adoptedIn(thread, isBot) === null ? "untrusted" : "adopted";
     }
     if (threadMarker(first.body) !== null) {
         return "runner";
@@ -67,11 +75,21 @@ const setsAside = (entry: RecordEntry) =>
 const leftOrCarried = ({ decision, decided }: RecordEntry) =>
     decision !== undefined || decided !== undefined;
 
+const setAsideAlone = (entry: RecordEntry, thread: ReviewThread) =>
+    setsAside(entry) && !leftOrCarried(entry)
+        ? [
+              `$.entries[${entry.id}] refutes, dismisses or defers a human reviewer's finding (${urlOf(thread)}): carry out a trusted person's decision or leave it to the person`,
+          ]
+        : [];
+
 // An untrusted author's thread is linked only to put adopt and dismiss to the person or to carry out
-// a trusted person's choice; once adopted, its finding is a human reviewer's, set aside only on a
-// person's decision.
-function untrustedFaults(entry: RecordEntry, thread: ReviewThread): string[] {
+// a trusted person's choice; once adopted, its finding is a human reviewer's, answered as any other:
+// set aside only on a person's decision.
+function untrustedFaults(entry: RecordEntry, thread: ReviewThread, adopted: boolean): string[] {
     const at = `$.entries[${entry.id}]`;
+    if (adopted && !untrustedLink(entry) && !offersAdopt(entry)) {
+        return setAsideAlone(entry, thread);
+    }
     if (!untrustedLink(entry)) {
         return [
             `${at} links the thread ${urlOf(thread)} of an author who is not trusted: leave it to the person with the options adopt and dismiss, or carry out a trusted person's decision`,
@@ -87,17 +105,13 @@ function untrustedFaults(entry: RecordEntry, thread: ReviewThread): string[] {
 // What the thread's starter allows the entry linked to it.
 function starterFaults(entry: RecordEntry, thread: ReviewThread, starter: Starter): string[] {
     const at = `$.entries[${entry.id}]`;
-    if (starter === "untrusted") {
-        return untrustedFaults(entry, thread);
+    if (starter === "untrusted" || starter === "adopted") {
+        return untrustedFaults(entry, thread, starter === "adopted");
     }
     if (offersAdopt(entry)) {
         return [`${at}: adopt is only for the thread of an author who is not trusted`];
     }
-    return starter === "person" && setsAside(entry) && !leftOrCarried(entry)
-        ? [
-              `${at} refutes, dismisses or defers a human reviewer's finding (${urlOf(thread)}): carry out a trusted person's decision or leave it to the person`,
-          ]
-        : [];
+    return starter === "person" ? setAsideAlone(entry, thread) : [];
 }
 
 // The decision a comment puts to the person, with its reply words when the marker lists them.
@@ -134,7 +148,7 @@ function replyFault(thread: ReviewThread, chosen: CarriedDecision, isBot: IsBot)
 }
 
 function linkedFaults(entry: RecordEntry, thread: ReviewThread, isBot: IsBot): string[] {
-    const starter = starterOf(thread.comments[0], isBot);
+    const starter = starterOf(thread, isBot);
     const chosen = entry.decided;
     const fault = chosen === undefined ? null : replyFault(thread, chosen, isBot);
     const reply = chosen?.source === "reply" ? chosen.reply : "";
