@@ -54,7 +54,7 @@ export interface PublishReport {
     matches: ThreadPost[]; // the exact matches this run continued
     decisions: ThreadPost[]; // every decision thread of the record, whichever run posted it
     reviews: PublishedReview[]; // one per round whose new threads the run posted
-    dismissed: DismissedReview[]; // only a quiet round of external review dismisses
+    dismissed: DismissedReview[]; // only a quiet round of an external review or a wrap-up dismisses
     walkthrough: PublishWalkthrough | null; // null when the run stopped before it
     // What the operator should know although the run went through.
     notes: string[];
