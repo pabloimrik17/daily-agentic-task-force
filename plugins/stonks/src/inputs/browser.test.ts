@@ -46,6 +46,71 @@ describe("SWS portfolio read", () => {
         expect(result.ok && result.value.tickers).toEqual(["ACME", "HOOL", "CRUX", "GLBX", "FFIX"]);
     });
 
+    describe("ETF links under /etfs/", () => {
+        const withLinks = (hrefs: string[], count: number): unknown => {
+            const envelope = fixture("sws-portfolio") as {
+                data: { count: number; links: unknown[] };
+            };
+            envelope.data.count = count;
+            envelope.data.links = hrefs.map((href) => ({ href, text: "FFIX" }));
+            return envelope;
+        };
+
+        it("reads a holding linked as /etfs/<country>/<exchange>-<ticker>", () => {
+            const result = parseSwsPortfolio(withLinks(["/etfs/gb/lse-ffix"], 1), RUN);
+            expect(result.ok && result.value.links.map((link) => link.listing)).toEqual([
+                { exchange: "lse", ticker: "FFIX" },
+            ]);
+            expect(result.ok && result.value.count).toBe(1);
+        });
+
+        it("ignores segments after the listing", () => {
+            const result = parseSwsPortfolio(
+                withLinks(["/etfs/gb/lse-ffix/fixture-funds"], 1),
+                RUN,
+            );
+            expect(result.ok && result.value.links[0]?.listing).toEqual({
+                exchange: "lse",
+                ticker: "FFIX",
+            });
+        });
+
+        it("is unreadable for the /etfs/<country> index", () => {
+            expect(parseSwsPortfolio(withLinks(["/etfs/us"], 1), RUN)).toEqual({
+                ok: false,
+                error: {
+                    kind: "unreadable",
+                    message: "SWS portfolio link /etfs/us is not a /stocks/ or /etfs/ listing path",
+                },
+            });
+        });
+
+        it("is unreadable for a link in neither shape, naming the href and both shapes", () => {
+            const href = "/news/us/acme-quarterly-results";
+            expect(parseSwsPortfolio(withLinks([href], 1), RUN)).toEqual({
+                ok: false,
+                error: {
+                    kind: "unreadable",
+                    message: `SWS portfolio link ${href} is not a /stocks/ or /etfs/ listing path`,
+                },
+            });
+        });
+
+        it("counts the same ticker under both shapes once", () => {
+            const result = parseSwsPortfolio(
+                withLinks(
+                    [
+                        "/stocks/gb/diversified-financials/lse-ffix/fixture-funds-world-ucits-etf-shares",
+                        "/etfs/gb/lse-ffix",
+                    ],
+                    1,
+                ),
+                RUN,
+            );
+            expect(result.ok && result.value.tickers).toEqual(["FFIX"]);
+        });
+    });
+
     it("is unreadable when the count disagrees, naming both counts", () => {
         const result = parseSwsPortfolio(fixture("sws-portfolio-count-mismatch"), RUN);
         expect(result).toEqual({
@@ -73,6 +138,23 @@ describe("Watchlist read", () => {
                 { exchange: "NYSE", ticker: "GLBX" },
             ]);
         }
+    });
+
+    it("reads an ETF row linked under /etfs/ with no uniqueSymbol", () => {
+        const envelope = fixture("watchlist") as {
+            data: { rows: { href: string; uniqueSymbol: unknown }[] };
+        };
+        const row = envelope.data.rows[0];
+        if (row === undefined) {
+            throw new Error("fixture has no rows");
+        }
+        row.href = "/etfs/gb/lse-ffix";
+        row.uniqueSymbol = null;
+        const result = parseWatchlist(envelope, RUN, CONFIG);
+        expect(result.ok && result.value.items[0]?.listing).toEqual({
+            exchange: "lse",
+            ticker: "FFIX",
+        });
     });
 
     it("prefers an embedded uniqueSymbol over the link slug", () => {
