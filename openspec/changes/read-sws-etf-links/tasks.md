@@ -20,7 +20,7 @@
 
 ## 3. Checks
 
-- [ ] 3.1 Run `bun run test`, `bun run typecheck`, `bun run lint:eslint`, `bun run lint:oxfmt`, `bun run lint:knip` and `bun run lint:fallow`, and confirm all pass. Confirm that `openspec validate read-sws-etf-links --strict` passes.
+- [x] 3.1 Run `bun run test`, `bun run typecheck`, `bun run lint:eslint`, `bun run lint:oxfmt`, `bun run lint:knip` and `bun run lint:fallow`, and confirm all pass. Confirm that `openspec validate read-sws-etf-links --strict` passes.
 
 ## Workflow follow-up
 
