@@ -60,9 +60,9 @@
 
 Results go to `openspec/changes/add-wrap-up-stage/evidence/wrap-up-verification.md`. Every tracker, pull request or repository write here needs the user's go-ahead first.
 
-- [ ] 13.1 Sandbox `HITL` task: take it from `external-review` to `ready-to-merge` through wrap-up, with an open thread the code review passed on, a human reviewer's thread and a thread of an untrusted author. Record the report, the decisions asked in the session, the archive commit, the round after the archive push, the quiet round and the approval question.
-- [ ] 13.2 Sandbox `AFK` task: a round that opens two decision threads and frees its slot, the wait in the loop's line, replies `fix` and `defer`, and the round that acts on them and creates the follow-up task. Record the threads, the wait and the selection.
-- [ ] 13.3 Sandbox cases: a conflict with the default branch merged in one commit; a replay of a scenario a later commit changed, and a skipped replay; a change with a task for after the merge, which is not archived and reaches `ready-to-merge`. Record each with its pull request state.
+- [x] 13.1 Sandbox `HITL` task: take it from `external-review` to `ready-to-merge` through wrap-up, with an open thread the code review passed on, a human reviewer's thread and a thread of an untrusted author. Record the report, the decisions asked in the session, the archive commit, the round after the archive push, the quiet round and the approval question.
+- [x] 13.2 Sandbox `AFK` task: a round that opens two decision threads and frees its slot, the wait in the loop's line, replies `fix` and `defer`, and the round that acts on them and creates the follow-up task. Record the threads, the wait and the selection.
+- [x] 13.3 Sandbox cases: a conflict with the default branch merged in one commit; a replay of a scenario a later commit changed, and a skipped replay; a change with a task for after the merge, which is not archived and reaches `ready-to-merge`. Record each with its pull request state.
 
 ## 14. Hardening found by the end-to-end verification
 
