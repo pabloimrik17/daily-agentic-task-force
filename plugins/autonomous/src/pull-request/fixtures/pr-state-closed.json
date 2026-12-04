@@ -1,0 +1,26 @@
+{
+    "data": {
+        "repository": {
+            "pullRequest": {
+                "state": "CLOSED",
+                "mergeStateStatus": "BLOCKED",
+                "isDraft": false,
+                "isMergeQueueEnabled": false,
+                "baseRefName": "main",
+                "commits": {
+                    "nodes": [
+                        {
+                            "commit": {
+                                "oid": "74b19c3dd6149731eac8606bedfa4c4235f33cbf",
+                                "committedDate": "2026-11-28T15:23:05Z"
+                            }
+                        }
+                    ]
+                },
+                "timelineItems": {
+                    "nodes": []
+                }
+            }
+        }
+    }
+}

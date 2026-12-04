@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { Verdict } from "../qa-comment/record.ts";
 import { parseFindingsRecord } from "./record.ts";
 import { ATTEMPT, doubt, finding, findingsRecord, recordText, ROUND_ONE } from "./test-fixtures.ts";
 
@@ -43,6 +44,63 @@ describe("The record of the findings", () => {
         });
         const parsed = parseFindingsRecord(recordText([human]), FILE);
         expect(parsed.ok && parsed.value.entries[0]).toEqual(human);
+    });
+});
+
+describe("The record may mark a quiet round", () => {
+    const EXTERNAL = "linear:DOT-121:external-review:2";
+    const refuted = finding({
+        refutation: { outcome: "refuted", reproduction: null },
+        publication: { state: "none" },
+    });
+
+    it("reads quiet: true on an external review record whose refuted findings send nothing to fix", () => {
+        const parsed = parseFindingsRecord(
+            recordText([refuted], { attempt: EXTERNAL, quiet: true }),
+            FILE,
+        );
+        expect(parsed.ok && parsed.value.quiet).toBe(true);
+    });
+
+    it("reads a record without the field as before, with no quiet key", () => {
+        const parsed = parseFindingsRecord(recordText([], { attempt: EXTERNAL }), FILE);
+        expect(parsed.ok && "quiet" in parsed.value).toBe(false);
+    });
+
+    it("refuses the mark on a code review record, naming the field", () => {
+        expect(errorOf(recordText([], { quiet: true }))).toContain(
+            "$.quiet marks an external review's quiet round",
+        );
+    });
+
+    it("refuses the mark on an external review record that sends an entry to fix", () => {
+        const error = errorOf(
+            recordText([finding({ id: "f7" })], { attempt: EXTERNAL, quiet: true }),
+        );
+        expect(error).toContain("$.entries[f7] is sent to fix");
+    });
+
+    it("refuses a mark other than true", () => {
+        expect(errorOf(recordText([], { attempt: EXTERNAL, quiet: false }))).toContain(
+            "$.quiet must be true",
+        );
+    });
+});
+
+describe("Reporters of an external review", () => {
+    const greptile = finding({ reporters: [{ reviewer: "greptile", ids: [] }] });
+
+    it("accepts the reporters the caller adds, such as a review bot's id", () => {
+        const parsed = parseFindingsRecord(recordText([greptile]), FILE, {
+            reporters: ["ci", "greptile"],
+        });
+        expect(parsed.ok && parsed.value.entries[0]?.reporters).toEqual([
+            { reviewer: "greptile", ids: [] },
+        ]);
+    });
+
+    it("refuses a reporter no one adds", () => {
+        expect(errorOf(recordText([greptile]))).toContain("$.entries[f1].reporters[0].reviewer");
     });
 });
 
@@ -169,5 +227,171 @@ describe("An invalid record publishes nothing", () => {
 
     it("names the file when it is not JSON", () => {
         expect(errorOf("{ not json")).toContain(`${FILE} is not valid JSON`);
+    });
+});
+
+describe("The record of a QA", () => {
+    const QA = "linear:DOT-121:qa:1";
+    const OPTIONS = { reporters: ["qa"] };
+    const scenario = {
+        id: "s3",
+        verdict: "failed",
+        steps: ["Open the login page", "Sign in with a revoked token"],
+        commit: "abc1234",
+    } as const;
+    const tried = finding({
+        reporters: [{ reviewer: "qa", ids: ["s3"] }],
+        scenario: { ...scenario, steps: [...scenario.steps] },
+    });
+
+    it("reads the scenario that tried a QA's entry, reported by qa", () => {
+        const parsed = parseFindingsRecord(recordText([tried], { attempt: QA }), FILE, OPTIONS);
+        expect(parsed.ok && parsed.value.entries[0]).toEqual(tried);
+    });
+
+    it("reads an entry without a scenario with no scenario key", () => {
+        const parsed = parseFindingsRecord(recordText([finding()], { attempt: QA }), FILE, OPTIONS);
+        expect(parsed.ok && "scenario" in (parsed.value.entries[0] ?? {})).toBe(false);
+    });
+
+    it("refuses a scenario with no step", () => {
+        const broken = { ...tried, scenario: { ...scenario, steps: [] } };
+        const parsed = parseFindingsRecord(recordText([broken], { attempt: QA }), FILE, OPTIONS);
+        expect(parsed.ok ? "" : parsed.error).toContain(
+            "$.entries[f1].scenario.steps must name at least one step",
+        );
+    });
+
+    it("refuses a scenario with an unknown verdict", () => {
+        const broken = { ...tried, scenario: { ...scenario, verdict: "wobbly" } };
+        const parsed = parseFindingsRecord(recordText([broken], { attempt: QA }), FILE, OPTIONS);
+        expect(parsed.ok ? "" : parsed.error).toContain("$.entries[f1].scenario.verdict");
+    });
+
+    it("refuses a scenario on another stage's record", () => {
+        const named = finding({ scenario: { ...scenario, steps: [...scenario.steps] } });
+        expect(errorOf(recordText([named]))).toContain(
+            "$.entries[f1].scenario: only a QA's entry names the scenario that tried it",
+        );
+    });
+
+    it("Passed on by a QA: the record is refused, naming the entry and the destination", () => {
+        const passing = finding({
+            destination: "pass-on",
+            refutation: { outcome: "not-refuted", reproduction: null },
+            publication: { state: "passed-on", stage: "external-review" },
+        });
+        expect(errorOf(recordText([passing], { attempt: QA }))).toContain(
+            "$.entries[f1] passes its finding on to external-review: a QA passes no finding on",
+        );
+    });
+
+    it("Doubt about a failed scenario: the record is refused, naming the entry and the scenario", () => {
+        const asking = doubt({
+            destination: "publish",
+            scenario: { ...scenario, steps: [...scenario.steps] },
+        });
+        expect(errorOf(recordText([asking], { attempt: QA }))).toContain(
+            "$.entries[d1] is a doubt about the failed scenario s3: a failed scenario is a finding, never a doubt",
+        );
+    });
+
+    it("reads a flaky scenario's proposed follow-up task", () => {
+        const flaky = finding({
+            reporters: [{ reviewer: "qa", ids: ["s3"] }],
+            refutation: { outcome: "refuted", reproduction: null },
+            publication: { state: "none" },
+            scenario: {
+                ...scenario,
+                verdict: "flaky",
+                steps: [...scenario.steps],
+                followUp: "Find why",
+            },
+        });
+        const parsed = parseFindingsRecord(recordText([flaky], { attempt: QA }), FILE, OPTIONS);
+        expect(parsed.ok && parsed.value.entries[0]?.scenario?.followUp).toBe("Find why");
+    });
+
+    it("refuses a follow-up task on a scenario that is not flaky", () => {
+        const broken = { ...tried, scenario: { ...scenario, followUp: "Find why" } };
+        expect(errorOf(recordText([broken], { attempt: QA }))).toContain(
+            "$.entries[f1].scenario.followUp is only for a flaky scenario, and this one is failed",
+        );
+    });
+
+    it("accepts a doubt about a scenario that passed", () => {
+        const asking = doubt({
+            destination: "publish",
+            scenario: { ...scenario, verdict: "passed", steps: [...scenario.steps] },
+        });
+        expect(parseFindingsRecord(recordText([asking], { attempt: QA }), FILE, OPTIONS).ok).toBe(
+            true,
+        );
+    });
+});
+
+describe("The record of a QA: a deferred finding", () => {
+    const QA = "linear:DOT-121:qa:1";
+    const OPTIONS = { reporters: ["qa"] };
+    const steps = ["Start the server on a busy port"];
+    const deferred = (verdict: Verdict) =>
+        finding({
+            id: "f2",
+            severity: "SUGGESTION",
+            label: "suggestion",
+            destination: "defer",
+            reporters: [{ reviewer: "qa", ids: [] }],
+            publication: { state: "deferred", proposedTitle: "Report a busy port in one line" },
+            scenario: { id: "s7", verdict, steps, commit: "abc1234" },
+        });
+    const parse = (entries: readonly unknown[]) =>
+        parseFindingsRecord(recordText(entries, { attempt: QA }), FILE, OPTIONS);
+
+    it("Deferred with a passed scenario: the record is read", () => {
+        expect(parse([deferred("passed")]).ok).toBe(true);
+    });
+
+    it("accepts a deferred finding whose scenario is pre-existing", () => {
+        expect(parse([deferred("pre-existing")]).ok).toBe(true);
+    });
+
+    it("Deferred with a failed scenario: the record is refused, naming the entry, the scenario and its verdict", () => {
+        const parsed = parse([deferred("failed")]);
+        expect(parsed.ok ? "" : parsed.error).toContain(
+            "$.entries[f2] is deferred, but its scenario s7 ended failed: a QA defers a surviving finding only when its scenario ended passed, flaky or pre-existing; fix it or block on it",
+        );
+    });
+
+    it("Deferred with a flaky scenario: the record is read", () => {
+        expect(parse([deferred("flaky")]).ok).toBe(true);
+    });
+
+    it("refuses a deferred finding whose scenario is not run", () => {
+        const parsed = parse([deferred("not run")]);
+        expect(parsed.ok ? "" : parsed.error).toContain("its scenario s7 ended not run");
+    });
+
+    it("Deferred with no scenario: the record is refused, naming the entry", () => {
+        const parsed = parse([without(deferred("passed"), "scenario")]);
+        expect(parsed.ok ? "" : parsed.error).toContain(
+            "$.entries[f2] is deferred and names no scenario: a QA defers a surviving finding only when the scenario that tried it ended passed, flaky or pre-existing; name that scenario, or fix it or block on it",
+        );
+    });
+
+    it("accepts a refuted finding sent to defer whatever its scenario", () => {
+        const refuted = {
+            ...deferred("failed"),
+            refutation: { outcome: "refuted", reproduction: null },
+            publication: { state: "none" },
+        };
+        expect(parse([refuted]).ok).toBe(true);
+    });
+
+    it("leaves another stage's deferred finding alone", () => {
+        const plain = finding({
+            destination: "defer",
+            publication: { state: "deferred", proposedTitle: "Later" },
+        });
+        expect(parseFindingsRecord(recordText([plain]), FILE).ok).toBe(true);
     });
 });

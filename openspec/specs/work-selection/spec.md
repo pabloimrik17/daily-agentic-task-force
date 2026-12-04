@@ -8,7 +8,7 @@ Selects the next work unit of the autonomous loop: from the labelled open tasks 
 
 ### Requirement: The select step
 
-`/autonomous:run` SHALL run a `select` step after `quota-gate` and `label-triage`, so it runs only when both advanced. The step SHALL write nothing to any tracker and SHALL contribute no questions to the handoff.
+`/autonomous:run` SHALL run a `select` step after `quota-gate` and `label-triage`, so it runs only when both advanced. The step SHALL write nothing to any tracker, except that with `--apply` it finishes a task in `ready-to-merge` whose pull request was merged by hand, as the ready to merge stage defines, and SHALL contribute no questions to the handoff.
 
 #### Scenario: Triage not evaluable
 
@@ -19,6 +19,11 @@ Selects the next work unit of the autonomous loop: from the labelled open tasks 
 
 - **WHEN** the run is invoked with `--apply` and the `select` step selects a task
 - **THEN** no label or status of any task changes because of the `select` step, and the handoff carries no question from it
+
+#### Scenario: Pull request merged by hand
+
+- **WHEN** the run is invoked with `--apply` and a task in `ready-to-merge` has a pull request that a person merged
+- **THEN** the `select` step removes `ready-to-merge` from that task and closes it, and changes no other task
 
 ### Requirement: Read the machine scope
 
@@ -36,16 +41,26 @@ The step SHALL read the machine scope from the `machineType` value of `chezmoi d
 
 ### Requirement: Read the tasks again
 
-The step SHALL read the open tasks of every enabled source itself, after `label-triage`, with the same sources, open states, strict validation and 120 s limit that `label-triage` uses to read them. A read that fails SHALL make the step `not-evaluable`, with a reason naming the source and the command.
+The step SHALL read the open tasks of every enabled source itself, after `label-triage`, with the same sources, open states, strict validation and 120 s limit that `label-triage` uses to read them, and the closed tasks that still carry `ready-to-merge`, which only the merged-by-hand rule looks at, and only once no attempt holds them. A read that fails SHALL make the step `not-evaluable`, with a reason naming the source and the command.
 
 #### Scenario: Read fails after triage
 
 - **WHEN** `linear issue view` for a task fails during the `select` step
 - **THEN** the step is `not-evaluable` and the reason names Linear and the command
 
+#### Scenario: Finish left to do
+
+- **WHEN** a run with `--apply` closed a task merged by hand but failed to remove `ready-to-merge` from it
+- **THEN** the next run reads that closed task, finds its pull request merged and removes the label
+
+#### Scenario: Finish left to an open attempt
+
+- **WHEN** a merge answer closed its task but failed to remove `ready-to-merge`, and its ready-to-merge attempt still holds the task
+- **THEN** the `select` step leaves that closed task out, looks up no pull request for it and removes no workspace
+
 ### Requirement: Linear reads that reach the limit
 
-A Linear read whose blocker relations for an open task (from `linear issue query --all-teams`) reach 100 or whose children (from `linear issue view <id>`) reach 250, the most `linear-cli` v2.6.0 returns, SHALL be incomplete and SHALL count as a failed read, so the step is `not-evaluable`. The relations of a completed or canceled issue SHALL NOT be checked, because such an issue never reaches selection.
+A Linear read whose blocker relations for an open task (from `linear issue query --all-teams`) reach 100 or whose children (from `linear issue view <id>`) reach 250, the most `linear-cli` v2.6.0 returns, SHALL be incomplete and SHALL count as a failed read, so the step is `not-evaluable`. The relations of a completed or canceled issue SHALL NOT be checked, because such an issue reaches selection only for the merged-by-hand rule, which reads none.
 
 #### Scenario: Linear read reaches the limit
 
@@ -59,17 +74,21 @@ A Linear read whose blocker relations for an open task (from `linear issue query
 
 #### Scenario: Closed issue with many relations
 
-- **WHEN** `linear issue query --all-teams` returns 100 inverse relations for a completed issue
+- **WHEN** `linear issue query --all-teams` returns 100 inverse relations for a completed issue that does not carry `ready-to-merge`
 - **THEN** the read is complete and the completed issue is not among the tasks
 
 ### Requirement: Blockers, children and priority
 
-For Beads and Linear, the step SHALL read each task's open blockers, the tasks it blocks, its open children and its tracker priority. A blocker or child counts as open unless it is closed: in Beads, unless its status is `closed`; in Linear, unless its state is completed or canceled. Beads decides which tasks are blocked by its own dependency rules. For GitHub, the step SHALL read each task's sub-issues as its children, open unless closed; GitHub tasks SHALL be treated as having no blockers and no tracker priority, and the report SHALL say that dependencies were not evaluated for GitHub.
+For Beads and Linear, the step SHALL read each task's open blockers, the tasks it blocks, its open children and its tracker priority. A blocker or child counts as open unless it is closed: in Beads, unless its status is `closed`; in Linear, unless its state is completed or canceled. Beads decides which tasks are blocked by its own dependency rules.
 
 #### Scenario: Linear blocker
 
 - **WHEN** Linear `DOT-111` is blocked by `DOT-108`, whose state is `backlog`
 - **THEN** `DOT-111` has the open blocker `DOT-108` and `DOT-108` blocks `DOT-111`
+
+### Requirement: GitHub dependencies
+
+For GitHub, the step SHALL read each task's sub-issues as its children, open unless closed. GitHub tasks SHALL be treated as having no blockers and no tracker priority, and the report SHALL say that dependencies were not evaluated for GitHub.
 
 #### Scenario: GitHub task
 
@@ -88,7 +107,7 @@ For Beads and Linear, the step SHALL read each task's open blockers, the tasks i
 
 ### Requirement: Next stage of a task
 
-The next stage of a task SHALL be the stage label it carries: `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up` or `ready-to-merge`. A task without a stage label has no next stage and is excluded under classification. The supported stages SHALL be `grill-me`, `proposal`, `implement`, `verify` and `code-review`; a task whose next stage is any other is excluded as an unsupported stage.
+The next stage of a task SHALL be the stage label it carries: `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up` or `ready-to-merge`. A task without a stage label has no next stage and is excluded under classification. The supported stages SHALL be `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` and `ready-to-merge`; a task whose next stage is any other is excluded as an unsupported stage.
 
 #### Scenario: grill-me task
 
@@ -115,31 +134,57 @@ The next stage of a task SHALL be the stage label it carries: `grill-me`, `propo
 - **WHEN** a task carries `personal`, `AFK` and `code-review`
 - **THEN** its next stage is `code-review`, which is supported
 
+#### Scenario: Task ready for QA
+
+- **WHEN** a task carries `personal`, `HITL` and `qa`
+- **THEN** its next stage is `qa`, which is supported
+
 #### Scenario: Task waiting for external review
 
 - **WHEN** a task carries `personal`, `HITL` and `external-review`
-- **THEN** its next stage is `external-review`, which is not supported
+- **THEN** its next stage is `external-review`, which is supported
 
 #### Scenario: Task in a stage declared later
 
-- **WHEN** a task carries `personal`, `AFK` and one of `qa`, `external-review`, `wrap-up` or `ready-to-merge`
-- **THEN** its next stage is that label, which is not supported
+- **WHEN** a task carries `personal`, `AFK` and `wrap-up`
+- **THEN** its next stage is `wrap-up`, which is not supported
+
+#### Scenario: Task ready to merge
+
+- **WHEN** a task carries `personal`, `AFK` and `ready-to-merge`
+- **THEN** its next stage is `ready-to-merge`, which is supported
 
 ### Requirement: Candidates and exclusions
 
-A task SHALL be a candidate, whatever its scope, unless an exclusion applies. Each excluded task SHALL be reported once, under the first that applies, in this order:
-
-1. **classification**: a scope, autonomy or stage group missing or in conflict, by present contract labels only; autonomy is not missing while the stage is `grill-me`;
-2. **taken**: it carries `taken`;
-3. **labelled this run**: `label-triage` labelled it, or tried to, this run;
-4. **unsupported stage**: its next stage is not supported;
-5. **blocked**: an open blocker;
-6. **split**: an open child, or, for a task whose next stage is `proposal`, any child, open or closed.
+A task SHALL be a candidate, whatever its scope, unless an exclusion applies. Each excluded task SHALL be reported once, under the first that applies, in this order: classification, taken, labelled this run, unsupported stage, blocked, split, waiting for review bots. "Classification exclusion", "Exclusions from taken to split" and "Waiting for review bots" define when each applies.
 
 #### Scenario: Small task that unblocks others
 
 - **WHEN** a `grill-me` task has no open blocker and blocks two other tasks
 - **THEN** it is a candidate and the tasks it blocks are part of what the comparison sees
+
+### Requirement: Classification exclusion
+
+A task SHALL be excluded under classification when a scope, autonomy or stage group is missing or in conflict, by present contract labels only. Autonomy SHALL NOT count as missing while the stage is `grill-me`.
+
+#### Scenario: Missing scope
+
+- **WHEN** a task carries `grill-me` and no scope label, even with an alias for `work`
+- **THEN** it is excluded under classification
+
+#### Scenario: Missing stage
+
+- **WHEN** a task carries `personal` and `AFK` and no stage label
+- **THEN** it is excluded under classification
+
+#### Scenario: Grill without autonomy
+
+- **WHEN** a task carries `work` and `grill-me` and nothing else excludes it
+- **THEN** it is a candidate
+
+### Requirement: Exclusions from taken to split
+
+A task SHALL be excluded as taken when it carries `taken`; as labelled this run when `label-triage` labelled it, or tried to, this run; as unsupported stage when its next stage is not supported; as blocked when it has an open blocker; and as split when it has an open child, or, for a task whose next stage is `proposal`, any child, open or closed.
 
 #### Scenario: Taken grill-me task
 
@@ -163,8 +208,8 @@ A task SHALL be a candidate, whatever its scope, unless an exclusion applies. Ea
 
 #### Scenario: Task ready for code review
 
-- **WHEN** a task carries `personal`, `AFK` and `code-review`
-- **THEN** it is excluded as unsupported stage
+- **WHEN** a task carries `personal`, `AFK` and `code-review`, and nothing else excludes it
+- **THEN** it is not excluded as unsupported stage
 
 #### Scenario: Labelled by triage in this run
 
@@ -196,20 +241,34 @@ A task SHALL be a candidate, whatever its scope, unless an exclusion applies. Ea
 - **WHEN** a task carrying `personal` and `grill-me` has one child, closed
 - **THEN** it is not excluded as split
 
-#### Scenario: Missing scope
+### Requirement: Waiting for review bots
 
-- **WHEN** a task carries `grill-me` and no scope label, even with an alias for `work`
-- **THEN** it is excluded under classification
+A task SHALL be excluded as waiting for review bots when its next stage is `external-review` and its pull request is not settled, or cannot be read, as the review bots define. This exclusion SHALL apply after the repository and repository prerequisites exclusions and before no free slot, and SHALL NOT apply to a task supplied with `--task`, except in a task loop.
 
-#### Scenario: Missing stage
+#### Scenario: Review bot still reviewing
 
-- **WHEN** a task carries `personal` and `AFK` and no stage label
-- **THEN** it is excluded under classification
+- **WHEN** a task carries `personal`, `AFK` and `external-review`, nothing earlier excludes it, and a review bot is reviewing its pull request's head commit
+- **THEN** it is excluded as waiting for review bots
 
-#### Scenario: Grill without autonomy
+#### Scenario: Settled pull request
 
-- **WHEN** a task carries `work` and `grill-me` and nothing else excludes it
+- **WHEN** the same task's pull request is settled
 - **THEN** it is a candidate
+
+#### Scenario: Taken task in external-review
+
+- **WHEN** a task carries `external-review` and `taken`
+- **THEN** it is excluded as taken, and its pull request is not read
+
+#### Scenario: Task in external-review without a repository
+
+- **WHEN** a task carries `personal`, `AFK` and `external-review`, and repository inference finds no repository for it
+- **THEN** it is excluded as repository, and its pull request is not read
+
+#### Scenario: Task loop in external-review
+
+- **WHEN** an iteration of the task loop of the same task runs while a review bot is reviewing its pull request's head commit
+- **THEN** its `launch` waits with the task waiting for review bots, and the task loop keeps iterating
 
 ### Requirement: Tracker status does not make a task taken
 
@@ -283,12 +342,17 @@ The step SHALL reject the answer when it does not match the schema, when the cho
 
 ### Requirement: Outcome of the step
 
-The step SHALL be `advance` when it selected a work unit, `wait` when there is no candidate, and `not-evaluable` as the requirements above define. The tier SHALL be `llm` when the LLM was called, and `code` otherwise. When there is no candidate, the reasons SHALL give the count of excluded tasks per exclusion reason.
+The step SHALL be `advance` when it selected a work unit, `wait` when there is no candidate or when every chosen task failed its prerequisites, and `not-evaluable` as the requirements above define. The tier SHALL be `llm` when the LLM was called, and `code` otherwise. When the step is `wait`, the reasons SHALL give the count of excluded tasks per exclusion reason.
 
 #### Scenario: Nothing selectable
 
 - **WHEN** every task is excluded, three as unsupported stage and one as taken
 - **THEN** the step is `wait`, the run exits with code 2 and the reasons give 3 unsupported stage and 1 taken
+
+#### Scenario: Every choice failed its prerequisites
+
+- **WHEN** four chosen tasks in a row fail their prerequisites while other candidates remain
+- **THEN** the step is `wait`, the reasons say that 4 choices failed their prerequisites and give the counts per exclusion reason, and the tier is `llm`
 
 ### Requirement: Selection report
 
@@ -298,9 +362,7 @@ The text report SHALL show:
 - the selected work unit: source, id, title, next stage, autonomy (`none` for a task in `grill-me` without one), scope, explanation;
 - the machine-scope exception reason, when there is one;
 - the candidates compared;
-- the candidates set aside because a candidate at a more advanced stage exists, each with its source, id, title and stage;
 - the excluded tasks, grouped by reason, each with its source, id and title;
-- the tasks ready to close: each task excluded as split whose children are all closed;
 - the note that GitHub dependencies were not evaluated, when GitHub is enabled.
 
 #### Scenario: Selected task in the text report
@@ -313,6 +375,10 @@ The text report SHALL show:
 - **WHEN** a task carrying `personal` and `grill-me` only is selected
 - **THEN** the report gives its autonomy as `none`
 
+### Requirement: Tasks ready to close in the report
+
+The text report SHALL list as ready to close each task excluded as split whose children are all closed.
+
 #### Scenario: Parent ready to close
 
 - **WHEN** a task in `proposal` is excluded as split and every one of its children is closed
@@ -322,6 +388,10 @@ The text report SHALL show:
 
 - **WHEN** a task excluded as split still has an open child
 - **THEN** the report does not list it as ready to close
+
+### Requirement: Candidates set aside in the report
+
+The text report SHALL list the candidates set aside because a candidate at a more advanced stage exists, each with its source, id, title and stage.
 
 #### Scenario: Candidate set aside in the report
 
@@ -372,7 +442,7 @@ In an iteration of the loop, a candidate whose slot kind is full SHALL be exclud
 
 ### Requirement: Most advanced stage first
 
-Before the choice, the step SHALL keep only the candidates whose next stage is the most advanced among the candidates, in the order of the stage labels of the label contract: `grill-me`, then `proposal`, then `implement`, then `verify`, then `code-review`. The other candidates SHALL be set aside for this run and reported as such. The rule SHALL apply whatever the scope of the candidates, in a run and in an iteration.
+Before the choice, the step SHALL keep only the candidates whose next stage is the most advanced among the candidates, in the order of the stage labels of the label contract: `grill-me`, then `proposal`, then `implement`, then `verify`, then `code-review`, then `qa`, then `external-review`, then `ready-to-merge`. The other candidates SHALL be set aside for this run and reported as such. The rule SHALL apply whatever the scope of the candidates, in a run and in an iteration.
 
 #### Scenario: Proposal over grill
 
@@ -404,6 +474,36 @@ Before the choice, the step SHALL keep only the candidates whose next stage is t
 - **WHEN** one candidate is in `verify` and one in `code-review`, and both stages are supported
 - **THEN** only the `code-review` candidate is kept, and the `verify` candidate is set aside
 
+#### Scenario: External review before code review
+
+- **WHEN** one candidate is in `code-review` and one in `external-review`
+- **THEN** only the `external-review` candidate is kept, and the `code-review` candidate is set aside
+
+#### Scenario: QA before code review
+
+- **WHEN** one candidate is in `code-review` and one in `qa`
+- **THEN** only the `qa` candidate is kept, and the `code-review` candidate is set aside
+
+#### Scenario: External review before QA
+
+- **WHEN** one candidate is in `qa` and one in `external-review`
+- **THEN** only the `external-review` candidate is kept, and the `qa` candidate is set aside
+
+#### Scenario: Waiting task does not hold the others back
+
+- **WHEN** a task in `external-review` is excluded as waiting for its review bots and a candidate is in `implement`
+- **THEN** the `implement` candidate is kept
+
+#### Scenario: Ready to merge before external review
+
+- **WHEN** one candidate is in `external-review` and one in `ready-to-merge`
+- **THEN** only the `ready-to-merge` candidate is kept, and the `external-review` candidate is set aside
+
+#### Scenario: Task asked later does not hold the others back
+
+- **WHEN** a task in `ready-to-merge` is excluded as asked later and a candidate is in `implement`
+- **THEN** the `implement` candidate is kept
+
 ### Requirement: A marked task is excluded
 
 A task that carries `triage-me` SHALL be excluded as **triage-me**, after the classification and taken exclusions and before every other. A task from which this run removed `triage-me` SHALL NOT be excluded for it.
@@ -422,3 +522,339 @@ A task that carries `triage-me` SHALL be excluded as **triage-me**, after the cl
 
 - **WHEN** `label-triage` removed `triage-me` from a task that carries `work`, `HITL` and `proposal`, and wrote nothing else to it
 - **THEN** the task is not excluded as triage-me
+
+### Requirement: A task with an open attempt is excluded
+
+A task that has an open attempt in the state directory, at any stage, SHALL be excluded as **open attempt**, after classification and before taken. The exclusion SHALL carry the attempt's id and state. It SHALL apply whether or not the task carries `taken`.
+
+#### Scenario: Retained attempt
+
+- **WHEN** `github:o/r#228:proposal:1` is retained and the task carries `personal`, `AFK` and `proposal`
+- **THEN** the task is excluded as open attempt, with that attempt's id and `retained`
+
+#### Scenario: Running attempt that also carries taken
+
+- **WHEN** a task carries `taken` and its attempt is `started`
+- **THEN** the task is excluded as open attempt, not as taken
+
+#### Scenario: Discarded attempt
+
+- **WHEN** the only attempt of a task is `discarded`
+- **THEN** the task is not excluded as open attempt
+
+#### Scenario: Attempt records cannot be read
+
+- **WHEN** the attempt records cannot be read
+- **THEN** the step is `not-evaluable` with the read error and no comparison is made
+
+### Requirement: A task without a single repository is excluded
+
+A task for which repository inference does not find exactly one repository SHALL be excluded as **repository**, after split and before no free slot. The exclusion SHALL carry the reason that `launch` would give: the signals that matched nothing, or the repositories that matched.
+
+#### Scenario: No signal
+
+- **WHEN** a Beads task carries only contract labels
+- **THEN** it is excluded as repository, with the reason `no repository under the workspace root matches beads signals [none]`
+
+#### Scenario: Signal that names no directory
+
+- **WHEN** a Beads task carries `datf` and no directory under the workspace root is named `datf`
+- **THEN** it is excluded as repository, and the reason lists `datf`
+
+#### Scenario: Several repositories
+
+- **WHEN** a Beads task carries `dotfiles` and `monolab`, and both are repositories under the workspace root
+- **THEN** it is excluded as repository, and the reason names both
+
+#### Scenario: Blocked task without a repository
+
+- **WHEN** a task has an open blocker and no inferable repository
+- **THEN** it is excluded as blocked, not as repository
+
+#### Scenario: Workspace root cannot be read
+
+- **WHEN** the workspace root cannot be listed
+- **THEN** the step is `not-evaluable` with that error
+
+### Requirement: A task whose repository fails a stage's repository prerequisites is excluded
+
+A task whose inferred repository fails a repository prerequisite of the task's next stage SHALL be excluded as **repository prerequisites**, after repository and before no free slot, with the prerequisite's reason. The check SHALL be made once per stage and repository in a run. A repository prerequisite that cannot be read SHALL make the step `not-evaluable` with the read error, and SHALL exclude no task.
+
+#### Scenario: Repository without an OpenSpec root
+
+- **WHEN** two tasks in `proposal` belong to a repository that has no OpenSpec root
+- **THEN** both are excluded as repository prerequisites with the reason naming the repository, and the repository is checked once
+
+#### Scenario: Grill in the same repository
+
+- **WHEN** a task in `grill-me` belongs to a repository that has no OpenSpec root
+- **THEN** it is not excluded as repository prerequisites
+
+#### Scenario: OpenSpec root cannot be read
+
+- **WHEN** the OpenSpec root of a task's repository cannot be read for a reason other than its absence
+- **THEN** the step is `not-evaluable` with the read error and the task is not excluded
+
+### Requirement: The chosen task's prerequisites are checked
+
+After a choice, the step SHALL check the prerequisites of the chosen task's stage, as `launch` does. When they fail, the task SHALL be excluded as **prerequisites** with the prerequisite's reason, and the step SHALL choose again among the remaining candidates, applying the most-advanced-stage rule again. The step SHALL check at most 4 chosen tasks in a run. A prerequisite that cannot be read SHALL make the step `not-evaluable`.
+
+#### Scenario: Second choice launches
+
+- **WHEN** the chosen task's prerequisites fail and another candidate remains whose prerequisites hold
+- **THEN** the first task is excluded as prerequisites, the second is selected, and the step is `advance`
+
+#### Scenario: Less advanced stage after a failure
+
+- **WHEN** the only `implement` candidate fails its prerequisites and two `proposal` candidates were set aside
+- **THEN** the `implement` task is excluded as prerequisites and the choice is made between the two `proposal` candidates
+
+#### Scenario: Choices run out
+
+- **WHEN** four chosen tasks in a row fail their prerequisites
+- **THEN** all four are excluded as prerequisites and no fifth choice is made
+
+#### Scenario: Prerequisites cannot be read
+
+- **WHEN** the chosen task's prerequisites fail as unreadable
+- **THEN** the step is `not-evaluable` with that reason, the task is not excluded, and no other task is chosen
+
+#### Scenario: Supplied stage
+
+- **WHEN** the run is given `--task`
+- **THEN** selection does not run, and `launch` alone checks the prerequisites
+
+### Requirement: Prerequisites that failed earlier in the loop
+
+In an iteration of the loop, a task that an earlier iteration of the same loop excluded as prerequisites SHALL have its prerequisites checked before the comparison, and SHALL be excluded as prerequisites while they still fail. Outside an iteration nothing SHALL be remembered.
+
+#### Scenario: Still failing
+
+- **WHEN** the previous iteration excluded a task as prerequisites and nothing about the task changed
+- **THEN** this iteration excludes it as prerequisites before the comparison, and the comparison is not given it
+
+#### Scenario: Fixed since
+
+- **WHEN** the previous iteration excluded a task as prerequisites and its prerequisites now hold
+- **THEN** the task is a candidate
+
+#### Scenario: Cannot be read now
+
+- **WHEN** the previous iteration excluded a task as prerequisites and its prerequisites now fail as unreadable
+- **THEN** the step is `not-evaluable` with that reason
+
+#### Scenario: Manual run
+
+- **WHEN** `/autonomous:run` runs after a loop excluded a task as prerequisites
+- **THEN** the task reaches the comparison unless another exclusion applies
+
+### Requirement: Prerequisites that could not be read earlier in the loop
+
+A step that is `not-evaluable` for a task's unreadable prerequisites SHALL name the task and the reason in its data. In an iteration of the loop, a task so named earlier in the same loop SHALL have its prerequisites checked before the comparison. When they cannot be read again, the task SHALL be excluded as **unreadable prerequisites** with the read error. Outside an iteration nothing SHALL be remembered.
+
+#### Scenario: First time
+
+- **WHEN** the chosen task's prerequisites fail as unreadable and no earlier iteration named the task
+- **THEN** the step is `not-evaluable`, nothing is excluded, and the step's data names the task and the reason
+
+#### Scenario: Unreadable again
+
+- **WHEN** the previous iteration was `not-evaluable` for a task's unreadable prerequisites and they cannot be read now
+- **THEN** the task is excluded as unreadable prerequisites before the comparison, and another candidate is selected
+
+#### Scenario: Still unreadable later
+
+- **WHEN** an earlier iteration excluded a task as unreadable prerequisites and they still cannot be read
+- **THEN** the task is excluded as unreadable prerequisites again
+
+#### Scenario: Readable again
+
+- **WHEN** an earlier iteration named a task for unreadable prerequisites and they now hold
+- **THEN** the task is a candidate
+
+#### Scenario: Read and found failing
+
+- **WHEN** an earlier iteration named a task for unreadable prerequisites and they are now read and fail
+- **THEN** the task is excluded as prerequisites
+
+#### Scenario: Another task for the first time
+
+- **WHEN** one task is excluded as unreadable prerequisites and the task then chosen fails as unreadable for the first time
+- **THEN** the step is `not-evaluable`, the first task stays excluded, and the data names the second
+
+#### Scenario: Manual run
+
+- **WHEN** `/autonomous:run` runs after a loop named a task for unreadable prerequisites, and they cannot be read
+- **THEN** the step is `not-evaluable` and the task is not excluded
+
+### Requirement: At most three tasks are excluded as unreadable prerequisites
+
+A run SHALL exclude at most 3 tasks as unreadable prerequisites. When the prerequisites of one more task cannot be read, the step SHALL be `not-evaluable` with that reason, whether or not an earlier iteration named the task.
+
+#### Scenario: Three at once
+
+- **WHEN** three tasks named by earlier iterations still cannot be read and a fourth candidate's prerequisites hold
+- **THEN** the three are excluded as unreadable prerequisites and the fourth is selected
+
+#### Scenario: A fourth at once
+
+- **WHEN** four tasks named by earlier iterations still cannot be read
+- **THEN** the step is `not-evaluable` with the fourth task's reason, and nothing is selected
+
+### Requirement: Stuck tasks
+
+An excluded task SHALL be a **stuck task** when its exclusion is repository, repository prerequisites, prerequisites or unreadable prerequisites, or open attempt with a retained attempt. No other exclusion SHALL make a task stuck. The step SHALL NOT write to any tracker because a task is stuck.
+
+#### Scenario: Retained attempt
+
+- **WHEN** a task is excluded as open attempt and the attempt is `retained`
+- **THEN** the task is stuck
+
+#### Scenario: Running attempt
+
+- **WHEN** a task is excluded as open attempt and the attempt is `started`
+- **THEN** the task is not stuck
+
+#### Scenario: No free slot
+
+- **WHEN** a task is excluded as no free slot
+- **THEN** the task is not stuck
+
+#### Scenario: No tracker write
+
+- **WHEN** a run with `--apply` finds three stuck tasks
+- **THEN** no label is added to or removed from any of them
+
+### Requirement: Stuck tasks in the report
+
+The text report SHALL list the stuck tasks apart from the other excluded tasks, each with its source, id, title, scope, exclusion and reason. The JSON data SHALL carry, for every excluded task, the reason text of its exclusion when there is one and whether the task is stuck.
+
+#### Scenario: Stuck task in the text report
+
+- **WHEN** Beads `X-12` is excluded as repository
+- **THEN** the report lists it under the stuck tasks with the signals that matched nothing
+
+#### Scenario: Stuck task in JSON
+
+- **WHEN** the run is invoked with `--json` and a task is excluded as prerequisites
+- **THEN** its entry carries the exclusion, the prerequisite's reason and that it is stuck
+
+### Requirement: A task a task loop follows is excluded
+
+The `select` step SHALL exclude a task that a live task loop follows as **task loop**, naming that task loop, after classification and before every other exclusion. A task loop whose process no longer exists SHALL exclude nothing. A supplied task SHALL NOT be excluded for it. A task excluded as task loop SHALL NOT be stuck.
+
+#### Scenario: Task followed between two stages
+
+- **WHEN** the task loop of `linear:DOT-120` is alive and has finalised `linear:DOT-120:proposal:1`, the task now carries `implement`, and an iteration of the loop then runs
+- **THEN** `select` excludes `linear:DOT-120` as task loop and the iteration does not launch it
+
+#### Scenario: Task loop that died
+
+- **WHEN** the lock of the task loop of `linear:DOT-120` names a process that no longer exists
+- **THEN** `linear:DOT-120` is not excluded as task loop and may be selected
+
+#### Scenario: Supplied task
+
+- **WHEN** a task loop of `linear:DOT-120` is alive and `/autonomous:run --task linear:DOT-120` runs
+- **THEN** the task is not excluded as task loop
+
+#### Scenario: Not counted as stuck
+
+- **WHEN** an iteration of the loop excludes `linear:DOT-120` as task loop
+- **THEN** no stuck notice names it and the summary line's count of tasks that need the person does not include it
+
+### Requirement: A task left out by no-loop is excluded
+
+A task that carries `no-loop` SHALL be excluded as **no-loop**, after the classification, task loop, open attempt, taken and triage-me exclusions and before every other, so that no detail or repository of it is read. A task excluded as no-loop SHALL NOT be stuck. The exclusion SHALL apply only to the task that carries the label, never to its subtasks.
+
+#### Scenario: Task left out by no-loop
+
+- **WHEN** a task carries `personal`, `AFK`, `implement` and `no-loop`, and nothing earlier excludes it
+- **THEN** it is excluded as no-loop, no repository is inferred for it, and it is not stuck
+
+#### Scenario: Taken task that carries no-loop
+
+- **WHEN** a task carries `personal`, `AFK`, `implement`, `taken` and `no-loop`
+- **THEN** it is excluded as taken
+
+#### Scenario: Incomplete task that carries no-loop
+
+- **WHEN** a task carries `grill-me` and `no-loop` and no scope label
+- **THEN** it is excluded under classification
+
+#### Scenario: No-loop task in external-review
+
+- **WHEN** a task carries `personal`, `AFK`, `external-review` and `no-loop`, and nothing earlier excludes it
+- **THEN** it is excluded as no-loop, and its pull request is not read
+
+#### Scenario: Subtask of a no-loop task
+
+- **WHEN** a task carries `personal`, `AFK` and `implement`, not `no-loop`, and its parent carries `no-loop`
+- **THEN** it is not excluded as no-loop
+
+#### Scenario: No-loop parent whose children are closed
+
+- **WHEN** a task carrying `personal`, `AFK`, `proposal` and `no-loop` has two children, both closed
+- **THEN** it is excluded as no-loop and the report does not list it as ready to close
+
+#### Scenario: No-loop task in the report
+
+- **WHEN** Linear `DOT-142` is excluded as no-loop
+- **THEN** the text report lists it among the excluded tasks under no-loop, with its source, id and title, and not among the stuck tasks
+
+### Requirement: A named launch ignores no-loop
+
+The no-loop exclusion SHALL NOT apply to a task supplied with `--task`. Every other exclusion that applies to a supplied task SHALL still apply to it. A task that the select step chose, and that carries `no-loop` when `launch` reads it again, SHALL still be excluded as no-loop.
+
+#### Scenario: Supplied task that carries no-loop
+
+- **WHEN** the run is invoked with `--task linear:DOT-142 --apply`, the task carries `personal`, `HITL`, `proposal` and `no-loop`, and nothing else excludes it
+- **THEN** `launch` launches its `proposal` stage
+
+#### Scenario: Supplied task that carries no-loop and taken
+
+- **WHEN** the run is invoked with `--task linear:DOT-142 --apply` and the task carries `personal`, `HITL`, `proposal`, `no-loop` and `taken`
+- **THEN** `launch` waits, naming the exclusion taken
+
+#### Scenario: Supplied task that carries no-loop and triage-me
+
+- **WHEN** the run is invoked with `--task linear:DOT-142 --apply` and the task carries `personal`, `grill-me`, `no-loop` and `triage-me`
+- **THEN** `launch` waits, naming the exclusion triage-me
+
+#### Scenario: Label added after selection
+
+- **WHEN** a run without `--task` selects `linear:DOT-142`, and the task carries `no-loop` when `launch` reads it again
+- **THEN** `launch` waits, naming the exclusion no-loop
+
+### Requirement: A merged no-loop task is finished
+
+With `--apply`, the select step SHALL finish a task in `ready-to-merge` that carries `no-loop` and whose pull request a person merged, as it finishes any task in `ready-to-merge` merged by hand. A task in `ready-to-merge` that carries `no-loop` and whose pull request is not merged SHALL be excluded as no-loop.
+
+#### Scenario: Merged by hand while it carries no-loop
+
+- **WHEN** the run is invoked with `--apply`, and a task carrying `personal`, `HITL`, `ready-to-merge` and `no-loop` has a pull request that a person merged
+- **THEN** the select step removes `ready-to-merge`, closes the task and leaves `no-loop` on it
+
+#### Scenario: Merged by hand, run without apply
+
+- **WHEN** the run is invoked without `--apply`, and a task carrying `personal`, `HITL`, `ready-to-merge` and `no-loop` has a pull request that a person merged
+- **THEN** the task is excluded as merged, only reported, and nothing is written to it
+
+#### Scenario: Merged by hand while blocked
+
+- **WHEN** the run is invoked with `--apply`, and a task carrying `personal`, `HITL`, `ready-to-merge` and `no-loop`, with an open blocker, has a pull request that a person merged
+- **THEN** it is excluded as no-loop and is not finished, as a blocked task without `no-loop` would not be
+
+#### Scenario: Not merged while it carries no-loop
+
+- **WHEN** a task carrying `personal`, `HITL`, `ready-to-merge` and `no-loop` has an open pull request
+- **THEN** it is excluded as no-loop and the merge question is never asked for it
+
+### Requirement: Tasks that carry no-loop in the step's data
+
+The step's data SHALL list every open task it read that carries `no-loop`, with its source, id and title, whatever exclusion applies to it.
+
+#### Scenario: Two tasks that carry no-loop
+
+- **WHEN** two open tasks carry `no-loop`, one excluded as no-loop and the other as taken
+- **THEN** the step's data lists both, each with its source, id and title

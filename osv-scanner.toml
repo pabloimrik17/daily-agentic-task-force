@@ -1,3 +1,11 @@
+# Accepted advisories live only here. Each entry needs:
+#   - an expiry no more than 90 days after it is added,
+#   - a reason,
+#   - "Owner: pfe",
+#   - a follow-up task (name it when renewing an entry that has none).
+# The expiry field is ignoreUntil while osv-scanner is pinned at 2.7.0 and
+# effectiveUntil from 2.7.1; the Renovate PR that bumps the pin renames it.
+
 [[IgnoredVulns]]
 id = "GHSA-g3hv-75wg-m249"
 ignoreUntil = 2027-01-29

@@ -128,6 +128,7 @@ function createArgs(profile: string | null, spec: SessionSpec): string[] {
             "--tool",
             spec.tool,
             ...override,
+            "--trust-hooks",
             "--extra-args",
             extra,
         ],

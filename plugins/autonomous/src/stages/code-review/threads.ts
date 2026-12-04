@@ -1,4 +1,5 @@
-// Spec code-review-stage, "Finding threads read at launch"; design D10.
+// Spec code-review-stage, "Finding threads read at launch"; design D10. Spec qa-stage, "Findings
+// passed on to QA are read at launch": the same read for the QA stage.
 
 import { parseAttemptId } from "../../attempts/record.ts";
 import type { DiffSide, ReviewThread } from "../../pull-request/port.ts";
@@ -8,10 +9,11 @@ import type { StageContext } from "../stage.ts";
 
 export const THREADS_KEY = "findingThreads";
 
-const STAGE = "code-review";
+// The stages that read the threads addressed to them.
+type ReadingStage = "code-review" | "qa";
 
-// `published`: a code review published it, open or resolved; `addressed`: an open thread another
-// stage passed on to code review.
+// `published`: a stage of this kind published it, open or resolved; `addressed`: a thread another
+// stage passed on to this one.
 type ThreadGroup = "published" | "addressed";
 
 interface ListedThread {
@@ -24,20 +26,27 @@ interface ListedThread {
     markers: string[];
 }
 
-function groupOf(thread: ReviewThread): ThreadGroup | null {
+// `resolved`: whether a resolved thread addressed to the stage is listed too; the code review lists
+// only open ones, QA every one (spec qa-stage, "Findings passed on to QA are read at launch").
+interface ThreadReading {
+    stage: ReadingStage;
+    resolved: boolean;
+}
+
+function groupOf(thread: ReviewThread, { stage, resolved }: ThreadReading): ThreadGroup | null {
     const marker = threadMarker(thread.comments[0]?.body ?? "");
     if (marker === null) {
         return null;
     }
-    if (parseAttemptId(marker.attempt)?.stage === STAGE) {
+    if (parseAttemptId(marker.attempt)?.stage === stage) {
         return "published";
     }
-    return marker.for === STAGE && !thread.resolved ? "addressed" : null;
+    return marker.for === stage && (resolved || !thread.resolved) ? "addressed" : null;
 }
 
 const SIDES: Record<DiffSide, string> = { RIGHT: "new side", LEFT: "old side" };
 
-function locationOf({ path, subjectType, line, startLine, side }: ReviewThread): string {
+export function locationOf({ path, subjectType, line, startLine, side }: ReviewThread): string {
     if (subjectType === "FILE") {
         return `\`${path}\`, file level`;
     }
@@ -49,8 +58,8 @@ function locationOf({ path, subjectType, line, startLine, side }: ReviewThread):
     return side === null ? `\`${path}\`, ${lines}` : `\`${path}\`, ${lines}, ${SIDES[side]}`;
 }
 
-function listed(thread: ReviewThread): ListedThread[] {
-    const group = groupOf(thread);
+function listed(thread: ReviewThread, reading: ThreadReading): ListedThread[] {
+    const group = groupOf(thread, reading);
     if (group === null) {
         return [];
     }
@@ -69,17 +78,23 @@ function listed(thread: ReviewThread): ListedThread[] {
 
 // A pull request whose threads cannot be read fails the prerequisites: the triage could not link
 // a finding to the thread an earlier attempt published.
-export const findingThreads: Check = async ({ readers }, read) => {
-    const { number } = requiredPullRequest(read, STAGE);
-    const threads = await readers.pullRequests.threads(number);
-    if (!threads.ok) {
-        return {
-            ok: false,
-            error: `cannot read the review threads of pull request #${number}: ${threads.error}`,
-        };
-    }
-    return { ok: true, value: { [THREADS_KEY]: JSON.stringify(threads.value.flatMap(listed)) } };
-};
+export function readThreads(reading: ThreadReading): Check {
+    return async ({ readers }, read) => {
+        const { number } = requiredPullRequest(read, reading.stage);
+        const threads = await readers.pullRequests.threads(number);
+        if (!threads.ok) {
+            return {
+                ok: false,
+                error: `cannot read the review threads of pull request #${number}: ${threads.error}`,
+                unreadable: true,
+            };
+        }
+        const listing = threads.value.flatMap((thread) => listed(thread, reading));
+        return { ok: true, value: { [THREADS_KEY]: JSON.stringify(listing) } };
+    };
+}
+
+export const findingThreads = readThreads({ stage: "code-review", resolved: false });
 
 function threadLine({ id, url, resolved, location, heading, markers }: ListedThread): string {
     const state = resolved ? "resolved" : "open";
@@ -92,15 +107,47 @@ function group(threads: readonly ListedThread[], which: ThreadGroup, none: strin
     return lines.length === 0 ? [none] : lines;
 }
 
-export function threadLines(context: StageContext): string[] {
-    const threads = JSON.parse(contextValue(context, STAGE, THREADS_KEY)) as ListedThread[];
+const listedThreads = (context: StageContext, stage: ReadingStage) =>
+    JSON.parse(contextValue(context, stage, THREADS_KEY)) as ListedThread[];
+
+// The stage the threads were read for, and each group's heading and the line that stands for it
+// when it is empty.
+export interface ThreadGroups {
+    stage: ReadingStage;
+    published: readonly [heading: string, none: string];
+    addressed: readonly [heading: string, none: string];
+}
+
+const CODE_REVIEW_GROUPS: ThreadGroups = {
+    stage: "code-review",
+    published: [
+        "Threads a code review published",
+        "None: no code review has published a thread here yet.",
+    ],
+    addressed: [
+        "Findings passed on to code review",
+        "None: no open thread is addressed to code review.",
+    ],
+};
+
+// The external review lists these alone: the threads passed on to it are in its report.
+export function publishedThreadLines(context: StageContext): string[] {
+    const { stage, published } = CODE_REVIEW_GROUPS;
+    return group(listedThreads(context, stage), "published", published[1]);
+}
+
+export function threadLines(
+    context: StageContext,
+    { stage, published, addressed }: ThreadGroups = CODE_REVIEW_GROUPS,
+): string[] {
+    const threads = listedThreads(context, stage);
     return [
-        "#### Threads a code review published",
+        `#### ${published[0]}`,
         "",
-        ...group(threads, "published", "None: no code review has published a thread here yet."),
+        ...group(threads, "published", published[1]),
         "",
-        "#### Findings passed on to code review",
+        `#### ${addressed[0]}`,
         "",
-        ...group(threads, "addressed", "None: no open thread is addressed to code review."),
+        ...group(threads, "addressed", addressed[1]),
     ];
 }

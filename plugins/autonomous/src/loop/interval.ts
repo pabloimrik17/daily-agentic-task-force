@@ -11,9 +11,9 @@ import { number, object } from "../validate.ts";
 
 const MINUTE_MS = 60_000;
 
-function shippedMinutes(): number {
+function shippedMinutes(key: "intervalMinutes" | "updateCheckMinutes"): number {
     const root = object(JSON.parse(readFileSync(DEFAULTS_PATH, "utf8")), "$");
-    return number(object(root.runner, "$.runner"), "intervalMinutes", "$.runner");
+    return number(object(root.runner, "$.runner"), key, "$.runner");
 }
 
 export function intervalMs(
@@ -22,6 +22,11 @@ export function intervalMs(
 ): number {
     const minutes = load.ok
         ? resolveRunnerSettings(args, load).intervalMinutes.value
-        : (args.interval ?? shippedMinutes());
+        : (args.interval ?? shippedMinutes("intervalMinutes"));
     return minutes * MINUTE_MS;
+}
+
+// Spec update-check, "The cadence setting": no flag, so a load that failed leaves the shipped value.
+export function updateCheckMinutes(load: ConfigLoad): number {
+    return load.ok ? load.config.runner.updateCheckMinutes : shippedMinutes("updateCheckMinutes");
 }

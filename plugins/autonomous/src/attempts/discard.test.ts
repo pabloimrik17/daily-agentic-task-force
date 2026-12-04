@@ -74,6 +74,7 @@ function args(discard: string, releaseWorkspace = false): RunArgs {
         title: undefined,
         log: undefined,
         publish: undefined,
+        qaComment: undefined,
         releaseWorkspace,
         force: false,
         json: false,
@@ -88,6 +89,9 @@ function args(discard: string, releaseWorkspace = false): RunArgs {
         notices: undefined,
         triageQuestions: false,
         stopLoop: false,
+        updateCheck: false,
+        acceptHold: undefined,
+        restartLoop: false,
     };
 }
 
@@ -116,6 +120,7 @@ function fakePullRequests(script: Partial<PullRequests>, calls: string[]): PullR
             calls.push(`find ${branch}`);
             return script.find?.(branch) ?? Promise.resolve({ ok: true, value: null });
         },
+        findAny: unexpected("findAny"),
         ahead: unexpected("ahead"),
         commitsSince: unexpected("commitsSince"),
         emptyCommit: unexpected("emptyCommit"),
@@ -134,12 +139,22 @@ function fakePullRequests(script: Partial<PullRequests>, calls: string[]): PullR
             calls.push(`comments ${number}`);
             return script.comments?.(number) ?? Promise.resolve({ ok: true, value: [] });
         },
+        commentAttached: unexpected("commentAttached"),
+        checkAttach: unexpected("checkAttach"),
+        commentRecords: unexpected("commentRecords"),
+        ownerPlan: unexpected("ownerPlan"),
         threads: unexpected("threads"),
         pendingReview: unexpected("pendingReview"),
         review: unexpected("review"),
         reply: unexpected("reply"),
         resolve: unexpected("resolve"),
         unresolve: unexpected("unresolve"),
+        state: unexpected("state"),
+        ready: unexpected("ready"),
+        merge: unexpected("merge"),
+        checkRuns: unexpected("checkRuns"),
+        reviews: unexpected("reviews"),
+        dismiss: unexpected("dismiss"),
     };
 }
 

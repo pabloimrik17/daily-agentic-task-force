@@ -563,8 +563,10 @@ describe("launch: a grill-me unit", () => {
             setAside: [],
             excluded: [],
             readyToClose: [],
+            noLoop: [],
             notEvaluated: [],
             comparison: null,
+            unreadable: null,
         },
     };
 

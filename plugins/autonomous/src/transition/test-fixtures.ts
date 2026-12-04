@@ -6,13 +6,16 @@ import { type AttemptId, attemptId, type AttemptRecord, type TaskRef } from "../
 import { attemptDir, receiptPath, writeJsonAtomic, writeRecord } from "../attempts/state.ts";
 import { record, tempState } from "../attempts/test-fixtures.ts";
 import type { ExecResult } from "../exec.ts";
-import type { PullRequests } from "../pull-request/port.ts";
+import type { CheckRun, PullRequests } from "../pull-request/port.ts";
 import {
     digestOf,
     FINDINGS_FILE,
     PUBLISH_RECEIPT_SCHEMA,
     writePublishReceipt,
 } from "../publish/receipt.ts";
+import { QA_FILE, QA_RECEIPT_SCHEMA, writeQaReceipt } from "../qa-comment/receipt.ts";
+import type { Result } from "../result.ts";
+import { CONFIG } from "../review-bots/test-fixtures.ts";
 import type { GuardTools } from "./guards.ts";
 
 export const BRANCH = "feature/DOT-110-implement-stage";
@@ -28,7 +31,10 @@ export const NO_TOOLS: GuardTools = {
     pullRequests: () => {
         throw new Error("no pull requests were expected");
     },
+    bots: [],
 };
+
+export const PULL_REQUEST = 7;
 
 // What the workspace holds; the defaults are finished work.
 export interface Work {
@@ -38,6 +44,11 @@ export interface Work {
     remote?: boolean; // whether origin/<branch> exists
     ahead?: number;
     fetchError?: string;
+    pullRequest?: boolean; // whether the branch has an open pull request
+    draft?: boolean; // whether the pull request is still a draft
+    readyError?: string; // the failure of marking the pull request ready
+    checkRuns?: CheckRun[]; // the head commit's check runs
+    checkRunsError?: string;
 }
 
 // Fake git and openspec execs that answer by their arguments and log "<command> <arguments>".
@@ -65,11 +76,47 @@ export function workTools(work: Work = {}, calls: string[] = []): GuardTools {
             calls.push(`openspec ${args.join(" ")}`);
             return Promise.resolve({ ok: true, stdout: listing });
         },
-        pullRequests: () =>
-            ({
-                defaultBranch: () => Promise.resolve({ ok: true, value: "main" }),
-            }) as PullRequests,
+        pullRequests: () => workPullRequests(work, calls),
+        bots: CONFIG.bots,
     };
+}
+
+// A pull request that is not a draft, with no check run and no review, unless `work` says otherwise.
+function workPullRequests(work: Work, calls: string[]): PullRequests {
+    const answer = <T>(error: string | undefined, value: T): Promise<Result<T>> =>
+        Promise.resolve(error === undefined ? { ok: true, value } : { ok: false, error });
+    return {
+        defaultBranch: () => Promise.resolve({ ok: true, value: "main" }),
+        find: (branch) => {
+            calls.push(`pr find ${branch}`);
+            const found = {
+                number: PULL_REQUEST,
+                url: "https://github.com/o/r/pull/7",
+                title: "t",
+            };
+            return answer(undefined, work.pullRequest === false ? null : found);
+        },
+        state: (number) => {
+            calls.push(`pr state ${number}`);
+            return answer(undefined, {
+                draft: work.draft ?? false,
+                head: { sha: "0ddba11", committedAt: "2026-01-01T00:00:00Z" },
+                readyAt: null,
+            });
+        },
+        ready: (number) => {
+            calls.push(`pr ready ${number}`);
+            return answer(work.readyError, undefined);
+        },
+        checkRuns: (sha) => {
+            calls.push(`pr checkRuns ${sha}`);
+            return answer(work.checkRunsError, work.checkRuns ?? []);
+        },
+        reviews: (number) => {
+            calls.push(`pr reviews ${number}`);
+            return answer(undefined, []);
+        },
+    } as Partial<PullRequests> as PullRequests;
 }
 
 // A state directory with one attempt of the task, whose workspace is a directory that exists. The
@@ -103,24 +150,88 @@ export async function stateWithWorkspace(
 
 export const FINDINGS = '{"schema":"autonomous.findings.v1","entries":[]}\n';
 
+// A valid record whose one scenario passed on the head.
+export const QA_RECORD = `${JSON.stringify({
+    schema: "autonomous.qa.v1",
+    commit: "0ddba11",
+    base: "0123abc",
+    scenarios: [qaScenario("passed")],
+})}\n`;
+
+// A valid QA skip.
+export const QA_SKIP_RECORD = `${JSON.stringify({
+    schema: "autonomous.qa.v1",
+    commit: "0ddba11",
+    base: "0123abc",
+    scenarios: [],
+    skip: { reason: "not-runnable-here", justification: [], missing: "a mobile simulator" },
+})}\n`;
+
+// A scenario of a QA record with the verdict given, run on the head with its "after"; a flaky one's
+// is the capture of its failing run, beside its repeats and its follow-up task.
+export function qaScenario(verdict: "passed" | "failed" | "flaky", id = "login") {
+    const scenario = {
+        id,
+        title: "Sign in",
+        source: "acceptance criterion 1",
+        steps: ["Sign in"],
+        expected: "The dashboard shows",
+        verdict,
+        ranOn: ["0ddba11"],
+        evidence: [
+            {
+                kind: "image",
+                path: "evidence/login.png",
+                caption: "The dashboard",
+                commit: "0ddba11",
+                role: "after",
+            },
+        ],
+        mocks: [],
+    };
+    if (verdict !== "flaky") {
+        return scenario;
+    }
+    return {
+        ...scenario,
+        evidence: [{ ...scenario.evidence[0], failing: true }],
+        repeats: { runs: 3, failed: 0 },
+        finding: { followUp: "Find why sign-in fails now and then" },
+    };
+}
+
 export interface Reviewed {
     persisted?: boolean; // the persistence receipt
     findings?: string | null; // the bytes of findings.json; null writes none
     published?: string | null; // the digest published.json names; null writes none
+    stage?: "code-review" | "qa" | "external-review";
+    attempt?: number;
+    quiet?: boolean; // whether the publish receipt marks a quiet round
+    // A qa attempt only: the bytes of qa.json and the digest qa-published.json names, by default
+    // QA_RECORD and its digest; null writes none.
+    qa?: string | null;
+    commented?: string | null;
 }
 
-// A state directory with a started attempt of the task at `code-review`, whose workspace is a
-// directory that exists. By default it is persisted, holds a record and has published exactly it.
+// A state directory with a started attempt of the task at `code-review` (or `stage`), whose
+// workspace is a directory that exists. By default it is persisted, holds a record and has
+// published exactly it, and a qa attempt has published the QA comment of its qa.json too.
 export async function stateInReview(
     task: TaskRef,
     reviewed: Reviewed = {},
 ): Promise<{ state: string; workspace: string; attempt: AttemptId; dir: string }> {
-    const { persisted = true, findings = FINDINGS } = reviewed;
+    const {
+        persisted = true,
+        findings = FINDINGS,
+        stage = "code-review",
+        quiet = false,
+    } = reviewed;
     const published = reviewed.published === undefined ? digestOf(FINDINGS) : reviewed.published;
-    const attempt = attemptId(task, "code-review", 1);
+    const attempt = attemptId(task, stage, reviewed.attempt ?? 1);
     const made = await stateWithWorkspace(task, {
         id: attempt,
-        stage: "code-review",
+        stage,
+        attempt: reviewed.attempt ?? 1,
         state: "started",
     });
     const dir = attemptDir(made.state, attempt);
@@ -139,7 +250,29 @@ export async function stateInReview(
             findingsDigest: published,
             walkthroughDigest: null,
             publishedAt: "2026-11-01T09:00:00.000Z",
+            ...(quiet ? { quiet: true as const } : {}),
         });
     }
+    if (stage === "qa") {
+        await writeQaComment(dir, attempt, reviewed);
+    }
     return { ...made, attempt, dir };
+}
+
+async function writeQaComment(dir: string, attempt: AttemptId, reviewed: Reviewed): Promise<void> {
+    const qa = reviewed.qa === undefined ? QA_RECORD : reviewed.qa;
+    const commented = reviewed.commented === undefined ? digestOf(QA_RECORD) : reviewed.commented;
+    if (qa !== null) {
+        writeFileSync(join(dir, QA_FILE), qa);
+    }
+    if (commented !== null) {
+        await writeQaReceipt(dir, {
+            schema: QA_RECEIPT_SCHEMA,
+            attempt,
+            pullRequest: { number: PULL_REQUEST, url: "https://github.com/o/r/pull/7" },
+            comment: "https://github.com/o/r/pull/7#issuecomment-1",
+            recordDigest: commented,
+            publishedAt: "2026-11-01T09:30:00.000Z",
+        });
+    }
 }

@@ -86,6 +86,10 @@ function fakePort(script: PortScript = {}): FakePort {
     const methods: PullRequests = {
         defaultBranch: () => act("defaultBranch", [], () => script.base ?? "main"),
         find: (branch) => act("find", [branch], () => script.found ?? null),
+        findAny: (branch) =>
+            act("findAny", [branch], () =>
+                script.found == null ? null : { ...script.found, state: "OPEN" as const },
+            ),
         ahead: (base) => act("ahead", [base], () => script.ahead ?? 1),
         commitsSince: (base, since) => act("commitsSince", [base, since], () => []),
         emptyCommit: (message) =>
@@ -106,6 +110,11 @@ function fakePort(script: PortScript = {}): FakePort {
             }),
         comment: (number, file) => act("comment", [number, file], () => undefined),
         comments: (number) => act("comments", [number], () => []),
+        commentAttached: (number, file, attachments) =>
+            act("commentAttached", [number, file, attachments], () => undefined),
+        checkAttach: () => act("checkAttach", [], () => undefined),
+        commentRecords: (number) => act("commentRecords", [number], () => []),
+        ownerPlan: () => act("ownerPlan", [], () => ({ owner: "o", plan: null })),
         threads: (number) => act("threads", [number], () => []),
         pendingReview: (number) => act("pendingReview", [number], () => null),
         review: (number, body, threads) =>
@@ -113,6 +122,22 @@ function fakePort(script: PortScript = {}): FakePort {
         reply: (thread, body) => act("reply", [thread, body], () => undefined),
         resolve: (thread) => act("resolve", [thread], () => undefined),
         unresolve: (thread) => act("unresolve", [thread], () => undefined),
+        state: (number) =>
+            act("state", [number], () => ({
+                state: "OPEN" as const,
+                mergeStateStatus: "CLEAN",
+                draft: false,
+                mergeQueue: false,
+                base: "main",
+                head: { sha: "0ddba11", committedAt: "2026-01-01T00:00:00Z" },
+                readyAt: null,
+            })),
+        ready: (number) => act("ready", [number], () => undefined),
+        merge: (number, request) => act("merge", [number, request], () => undefined),
+        checkRuns: (sha) => act("checkRuns", [sha], () => []),
+        reviews: (number) => act("reviews", [number], () => []),
+        dismiss: (number, review, message) =>
+            act("dismiss", [number, review, message], () => undefined),
     };
     const factory = (directory: string) => {
         directories.push(directory);

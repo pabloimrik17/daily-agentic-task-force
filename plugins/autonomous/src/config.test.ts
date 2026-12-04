@@ -24,6 +24,21 @@ const REVIEW = {
         L: [{ reviewer: "walkthrough" }, { reviewer: "tests-lens" }],
     },
     security: { pathPatterns: ["auth"], linePatterns: ["\\beval\\s*\\("] },
+    external: {
+        waitMinutes: 30,
+        answerWaitMinutes: 10,
+        rounds: 3,
+        bots: [
+            { id: "coderabbit", login: "coderabbitai[bot]", check: "CodeRabbit", mention: null },
+            {
+                id: "greptile",
+                login: "greptile-apps[bot]",
+                check: "Greptile Review",
+                mention: null,
+            },
+            { id: "pullfrog", login: "pullfrog[bot]", check: "pullfrog", mention: "@pullfrog" },
+        ],
+    },
 };
 
 const valid = () => ({
@@ -42,8 +57,9 @@ const valid = () => ({
     sessions: { tool: "claude", profile: null, binary: null },
     workspace: { root: "/home/me/WebstormProjects" },
     naming: { model: "haiku", effort: "low" },
-    runner: { grills: 1, parallel: 2, intervalMinutes: 10 },
+    runner: { grills: 1, parallel: 2, merges: 2, intervalMinutes: 10, updateCheckMinutes: 60 },
     review: structuredClone(REVIEW),
+    merge: { method: "squash", askAgainIterations: 10 },
 });
 
 const withoutOptional = (): Record<string, unknown> => {
@@ -53,6 +69,7 @@ const withoutOptional = (): Record<string, unknown> => {
     delete input.naming;
     delete input.runner;
     delete input.review;
+    delete input.merge;
     return input;
 };
 
@@ -65,10 +82,15 @@ const ALL_DEFAULTED = [
     "naming.effort",
     "runner.grills",
     "runner.parallel",
+    "runner.merges",
     "runner.intervalMinutes",
+    "runner.updateCheckMinutes",
     "review.tiers",
     "review.team",
     "review.security",
+    "review.external",
+    "merge.method",
+    "merge.askAgainIterations",
 ];
 const MISMATCH = "configuration does not match autonomous.config.v1: ";
 
@@ -182,6 +204,16 @@ describe("parseConfig", () => {
         });
     });
 
+    it("rejects an alias for no-loop with the alias's path", () => {
+        const input = valid();
+        (input.sources.beads.aliases as Record<string, string[]>)["no-loop"] = ["manual"];
+        const result = parseConfig(input);
+        expect(result).toEqual({
+            ok: false,
+            error: "configuration does not match autonomous.config.v1: $.sources.beads.aliases.no-loop is not a recognised field",
+        });
+    });
+
     it("returns the selection settings", () => {
         const result = parseConfig(valid());
         expect(result.ok && result.value.selection).toEqual({ model: "sonnet", effort: "high" });
@@ -241,7 +273,13 @@ describe("optional blocks", () => {
         expect(result.ok && result.value.runner).toEqual({
             grills: 1,
             parallel: 2,
+            merges: 2,
             intervalMinutes: 10,
+            updateCheckMinutes: 60,
+        });
+        expect(result.ok && result.value.merge).toEqual({
+            method: "squash",
+            askAgainIterations: 10,
         });
     });
 
@@ -335,7 +373,14 @@ describe("optional blocks", () => {
             sessions: { tool: "claude", profile: null, binary: null },
             workspace: { root: "~/WebstormProjects" },
             naming: { model: "haiku", effort: "low" },
-            runner: { grills: 1, parallel: 2, intervalMinutes: 10 },
+            runner: {
+                grills: 1,
+                parallel: 2,
+                merges: 2,
+                intervalMinutes: 10,
+                updateCheckMinutes: 60,
+            },
+            merge: { method: "squash", askAgainIterations: 10 },
             review: {
                 tiers: { S: { maxLines: 150, maxFiles: 5 }, M: { maxLines: 600, maxFiles: 20 } },
                 team: {
@@ -367,6 +412,7 @@ describe("optional blocks", () => {
                     ]) as string[],
                     linePatterns: expect.arrayContaining(["\\beval\\s*\\("]) as string[],
                 },
+                external: REVIEW.external,
             },
         });
     });
@@ -377,13 +423,17 @@ describe("optional blocks", () => {
         expect(result.ok && result.value.runner).toEqual({
             grills: 1,
             parallel: 0,
+            merges: 2,
             intervalMinutes: 10,
+            updateCheckMinutes: 60,
         });
         expect(result.ok && result.defaulted).toEqual([
             ...ALL_DEFAULTED.slice(0, 6),
             "runner.grills",
+            "runner.merges",
             "runner.intervalMinutes",
-            ...ALL_DEFAULTED.slice(9),
+            "runner.updateCheckMinutes",
+            ...ALL_DEFAULTED.slice(11),
         ]);
     });
 
@@ -391,12 +441,34 @@ describe("optional blocks", () => {
         [{ grills: -1 }, "$.runner.grills must be an integer >= 0"],
         [{ parallel: -1 }, "$.runner.parallel must be an integer >= 0"],
         [{ parallel: 1.5 }, "$.runner.parallel must be an integer >= 0"],
+        [{ merges: -1 }, "$.runner.merges must be an integer >= 0"],
+        [{ merges: 1.5 }, "$.runner.merges must be an integer >= 0"],
         [{ intervalMinutes: 2.5 }, "$.runner.intervalMinutes must be an integer >= 1"],
         [{ intervalMinutes: 0 }, "$.runner.intervalMinutes must be an integer >= 1"],
+        [{ updateCheckMinutes: -1 }, "$.runner.updateCheckMinutes must be an integer >= 0"],
+        [{ updateCheckMinutes: 1.5 }, "$.runner.updateCheckMinutes must be an integer >= 0"],
         [{ grills: "1" }, "$.runner.grills must be a finite number"],
     ])("rejects the runner keys %j with their path", (runner, message) => {
         const result = parseConfig({ ...valid(), runner });
         expect(result).toEqual({ ok: false, error: `${MISMATCH}${message}` });
+    });
+
+    it("Shipped default: no updateCheckMinutes takes 60 and is listed as defaulted", () => {
+        const input = {
+            ...valid(),
+            runner: { grills: 1, parallel: 2, merges: 2, intervalMinutes: 10 },
+        };
+        const result = parseConfig(input);
+        expect(result.ok && result.value.runner.updateCheckMinutes).toBe(60);
+        expect(result.ok && result.defaulted).toEqual(["runner.updateCheckMinutes"]);
+    });
+
+    it("accepts an update check cadence of zero", () => {
+        const result = parseConfig({
+            ...valid(),
+            runner: { ...valid().runner, updateCheckMinutes: 0 },
+        });
+        expect(result.ok && result.value.runner.updateCheckMinutes).toBe(0);
     });
 
     it("accepts a limit of zero", () => {
@@ -404,13 +476,30 @@ describe("optional blocks", () => {
         expect(result.ok && result.value.runner.grills).toBe(0);
     });
 
+    it("Negative merge limit: rejects runner.merges of -1 with its path", () => {
+        const result = parseConfig({ ...valid(), runner: { ...valid().runner, merges: -1 } });
+        expect(result.ok === false && result.error).toContain("$.runner.merges");
+    });
+
+    it("accepts a merge limit of zero", () => {
+        const result = parseConfig({ ...valid(), runner: { ...valid().runner, merges: 0 } });
+        expect(result.ok && result.value.runner.merges).toBe(0);
+    });
+
     it("uses the defaults it is given", () => {
         const defaults = {
             sessions: { tool: "codex", profile: "p", binary: "b" },
             workspace: { root: "/srv" },
             naming: { model: "m", effort: "max" },
-            runner: { grills: 4, parallel: 5, intervalMinutes: 6 },
+            runner: {
+                grills: 4,
+                parallel: 5,
+                merges: 8,
+                intervalMinutes: 6,
+                updateCheckMinutes: 7,
+            },
             review: REVIEW,
+            merge: { method: "rebase", askAgainIterations: 3 },
         };
         const result = parseConfig(withoutOptional(), defaults);
         expect(result.ok && result.value.sessions).toEqual({
@@ -422,8 +511,76 @@ describe("optional blocks", () => {
         expect(result.ok && result.value.runner).toEqual({
             grills: 4,
             parallel: 5,
+            merges: 8,
             intervalMinutes: 6,
+            updateCheckMinutes: 7,
         });
+        expect(result.ok && result.value.merge).toEqual({
+            method: "rebase",
+            askAgainIterations: 3,
+        });
+    });
+});
+
+describe("the merge block", () => {
+    it("Shipped defaults: no merge block takes squash and 10 and lists both keys", () => {
+        const result = parseConfig(withoutOptional(), undefined, "/home/me");
+        expect(result.ok && result.value.merge).toEqual({
+            method: "squash",
+            askAgainIterations: 10,
+        });
+        expect(result.ok && result.defaulted.filter((key) => key.startsWith("merge."))).toEqual([
+            "merge.method",
+            "merge.askAgainIterations",
+        ]);
+    });
+
+    it("keeps the other merge default when one key is set", () => {
+        const result = parseConfig({ ...valid(), merge: { method: "rebase" } });
+        expect(result.ok && result.value.merge).toEqual({
+            method: "rebase",
+            askAgainIterations: 10,
+        });
+        expect(result.ok && result.defaulted).toEqual(["merge.askAgainIterations"]);
+    });
+
+    it.each(["merge", "squash", "rebase"])("accepts the method %s", (method) => {
+        const result = parseConfig({ ...valid(), merge: { method, askAgainIterations: 4 } });
+        expect(result.ok && result.value.merge).toEqual({ method, askAgainIterations: 4 });
+    });
+
+    it("Unknown method: rejects merge.method of fast-forward with its path", () => {
+        const result = parseConfig({ ...valid(), merge: { method: "fast-forward" } });
+        expect(result).toEqual({
+            ok: false,
+            error: `${MISMATCH}$.merge.method must be one of merge, squash, rebase`,
+        });
+    });
+
+    it.each([
+        [0, "$.merge.askAgainIterations must be an integer >= 1"],
+        [-2, "$.merge.askAgainIterations must be an integer >= 1"],
+        [1.5, "$.merge.askAgainIterations must be an integer >= 1"],
+        ["10", "$.merge.askAgainIterations must be a finite number"],
+    ])(
+        "Zero iterations: rejects merge.askAgainIterations of %j with its path",
+        (value, message) => {
+            const result = parseConfig({ ...valid(), merge: { askAgainIterations: value } });
+            expect(result).toEqual({ ok: false, error: `${MISMATCH}${message}` });
+        },
+    );
+
+    it("rejects an unknown key inside merge with its path", () => {
+        const result = parseConfig({ ...valid(), merge: { extra: true } });
+        expect(result).toEqual({
+            ok: false,
+            error: `${MISMATCH}$.merge.extra is not a recognised field`,
+        });
+    });
+
+    it("rejects a merge block that is not an object", () => {
+        const result = parseConfig({ ...valid(), merge: "squash" });
+        expect(result).toEqual({ ok: false, error: `${MISMATCH}$.merge must be an object` });
     });
 });
 
@@ -434,6 +591,7 @@ describe("the review block", () => {
             "review.tiers",
             "review.team",
             "review.security",
+            "review.external",
         ]);
         expect(result.ok && result.value.review.tiers.S).toEqual({ maxLines: 150, maxFiles: 5 });
         expect(result.ok && result.value.review.team.M.map((row) => row.reviewer)).toEqual([
@@ -452,6 +610,7 @@ describe("the review block", () => {
         expect(result.ok && result.defaulted.filter((key) => key.startsWith("review."))).toEqual([
             "review.tiers",
             "review.security",
+            "review.external",
         ]);
     });
 
@@ -485,6 +644,108 @@ describe("the review block", () => {
             ok: false,
             error: `${MISMATCH}$.review must be an object`,
         });
+    });
+});
+
+describe("review bot settings", () => {
+    const rejected = (external: unknown): string => {
+        const result = parseConfig({ ...valid(), review: { ...REVIEW, external } });
+        if (result.ok) {
+            throw new Error("accepted");
+        }
+        return result.error.replace(MISMATCH, "");
+    };
+    const coderabbit = REVIEW.external.bots[0];
+    const withBots = (bots: unknown[]) => ({ ...REVIEW.external, bots });
+
+    it("Block omitted: the three shipped bots are expected and the defaulted keys are listed", () => {
+        const result = parseConfig(withoutOptional());
+        const external = result.ok && result.value.review.external;
+        expect(external).toEqual(REVIEW.external);
+        expect(external && external.bots.map((bot) => bot.id)).toEqual([
+            "coderabbit",
+            "greptile",
+            "pullfrog",
+        ]);
+        expect(result.ok && result.defaulted).toContain("review.external");
+    });
+
+    it("Block omitted from a review block that sets the other keys", () => {
+        const { external: _external, ...others } = REVIEW;
+        const result = parseConfig({ ...valid(), review: others });
+        expect(result.ok && result.value.review.external.rounds).toBe(3);
+        expect(result.ok && result.defaulted).toEqual(["review.external"]);
+    });
+
+    it("One bot configured: only that bot is expected, and the other keys take their default", () => {
+        const external = { bots: [coderabbit] };
+        const result = parseConfig({ ...valid(), review: { ...REVIEW, external } });
+        expect(result.ok && result.value.review.external).toEqual({
+            waitMinutes: 30,
+            answerWaitMinutes: 10,
+            rounds: 3,
+            bots: [coderabbit],
+        });
+        expect(result.ok && result.defaulted).toEqual([
+            "review.external.waitMinutes",
+            "review.external.answerWaitMinutes",
+            "review.external.rounds",
+        ]);
+    });
+
+    it("Invalid values: a negative waitMinutes is rejected with its path", () => {
+        expect(rejected({ ...REVIEW.external, waitMinutes: -1 })).toBe(
+            "$.review.external.waitMinutes must be an integer >= 0",
+        );
+    });
+
+    it("Invalid values: a rounds below 1 is rejected with its path", () => {
+        expect(rejected({ ...REVIEW.external, rounds: 0 })).toBe(
+            "$.review.external.rounds must be an integer >= 1",
+        );
+    });
+
+    it("Invalid values: an unknown key under review.external is rejected with its path", () => {
+        expect(rejected({ ...REVIEW.external, wait: 5 })).toBe(
+            "$.review.external.wait is not a recognised field",
+        );
+    });
+
+    it("Invalid values: a bad bot names the path of its key", () => {
+        expect(rejected(withBots([{ ...coderabbit, login: "" }]))).toBe(
+            "$.review.external.bots[0].login must not be empty",
+        );
+        expect(rejected(withBots([{ ...coderabbit, mention: 3 }]))).toBe(
+            "$.review.external.bots[0].mention must be a string or null",
+        );
+        expect(rejected(withBots([{ ...coderabbit, nick: "cr" }]))).toBe(
+            "$.review.external.bots[0].nick is not a recognised field",
+        );
+    });
+
+    it("Invalid values: a bot that is not an object, and a bots list that is not an array", () => {
+        expect(rejected(withBots(["coderabbit"]))).toBe(
+            "$.review.external.bots[0] must be an object",
+        );
+        expect(rejected({ ...REVIEW.external, bots: {} })).toBe(
+            "$.review.external.bots must be an array",
+        );
+    });
+
+    it("Duplicate id: the configuration is rejected with the path of the second entry", () => {
+        const greptile = { id: "greptile", login: "g[bot]", check: "G", mention: "@greptile" };
+        expect(rejected(withBots([greptile, coderabbit, { ...greptile, check: "G2" }]))).toBe(
+            "$.review.external.bots[2].id repeats greptile (already at $.review.external.bots[0])",
+        );
+    });
+
+    it("keeps a mention string", () => {
+        const bot = { ...coderabbit, mention: "@coderabbitai" };
+        const result = parseConfig({
+            ...valid(),
+            review: { ...REVIEW, external: withBots([bot]) },
+        });
+        expect(result.ok && result.value.review.external.bots).toEqual([bot]);
     });
 });
 

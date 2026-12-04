@@ -1,7 +1,8 @@
 import type { GithubConfig } from "../../config.ts";
 import type { Exec } from "../../exec.ts";
 import { runJson } from "../../label-triage/trackers/cli-json.ts";
-import { githubTracker } from "../../label-triage/trackers/github.ts";
+import { githubTracker, listIssues } from "../../label-triage/trackers/github.ts";
+import { leftToFinish, MERGE_LABEL } from "../../merge/finish.ts";
 import { array, type Json, number, object, string } from "../../validate.ts";
 import type { TaskLink, WorkReader, WorkTask } from "../types.ts";
 
@@ -73,7 +74,16 @@ export function githubWorkReader(exec: Exec, config: GithubConfig): WorkReader {
         async list() {
             const result = await tracker.listTasks();
             if (!result.ok) return result;
-            const tasks: WorkTask[] = result.value.map((task) => ({
+            // A closed task is listed only while a finish after its merge is left to do.
+            const closed = await listIssues(exec, config.repos, [
+                "--state",
+                "closed",
+                "--label",
+                MERGE_LABEL,
+            ]);
+            if (!closed.ok) return closed;
+            const listed = [...result.value, ...closed.value.filter(leftToFinish)];
+            const tasks: WorkTask[] = listed.map((task) => ({
                 ...task,
                 priority: null,
                 project: null,

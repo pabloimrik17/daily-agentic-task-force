@@ -8,17 +8,21 @@ Decides whether the autonomous loop may spend Claude quota now, from OpenUsage d
 
 ### Requirement: Read quota from OpenUsage
 
-The gate SHALL obtain quota by running `openusage claude`, which prints what the OpenUsage app last fetched for every Claude account, and SHALL NOT pass the run's `--force` to it. It SHALL validate the whole output against the `openusage.limits.v2` contract. A missing CLI, a timeout (120 s), unparseable output or a schema mismatch SHALL produce `not-evaluable` with the reason, and a contract violation SHALL name the offending path. A non-zero exit SHALL be handled as "Read output after a non-zero exit" defines.
-
-#### Scenario: CLI unavailable
-
-- **WHEN** `openusage` cannot be executed
-- **THEN** the outcome is `not-evaluable` and the reason names the failure
+The gate SHALL obtain quota by running `openusage claude`, which prints what the OpenUsage app last fetched for every Claude account, and SHALL NOT pass it the run's `--force`. It SHALL validate the whole output against the `openusage.limits.v2` contract. A non-zero exit SHALL be handled as "Read output after a non-zero exit" defines.
 
 #### Scenario: Forced refresh
 
 - **WHEN** the run is invoked with `--force`
 - **THEN** OpenUsage is run as without it, with no `--force`, because OpenUsage 0.8 never refreshes from the CLI
+
+### Requirement: OpenUsage that cannot be read
+
+A missing CLI, a timeout (120 s), unparseable output or a schema mismatch SHALL produce `not-evaluable` with the reason, and a contract violation SHALL name the offending path.
+
+#### Scenario: CLI unavailable
+
+- **WHEN** `openusage` cannot be executed
+- **THEN** the outcome is `not-evaluable` and the reason names the failure
 
 #### Scenario: Malformed data outside the evaluated windows
 
@@ -156,7 +160,7 @@ When the output's `schema` is `openusage.limits.v1`, which OpenUsage 0.7 prints,
 
 ### Requirement: Values reported without a decision
 
-Projected usage SHALL be reported but SHALL NOT affect the outcome. Missing or stale data SHALL never be treated as zero usage or available capacity, and valid values SHALL still be reported alongside a `not-evaluable` outcome of "Gate decision"; output that fails validation reports no values (see "Read quota from OpenUsage").
+Projected usage SHALL be reported but SHALL NOT affect the outcome. Missing or stale data SHALL never be treated as zero usage or available capacity, and valid values SHALL still be reported alongside a `not-evaluable` outcome of "Gate decision"; output that fails validation reports no values (see "OpenUsage that cannot be read").
 
 #### Scenario: Valid window beside an incomplete one
 

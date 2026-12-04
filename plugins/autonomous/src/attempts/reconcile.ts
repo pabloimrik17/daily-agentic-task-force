@@ -8,19 +8,36 @@ import { basename } from "node:path";
 import { isStageLabel, type StageLabel } from "../label-contract/contract.ts";
 import { plural } from "../label-triage/render.ts";
 import type { TrackerTask, Trackers } from "../label-triage/trackers/tracker.ts";
+import type { Exec } from "../exec.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
 import type { Observed, SessionManager } from "../sessions/manager.ts";
+import { FINDINGS_FILE, PUBLISH_RECEIPT_FILE, readPublishReceipt } from "../publish/receipt.ts";
+import { readQaAnnouncement } from "../qa-comment/announce.ts";
+import { answeredLater } from "../merge/deferred.ts";
+import { removeCleanWorkspace } from "../workspace/clean.ts";
 import { STAGES } from "../stages/registry.ts";
-import type { StageId } from "../stages/stage.ts";
-import type { AttemptId, AttemptRecord, AttemptSession, AttemptState } from "./record.ts";
+import type { Stage, StageId } from "../stages/stage.ts";
+import { exists, isCurrentFindings } from "../transition/receipt.ts";
+import { inTaskLoop, liveTaskLoops } from "../loop/task-loops.ts";
+import {
+    type AttemptId,
+    type AttemptRecord,
+    type AttemptSession,
+    type AttemptState,
+    holdsTask,
+    isTaskRecord,
+    OPEN_STATES,
+    taskKey,
+} from "./record.ts";
 import { renderReconcile } from "./reconcile-render.ts";
-import { readMarker } from "./result.ts";
+import { type MarkerOutcome, readMarker } from "./result.ts";
 import {
     attemptDir,
     capturePath,
     listRecords,
     logbookReceiptPath,
+    receiptPath,
     resultPath,
     writeRecord,
 } from "./state.ts";
@@ -59,6 +76,9 @@ export interface ReconciledAttempt {
     // What the task carried when the stage's tracker check passed: its stage label, or `closed`.
     // Set only for an attempt finalised (or that would be); null when the task has no single stage label.
     stageNow: StageLabel | "closed" | null;
+    // A QA attempt's skip, and the scenarios it skipped or did not run, naming what is missing;
+    // absent when it announces none, and for an attempt that was not open when the run began.
+    qa?: string;
 }
 
 export interface ReconcileData {
@@ -67,6 +87,9 @@ export interface ReconcileData {
     cleanups: AttemptId[]; // ids completed with cleanup still pending
     needsHuman: AttemptId[]; // ids whose session is open and needs a person
     errors: string[]; // manager/tracker command failures, one per attempt that hit one
+    // Design D10 of add-task-loop: the open attempts this run left to another runner. `capacity`
+    // counts them; nothing else reports them.
+    leftOpen?: AttemptId[];
 }
 
 const EMPTY: ReconcileData = {
@@ -89,6 +112,7 @@ interface Reconciler {
     state: string;
     sessions: SessionManager;
     trackers: Trackers;
+    git: Exec;
 }
 
 function result(
@@ -115,8 +139,10 @@ export const reconcileStep: Step<ReconcileData> = {
         } catch (error) {
             return result("not-evaluable", [messageOf(error)], EMPTY);
         }
-        if (records.length === 0) {
-            return result("advance", ["nothing to reconcile"], EMPTY);
+        const { taken, leftOpen } = await takenBy(ctx, records);
+        if (taken.length === 0) {
+            const data = leftOpen.length === 0 ? EMPTY : { ...EMPTY, leftOpen };
+            return result("advance", ["nothing to reconcile"], data);
         }
         const { config } = ctx.config;
         const reconciler = {
@@ -125,15 +151,40 @@ export const reconcileStep: Step<ReconcileData> = {
             state: ctx.io.state,
             sessions: ctx.io.sessions(config),
             trackers: ctx.io.trackers(config),
+            git: ctx.io.git,
         };
         const done: Reconciled[] = [];
-        for (const record of records) {
-            done.push(await reconcile(reconciler, record));
+        for (const record of taken) {
+            done.push(await announced(reconciler, await reconcile(reconciler, record)));
         }
-        return summarise(done, ctx);
+        return summarise(done, ctx, leftOpen);
     },
     render: renderReconcile,
 };
+
+// Spec stage-sessions "Which attempts reconcile takes"; design D10 of add-task-loop. An iteration
+// of a task loop takes only its task's attempts; every other run, all but those of a task a live
+// task loop follows. What it leaves alone is neither observed nor changed nor reported: only the
+// ids of the open ones are kept, because `capacity` still counts them (ADR 0005).
+async function takenBy(
+    ctx: RunContext,
+    records: readonly AttemptRecord[],
+): Promise<{ taken: AttemptRecord[]; leftOpen: AttemptId[] }> {
+    const { task } = ctx.args;
+    let keep: (record: AttemptRecord) => boolean = () => true;
+    if (inTaskLoop(ctx.args) && task !== undefined) {
+        keep = (record) => isTaskRecord(record, task);
+    } else {
+        // An unreadable task loop directory is listed apart and follows nothing.
+        const followed = new Set((await liveTaskLoops(ctx.io.state)).live.map((loop) => loop.task));
+        if (followed.size > 0) {
+            keep = ({ task: each }) => !followed.has(taskKey(each.source, each.id));
+        }
+    }
+    const taken = records.filter(keep);
+    const left = records.filter((record) => !keep(record));
+    return { taken, leftOpen: left.filter(holdsTask).map(({ id }) => id) };
+}
 
 function reconcile(r: Reconciler, record: AttemptRecord): Promise<Reconciled> {
     if (record.state === "pending") {
@@ -148,7 +199,25 @@ function reconcile(r: Reconciler, record: AttemptRecord): Promise<Reconciled> {
     if (record.state === "completed" && record.cleanup !== null) {
         return reconcileCleanup(r, record, record.cleanup.error);
     }
-    return Promise.resolve(reported(record, record, { action: "none" }));
+    return Promise.resolve(
+        reported(record, record, { action: "none", detail: retainedReason(record) }),
+    );
+}
+
+// A retained record keeps its reason, so a later iteration still reports it.
+function retainedReason(record: AttemptRecord): string | null {
+    return record.state === "retained" ? (record.retained?.reason ?? null) : null;
+}
+
+// Spec qa-stage, "A QA skip still closes the stage" and "A partial QA skip": every run until the
+// one that finalises it announces what a QA attempt left out, so a retained one is told each run.
+async function announced(r: Reconciler, done: Reconciled): Promise<Reconciled> {
+    const { attempt, record } = done;
+    if (record.stage !== "qa" || !OPEN_STATES.includes(attempt.before)) {
+        return done;
+    }
+    const qa = await readQaAnnouncement(attemptDir(r.state, record.id));
+    return qa === null ? done : { ...done, attempt: { ...attempt, qa } };
 }
 
 function reported(
@@ -284,26 +353,49 @@ async function reconcileCreated(r: Reconciler, record: AttemptRecord): Promise<R
 
 interface Proofs {
     marker: { ok: true } | { ok: false; reason: string };
+    outcome: MarkerOutcome | null; // the marker's, when it was read
     holds: boolean;
     failure: string | null; // why the proofs do not hold
     stageNow: ReconciledAttempt["stageNow"]; // read from the task the check passed on
     error: string | null; // the tracker read that failed
 }
 
+// Only a stage that declares the check of an ended round accepts that outcome (design D11), and
+// only one that declares the check of a deferred merge accepts `deferred` (design D6).
+function acceptedOutcomes(stage: Stage | undefined): MarkerOutcome[] {
+    const accepted: MarkerOutcome[] = ["completed"];
+    if (stage?.roundEnded !== undefined) {
+        accepted.push("round-ended");
+    }
+    if (stage?.deferred !== undefined) {
+        accepted.push("deferred");
+    }
+    return accepted;
+}
+
 async function checkProofs(r: Reconciler, record: AttemptRecord): Promise<Proofs> {
-    const read = await readMarker(resultPath(attemptDir(r.state, record.id)), record.id);
+    const accepted = acceptedOutcomes(STAGES.get(record.stage));
+    const read = await readMarker(resultPath(attemptDir(r.state, record.id)), record.id, accepted);
     if (!read.ok) {
         const marker = { ok: false as const, reason: read.reason };
-        return { marker, holds: false, failure: read.reason, stageNow: null, error: null };
+        return {
+            marker,
+            outcome: null,
+            holds: false,
+            failure: read.reason,
+            stageNow: null,
+            error: null,
+        };
     }
     const marker = { ok: true as const };
+    const { outcome } = read.marker;
     const task = await r.trackers[record.task.source].readTask(record.task.id);
     if (!task.ok) {
-        return { marker, holds: false, failure: null, stageNow: null, error: task.error };
+        return { marker, outcome, holds: false, failure: null, stageNow: null, error: task.error };
     }
-    const failure = stageCheck(record.stage, task.value);
+    const failure = await completionFailure(r, record, outcome, task.value);
     const stageNow = failure === null ? stageOf(task.value) : null;
-    return { marker, holds: failure === null, failure, stageNow, error: null };
+    return { marker, outcome, holds: failure === null, failure, stageNow, error: null };
 }
 
 function stageOf({ closed, labels }: TrackerTask): ReconciledAttempt["stageNow"] {
@@ -314,13 +406,67 @@ function stageOf({ closed, labels }: TrackerTask): ReconciledAttempt["stageNow"]
     return stage !== undefined && rest.length === 0 ? stage : null;
 }
 
-// null when the stage's own tracker check holds; an unregistered stage never does.
-function stageCheck(stage: StageId, task: TrackerTask): string | null {
+// null when the stage's own tracker check holds, and for an ended round when both receipts do
+// too, and for a deferred merge when the attempt holds the answer `later`; an unregistered stage
+// never holds.
+async function completionFailure(
+    r: Reconciler,
+    record: AttemptRecord,
+    outcome: MarkerOutcome,
+    task: TrackerTask,
+): Promise<string | null> {
+    const failure = stageCheck(record.stage, task, outcome);
+    if (failure !== null || outcome === "completed") {
+        return failure;
+    }
+    const dir = attemptDir(r.state, record.id);
+    return outcome === "round-ended" ? receiptsFailure(dir) : laterFailure(dir);
+}
+
+// The check each outcome needs of the tracker, and its name for the reason.
+const TRACKER_CHECKS: Record<
+    MarkerOutcome,
+    [string, (stage: Stage, task: TrackerTask) => boolean]
+> = {
+    completed: ["check", (stage, task) => stage.completed(task)],
+    "round-ended": ["ended-round check", (stage, task) => stage.roundEnded?.(task) === true],
+    deferred: ["deferred check", (stage, task) => stage.deferred?.(task) === true],
+};
+
+function stageCheck(stage: StageId, task: TrackerTask, outcome: MarkerOutcome): string | null {
     const implementation = STAGES.get(stage);
     if (implementation === undefined) {
         return `stage ${stage} has no implementation`;
     }
-    return implementation.completed(task) ? null : `stage ${stage} check does not hold`;
+    const [name, holds] = TRACKER_CHECKS[outcome];
+    return holds(implementation, task) ? null : `stage ${stage} ${name} does not hold`;
+}
+
+// Design D6: the deferred merge counts only with the record of the answer `later` in the attempt.
+async function laterFailure(dir: string): Promise<string | null> {
+    const later = await answeredLater(dir);
+    if (!later.ok) {
+        return later.error;
+    }
+    return later.value ? null : "deferred merge has no record of the answer later";
+}
+
+// Design D11: an ended round needs the persistence receipt and a publish receipt whose digest is
+// the record's; what a transition would wait for, so a finished round never leaves a record unpublished.
+async function receiptsFailure(dir: string): Promise<string | null> {
+    if (!(await exists(receiptPath(dir)))) {
+        return `round ended without a persistence receipt (${basename(receiptPath(dir))})`;
+    }
+    const published = await readPublishReceipt(dir);
+    if (!published.ok) {
+        return published.error;
+    }
+    if (published.value === null) {
+        return `round ended without a publish receipt (${PUBLISH_RECEIPT_FILE})`;
+    }
+    return (await isCurrentFindings(dir, published.value.findingsDigest))
+        ? null
+        : `round ended with a ${FINDINGS_FILE} that differs from the one published`;
 }
 
 type Decision = "finalise" | "completing" | "retain" | "observe";
@@ -334,8 +480,9 @@ function decide(observed: Observed, holds: boolean): Decision {
     return observed.state === "open" ? "observe" : "retain";
 }
 
-// An attempt of a stage with no implementation here belongs to a build that has one: it is
-// only observed, never retained or finalised, so that build can still finish it.
+// Spec "Attempts of unimplemented stages": an attempt of a stage with no
+// implementation here belongs to a build that has one: it is only observed,
+// never retained or finalised, so that build can still finish it.
 function decideFor(record: AttemptRecord, observed: Observed, holds: boolean): Decision {
     return STAGES.has(record.stage) ? decide(observed, holds) : "observe";
 }
@@ -391,7 +538,7 @@ async function reconcileStarted(r: Reconciler, record: AttemptRecord): Promise<R
     if (!r.apply || decision === "completing" || decision === "observe") {
         return reported(record, current, { ...parts, action: DRY_ACTIONS[decision] });
     }
-    const target = { record, current, id, observed, parts };
+    const target = { record, current, id, observed, parts, outcome: proofs.outcome };
     return decision === "finalise" ? finalise(r, target) : retain(r, target, proofs.failure);
 }
 
@@ -415,6 +562,7 @@ interface Target {
     id: string;
     observed: Observed;
     parts: Partial<ReconciledAttempt>;
+    outcome: MarkerOutcome | null; // the marker's
 }
 
 async function saveCapture(
@@ -488,11 +636,30 @@ async function finalise(r: Reconciler, target: Target): Promise<Reconciled> {
     const completed = await save(r, current, { state: "completed" });
     const after = await releaseTaken(r, completed);
     const action = after.cleanup === null ? "finalised" : "cleanup-pending";
+    const kept = await removeMergedWorkspace(r, record, target.outcome);
     return reported(record, after, {
         ...parts,
         action,
-        detail: joined([...notes, ...(after.cleanup === null ? [] : [after.cleanup.error])]),
+        detail: joined([
+            ...notes,
+            ...(after.cleanup === null ? [] : [after.cleanup.error]),
+            ...kept,
+        ]),
     });
+}
+
+// Design D10, last of the finalisation: only an attempt of the merge stage whose marker is
+// `completed` (never `deferred`) loses its workspace; a worktree that stays is a note.
+async function removeMergedWorkspace(
+    r: Reconciler,
+    { stage, workspace }: AttemptRecord,
+    outcome: MarkerOutcome | null,
+): Promise<string[]> {
+    if (stage !== "ready-to-merge" || outcome !== "completed") {
+        return [];
+    }
+    const removal = await removeCleanWorkspace(r.git, workspace);
+    return removal.removed ? [] : [removal.note];
 }
 
 // Written before the session is removed, so a crash after the removal still
@@ -541,16 +708,36 @@ async function reconcileCleanup(
         });
     }
     const after = await releaseTaken(r, record);
+    const kept = await removeOwedWorkspace(r, record, seen.observed);
     return after.cleanup === null
-        ? reported(record, after, { session, action: "cleanup-cleared" })
+        ? reported(record, after, { session, action: "cleanup-cleared", detail: joined(kept) })
         : reported(record, after, {
               session,
               action: "cleanup-pending",
-              detail: after.cleanup.error,
+              detail: joined([after.cleanup.error, ...kept]),
           });
 }
 
-function summarise(done: readonly Reconciled[], ctx: RunContext): StepResult<ReconcileData> {
+// A merge whose session removal failed at its finalisation still owes its workspace, removed once
+// this run removes the session. A session already gone was removed by finalise, which went on to
+// the workspace itself.
+async function removeOwedWorkspace(
+    r: Reconciler,
+    record: AttemptRecord,
+    observed: Observed,
+): Promise<string[]> {
+    if (observed.state === "gone") {
+        return [];
+    }
+    const read = await readMarker(resultPath(attemptDir(r.state, record.id)), record.id);
+    return removeMergedWorkspace(r, record, read.ok ? read.marker.outcome : null);
+}
+
+function summarise(
+    done: readonly Reconciled[],
+    ctx: RunContext,
+    leftOpen: readonly AttemptId[],
+): StepResult<ReconcileData> {
     const attempts = done.map((entry) => entry.attempt);
     const ids = (keep: (entry: Reconciled) => boolean) =>
         done.filter(keep).map((entry) => entry.attempt.id);
@@ -562,6 +749,7 @@ function summarise(done: readonly Reconciled[], ctx: RunContext): StepResult<Rec
             ({ attempt }) => attempt.session?.state === "open" && attempt.session.needsHuman,
         ),
         errors: done.flatMap((entry) => (entry.error === null ? [] : [entry.error])),
+        ...(leftOpen.length === 0 ? {} : { leftOpen: [...leftOpen] }),
     };
     if (data.errors.length > 0) {
         return result("not-evaluable", data.errors, data);

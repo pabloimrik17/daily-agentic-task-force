@@ -1,6 +1,6 @@
 ---
-description: Run the autonomous loop's reconcile, gate, label triage, select and launch steps, or launch a supplied task, or discard an attempt, or bootstrap the label contract, or hand off the transition question of a task in grill-me, proposal, implement, verify or code-review, or move an AFK task in proposal, implement, verify or code-review, or save a grill-me, proposal, implementation, verification or code review attempt's stage summary, and a grill's definition, to its task, or open the pull request of an attempt's branch, or publish an attempt's logbook entry, or publish a code review attempt's findings as threads on its pull request, or list the questions of the tasks marked `triage-me`, report the outcome, and ask the user the questions the run hands off
-argument-hint: "[--task <source>:<id> [--stage <stage>]] [--force] [--json] [--apply] [--no-handoff] | --apply --discard <attempt> [--release-workspace] [--json] | --bootstrap-labels [--json] | --triage-questions [--json] | --apply --transition <source>:<task> [--from <stage>] [--json] | --apply --persist <attempt> [--json] | --apply --pull-request <attempt> [--title <title>] [--json] | --apply --log <attempt> [--json] | --apply --publish <attempt> [--json]"
+description: Run the autonomous loop's reconcile, gate, label triage, select and launch steps, or launch a supplied task, or discard an attempt, or bootstrap the label contract, or hand off the transition question of a task in grill-me, proposal, implement, verify, code-review, qa, external-review or ready-to-merge (for ready-to-merge, the merge question), or move an AFK task in proposal, implement, verify, code-review, qa or external-review, or save a grill-me, proposal, implementation, verification, code review, QA or external review attempt's stage summary, and a grill's definition, to its task, or open the pull request of an attempt's branch, or publish an attempt's logbook entry, or publish a code review, QA or external review attempt's findings as threads on its pull request, or publish a QA attempt's QA comment, with its evidence, on its pull request, or list the questions of the tasks marked `triage-me`, report the outcome, and ask the user the questions the run hands off
+argument-hint: "[--task <source>:<id> [--stage <stage>]] [--force] [--json] [--apply] [--no-handoff] | --apply --discard <attempt> [--release-workspace] [--json] | --bootstrap-labels [--json] | --triage-questions [--json] | --apply --transition <source>:<task> [--from <stage>] [--json] | --apply --persist <attempt> [--json] | --apply --pull-request <attempt> [--title <title>] [--json] | --apply --log <attempt> [--json] | --apply --publish <attempt> [--json] | --apply --qa-comment <attempt> [--json]"
 allowed-tools: Bash(bun:*)
 ---
 
@@ -15,35 +15,65 @@ command only runs it, relays what it prints, and asks the user the questions
 the report hands off. The steps are `reconcile`, `capacity`, `quota-gate`,
 `label-triage`, `select` and `launch`: `reconcile` brings earlier attempts up
 to date, `capacity` counts them as slots, `select`
-chooses the next work unit and writes nothing, and `launch` starts one session
+chooses the next work unit and writes nothing, except what `--apply` lets it finish (below), and `launch` starts one session
 for it. `--task` supplies a task to `launch` in place of `label-triage` and
 `select`; `--discard` discards an attempt and runs no step. `--apply` lets the
 `label-triage` step write labels and hand off questions, which `--no-handoff`
-suppresses; `--bootstrap-labels` creates missing labels on every enabled
+suppresses, and lets the `select` step mark ready for review a draft pull
+request it finds for a task in `external-review`, which it reports (without
+`--apply` the report only names the draft), and finish a task in `ready-to-merge`
+whose pull request a person merged: it closes the task, removes the label and
+removes the workspace (without `--apply` the report only lists the task as merged). The report also shows, for each task
+in `external-review` that waits for the review bots, the pull request, each
+bot's state, the checks that have not ended and the minutes left of the wait; `--bootstrap-labels` creates missing labels on every enabled
 tracker and exits instead of running the steps. `--transition` reads a task in
-`grill-me`, `proposal`, `implement`, `verify` or `code-review`, running no step:
+`grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`,
+`external-review` or `ready-to-merge`, running no step:
 for `grill-me` it hands off the autonomy question, for an `HITL` task in
-`proposal`, `implement`, `verify` or `code-review` the approval question (for a
-task in `code-review`, that the code review is ready, with `Approve` moving it
-to `external-review`), and an `AFK` task in `proposal` it moves to `implement`
-itself, one in `implement` to `verify`, one in `verify` to `code-review` and one
-in `code-review` to `external-review`, with no question. A task in `implement`,
-`verify` or `code-review` whose workspace has unchecked tasks of its change,
+`proposal`, `implement`, `verify`, `code-review`, `qa` or `external-review` the
+approval question (for a task in `code-review`, that the code review is ready,
+with `Approve` moving it to `qa`; for one in `qa`, that the QA is ready, with
+`Approve` moving it to `external-review`; for one in `external-review`,
+`Approve` moves it to `wrap-up`), and an `AFK` task in `proposal` it moves to
+`implement` itself, one in `implement` to `verify`, one in `verify` to
+`code-review`, one in `code-review` to `qa`, one in `qa` to `external-review`
+and one in `external-review` to `wrap-up`, with no question. A task in `ready-to-merge`,
+`AFK` or `HITL`, gets the merge question once its merge guards hold (its pull
+request is open, not a draft, its base branch requires no merge queue, with no
+failed or running check, every thread resolved and a merge state of `CLEAN`), with the options `Merge` and `Later`; when
+a guard fails or cannot be read, it is refused with the reason, no question and
+exit code 3. A transition into `external-review`, which is the one out of `qa`, marks the task's pull request
+ready for review first, and is refused, with no question and exit code 3, when a
+check of the pull request's head commit has failed. The transition from
+`code-review` to `qa` marks nothing: QA runs on the draft. A task in `implement`,
+`verify`, `code-review`, `qa` or `external-review` whose workspace has unchecked
+tasks of its change,
 uncommitted changes or unpushed commits is refused, with no question, and exit
-code 3. So is a task in `code-review` whose open attempt has no current publish
-receipt. With `--from <stage>`, a task not in that stage is refused the same way,
-so a second run cannot leave the stage a first one reached. `--persist` saves a `grill-me`, `proposal`, `implement`, `verify` or
-`code-review` attempt's stage summary, and a grill's definition, to its task and writes the
+code 3. So is a task in `code-review` or `qa` whose open attempt has no current
+publish receipt, a task in `qa` whose open attempt has no current QA comment
+receipt, and a task in `external-review` whose open attempt has no current
+publish receipt of a quiet round, or whose head commit has a check that failed
+or has not ended. With `--from <stage>`, a task not in that stage is refused the same way,
+so a second run cannot leave the stage a first one reached. `--persist` saves a `grill-me`, `proposal`, `implement`, `verify`,
+`code-review`, `qa` or `external-review` attempt's stage summary, and a grill's definition, to its task and writes the
 receipt the transition waits for, running no step. `--pull-request`
 finds or opens the draft pull request of an attempt's workspace branch and
 writes its cover, running no step; `--title` gives its title. `--log` publishes
 the attempt's logbook entry on that pull request and writes its receipt,
-running no step. `--publish` publishes a `code-review` attempt's findings
+running no step. `--publish` publishes a `code-review`, `qa` or `external-review`
+attempt's findings
 as threads on the attempt's pull request, answers the threads its entries
 link to (a refuted or dismissed entry too, leaving the thread's state as it is),
 brings its walkthrough up to date and writes the receipt the transition waits for, running no step; in a code
 review's closing it runs after the checks pass and before `--persist` and
-`--transition`. `--triage-questions` reads the tasks that carry `triage-me`
+`--transition`, and a QA's before `--qa-comment`. `--qa-comment` publishes a `qa`
+attempt's QA comment on its pull request, with the evidence the attempt's
+`qa.json` names uploaded as attachments in the one `gh pr comment --attach`
+command that posts it, reads the comment back and writes the receipt the
+transition out of `qa` waits for, running no step; it needs `gh` 2.99.0 or later. For an `external-review` attempt it only replies in the threads
+its record links to, and resolves threads and dismisses a review bot's request
+for changes only when the record is marked quiet, in the round that ends with
+the transition. `--triage-questions` reads the tasks that carry `triage-me`
 and lists their questions, running no step, requesting no judgement and
 writing nothing; it takes no `--apply` and combines only with `--json`, and its
 answers are applied with `--apply --answer`. `--apply` can
@@ -58,9 +88,10 @@ task that is complete.
    alone may take 300 s, and the `select` step's comparison is a second call
    that may take another 300 s, after reading every tracker again. A run that
    needs more than one batch, as the shipped `cap` 25 and `batch` 20 allow when
-   many tasks are left to judge, or that judges a batch and then compares
-   candidates, can exceed the command's timeout; the user should start such a
-   run from a shell, like the first `--apply` (see Rules).
+   many tasks are left to judge, that judges a batch and then compares
+   candidates, or whose chosen tasks fail their prerequisites (up to 4
+   comparisons of up to 300 s each), can exceed the command's timeout; the user
+   should start such a run from a shell, like the first `--apply` (see Rules).
 
     ```bash
     bun "${CLAUDE_PLUGIN_ROOT}/src/run.ts" $ARGUMENTS
@@ -69,18 +100,26 @@ task that is complete.
 2. Relay the script's stdout and stderr verbatim, in a code block, followed by
    its exit code: 0 advance, 2 wait, 3 not evaluable, 1 usage or runner error.
    With `--transition`, 0 means a handoff was emitted or an `AFK` task was
-   moved to `implement`, `verify`, `code-review` or `external-review`, and 3 means
-   the task is in none of `grill-me`, `proposal`, `implement`, `verify` and
-   `code-review`, a task in `proposal`, `implement`, `verify` or `code-review`
+   moved to `implement`, `verify`, `code-review`, `qa`, `external-review` or
+   `wrap-up`, and 3 means
+   the task is in none of `grill-me`, `proposal`, `implement`, `verify`,
+   `code-review`, `qa`, `external-review` and `ready-to-merge`, the merge guards of a
+   task in `ready-to-merge` failed or could not be read, a task in `proposal`, `implement`,
+   `verify`, `code-review`, `qa` or `external-review`
    has no single autonomy, its source is
    disabled, it could not be read, an open attempt of the stage the task is
-   leaving has no persistence receipt, an open code review attempt has no
-   current publish receipt, the guards refused a task in `implement`, `verify`
-   or `code-review` whose work is unfinished, the
+   leaving has no persistence receipt, an open code review or QA attempt has no
+   current publish receipt, an open QA attempt has no current QA comment
+   receipt, an open external review attempt has no current
+   publish receipt of a quiet round, the guards refused a task in `implement`,
+   `verify`, `code-review`, `qa` or `external-review` whose work is unfinished, a
+   check of the head commit of a pull request that enters or leaves
+   `external-review` failed or, on leaving, has not ended, marking the pull
+   request ready failed, the
    `AFK` transition was not applied or the configuration could not be loaded.
    With `--persist`, 0 means the receipt was written and 3 means it was not:
    the attempt is unknown, not open or not a `grill-me`, `proposal`,
-   `implement`, `verify` or `code-review` attempt, a file is missing or empty, a tracker call or read-back
+   `implement`, `verify`, `code-review`, `qa` or `external-review` attempt, a file is missing or empty, a tracker call or read-back
    failed, or the configuration could not be loaded. With `--pull-request`, 0
    means a pull request is reported or the task needs none, and 3 means the
    attempt is unknown or not open, a title is missing for a pull request to
@@ -89,9 +128,18 @@ task that is complete.
    pull request, the body is missing or rejected, a publish or read-back failed
    or the configuration could not be loaded. With `--publish`, 0 means the receipt
    was written and 3 means it was not: the attempt is unknown, not open or not a
-   `code-review` attempt, `findings.json` is missing or invalid, there is no open
-   pull request, the branch has unpushed commits, a post or the read-back failed,
-   or the configuration could not be loaded. With `--triage-questions`, 0 means
+   `code-review`, `qa` or `external-review` attempt, `findings.json` is missing or
+   invalid, or marked quiet where it may not be, there is no open
+   pull request, the branch has unpushed commits, a post, a resolution, a dismissal or the read-back failed,
+   or the configuration could not be loaded. With `--qa-comment`, 0 means the
+   receipt was written, with the comment published now or already there, and 3
+   means it was not: the attempt is unknown, not open or not a `qa` attempt,
+   `qa.json` is missing or invalid, an evidence file is missing, outside the
+   attempt's `evidence` directory or over a limit, the record or the comment
+   shows the home directory, there is no open pull request, the branch has
+   unpushed commits, `gh` is older than 2.99.0, the upload, the post or the
+   read-back failed, the comment already on the pull request shows another
+   record, or the configuration could not be loaded. With `--triage-questions`, 0 means
    every enabled source was read, with or without a question, and 3 means a
    source or the configuration could not be read. Write nothing else around it.
 
@@ -100,13 +148,13 @@ task that is complete.
    that line starts with `handoff:` and a space; the rest of the line after
    that space is the handoff as JSON. A transition report carries its handoff
    in the same place and in the same form, whether it holds the autonomy
-   question or the approval question, including that of a task in `verify` or
-   `code-review`. A `--triage-questions` report carries
+   question or the approval question, including that of a task in `verify`,
+   `code-review`, `qa` or `external-review`. A `--triage-questions` report carries
    its handoff in the same place and in the same form, and, unlike a run's, it
    carries it without `--apply`. A transition report with `applied` true
    and no handoff, the `AFK` path, is relayed and the command ends: nothing is
    asked. A persist report carries none, and so
-   do a pull-request, a log and a publish report, so the command ends here. If there is no handoff, or the AskUserQuestion tool
+   do a pull-request, a log, a publish and a QA comment report, so the command ends here. If there is no handoff, or the AskUserQuestion tool
    is not available (for example under `claude -p`), end the command. That ends
    the command, not the turn of a session that ran it as a step of a stage: that
    session goes on to its next step.
@@ -117,10 +165,13 @@ task that is complete.
    `description`, all verbatim. Never reword, reorder, drop or add a question
    or an option.
 
-5. Map each chosen label back to its option's `value`. Keep a question's
+5. Map each chosen label back to its option's `value`. The merge question's
+   `Merge` has the value `merge@<head commit>` and its `Later` has the value
+   `later`, which is kept and passed on like any other value: it is how the
+   answer is recorded. Keep a question's
    answer only when every option chosen for it is one of that question's
    options with a non-null `value`. Drop a question left unanswered, answered
-   with the null-valued option (such as `Later`), answered with free text
+   with the null-valued option (such as the approval question's `Later`), answered with free text
    typed through "Other", or answered with anything else. If no answer is
    kept, end the command.
 
@@ -136,10 +187,11 @@ task that is complete.
     `transition:<source>:<task>` for a transition question; `<value>` is its
     kept value, or its kept values joined with `,`. Add `--json` when the user
     gave `--json`. Add nothing else, not even a `--force` the
-    user typed: answer mode rejects it. Relay the script's stdout and stderr
+    user typed: answer mode rejects it. For the merge question, the kept value is `merge@<head commit>` or `later`, passed as given. Relay the script's stdout and stderr
     verbatim, in a code block, followed by its exit code: 0 every answer
     applied or skipped, 3 an answer rejected or failed (such as a `verify`,
-    `code-review` or `external-review` approval the guards or the publish receipt refuse because the work is unfinished) or the
+    `code-review`, `qa` or `external-review` approval the guards, the publish
+    receipt or the QA comment receipt refuse because the work is unfinished, or a `merge@<head commit>` whose guards, head commit or merge failed) or the
     configuration could not be loaded, 1 usage or runner error. Then end the command,
     writing nothing after it.
 
@@ -152,7 +204,7 @@ task that is complete.
   not a retry. If the gate is `not-evaluable` because of the login or its match to
   an OpenUsage account, show the reason and stop. The run evaluates the account
   Claude Code is logged in as; never change the login.
-- Never add `--apply`, `--bootstrap-labels`, `--triage-questions`, `--persist`, `--pull-request`, `--log` or `--publish` on your own. In
+- Never add `--apply`, `--bootstrap-labels`, `--triage-questions`, `--persist`, `--pull-request`, `--log`, `--publish` or `--qa-comment` on your own. In
   step 1, pass exactly what the user typed, no more and no less. Step 6 is the
   one exception: it passes `--apply` because answer mode requires it. For a run
   the user already typed it, because there is no handoff without it. After

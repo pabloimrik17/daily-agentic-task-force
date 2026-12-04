@@ -21,7 +21,7 @@ The autonomous plugin SHALL ship a skill named `adversarial-review` whose body d
 
 ### Requirement: What the caller supplies
 
-The skill SHALL take from its caller: the subject of the review, the references it is checked against, the procedure of the report, the scale of severities and its floor, the later reviews a finding can be passed on to, where the record of the findings is kept, and whether a human follows the review. A caller MAY also add human rounds and name the reporters whose findings the refutation only advises on. It SHALL hold no fact about a particular stage.
+The skill SHALL take from its caller: the subject of the review, the references it is checked against, the procedure of the report, the scale of severities and its floor, the later reviews a finding can be passed on to, where the record of the findings is kept, and whether a human follows the review. A caller MAY also add human rounds, name the reporters whose findings the refutation only advises on, and supply the report instead of its procedure. It SHALL hold no fact about a particular stage.
 
 #### Scenario: Verification as caller
 
@@ -32,6 +32,11 @@ The skill SHALL take from its caller: the subject of the review, the references 
 
 - **WHEN** the code review stage inlines the skill for an `HITL` task
 - **THEN** its own prompt supplies the pull request's diff as subject, the definition and the proposal as references, the review team as the report's procedure, `CRITICAL` as the floor, QA as the only later review, `findings.json` for the record, and human rounds whose reporter, `human`, the refutation only advises on
+
+#### Scenario: QA as caller
+
+- **WHEN** the QA stage inlines the skill
+- **THEN** its own prompt supplies the scenarios that failed as the report, with no reporter of its own, the definition and the proposal as references, no later review, `findings.json` for the record, and whether a human follows the review from the autonomy
 
 ### Requirement: The phases
 
@@ -114,17 +119,31 @@ When a human follows the review, the orchestrator SHALL show them the finding tr
 
 ### Requirement: The refutation
 
-Teammates SHALL try to refute each finding sent to fix or to defer; findings passed on or dismissed SHALL NOT be refuted. A finding SHALL survive only with its reproduction: a test that fails because of it, when a test can show it, or else the exact text it contradicts or misses beside the place that does so. For a reporter the caller names as one the refutation only advises on, the orchestrator SHALL show that reporter the outcome and its counter-evidence, and the finding SHALL survive or not as they decide; a fix check then judges a fix with no reproduction against the finding's statement.
+Teammates SHALL try to refute each finding sent to fix or to defer; findings passed on or dismissed SHALL NOT be refuted. Except as "A refutation that only advises" defines, a finding SHALL survive only with its reproduction: a test that fails because of it, when a test can show it; the steps and QA evidence of a QA scenario that someone else can repeat, when the finding comes from running what the subject delivers; or else the exact text it contradicts or misses beside the place that does so.
 
 #### Scenario: Behaviour a test can show
 
 - **WHEN** a finding says a scenario's behaviour is missing and a test can show it
 - **THEN** it survives only with a test that fails because of it
 
+#### Scenario: Failure of a QA scenario
+
+- **WHEN** a finding says a QA scenario failed, and a teammate who did not run it repeats its steps and captures the same failure
+- **THEN** it survives, and its reproduction is those steps and that QA evidence
+
+#### Scenario: Steps that do not fail again
+
+- **WHEN** a teammate repeats the steps of a failed QA scenario and the expected result shows
+- **THEN** the finding does not survive, and the record says what the repeat showed
+
 #### Scenario: Refuted
 
 - **WHEN** the refutation finds the requirement implemented under another name
 - **THEN** the finding does not survive, and the record says why
+
+### Requirement: A refutation that only advises
+
+For a reporter the caller names as one the refutation only advises on, the orchestrator SHALL show that reporter the outcome and its counter-evidence, and the finding SHALL survive or not as they decide. A fix check SHALL then judge a fix with no reproduction against the finding's statement.
 
 #### Scenario: Advisory refutation
 
@@ -166,12 +185,17 @@ A teammate SHALL fix each surviving finding sent to fix, and SHALL NOT change it
 
 ### Requirement: The fix check
 
-Teammates SHALL judge each fix: its reproduction no longer holds, a reproduction test fails without the fix and passes with it, and the fix does no more than its finding asks. A fix SHALL get at most two fix checks: a fix rejected by its first SHALL go back to the fix with the reasons; a fix rejected by its second SHALL block the review when no human follows it, and go to the human otherwise.
+Teammates SHALL judge each fix: its reproduction no longer holds, a reproduction test fails without the fix and passes with it, a reproduction made of steps no longer shows the failure when the steps are repeated with the fix, and the fix does no more than its finding asks. A fix SHALL get at most two fix checks: a fix rejected by its first SHALL go back to the fix with the reasons; a fix rejected by its second SHALL block the review when no human follows it, and go to the human otherwise.
 
 #### Scenario: Accepted fix
 
 - **WHEN** the reproduction test fails without the fix and passes with it, and the fix touches only what the finding needs
 - **THEN** the fix is accepted and the orchestrator commits it
+
+#### Scenario: Fix of a failed QA scenario
+
+- **WHEN** a finding's reproduction is the steps and QA evidence of a QA scenario, and the checker repeats the steps with the fix
+- **THEN** the fix is accepted only when the expected result shows and the fix touches only what the finding needs
 
 #### Scenario: Rejected twice
 

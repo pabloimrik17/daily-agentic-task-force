@@ -6,20 +6,28 @@ import { dirname, join } from "node:path";
 
 import { expect } from "vitest";
 
+import { ATTEMPT_SCHEMA, type AttemptId, type AttemptRecord } from "../attempts/record.ts";
 import { fakeSessions, fakeWorkspace } from "../attempts/test-fixtures.ts";
 import { emptyContext } from "../context/shared.ts";
 import type { ContextReader } from "../context/types.ts";
 import { type Exec, toExecResult } from "../exec.ts";
 import type { AutonomyLabel } from "../label-contract/contract.ts";
 import { config, trackers } from "../label-triage/test-fixtures.ts";
-import type { PullRequest, PullRequests, ReviewThread } from "../pull-request/port.ts";
+import type {
+    CheckRun,
+    PullRequest,
+    PullRequests,
+    PullRequestState,
+    Review,
+    ReviewThread,
+} from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
 import type { RunContext } from "../runner.ts";
 import { fakeReader, selectContext, workTask } from "../select/test-fixtures.ts";
 import type { StageName, WorkTask } from "../select/types.ts";
 import type { SessionSpec } from "../sessions/manager.ts";
 import { SKILLS_PLUGIN } from "./grill-me/prompt.ts";
-import type { StageEnv } from "./stage.ts";
+import type { StageEnv, StageId } from "./stage.ts";
 
 const GIT_TIMEOUT_MS = 120_000;
 
@@ -184,13 +192,32 @@ export function installHandoff(home: string, body: string): string {
     return home;
 }
 
+// What external review reads of a pull request; by default it is not a draft, has no check run
+// and no review.
+interface ExternalFacts {
+    state?: Result<PullRequestState>;
+    checkRuns?: Result<CheckRun[]>;
+    reviews?: Result<Review[]>;
+}
+
+const READY_STATE: PullRequestState = {
+    state: "OPEN",
+    mergeStateStatus: "CLEAN",
+    draft: false,
+    mergeQueue: false,
+    base: "main",
+    head: { sha: "0ddba11", committedAt: "2026-01-01T00:00:00Z" },
+    readyAt: null,
+};
+
 // Readers that log each call to `calls`; git runs for real, the others answer as told: no
-// context, `pullRequest` for the branch, `main` as the default branch, and `threads` for the pull
-// request's review threads.
+// context, `pullRequest` for the branch, `main` as the default branch, `threads` for the pull
+// request's review threads, and `external` for what external review reads.
 export function loggingReaders(
     calls: string[],
     pullRequest: PullRequest | null,
     threads: Result<ReviewThread[]> = { ok: true, value: [] },
+    external: ExternalFacts = {},
 ): StageEnv["readers"] {
     const context: ContextReader = {
         source: "linear",
@@ -204,6 +231,14 @@ export function loggingReaders(
             calls.push(`find:${branch}`);
             return Promise.resolve({ ok: true, value: pullRequest });
         },
+        // The ready to merge stage's merge guards look the branch's pull request up in any state.
+        findAny: (branch) => {
+            calls.push(`findAny:${branch}`);
+            return Promise.resolve({
+                ok: true,
+                value: pullRequest === null ? null : { ...pullRequest, state: "OPEN" },
+            });
+        },
         defaultBranch: () => {
             calls.push("defaultBranch");
             return Promise.resolve({ ok: true, value: "main" });
@@ -211,6 +246,26 @@ export function loggingReaders(
         threads: (number) => {
             calls.push(`threads:${number}`);
             return Promise.resolve(threads);
+        },
+        state: (number) => {
+            calls.push(`state:${number}`);
+            return Promise.resolve(external.state ?? { ok: true, value: READY_STATE });
+        },
+        ready: (number) => {
+            calls.push(`ready:${number}`);
+            return Promise.resolve({ ok: true, value: undefined });
+        },
+        checkRuns: (sha) => {
+            calls.push(`checkRuns:${sha}`);
+            return Promise.resolve(external.checkRuns ?? { ok: true, value: [] });
+        },
+        reviews: (number) => {
+            calls.push(`reviews:${number}`);
+            return Promise.resolve(external.reviews ?? { ok: true, value: [] });
+        },
+        dismiss: (number, review) => {
+            calls.push(`dismiss:${number}:${review}`);
+            return Promise.resolve({ ok: true, value: undefined });
         },
     };
     return {
@@ -338,4 +393,64 @@ export function inOrder(text: string, needles: readonly string[]): boolean {
         from = at + needle.length;
     }
     return true;
+}
+
+// An attempt record of a stage, started, in a worktree of the task's branch.
+export function startedAttempt(
+    id: AttemptId,
+    stage: StageId,
+    attempt: number,
+    branch: string,
+): AttemptRecord {
+    return {
+        schema: ATTEMPT_SCHEMA,
+        id,
+        task: { source: "linear", id: "DOT-121", title: "Read GitHub blockers" },
+        stage,
+        attempt,
+        state: "started",
+        history: [{ state: "started", at: "2026-11-25T10:00:00Z" }],
+        taken: { added: "2026-11-25T10:00:00Z", removed: null },
+        workspace: {
+            manager: "worktrunk",
+            repository: "/home/me/WebstormProjects/repo",
+            inferredFrom: "project",
+            branch,
+            path: `/home/me/WebstormProjects/repo-worktrees/${branch.replaceAll("/", "-")}`,
+        },
+        session: null,
+        observed: null,
+        cleanup: null,
+        retained: null,
+        agentArgs: null,
+    };
+}
+
+// A finding thread on `pullRequest` whose first comment carries `marker`.
+export function findingThread(
+    pullRequest: PullRequest,
+    id: string,
+    marker: string,
+    overrides: Partial<ReviewThread> = {},
+): ReviewThread {
+    return {
+        id,
+        path: "src/a.ts",
+        subjectType: "LINE",
+        line: 42,
+        startLine: 40,
+        side: "RIGHT",
+        resolved: false,
+        outdated: false,
+        comments: [
+            {
+                id: `${id}-1`,
+                body: `issue: Finding ${id}.\n\nStatus: open\n${marker}`,
+                url: `${pullRequest.url}#discussion_${id}`,
+                author: "demo-user",
+                createdAt: "2026-11-25T10:00:00Z",
+            },
+        ],
+        ...overrides,
+    };
 }

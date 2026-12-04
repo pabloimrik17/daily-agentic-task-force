@@ -101,8 +101,9 @@ function config(enabled: Partial<Record<Source, boolean>> = {}): AutonomousConfi
         sessions: { tool: "claude", profile: null, binary: null },
         workspace: { root: "/home/me/WebstormProjects" },
         naming: { model: "haiku", effort: "low" },
-        runner: { grills: 1, parallel: 2, intervalMinutes: 10 },
+        runner: { grills: 1, parallel: 2, merges: 2, intervalMinutes: 10, updateCheckMinutes: 60 },
         review: shippedReview(),
+        merge: { method: "squash", askAgainIterations: 10 },
     };
 }
 
@@ -130,6 +131,7 @@ const everyWorkspaceLabelExcept = (missing: string): TrackerLabel[] =>
             ["ready-to-merge", "#15803d"],
             ["taken", "#95a2b3"],
             ["triage-me", "#f2c94c"],
+            ["no-loop", "#374151"],
         ] as const
     )
         .filter(([name]) => name !== missing)
@@ -283,6 +285,7 @@ describe("bootstrapLabels", () => {
             "ready-to-merge",
             "taken",
             "triage-me",
+            "no-loop",
         ]);
         expect(github.recoloured).toEqual([[dotfiles, "#5e6ad2"]]);
         expect(report.sources[0]?.labels.find((label) => label.label === "AFK")).toEqual({
@@ -406,9 +409,9 @@ describe("bootstrapLabels", () => {
         );
         expect(linear.created).toEqual([]);
         expect(linear.recoloured).toEqual([]);
-        expect(report.sources[0]?.labels).toHaveLength(15);
+        expect(report.sources[0]?.labels).toHaveLength(16);
         expect(report.sources[0]?.labels.map((label) => label.status)).toEqual(
-            Array(15).fill("present"),
+            Array(16).fill("present"),
         );
     });
 
@@ -452,6 +455,46 @@ describe("bootstrapLabels", () => {
             ["owner/a", "triage-me", "#f2c94c"],
             ["owner/b", "triage-me", "#f2c94c"],
         ]);
+    });
+
+    it("Bootstrap of no-loop on Linear: creates it at workspace level with colour #374151 and reports it created", async () => {
+        const linear = fake("linear", {
+            labelScopes: ["workspace"],
+            labels: { ok: true, value: everyWorkspaceLabelExcept("no-loop") },
+        });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear }),
+            config({ beads: false, github: false }),
+            STARTED,
+        );
+        expect(linear.created).toEqual([["workspace", "no-loop", "#374151"]]);
+        expect(report.sources[0]?.labels.find((label) => label.label === "no-loop")).toEqual({
+            scope: "workspace",
+            label: "no-loop",
+            status: "created",
+            colour: "#374151",
+            expected: null,
+            note: null,
+        });
+    });
+
+    it("Bootstrap of no-loop on GitHub: creates it on each configured repository that lacks it", async () => {
+        const github = fake("github", {
+            labelScopes: ["owner/a"],
+            labels: {
+                ok: true,
+                value: everyWorkspaceLabelExcept("no-loop").map((label) => ({
+                    ...label,
+                    scope: "owner/a",
+                })),
+            },
+        });
+        await bootstrapLabels(
+            trackers({ beads: beads(), github, linear: fake("linear") }),
+            config({ beads: false, linear: false }),
+            STARTED,
+        );
+        expect(github.created).toEqual([["owner/a", "no-loop", "#374151"]]);
     });
 
     it("creates nothing on Beads, triage-me included", async () => {
@@ -506,7 +549,7 @@ describe("bootstrapLabels", () => {
         expect(linear.recoloured).toEqual([]);
         expect(report.sources[0]?.labels.every((label) => label.note === null)).toBe(true);
         expect(report.sources[0]?.labels.map((label) => label.status)).toEqual(
-            Array(15).fill("present"),
+            Array(16).fill("present"),
         );
     });
 
@@ -530,7 +573,7 @@ describe("bootstrapLabels", () => {
         );
         expect(linear.recoloured).toEqual([]);
         expect(report.sources[0]?.labels.map((label) => label.status)).toEqual(
-            Array(15).fill("present"),
+            Array(16).fill("present"),
         );
     });
 
@@ -594,6 +637,7 @@ describe("bootstrapLabels", () => {
             "owner/a ready-to-merge",
             "owner/a taken",
             "owner/a triage-me",
+            "owner/a no-loop",
             "owner/b work",
             "owner/b AFK",
             "owner/b HITL",
@@ -608,6 +652,7 @@ describe("bootstrapLabels", () => {
             "owner/b ready-to-merge",
             "owner/b taken",
             "owner/b triage-me",
+            "owner/b no-loop",
         ]);
     });
 
@@ -645,7 +690,7 @@ describe("bootstrapLabels", () => {
             STARTED,
         );
         expect(report.sources.map((entry) => entry.source)).toEqual(["beads", "github", "linear"]);
-        expect(github.created).toHaveLength(15);
+        expect(github.created).toHaveLength(16);
         expect(linear.created).toEqual([]);
         expect(report.sources[2]).toEqual({
             source: "linear",
@@ -672,7 +717,7 @@ describe("bootstrapLabels", () => {
             config(),
             STARTED,
         );
-        expect(linear.created).toHaveLength(15);
+        expect(linear.created).toHaveLength(16);
         expect(report.sources[1]).toMatchObject({ source: "github", evaluable: false });
         expect(report.sources[2]).toMatchObject({ source: "linear", evaluable: true });
         expect(report.outcome).toBe("not-evaluable");
@@ -769,7 +814,7 @@ describe("bootstrapLabels", () => {
         expect(report.sources[0]?.labels.map((label) => label.label as string)).not.toContain(
             "bug",
         );
-        expect(report.sources[0]?.labels).toHaveLength(15);
+        expect(report.sources[0]?.labels).toHaveLength(16);
     });
 
     it("omits a disabled source and never calls its tracker", async () => {
@@ -836,8 +881,8 @@ describe("renderBootstrapText", () => {
                 "label bootstrap — started 2026-09-26T10:00:00.000Z",
                 "outcome: not-evaluable",
                 "  beads     not applicable — Beads needs no label creation: labels exist by use",
-                "  github    owner/repo: created work, personal, HITL, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me; recoloured AFK (was #000000); failed grill-me (gh label create grill-me --repo owner/repo: gh failed: HTTP 403)",
-                "  github    owner/other: present work, personal, AFK, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me",
+                "  github    owner/repo: created work, personal, HITL, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop; recoloured AFK (was #000000); failed grill-me (gh label create grill-me --repo owner/repo: gh failed: HTTP 403)",
+                "  github    owner/other: present work, personal, AFK, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop",
                 `  linear    not evaluable — ${UNAUTHENTICATED}`,
             ].join("\n"),
         );
@@ -868,7 +913,7 @@ describe("renderBootstrapText", () => {
             [
                 "label bootstrap — started 2026-09-26T10:00:00.000Z",
                 "outcome: not-evaluable",
-                "  github    owner/repo: present work, personal, AFK, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me; failed HITL (gh label edit HITL --repo owner/repo: gh failed: HTTP 403)",
+                "  github    owner/repo: present work, personal, AFK, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop; failed HITL (gh label edit HITL --repo owner/repo: gh failed: HTTP 403)",
             ].join("\n"),
         );
     });

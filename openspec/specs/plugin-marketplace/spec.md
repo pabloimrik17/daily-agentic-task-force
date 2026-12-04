@@ -8,9 +8,9 @@ Defines how this repository publishes Claude Code plugins to consumers: the mani
 
 ### Requirement: Marketplace manifest
 
-The repository SHALL expose a marketplace manifest at `.claude-plugin/marketplace.json` that Claude Code can add as a plugin source. The manifest SHALL declare a stable marketplace identifier, an owner, and the directory that holds plugins. Every plugin the repository publishes SHALL appear in the manifest with a name, a source path, a version, and a description.
+The repository SHALL expose a marketplace manifest at `.claude-plugin/marketplace.json` that Claude Code can add as a plugin source. It SHALL declare a stable marketplace identifier, an owner and the directory that holds plugins. Every plugin the repository publishes SHALL appear in it with a name, a source path, a version and a description.
 
-The manifest SHALL NOT declare a version for the marketplace itself, because no process updates it and a stale value misinforms consumers.
+The manifest SHALL NOT declare a version for the marketplace itself: no process updates it, and a stale value misinforms consumers.
 
 #### Scenario: Consumer adds the marketplace
 
@@ -38,9 +38,23 @@ A plugin's version is recorded in more than one place: its own plugin manifest, 
 
 ### Requirement: Marketplace validation gate
 
-The repository SHALL provide a validation check, run automatically on every proposed and integrated change, that verifies the marketplace is internally consistent before it can be published. The check SHALL fail when the marketplace manifest is absent or not parseable, when it declares a marketplace-level version, when a marketplace entry omits its description, when a listed plugin's source path does not resolve to a directory containing a plugin manifest, when a plugin manifest is not parseable or omits its name or version, when a plugin manifest's name disagrees with the name under which it is listed, or when a plugin directory exists under the plugin root but is not listed in the marketplace. Source paths SHALL resolve as Claude Code resolves them: a `./` path from the repository root, and a bare name under the manifest's declared plugin root.
+The repository SHALL provide a validation check, run automatically on every proposed and integrated change, that verifies the marketplace is internally consistent before it can be published. The check SHALL fail in the cases "Marketplace validation failures" lists, resolving source paths as "Marketplace source paths" defines.
 
 The check SHALL exit non-zero on any failure and report every problem it finds rather than stopping at the first.
+
+#### Scenario: Multiple problems are present
+
+- **WHEN** the marketplace has more than one inconsistency
+- **THEN** validation reports all of them in a single run and exits non-zero
+
+#### Scenario: Validation runs on every change
+
+- **WHEN** a change is proposed or integrated into the default branch
+- **THEN** marketplace validation runs and a failure blocks the change
+
+### Requirement: Marketplace validation failures
+
+The marketplace validation check SHALL fail when the marketplace manifest is absent, not parseable or declares a marketplace-level version; when a marketplace entry omits its description; when a listed plugin's source path does not resolve to a directory containing a plugin manifest; when a plugin manifest is not parseable, omits its name or version, or disagrees with the name it is listed under; or when a plugin directory exists under the plugin root but is unlisted.
 
 #### Scenario: A listed plugin has no manifest
 
@@ -57,15 +71,19 @@ The check SHALL exit non-zero on any failure and report every problem it finds r
 - **WHEN** the marketplace manifest carries a marketplace-level version field
 - **THEN** validation fails, because nothing updates that value and it would go stale
 
-#### Scenario: Multiple problems are present
+### Requirement: Marketplace source paths
 
-- **WHEN** the marketplace has more than one inconsistency
-- **THEN** validation reports all of them in a single run and exits non-zero
+Marketplace validation SHALL resolve source paths as Claude Code resolves them: a `./` path from the repository root, and a bare name under the manifest's declared plugin root.
 
-#### Scenario: Validation runs on every change
+#### Scenario: Path relative to the repository root
 
-- **WHEN** a change is proposed or integrated into the default branch
-- **THEN** marketplace validation runs and a failure blocks the change
+- **WHEN** a marketplace entry's source path starts with `./`
+- **THEN** validation resolves it from the repository root
+
+#### Scenario: Bare plugin name
+
+- **WHEN** a marketplace entry's source path is a bare name
+- **THEN** validation resolves it under the manifest's declared plugin root
 
 ### Requirement: Plugin name uniqueness across marketplaces
 

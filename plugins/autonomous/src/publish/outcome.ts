@@ -19,6 +19,7 @@ const STAGE_NAMES: Readonly<Record<string, string>> = {
     qa: "QA",
     verify: "verification",
     "code-review": "code review",
+    "external-review": "external review",
 };
 
 export function stageName(stage: string): string {
@@ -83,9 +84,18 @@ export function publicationOf(entry: RecordEntry): Published | null {
     return placed === null ? null : placedFinding(entry, placed);
 }
 
+// Spec finding-threads, "A pre-existing finding is published as deferred": a QA's finding that
+// fails the same on the base says so before its deferral.
+function preExisting(entry: FindingEntry, status: string): string {
+    return entry.publication.state === "deferred" && entry.scenario?.verdict === "pre-existing"
+        ? `pre-existing, ${status}`
+        : status;
+}
+
 function placedFinding(entry: FindingEntry, placed: Placement): Published {
     return {
         ...placed,
+        status: preExisting(entry, placed.status),
         label: entry.label,
         blocking: entry.severity === "CRITICAL",
         publication: entry.publication.state,

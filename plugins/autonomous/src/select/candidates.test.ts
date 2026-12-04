@@ -1,17 +1,26 @@
-import { describe, expect, it, vi } from "vitest";
+import { rmSync } from "node:fs";
 
-import { taskKey } from "../attempts/record.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { type AttemptRecord, taskKey } from "../attempts/record.ts";
+import { record as attemptRecord, tempState } from "../attempts/test-fixtures.ts";
 import type { Exec } from "../exec.ts";
 import { LABEL_TRIAGE } from "../label-triage/question-id.ts";
 import type { LabelTriageData } from "../label-triage/step.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import type { TriageRecord } from "../label-triage/write.ts";
+import { NOW } from "../quota-gate/test-fixtures.ts";
+import { ALL_PASSED, CONFIG, run } from "../review-bots/test-fixtures.ts";
 import type { StepResult } from "../runner.ts";
-import { labelledThisRun, selectCandidates } from "./candidates.ts";
+import { proposalStage } from "../stages/proposal/stage.ts";
+import { labelledThisRun, repositoryChecks, selectCandidates } from "./candidates.ts";
 import subIssues from "./readers/fixtures/github-subissues.json";
 import { githubWorkReader } from "./readers/github.ts";
-import { workTask } from "./test-fixtures.ts";
+import { BRANCH, stateWithWorkspace } from "../transition/test-fixtures.ts";
+import { fakePullRequests, type PullRequestFacts, workTask } from "./test-fixtures.ts";
 import type { WorkTask } from "./types.ts";
+import { reviewBotsCheck } from "./wait.ts";
+import type { MergeCheck } from "../merge/wait.ts";
 
 function evaluate(
     tasks: WorkTask[],
@@ -104,7 +113,17 @@ describe("selectCandidates", () => {
             ok: true,
             value: {
                 candidates: [],
-                excluded: [{ source: "linear", id: "TEST-1", title: task.title, reason: "taken" }],
+                excluded: [
+                    {
+                        source: "linear",
+                        id: "TEST-1",
+                        title: task.title,
+                        reason: "taken",
+                        detail: null,
+                        stuck: false,
+                        scope: "personal",
+                    },
+                ],
             },
         });
     });
@@ -118,7 +137,15 @@ describe("selectCandidates", () => {
             value: {
                 candidates: [],
                 excluded: [
-                    { source: "linear", id: "TEST-1", title: task.title, reason: "triage-me" },
+                    {
+                        source: "linear",
+                        id: "TEST-1",
+                        title: task.title,
+                        reason: "triage-me",
+                        detail: null,
+                        stuck: false,
+                        scope: "personal",
+                    },
                 ],
             },
         });
@@ -254,7 +281,7 @@ describe("selectCandidates", () => {
         { labels: ["grill-me", "taken"], reason: "classification" },
         { labels: ["personal", "grill-me", "taken"], reason: "taken" },
         { labels: ["personal", "grill-me"], reason: "labelled-this-run", labelled: true },
-        { labels: ["personal", "AFK", "external-review"], reason: "unsupported-stage" },
+        { labels: ["personal", "AFK", "wrap-up"], reason: "unsupported-stage" },
         { labels: ["personal", "grill-me"], reason: "blocked", blocked: true },
     ])("never reads detail for $reason", async ({ labels, reason, labelled, blocked }) => {
         const task = workTask("linear", "TEST-1", labels, {
@@ -302,16 +329,40 @@ describe("selectCandidates", () => {
         });
     });
 
-    it("Task waiting for external review: is excluded as an unsupported stage", async () => {
+    it("Task waiting for external review: is a candidate, not excluded as an unsupported stage", async () => {
         const task = workTask("linear", "TEST-1", ["personal", "HITL", "external-review"]);
 
         expect(await evaluate([task])).toMatchObject({
             ok: true,
-            value: { candidates: [], excluded: [{ reason: "unsupported-stage" }] },
+            value: {
+                candidates: [{ task, autonomy: "HITL", stage: "external-review" }],
+                excluded: [],
+            },
         });
     });
 
-    it.each(["qa", "external-review", "wrap-up", "ready-to-merge"])(
+    it("Task ready for QA: is a candidate, not excluded as an unsupported stage", async () => {
+        const task = workTask("linear", "TEST-1", ["personal", "HITL", "qa"]);
+
+        expect(await evaluate([task])).toMatchObject({
+            ok: true,
+            value: { candidates: [{ task, autonomy: "HITL", stage: "qa" }], excluded: [] },
+        });
+    });
+
+    it("Task ready to merge: is a candidate, not excluded as an unsupported stage", async () => {
+        const task = workTask("linear", "TEST-1", ["personal", "AFK", "ready-to-merge"]);
+
+        expect(await evaluate([task])).toMatchObject({
+            ok: true,
+            value: {
+                candidates: [{ task, autonomy: "AFK", stage: "ready-to-merge" }],
+                excluded: [],
+            },
+        });
+    });
+
+    it.each(["wrap-up"])(
         "Task in a stage declared later: %s is excluded as an unsupported stage",
         async (stage) => {
             const task = workTask("linear", "TEST-1", ["personal", "AFK", stage]);
@@ -357,6 +408,9 @@ describe("selectCandidates", () => {
                         id: task.id,
                         title: task.title,
                         reason: "classification",
+                        detail: "scope",
+                        stuck: false,
+                        scope: null,
                     },
                 ],
                 readyToClose: [],
@@ -387,6 +441,9 @@ describe("selectCandidates", () => {
                         id: "owner/repo#1",
                         title: "Synthetic issue",
                         reason: "split",
+                        detail: "github:ghrecon-ec0359/sv-issues#10, github:ghrecon-ec0359/sv-issues#11",
+                        stuck: false,
+                        scope: "personal",
                     },
                 ],
                 readyToClose: [],
@@ -404,7 +461,17 @@ describe("selectCandidates", () => {
             ok: true,
             value: {
                 candidates: [],
-                excluded: [{ source: "linear", id: "TEST-1", title: task.title, reason: "split" }],
+                excluded: [
+                    {
+                        source: "linear",
+                        id: "TEST-1",
+                        title: task.title,
+                        reason: "split",
+                        detail: null,
+                        stuck: false,
+                        scope: "personal",
+                    },
+                ],
                 readyToClose: [{ source: "linear", id: "TEST-1", title: task.title }],
             },
         });
@@ -542,14 +609,24 @@ describe("selectCandidates: no free slot", () => {
     const proposal = workTask("linear", "P-1", ["personal", "AFK", "proposal"]);
 
     it("excludes the grill-me task when the grill kind is full and keeps the proposal task", async () => {
-        const result = await evaluate([grill, proposal], { full: { grill: true, work: false } });
+        const result = await evaluate([grill, proposal], {
+            full: { grill: true, work: false, merge: false },
+        });
 
         expect(result).toEqual({
             ok: true,
             value: {
                 candidates: [expect.objectContaining({ task: proposal, stage: "proposal" })],
                 excluded: [
-                    { source: "linear", id: "G-1", title: "Task G-1", reason: "no-free-slot" },
+                    {
+                        source: "linear",
+                        id: "G-1",
+                        title: "Task G-1",
+                        reason: "no-free-slot",
+                        detail: null,
+                        stuck: false,
+                        scope: "personal",
+                    },
                 ],
                 readyToClose: [],
             },
@@ -557,7 +634,9 @@ describe("selectCandidates: no free slot", () => {
     });
 
     it("excludes a proposal task when the work kind is full", async () => {
-        const result = await evaluate([grill, proposal], { full: { grill: false, work: true } });
+        const result = await evaluate([grill, proposal], {
+            full: { grill: false, work: true, merge: false },
+        });
 
         expect(result).toMatchObject({
             ok: true,
@@ -571,7 +650,9 @@ describe("selectCandidates: no free slot", () => {
     it("excludes a blocked grill-me task as blocked, not as no free slot", async () => {
         const blocked = workTask("linear", "G-2", ["personal", "grill-me"], { blockedBy: ["X-1"] });
 
-        const result = await evaluate([blocked], { full: { grill: true, work: true } });
+        const result = await evaluate([blocked], {
+            full: { grill: true, work: true, merge: false },
+        });
 
         expect(result).toMatchObject({ ok: true, value: { excluded: [{ reason: "blocked" }] } });
     });
@@ -579,7 +660,9 @@ describe("selectCandidates: no free slot", () => {
     it("excludes a split task as split, not as no free slot", async () => {
         const parent = workTask("linear", "G-3", ["personal", "grill-me"], { children: ["C-1"] });
 
-        const result = await evaluate([parent], { full: { grill: true, work: true } });
+        const result = await evaluate([parent], {
+            full: { grill: true, work: true, merge: false },
+        });
 
         expect(result).toMatchObject({ ok: true, value: { excluded: [{ reason: "split" }] } });
     });
@@ -590,7 +673,9 @@ describe("selectCandidates: no free slot", () => {
             childCount: 1,
         });
 
-        const result = await evaluate([parent], { full: { grill: true, work: true } });
+        const result = await evaluate([parent], {
+            full: { grill: true, work: true, merge: false },
+        });
 
         expect(result).toMatchObject({
             ok: true,
@@ -611,9 +696,196 @@ describe("selectCandidates: no free slot", () => {
     });
 
     it("keeps the grill-me task when its kind has a free slot", async () => {
-        const result = await evaluate([grill], { full: { grill: false, work: true } });
+        const result = await evaluate([grill], {
+            full: { grill: false, work: true, merge: false },
+        });
 
         expect(result).toMatchObject({ ok: true, value: { candidates: [{ task: grill }] } });
+    });
+});
+
+describe("selectCandidates: waiting for review bots", () => {
+    const kept: string[] = [];
+    const task = workTask("linear", "DOT-7", ["personal", "AFK", "external-review"]);
+
+    afterEach(() => {
+        for (const directory of kept.splice(0)) {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    });
+
+    // The task's attempt record names an existing workspace unless `state` is given.
+    async function waitDeps(calls: string[], facts: PullRequestFacts, state?: string) {
+        const directories =
+            state === undefined
+                ? await stateWithWorkspace({ source: task.source, id: task.id })
+                : { state, workspace: state };
+        kept.push(directories.state, directories.workspace);
+        return {
+            wait: reviewBotsCheck({
+                config: CONFIG,
+                state: directories.state,
+                pullRequests: fakePullRequests(calls, facts),
+                apply: false,
+                now: NOW,
+            }),
+        };
+    }
+
+    it("Review bot still reviewing: excludes the task as waiting for review bots", async () => {
+        const calls: string[] = [];
+        const checkRuns = [...ALL_PASSED.slice(1), run("CodeRabbit", { status: "in_progress" })];
+        const result = await evaluate([task], await waitDeps(calls, { checkRuns }));
+
+        expect(result).toMatchObject({
+            ok: true,
+            value: {
+                candidates: [],
+                excluded: [
+                    {
+                        id: "DOT-7",
+                        reason: "waiting-for-review-bots",
+                        wait: {
+                            pullRequest: { number: 12, url: "https://example.test/pull/12" },
+                            draft: null,
+                            running: [],
+                            reasons: ["coderabbit is reviewing"],
+                        },
+                    },
+                ],
+            },
+        });
+        expect(calls).toEqual([
+            `pr find ${BRANCH}`,
+            "pr state 12",
+            "pr checkRuns a1b2c3d",
+            "pr threads 12",
+            "pr reviews 12",
+        ]);
+    });
+
+    it("Settled pull request: is a candidate", async () => {
+        const result = await evaluate([task], await waitDeps([], { checkRuns: ALL_PASSED }));
+
+        expect(result).toMatchObject({
+            ok: true,
+            value: { candidates: [{ task, stage: "external-review" }], excluded: [] },
+        });
+    });
+
+    it("Taken task in external-review: is excluded as taken, and its pull request is not read", async () => {
+        const calls: string[] = [];
+        const taken = workTask("linear", "DOT-7", ["personal", "AFK", "external-review", "taken"]);
+        const result = await evaluate([taken], await waitDeps(calls, {}));
+
+        expect(result).toMatchObject({ ok: true, value: { excluded: [{ reason: "taken" }] } });
+        expect(calls).toEqual([]);
+    });
+
+    it("No attempt record: excludes the task as waiting, because this machine holds no workspace of it", async () => {
+        const calls: string[] = [];
+        const result = await evaluate([task], await waitDeps(calls, {}, tempState()));
+
+        expect(result).toMatchObject({
+            ok: true,
+            value: {
+                excluded: [
+                    {
+                        reason: "waiting-for-review-bots",
+                        wait: {
+                            pullRequest: null,
+                            bots: [],
+                            reasons: ["there is no workspace to check: the task has no attempt"],
+                        },
+                    },
+                ],
+            },
+        });
+        expect(calls).toEqual([]);
+    });
+
+    it("excludes a task whose branch has no open pull request as waiting, naming the branch", async () => {
+        const result = await evaluate([task], await waitDeps([], { found: null }));
+
+        expect(result).toMatchObject({
+            ok: true,
+            value: {
+                excluded: [
+                    {
+                        reason: "waiting-for-review-bots",
+                        wait: { reasons: [`the branch ${BRANCH} has no open pull request`] },
+                    },
+                ],
+            },
+        });
+    });
+
+    it("excludes a task whose pull request cannot be found as waiting, with the error", async () => {
+        const result = await evaluate([task], await waitDeps([], { found: "gh: offline" }));
+
+        expect(result).toMatchObject({
+            ok: true,
+            value: {
+                excluded: [
+                    {
+                        wait: {
+                            reasons: [
+                                `cannot find the pull request of the branch ${BRANCH}: gh: offline`,
+                            ],
+                        },
+                    },
+                ],
+            },
+        });
+    });
+
+    it("excludes a split task in external-review as split, without reading its pull request", async () => {
+        const calls: string[] = [];
+        const parent = workTask("linear", "DOT-7", ["personal", "AFK", "external-review"], {
+            children: ["DOT-8"],
+        });
+        const result = await evaluate([parent], await waitDeps(calls, {}));
+
+        expect(result).toMatchObject({ ok: true, value: { excluded: [{ reason: "split" }] } });
+        expect(calls).toEqual([]);
+    });
+
+    it("excludes a task in external-review without a repository as repository, without reading its pull request", async () => {
+        const calls: string[] = [];
+        const deps = await waitDeps(calls, {});
+        const result = await evaluate([task], { ...deps, workspace: repositoryChecks([]) });
+
+        expect(result).toMatchObject({ ok: true, value: { excluded: [{ reason: "repository" }] } });
+        expect(calls).toEqual([]);
+    });
+
+    it("excludes a waiting task as waiting for review bots, not as no free slot", async () => {
+        const deps = await waitDeps([], { checkRuns: [] });
+        const result = await evaluate([task], {
+            ...deps,
+            full: { grill: false, work: true, merge: false },
+        });
+
+        expect(result).toMatchObject({
+            ok: true,
+            value: { excluded: [{ reason: "waiting-for-review-bots" }] },
+        });
+    });
+
+    it("reads no pull request for a task in another stage", async () => {
+        const calls: string[] = [];
+        const implement = workTask("linear", "DOT-7", ["personal", "AFK", "implement"]);
+        const result = await evaluate([implement], await waitDeps(calls, {}));
+
+        expect(result).toMatchObject({ ok: true, value: { candidates: [{ stage: "implement" }] } });
+        expect(calls).toEqual([]);
+    });
+
+    it("keeps an unsettled task as a candidate without a wait check, as launch checks a supplied task", async () => {
+        expect(await evaluate([task])).toMatchObject({
+            ok: true,
+            value: { candidates: [{ task, stage: "external-review" }], excluded: [] },
+        });
     });
 });
 
@@ -656,5 +928,690 @@ describe("labelledThisRun", () => {
         expect(labelledThisRun([triageResult([record({ status: "proposed" })])])).toEqual(
             new Set(),
         );
+    });
+});
+
+describe("selectCandidates: an open attempt", () => {
+    const retained = record228("retained");
+
+    function record228(state: AttemptRecord["state"]): AttemptRecord {
+        return attemptRecord({
+            id: "github:o/r#228:proposal:1",
+            task: { source: "github", id: "o/r#228", title: "Task o/r#228" },
+            stage: "proposal",
+            state,
+        });
+    }
+
+    const github228 = (labels: string[]) => workTask("github", "o/r#228", labels);
+
+    it("Retained attempt: excluded as open attempt with the attempt's id and retained, and stuck", async () => {
+        const task = github228(["personal", "AFK", "proposal"]);
+
+        expect(await evaluate([task], { records: [retained] })).toMatchObject({
+            ok: true,
+            value: {
+                candidates: [],
+                excluded: [
+                    {
+                        id: "o/r#228",
+                        reason: "open-attempt",
+                        detail: "attempt github:o/r#228:proposal:1 is retained",
+                        stuck: true,
+                        scope: "personal",
+                    },
+                ],
+            },
+        });
+    });
+
+    it("Running attempt that also carries taken: excluded as open attempt, not as taken, and not stuck", async () => {
+        const task = github228(["personal", "AFK", "proposal", "taken"]);
+
+        expect(await evaluate([task], { records: [record228("started")] })).toMatchObject({
+            ok: true,
+            value: {
+                excluded: [
+                    {
+                        reason: "open-attempt",
+                        detail: "attempt github:o/r#228:proposal:1 is started",
+                        stuck: false,
+                        scope: "personal",
+                    },
+                ],
+            },
+        });
+    });
+
+    it("Discarded attempt: not excluded as open attempt", async () => {
+        const task = github228(["personal", "AFK", "proposal"]);
+
+        expect(await evaluate([task], { records: [record228("discarded")] })).toMatchObject({
+            ok: true,
+            value: { candidates: [{ task: { id: "o/r#228" } }], excluded: [] },
+        });
+    });
+
+    it("checks no attempt when no records are given, as launch does", async () => {
+        const task = github228(["personal", "AFK", "proposal"]);
+
+        expect(await evaluate([task])).toMatchObject({ ok: true, value: { excluded: [] } });
+    });
+});
+
+describe("selectCandidates: the repository", () => {
+    const REPOSITORIES = ["/w/dotfiles", "/w/monolab"];
+    const workspace = () => repositoryChecks(REPOSITORIES);
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it("No signal: excluded as repository with launch's reason, and stuck", async () => {
+        const task = workTask("beads", "B-1", ["personal", "grill-me"]);
+
+        expect(await evaluate([task], { workspace: workspace() })).toEqual({
+            ok: true,
+            value: {
+                candidates: [],
+                excluded: [
+                    {
+                        source: "beads",
+                        id: "B-1",
+                        title: "Task B-1",
+                        reason: "repository",
+                        detail: "no repository under the workspace root matches beads signals [none]",
+                        stuck: true,
+                        scope: "personal",
+                    },
+                ],
+                readyToClose: [],
+            },
+        });
+    });
+
+    it("Signal that names no directory: the reason lists the signal", async () => {
+        const task = workTask("beads", "B-1", ["personal", "grill-me", "datf"]);
+
+        expect(await evaluate([task], { workspace: workspace() })).toMatchObject({
+            ok: true,
+            value: {
+                excluded: [
+                    {
+                        reason: "repository",
+                        detail: "no repository under the workspace root matches beads signals [datf]",
+                    },
+                ],
+            },
+        });
+    });
+
+    it("Several repositories: the reason names both", async () => {
+        const task = workTask("beads", "B-1", ["personal", "grill-me", "dotfiles", "monolab"]);
+
+        expect(await evaluate([task], { workspace: workspace() })).toMatchObject({
+            ok: true,
+            value: {
+                excluded: [
+                    {
+                        reason: "repository",
+                        detail: "several repositories match: /w/dotfiles (dotfiles), /w/monolab (monolab)",
+                    },
+                ],
+            },
+        });
+    });
+
+    it("Blocked task without a repository: excluded as blocked, not as repository, and not stuck", async () => {
+        const task = workTask("beads", "B-1", ["personal", "grill-me"], { blockedBy: ["B-0"] });
+
+        expect(await evaluate([task], { workspace: workspace() })).toMatchObject({
+            ok: true,
+            value: { excluded: [{ reason: "blocked", detail: "B-0", stuck: false }] },
+        });
+    });
+
+    it("infers a Linear task's repository from the project detail() reads", async () => {
+        const task = workTask("linear", "DOT-1", ["personal", "grill-me"]);
+        const detail = (listed: WorkTask) =>
+            Promise.resolve({ ok: true as const, value: { ...listed, project: "Dotfiles" } });
+
+        expect(await evaluate([task], { workspace: workspace(), detail })).toMatchObject({
+            ok: true,
+            value: { candidates: [{ task: { id: "DOT-1", project: "Dotfiles" } }], excluded: [] },
+        });
+    });
+
+    it("comes before no free slot", async () => {
+        const task = workTask("beads", "B-1", ["personal", "grill-me"]);
+
+        expect(
+            await evaluate([task], {
+                workspace: workspace(),
+                full: { grill: true, work: true, merge: false },
+            }),
+        ).toMatchObject({ ok: true, value: { excluded: [{ reason: "repository" }] } });
+    });
+
+    it("No free slot: the task is not stuck", async () => {
+        const task = workTask("beads", "B-1", ["personal", "grill-me", "dotfiles"]);
+
+        expect(
+            await evaluate([task], {
+                workspace: workspace(),
+                full: { grill: true, work: false, merge: false },
+            }),
+        ).toMatchObject({
+            ok: true,
+            value: { excluded: [{ reason: "no-free-slot", detail: null, stuck: false }] },
+        });
+    });
+
+    it("Repository without an OpenSpec root: two proposal tasks are excluded, the repository checked once", async () => {
+        const check = vi.spyOn(proposalStage, "repositoryPrerequisites");
+        const tasks = ["B-1", "B-2"].map((id) =>
+            workTask("beads", id, ["personal", "AFK", "proposal", "dotfiles"]),
+        );
+        const reason =
+            "the repository /w/dotfiles has no OpenSpec root: /w/dotfiles/openspec is not a directory";
+
+        expect(await evaluate(tasks, { workspace: workspace() })).toMatchObject({
+            ok: true,
+            value: {
+                candidates: [],
+                excluded: [
+                    { id: "B-1", reason: "repository-prerequisites", detail: reason, stuck: true },
+                    { id: "B-2", reason: "repository-prerequisites", detail: reason, stuck: true },
+                ],
+            },
+        });
+        expect(check).toHaveBeenCalledTimes(1);
+        expect(check).toHaveBeenCalledWith("/w/dotfiles");
+    });
+
+    it("OpenSpec root cannot be read: an error with the read error, and no task excluded", async () => {
+        const reason = "the OpenSpec root /w/dotfiles/openspec of /w/dotfiles cannot be read: EIO";
+        vi.spyOn(proposalStage, "repositoryPrerequisites").mockResolvedValue({
+            ok: false,
+            reason,
+            unreadable: true,
+        });
+        const tasks = ["B-1", "B-2"].map((id) =>
+            workTask("beads", id, ["personal", "AFK", "proposal", "dotfiles"]),
+        );
+
+        expect(await evaluate(tasks, { workspace: workspace() })).toEqual({
+            ok: false,
+            error: reason,
+        });
+    });
+
+    it("Grill in the same repository: not excluded as repository prerequisites", async () => {
+        const task = workTask("beads", "B-1", ["personal", "grill-me", "dotfiles"]);
+
+        expect(await evaluate([task], { workspace: workspace() })).toMatchObject({
+            ok: true,
+            value: { candidates: [{ task: { id: "B-1" } }], excluded: [] },
+        });
+    });
+});
+
+describe("selectCandidates: ready to merge", () => {
+    const merging = workTask("linear", "M-1", ["personal", "AFK", "ready-to-merge"]);
+    const implementing = workTask("linear", "I-1", ["personal", "AFK", "implement"]);
+    const until = new Date(NOW.getTime() + 70 * 60_000);
+    const askedLater: MergeCheck = () =>
+        Promise.resolve({ ok: true, value: { kind: "asked-later", until } });
+
+    it("Merge slot: a ready-to-merge task is excluded as no free slot when the merge kind is full", async () => {
+        const result = await evaluate([merging, implementing], {
+            full: { grill: false, work: false, merge: true },
+        });
+
+        expect(result).toMatchObject({
+            ok: true,
+            value: {
+                candidates: [{ task: implementing }],
+                excluded: [{ id: "M-1", reason: "no-free-slot", stuck: false }],
+            },
+        });
+    });
+
+    it("Merge slot: a ready-to-merge task is kept when only the work and grill kinds are full", async () => {
+        const result = await evaluate([merging], {
+            full: { grill: true, work: true, merge: false },
+        });
+
+        expect(result).toMatchObject({
+            ok: true,
+            value: { candidates: [{ task: merging }], excluded: [] },
+        });
+    });
+
+    it("Merge slot: a full merge kind leaves a work task alone", async () => {
+        const result = await evaluate([implementing], {
+            full: { grill: false, work: false, merge: true },
+        });
+
+        expect(result).toMatchObject({ ok: true, value: { candidates: [{ task: implementing }] } });
+    });
+
+    it("Within the wait: a task asked later is excluded as asked later, not stuck, with the end of the wait", async () => {
+        const result = await evaluate([merging], { merge: askedLater });
+
+        expect(result).toEqual({
+            ok: true,
+            value: {
+                candidates: [],
+                excluded: [
+                    {
+                        source: "linear",
+                        id: "M-1",
+                        title: "Task M-1",
+                        reason: "asked-later",
+                        detail: null,
+                        stuck: false,
+                        scope: "personal",
+                        until: until.toISOString(),
+                    },
+                ],
+                readyToClose: [],
+            },
+        });
+    });
+
+    it("Task asked later does not hold the others back: the implement candidate is kept", async () => {
+        const result = await evaluate([merging, implementing], { merge: askedLater });
+
+        expect(result).toMatchObject({
+            ok: true,
+            value: {
+                candidates: [{ task: implementing, stage: "implement" }],
+                excluded: [{ id: "M-1", reason: "asked-later" }],
+            },
+        });
+    });
+
+    it("comes before no free slot: a task asked later is excluded as asked later when the merge kind is full", async () => {
+        const result = await evaluate([merging], {
+            merge: askedLater,
+            full: { grill: false, work: false, merge: true },
+        });
+
+        expect(result).toMatchObject({
+            ok: true,
+            value: { excluded: [{ reason: "asked-later" }] },
+        });
+    });
+
+    it("Merged by hand: a task merged by hand is excluded as merged with the reason of the check", async () => {
+        const merge: MergeCheck = () =>
+            Promise.resolve({
+                ok: true,
+                value: { kind: "merged", detail: "pull request #12 was merged by hand" },
+            });
+
+        expect(await evaluate([merging], { merge })).toMatchObject({
+            ok: true,
+            value: {
+                candidates: [],
+                excluded: [
+                    {
+                        reason: "merged",
+                        detail: "pull request #12 was merged by hand",
+                        stuck: false,
+                    },
+                ],
+            },
+        });
+    });
+
+    it("Merged by hand: the check runs for a ready-to-merge task only", async () => {
+        const checked: string[] = [];
+        const merge: MergeCheck = (task) => {
+            checked.push(task.id);
+            return Promise.resolve({ ok: true, value: null });
+        };
+
+        await evaluate([merging, implementing], { merge });
+
+        expect(checked).toEqual(["M-1"]);
+    });
+
+    it("Supplied task: a launch runs no check, so a task asked later is a candidate", async () => {
+        const result = await evaluate([merging], { stage: "ready-to-merge" });
+
+        expect(result).toMatchObject({ ok: true, value: { candidates: [{ task: merging }] } });
+    });
+
+    it("A check that fails fails the selection with its error", async () => {
+        const merge: MergeCheck = () => Promise.resolve({ ok: false, error: "gh: offline" });
+
+        expect(await evaluate([merging], { merge })).toEqual({ ok: false, error: "gh: offline" });
+    });
+
+    it("Finish left to do: a closed task merged by hand is excluded as merged, so the finish runs again", async () => {
+        const closed = { ...merging, closed: true };
+        const merge: MergeCheck = () =>
+            Promise.resolve({
+                ok: true,
+                value: { kind: "merged", detail: "pull request #12 was merged by hand" },
+            });
+
+        expect(await evaluate([closed], { merge })).toMatchObject({
+            ok: true,
+            value: { candidates: [], excluded: [{ id: "M-1", reason: "merged" }] },
+        });
+    });
+
+    it("Finish left to do: a closed task the check does not find merged is left out", async () => {
+        const closed = { ...merging, closed: true };
+        const empty = { ok: true, value: { candidates: [], excluded: [], readyToClose: [] } };
+
+        expect(await evaluate([closed], { merge: askedLater })).toEqual(empty);
+        expect(await evaluate([closed], {})).toEqual(empty);
+    });
+
+    it("Finish left to a task loop: a closed task a live task loop follows is left out, and the check never runs", async () => {
+        const closed = { ...merging, closed: true };
+        const checked: string[] = [];
+        const merge: MergeCheck = (task) => {
+            checked.push(task.id);
+            return Promise.resolve({
+                ok: true,
+                value: { kind: "merged", detail: "pull request #12 is merged" },
+            });
+        };
+        const followed = [
+            { task: "linear:M-1" as const, dir: "/state/task-loops/linear-M-1", pid: 42 },
+        ];
+
+        expect(await evaluate([closed], { merge, followed })).toEqual({
+            ok: true,
+            value: { candidates: [], excluded: [], readyToClose: [] },
+        });
+        expect(checked).toEqual([]);
+        expect(await evaluate([closed], { merge })).toMatchObject({
+            ok: true,
+            value: { excluded: [{ id: "M-1", reason: "merged" }] },
+        });
+    });
+
+    it("Finish left to an open attempt: a closed task an attempt holds is left out, and the check never runs", async () => {
+        const closed = { ...merging, closed: true };
+        const held = attemptRecord({
+            id: "linear:M-1:ready-to-merge:1",
+            task: { source: "linear", id: "M-1", title: "Task M-1" },
+            stage: "ready-to-merge",
+        });
+        const checked: string[] = [];
+        const merge: MergeCheck = (task) => {
+            checked.push(task.id);
+            return Promise.resolve({
+                ok: true,
+                value: { kind: "merged", detail: "pull request #12 is merged" },
+            });
+        };
+
+        expect(await evaluate([closed], { merge, records: [held] })).toEqual({
+            ok: true,
+            value: { candidates: [], excluded: [], readyToClose: [] },
+        });
+        expect(checked).toEqual([]);
+
+        const discarded = { ...held, state: "discarded" as const };
+        expect(await evaluate([closed], { merge, records: [discarded] })).toMatchObject({
+            ok: true,
+            value: { excluded: [{ id: "M-1", reason: "merged" }] },
+        });
+    });
+});
+
+// Spec work-selection, "A task left out by no-loop is excluded", and label-contract, "Near-miss
+// no-loop".
+describe("selectCandidates: no-loop", () => {
+    const workspace = repositoryChecks([]); // no repository, so a read for one would make it stuck
+    const noLoop = (labels: string[], overrides: Partial<WorkTask> = {}) =>
+        workTask("linear", "TEST-1", [...labels, "no-loop"], overrides);
+    const unread = () => vi.fn(() => Promise.reject(new Error("detail must not be read")));
+
+    it("Task left out by no-loop: excluded as no-loop, no repository inferred, not stuck, no detail read", async () => {
+        const task = noLoop(["personal", "AFK", "implement"]);
+        const detail = unread();
+
+        expect(await evaluate([task], { detail, workspace })).toMatchObject({
+            ok: true,
+            value: {
+                candidates: [],
+                excluded: [
+                    {
+                        source: "linear",
+                        id: "TEST-1",
+                        title: task.title,
+                        reason: "no-loop",
+                        detail: null,
+                        stuck: false,
+                        scope: "personal",
+                    },
+                ],
+            },
+        });
+        expect(detail).not.toHaveBeenCalled();
+    });
+
+    it("Taken task that carries no-loop: excluded as taken", async () => {
+        const task = noLoop(["personal", "AFK", "implement", "taken"]);
+
+        expect(await evaluate([task])).toMatchObject({
+            value: { candidates: [], excluded: [{ reason: "taken" }] },
+        });
+    });
+
+    it("Incomplete task that carries no-loop: excluded under classification", async () => {
+        const task = noLoop(["grill-me"]);
+
+        expect(await evaluate([task])).toMatchObject({
+            value: { candidates: [], excluded: [{ reason: "classification", scope: null }] },
+        });
+    });
+
+    it("comes after triage-me, the open attempt and the task loop", async () => {
+        const marked = noLoop(["personal", "grill-me", "triage-me"]);
+        const held = noLoop(["personal", "AFK", "proposal"]);
+        const record = attemptRecord({
+            id: "linear:TEST-1:proposal:1",
+            task: { source: "linear", id: "TEST-1", title: "Task TEST-1" },
+            stage: "proposal",
+            state: "started",
+        });
+        const followed = [{ task: "linear:TEST-1" as const, dir: "/state/task-loops/x", pid: 42 }];
+
+        expect(await evaluate([marked])).toMatchObject({
+            value: { excluded: [{ reason: "triage-me" }] },
+        });
+        expect(await evaluate([held], { records: [record] })).toMatchObject({
+            value: { excluded: [{ reason: "open-attempt" }] },
+        });
+        expect(await evaluate([held], { followed })).toMatchObject({
+            value: { excluded: [{ reason: "task-loop" }] },
+        });
+    });
+
+    it("comes before labelled this run, an unsupported stage and blocked", async () => {
+        const labelled = noLoop(["personal", "AFK", "implement"]);
+        const unsupported = noLoop(["personal", "AFK", "wrap-up"]);
+        const blocked = noLoop(["personal", "AFK", "implement"], { blockedBy: ["TEST-0"] });
+
+        expect(
+            await evaluate([labelled], { labelledThisRun: new Set(["linear:TEST-1"]) }),
+        ).toMatchObject({ value: { excluded: [{ reason: "no-loop" }] } });
+        expect(await evaluate([unsupported])).toMatchObject({
+            value: { excluded: [{ reason: "no-loop" }] },
+        });
+        expect(await evaluate([blocked])).toMatchObject({
+            value: { excluded: [{ reason: "no-loop", detail: null }] },
+        });
+    });
+
+    it("No-loop task in external-review: excluded as no-loop, its pull request is never read", async () => {
+        const task = noLoop(["personal", "AFK", "external-review"]);
+        const wait = vi.fn(() => Promise.reject(new Error("the pull request must not be read")));
+
+        expect(await evaluate([task], { wait })).toMatchObject({
+            value: { candidates: [], excluded: [{ reason: "no-loop" }] },
+        });
+        expect(wait).not.toHaveBeenCalled();
+    });
+
+    it("Subtask of a no-loop task: the label is the task's own, so a subtask without it is a candidate", async () => {
+        const subtask = workTask("linear", "TEST-2", ["personal", "AFK", "implement"], {
+            parent: { id: "TEST-1", url: null },
+        });
+
+        expect(await evaluate([noLoop(["personal", "AFK", "implement"]), subtask])).toMatchObject({
+            value: {
+                candidates: [{ task: { id: "TEST-2" } }],
+                excluded: [{ id: "TEST-1", reason: "no-loop" }],
+            },
+        });
+    });
+
+    it("No-loop parent whose children are closed: excluded as no-loop, not listed as ready to close", async () => {
+        const parent = noLoop(["personal", "AFK", "proposal"], { children: [], childCount: 2 });
+
+        expect(await evaluate([parent])).toMatchObject({
+            ok: true,
+            value: { candidates: [], excluded: [{ reason: "no-loop" }], readyToClose: [] },
+        });
+    });
+
+    it("Near-miss no-loop: a task that carries No-Loop is not excluded as no-loop", async () => {
+        const task = workTask("linear", "TEST-1", ["personal", "AFK", "implement", "No-Loop"]);
+
+        expect(await evaluate([task])).toMatchObject({
+            ok: true,
+            value: { candidates: [{ task }], excluded: [] },
+        });
+    });
+
+    it("Named: a launch for a supplied task ignores the label, and every other exclusion still applies", async () => {
+        expect(
+            await evaluate([noLoop(["personal", "AFK", "implement"])], { named: true }),
+        ).toMatchObject({ value: { candidates: [{ stage: "implement" }], excluded: [] } });
+        expect(
+            await evaluate([noLoop(["personal", "AFK", "implement", "taken"])], { named: true }),
+        ).toMatchObject({ value: { excluded: [{ reason: "taken" }] } });
+        expect(
+            await evaluate([noLoop(["personal", "grill-me", "triage-me"])], { named: true }),
+        ).toMatchObject({ value: { excluded: [{ reason: "triage-me" }] } });
+        expect(
+            await evaluate([noLoop(["personal", "AFK", "implement"], { blockedBy: ["TEST-0"] })], {
+                named: true,
+            }),
+        ).toMatchObject({ value: { excluded: [{ reason: "blocked" }] } });
+    });
+});
+
+// Spec work-selection, "A merged no-loop task is finished" (design D4).
+describe("selectCandidates: a no-loop task in ready-to-merge", () => {
+    const LABELS = ["personal", "HITL", "ready-to-merge", "no-loop"];
+    const merging = workTask("linear", "M-1", LABELS);
+    const merged: MergeCheck = () =>
+        Promise.resolve({
+            ok: true,
+            value: { kind: "merged", detail: "pull request #12 was merged by hand" },
+        });
+    const open: MergeCheck = () => Promise.resolve({ ok: true, value: null });
+
+    it("Merged by hand: excluded as merged, with the reason of the check", async () => {
+        expect(await evaluate([merging], { merge: merged })).toMatchObject({
+            ok: true,
+            value: {
+                candidates: [],
+                excluded: [
+                    {
+                        id: "M-1",
+                        reason: "merged",
+                        detail: "pull request #12 was merged by hand",
+                        stuck: false,
+                    },
+                ],
+            },
+        });
+    });
+
+    it("Merged by hand while blocked: excluded as no-loop, the merge check never runs", async () => {
+        const blocked = workTask("linear", "M-1", LABELS, { blockedBy: ["M-0"] });
+        const merge = vi.fn(merged);
+
+        expect(await evaluate([blocked], { merge })).toMatchObject({
+            value: { excluded: [{ id: "M-1", reason: "no-loop", detail: null }] },
+        });
+        expect(merge).not.toHaveBeenCalled();
+    });
+
+    it("Not merged: excluded as no-loop, also when the check would have it asked later", async () => {
+        const later: MergeCheck = () =>
+            Promise.resolve({ ok: true, value: { kind: "asked-later", until: NOW } });
+
+        expect(await evaluate([merging], { merge: open })).toMatchObject({
+            value: { candidates: [], excluded: [{ reason: "no-loop" }] },
+        });
+        expect(await evaluate([merging], { merge: later })).toMatchObject({
+            value: { candidates: [], excluded: [{ reason: "no-loop" }] },
+        });
+    });
+
+    it("Not merged: the detail is read, the label is the only reason it is not a candidate", async () => {
+        const detail = vi.fn((task: WorkTask) =>
+            Promise.resolve({ ok: true as const, value: task }),
+        );
+        const found = await evaluate([merging], { detail, merge: open });
+
+        expect(found).toMatchObject({ value: { excluded: [{ reason: "no-loop" }] } });
+        expect(detail).toHaveBeenCalledTimes(1);
+
+        const unlabelled = workTask("linear", "M-1", LABELS.slice(0, -1));
+        expect(await evaluate([unlabelled], { detail, merge: open })).toMatchObject({
+            value: { candidates: [{ stage: "ready-to-merge" }], excluded: [] },
+        });
+    });
+
+    it("A read that fails is an error, as for a task without the label", async () => {
+        const merge: MergeCheck = () => Promise.resolve({ ok: false, error: "gh: offline" });
+
+        expect(await evaluate([merging], { merge })).toEqual({ ok: false, error: "gh: offline" });
+    });
+
+    it("Without the merge check, as in a manual run, no read is paid and it is no-loop", async () => {
+        const detail = vi.fn(() => Promise.reject(new Error("detail must not be read")));
+
+        expect(await evaluate([merging], { detail })).toMatchObject({
+            value: { excluded: [{ reason: "no-loop" }] },
+        });
+        expect(detail).not.toHaveBeenCalled();
+    });
+
+    it("Other stages never run the merge check", async () => {
+        const merge = vi.fn(merged);
+        const task = workTask("linear", "I-1", ["personal", "AFK", "implement", "no-loop"]);
+
+        expect(await evaluate([task], { merge })).toMatchObject({
+            value: { excluded: [{ reason: "no-loop" }] },
+        });
+        expect(merge).not.toHaveBeenCalled();
+    });
+
+    it("A closed task merged by hand is finished whether or not it carries no-loop", async () => {
+        const closed = { ...merging, closed: true };
+
+        expect(await evaluate([closed], { merge: merged })).toMatchObject({
+            ok: true,
+            value: { candidates: [], excluded: [{ id: "M-1", reason: "merged" }] },
+        });
+        expect(await evaluate([closed], { merge: open })).toEqual({
+            ok: true,
+            value: { candidates: [], excluded: [], readyToClose: [] },
+        });
     });
 });

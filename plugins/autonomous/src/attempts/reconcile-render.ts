@@ -5,7 +5,7 @@ import type { ReconciledAttempt, ReconcileData } from "./reconcile.ts";
 export function renderReconcile(result: StepResult<ReconcileData>): string {
     const { attempts, retained, cleanups, needsHuman } = result.data;
     const lines = [`[${result.step}] ${result.outcome} (${result.tier})`];
-    lines.push(...attempts.map(renderAttempt));
+    lines.push(...attempts.flatMap(renderAttempt));
     lines.push(
         ...renderList("retained", retained),
         ...renderList("cleanups", cleanups),
@@ -15,15 +15,17 @@ export function renderReconcile(result: StepResult<ReconcileData>): string {
     return lines.join("\n");
 }
 
-function renderAttempt(attempt: ReconciledAttempt): string {
+// A QA attempt's announcement follows its line.
+function renderAttempt(attempt: ReconciledAttempt): string[] {
     const detail = attempt.detail === null ? "" : `: ${attempt.detail}`;
-    return [
+    const line = [
         `  ${attempt.id}`,
         `${attempt.before} → ${attempt.state}`,
         renderSession(attempt.session),
         renderMarker(attempt.marker),
         `${attempt.action}${detail}`,
     ].join("  ");
+    return attempt.qa === undefined ? [line] : [line, `    ${attempt.qa}`];
 }
 
 function renderSession(session: ReconciledAttempt["session"]): string {

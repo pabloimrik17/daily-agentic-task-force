@@ -104,14 +104,19 @@ when a file under `.github/workflows/` is staged.
 
 pre-push runs, in order: gitleaks over the commits on HEAD that no remote has yet
 (merge-commit diffs included); osv-scanner on `bun.lock` (dev dependencies
-included); then knip, typecheck and unit tests. Every check looks at HEAD and the
-working tree, and a deletion-only push runs them too. knip runs at pre-push and
-in CI, never at pre-commit. pre-push needs network (the OSV API). Do not use
+included), only when `bun.lock` changed against `origin/main...HEAD`, and it
+only reports, never blocks; then knip, typecheck and unit tests. Every check
+looks at HEAD and the working tree, and a deletion-only push runs them too. knip
+runs at pre-push and in CI, never at pre-commit. The osv-scanner step needs
+network (the OSV API). Do not use
 `git push --no-verify` except in an emergency; CI is the authority.
 
 Fix an osv-scanner advisory by upgrading first. Suppress it only in
-`osv-scanner.toml`, with `ignoreUntil` no more than 90 days after adding it, a
-reason, and `Owner: pfe`. An expired suppression fails the push again.
+`osv-scanner.toml`, with an expiry no more than 90 days after adding it, a
+reason, `Owner: pfe` and a follow-up task. The CI gate blocks the merge on
+CVSS 7 and above, and on unscored advisories unless every one is LOW or
+MODERATE. The expiry field is `ignoreUntil` while osv-scanner is 2.7.0 and
+`effectiveUntil` from 2.7.1. An expired suppression counts again.
 
 Scope plugin changes to the plugin (`feat(datf-lab): ...`) so release-please
 attributes them to the right changelog.

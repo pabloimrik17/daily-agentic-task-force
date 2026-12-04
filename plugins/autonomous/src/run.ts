@@ -18,7 +18,7 @@ import {
     withDefaults,
 } from "./attempts/discard.ts";
 import { launchStep } from "./attempts/launch.ts";
-import { acquireLock } from "./attempts/lock.ts";
+import { acquireLock, type LockResult } from "./attempts/lock.ts";
 import { reconcileStep } from "./attempts/reconcile.ts";
 import type { AttemptId, TaskRef } from "./attempts/record.ts";
 import { resolveStateDir } from "./attempts/state.ts";
@@ -46,16 +46,27 @@ import { runLog } from "./logbook/logbook.ts";
 import { renderLogJson, renderLogText, unconfiguredLog } from "./logbook/report.ts";
 import { cliTrackers } from "./label-triage/trackers/cli.ts";
 import type { TrackerFactory } from "./label-triage/trackers/tracker.ts";
-import { intervalMs } from "./loop/interval.ts";
-import { runLoop } from "./loop/loop.ts";
+import { intervalMs, updateCheckMinutes } from "./loop/interval.ts";
+import { loopFlags } from "./loop/loop-args.ts";
+import { type LoopIo, type LoopUpdate, runLoop } from "./loop/loop.ts";
+import { RESTART_POLL_MS, restartLoop, type RestartIo } from "./loop/restart.ts";
 import { sleep, stopOnSignals, type Wait } from "./loop/signals.ts";
 import { stopLoop } from "./loop/stop.ts";
+import { taskLoopEnd, type TaskLoopMemory, taskLoopWaitMs } from "./loop/task-loop-end.ts";
+import { loopDir, taskLoopDir } from "./loop/task-loops.ts";
+import { localeFromEnv, timeFormatter } from "./loop/time.ts";
 import { waitForNotices } from "./loop/wait-notices.ts";
 import { runPersist } from "./persist/persist.ts";
 import { runPublish } from "./publish/publish.ts";
 import { renderPublishJson, renderPublishText, unconfiguredPublish } from "./publish/report.ts";
 import { updateWalkthrough } from "./publish/walkthrough.ts";
 import { renderPersistJson, renderPersistText, unconfiguredPersist } from "./persist/report.ts";
+import { runQaComment } from "./qa-comment/mode.ts";
+import {
+    renderQaCommentJson,
+    renderQaCommentText,
+    unconfiguredQaComment,
+} from "./qa-comment/report.ts";
 import { ghPullRequests } from "./pull-request/github.ts";
 import { runPullRequest } from "./pull-request/mode.ts";
 import type { PullRequestsFactory } from "./pull-request/port.ts";
@@ -73,6 +84,7 @@ import {
     renderJson,
     renderText,
     type RunReport,
+    runUpdate,
     USAGE_EXIT_CODE,
 } from "./report.ts";
 import { type RunContext, runSteps, type Step } from "./runner.ts";
@@ -90,6 +102,16 @@ import {
     runTransition,
     unconfiguredTransition,
 } from "./transition/mode.ts";
+import {
+    checkForUpdate,
+    offCheck,
+    rootHeldLine,
+    skippedCheck,
+    withRootHolds,
+} from "./update/check.ts";
+import { OWN_COPY_DIR, readOrphanedAt, readRunningVersion } from "./update/copy.ts";
+import { renderUpdateJson, renderUpdateText } from "./update/report.ts";
+import type { UpdateCheck, UpdateCheckOptions } from "./update/types.ts";
 import type { WorkspaceManagerFactory } from "./workspace/manager.ts";
 import { worktrunkWorkspace } from "./workspace/worktrunk.ts";
 
@@ -135,7 +157,10 @@ export interface MainDeps {
     stderr: (text: string) => void;
     wait: Wait; // the loop's interval and the polls of --notices and --stop-loop
     stopSignal: () => AbortSignal; // the loop's stop request
-    signalLoop: (pid: number) => void; // the one SIGTERM of --stop-loop; throws like process.kill
+    signalLoop: (pid: number) => void; // the one SIGTERM of --stop-loop and --restart-loop; throws like process.kill
+    claude: Exec; // the update check's `claude plugin` calls, with their output kept on a non-zero exit
+    claudeWithin?: (timeoutMs: number) => Exec; // the same calls with their own timeout, for --update-check's deadline; absent, `claude`
+    copyDir: string; // the plugin directory of the copy that runs
     steps?: readonly Step[];
 }
 
@@ -186,17 +211,30 @@ function dispatch(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promis
 }
 
 function dispatchRest(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
+    if (args.qaComment !== undefined) {
+        return runQaCommentMode(args.qaComment, args, deps);
+    }
     if (args.answers.length > 0) {
         return runAnswers(args, steps, deps);
     }
     if (args.discard !== undefined) {
         return runDiscard(args, deps);
     }
+    if (args.updateCheck) {
+        return runUpdateCheckMode(args, deps);
+    }
+    return dispatchLoop(args, steps, deps);
+}
+
+function dispatchLoop(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
     if (args.notices !== undefined) {
-        return runNoticesMode(args.notices, deps);
+        return runNoticesMode(args.notices, args.task, deps);
     }
     if (args.stopLoop) {
-        return runStopLoopMode(deps);
+        return runStopLoopMode(args.task, deps);
+    }
+    if (args.restartLoop) {
+        return runRestartLoopMode(args, deps);
     }
     if (looping(args)) {
         return runLoopMode(args, steps, deps);
@@ -208,9 +246,10 @@ function dispatchRest(args: RunArgs, steps: readonly Step[], deps: MainDeps): Pr
 async function withLock<T>(
     state: string,
     held: () => Promise<T>,
-    refused: (error: string) => T,
+    refused: (error: string) => T | Promise<T>,
+    acquire: (state: string) => Promise<LockResult> = acquireLock,
 ): Promise<T> {
-    const lock = await acquireLock(state);
+    const lock = await acquire(state);
     if (!lock.ok) {
         return refused(lock.error);
     }
@@ -221,41 +260,178 @@ async function withLock<T>(
     }
 }
 
+// How a check takes the run lock and reaches `claude`: the --update-check mode waits for the lock
+// and bounds its calls by its deadline.
+interface CheckBounds {
+    acquire: (state: string) => Promise<LockResult>;
+    claude: Exec;
+    timeToInstall?: () => boolean;
+}
+
+// Spec update-check, "The cadence setting": 0 turns every check off. Design D5: a check with
+// --apply installs, so it holds the run lock, unless its caller already holds it. An off or
+// refused check still reports the pending holds of its root (design D8).
+async function updateCheck(
+    deps: MainDeps,
+    options: UpdateCheckOptions,
+    locked = false,
+    refused = (error: string) => skippedCheck(deps.copyDir, error),
+    within: CheckBounds = { acquire: acquireLock, claude: deps.claude },
+): Promise<UpdateCheck> {
+    const state = resolveStateDir(deps.env);
+    if (updateCheckMinutes(loadConfig(deps.env)) === 0) {
+        return withRootHolds(await offCheck(deps.copyDir), state, options);
+    }
+    const check = () =>
+        checkForUpdate(
+            {
+                claude: within.claude,
+                timeToInstall: within.timeToInstall,
+                copyDir: deps.copyDir,
+                state,
+            },
+            options,
+        );
+    if (!options.apply || locked) {
+        return check();
+    }
+    return withLock(
+        state,
+        check,
+        async (error) => withRootHolds(await refused(error), state, options),
+        within.acquire,
+    );
+}
+
+const APPLY_CHECK: UpdateCheckOptions = { apply: true, accept: [] };
+
+const UPDATE_CHECK_LOCK_WAIT_MS = 8 * 60_000;
+
+// Design D5: the whole mode ends within 9 minutes of its start, inside the Bash tool's 10-minute
+// limit with a minute to spare, and starts `claude plugin update` only with 30 s left.
+const UPDATE_CHECK_DEADLINE_MS = 9 * 60_000;
+const INSTALL_MIN_MS = 30_000;
+
+// Design D5: polls from the first refusal on, as a restart waits for the loop; the last try is at
+// the full wait, by the polls or by the clock, and its refusal is the one reported.
+async function lockWhenFree(state: string, deps: MainDeps, until: number): Promise<LockResult> {
+    for (let waited = 0; ; waited += RESTART_POLL_MS) {
+        const lock = await acquireLock(state);
+        if (lock.ok || waited >= UPDATE_CHECK_LOCK_WAIT_MS || deps.now().getTime() >= until) {
+            return lock;
+        }
+        await deps.wait(RESTART_POLL_MS);
+    }
+}
+
+// Each call gets what is left before the deadline, at most CLI_TIMEOUT_MS; none runs after it.
+function claudeBefore(deps: MainDeps, deadline: number): Exec {
+    return (args, input) => {
+        const left = deadline - deps.now().getTime();
+        if (left <= 0) {
+            return Promise.resolve({
+                ok: false,
+                error: "claude not run: the update check's 9 minutes ran out",
+            });
+        }
+        const within = deps.claudeWithin?.(Math.min(left, CLI_TIMEOUT_MS)) ?? deps.claude;
+        return within(args, input);
+    };
+}
+
+function deadlineBounds(deps: MainDeps): CheckBounds {
+    const started = deps.now().getTime();
+    const deadline = started + UPDATE_CHECK_DEADLINE_MS;
+    return {
+        acquire: (state) => lockWhenFree(state, deps, started + UPDATE_CHECK_LOCK_WAIT_MS),
+        claude: claudeBefore(deps, deadline),
+        timeToInstall: () => deadline - deps.now().getTime() >= INSTALL_MIN_MS,
+    };
+}
+
+// Spec update-check, "The update check mode": exits 0 whatever the check found. It waits for the
+// run lock, so a check asked during an iteration still runs and carries the installed copy's hold,
+// and it ends before the Bash tool's timeout.
+async function runUpdateCheckMode(args: RunArgs, deps: MainDeps): Promise<number> {
+    const options = { apply: args.apply, accept: args.acceptHold ?? [] };
+    const check = await updateCheck(deps, options, false, undefined, deadlineBounds(deps));
+    deps.stdout(args.json ? renderUpdateJson(check) : renderUpdateText(check));
+    return 0;
+}
+
+// Design D3: the start check runs in the pipeline mode only, in the run's lock section.
 async function runPipeline(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
-    const report = await pipelineReport(args, steps, deps);
+    const report = await pipelineReport(args, steps, deps, true);
     deps.stdout(args.json ? renderJson(report) : renderText(report, steps));
     return exitCodeFor(report.outcome);
 }
 
+// The steps run on the copy that runs whatever the check found; a failed check changes nothing.
 async function pipelineReport(
     args: RunArgs,
     steps: readonly Step[],
     deps: MainDeps,
+    checked = false,
 ): Promise<RunReport> {
     const startedAt = deps.now();
     const load = loadConfig(deps.env);
     const defaulted = load.ok ? load.defaulted : [];
     const state = resolveStateDir(deps.env);
+    const uncheckedUpdate = checked ? { update: null } : {};
     return withLock(
         state,
         async () => {
+            const check = checked
+                ? await updateCheck(deps, { apply: args.apply, accept: [] }, true)
+                : null;
             const run = await runSteps(
                 stepsFor(args, steps),
                 context(args, startedAt, load, state, deps),
             );
-            return buildReport(startedAt, run, args, defaulted);
+            const report = buildReport(startedAt, run, args, defaulted);
+            return check === null ? report : { ...report, update: runUpdate(check) };
         },
         (error) => {
             const none = { results: [], questions: [], outcome: "not-evaluable" as const };
-            return { ...buildReport(startedAt, none, args, defaulted), lock: { error } };
+            return {
+                ...buildReport(startedAt, none, args, defaulted),
+                lock: { error },
+                ...uncheckedUpdate,
+            };
         },
     );
 }
 
-// Design D5: every iteration is a run with the limits enforced and no handoff.
-function runLoopMode(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
+// Design D5: a check that finds the run lock held did not run, and the loop tries again.
+function loopUpdateCheck(deps: MainDeps): Promise<LoopUpdate> {
+    return withLock<LoopUpdate>(
+        resolveStateDir(deps.env),
+        async () => ({ ran: true, check: await updateCheck(deps, APPLY_CHECK, true) }),
+        (reason) => ({ ran: false, reason }),
+    );
+}
+
+// Design D8: the held text of the holds the loop's own copy declares and this machine has not
+// accepted, else null; a file read, as for an off check.
+async function startHold(deps: MainDeps): Promise<string | null> {
+    const own = await offCheck(deps.copyDir);
+    const check = await withRootHolds(own, resolveStateDir(deps.env), { apply: false, accept: [] });
+    return check.holds.length > 0 ? rootHeldLine(check) : null;
+}
+
+// Design D5: every iteration is a run with the limits enforced and no handoff, and no update
+// check: the loop runs its own between iterations. Design D8: a copy with a pending hold runs no
+// iteration, so a start whose update check timed out cannot pass it.
+async function runLoopMode(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
+    const held = await startHold(deps);
+    if (held !== null) {
+        deps.stderr(held);
+        deps.stderr("loop not started: run /autonomous:loop --apply to answer its hold");
+        return exitCodeFor("not-evaluable");
+    }
     const iterationArgs = { ...args, noHandoff: true };
-    return runLoop({
+    const version = await readRunningVersion(deps.copyDir);
+    const io: LoopIo = {
         state: resolveStateDir(deps.env),
         json: args.json,
         now: deps.now,
@@ -264,14 +440,38 @@ function runLoopMode(args: RunArgs, steps: readonly Step[], deps: MainDeps): Pro
         iterate: () => pipelineReport(iterationArgs, steps, deps),
         render: (report) => renderText(report, steps),
         intervalMs: () => intervalMs(args, loadConfig(deps.env)),
+        formatTime: timeFormatter(localeFromEnv(deps.env)),
         stderr: deps.stderr,
-    });
+        args: loopFlags(args),
+        root: deps.copyDir,
+        version: version.ok ? version.value : null,
+        updateMinutes: () => updateCheckMinutes(loadConfig(deps.env)),
+        updateCheck: () => loopUpdateCheck(deps),
+        orphanedAt: () => readOrphanedAt(deps.copyDir),
+    };
+    return runLoop(args.task === undefined ? io : taskLoopIo(io, args.task, deps));
 }
 
-// Design D8: reads only the loop's files, so it needs no configuration and takes no lock.
-function runNoticesMode(seen: number, deps: MainDeps): Promise<number> {
+// Design D1 of add-task-loop: a task loop is the loop's driver with the loop files in its own
+// directory, its iterations against the shared state directory, the reason its task can no longer
+// advance (D3, with D4's memory, one per process), a minute's wait after a held run lock (D6) and
+// a holder named after its task.
+function taskLoopIo(io: LoopIo, task: TaskRef, deps: MainDeps): LoopIo {
+    const memory: TaskLoopMemory = { unreadable: false };
+    return {
+        ...io,
+        state: taskLoopDir(resolveStateDir(deps.env), task),
+        ended: (report) => taskLoopEnd(report, task, memory),
+        waitAfter: (report) => taskLoopWaitMs(report, io.intervalMs()),
+        holder: `task loop of ${task.source}:${task.id}`,
+    };
+}
+
+// Design D8: reads only the loop's files, so it needs no configuration and takes no lock. With a
+// task, the files of that task's task loop (design D2 of add-task-loop).
+function runNoticesMode(seen: number, task: TaskRef | undefined, deps: MainDeps): Promise<number> {
     return waitForNotices(seen, {
-        state: resolveStateDir(deps.env),
+        state: loopDir(resolveStateDir(deps.env), task),
         now: deps.now,
         wait: deps.wait,
         stdout: deps.stdout,
@@ -279,16 +479,51 @@ function runNoticesMode(seen: number, deps: MainDeps): Promise<number> {
 }
 
 // Spec autonomous-loop, "Stopping the loop" (design D7): reads only the loop's files and
-// signals its owner, so it needs no configuration and takes no lock.
-function runStopLoopMode(deps: MainDeps): Promise<number> {
+// signals its owner, so it needs no configuration and takes no lock. With a task, only that
+// task's task loop is signalled (spec task-loop, "Stopping a task loop").
+function runStopLoopMode(task: TaskRef | undefined, deps: MainDeps): Promise<number> {
     return stopLoop({
-        state: resolveStateDir(deps.env),
+        state: loopDir(resolveStateDir(deps.env), task),
         now: deps.now,
         wait: deps.wait,
         stdout: deps.stdout,
         stderr: deps.stderr,
         signal: deps.signalLoop,
     });
+}
+
+// Spec autonomous-loop, "Restarting the loop" (design D9): like --stop-loop it reads the loop's
+// files and signals the owner; its update check holds the run lock. With a task, it restarts that
+// task's task loop from its own directory and recorded arguments (design D8 of add-task-loop).
+function runRestartLoopMode(args: RunArgs, deps: MainDeps): Promise<number> {
+    const { apply, force, json, grills, parallel, interval, task } = args;
+    const state = resolveStateDir(deps.env);
+    return restartLoop({
+        state: loopDir(state, task),
+        stateDir: state,
+        now: deps.now,
+        wait: deps.wait,
+        stdout: deps.stdout,
+        stderr: deps.stderr,
+        signal: deps.signalLoop,
+        given: { apply, force, json, grills, parallel, interval, task },
+        ...restartChecks(deps),
+    });
+}
+
+// Design D9: a check that found the run lock held, during an iteration, runs again once the
+// loop has ended, so the start line names the installed copy.
+function restartChecks(deps: MainDeps): Pick<RestartIo, "updateCheck" | "recheck" | "recheckDue"> {
+    let lockHeld = false;
+    const refused = (error: string) => {
+        lockHeld = true;
+        return skippedCheck(deps.copyDir, error);
+    };
+    return {
+        updateCheck: () => updateCheck(deps, APPLY_CHECK, false, refused),
+        recheck: () => (lockHeld ? updateCheck(deps, APPLY_CHECK) : Promise.resolve(null)),
+        recheckDue: () => lockHeld,
+    };
 }
 
 function stepsFor(args: RunArgs, steps: readonly Step[]): readonly Step[] {
@@ -371,7 +606,10 @@ async function runTriageQuestionsMode(args: RunArgs, deps: MainDeps): Promise<nu
         return exitCodeFor("not-evaluable");
     }
     const { config } = load;
-    const report = await runTriageQuestions({ config, trackers: deps.trackers(config) }, startedAt);
+    const report = await runTriageQuestions(
+        { config, trackers: deps.trackers(config), task: args.task },
+        startedAt,
+    );
     deps.stdout(args.json ? renderTriageQuestionsJson(report) : renderTriageQuestionsText(report));
     return exitCodeFor(report.outcome);
 }
@@ -388,7 +626,12 @@ async function runAnswers(args: RunArgs, steps: readonly Step[], deps: MainDeps)
     }
     const { config } = load;
     const ctx = { config, trackers: deps.trackers(config) };
-    const tools = { git: deps.git, openspecIn: deps.openspecIn, pullRequests: deps.pullRequests };
+    const tools = {
+        git: deps.git,
+        openspecIn: deps.openspecIn,
+        pullRequests: deps.pullRequests,
+        bots: config.review.external.bots,
+    };
     const handlers = [
         ...answeringSteps(steps),
         transitionHandler(resolveStateDir(deps.env), tools),
@@ -416,6 +659,7 @@ async function runTransitionMode(ref: TaskRef, args: RunArgs, deps: MainDeps): P
         git: deps.git,
         openspecIn: deps.openspecIn,
         pullRequests: deps.pullRequests,
+        bots: config.review.external.bots,
     };
     const report = await runTransition(ref, transitionDeps, startedAt, args.from);
     deps.stdout(args.json ? renderTransitionJson(report) : renderTransitionText(report));
@@ -515,6 +759,32 @@ async function runPublishMode(attempt: AttemptId, args: RunArgs, deps: MainDeps)
     return exitCodeFor(report.outcome);
 }
 
+// Design D6 of add-qa-stage: no run lock, as publish mode; it writes only the comment's body and
+// its receipt beside the attempt record, never the record.
+async function runQaCommentMode(
+    attempt: AttemptId,
+    args: RunArgs,
+    deps: MainDeps,
+): Promise<number> {
+    const startedAt = deps.now();
+    const load = modeConfig(args, deps, (path, error) =>
+        renderQaCommentJson(unconfiguredQaComment(attempt, path, error, startedAt)),
+    );
+    if (load === null) {
+        return exitCodeFor("not-evaluable");
+    }
+    const qaCommentDeps = {
+        config: load.config,
+        state: resolveStateDir(deps.env),
+        pullRequests: deps.pullRequests,
+        git: deps.git,
+        home: deps.env.HOME ?? homedir(),
+    };
+    const report = await runQaComment(attempt, qaCommentDeps, startedAt);
+    deps.stdout(args.json ? renderQaCommentJson(report) : renderQaCommentText(report));
+    return exitCodeFor(report.outcome);
+}
+
 // Design D11: discard mode, like answer mode, runs no step; unlike it, it
 // rewrites an attempt, so it holds the run lock.
 async function runDiscard(args: RunArgs, deps: MainDeps): Promise<number> {
@@ -590,5 +860,8 @@ if (import.meta.main) {
         wait: sleep,
         stopSignal: stopOnSignals,
         signalLoop: (pid) => process.kill(pid, "SIGTERM"),
+        claude: execCommand("claude", CLI_TIMEOUT_MS, { keepOutputOnExit: true }),
+        claudeWithin: (ms) => execCommand("claude", ms, { keepOutputOnExit: true }),
+        copyDir: OWN_COPY_DIR,
     });
 }

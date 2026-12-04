@@ -11,6 +11,17 @@ export interface PullRequest {
     title: string;
 }
 
+export type PullRequestLifecycle = "OPEN" | "MERGED" | "CLOSED";
+
+interface MergeRequest {
+    method: "merge" | "squash" | "rebase"; // the same values as MergeMethod of config.ts
+    head: string; // the full sha the human saw; `--match-head-commit` refuses any other
+}
+
+interface StateOptions {
+    settleMergeState?: boolean;
+}
+
 interface OpenRequest {
     base: string;
     branch: string;
@@ -55,9 +66,30 @@ export interface PostedReview {
     url: string;
 }
 
+// A comment as the read-back of the QA comment needs it (design D6 of add-qa-stage): the body holds
+// the marker and the asset references gh wrote in place of the attached files.
+export interface PullRequestComment {
+    url: string;
+    body: string;
+}
+
+// What GitHub tells of the repository owner's plan, which sets the video limit (10 MB on Free,
+// 100 MB otherwise). `plan` is GitHub's plan name, lower case, and null when the token cannot read it.
+export interface OwnerPlan {
+    owner: string; // login
+    plan: string | null;
+}
+
+// The oldest `gh` whose `pr comment` takes `--attach`.
+export const MINIMUM_GH_VERSION = "2.99.0";
+
 export interface PullRequests {
     defaultBranch(): Promise<Result<string>>;
     find(branch: string): Promise<Result<PullRequest | null>>; // the open one; merged and closed ones never count
+    // The newest pull request of the branch in any state; `find` stays the open one.
+    findAny(
+        branch: string,
+    ): Promise<Result<(PullRequest & { state: PullRequestLifecycle }) | null>>;
     ahead(base: string): Promise<Result<number>>; // commits on HEAD that origin/<base> lacks, after fetching it
     commitsSince(base: string, since: string): Promise<Result<string[]>>; // short ids on HEAD, not on origin/<base>, without the empty commit of pull-request mode
     emptyCommit(message: string): Promise<Result<void>>;
@@ -66,6 +98,16 @@ export interface PullRequests {
     edit(number: number, change: { title?: string; bodyFile: string }): Promise<Result<void>>;
     comment(number: number, file: string): Promise<Result<void>>;
     comments(number: number): Promise<Result<string[]>>; // bodies, oldest first
+    // One `gh pr comment --body-file <file> --attach <a> ...`: the comment and its files in one command.
+    // Each attachment is `<path>` or `<path>#<alt text>`, as gh reads it; a body reference must use the same path.
+    commentAttached(
+        number: number,
+        file: string,
+        attachments: readonly string[],
+    ): Promise<Result<void>>;
+    checkAttach(): Promise<Result<void>>; // an error naming the gh version found and MINIMUM_GH_VERSION when it is older
+    commentRecords(number: number): Promise<Result<PullRequestComment[]>>; // oldest first, with their URLs
+    ownerPlan(): Promise<Result<OwnerPlan>>; // the repository owner's login and plan; plan is null when unreadable
     threads(number: number): Promise<Result<ReviewThread[]>>; // every review thread, any author
     pendingReview(number: number): Promise<Result<string | null>>; // the url of this account's pending review
     // One review with the event COMMENT: a pending review, one thread per entry, then submitted.
@@ -77,6 +119,52 @@ export interface PullRequests {
     reply(thread: string, body: string): Promise<Result<void>>;
     resolve(thread: string): Promise<Result<void>>;
     unresolve(thread: string): Promise<Result<void>>;
+    // `settleMergeState`: retry UNKNOWN of an open pull request (only the merge guards ask);
+    // without it the merge state is returned as read, at once.
+    state(number: number, options?: StateOptions): Promise<Result<PullRequestState>>;
+    ready(number: number): Promise<Result<void>>; // marks a draft ready for review
+    // Never `--delete-branch`, `--auto` or `--admin`.
+    merge(number: number, request: MergeRequest): Promise<Result<void>>;
+    checkRuns(sha: string): Promise<Result<CheckRun[]>>; // every check run of the commit, every page
+    reviews(number: number): Promise<Result<Review[]>>; // oldest first
+    dismiss(number: number, review: string, message: string): Promise<Result<void>>; // the node id names the review; the number is not sent
+}
+
+// What the wait and the quiet round of external review read (design D2 of add-external-review-stage).
+export interface PullRequestState {
+    state: PullRequestLifecycle;
+    // GitHub's own verdict (CLEAN, BLOCKED, BEHIND, UNSTABLE, ...). Asked to, the port settles
+    // UNKNOWN of an open pull request with the read-back delays and reports it unreadable when it
+    // stays.
+    mergeStateStatus: string;
+    draft: boolean;
+    // The base branch requires a merge queue (isMergeQueueEnabled): there `gh pr merge` queues the
+    // pull request or enables auto-merge instead of merging it.
+    mergeQueue: boolean;
+    base: string; // the branch it merges into (baseRefName), which need not be the default branch
+    head: { sha: string; committedAt: string }; // the head commit's id and committer time, ISO 8601
+    readyAt: string | null; // the last ReadyForReviewEvent; null when it never had one
+}
+
+export interface CheckRun {
+    name: string;
+    app: string; // the app's slug; empty when the run has none
+    status: string; // queued, in_progress or completed
+    conclusion: string | null; // null until completed
+    title: string | null;
+    summary: string | null;
+    url: string;
+    startedAt: string | null; // ISO 8601
+    completedAt: string | null;
+}
+
+export interface Review {
+    id: string; // the GraphQL node id, which is what `dismiss` takes (not the REST number)
+    author: string; // login as the API gives it; compare with a review bot's through review-bots/identify.ts
+    state: string; // APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED or PENDING
+    commit: string | null; // the commit it was left on
+    body: string;
+    url: string;
 }
 
 export type PullRequestsFactory = (directory: string) => PullRequests;

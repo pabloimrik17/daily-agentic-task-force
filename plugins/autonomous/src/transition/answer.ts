@@ -1,12 +1,15 @@
 // Answers to the transition question (spec autonomous-run, "Transition answers"); the
-// transition itself is ./apply.ts. The task is read again: its stage says which transition the
-// answer is for.
+// transition itself is ./apply.ts, the merge ../merge/apply.ts. The task is read again: its stage
+// says which transition the answer is for.
 
 import type { Answer } from "../args.ts";
 import type { AnswerHandler } from "../answer-mode.ts";
 import type { TaskRef } from "../attempts/record.ts";
 import { isAutonomyLabel, isStageLabel } from "../label-contract/contract.ts";
+import type { MergeMethod } from "../config.ts";
 import type { Tracker } from "../label-triage/trackers/tracker.ts";
+import { answerMerge } from "../merge/apply.ts";
+import { isMergeAnswer, LATER } from "../merge/value.ts";
 import type { Wait } from "../read-back.ts";
 import type { AnswerContext, AnswerRecord } from "../runner.ts";
 import { applyTransition, list, type Settlement } from "./apply.ts";
@@ -17,15 +20,18 @@ import {
     APPROVAL_VALUES,
     AUTONOMY_OPTIONS,
     rowOf,
+    type StageRow,
     stageAutonomy,
-    type TransitionRow,
 } from "./table.ts";
 import { awaitedDetails } from "./receipt.ts";
 import { recordTransition } from "./transitioned.ts";
 
 const VALUES: readonly string[] = [...AUTONOMY_OPTIONS, ...APPROVAL_VALUES];
 
-const INVALID_VALUE = `invalid for the transition: expected one of ${VALUES.join(", ")}`;
+const INVALID_VALUE = `invalid for the transition: expected one of ${VALUES.join(", ")}, merge@<head>, ${LATER}`;
+
+// Only the merge question's values answer a task in ready-to-merge, whatever another stage takes.
+const INVALID_MERGE = `invalid for the merge: expected merge@<head> or ${LATER}`;
 
 interface Handling {
     state: string;
@@ -34,12 +40,16 @@ interface Handling {
     tools: GuardTools;
 }
 
-interface Answering extends Handling {
+interface Routing extends Handling {
     tracker: Tracker;
     ref: TaskRef;
-    row: TransitionRow;
     before: string[];
     value: string;
+    method: MergeMethod;
+}
+
+interface Answering extends Routing {
+    row: StageRow;
 }
 
 export function transitionHandler(
@@ -80,15 +90,23 @@ async function settle(answer: Answer, ctx: AnswerContext, handling: Handling): P
         return { status: "failed", detail: read.error };
     }
     const before = [...read.value.labels];
+    return route({ tracker, ref, before, value, method: ctx.config.merge.method, ...handling });
+}
+
+function route(routing: Routing): Promise<Settlement> | Settlement {
+    const { before, value } = routing;
     const row = rowOf(before);
+    if (row?.asks === "merge" && !isMergeAnswer(value)) {
+        return { status: "rejected", detail: INVALID_MERGE };
+    }
     if (row === null || !accepts(row, value)) {
         return { status: "skipped", detail: `already moved on: stage ${list(stageOf(before))}` };
     }
-    return transition({ tracker, ref, row, before, value, ...handling });
+    return row.asks === "merge" ? answerMerge(routing) : transition({ ...routing, row });
 }
 
 async function transition(answering: Answering): Promise<Settlement> {
-    const { tracker, ref, row, before, value, state, wait } = answering;
+    const { tracker, ref, row, before, value, state, wait, tools } = answering;
     const awaited = await awaitedDetails(state, ref, row.from);
     if (!awaited.ok) {
         return { status: "failed", detail: awaited.error };
@@ -101,7 +119,16 @@ async function transition(answering: Answering): Promise<Settlement> {
         return { status: "rejected", detail: refused };
     }
     const autonomy = isAutonomyLabel(value) ? value : undefined;
-    const settled = await applyTransition({ tracker, ref, row, before, autonomy, wait });
+    const settled = await applyTransition({
+        tracker,
+        ref,
+        row,
+        before,
+        autonomy,
+        wait,
+        state,
+        tools,
+    });
     return leaveRecord(settled, answering);
 }
 
@@ -139,7 +166,8 @@ async function leaveRecord(settled: Settlement, answering: Answering): Promise<S
 
 function answeredValue(values: readonly string[]): string | null {
     const [value] = values;
-    return values.length === 1 && value !== undefined && VALUES.includes(value) ? value : null;
+    const valid = value !== undefined && (VALUES.includes(value) || isMergeAnswer(value));
+    return values.length === 1 && valid ? value : null;
 }
 
 const stageOf = (labels: readonly string[]) => labels.filter(isStageLabel);

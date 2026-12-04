@@ -60,6 +60,22 @@ function parseComments(value: unknown): string[] {
     return commentBodies(array(value, "$"), "$", { body: "text", createdAt: "created_at" });
 }
 
+// `bd close` may refuse a task that is already closed: that failure is a success once the
+// task reads back closed; any other failure is reported as it came.
+async function closeTask(exec: Exec, dir: string, id: string): Promise<TrackerResult<void>> {
+    const closed = await run(exec, `bd close ${id}`, ["-C", dir, "close", id]);
+    if (closed.ok) {
+        return closed;
+    }
+    const read = await runJson(
+        exec,
+        `bd show ${id} --json`,
+        ["-C", dir, "show", id, "--json"],
+        parseTask,
+    );
+    return read.ok && read.value.closed ? { ok: true, value: undefined } : closed;
+}
+
 export function beadsTracker(exec: Exec, config: BeadsConfig): Tracker {
     const dir = config.directory;
 
@@ -99,6 +115,10 @@ export function beadsTracker(exec: Exec, config: BeadsConfig): Tracker {
                 id,
                 label,
             ]);
+        },
+
+        closeTask(id: string): Promise<TrackerResult<void>> {
+            return closeTask(exec, dir, id);
         },
 
         listLabels(): Promise<TrackerResult<TrackerLabel[]>> {

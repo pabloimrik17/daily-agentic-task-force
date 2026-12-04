@@ -7,12 +7,16 @@ attempt to advance a stage.
 Labels come in three groups: scope, autonomy and stage. Scope and autonomy are
 properties that persist, and each transition replaces the stage
 ([ADR 0001](docs/adr/0001-properties-persist-stages-replace.md)). The grill,
-proposal preparation, the implementation, the verification and the code review
-run as stages (see the README's [grill-me stage](README.md#the-grill-me-stage),
+proposal preparation, the implementation, the verification, the code review, the
+QA, the external review and the merge run as stages (see the README's
+[grill-me stage](README.md#the-grill-me-stage),
 [proposal stage](README.md#the-proposal-stage),
 [implementation stage](README.md#the-implementation-stage),
-[verification stage](README.md#the-verification-stage) and
-[code review stage](README.md#the-code-review-stage)).
+[verification stage](README.md#the-verification-stage),
+[code review stage](README.md#the-code-review-stage),
+[QA stage](README.md#the-qa-stage),
+[external review stage](README.md#the-external-review-stage) and
+[ready to merge stage](README.md#the-ready-to-merge-stage)).
 
 ## Language
 
@@ -25,7 +29,7 @@ _Avoid_: ticket, issue
 
 **Stage**:
 One stage of advancing a task, performed by a fresh agent in a single session,
-such as the grill or proposal preparation.
+such as the grill or the question of whether to merge.
 _Avoid_: step
 
 **Grill**:
@@ -61,25 +65,87 @@ threads on the pull request (see the README's
 _Avoid_: review, verification, external review, self review
 
 **QA**:
-The stage that runs what a task delivers, when it can be run, as its end user
-would, to see that it works. It does not exist yet.
+The review stage that runs what a task changes as its end user would, and
+leaves the QA evidence that it works: what the task adds and what it could have
+broken. Its purpose is the confidence of having been tried that way, since tests
+and checks catch most defects earlier. It runs as a stage between code review
+and external review, on the task's draft pull request, and publishes its QA
+evidence as one comment on it (see the README's
+[QA stage](README.md#the-qa-stage)).
 _Avoid_: acceptance, testing, end-to-end
+
+**QA evidence**:
+What a QA captures from a scenario so that a person can confirm its verdict at
+a glance, such as an annotated screenshot, a recording or the transcript of an
+exchange, shown before and after when that comparison is what proves it.
+_Avoid_: proof, artifacts, screenshots (alone)
+
+**QA skip**:
+A QA that runs no scenario and says why: the change cannot reach its end user,
+or what it reaches cannot be run on this machine, which it names. A change is
+never skipped for adding no new behaviour, since it can still break the old.
+_Avoid_: no-op, skipped stage
+
+**Verdict check**:
+The phase of a QA in which a teammate who ran no scenario tries to refute each
+passing verdict from its QA evidence alone. A verdict it refutes is run again or
+becomes a finding.
+_Avoid_: pass review, evidence review
+
+**End user**:
+Whoever uses what a task's repository delivers, through what it exposes: a
+person in a UI, a client of an API, an agent using a skill, someone running a
+CLI or a developer importing a package. It is not the human who answers a
+handoff.
+_Avoid_: user (alone), customer
+
+**QA plan**:
+The scenarios a QA writes before it runs anything, each with the steps its end
+user would take, the expected result and, once run, its evidence and verdict.
+They come from the definition and the proposal, plus an exploratory pass around
+the change.
+_Avoid_: test plan, test cases
 
 **Review stage**:
 A stage that judges what a task's implementation produced, each from its own
 angle: verification, code review and QA.
 
 **External review**:
-The stage that follows every review stage: it opens a task's pull request to
-the review bots and the human reviewers, waits for what the bots report and
-handles it through an adversarial review. It is not a review stage, since it
-judges what others found, not the work from its own angle. It does not exist
-yet.
+The stage that follows every review stage: once a task's pull request is open
+to the review bots and the human reviewers, it handles what they report
+through an adversarial review, one review round per attempt, until a quiet
+round. It is not a review stage, since it judges what others found, not the
+work from its own angle (see the README's
+[external review stage](README.md#the-external-review-stage)).
 _Avoid_: bot review, pull request review, code review
 
+**Review bot**:
+An external service that reviews a pull request on its own once it is no
+longer a draft, such as CodeRabbit, Greptile or Pullfrog. As a reviewer it
+only reports. The runner knows the ones listed in `review.external.bots` (see
+the README's [review bots](README.md#the-review-bots)).
+_Avoid_: external agent, bot reviewer
+
+**Quiet round**:
+The review round of an external review in which no review bot brings a new
+finding or contests an answer not already judged twice, and the pull request's
+checks pass. It is the
+only one that resolves the review bots' threads and ends with the transition.
+_Avoid_: final round, clean round
+
 **Wrap-up**:
-The stage that follows external review and precedes the merge. It does not
-exist yet.
+The stage that follows external review and precedes ready to merge. It checks
+that nothing is left to do before the merge, and archives the task's proposal
+unless tasks remain that can only be done after the merge. It does not exist
+yet.
+
+**Ready to merge**:
+The last stage of a task: it asks the human whether to merge the task's pull
+request, whatever the task's autonomy, and merges it when they say so. It ends
+with the pull request merged and the task closed. An answer of `Later` ends
+its attempt and leaves the task in the stage, to be asked again some
+iterations of the loop later.
+_Avoid_: merge stage
 
 **Adversarial review**:
 The way a review stage, or any other review, handles what it finds: a
@@ -93,7 +159,7 @@ check (see the README's
 **Review round**:
 One pass of an adversarial review through its phases, from one report to its
 fix checks. A review stage runs one, and an `HITL` code review adds human
-rounds after it.
+rounds after it. An external review runs one per attempt, up to its limit.
 _Avoid_: round (alone), pass, iteration
 
 **Human round**:
@@ -154,8 +220,9 @@ comprehension: what it cannot explain, it reports.
 _Avoid_: guide, explainer, tour
 
 **Reproduction**:
-The evidence that a finding holds: a test that fails because of it, or the
-exact text the work contradicts or misses beside the place that does so.
+The evidence that a finding holds: a test that fails because of it, the
+exact text the work contradicts or misses beside the place that does so, or the
+steps and QA evidence of a QA scenario that someone else can repeat.
 
 **Follow-up task**:
 A task proposed from a finding that is real but deferred: not for this task,
@@ -229,9 +296,33 @@ occupies a slot. A tracker status such as "in progress" does not make a
 task taken.
 _Avoid_: claimed, locked
 
+**No-loop task**:
+A task that carries the no-loop label: a person has chosen that only a named
+launch starts its stages. It is never a candidate, so neither the loop nor a
+run without a task chooses it. The runner still brings its open attempts up to
+date, triages its labels and closes it once a person merges its pull request.
+A task excluded as no-loop is not stuck, since a person chose to leave it out;
+one with a retained attempt is still stuck.
+_Avoid_: manual task, held task, excluded task
+
+**Named launch**:
+A launch of a stage for a task a person gives by name, instead of one that
+selection chooses. It ignores the no-loop label, but never the taken label or
+the triage label.
+_Avoid_: manual launch, forced launch
+
 **Candidate**:
 A work unit that every verifiable constraint permits now. Selection compares
 candidates; it never chooses anything else.
+
+**Stuck task**:
+A task that is never a candidate because no session could be launched for it,
+for a reason that only a person can remove: no repository can be inferred for
+it, its stage's prerequisites fail or cannot be read twice in a loop, or one of
+its attempts is retained. A task
+that waits for something that ends by itself, such as a free slot, is not
+stuck.
+_Avoid_: blocked, unlaunchable
 
 **Subtask**:
 A task whose tracker records another task as its parent. While any subtask is
@@ -277,33 +368,72 @@ when it shares a workspace path with an attempt.
 **Slot**:
 The unit of capacity for managed sessions. Every open attempt occupies one,
 whichever command launched it, until it is finalised or discarded; a session
-made by hand occupies none. Only the loop is bound by the slot limits: a launch
-a person asks for is never refused for capacity, and still occupies its slot
+made by hand occupies none. Only the loop is bound by the slot limits, never a
+task loop: a launch a person asks for is never refused for capacity, and still
+occupies its slot
 ([ADR 0005](docs/adr/0005-slot-limits-bind-only-the-loop.md)).
 _Avoid_: runner slot, seat
 
 **Loop**:
 The continuous mode of the runner: it repeats iterations at a fixed interval
-until a person stops it. Only one loop runs at a time.
+until a person stops it. Only one loop runs at a time; task loops run beside
+it.
 _Avoid_: watch, daemon
 
+**Task loop**:
+A loop given one task: each iteration advances only that task, as a run given
+that task would, and it ends by itself once the task is closed or can no longer
+advance without a person. Several can run at once, one per task, beside the
+loop, which never selects a task that a task loop follows
+([ADR 0011](docs/adr/0011-task-loops-run-beside-the-loop.md)).
+_Avoid_: single-task run, full run, drive
+
 **Iteration**:
-One pass of the loop: it brings the open attempts up to date and then launches
-at most one session, into a free slot.
-_Avoid_: tick, cycle
+One pass of a loop or a task loop: it brings its open attempts up to date and
+then launches at most one session, into a free slot for the loop.
+_Avoid_: tick, cycle, round
+
+**Update check**:
+A look for the latest released version of the plugin, which it installs. It
+runs when a person starts the runner, and then at a fixed cadence between two
+iterations of the loop, never during one. When the installed version differs
+from the one the loop runs, it asks for a loop restart, and the loop keeps
+going on its own version until one happens.
+_Avoid_: upgrade, self-update
+
+**Loop restart**:
+Stopping a live loop or task loop and starting it again on the installed
+version of the plugin, with the arguments it was started with except those given anew. It
+never starts a loop when none is alive
+([ADR 0010](docs/adr/0010-the-relaying-session-restarts-the-loop.md)).
+_Avoid_: reload, relaunch
+
+**Update hold**:
+A release's declaration that a person must accept it before a loop moves to
+it, with the reason. A loop that finds one not yet accepted on its machine
+announces it and waits. A person accepts it when they start or restart the
+loop, once per machine. It holds the loop's runner back, not the stage sessions
+the loop launches, which load the installed copy.
+_Avoid_: breaking change, manual upgrade
 
 **Grill slot**:
 A slot occupied by an attempt of the grill stage. Grill slots have their own
 limit, so that tasks can keep being defined while the work slots are full.
 _Avoid_: human slot
 
+**Merge slot**:
+A slot occupied by an attempt of the ready to merge stage. Merge slots have
+their own limit, so that tasks waiting for the human's answer to merge never
+hold the work slots.
+
 **Work slot**:
-A slot occupied by an attempt of any stage other than the grill.
+A slot occupied by an attempt of any stage other than the grill and ready to
+merge.
 
 **Orchestrator**:
 The agent of a stage session that shares the stage's work out among teammates
-and is the only one that commits it: the implementation, the verification and
-the code review each have one.
+and is the only one that commits it: the implementation, the verification, the
+code review and the QA each have one.
 _Avoid_: main agent, lead
 
 **Teammate**:
@@ -313,23 +443,34 @@ _Avoid_: subagent, worker
 
 **Stage contract**:
 What a stage declares: its id, its emoji, its prerequisites, its prompt for a
-task, its agent arguments and its completion check against the task's tracker.
+task, its agent arguments and its completion check against the task's tracker,
+and, optionally, a check for a round that ended without a transition and a
+check for a deferred merge. A stage that declares no check of an ended round
+never accepts the result marker's outcome `round-ended`, and one that declares
+no check of a deferred merge never accepts `deferred`.
 A stage can be launched only when an implementation is registered for its id
 and its prerequisites hold; what they read at launch is passed to its prompt.
 
 **Workspace**:
 The git worktree of a task's repository, on the branch
 `feature/<task id>-<slug>`. It is reused across attempts and stages, and the
-runner removes it only when an attempt is discarded with `--release-workspace`.
-It never deletes the branch.
+runner removes it only when an attempt is discarded with `--release-workspace`
+and after a merge, when it has no uncommitted or untracked change and never by
+force. It never deletes the branch.
 
 **Result marker**:
 The file `result.json` that the agent writes in the attempt's directory, with
 the schema `autonomous.result.v1`, the attempt's id and the outcome
-`completed`. It is valid only when it parses, names that attempt and reports
-`completed`; any other marker counts as absent. It is one of the two proofs
-that a stage completed, the other being the stage's own check against the
-tracker.
+`completed`, `round-ended` or `deferred`. It is valid only when it parses, names
+that attempt and reports one of the three. `round-ended` is valid only for a
+stage that declares the check of an ended round, which only the external review
+does, and `deferred` only for a stage that declares the check of a deferred
+merge, which only ready to merge does; any other marker counts as absent. It is one of the two proofs that a stage
+completed, the other being the stage's own check against the tracker. An
+attempt that ended a round is completed only when its directory also holds a
+persistence receipt and a publish receipt whose digest is its record's. An
+attempt that deferred a merge is completed when the task still carries
+`ready-to-merge` and its directory holds the record of the answer `later`.
 
 **Retained attempt**:
 A started attempt whose session exited, or is gone, without the stage having
@@ -363,16 +504,20 @@ _Avoid_: participation mode
 **Stage label**:
 Where a task is in the process: `grill-me`, `proposal`, `implement`, `verify`,
 `code-review`, `qa`, `external-review`, `wrap-up` or `ready-to-merge`. Every
-task has exactly one, and each transition replaces it.
+open task has exactly one, and each transition replaces it.
 A task whose autonomy is decided starts at `proposal`, a task in `grill-me`
 moves to `proposal` when the grill ends, a task in `proposal` moves to
 `implement` when its proposal preparation ends, a task in `implement` moves to
-`verify` when its implementation ends, and a task in `verify` moves to
-`code-review` when its verification ends, and a task in `code-review` moves to
-`external-review` when its code review ends. `external-review` means the task
-waits for the review of the pull request's bots and reviewers; no stage runs
-for it yet. `ready-to-merge` is a label with no stage: the task waits there for
-a person to merge its pull request.
+`verify` when its implementation ends, a task in `verify` moves to
+`code-review` when its verification ends, a task in `code-review` moves to
+`qa` when its code review ends, a task in `qa` moves to `external-review`
+when its QA ends, and a task in `external-review` moves to `wrap-up` when a
+quiet round ends its external review. `qa` means the task's pull request is
+still a draft while its QA runs what the task changes.
+`external-review` means the task's pull request is open to the review bots and
+the human reviewers, and its external review handles what they report. A task
+in `wrap-up` moves to `ready-to-merge` when its wrap-up ends, and the merge
+removes `ready-to-merge` from the task it closes.
 
 **Taken label**:
 `taken`: marks a taken task for as long as an agent or a person advances it.
@@ -388,6 +533,13 @@ candidate. It is removed once the missing labels are on the task. Like the
 taken label, it is neither a property nor a stage.
 _Avoid_: undecided, needs-triage
 
+**No-loop label**:
+`no-loop`: marks a no-loop task. Only a person adds or removes it; the runner
+never does. It binds only the task that carries it, never its subtasks. Like
+the taken label, it is neither a property nor a stage
+([ADR 0013](docs/adr/0013-no-loop-binds-every-selection-never-a-named-launch.md)).
+_Avoid_: manual, exclusion label
+
 **Stage prompt**:
 The instructions the runner gives the agent session it opens for a task's
 stage. The runner writes them to a prompt file in the attempt's directory, and
@@ -399,9 +551,11 @@ to the human.
 A task leaving its stage: its stage label is replaced and, when the stage
 decided it, its autonomy label is set. It follows the human's answer to a
 question at the end of the stage, except when an `AFK` task leaves proposal
-preparation, implementation, verification or code review, which needs no
-answer. A script
-applies it.
+preparation, implementation, verification, code review, QA or external review,
+which needs no answer. The transition into `external-review` also marks the
+task's pull request ready for review, which today is the one out of `qa`. The transition
+out of ready to merge is the merge: it always asks, whatever the autonomy, adds
+no label and removes `ready-to-merge`. A script applies it.
 
 ### Talking to the human
 

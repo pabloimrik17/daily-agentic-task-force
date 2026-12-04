@@ -16,6 +16,16 @@ function unique(values: readonly string[]): string[] {
     return [...new Set(values)];
 }
 
+// Spec finding-threads, "A QA publishes its findings as finding threads": a QA finding's
+// reproduction is the scenario that tried it, its steps and the commit it ran on.
+function scenarioTrace({ scenario }: RecordEntry): string[] {
+    if (scenario === undefined) {
+        return [];
+    }
+    const steps = scenario.steps.map((step, index) => `${index + 1}. ${step}`).join(" ");
+    return [`scenario ${scenario.id} on ${scenario.commit}: ${steps}`];
+}
+
 function trace(entry: RecordEntry): string {
     const reporters = `Reported by ${unique(entry.reporters.map(({ reviewer }) => reviewer)).join(", ")}`;
     const engines = unique(
@@ -29,6 +39,7 @@ function trace(entry: RecordEntry): string {
                   ...(entry.refutation.reproduction === null
                       ? []
                       : [`reproduction: ${entry.refutation.reproduction}`]),
+                  ...scenarioTrace(entry),
               ]
             : [reporters];
     const all = engines.length === 0 ? parts : [...parts, engines.join(", ")];
@@ -68,8 +79,17 @@ export function firstComment(attempt: string, entry: RecordEntry, published: Pub
     return `${comment(entry, published)}\n${marker}`;
 }
 
-export function stateReply(attempt: string, entry: RecordEntry, published: Published): string {
-    return `Status: ${published.status}\n${resolutionMarker(attempt, entry, published)}`;
+// `lead`: what the reply starts with, its own paragraph so the status line still starts a line: a
+// review bot's mention (spec finding-threads, "A reply may mention its review bot"), or the
+// scenario that tried a finding passed on to QA ("A QA accounts for the threads addressed to it").
+export function stateReply(
+    attempt: string,
+    entry: RecordEntry,
+    published: Published,
+    lead: string | null = null,
+): string {
+    const reply = `Status: ${published.status}\n${resolutionMarker(attempt, entry, published)}`;
+    return lead === null ? reply : `${lead}\n\n${reply}`;
 }
 
 export function continuingReply(attempt: string, entry: RecordEntry, published: Published): string {

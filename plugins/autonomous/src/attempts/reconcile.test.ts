@@ -1,15 +1,27 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 
+import { join } from "node:path";
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ConfigLoad } from "../config.ts";
-import { task, trackers, triageContext } from "../label-triage/test-fixtures.ts";
+import type { Exec } from "../exec.ts";
+import { config, task, trackers, triageContext } from "../label-triage/test-fixtures.ts";
 import type { Trackers } from "../label-triage/trackers/tracker.ts";
+import { digestOf, FINDINGS_FILE, writePublishReceipt } from "../publish/receipt.ts";
+import { QA_FILE } from "../qa-comment/receipt.ts";
+import type { QaRecord } from "../qa-comment/record.ts";
+import { qaRecord, scenario } from "../qa-comment/test-fixtures.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
 import type { RunContext } from "../runner.ts";
 import { mapStatus } from "../sessions/aoe.ts";
 import type { Observed, SessionManager } from "../sessions/manager.ts";
+import { STAGES } from "../stages/registry.ts";
+import { selectCandidates } from "../select/candidates.ts";
+import { workTask } from "../select/test-fixtures.ts";
+import type { Stage } from "../stages/stage.ts";
+import { testStage } from "../stages/test.ts";
 import type { AttemptId, AttemptRecord } from "./record.ts";
 import { reconcileStep } from "./reconcile.ts";
 import { RESULT_SCHEMA } from "./result.ts";
@@ -19,10 +31,12 @@ import {
     readRecord,
     recordPath,
     logbookReceiptPath,
+    receiptPath,
     resultPath,
     writeJsonAtomic,
     writeRecord,
 } from "./state.ts";
+import { writeTransitioned } from "../transition/transitioned.ts";
 import { fakeSessions, record, tempState } from "./test-fixtures.ts";
 
 const AT = NOW.toISOString();
@@ -85,13 +99,15 @@ function context(options: {
     trackers: Trackers;
     apply?: boolean;
     config?: ConfigLoad;
+    git?: Exec;
 }): RunContext {
     const base = triageContext({
         trackers: options.trackers,
         args: { apply: options.apply ?? true },
         ...(options.config === undefined ? {} : { config: options.config }),
     });
-    return { ...base, io: { ...base.io, sessions: () => options.sessions, state } };
+    const git = options.git ?? base.io.git;
+    return { ...base, io: { ...base.io, sessions: () => options.sessions, state, git } };
 }
 
 async function given(...records: AttemptRecord[]): Promise<void> {
@@ -100,11 +116,11 @@ async function given(...records: AttemptRecord[]): Promise<void> {
     }
 }
 
-async function marker(id: AttemptId = ID, attempt = id): Promise<void> {
+async function marker(id: AttemptId = ID, attempt = id, outcome = "completed"): Promise<void> {
     await writeJsonAtomic(resultPath(attemptDir(state, id)), {
         schema: RESULT_SCHEMA,
         attempt,
-        outcome: "completed",
+        outcome,
         summary: "Wrote the marker.",
         artifacts: [],
         finishedAt: "2026-09-23T11:59:00.000Z",
@@ -345,15 +361,15 @@ describe("reconcile: completion needs two proofs", () => {
         "reads a record of a stage this build does not implement and only observes it, its session %s",
         async (status) => {
             const declared = record({
-                id: "linear:DOT-121:qa:1",
-                task: { source: "linear", id: "DOT-121", title: "QA stage" },
-                stage: "qa",
+                id: "linear:DOT-121:wrap-up:1",
+                task: { source: "linear", id: "DOT-121", title: "Wrap-up stage" },
+                stage: "wrap-up",
             });
             await given(declared);
             await marker(declared.id);
             const sessions = fakeSessions({ observe: () => ok(seen(status)) });
             const fakes = trackers([], {
-                linear: [task("linear", "DOT-121", ["taken", "qa"])],
+                linear: [task("linear", "DOT-121", ["taken", "wrap-up"])],
             });
             const result = await reconcileStep.run(context({ sessions, trackers: fakes }));
             expect(result.data.attempts).toHaveLength(1);
@@ -399,6 +415,439 @@ describe("reconcile: completion needs two proofs", () => {
         expect(result.reasons).toEqual([`${ID}: DOT-109 not found`]);
         expect(calls).toEqual([`observe ${SESSION}`, "linear:readTask:DOT-109"]);
         expect((await stored()).state).toBe("started");
+    });
+});
+
+describe("reconcile: an ended round completes its attempt", () => {
+    const ROUND: AttemptId = "linear:DOT-121:external-review:1";
+    const FINDINGS = '{"findings":[]}';
+
+    // A stage that declares the check of an ended round: reconcile reads the registry, which holds
+    // no such stage until the external review stage registers one.
+    const roundStage: Stage = {
+        ...testStage,
+        id: "external-review",
+        completed: () => false,
+        roundEnded: ({ labels }) => labels.includes("external-review"),
+    };
+    let registered: Stage | undefined;
+
+    beforeEach(() => {
+        registered = STAGES.get("external-review");
+        (STAGES as Map<string, Stage>).set("external-review", roundStage);
+    });
+
+    afterEach(() => {
+        const stages = STAGES as Map<string, Stage>;
+        if (registered === undefined) {
+            stages.delete("external-review");
+        } else {
+            stages.set("external-review", registered);
+        }
+    });
+
+    interface Receipts {
+        persisted?: boolean;
+        published?: boolean;
+        digest?: string; // the digest the publish receipt names
+    }
+
+    async function ended(receipts: Receipts, labels = ["taken", "external-review"]) {
+        await given(
+            record({
+                id: ROUND,
+                stage: "external-review",
+                task: { source: "linear", id: "DOT-121", title: "External review" },
+            }),
+        );
+        await marker(ROUND, ROUND, "round-ended");
+        const dir = attemptDir(state, ROUND);
+        writeFileSync(join(dir, FINDINGS_FILE), FINDINGS);
+        if (receipts.persisted ?? true) {
+            await writeJsonAtomic(receiptPath(dir), { schema: "x" });
+        }
+        if (receipts.published ?? true) {
+            await writePublishReceipt(dir, {
+                schema: "autonomous.published.v1",
+                attempt: ROUND,
+                pullRequest: { number: 7, url: "https://example.test/pull/7" },
+                findingsDigest: receipts.digest ?? digestOf(FINDINGS),
+                walkthroughDigest: null,
+                publishedAt: AT,
+            });
+        }
+        return trackers([], { linear: [task("linear", "DOT-121", labels)] });
+    }
+
+    const run = (fakes: Trackers, status = "idle") =>
+        reconcileStep.run(
+            context({
+                sessions: fakeSessions({
+                    observe: () => ok(seen(status)),
+                    capture: () => ok("pane"),
+                    remove: () => ok(undefined),
+                }),
+                trackers: fakes,
+            }),
+        );
+
+    it("Round ended: finalises the attempt, frees the slot and keeps external-review", async () => {
+        const fakes = await ended({});
+        const result = await run(fakes);
+        expect(result.data.attempts[0]).toMatchObject({
+            marker: { ok: true },
+            state: "completed",
+            action: "finalised",
+            stageNow: "external-review",
+        });
+        expect((await stored(ROUND)).taken.removed).toBe(AT);
+        const after = await fakes.linear.readTask("DOT-121");
+        expect(after.ok && after.value.labels).toEqual(["external-review"]);
+    });
+
+    // Spec work-selection, "A task left out by no-loop": the label stops selection, not reconcile.
+    it("Round ended on a task that carries no-loop: finalises as usual, keeps external-review and is then left out as no-loop", async () => {
+        const fakes = await ended({}, ["taken", "external-review", "no-loop"]);
+        const result = await run(fakes);
+        expect(result.data.attempts[0]).toMatchObject({
+            marker: { ok: true },
+            state: "completed",
+            action: "finalised",
+            stageNow: "external-review",
+        });
+        expect((await stored(ROUND)).taken.removed).toBe(AT);
+        const after = await fakes.linear.readTask("DOT-121");
+        expect(after.ok && after.value.labels).toEqual(["external-review", "no-loop"]);
+
+        const selection = await selectCandidates(
+            [
+                workTask("linear", "DOT-121", [
+                    "personal",
+                    "AFK",
+                    ...(after.ok ? after.value.labels : []),
+                ]),
+            ],
+            {
+                config: config(),
+                labelledThisRun: new Set(),
+                detail: (each) => Promise.resolve({ ok: true, value: each }),
+            },
+        );
+        expect(selection).toMatchObject({
+            ok: true,
+            value: { candidates: [], excluded: [{ id: "DOT-121", reason: "no-loop" }] },
+        });
+    });
+
+    it("Round ended without a publish receipt: is not completed and is retained when its session ends", async () => {
+        const open = await ended({ published: false });
+        const waiting = await run(open);
+        expect(waiting.data.attempts[0]).toMatchObject({
+            marker: { ok: true },
+            action: "observed",
+        });
+        expect((await stored(ROUND)).state).toBe("started");
+        const stopped = await run(open, "stopped");
+        expect(stopped.data.attempts[0]).toMatchObject({ state: "retained", action: "retained" });
+        expect((await stored(ROUND)).retained?.reason).toBe(
+            "session stopped; round ended without a publish receipt (published.json)",
+        );
+    });
+
+    it("Round ended without a persistence receipt: is not completed", async () => {
+        const result = await run(await ended({ persisted: false }));
+        expect(result.data.attempts[0]).toMatchObject({ state: "started", action: "observed" });
+    });
+
+    it("Round ended with a findings record that differs from the published one: is not completed", async () => {
+        const fakes = await ended({ digest: digestOf("another record") });
+        const result = await run(fakes, "stopped");
+        expect(result.data.attempts[0]?.state).toBe("retained");
+        expect((await stored(ROUND)).retained?.reason).toBe(
+            `session stopped; round ended with a ${FINDINGS_FILE} that differs from the one published`,
+        );
+    });
+
+    it("Round ended after the task left the stage: is not completed", async () => {
+        const result = await run(await ended({}, ["taken", "wrap-up"]));
+        expect(result.data.attempts[0]).toMatchObject({ state: "started", action: "observed" });
+    });
+
+    it("Round ended in a stage that has no rounds: counts the marker as absent and reports it", async () => {
+        const verify = record({ id: "linear:DOT-109:verify:1", stage: "verify" });
+        await given(verify);
+        await marker(verify.id, verify.id, "round-ended");
+        const result = await run(trackers([], { linear: [task("linear", "DOT-109", ["verify"])] }));
+        expect(result.data.attempts[0]).toMatchObject({
+            state: "started",
+            marker: {
+                ok: false,
+                reason: 'result marker outcome is "round-ended", expected "completed"',
+            },
+            action: "observed",
+        });
+    });
+});
+
+const MERGE: AttemptId = "linear:DOT-121:ready-to-merge:1";
+
+describe("reconcile: a deferred merge completes its attempt", () => {
+    async function deferred(answer: string[] | null, labels = ["taken", "ready-to-merge"]) {
+        await given(
+            record({
+                id: MERGE,
+                stage: "ready-to-merge",
+                task: { source: "linear", id: "DOT-121", title: "Ready to merge" },
+            }),
+        );
+        await marker(MERGE, MERGE, "deferred");
+        if (answer !== null) {
+            await writeTransitioned(attemptDir(state, MERGE), answer, NOW, "human");
+        }
+        return trackers([], { linear: [task("linear", "DOT-121", labels)] });
+    }
+
+    const run = (fakes: Trackers, status = "idle") =>
+        reconcileStep.run(
+            context({
+                sessions: fakeSessions({
+                    observe: () => ok(seen(status)),
+                    capture: () => ok("pane"),
+                    remove: () => ok(undefined),
+                }),
+                trackers: fakes,
+            }),
+        );
+
+    it("Merge deferred: finalises the attempt, frees the slot and keeps ready-to-merge", async () => {
+        const fakes = await deferred(["later"]);
+        const result = await run(fakes);
+        expect(result.data.attempts[0]).toMatchObject({
+            marker: { ok: true },
+            state: "completed",
+            action: "finalised",
+            stageNow: "ready-to-merge",
+        });
+        expect((await stored(MERGE)).taken.removed).toBe(AT);
+        const after = await fakes.linear.readTask("DOT-121");
+        expect(after.ok && after.value.labels).toEqual(["ready-to-merge"]);
+    });
+
+    it("Deferred without a recorded answer: is not completed and is retained when its session ends", async () => {
+        const open = await deferred(null);
+        const waiting = await run(open);
+        expect(waiting.data.attempts[0]).toMatchObject({
+            marker: { ok: true },
+            action: "observed",
+        });
+        expect((await stored(MERGE)).state).toBe("started");
+        const stopped = await run(open, "stopped");
+        expect(stopped.data.attempts[0]).toMatchObject({ state: "retained", action: "retained" });
+        expect((await stored(MERGE)).retained?.reason).toBe(
+            "session stopped; deferred merge has no record of the answer later",
+        );
+    });
+
+    it("Deferred with a record of another answer: is not completed", async () => {
+        const result = await run(await deferred(["merge@4f2a9c1"]));
+        expect(result.data.attempts[0]).toMatchObject({ state: "started", action: "observed" });
+    });
+
+    it("Deferred after the task left ready-to-merge: is not completed", async () => {
+        const result = await run(await deferred(["later"], ["taken", "wrap-up"]));
+        expect(result.data.attempts[0]).toMatchObject({ state: "started", action: "observed" });
+    });
+
+    it("Deferred in a stage that asks no merge: counts the marker as absent and reports it", async () => {
+        const verify = record({ id: "linear:DOT-109:verify:1", stage: "verify" });
+        await given(verify);
+        await marker(verify.id, verify.id, "deferred");
+        const result = await run(trackers([], { linear: [task("linear", "DOT-109", ["verify"])] }));
+        expect(result.data.attempts[0]).toMatchObject({
+            state: "started",
+            marker: {
+                ok: false,
+                reason: 'result marker outcome is "deferred", expected "completed"',
+            },
+            action: "observed",
+        });
+    });
+});
+
+// What a fake `git` is asked, and how it answers: the status of the worktree, then the removal.
+function fakeGit(
+    calls: string[],
+    answers: { status?: string; statusError?: string; removalError?: string },
+): Exec {
+    return (args) => {
+        calls.push(args.join(" "));
+        if (args.includes("status")) {
+            return Promise.resolve(
+                answers.statusError === undefined
+                    ? { ok: true, stdout: answers.status ?? "" }
+                    : { ok: false, error: answers.statusError },
+            );
+        }
+        return Promise.resolve(
+            answers.removalError === undefined
+                ? { ok: true, stdout: "" }
+                : { ok: false, error: answers.removalError },
+        );
+    };
+}
+
+describe("reconcile: the workspace after a merge", () => {
+    const STATUS = `-c status.showUntrackedFiles=all -C ${PATH} status --porcelain`;
+    const REMOVAL = `-c status.showUntrackedFiles=all -C /w/dotfiles worktree remove ${PATH}`;
+
+    async function merged(outcome = "completed") {
+        await given(
+            record({
+                id: MERGE,
+                stage: "ready-to-merge",
+                task: { source: "linear", id: "DOT-121", title: "Ready to merge" },
+            }),
+        );
+        await marker(MERGE, MERGE, outcome);
+        if (outcome === "deferred") {
+            await writeTransitioned(attemptDir(state, MERGE), ["later"], NOW, "human");
+        }
+    }
+
+    const run = (git: Exec, labels = ["taken"], closed = true, apply = true) =>
+        reconcileStep.run(
+            context({
+                sessions: fakeSessions({
+                    observe: () => ok(seen("idle")),
+                    capture: () => ok("pane"),
+                    remove: () => ok(undefined),
+                }),
+                trackers: trackers([], {
+                    linear: [task("linear", "DOT-121", labels, { closed })],
+                }),
+                git,
+                apply,
+            }),
+        );
+
+    it("Finalisation after a merge: removes the clean worktree, never by force, after the session and taken", async () => {
+        await merged();
+        const calls: string[] = [];
+        const result = await run(fakeGit(calls, {}));
+        expect(calls).toEqual([STATUS, REMOVAL]);
+        expect(calls.join(" ")).not.toContain("--force");
+        expect(calls.join(" ")).not.toContain("branch");
+        expect(result.data.attempts[0]).toMatchObject({ state: "completed", action: "finalised" });
+        expect(result.data.attempts[0]?.detail).toContain("no logbook entry");
+        expect((await stored(MERGE)).taken.removed).toBe(AT);
+    });
+
+    it("Clean workspace: the report carries no note about the worktree", async () => {
+        await merged();
+        const result = await run(fakeGit([], {}));
+        expect(result.data.attempts[0]?.detail).not.toContain("workspace");
+    });
+
+    it("Workspace with changes: keeps the worktree, the attempt reads completed and the report carries a note", async () => {
+        await merged();
+        const calls: string[] = [];
+        const result = await run(fakeGit(calls, { status: "?? notes.txt\n" }));
+        expect(calls).toEqual([STATUS]);
+        expect(result.outcome).toBe("advance");
+        expect(result.data.attempts[0]).toMatchObject({ state: "completed", action: "finalised" });
+        expect(result.data.attempts[0]?.detail).toContain(
+            `workspace ${PATH} kept: it has uncommitted or untracked changes`,
+        );
+        expect((await stored(MERGE)).state).toBe("completed");
+    });
+
+    it("A removal that fails is a note and does not stop the reconcile", async () => {
+        await merged();
+        const result = await run(fakeGit([], { removalError: "git failed: worktree locked" }));
+        expect(result.outcome).toBe("advance");
+        expect(result.data.attempts[0]).toMatchObject({ state: "completed", action: "finalised" });
+        expect(result.data.attempts[0]?.detail).toContain("kept: git failed: worktree locked");
+    });
+
+    it("A status that fails is a note and the worktree is not removed", async () => {
+        await merged();
+        const calls: string[] = [];
+        const result = await run(fakeGit(calls, { statusError: "git failed: not a repository" }));
+        expect(calls).toEqual([STATUS]);
+        expect(result.data.attempts[0]?.detail).toContain("kept: git failed: not a repository");
+    });
+
+    it("removes the clean worktree once the pending cleanup clears", async () => {
+        await merged();
+        const fakes = trackers([], {
+            linear: [task("linear", "DOT-121", ["taken"], { closed: true })],
+        });
+        const calls: string[] = [];
+        const git: Exec = (args) => {
+            calls.push(args.join(" "));
+            return Promise.resolve({ ok: true, stdout: "" });
+        };
+        const again = (sessions: SessionManager) =>
+            reconcileStep.run(context({ sessions, trackers: fakes, git }));
+
+        const first = await again(
+            fakeSessions({
+                observe: () => ok(seen("idle")),
+                capture: () => ok("pane"),
+                remove: () => fail("aoe remove: busy"),
+            }),
+        );
+        expect(first.data.attempts[0]).toMatchObject({
+            state: "completed",
+            action: "cleanup-pending",
+        });
+
+        const second = await again(
+            fakeSessions({ observe: () => ok(seen("idle")), remove: () => ok(undefined) }),
+        );
+        expect(second.data.attempts[0]).toMatchObject({ action: "cleanup-cleared" });
+        expect((await stored(MERGE)).cleanup).toBeNull();
+
+        // A later run does nothing more for it.
+        const third = await again(fakeSessions({ observe: () => ok(seen("idle")) }));
+        expect(third.data.attempts[0]).toMatchObject({ action: "none", state: "completed" });
+
+        expect(calls).toContain(REMOVAL);
+    });
+
+    it("Deferred merge: keeps the worktree and runs no git command", async () => {
+        await merged("deferred");
+        const calls: string[] = [];
+        const result = await run(fakeGit(calls, {}), ["taken", "ready-to-merge"], false);
+        expect(calls).toEqual([]);
+        expect(result.data.attempts[0]).toMatchObject({ state: "completed", action: "finalised" });
+    });
+
+    it("Without --apply: writes nothing and runs no git command", async () => {
+        await merged();
+        const calls: string[] = [];
+        const result = await run(fakeGit(calls, {}), ["taken"], true, false);
+        expect(calls).toEqual([]);
+        expect(result.data.attempts[0]).toMatchObject({ state: "started", action: "finalised" });
+    });
+
+    it("A finalised attempt of another stage keeps its worktree", async () => {
+        await given(record());
+        await marker();
+        const calls: string[] = [];
+        const result = await reconcileStep.run(
+            context({
+                sessions: fakeSessions({
+                    observe: () => ok(seen("idle")),
+                    capture: () => ok("pane"),
+                    remove: () => ok(undefined),
+                }),
+                trackers: linear([]),
+                git: fakeGit(calls, {}),
+            }),
+        );
+        expect(result.data.attempts[0]?.action).toBe("finalised");
+        expect(calls).toEqual([]);
     });
 });
 
@@ -1009,5 +1458,120 @@ describe("reconcile: the report", () => {
         expect(text).toContain(`  retained:\n    ${ID}`);
         expect(text).toContain(`  cleanups:\n    ${second.id}`);
         expect(text).toContain(`cleanup-pending: busy`);
+    });
+});
+
+// Spec qa-stage, "A QA skip still closes the stage", "A partial QA skip" and "The missing-tool rule".
+describe("reconcile: a QA attempt announces what it left out", () => {
+    const QA: AttemptId = "linear:DOT-121:qa:1";
+    const QA_TASK = { source: "linear" as const, id: "DOT-121", title: "QA" };
+
+    // A QA attempt whose qa.json is the record (as given when a string; none when null).
+    async function qaAttempt(qa: QaRecord | string | null, overrides: Partial<AttemptRecord> = {}) {
+        await given(record({ id: QA, stage: "qa", task: QA_TASK, ...overrides }));
+        if (qa !== null) {
+            const text = typeof qa === "string" ? qa : JSON.stringify(qa);
+            writeFileSync(join(attemptDir(state, QA), QA_FILE), text);
+        }
+    }
+
+    // Finalises the attempt, its task now in external-review.
+    async function finalised() {
+        await marker(QA);
+        const sessions = fakeSessions({
+            observe: () => ok(seen("idle")),
+            capture: () => ok("pane"),
+            remove: () => ok(undefined),
+        });
+        const fakes = trackers([], {
+            linear: [task("linear", "DOT-121", ["taken", "external-review", "AFK"])],
+        });
+        return reconcileStep.run(context({ sessions, trackers: fakes }));
+    }
+
+    const missingDevice = qaRecord({
+        scenarios: [],
+        skip: { reason: "not-runnable-here", justification: [], missing: "an iOS device" },
+    });
+
+    it("Skip for something missing: the run's report announces the skip and names the device", async () => {
+        await qaAttempt(missingDevice);
+        const result = await finalised();
+        expect(result.data.attempts[0]).toMatchObject({
+            action: "finalised",
+            qa: "QA skip: an iOS device",
+        });
+        expect(reconcileStep.render(result)).toContain(
+            `(no logbook.json)\n    QA skip: an iOS device\n`,
+        );
+        const json = JSON.parse(JSON.stringify(result)) as typeof result;
+        expect(json.data.attempts[0]?.qa).toBe("QA skip: an iOS device");
+    });
+
+    it("One scenario needs a missing device: the run's report announces it", async () => {
+        const passed = ["a", "b", "c", "d", "e"].map((id) => scenario({ id }));
+        const left = scenario({
+            id: "f",
+            verdict: "skipped",
+            ranOn: [],
+            evidence: [],
+            missing: "a mobile device",
+        });
+        await qaAttempt(qaRecord({ scenarios: [...passed, left] }));
+        const result = await finalised();
+        expect(result.data.attempts[0]?.qa).toBe("QA skipped 1 of 6 scenarios: a mobile device");
+    });
+
+    it("Skip that reaches nobody: the run's report announces nothing missing", async () => {
+        const justification = [{ file: ".github/workflows/ci.yml", why: "CI configuration" }];
+        await qaAttempt(
+            qaRecord({ scenarios: [], skip: { reason: "no-end-user", justification } }),
+        );
+        const result = await finalised();
+        expect(result.data.attempts[0]?.action).toBe("finalised");
+        expect(result.data.attempts[0]).not.toHaveProperty("qa");
+        expect(reconcileStep.render(result)).not.toContain("QA");
+    });
+
+    it("Declared tool missing, AFK: every run lists the retained attempt with the tool", async () => {
+        const stopped = (id: string) =>
+            scenario({
+                id,
+                verdict: "not run",
+                ranOn: [],
+                evidence: [],
+                reason: "the terminal recorder is missing",
+            });
+        await qaAttempt(qaRecord({ scenarios: [scenario(), stopped("b"), stopped("c")] }), {
+            state: "retained",
+            retained: { at: AT, reason: "session stopped; no result marker" },
+        });
+        const result = await reconcileStep.run(
+            context({ sessions: fakeSessions({}), trackers: linear([]) }),
+        );
+        expect(result.data.retained).toEqual([QA]);
+        expect(result.data.attempts[0]).toMatchObject({
+            action: "none",
+            qa: "QA did not run 2 of 3 scenarios: the terminal recorder is missing",
+        });
+    });
+
+    it("announces nothing and finalises as before when qa.json is absent or invalid", async () => {
+        await qaAttempt("{ not json");
+        const result = await finalised();
+        expect(result.outcome).toBe("advance");
+        expect(result.data.attempts[0]?.action).toBe("finalised");
+        expect(result.data.attempts[0]).not.toHaveProperty("qa");
+        rmSync(join(attemptDir(state, QA), QA_FILE));
+        await given(record({ id: QA, stage: "qa", task: QA_TASK }));
+        expect((await finalised()).data.attempts[0]).not.toHaveProperty("qa");
+    });
+
+    it("is told by the run that finalises the attempt, not by the runs after", async () => {
+        await qaAttempt(missingDevice, { state: "completed" });
+        const result = await reconcileStep.run(
+            context({ sessions: fakeSessions({}), trackers: linear([]) }),
+        );
+        expect(result.data.attempts[0]).not.toHaveProperty("qa");
     });
 });

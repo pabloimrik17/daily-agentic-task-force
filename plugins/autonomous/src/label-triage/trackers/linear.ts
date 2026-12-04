@@ -6,7 +6,16 @@
 
 import type { LinearConfig } from "../../config.ts";
 import type { Exec } from "../../exec.ts";
-import { array, boolean, type Json, object, optional, ParseError, string } from "../../validate.ts";
+import {
+    array,
+    boolean,
+    type Json,
+    number,
+    object,
+    optional,
+    ParseError,
+    string,
+} from "../../validate.ts";
 import { type AuthoredComment, authoredComments, run, runJson } from "./cli-json.ts";
 import type { Tracker, TrackerLabel, TrackerResult, TrackerTask } from "./tracker.ts";
 
@@ -131,6 +140,75 @@ async function readTask(exec: Exec, id: string): Promise<TrackerResult<TrackerTa
     }
     const closed = isExcluded(type.value, viewed.value.status);
     return { ok: true, value: { ...viewed.value, closed } };
+}
+
+// Closing: the issue's own state, and the team's states to pick the first completed one from.
+const CLOSE_QUERY =
+    "query($id: String!) { issue(id: $id) { state { name type } team { states { nodes { name type position } } } } }";
+
+interface CloseReading {
+    closed: boolean;
+    completed: string | null; // the team's first state of type completed, null when it has none
+}
+
+function firstCompleted(nodes: unknown[], path: string): string | null {
+    const states = nodes.map((node, index) => {
+        const nodePath = `${path}[${index}]`;
+        const entry = object(node, nodePath);
+        return {
+            name: string(entry, "name", nodePath),
+            type: string(entry, "type", nodePath),
+            position: number(entry, "position", nodePath),
+        };
+    });
+    const completed = states.filter((state) => state.type === "completed");
+    completed.sort((a, b) => a.position - b.position);
+    return completed[0]?.name ?? null;
+}
+
+function parseCloseReading(value: unknown): CloseReading {
+    const issuePath = "$.data.issue";
+    const issue = object(object(object(value, "$").data, "$.data").issue, issuePath);
+    const statePath = `${issuePath}.state`;
+    const state = object(issue.state, statePath);
+    const statesPath = `${issuePath}.team.states`;
+    const states = object(object(issue.team, `${issuePath}.team`).states, statesPath);
+    return {
+        closed: isExcluded(string(state, "type", statePath), string(state, "name", statePath)),
+        completed: firstCompleted(
+            array(states.nodes, `${statesPath}.nodes`),
+            `${statesPath}.nodes`,
+        ),
+    };
+}
+
+async function closeTask(exec: Exec, id: string): Promise<TrackerResult<void>> {
+    const reading = await runJson(
+        exec,
+        `linear api issue --variable id=${id}`,
+        ["api", CLOSE_QUERY, "--variable", `id=${id}`],
+        parseCloseReading,
+        mapExecError,
+    );
+    if (!reading.ok) {
+        return reading;
+    }
+    if (reading.value.closed) {
+        return { ok: true, value: undefined };
+    }
+    const state = reading.value.completed;
+    if (state === null) {
+        return {
+            ok: false,
+            error: `linear api issue --variable id=${id}: the issue's team has no state of type completed`,
+        };
+    }
+    return run(
+        exec,
+        `linear issue update ${id} --state ${state}`,
+        ["issue", "update", id, "--state", state],
+        mapExecError,
+    );
 }
 
 const COMMENT_ACTORS = ["user", "externalUser", "botActor"];
@@ -279,6 +357,10 @@ export function linearTracker(exec: Exec, _config: LinearConfig): Tracker {
                 ["issue", "update", id, "--remove-label", label],
                 mapExecError,
             );
+        },
+
+        closeTask(id: string): Promise<TrackerResult<void>> {
+            return closeTask(exec, id);
         },
 
         updateDescription(id: string, file: string): Promise<TrackerResult<void>> {

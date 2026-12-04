@@ -3,7 +3,7 @@
 // the plugin, validated strictly. A missing file, a missing required field, a
 // mistyped field or an unknown field is an error naming the path, never a
 // default. The one exception is the optional `sessions`, `workspace`,
-// `naming`, `runner` and `review` blocks: a key absent from the file takes the shipped
+// `naming`, `runner`, `review` and `merge` blocks: a key absent from the file takes the shipped
 // default, and the load records which keys did (design D13; review-team design D12).
 
 import { readFileSync } from "node:fs";
@@ -18,6 +18,7 @@ import {
     isScope,
     type Scope,
 } from "./label-contract/contract.ts";
+import type { ExternalReviewConfig, ReviewBot } from "./review-bots/types.ts";
 import {
     REVIEWER_IDS,
     type ReviewConfig,
@@ -98,10 +99,19 @@ interface WorkspaceConfig {
 
 type NamingConfig = SelectionConfig;
 
+export type MergeMethod = "merge" | "squash" | "rebase";
+
+interface MergeConfig {
+    method: MergeMethod; // how a pull request is merged
+    askAgainIterations: number; // iterations of the loop a task asked later waits
+}
+
 export interface RunnerConfig {
     grills: number; // grill slots: open attempts at the grill-me stage
-    parallel: number; // work slots: open attempts at any other stage
+    parallel: number; // work slots: open attempts at any stage other than grill-me and ready-to-merge
+    merges: number; // merge slots: open attempts at the ready-to-merge stage
     intervalMinutes: number; // time between two iterations of the loop
+    updateCheckMinutes: number; // time between two update checks of the loop; 0 turns them off
 }
 
 export interface AutonomousConfig {
@@ -114,6 +124,7 @@ export interface AutonomousConfig {
     naming: NamingConfig;
     runner: RunnerConfig;
     review: ReviewConfig;
+    merge: MergeConfig;
 }
 
 // The shipped values of the optional blocks, as the JSON file holds them.
@@ -123,6 +134,7 @@ interface ConfigDefaults {
     naming: Json;
     runner: Json;
     review: Json;
+    merge: Json;
 }
 
 // `missing` marks the failure of a file that does not exist, for the one consumer that
@@ -209,6 +221,7 @@ function config(
             "naming",
             "runner",
             "review",
+            "merge",
         ],
         "$",
     );
@@ -244,10 +257,33 @@ function config(
 const SESSIONS_KEYS = ["tool", "profile", "binary"];
 const WORKSPACE_KEYS = ["root"];
 const NAMING_KEYS = ["model", "effort"];
-const RUNNER_KEYS = ["grills", "parallel", "intervalMinutes"];
-const REVIEW_KEYS = ["tiers", "team", "security"];
+const RUNNER_KEYS = ["grills", "parallel", "merges", "intervalMinutes", "updateCheckMinutes"];
+const MERGE_KEYS = ["method", "askAgainIterations"];
+const MERGE_METHODS: readonly string[] = ["merge", "squash", "rebase"];
+const REVIEW_KEYS = ["tiers", "team", "security", "external"];
+const EXTERNAL_KEYS = ["waitMinutes", "answerWaitMinutes", "rounds", "bots"];
 
-// Design D13. The filled values are validated afterwards, by the caller.
+// Design D13. The filled values are validated afterwards, by the caller. `label` names the
+// block in the list of defaulted keys.
+function fill(
+    given: Json,
+    path: string,
+    keys: readonly string[],
+    shipped: Json,
+    label: string,
+    defaulted: string[],
+): Json {
+    rejectUnknownKeys(given, keys, path);
+    const filled: Json = { ...given };
+    for (const key of keys) {
+        if (!(key in given)) {
+            filled[key] = shipped[key];
+            defaulted.push(`${label}.${key}`);
+        }
+    }
+    return filled;
+}
+
 function overlay(
     root: Json,
     block: keyof ConfigDefaults,
@@ -257,22 +293,34 @@ function overlay(
 ): Json {
     const path = `$.${block}`;
     const given = block in root ? object(root[block], path) : {};
-    rejectUnknownKeys(given, keys, path);
-    const filled: Json = { ...given };
-    for (const key of keys) {
-        if (!(key in given)) {
-            filled[key] = defaults[block][key];
-            defaulted.push(`${block}.${key}`);
-        }
+    return fill(given, path, keys, defaults[block], block, defaulted);
+}
+
+// `review.external` fills key by key, so a file may set `bots` alone (spec review-bots,
+// "Review bot settings"). When the block is absent the whole of it is already defaulted.
+function overlayExternal(root: Json, review: Json, defaults: ConfigDefaults, defaulted: string[]) {
+    const given = object(root.review, "$.review").external;
+    if (given === undefined) {
+        return review;
     }
-    return filled;
+    const path = "$.review.external";
+    const shipped = object(defaults.review.external, path);
+    const filled = fill(
+        object(given, path),
+        path,
+        EXTERNAL_KEYS,
+        shipped,
+        "review.external",
+        defaulted,
+    );
+    return { ...review, external: filled };
 }
 
 function optionalConfig(
     root: Json,
     defaults: ConfigDefaults,
     home: string,
-): Pick<AutonomousConfig, "sessions" | "workspace" | "naming" | "runner" | "review"> & {
+): Pick<AutonomousConfig, "sessions" | "workspace" | "naming" | "runner" | "review" | "merge"> & {
     defaulted: string[];
 } {
     const defaulted: string[] = [];
@@ -281,12 +329,15 @@ function optionalConfig(
     const naming = overlay(root, "naming", NAMING_KEYS, defaults, defaulted);
     const runner = overlay(root, "runner", RUNNER_KEYS, defaults, defaulted);
     const review = overlay(root, "review", REVIEW_KEYS, defaults, defaulted);
+    const external = "review" in root ? overlayExternal(root, review, defaults, defaulted) : review;
+    const merge = overlay(root, "merge", MERGE_KEYS, defaults, defaulted);
     return {
         sessions: sessionsConfig(sessions, "$.sessions"),
         workspace: workspaceConfig(workspace, "$.workspace", home),
         naming: modelSettings(naming, "$.naming"),
         runner: runnerConfig(runner, "$.runner"),
-        review: reviewConfig(review, "$.review"),
+        review: reviewConfig(external, "$.review"),
+        merge: mergeConfig(merge, "$.merge"),
         defaulted,
     };
 }
@@ -343,7 +394,16 @@ function runnerConfig(entry: Json, path: string): RunnerConfig {
     return {
         grills: integerAtLeast(entry, "grills", path, 0),
         parallel: integerAtLeast(entry, "parallel", path, 0),
+        merges: integerAtLeast(entry, "merges", path, 0),
         intervalMinutes: integerAtLeast(entry, "intervalMinutes", path, 1),
+        updateCheckMinutes: integerAtLeast(entry, "updateCheckMinutes", path, 0),
+    };
+}
+
+function mergeConfig(entry: Json, path: string): MergeConfig {
+    return {
+        method: oneOf(entry, "method", path, MERGE_METHODS) as MergeMethod,
+        askAgainIterations: integerAtLeast(entry, "askAgainIterations", path, 1),
     };
 }
 
@@ -359,13 +419,18 @@ function expandHome(value: string, home: string): string {
 function readDefaults(): ConfigDefaults {
     try {
         const root = object(JSON.parse(readFileSync(DEFAULTS_PATH, "utf8")), "$");
-        rejectUnknownKeys(root, ["sessions", "workspace", "naming", "runner", "review"], "$");
+        rejectUnknownKeys(
+            root,
+            ["sessions", "workspace", "naming", "runner", "review", "merge"],
+            "$",
+        );
         const defaults = {
             sessions: object(root.sessions, "$.sessions"),
             workspace: object(root.workspace, "$.workspace"),
             naming: object(root.naming, "$.naming"),
             runner: object(root.runner, "$.runner"),
             review: object(root.review, "$.review"),
+            merge: object(root.merge, "$.merge"),
         };
         optionalConfig({}, defaults, "/");
         return defaults;
@@ -499,6 +564,47 @@ function reviewConfig(entry: Json, blockPath: string): ReviewConfig {
             object(entry.security, `${blockPath}.security`),
             `${blockPath}.security`,
         ),
+        external: externalConfig(
+            object(entry.external, `${blockPath}.external`),
+            `${blockPath}.external`,
+        ),
+    };
+}
+
+const BOT_KEYS = ["id", "login", "check", "mention"];
+
+function externalConfig(entry: Json, path: string): ExternalReviewConfig {
+    rejectUnknownKeys(entry, EXTERNAL_KEYS, path);
+    return {
+        waitMinutes: integerAtLeast(entry, "waitMinutes", path, 0),
+        answerWaitMinutes: integerAtLeast(entry, "answerWaitMinutes", path, 0),
+        rounds: integerAtLeast(entry, "rounds", path, 1),
+        bots: botsConfig(entry.bots, `${path}.bots`),
+    };
+}
+
+function botsConfig(value: unknown, path: string): ReviewBot[] {
+    const bots = array(value, path).map((bot, index) =>
+        botConfig(object(bot, `${path}[${index}]`), `${path}[${index}]`),
+    );
+    bots.forEach((bot, index) => {
+        const first = bots.findIndex((other) => other.id === bot.id);
+        if (first !== index) {
+            throw new ParseError(
+                `${path}[${index}].id repeats ${bot.id} (already at ${path}[${first}])`,
+            );
+        }
+    });
+    return bots;
+}
+
+function botConfig(entry: Json, path: string): ReviewBot {
+    rejectUnknownKeys(entry, BOT_KEYS, path);
+    return {
+        id: nonEmpty(entry, "id", path),
+        login: nonEmpty(entry, "login", path),
+        check: nonEmpty(entry, "check", path),
+        mention: nullableString(entry, "mention", path),
     };
 }
 

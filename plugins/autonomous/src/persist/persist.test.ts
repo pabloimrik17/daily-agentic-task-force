@@ -633,7 +633,7 @@ describe("persist: Persist preconditions", () => {
         const report = await run();
         expectNothingWritten(report, fake, dir);
         expect(report.reasons).toEqual([
-            `attempt ${id} is a test attempt: persist mode takes only grill-me, proposal, implement, verify and code-review attempts`,
+            `attempt ${id} is a test attempt: persist mode takes only grill-me, proposal, implement, verify, code-review, qa and external-review attempts`,
         ]);
     });
 
@@ -971,6 +971,90 @@ describe("persist: Code review attempts", () => {
         const { run, fake, dir } = await arrangeReview({}, { summary: null });
         const report = await run();
         expect(report.outcome).toBe("not-evaluable");
+        expect(report.reasons).toEqual([`${join(dir, "stage-summary.md")} is missing`]);
+        expect(fake.calls).toEqual([]);
+        expect(existsSync(receiptPath(dir))).toBe(false);
+    });
+});
+
+describe("persist: External review attempts", () => {
+    const EXTERNAL = "linear:DOT-121:external-review:2";
+    const EXTERNAL_HEADER = `autonomous · external-review · ${EXTERNAL} · stage summary saved`;
+
+    const arrangeExternal = (script: DocumentScript = {}, options: AttemptOptions = {}) =>
+        arrange({ stage: "external-review", number: 2, definition: null, ...options }, script);
+
+    it("External review attempt persisted: the comment is written and read back, the description is unchanged and the receipt is written", async () => {
+        const { run, fake, dir, id } = await arrangeExternal();
+        const report = await run();
+        expect(id).toBe(EXTERNAL);
+        expect(report).toMatchObject({
+            outcome: "advance",
+            attempt: EXTERNAL,
+            task: { source: "linear", id: "DOT-121", title: "Fix the login" },
+            written: { description: false, comment: "posted" },
+            readBack: { description: false, comment: true },
+            notes: [],
+            reasons: [],
+            receipt: receiptPath(dir),
+        });
+        expect(exitCodeFor(report.outcome)).toBe(0);
+        expect(fake.description()).toBe("Fix the login");
+        expect(existsSync(join(dir, "description.md"))).toBe(false);
+        expect(readJson(receiptPath(dir))).toEqual({
+            schema: RECEIPT_SCHEMA,
+            attempt: EXTERNAL,
+            task: { source: "linear", id: "DOT-121" },
+            at: STARTED.toISOString(),
+            header: EXTERNAL_HEADER,
+        });
+    });
+
+    it("Comment header: the first line is the header, a blank line follows, and the description is unchanged", async () => {
+        const { run, fake, dir } = await arrangeExternal({}, { summary: SUMMARY });
+        await run();
+        expect(headerOf(EXTERNAL)).toBe(EXTERNAL_HEADER);
+        expect(fake.comments()).toEqual([`${EXTERNAL_HEADER}\n\n${SUMMARY}`]);
+        expect(readFileSync(join(dir, "comment.md"), "utf8")).toBe(
+            `${EXTERNAL_HEADER}\n\n${SUMMARY}`,
+        );
+        expect(fake.description()).toBe("Fix the login");
+    });
+
+    it("External review attempt without a stage summary: the missing file is reported and nothing is written", async () => {
+        const { run, fake, dir } = await arrangeExternal({}, { summary: null });
+        const report = await run();
+        expect(report.outcome).toBe("not-evaluable");
+        expect(report.reasons).toEqual([`${join(dir, "stage-summary.md")} is missing`]);
+        expect(fake.calls).toEqual([]);
+        expect(existsSync(receiptPath(dir))).toBe(false);
+    });
+});
+
+describe("persist: QA attempts", () => {
+    const QA = "linear:DOT-121:qa:1";
+    const QA_HEADER = `autonomous · qa · ${QA} · stage summary saved`;
+
+    const arrangeQa = (options: AttemptOptions = {}) =>
+        arrange({ stage: "qa", definition: null, ...options });
+
+    it("QA attempt persisted: the first line is the header, the comment is read back, the description is unchanged and the receipt is written", async () => {
+        const { run, fake, dir, id } = await arrangeQa({ summary: SUMMARY });
+        const report = await run();
+        expect(id).toBe(QA);
+        expect(headerOf(QA)).toBe(QA_HEADER);
+        expect(fake.comments()).toEqual([`${QA_HEADER}\n\n${SUMMARY}`]);
+        expect(report.written).toEqual({ description: false, comment: "posted" });
+        expect(report.readBack).toEqual({ description: false, comment: true });
+        expect(exitCodeFor(report.outcome)).toBe(0);
+        expect(fake.description()).toBe("Fix the login");
+        expect(readJson(receiptPath(dir))).toMatchObject({ attempt: QA, header: QA_HEADER });
+    });
+
+    it("QA attempt without a stage summary: the missing file is reported and nothing is written", async () => {
+        const { run, fake, dir } = await arrangeQa({ summary: null });
+        const report = await run();
+        expect(exitCodeFor(report.outcome)).toBe(3);
         expect(report.reasons).toEqual([`${join(dir, "stage-summary.md")} is missing`]);
         expect(fake.calls).toEqual([]);
         expect(existsSync(receiptPath(dir))).toBe(false);

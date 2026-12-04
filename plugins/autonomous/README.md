@@ -23,17 +23,21 @@ With `--apply`, a run can also end with questions for the human, which
 `/autonomous:run` asks and applies in one round (see
 [The handoff](#the-handoff)). `--apply` can now also create sessions and
 worktrees and write the `taken` label. A separate mode, `--transition`, runs no
-step: it reads a task in `grill-me`, `proposal`, `implement`, `verify` or
-`code-review` and hands off the question that moves it to its next stage, or,
-for an `AFK` task in `proposal`, `implement`, `verify` or `code-review`, moves
-it itself (see
-[Transition mode](#transition-mode)). Another, `--persist`, runs no step
-either: it saves a grill-me, proposal, implementation, verification or code
-review attempt's stage summary, and the definition of a grill, to the
-task and writes the receipt the transition waits for (see
-[Persist mode](#persist-mode)). `--publish` runs no step either: it publishes a
-code review attempt's findings and walkthrough on its pull request (see
-[Publish mode](#publish-mode)). A third, `--triage-questions`, runs no
+step: it reads a task in `grill-me`, `proposal`, `implement`, `verify`,
+`code-review`, `qa`, `external-review` or `ready-to-merge` and hands off the question
+that moves it to its next stage or, for `ready-to-merge`, asks whether to merge
+its pull request, or, for an `AFK` task in `proposal`, `implement`,
+`verify`, `code-review`, `qa` or `external-review`, moves it itself (see
+[Transition mode](#transition-mode)). Another, `--persist`, runs no step either:
+it saves a grill-me, proposal, implementation, verification, code review, QA or
+external review attempt's stage summary, and the definition of a grill, to the
+task and writes the receipt the transition waits for (see [Persist
+mode](#persist-mode)). `--publish` runs no step either: it publishes a code
+review or QA attempt's findings, and a code review's walkthrough, on its pull
+request, or answers in the threads of an external review attempt's record (see
+[Publish mode](#publish-mode)). `--qa-comment` runs no step either: it publishes
+a QA attempt's QA comment, with its evidence, on its pull request (see [QA
+comment mode](#qa-comment-mode)). A third, `--triage-questions`, runs no
 step and writes nothing: it lists the questions of the tasks marked `triage-me`
 (see [Triage questions mode](#triage-questions-mode)).
 
@@ -48,24 +52,39 @@ detect a change: version 2 names the label groups `scope`, `autonomy` and
 The plugin's terms (step, stage, work unit, machine scope, taken task,
 candidate, attempt, managed session, stage contract, workspace, result marker,
 retained attempt, pending cleanup, run lock, handoff, question, round, answer
-mode) are defined in [`GLOSSARY.md`](GLOSSARY.md).
+mode, update check, loop restart, update hold, task loop) are defined in [`GLOSSARY.md`](GLOSSARY.md).
 [ADR 0001](docs/adr/0001-properties-persist-stages-replace.md) records the
 label model of DOT-110: properties persist, stages replace. The
 [label contract](#the-label-contract) implements it, and the
 [grill-me stage](#the-grill-me-stage) is the first stage that uses it; the
 [proposal stage](#the-proposal-stage) is the second, the
 [implementation stage](#the-implementation-stage) the third and the
-[verification stage](#the-verification-stage) the fourth and the
-[code review stage](#the-code-review-stage) the fifth.
+[verification stage](#the-verification-stage) the fourth and the [code review
+stage](#the-code-review-stage) the fifth, the [QA stage](#the-qa-stage) the
+sixth, the [external review stage](#the-external-review-stage) the seventh and
+the [ready to merge stage](#the-ready-to-merge-stage) the eighth.
 [ADR 0002](docs/adr/0002-remove-taken-on-finalisation.md) records why the
 runner removes `taken` when an attempt is finalised or discarded.
 [ADR 0003](docs/adr/0003-optional-config-blocks-with-shipped-defaults.md)
 records why the new configuration blocks are optional and the old ones are not.
 [ADR 0004](docs/adr/0004-afk-proposal-transition-needs-no-answer.md) records why
 an `AFK` task leaves proposal preparation, the implementation, the
-verification and the code review without an answer.
+verification, the code review, the QA and the external review without an answer.
 [ADR 0005](docs/adr/0005-slot-limits-bind-only-the-loop.md) records why the
 slot limits bind only the loop.
+[ADR 0009](docs/adr/0009-external-review-runs-as-bounded-rounds-outside-the-wait.md)
+records why the external review runs as bounded rounds with the wait outside
+the session.
+[ADR
+0007](docs/adr/0007-review-stages-run-on-the-draft-before-external-review.md)
+records why the code review and the QA run on the draft pull request before the
+external review. [ADR
+0011](docs/adr/0011-qa-evidence-lives-in-a-pull-request-comment.md) records why
+QA evidence lives in a pull request comment. [ADR
+0010](docs/adr/0010-the-relaying-session-restarts-the-loop.md) records why
+the session that relays the loop restarts it when a new version is installed.
+[ADR 0011](docs/adr/0011-task-loops-run-beside-the-loop.md) records why task
+loops run beside the loop instead of being the loop limited to one task.
 
 ## Install
 
@@ -90,7 +109,10 @@ slot limits bind only the loop.
 - [`bd`](https://github.com/steveyegge/beads) on `PATH`, verified against
   1.3.0.
 - [`gh`](https://cli.github.com) on `PATH`, 2.100.0 or later, authenticated
-  through its own keyring. The `select` step reads a GitHub issue's sub-issues
+  through its own keyring. [QA comment mode](#qa-comment-mode) needs 2.99.0 or
+  later, for `gh pr comment --attach`, and refuses to publish with an older `gh`;
+  the 2.100.0 minimum above already covers it. The `select` step reads a GitHub
+  issue's sub-issues
   with `gh issue view --json subIssues`, a field that 2.100.0 provides; with an
   older `gh` that read fails and the step is `not-evaluable`. For every source,
   not only GitHub tasks, [pull-request mode](#pull-request-mode) and
@@ -107,35 +129,51 @@ slot limits bind only the loop.
   `--safe-mode`, `--tools`, `--strict-mcp-config` and
   `--no-session-persistence`.
 - The `mattpocock-skills` plugin installed in Claude Code, only to launch the
-  grill-me, the proposal, the implementation, the verification or the code review
-  stage (see
+  grill-me, the proposal, the implementation, the verification, the code review,
+  the QA or the external review stage (see
   [Prerequisites](#prerequisites),
   [Proposal prerequisites](#proposal-prerequisites),
   [Implementation prerequisites](#implementation-prerequisites),
-  [Verification prerequisites](#verification-prerequisites) and
-  [Code review prerequisites](#code-review-prerequisites)).
-- The `openspec` CLI on `PATH`, only to launch the proposal, the
-  implementation, the verification or the code review stage, and to move a task out of
-  `implement`, `verify` or `code-review` (see
+  [Verification prerequisites](#verification-prerequisites),
+  [Code review prerequisites](#code-review-prerequisites), [QA
+  prerequisites](#qa-prerequisites) and [External review
+  prerequisites](#external-review-prerequisites)).
+- The `openspec` CLI on `PATH`, only to launch the proposal, the implementation,
+  the verification, the code review, the QA or the external review stage, and to
+  move a task out of `implement`, `verify`, `code-review`, `qa` or
+  `external-review` (see
   [Proposal prerequisites](#proposal-prerequisites),
   [Implementation prerequisites](#implementation-prerequisites),
   [Verification prerequisites](#verification-prerequisites),
-  [Code review prerequisites](#code-review-prerequisites) and
-  [The guards on leaving implement, verify or code-review](#the-guards-on-leaving-implement-verify-or-code-review)).
-- `git` on `PATH`, to launch the implementation, the verification or the code
-  review stage and to move a task out of `implement`, `verify` or `code-review`: all find the change with it, and
+  [Code review prerequisites](#code-review-prerequisites), [QA
+  prerequisites](#qa-prerequisites), [External review
+  prerequisites](#external-review-prerequisites) and [The guards on leaving
+  implement, verify or
+  code-review](#the-guards-on-leaving-implement-verify-or-code-review)).
+- `git` on `PATH`, to launch the implementation, the verification, the code
+  review, the QA or the external review stage and to move a task out of
+  `implement`, `verify`, `code-review`, `qa` or `external-review`: all find the
+  change with it, and
   the guards read the workspace's status and commits with it. Both also read
   the repository's default branch through `gh`. The task's repository must
   provide the OpenSpec apply and update workflows for the implementation, and
-  the verify and update workflows for the verification. The code review needs
-  neither workflow (see
+  the verify and update workflows for the verification. The code review, the QA
+  and the external review need neither workflow (see
   [Implementation prerequisites](#implementation-prerequisites),
   [Verification prerequisites](#verification-prerequisites) and
   [Code review prerequisites](#code-review-prerequisites)).
 - `aoe` (Agent of Empires) on `PATH`, verified against 1.14.0. It creates,
   observes and removes the managed sessions.
-- `wt` (worktrunk) on `PATH`, verified against 0.77.0. It prepares and
-  releases the workspaces.
+- `wt` (worktrunk) on `PATH`, verified against 0.77.0. It prepares and releases the workspaces.
+- The QA tools, optional, and checked by the QA session itself once its QA plan
+  says which it needs; they never fail the stage's prerequisites (see [QA
+  tools](#qa-tools)). The declared list starts with what works today:
+    - `gh` 2.99.0 or later, for the QA comment, as above.
+    - The Playwright MCP server in Claude Code, to drive a browser, with no version declared.
+
+    Also named as optional, to arrive later through the dotfiles and not yet
+    declared: ffmpeg, ImageMagick, Hurl, a terminal recorder and agent-device. The
+    QA session installs none of them.
 
 `aoe` and `wt` are needed only when a run reaches `reconcile` with attempts to
 observe, or `launch` with something to launch. With no attempt on disk and
@@ -146,6 +184,8 @@ dependencies. Each call is bounded by a 120 s timeout, except the LLM
 judgement batch and the LLM comparison of the `select` step, which allow
 300 s, and the session naming of `launch`, which allows 10 s. Preparing a
 workspace is bounded by 120 s. A call that exceeds its limit counts as failed.
+A call given no input reads end of input on stdin, so it never waits for input
+until its limit.
 A missing CLI is installed through the user's dotfiles (`BREW_PACKAGES`);
 adding the Linear CLI there is tracked as DOT-82 sub-issue 7.
 
@@ -155,7 +195,7 @@ adding the Linear CLI there is tracked as DOT-82 sub-issue 7.
 /autonomous:run [--force] [--json] [--apply] [--no-handoff]
 /autonomous:run --task <source>:<id> [--stage <stage>] [--force] [--json] [--apply] [--no-handoff]
 /autonomous:run --bootstrap-labels [--json]
-/autonomous:run --triage-questions [--json]
+/autonomous:run --triage-questions [--task <source>:<id>] [--json]
 /autonomous:run --apply --answer <id>=<value>[,<value>]... [--json]
 /autonomous:run --apply --discard <attempt-id|source:id> [--release-workspace] [--json]
 /autonomous:run --apply --transition <source>:<task> [--from <stage>] [--json]
@@ -163,37 +203,51 @@ adding the Linear CLI there is tracked as DOT-82 sub-issue 7.
 /autonomous:run --apply --pull-request <attempt-id> [--title <title>] [--json]
 /autonomous:run --apply --log <attempt-id> [--json]
 /autonomous:run --apply --publish <attempt-id> [--json]
+/autonomous:run --apply --qa-comment <attempt-id> [--json]
 /autonomous:loop [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>]
-/autonomous:loop-stop
-bun src/run.ts --notices <n>
+/autonomous:loop --task <source>:<id> [--apply] [--force] [--json] [--interval <minutes>]
+/autonomous:loop-stop [--task <source>:<id>]
+/autonomous:loop-restart [--no-handoff] [--next <m>] [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>] [--task <source>:<id>]
+bun src/run.ts --update-check [--apply] [--accept-hold <id>[,<id>]...] [--json]
+bun src/run.ts --restart-loop [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>] [--task <source>:<id>]
+bun src/run.ts --stop-loop [--task <source>:<id>]
+bun src/run.ts --notices <n> [--task <source>:<id>]
 ```
 
-| Flag                                | Effect                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--force`                           | Accepted, and does nothing: OpenUsage 0.8 prints what its app last fetched and refreshes on its own schedule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| `--json`                            | Print one `autonomous.run.v2` JSON document instead of the text report; with `--bootstrap-labels`, one `autonomous.bootstrap.v1` document; with `--answer`, one `autonomous.answers.v1` document; with `--discard`, one `autonomous.discard.v1` document; with `--transition`, one `autonomous.transition.v1` document; with `--persist`, one `autonomous.persist.v1` document; with `--pull-request`, one `autonomous.pull-request.v1` document; with `--log`, one `autonomous.log.v1` document; with `--publish`, one `autonomous.publish.v1` document; with `--triage-questions`, one `autonomous.triage-questions.v1` document                     |
-| `--apply`                           | Let steps write. Without it a run has no side effects beyond the CLIs' own caches and the run lock. Required by `--answer`, `--discard`, `--transition`, `--persist`, `--pull-request`, `--log` and `--publish`                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `--no-handoff`                      | Emit no handoff; the questions stay in the step's report. For runs with no human present; the unattended way is the [loop](#the-loop). Not combined with `--bootstrap-labels`, `--answer`, `--transition` or `--persist`                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `--answer <id>=<value>[,<value>]`   | [Answer mode](#answer-mode): apply the answer to the question `<id>` and exit, running no step. Repeat it once per question. Only combines with `--apply` and `--json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `--bootstrap-labels`                | Run only the label bootstrap and exit. Only combines with `--json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `--triage-questions`                | [Triage questions mode](#triage-questions-mode): read the tasks marked `triage-me` and list their questions, running no step and writing nothing. Only combines with `--json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `--task <source>:<id>`              | Give that task to `launch` instead of running `label-triage` and `select`. `<source>` is `linear`, `beads` or `github`, split at the first `:`. Given once. Not combined with `--bootstrap-labels`, `--answer`, `--discard`, `--transition` or `--persist`. See [The supplied task](#the-supplied-task)                                                                                                                                                                                                                                                                                                                                                |
-| `--stage <stage>`                   | The stage `launch` runs for the supplied task. Requires `--task`. Given once. Its name is checked when the arguments are parsed: a stage that is not registered is a usage error (exit 1) that names the registered stages                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `--discard <attempt-id\|source:id>` | [Discard mode](#discard-mode): discard that attempt, or the one open attempt of that task, and exit, running no step. Requires `--apply`. Only combines with `--apply`, `--json` and `--release-workspace`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `--release-workspace`               | With `--discard`, also release the attempt's worktree. Requires `--discard`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `--transition <source>:<task>`      | [Transition mode](#transition-mode): read the task, which must carry `grill-me`, `proposal`, `implement`, `verify` or `code-review`, and hand off the question that moves it to its next stage, or move an `AFK` task in `proposal` to `implement`, in `implement` to `verify`, in `verify` to `code-review`, or in `code-review` to `external-review`, running no step. `<source>` is `linear`, `beads` or `github`, split at the first `:`. Requires `--apply`. Only combines with `--apply`, `--from` and `--json`. Given once. Not combined with `--no-handoff`, `--answer`, `--task`, `--stage`, `--discard`, `--persist` or `--bootstrap-labels` |
-| `--from <stage>`                    | With `--transition`, the stage the task is expected to leave: `grill-me`, `proposal`, `implement`, `verify` or `code-review`. A task in another stage is refused, and nothing is written. Requires `--transition`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `--pull-request <attempt-id>`       | [Pull-request mode](#pull-request-mode): find or open the draft pull request of that open attempt's workspace branch and write its cover, running no step. `<attempt-id>` is `<source>:<task>:<stage>:<n>`. Requires `--apply`. Only combines with `--apply`, `--title` and `--json`. Given once                                                                                                                                                                                                                                                                                                                                                       |
-| `--title <title>`                   | With `--pull-request`, the text of the pull request's title; the task id is appended. Required to open a pull request; replaces the title of one already open. Requires `--pull-request`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `--log <attempt-id>`                | [Log mode](#log-mode): publish the attempt's [logbook entry](#the-logbook) on the pull request, read it back and write the receipt, running no step. `<attempt-id>` is `<source>:<task>:<stage>:<n>`. Requires `--apply`. Only combines with `--apply` and `--json`. Given once                                                                                                                                                                                                                                                                                                                                                                        |
-| `--publish <attempt-id>`            | [Publish mode](#publish-mode): publish the findings and the walkthrough of that open code review attempt as [finding threads](#finding-threads) on its pull request, read them back and write the receipt, running no step. `<attempt-id>` is `<source>:<task>:<stage>:<n>`. Requires `--apply`. Only combines with `--apply` and `--json`. Given once                                                                                                                                                                                                                                                                                                 |
-| `--persist <attempt-id>`            | [Persist mode](#persist-mode): save the definition and the stage summary of that open grill-me attempt, or the stage summary of that open proposal, implementation, verification or code review attempt, to its task and write the receipt, running no step. `<attempt-id>` is `<source>:<task>:<stage>:<n>`. Requires `--apply`. Only combines with `--apply` and `--json`. Given once                                                                                                                                                                                                                                                                |
-| `--loop`                            | Run an iteration of the loop, where the [slot limits](#slots-and-the-capacity-step) bind. Only combines with `--apply`, `--force`, `--json`, `--grills`, `--parallel` and `--interval`. Not combined with `--no-handoff`, `--bootstrap-labels`, `--answer`, `--task`, `--stage`, `--discard`, `--release-workspace`, `--transition`, `--persist`, `--pull-request`, `--title`, `--log`, `--notices` or `--stop-loop`                                                                                                                                                                                                                                   |
-| `--grills <n>`                      | The limit of grill slots for this loop, an integer of 0 or more. Replaces `runner.grills`. Requires `--loop`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `--parallel <n>`                    | The limit of work slots for this loop, an integer of 0 or more. Replaces `runner.parallel`. Requires `--loop`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `--interval <minutes>`              | The time between two iterations, an integer of 1 or more. Replaces `runner.intervalMinutes`. Requires `--loop`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `--notices <n>`                     | The count of notices already shown, an integer of 0 or more. Cannot be combined with any other flag. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `--stop-loop`                       | Stop the live loop: send its process one termination signal and wait up to 10 seconds. Cannot be combined with any other flag. Run by `/autonomous:loop-stop`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+The plugin has four commands: `/autonomous:run`, `/autonomous:loop`,
+`/autonomous:loop-stop` and `/autonomous:loop-restart`. All four execute the same
+step runner.
+
+| Flag                                | Effect                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--force`                           | Accepted, and does nothing: OpenUsage 0.8 prints what its app last fetched and refreshes on its own schedule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `--json`                            | Print one `autonomous.run.v2` JSON document instead of the text report; with `--update-check`, one `autonomous.update.v1` document; with `--bootstrap-labels`, one `autonomous.bootstrap.v1` document; with `--answer`, one `autonomous.answers.v1` document; with `--discard`, one `autonomous.discard.v1` document; with `--transition`, one `autonomous.transition.v1` document; with `--persist`, one `autonomous.persist.v1` document; with `--pull-request`, one `autonomous.pull-request.v1` document; with `--log`, one `autonomous.log.v1` document; with `--publish`, one `autonomous.publish.v1` document; with `--qa-comment`, one `autonomous.qa-comment.v1` document; with `--triage-questions`, one `autonomous.triage-questions.v1` document                                                            |
+| `--apply`                           | Let steps write. Without it a run has no side effects beyond the CLIs' own caches and the run lock. Required by `--answer`, `--discard`, `--transition`, `--persist`, `--pull-request`, `--log`, `--publish` and `--qa-comment`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `--no-handoff`                      | Emit no handoff; the questions stay in the step's report. For runs with no human present; the unattended way is the [loop](#the-loop). Not combined with `--bootstrap-labels`, `--answer`, `--transition` or `--persist`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `--answer <id>=<value>[,<value>]`   | [Answer mode](#answer-mode): apply the answer to the question `<id>` and exit, running no step. Repeat it once per question. Only combines with `--apply` and `--json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `--bootstrap-labels`                | Run only the label bootstrap and exit. Only combines with `--json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `--triage-questions`                | [Triage questions mode](#triage-questions-mode): read the tasks marked `triage-me` and list their questions, running no step and writing nothing. Only combines with `--json` and `--task`; with `--task`, it lists only that task's questions                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `--task <source>:<id>`              | Give that task to `launch` instead of running `label-triage` and `select`. `<source>` is `linear`, `beads` or `github`, split at the first `:`. Given once. Not combined with `--bootstrap-labels`, `--answer`, `--discard`, `--transition` or `--persist`. Also combines with `--loop`, `--restart-loop`, `--stop-loop`, `--notices` and `--triage-questions`, where it names a [task loop](#the-task-loop). See [The supplied task](#the-supplied-task)                                                                                                                                                                                                                                                                                                                                                               |
+| `--stage <stage>`                   | The stage `launch` runs for the supplied task. Requires `--task`. Given once. Its name is checked when the arguments are parsed: a stage that is not registered is a usage error (exit 1) that names the registered stages. With `--loop` or `--restart-loop` it is a usage error too                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `--discard <attempt-id\|source:id>` | [Discard mode](#discard-mode): discard that attempt, or the one open attempt of that task, and exit, running no step. Requires `--apply`. Only combines with `--apply`, `--json` and `--release-workspace`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `--release-workspace`               | With `--discard`, also release the attempt's worktree. Requires `--discard`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `--transition <source>:<task>`      | [Transition mode](#transition-mode): read the task, which must carry `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` or `ready-to-merge`, and hand off the question that moves it to its next stage (for `ready-to-merge`, the merge question, whatever the autonomy), or move an `AFK` task in `proposal` to `implement`, in `implement` to `verify`, in `verify` to `code-review`, in `code-review` to `qa`, in `qa` to `external-review`, or in `external-review` to `wrap-up`, running no step. `<source>` is `linear`, `beads` or `github`, split at the first `:`. Requires `--apply`. Only combines with `--apply`, `--from` and `--json`. Given once. Not combined with `--no-handoff`, `--answer`, `--task`, `--stage`, `--discard`, `--persist` or `--bootstrap-labels` |
+| `--from <stage>`                    | With `--transition`, the stage the task is expected to leave: `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` or `ready-to-merge`. A task in another stage is refused, and nothing is written. Requires `--transition`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `--pull-request <attempt-id>`       | [Pull-request mode](#pull-request-mode): find or open the draft pull request of that open attempt's workspace branch and write its cover, running no step. `<attempt-id>` is `<source>:<task>:<stage>:<n>`. Requires `--apply`. Only combines with `--apply`, `--title` and `--json`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `--title <title>`                   | With `--pull-request`, the text of the pull request's title; the task id is appended. Required to open a pull request; replaces the title of one already open. Requires `--pull-request`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `--log <attempt-id>`                | [Log mode](#log-mode): publish the attempt's [logbook entry](#the-logbook) on the pull request, read it back and write the receipt, running no step. `<attempt-id>` is `<source>:<task>:<stage>:<n>`. Requires `--apply`. Only combines with `--apply` and `--json`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `--publish <attempt-id>`            | [Publish mode](#publish-mode): publish the findings and the walkthrough of that open code review attempt, or the findings of that open QA attempt, as [finding threads](#finding-threads) on its pull request, or answer the threads of that open external review attempt's record, read them back and write the receipt, running no step. `<attempt-id>` is `<source>:<task>:<stage>:<n>`. Requires `--apply`. Only combines with `--apply` and `--json`. Given once                                                                                                                                                                                                                                                                                                                                                   |
+| `--qa-comment <attempt-id>`         | [QA comment mode](#qa-comment-mode): publish the QA comment of that open QA attempt on its pull request, uploading the evidence its `qa.json` names as attachments with `gh pr comment --attach`, read the comment back and write the receipt, running no step. `<attempt-id>` is `<source>:<task>:<stage>:<n>`. Requires `--apply`. Only combines with `--apply` and `--json`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `--persist <attempt-id>`            | [Persist mode](#persist-mode): save the definition and the stage summary of that open grill-me attempt, or the stage summary of that open proposal, implementation, verification, code review, QA or external review attempt, to its task and write the receipt, running no step. `<attempt-id>` is `<source>:<task>:<stage>:<n>`. Requires `--apply`. Only combines with `--apply` and `--json`. Given once                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `--loop`                            | Run an iteration of the loop, where the [slot limits](#slots-and-the-capacity-step) bind. Only combines with `--apply`, `--force`, `--json`, `--grills`, `--parallel`, `--interval` and `--task`. With `--task` it runs an iteration of a [task loop](#the-task-loop), and only `--apply`, `--force`, `--json` and `--interval` combine with it. Not combined with `--no-handoff`, `--bootstrap-labels`, `--answer`, `--stage`, `--discard`, `--release-workspace`, `--transition`, `--persist`, `--pull-request`, `--title`, `--log`, `--notices` or `--stop-loop`                                                                                                                                                                                                                                                     |
+| `--grills <n>`                      | The limit of grill slots for this loop, an integer of 0 or more. Replaces `runner.grills`. Requires `--loop` or `--restart-loop`. Not combined with `--task`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `--parallel <n>`                    | The limit of work slots for this loop, an integer of 0 or more. Replaces `runner.parallel`. Requires `--loop` or `--restart-loop`. Not combined with `--task`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `--interval <minutes>`              | The time between two iterations, an integer of 1 or more. Replaces `runner.intervalMinutes`. Requires `--loop` or `--restart-loop`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `--notices <n>`                     | The count of notices already shown, an integer of 0 or more. Only combines with `--task`, which selects the notices of that [task loop](#the-task-loop). Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `--stop-loop`                       | Stop the live loop: send its process one termination signal and wait up to 10 seconds. Only combines with `--task`, which stops only that [task loop](#the-task-loop). Run by `/autonomous:loop-stop`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `--update-check`                    | [The update check](#the-update-check) as a mode of its own: run one check, print its outcome line, then `root:` and a directory, and exit with 0 whatever the outcome. Only combines with `--apply`, `--json` and `--accept-hold`. Run by `/autonomous:loop --apply` and `/autonomous:loop-restart`. Turned off by `runner.updateCheckMinutes: 0`                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `--accept-hold <id>[,<id>]...`      | With `--update-check`, accept the [update holds](#update-holds) with those ids that are pending, and record them in the state directory. Requires `--update-check` and `--apply`. Given once, with no empty id. A command passes it only on a person's answer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `--restart-loop`                    | [Restart the live loop](#restarting-it) on the installed version, with the arguments it recorded. Only combines with `--apply`, `--force`, `--json`, `--grills`, `--parallel`, `--interval` and `--task`; each of those given replaces the recorded one, and `--task` restarts only that [task loop](#the-task-loop). Run by `/autonomous:loop-restart`                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 The script can also be run directly, which is what a shell should branch on:
 
@@ -254,11 +308,11 @@ For `/autonomous:run --apply --answer <id>=<value>[,<value>]... [--json]`:
 
 For `/autonomous:run --apply --transition <source>:<task> [--from <stage>] [--json]`:
 
-| Code | Outcome                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | `advance` — a handoff was emitted, or an `AFK` task in `proposal` was moved to `implement`, in `implement` to `verify`, in `verify` to `code-review`, or in `code-review` to `external-review`                                                                                                                                                                                                                                                                                                                                                                                   |
-| 3    | `not-evaluable` — the task is in none of `grill-me`, `proposal`, `implement`, `verify` and `code-review`, or not in the stage `--from` names, its source is disabled, it could not be read, a task in `proposal`, `implement`, `verify` or `code-review` has no single autonomy, an open attempt of the stage the task is leaving has no persistence receipt, an open code review attempt has no current publish receipt, the guards on leaving `implement`, `verify` or `code-review` refused it, an `AFK` transition was not applied, or the configuration could not be loaded |
-| 1    | Invalid arguments or a failure of the runner itself                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Code | Outcome                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | `advance` — a handoff was emitted (the merge question included), or an `AFK` task in `proposal` was moved to `implement`, in `implement` to `verify`, in `verify` to `code-review`, in `code-review` to `qa`, in `qa` to `external-review`, or in `external-review` to `wrap-up`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| 3    | `not-evaluable` — the task is in none of `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` and `ready-to-merge`, or not in the stage `--from` names, its source is disabled, it could not be read, a task in `proposal`, `implement`, `verify`, `code-review`, `qa` or `external-review` has no single autonomy, an open attempt of the stage the task is leaving has no persistence receipt, an open code review or QA attempt has no current publish receipt, an open QA attempt has no current QA comment receipt, an open external review attempt has no current publish receipt of a quiet round, the merge guards of a task in `ready-to-merge` failed or could not be read, the guards on leaving `implement`, `verify`, `code-review`, `qa` or `external-review` refused it, a check of the head commit refused a transition that enters or leaves `external-review`, marking the pull request ready failed, an `AFK` transition was not applied, or the configuration could not be loaded |
+| 1    | Invalid arguments or a failure of the runner itself                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 For `/autonomous:run --apply --persist <attempt-id> [--json]`:
 
@@ -291,6 +345,14 @@ For `/autonomous:run --apply --publish <attempt-id> [--json]`:
 | 0    | `advance` — the threads were posted and read back, or already were, and the receipt was written                                                                                                           |
 | 3    | `not-evaluable` — a precondition failed (see [What publish mode requires](#what-publish-mode-requires)), a post or the read-back failed, or the configuration could not be loaded; no receipt was written |
 | 1    | Invalid arguments or a failure of the runner itself                                                                                                                                                       |
+
+For `/autonomous:run --apply --qa-comment <attempt-id> [--json]`:
+
+| Code | Outcome                                                                                                                                                                                                                                                                                                                                               |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | `advance` — the QA comment was published and read back, or already was on the pull request for the current `qa.json`, and the receipt was written                                                                                                                                                                                                     |
+| 3    | `not-evaluable` — a precondition failed (see [What QA comment mode requires](#what-qa-comment-mode-requires)), the record is invalid, a limit is broken, `gh` is older than 2.99.0, an upload, the post or the read-back failed, the comment already published shows another record, or the configuration could not be loaded; no receipt was written |
+| 1    | Invalid arguments or a failure of the runner itself                                                                                                                                                                                                                                                                                                   |
 
 For `/autonomous:run --apply --discard <attempt-id|source:id> [--release-workspace] [--json]`:
 
@@ -378,12 +440,108 @@ present. An unattended `/autonomous:run --apply` must pass it, or it stops at
 the first question until someone answers. The [loop](#the-loop) never hands
 off.
 
+## The update check
+
+The plugin installs its own latest release and tells whether the version that
+runs is the one installed. The check runs at the start of a run, before the loop
+starts and between the loop's iterations (see
+[At the start of a run](#at-the-start-of-a-run) and
+[Updating and restarting](#updating-and-restarting)). It updates only an
+installed copy of the plugin: a version directory of Claude Code's plugin cache
+that sits beside the install path of the plugin's user-scope install. The
+session's loaded plugins never change: only a person can run
+`/reload-plugins`.
+
+With `--apply`, a check refreshes the plugin's marketplace, updates the
+plugin's user-scope install and reads the installed version and its directory,
+with `claude plugin`. It never accepts a command that a marketplace declares
+for the update: such an update fails. Without `--apply`, it installs nothing:
+it refreshes Claude Code's copy of the marketplace and reads the version that
+copy offers. Any difference between the
+version that runs and the installed one counts, a lower version and a new major
+version included. A call that fails or times out is a failed check: the runner
+goes on with the version it runs, and a failed check never changes a run's
+outcome or exit code and never stops a loop.
+
+Each check ends in one outcome, with one plain line:
+
+| Outcome     | Line                                                                                                                                                                                                                                      |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `current`   | `autonomous <running> is current`                                                                                                                                                                                                         |
+| `installed` | `autonomous <installed> installed (this session runs <running>) · /reload-plugins to load it here`                                                                                                                                        |
+| `available` | `update available: <running> → <offered>`, without `--apply`                                                                                                                                                                              |
+| `held`      | `update <running> → <installed> waits for you: <reasons>`, or `autonomous <installed> waits for you: <reasons>` when both versions are the same, with the reasons of the pending [holds](#update-holds) joined by a semicolon and a space |
+| `skipped`   | `update check skipped: not an installed copy (<directory>)`, `update check skipped: no user-scope install` or `update check skipped: <lock error>`                                                                                        |
+| `failed`    | `update check failed: <reason>`                                                                                                                                                                                                           |
+| `off`       | `update check off`                                                                                                                                                                                                                        |
+
+`runner.updateCheckMinutes` sets the minutes between two checks of the loop
+(60 by default). `0` turns every check off, wherever it runs, and nothing is
+installed. An off check still reports the pending [holds](#update-holds) of the
+copy it runs from, a read of its files that runs no `claude` command. No flag
+sets it, and when the configuration does not load, the shipped default applies.
+
+A check that installs holds the [run lock](#the-run-lock), so a manual run and a
+check never install at once. A check that finds the lock held is skipped; the
+loop tries again after its next iteration.
+
+### The `--update-check` mode
+
+```bash
+bun plugins/autonomous/src/run.ts --update-check --apply
+```
+
+It runs one check and prints its outcome line, then `root:` and a directory:
+the installed copy's when the check read a different installed version, a
+failed check included, otherwise the one the runner runs from. It exits with 0
+whatever the outcome, and with 1 for a usage error. With `--apply`, when another
+process holds the run lock, as the loop does during an iteration, it waits for
+the lock, looking every 250 ms for up to 8 minutes, and is skipped only when the
+lock is still held then. The whole mode ends within 9 minutes, inside the Bash
+tool's 10-minute limit: each `claude` call gets what is left of them as its
+timeout, at most 2 minutes, and with less than 30 s left it does not install;
+the check fails with `update check failed: plugin update: not run: too little
+time left before the check's deadline` and shows the pending holds of its root.
+It combines only with
+`--apply`, `--json` and `--accept-hold`, and `--accept-hold` needs `--apply`.
+
+```text
+autonomous 2.8.0 installed (this session runs 2.7.0) · /reload-plugins to load it here
+root: /home/user/.claude/plugins/cache/daily-agentic-task-force/autonomous/2.8.0
+```
+
+With `--json` it prints one document, `schema: "autonomous.update.v1"`. It holds
+the running version and directory, the installed version and directory (null
+when none was read), the outcome, the pending holds, the outcome line, `root`
+and, when a hold is pending, its `question` (see [Update holds](#update-holds)),
+whatever the outcome: an `off`, `skipped` or `failed` check carries the
+pending holds of the copy at its `root`.
+
+### At the start of a run
+
+`/autonomous:run`, in its pipeline mode and with `--task`, runs one check
+before its steps, with `--apply` when the run has it. Its steps run on the copy
+the run started from, whatever the check finds. The report carries the outcome as
+`update`: the running and installed versions, the holds and the outcome line, or
+null when no check ran and no hold is pending. The text report shows the outcome
+line unless the version that runs is current. A pending hold shows its line and
+the run asks nothing about it. An off, skipped or failed check with a pending
+hold also carries `held`, `autonomous <version> waits for you: <reasons>` for
+the copy at its root, shown before its own line.
+
+The check runs in no other mode: not in answer, discard, bootstrap-labels,
+triage-questions, transition, persist, pull-request, log or publish mode, and not
+in an iteration of the loop, which runs its own between iterations. A dry
+`/autonomous:loop` shows `update available` in its report when the marketplace
+offers another version.
+
 ## The loop
 
 The loop repeats iterations at a fixed interval. An iteration runs the steps of
 a run without a supplied task, in the same order and under the same rules, with
 the [slot limits](#slots-and-the-capacity-step) enforced and no handoff. It
-launches at most one session. The loop is the only thing the limits bind.
+launches at most one session. The loop is the only thing the limits bind. A
+[task loop](#the-task-loop), which advances one task, is not bound by them.
 
 ### Starting it
 
@@ -393,11 +551,32 @@ From an agent session:
 /autonomous:loop --apply
 ```
 
-Before it starts the loop, the command asks the questions of the marked tasks
-(see [Questions before the loop starts](#questions-before-the-loop-starts)).
-Then it starts the loop as a background task, waits for its notices in the
+Before anything else, the command runs `--update-check --apply` once and shows
+its line (see [The update check](#the-update-check)). It starts the loop's
+process from the directory printed after `root:`, so the loop begins on the
+installed version, while the questions and the waits for notices run from the
+session's own copy. When the mode does not finish within the command's time
+limit, the command says so and starts the loop from the session's own copy.
+The loop's process runs no iteration from a copy that declares a pending
+[update hold](#update-holds): it prints the held line and
+`loop not started: run /autonomous:loop --apply to answer its hold`, and exits
+with 3, so running the command again asks the hold. A
+dry `/autonomous:loop` skips this step: it runs no `--update-check`. Its
+iteration's report still checks, without installing.
+
+A pending [update hold](#update-holds) is asked first, before the questions of
+the marked tasks: `Use <version>` accepts it and the start goes on from the
+root the acceptance prints, and `Later`, any other answer or no way to ask ends
+the command without starting a loop.
+
+Then the command asks the questions of the marked tasks (see
+[Questions before the loop starts](#questions-before-the-loop-starts)). Then it
+starts the loop as a background task, waits for its notices in the
 background and shows each one verbatim. Once the loop has started it shows
-nothing else and says nothing while no notice arrives.
+nothing else and says nothing while no notice arrives. A notice arrives for
+every iteration, whatever its outcome. The one thing the command does besides
+show notices is answer a restart line (see
+[Updating and restarting](#updating-and-restarting)).
 
 From a shell:
 
@@ -406,14 +585,16 @@ bun plugins/autonomous/src/run.ts --loop --apply
 ```
 
 The loop prints nothing to standard output. It exits with 0 when stopped, 1 on
-a runner error, and 3 when another loop is alive; the message on standard error
-names that loop. Only one loop runs per state directory. A manual
+a runner error, and 3 when another loop is alive or the copy it runs from
+declares a pending update hold; the message on standard error names that loop
+or the hold. Only one loop runs per state directory; [task loops](#the-task-loop) run beside it. A manual
 `/autonomous:run` may run between two iterations, and an iteration that starts
 while a manual run holds the run lock is `not-evaluable`.
 
 **The loop outlives the session.** A loop started from an agent session is a
 background task of that session, and it keeps running after the session is
-closed. No agent then receives its notices, so stop it on purpose with
+closed, on the version it started from until it is restarted (see
+[Updating and restarting](#updating-and-restarting)). No agent then receives its notices, so stop it on purpose with
 `/autonomous:loop-stop` (see [Stopping it](#stopping-it)) or wait for its notices again from a new session
 with `--notices <n>`: the notices stay on disk.
 
@@ -442,7 +623,7 @@ description of each marked Linear task one by one, so a long queue of marks take
 longer, and the questions wait for the next start.
 
 The loop's process asks nothing. A loop started from a shell starts without the
-rounds, and the dry iteration does not run `--triage-questions`.
+rounds and without the update check, and the dry iteration does not run `--triage-questions`.
 
 ### The dry iteration
 
@@ -468,33 +649,175 @@ costs one judgement (see [Marking](#marking-the-tasks-left-for-the-human)). The
 questions of marked tasks wait for the next `/autonomous:loop --apply` or
 `/autonomous:run --triage-questions`.
 
-### Notices
+### Updating and restarting
 
-A notice is one line, recorded only when:
+The loop runs from the plugin version that was installed when it started, so a
+new version reaches it only through a restart
+([ADR 0010](docs/adr/0010-the-relaying-session-restarts-the-loop.md)). The loop
+runs an [update check](#the-update-check) with `--apply` after an iteration and
+before its wait: after the first iteration of the loop, then once
+`runner.updateCheckMinutes` minutes have passed since the last check. It never
+runs one during an iteration. With `runner.updateCheckMinutes` at `0` it runs
+none. Its lines join the iteration's record, after the iteration's own lines. A
+check that finds the run lock held is skipped and tried again after the next
+iteration.
 
-- an iteration finalises an attempt: `<source>:<task> <stage> → <stage now>`,
-  where the last part is the stage label the task now carries, or `closed`;
-- an iteration newly retains an attempt: `retained <attempt>: <reason>`;
-- an iteration adds `triage-me` to one or more tasks:
-  `triage-me +<n>: <task>, <task>`, naming how many and at most five of
-  them, and ending with `…` when there are more. A task that already carried
-  `triage-me` produces no notice;
-- the loop stops: `loop stopped: received SIGINT`,
-  `loop stopped: received SIGTERM` or `loop stopped: runner error: <message>`.
-
-A session that waits for the person produces no notice. For example:
+When the check finds an installed version other than the one the loop runs, and
+no hold, the loop records a restart line and keeps iterating on its own version:
 
 ```text
-linear:DOT-98 grill-me → proposal
-retained linear:DOT-77:grill-me:1: <reason>
-triage-me +2: linear:DOT-130, beads:X-12
+11:00 ↻ update 2.7.0 → 2.8.0: restarting the loop · /reload-plugins to load it here
+```
+
+With a pending [update hold](#update-holds) it records a held line instead, and
+nothing restarts the loop:
+
+```text
+11:00 ⚠ update 2.7.0 → 2.8.0 waits for you: <reasons> · /autonomous:loop-restart when ready
+```
+
+A skipped or failed check with a pending hold records
+`⚠ autonomous <version> waits for you: <reasons>`, for the copy at its root, in
+the same form.
+
+Either line records again only when the installed version changes, or 24 hours
+after it was last recorded. Both are own lines, after the iteration's summary and
+detail lines, in the same record. `/autonomous:loop` and
+`/autonomous:loop-restart` recognise a restart line as a line whose text after
+its time starts with `↻ update` and holds `: restarting the loop`. After
+showing a batch with one, they run
+`/autonomous:loop-restart --no-handoff --next <m>`, with the count that batch
+printed, instead of waiting again; when it restarts nothing, it goes on relaying
+the same loop. A held line starts no restart: the command shows it and
+waits again.
+
+A check that fails is recorded in `loop.log` every time. Only a failure that is
+the loop's first check, or that follows a check that did not fail, records the
+detail line `⚠ update check failed: <reason>`, indented by two spaces; the loop keeps iterating on its
+version. A loop that does not run from an installed copy, such as one started
+from a checkout or with `--plugin-dir`, is never updated or restarted. Its first
+check records the detail line `↻ update check skipped: <reason>`, indented the same, once, and the
+later ones record nothing.
+
+**The loop stops before its files go.** Claude Code removes a replaced version's
+files 14 days after it marks them. A loop whose own directory was replaced 13
+days ago stops when its iteration ends, as a stop request does, whether update
+checks are on or off. A wait that would pass that point ends there, however long
+the interval, and the loop records:
+
+```text
+11:02 ■ loop stopped: autonomous 2.7.0 was replaced 13 days ago and its files are removed tomorrow; run /autonomous:loop --apply
+```
+
+The replacement time is the mark Claude Code left on the loop's directory, or,
+without it, the first check that found another version, unless a later
+check found the loop's own version installed again. Without the mark that date
+is only the loop's own sighting, so the line is hedged:
+
+```text
+11:02 ■ loop stopped: autonomous 2.7.0 may have been replaced 13 days ago, so its files may be removed soon; run /autonomous:loop --apply
+```
+
+A loop nobody restarts therefore ends with a stop line that says why, not with a runner error.
+
+### Notices
+
+Every iteration records one summary line, whatever its outcome, and the
+detail lines of what it did, indented by two spaces. The loop records nothing
+between iterations. The summary line is:
+
+```text
+<time> <symbol> <what happened> · next <time>
+```
+
+The first time is when the iteration ended and the last is when the next one
+is due. What happened is one of:
+
+- a launch: `launched <emoji> <stage> <source>:<id>`, with the emoji the stage
+  declares;
+- nothing launched: `nothing to launch: <step>: <first reason>`, naming the step
+  that waited;
+- not evaluable: `not evaluable: <step>: <first reason>`, or
+  `not evaluable: <reason>` when the run lock is held by another process.
+
+When the selection found stuck tasks of the machine scope, the line carries
+`· <n> need you` before `next`, counting all of them, told or not. With none,
+or when selection did not run, it carries no count.
+
+After the summary line come the detail lines: the lines of the attempts, attempt
+by attempt, then the `triage-me` line, then the stuck tasks, then the no-loop
+line:
+
+- an iteration finalises an attempt: `✔ <source>:<task> <stage> → <stage now>`,
+  where the last part is the stage label the task now carries, or `closed`;
+- an iteration newly retains an attempt: `⚠ retained <attempt>: <reason>`.
+  A QA attempt's line, finalised or retained, ends with `·` and what it left
+  out (see [The QA skip](#the-qa-skip));
+- an iteration adds `triage-me` to one or more tasks:
+  `⚠ triage-me +<n>: <task>, <task>`, naming how many and at most five of
+  them, and ending with `…` when there are more. A task that already carried
+  `triage-me` produces no line;
+- an iteration excludes a stuck task of the machine scope that the loop has not
+  yet told with that reason: `⚠ stuck <source>:<id>: <reason>`. A task outside
+  the machine scope produces no line, though the report still lists it as
+  stuck and `loop.stuck` records it. A task and reason are told once per loop.
+  At most five are recorded per iteration, followed by
+  `⚠ stuck +<n> more: see loop.log` when there are more; `loop.log` has the full
+  report. The five are the ones a person can release soonest: tasks stuck for
+  a retained attempt, for prerequisites or for unreadable prerequisites first,
+  then for repository prerequisites, then for repository;
+- the first iteration of a loop whose select step read the tasks names the
+  open tasks that carry `no-loop`, of every scope, after its other detail
+  lines: `⏭ no-loop <n>: <task>, <task>`, naming how many and the first five
+  in the order of the report, and ending with `…` when there are more. Every
+  scope is named because a task of the other scope can still be selected as
+  an exception. No later iteration of that loop records it, and a new loop
+  records it again. With no such task, no line is recorded. The line is not
+  counted in `need you`: a person chose to leave those tasks out.
+
+A session that waits for the person produces no line. The summary line and the
+detail lines of an iteration are recorded in one write, the summary line first.
+The lines of an update check join that write, after the others (see
+[Updating and restarting](#updating-and-restarting)).
+
+When the loop stops it records one line, with no next time:
+`<time> ■ loop stopped: received SIGINT`, `<time> ■ loop stopped: received SIGTERM`
+or `<time> ■ loop stopped: runner error: <message>`. A [task loop](#the-task-loop)
+that ends by itself records `<time> ■ loop stopped: <source>:<id> <why>`.
+
+| Symbol | Line                                                                           |
+| ------ | ------------------------------------------------------------------------------ |
+| `▶`    | A launch                                                                       |
+| `⏸`    | Nothing to launch                                                              |
+| `✖`    | Not evaluable                                                                  |
+| `✔`    | An attempt finalised                                                           |
+| `⚠`    | Something that needs a person                                                  |
+| `■`    | The loop stopped                                                               |
+| `↻`    | An update check the person need not act on: a restart line, or a skipped check |
+| `⏭`    | The tasks that carry `no-loop`                                                 |
+
+Every time is the hour and minute in the user's locale and time zone, in the
+locale's short format. The locale is the first of `LC_ALL`, `LC_TIME` and
+`LANG` that is set and valid, because the runtime ignores them; `C` and `POSIX`
+are skipped, and with none the runtime's default is used. The zone is the
+process's. Lines carry no colour and no other terminal control sequence. For
+example, with locale `es-ES`:
+
+```text
+10:40 ▶ launched 📝 proposal beads:X-12 · 1 need you · next 10:50
+  ✔ linear:DOT-98 grill-me → proposal
+  ⚠ stuck beads:X-7: repository prerequisites
+  ⏭ no-loop 2: linear:DOT-142, beads:X-3
+10:50 ⏸ nothing to launch: capacity: every kind of slot is full: grill slots 1/1, work slots 2/2, merge slots 2/2 · next 11:00
+11:02 ■ loop stopped: received SIGTERM
 ```
 
 `--notices <n>` prints the notices recorded after the first `n`, then
 `next: <m>` with the new count, and exits with 0. While there is none and a
 loop is alive, it waits. With no live loop it first waits up to 10 seconds for
 one to start, then prints what it has, or prints `loop stopped: not running`
-and exits with 2. It takes no other flag.
+and exits with 2. It takes no other flag but `--task <source>:<id>`, which
+waits for the notices of that [task loop](#the-task-loop).
 
 ```bash
 bun plugins/autonomous/src/run.ts --notices 0
@@ -505,12 +828,14 @@ bun plugins/autonomous/src/run.ts --notices 0
 In the state directory (`$AUTONOMOUS_STATE`, else `$XDG_STATE_HOME/autonomous`,
 else `~/.local/state/autonomous`):
 
-| File           | Content                                                                                                  |
-| -------------- | -------------------------------------------------------------------------------------------------------- |
-| `loop.lock`    | The loop's pid and start time, held from start to end                                                    |
-| `loop.log`     | The report of every iteration with its start time, as text or, with `--json`, JSON; the only full report |
-| `loop.log.1`   | The log of the previous loop; a new loop renames the log to it, so the log is bounded to two loops       |
-| `loop.notices` | The notices of the current loop, one per line; emptied when a loop starts                                |
+| File             | Content                                                                                                                                                                                                                                                                                                                                                                                       |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `loop.lock`      | The loop's pid and start time, held from start to end                                                                                                                                                                                                                                                                                                                                         |
+| `loop.log`       | The report of every iteration with its start time, as text or, with `--json`, JSON; the only full report                                                                                                                                                                                                                                                                                      |
+| `loop.log.1`     | The log of the previous loop; a new loop renames the log to it, so the log is bounded to two loops                                                                                                                                                                                                                                                                                            |
+| `loop.notices`   | The notices of the current loop, one per line; emptied when a loop starts                                                                                                                                                                                                                                                                                                                     |
+| `loop.args.json` | The arguments the live loop was started with and the plugin directory it runs from, as `{"args": [...], "root": "<directory>"}`: the flags after `--loop`, among `--apply`, `--force`, `--json`, `--grills`, `--parallel` and `--interval`. Written when the loop takes its lock, replacing an earlier loop's; read only by `--restart-loop`. A task loop also records `--task <source>:<id>` |
+| `loop.stuck`     | Every stuck task the loop has met, of any scope, one line per task with its exclusion and reason, and the tasks whose prerequisites could not be read once (`unreadable-once`); only stuck machine-scope ones are told; emptied when a loop starts                                                                                                                                            |
 
 ### Stopping it
 
@@ -544,7 +869,7 @@ open attempts keep their slots until the next `/autonomous:run` or loop.
 
 Do not repeat the command while the loop is stopping. After
 `loop stopping: …` nothing more is needed: the loop ends when its iteration
-does, and `loop stopped: received SIGTERM` in its notices confirms it. A second
+does, and `<time> ■ loop stopped: received SIGTERM` in its notices confirms it. A second
 signal kills the process and can cut a launch.
 
 Underneath, the command sends SIGTERM to the pid in `loop.lock`; SIGINT does the
@@ -558,10 +883,359 @@ SIGINT to the commands of the launch too, so a launch in progress can be cut.
 The next `reconcile` with `--apply` recovers that attempt (see "Recovery of a
 pending attempt" in [The reconcile step](#the-reconcile-step)).
 
+### Restarting it
+
+From any session:
+
+```text
+/autonomous:loop-restart [--no-handoff] [--next <m>]
+```
+
+It stops the live loop between two iterations and starts it again from the
+installed version, with the arguments the loop recorded in `loop.args.json`. A
+flag given to the command replaces that flag's recorded value, and a restarted
+loop always runs with `--apply`. It never starts a loop when none is alive. The
+command does these in order:
+
+1. It runs `--update-check --apply --json` and shows its line. When the check
+   carries a hold question and the command has no `--no-handoff`, it asks it
+   as `/autonomous:loop --apply` does: `Use <version>` accepts the hold and goes
+   on. `Later`, any other answer, no way to ask or `--no-handoff` ends the
+   command and leaves the loop running.
+2. It runs `--restart-loop` with the other flags and shows its output except the
+   `start:` line. It waits for the loop to end until 9 minutes after it began,
+   its own update check included. Any exit code other than 0 ends the command.
+3. Unless given `--no-handoff`, it asks the questions of the marked tasks, now
+   that the loop has ended (see
+   [Questions before the loop starts](#questions-before-the-loop-starts)).
+4. It runs the `start:` line's command as a background task and relays the
+   notices as `/autonomous:loop --apply` does. When that process exits at once
+   with 1 or 3, it shows its standard error in a code block and ends, without
+   starting another version.
+
+The relay passes `--next <m>`, the count of notices it has shown. With it, where
+step 1 or 2 would end the command, the loop may still be alive, so the command
+waits for its notices again with `--notices <m>` and relays them as before. It
+accepts no hold and stops nothing for that.
+
+`--restart-loop` is the runner's part:
+
+```bash
+bun plugins/autonomous/src/run.ts --restart-loop
+```
+
+With no live loop it prints `loop stopped: not running` and
+`start one with /autonomous:loop --apply`, exits with 2 and runs no check. Otherwise it overlays the flags given on the recorded arguments, runs an
+update check with `--apply` and prints its line. A pending hold stops it there.
+Otherwise it sends the loop one SIGTERM, never a second, and waits up to 9
+minutes for it to end: an iteration in progress, a launch included, completes
+first. It then prints `loop stopped` and `start: <command>`, the command that
+runs the step runner of the installed copy with `--loop` and the arguments.
+When the check read no installed version (off, skipped, or failed before it
+read the install), it starts the loop again on its previous version instead, as
+below. When the first check was
+skipped because an iteration held the run lock, it checks again after
+`loop stopped`, prints that line and takes the copy from it. That check runs
+only when 8 minutes of the 9 are left, its longest run; otherwise it prints
+`loop restart: no time left to check again; starting the previous version`.
+A pending hold, no time left, or a check that read no installed version starts the loop again on its previous
+version, the copy recorded in `loop.args.json` or, when none is recorded, its
+own. When that copy declares a
+pending hold too, nothing starts, and `/autonomous:loop --apply` asks it. It
+starts nothing itself.
+A recorded `--force` or `--json` cannot be dropped by a restart.
+
+```text
+autonomous 2.8.0 installed (this session runs 2.7.0) · /reload-plugins to load it here
+loop stopped
+start: bun '/home/user/.claude/plugins/cache/daily-agentic-task-force/autonomous/2.8.0/src/run.ts' --loop --apply --parallel 3
+```
+
+| Output                                                                                                          | Exit code | Meaning                                                                         |
+| --------------------------------------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------- |
+| `loop stopped`, then `start: …`                                                                                 | 0         | The loop ended; the command starts the line                                     |
+| `loop stopped: not running`, then `start one with /autonomous:loop --apply`                                     | 2         | No live loop; nothing was installed or signalled                                |
+| The held line, then `loop restart: waiting for you; nothing stopped`                                            | 2         | A hold is pending; the loop keeps running                                       |
+| `loop stopped`, the held line, then `start: …`                                                                  | 0         | A hold found after the loop ended; the previous version starts                  |
+| `loop stopped`, `loop restart: no time left to check again; starting the previous version`, then `start: …`     | 0         | No time left for a second check; the previous version starts                    |
+| `loop stopped`, the held line, then `loop restart: waiting for you; the loop stopped and nothing started`       | 2         | A hold found after the loop ended, the previous copy holds too; nothing started |
+| `loop restart: the loop did not stop within 9 minutes; nothing started`                                         | 1         | The loop was still alive after the wait; nothing started                        |
+| `cannot restart the loop: its lock names no owner (a loop still starting, or a damaged lock)` on standard error | 1         | The lock has no readable owner                                                  |
+
+The restart is a new loop, so it tells its stuck tasks again.
+
+### The task loop
+
+A task loop is a loop given one task. Each iteration advances only that task,
+as `/autonomous:run --task` would, and the task loop ends by itself once the
+task is closed or can no longer advance without a person. Several run at once,
+one per task, beside the loop, which never selects a task that a task loop
+follows ([ADR 0011](docs/adr/0011-task-loops-run-beside-the-loop.md)).
+
+**Starting it.** From an agent session:
+
+```text
+/autonomous:loop --apply --task <source>:<id>
+```
+
+```bash
+bun plugins/autonomous/src/run.ts --loop --apply --task <source>:<id>
+```
+
+The command does what `/autonomous:loop --apply` does: the update check, then
+the questions, then the start. The questions are only the task's:
+`--triage-questions --task <source>:<id>` lists its questions when it carries
+`triage-me` and none otherwise. With `Later` the task loop starts, and its first
+iteration ends it with `needs you: marked triage-me`. The command then waits for
+the task loop's notices with `--notices <n> --task <source>:<id>`, shows them
+and stops after its stop line. It reads the task from the arguments as typed and
+passes it verbatim in single quotes, because GitHub ids contain `#`.
+
+With `--task`, `--loop` combines only with `--apply`, `--force`, `--json` and
+`--interval`. `--grills` and `--parallel` with `--task`, and `--stage` with
+`--loop`, are usage errors (exit 1). Without `--apply` it runs one dry iteration
+as the loop's dry iteration does: it writes nothing, takes no loop lock (the
+run lock, yes) and no notice, and exits with the code of its outcome. Unlike a
+manual `/autonomous:run --task`, it gets reconcile's one-task filter and the
+task loop's review-bots and merge waits.
+
+After updating the plugin, run `/reload-plugins` before the first
+`/autonomous:loop --task`. A session that still holds the older command text
+starts the process but waits for notices without `--task`, so it relays the
+loop's notices, or prints `loop stopped: not running` and relays none while the
+task loop runs unseen. The task loop itself still runs and ends correctly, and
+`/autonomous:loop-stop --task` and `--notices <n> --task` from a reloaded
+session reach it.
+
+**An iteration.** It runs the steps of a run given the task (`reconcile`,
+`capacity`, `quota-gate` and `launch`) with no handoff, and launches at most one
+session, for the task's next stage. Two things differ from that run:
+
+- `reconcile` takes only the attempts of its task.
+- `launch` waits for the review bots before `external-review`, asks a merge
+  answered `Later` again `merge.askAgainIterations` iterations later, and finishes
+  a task whose pull request was merged by hand, as `select` does for the loop.
+
+The slot limits never refuse its launch, but each of its attempts occupies a
+slot that the loop counts. The interval, the log, the summary, detail and stop
+lines, the symbols and times, the update check before the start and between
+iterations, the restart and held lines, and the stop before its files are
+removed are those of the loop (see [Notices](#notices) and
+[Updating and restarting](#updating-and-restarting)). A restart line goes into
+the task loop's own notices.
+
+**When it ends.** After an iteration whose report shows one of these, the task
+loop records its stop line, releases its lock and exits with 0:
+
+```text
+<time> ■ loop stopped: <source>:<id> <why>
+```
+
+| The report shows                                                                                                                 | The why                                                                                      |
+| -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| An attempt of the task is retained                                                                                               | `needs you: <attempt id> retained: <reason>`                                                 |
+| The task is not an open task and no attempt of it is open in the state directory                                                 | `is not an open task`                                                                        |
+| Its pull request was merged by hand                                                                                              | `merged by hand`                                                                             |
+| Its next stage has no implementation                                                                                             | `reached <stage>, which has no stage yet`                                                    |
+| It lacks a label group and no attempt of it is open in the state directory                                                       | `needs you: <the groups it lacks>`                                                           |
+| It carries `triage-me`                                                                                                           | `needs you: marked triage-me`                                                                |
+| It is split                                                                                                                      | `split into <subtask refs>`; `split; every subtask closed, ready to close` when none is open |
+| It carries `taken` and no attempt of it is open in the state directory                                                           | `taken by someone else`                                                                      |
+| No repository, repository prerequisites or prerequisites fail, or its prerequisites could not be read in two iterations in a row | `needs you: <reason>`                                                                        |
+
+A merge by hand whose finish failed, closing the task or removing `ready-to-merge`, does not end it: the next iteration tries the finish again. The `: <reason>` of a retained attempt is dropped when none is known. A stage label with no stage behind it reads as `reached <stage>, which has no stage yet`, and a missing group list as `needs you: lacks a label group`. A task
+that is closed, that no enabled source lists and that belongs to a disabled
+source all read as `is not an open task`. The reasons are the report's own text,
+so `/autonomous:run --task` given the same task at the same moment reports the
+same reason, except `merged by hand`: only a task loop finishes a merge by hand.
+A task loop restarted after an unreadable read starts that count from nothing. For example:
+
+```text
+11:02 ■ loop stopped: linear:DOT-120 needs you: linear:DOT-120:implement:1 retained: session exited
+```
+
+Until the `wrap-up` stage exists, every task loop ends after the external review,
+and its stop line names `wrap-up`. Move the task on by hand and start the task
+loop again for `ready-to-merge`.
+
+**What keeps it waiting.** Any other `wait` or `not-evaluable` does not end it: an
+exhausted quota, an unreachable tracker, an open attempt of the task that is not
+retained (a session waiting for the person, a pending cleanup), the review bots,
+a merge answered `Later` and an open blocker. When the task has an open blocker
+the wait reason names each one, so the summary line of every iteration does:
+`linear:DOT-120 is excluded: blocked by DOT-119, DOT-118`. The task loop goes on
+by itself once the blocker closes, and `/autonomous:loop-stop --task` ends it.
+A task that is no longer open also keeps it waiting while an attempt of it is open: the merge closes the task before its `ready-to-merge` session ends, and the iteration that finalises the attempt records `→ closed` and ends the task loop. A task a person closes by hand while a session waits for them keeps the task loop waiting until that session ends or `/autonomous:loop-stop --task` stops it.
+When an iteration is `not-evaluable` because another process holds the run lock,
+the next one starts one minute after it ended instead of the interval, and the
+summary line's next time says so.
+
+**Beside the loop.** A task loop holds a lock of its own, named after its task,
+from its start to its end. It starts whether or not the loop or the task loops of
+other tasks are alive. A second task loop of the same task does not start: it
+names the first, as in `another task loop of linear:DOT-120 holds <file> (pid 1234, started <time>)`,
+and exits with 3. A lock left by a process that no longer exists
+is reclaimed. The loop leaves a followed task alone: `select` excludes it as
+`task loop`, and a task loop that died excludes nothing, so its task returns to
+the loop with nothing to clean up.
+
+The loop and the task loops take turns with the [run lock](#the-run-lock). A pass
+of the loop can hold it for minutes while it judges tasks, so a task loop tries
+again after a minute. An iteration of the loop that meets a task loop's pass is
+`not-evaluable` and waits its whole interval.
+
+**Which runner reconciles which attempts.** Each attempt is brought up to date by
+one runner:
+
+- A task loop takes only the attempts of its task.
+- Every other run, the loop and a manual `/autonomous:run` included, takes every
+  attempt except those of a task that a live task loop follows.
+- When a task loop's process no longer exists, the next run takes its task's
+  attempts like any other. A task loop that hangs without dying keeps them until
+  it is stopped; it still answers `--stop-loop --task`.
+
+So a stage that completes in a followed task is finalised, and told, by its task
+loop's notices, not by the loop's.
+
+**Stopping it.**
+
+```text
+/autonomous:loop-stop --task <source>:<id>
+```
+
+```bash
+bun plugins/autonomous/src/run.ts --stop-loop --task <source>:<id>
+```
+
+It asks the live task loop of that task to stop, with the lines and exit codes
+of [Stopping it](#stopping-it). It signals neither the loop nor any other task
+loop. With no live task loop of that task it prints `loop stopped: not running`
+and exits with 2.
+
+**Restarting it.**
+
+```text
+/autonomous:loop-restart --task <source>:<id> [--no-handoff] [--next <m>]
+```
+
+It restarts the live task loop of that task as [Restarting it](#restarting-it)
+restarts the loop, with the arguments that task loop recorded, `--task` among
+them. It asks only the task's questions, unless given `--no-handoff`. The loop
+receives no signal. With no live task loop of that task it prints
+`loop stopped: not running` and
+`start one with /autonomous:loop --apply --task <source>:<id>`, and exits with 2.
+A session that relays a task loop answers its restart line with
+`/autonomous:loop-restart --no-handoff --next <m> --task <source>:<id>`.
+
+**Its directory.** A task loop keeps its own files in
+`<state>/task-loops/<source>-<encoded id>/`, where the encoded id is the task id
+with `encodeURIComponent` applied, because GitHub ids hold `/` and `#`. It holds
+the files the loop keeps in the state directory, with the same contents (see
+[Files](#files)): `loop.lock`, `loop.log`, `loop.notices`, `loop.stuck` and
+`loop.args.json`. The attempts, the run lock and the configuration stay in the
+state directory. The directories of ended task loops are not removed: they keep
+the notices a person may read later.
+
+## Update holds
+
+An update hold is a release's declaration that a person must act before a loop
+moves to it, with the reason. Without it, the loop would restart onto the release
+as soon as it is installed. A pull request adds a hold when its release is one a
+person must act on before loops move to it. A release that needs nothing
+declares nothing.
+
+A release declares holds in `plugins/autonomous/update-holds.json`. The release
+that adds the [QA stage](#the-qa-stage) declares one:
+
+```json
+{
+    "holds": [
+        {
+            "id": "qa-stage",
+            "reason": "QA runs what tasks deliver on this machine and publishes screenshots and videos on their pull requests"
+        }
+    ]
+}
+```
+
+An id is kebab-case and unique in the file, and the reserved id
+`unreadable-holds` is refused. A reason is one non-empty line, and it is what
+the person reads. The id names the hold rather than a version, because
+release-please assigns the version only when the release pull request is cut. A
+later release can drop a hold that no machine is likely to still need.
+
+A hold is pending while the installed copy declares it and the state directory
+does not record its acceptance. The comparison is with the machine, not with the
+copy that runs: after a reboot, Claude Code has already installed the held
+version and a new session loads it. An update check reports every pending hold
+whichever version it runs from. A check that is off, skipped or failed reports
+the pending holds of the copy at its root, the copy that would start, so a start
+with checks off or after a failed check, or a restart during an iteration, still
+asks. An installed copy without the file declares no
+hold: it is a version released before holds existed, which a rollback or a restart
+onto it must still reach. A file that exists and cannot be read or does not
+validate counts as one pending hold, `unreadable-holds`, whose reason says the
+update holds of the copy at the directory it names cannot be read. It is never accepted: an
+unreadable declaration is never taken as permission.
+
+**What a pending hold does.**
+
+- The loop records the held line instead of the restart line and keeps iterating
+  on its version (see [Updating and restarting](#updating-and-restarting)). Only
+  the runner stays there: the stage sessions it launches load the installed copy,
+  so once a held release is installed, by the update check or by the
+  marketplace's own auto-update, their `/autonomous:run` modes are that release's
+  until a person accepts the hold.
+- `--restart-loop` stops at the held line, with `loop restart: waiting for you;
+  nothing stopped` and exit code 2. An off, skipped or failed check with a
+  pending hold prints `autonomous <version> waits for you: <reasons>` before its
+  own line.
+- `/autonomous:loop --apply` and `/autonomous:loop-restart` ask a question
+  before anything else. The runner composes it, and the command asks it verbatim:
+  the header `Update`, a text that names the version that declares them and every pending
+  reason, the option `Use <version>`, whose value is the pending ids joined by
+  `,`, and `Later`, whose value is null. It is the `question` of the
+  `--update-check --json` document.
+- A run shows the held line in its report and asks nothing.
+
+**Accepting.** Only `--update-check --apply --accept-hold <id>[,<id>]...` accepts a
+hold, and a command runs it only on a person's `Use` answer. The loop's process
+and `--no-handoff` never accept. The runner records each pending id it is given
+in `update-holds.accepted.json`, as `{ "accepted": ["<id>", ...] }`, in the state
+directory, whatever the check's outcome, and writes nothing when none of them is pending. Acceptance is per
+machine and per state directory: another machine, or a fresh state directory,
+asks again. An accepted hold is not pending again there.
+
+Update holds replace the "Stop the loop before installing" notes of future
+releases. The upgrade notes of past releases below stay as they are.
+
+### Upgrading to the update check
+
+The update check ships as a minor release. `runner.updateCheckMinutes` is
+optional, so a user's configuration file needs no change (see
+[Optional blocks](#optional-blocks)), and `update-holds.json` ships with no hold.
+
+A loop started before this release runs no update check, and nothing restarts
+it. Restart each running loop by hand once, from a session that has loaded this
+release: run `/reload-plugins` first, or start a new session. A session that
+still holds the previous release starts the loop again without the check.
+
+```text
+/autonomous:loop-stop
+/autonomous:loop --apply
+```
+
+From then on, restarts follow each release. To keep the old behaviour, set
+`runner.updateCheckMinutes` to `0`.
+
+A version from before this release does not know `runner.updateCheckMinutes`
+and rejects a configuration that sets it. Before going back to such a version,
+remove the key from the configuration file.
+
 ## Triage questions mode
 
 ```text
-/autonomous:run --triage-questions [--json]
+/autonomous:run --triage-questions [--task <source>:<id>] [--json]
 ```
 
 Triage questions mode lists the questions of every task that carries
@@ -571,8 +1245,11 @@ does (see [Questions of marked tasks](#questions-of-marked-tasks)). A marked
 task with a question that its source lists without a description (Linear) is
 read for it; when that read fails, the question is listed without one. It runs no
 step, requests no judgement, needs no quota and takes no lock, and it writes
-nothing. It only combines with `--json`: any other flag is a usage error (exit
-1).
+nothing. It only combines with `--json` and `--task`: any other flag is a usage error
+(exit 1). With `--task <source>:<id>` it reads only that task's source and
+lists only that task's questions: its questions when it carries `triage-me`,
+and none otherwise, a task that is not open included. `/autonomous:loop --apply
+--task` runs it so.
 
 The report carries the count of marked tasks read, every question in the order
 of the step, and a `handoff` of at most 4 questions with `remaining`, in the
@@ -655,23 +1332,32 @@ report never carries a handoff.
 ```
 
 A stage ends with a transition: the task's stage label is replaced by the next
-one. There are five, and the stage label the task carries picks the row:
+one, except the last one, which is the merge. There are eight, and the stage
+label the task carries picks the row:
 
-| From          | To                | Asks                                                      |
-| ------------- | ----------------- | --------------------------------------------------------- |
-| `grill-me`    | `proposal`        | The autonomy, on a human's answer                         |
-| `proposal`    | `implement`       | The approval of an `HITL` task; nothing for an `AFK` task |
-| `implement`   | `verify`          | The approval of an `HITL` task; nothing for an `AFK` task |
-| `verify`      | `code-review`     | The approval of an `HITL` task; nothing for an `AFK` task |
-| `code-review` | `external-review` | The approval of an `HITL` task; nothing for an `AFK` task |
+| From              | To                | Asks                                                      |
+| ----------------- | ----------------- | --------------------------------------------------------- |
+| `grill-me`        | `proposal`        | The autonomy, on a human's answer                         |
+| `proposal`        | `implement`       | The approval of an `HITL` task; nothing for an `AFK` task |
+| `implement`       | `verify`          | The approval of an `HITL` task; nothing for an `AFK` task |
+| `verify`          | `code-review`     | The approval of an `HITL` task; nothing for an `AFK` task |
+| `code-review`     | `qa`              | The approval of an `HITL` task; nothing for an `AFK` task |
+| `qa`              | `external-review` | The approval of an `HITL` task; nothing for an `AFK` task |
+| `external-review` | `wrap-up`         | The approval of an `HITL` task; nothing for an `AFK` task |
+| `ready-to-merge`  | none, the merge   | The merge, on a human's answer, whatever the autonomy     |
 
 Transition mode starts the move. It reads the task and, for a task in
 `grill-me`, hands off one question, the task's autonomy. For an `HITL` task in
-`proposal`, `implement`, `verify` or `code-review` it hands off the approval
-question. For an `AFK` task in `proposal`, `implement`, `verify` or `code-review`
-it asks nothing: it applies the
+`proposal`, `implement`, `verify`, `code-review`, `qa` or `external-review` it
+hands off the approval question. For an `AFK` task in `proposal`, `implement`,
+`verify`, `code-review`, `qa` or `external-review` it asks nothing: it applies
+the
 transition itself, reads it back and emits no handoff (see
 [ADR 0004](docs/adr/0004-afk-proposal-transition-needs-no-answer.md)).
+For a task in `ready-to-merge`, `AFK` or `HITL`, it checks the
+[merge guards](#the-merge-guards): when they hold it hands off the
+[merge question](#the-merge-question), and when one fails, or cannot be read, it
+reports it, emits no handoff and exits 3. It merges nothing itself.
 It runs no step, so it needs no quota and no judgement, and it takes no
 [run lock](#the-run-lock): it writes labels, not attempts. A handoff's answer
 comes back through [answer mode](#answer-mode), which does the writing (see
@@ -679,24 +1365,30 @@ comes back through [answer mode](#answer-mode), which does the writing (see
 [grill-me stage](#the-grill-me-stage), the
 [proposal stage](#the-proposal-stage), the
 [implementation stage](#the-implementation-stage), the
-[verification stage](#the-verification-stage) and the code review stage run it
-at their end; it can also be run by hand. Beyond the task's labels it reads the attempts in the state
+[verification stage](#the-verification-stage), the [code review
+stage](#the-code-review-stage), the [QA stage](#the-qa-stage) and the [external
+review stage](#the-external-review-stage) run it at their end, the
+[ready to merge stage](#the-ready-to-merge-stage) at its start; it can also be
+run by hand. Beyond the task's labels it reads the attempts in the state
 directory, to find an attempt of the stage the task is leaving that has not
 persisted yet (see [The persistence receipt](#the-persistence-receipt)). For a
-task in `code-review` it also looks for that attempt's publish receipt (see
-[The publish receipt](#the-publish-receipt)). For a task in `implement`,
-`verify` or `code-review` it also checks, in the task's workspace, that the work
-is finished (see
-[The guards on leaving implement, verify or code-review](#the-guards-on-leaving-implement-verify-or-code-review)).
+task in `code-review`, `qa` or `external-review` it also looks for that
+attempt's publish receipt (see [The publish receipt](#the-publish-receipt)), and
+for a task in `qa` for its QA comment receipt too (see [The QA comment
+receipt](#the-qa-comment-receipt)). For a task in `implement`, `verify`,
+`code-review`, `qa` or `external-review` it also checks, in the task's
+workspace, that the work is finished (see [The guards on leaving implement,
+verify or code-review](#the-guards-on-leaving-implement-verify-or-code-review)).
 It does not check that a stage took place otherwise.
 
 Transition mode can now write: with `--apply`, the `AFK` path adds and removes
 labels itself, as answer mode does for a human's answer.
 
 `--from <stage>` names the stage the caller expects the task to leave:
-`grill-me`, `proposal`, `implement`, `verify` or `code-review`. A task in
-another stage is refused with its labels, and nothing is written. The
-implementation, verification and code review stages pass it, so that a second
+`grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`,
+`external-review` or `ready-to-merge`. A task in another stage is refused with
+its labels, and nothing is written. The implementation, verification, code
+review, QA, external review and ready to merge stages pass it, so that a second
 run after a first that moved the task but lost its read-back cannot move the
 task on out of the stage the first run reached: an `AFK` task moved from
 `implement` to `verify` is refused, not moved to `code-review` without a
@@ -726,8 +1418,19 @@ bun plugins/autonomous/src/run.ts --apply --answer 'transition:linear:DOT-110=AF
 bun plugins/autonomous/src/run.ts --apply --answer 'transition:linear:DOT-121=implement'
 bun plugins/autonomous/src/run.ts --apply --answer 'transition:linear:DOT-121=verify'
 bun plugins/autonomous/src/run.ts --apply --answer 'transition:linear:DOT-121=code-review'
+bun plugins/autonomous/src/run.ts --apply --answer 'transition:linear:DOT-121=qa'
+
 bun plugins/autonomous/src/run.ts --apply --answer 'transition:linear:DOT-121=external-review'
+bun plugins/autonomous/src/run.ts --apply --answer 'transition:linear:DOT-121=wrap-up'
+bun plugins/autonomous/src/run.ts --apply --transition linear:DOT-121 --from ready-to-merge
+bun plugins/autonomous/src/run.ts --apply --answer 'transition:linear:DOT-121=merge@<head commit>'
+bun plugins/autonomous/src/run.ts --apply --answer 'transition:linear:DOT-121=later'
 ```
+
+The transitions into and out of `external-review` have guards of their own (see
+[Entering and leaving external-review](#entering-and-leaving-external-review)),
+and so has the one out of `qa` (see [Leaving qa](#leaving-qa)). The transition
+from `code-review` to `qa` marks nothing: QA runs on the draft pull request.
 
 ### The transition report
 
@@ -740,28 +1443,38 @@ labels after the move, as read back. The outcome is `advance`
 exactly when a handoff is emitted or the transition was applied, and
 `not-evaluable` otherwise, with the reason:
 
-| Reason                                                                                                                                                                                             | When                                                                                                                                                                                                      |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `<source> is not enabled`                                                                                                                                                                          | The source is disabled; no task is read                                                                                                                                                                   |
-| The tracker's error                                                                                                                                                                                | The task cannot be read; the task is null                                                                                                                                                                 |
-| `<source> <id> is in none of grill-me, proposal, implement, verify and code-review (labels [<labels>])`                                                                                            | The task carries none of these stage labels                                                                                                                                                               |
-| `<source> <id> in <stage> has no autonomy: expected one of AFK, HITL`                                                                                                                              | The task in `proposal`, `implement`, `verify` or `code-review` carries no autonomy label                                                                                                                  |
-| `<source> <id> in <stage> has conflicting autonomy [AFK, HITL]: expected one of AFK, HITL`                                                                                                         | The task in `proposal`, `implement`, `verify` or `code-review` carries both autonomy labels                                                                                                               |
-| `<stage> attempt <attempt-id> has no persistence receipt at <path>; persist its <definition or stage summary> with --apply --persist <attempt-id>, or discard the attempt`                         | The task has an open attempt of its stage without a receipt (see below)                                                                                                                                   |
-| Every reason of the guards that holds                                                                                                                                                              | The task is in `implement`, `verify` or `code-review` and its work is not finished (see [The guards on leaving implement, verify or code-review](#the-guards-on-leaving-implement-verify-or-code-review)) |
-| `code-review attempt <attempt-id> has no publish receipt at <path>, so its record is not published; publish it with --apply --publish <attempt-id>, or discard the attempt`                        | The task has an open code review attempt that was never published (see [The publish receipt](#the-publish-receipt))                                                                                       |
-| `code-review attempt <attempt-id> has a findings.json that differs from the one published, so its record is not published; publish it with --apply --publish <attempt-id>, or discard the attempt` | The record changed after its last publication                                                                                                                                                             |
-| The failure of the transition                                                                                                                                                                      | The `AFK` transition was not applied: a label the tracker lacks, a write or a read-back                                                                                                                   |
-| The error of reading the attempts                                                                                                                                                                  | An attempt record in the state directory cannot be read or parsed                                                                                                                                         |
+| Reason                                                                                                                                                                                                                | When                                                                                                                                                                                                                                          |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<source> is not enabled`                                                                                                                                                                                             | The source is disabled; no task is read                                                                                                                                                                                                       |
+| The tracker's error                                                                                                                                                                                                   | The task cannot be read; the task is null                                                                                                                                                                                                     |
+| A reason naming the task and its labels                                                                                                                                                                               | The task carries none of the stage labels transition mode reads: `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa` and `external-review`                                                                                     |
+| `<source> <id> in <stage> has no autonomy: expected one of AFK, HITL`                                                                                                                                                 | The task in `proposal`, `implement`, `verify`, `code-review`, `qa` or `external-review` carries no autonomy label                                                                                                                             |
+| `<source> <id> in <stage> has conflicting autonomy [AFK, HITL]: expected one of AFK, HITL`                                                                                                                            | The task in `proposal`, `implement`, `verify`, `code-review`, `qa` or `external-review` carries both autonomy labels                                                                                                                          |
+| `<stage> attempt <attempt-id> has no persistence receipt at <path>; persist its <definition or stage summary> with --apply --persist <attempt-id>, or discard the attempt`                                            | The task has an open attempt of its stage without a receipt (see below)                                                                                                                                                                       |
+| Every reason of the guards that holds                                                                                                                                                                                 | The task is in `implement`, `verify`, `code-review`, `qa` or `external-review` and its work is not finished (see [The guards on leaving implement, verify or code-review](#the-guards-on-leaving-implement-verify-or-code-review))            |
+| `<stage> attempt <attempt-id> has no publish receipt at <path>, so its record is not published; publish it with --apply --publish <attempt-id>, or discard the attempt`                                               | The task has an open code review or QA attempt that was never published (see [The publish receipt](#the-publish-receipt)); `<stage>` is `code-review` or `qa`                                                                                 |
+| `<stage> attempt <attempt-id> has a findings.json that differs from the one published, so its record is not published; publish it with --apply --publish <attempt-id>, or discard the attempt`                        | The record changed after its last publication; `<stage>` is `code-review` or `qa`                                                                                                                                                             |
+| `qa attempt <attempt-id> has no QA comment receipt at <path>, so its QA comment is not published; publish it with --apply --qa-comment <attempt-id>, or discard the attempt`                                          | The task has an open QA attempt whose QA comment was never published (see [The QA comment receipt](#the-qa-comment-receipt))                                                                                                                  |
+| `qa attempt <attempt-id> has a qa.json that differs from the one its QA comment shows, so its QA comment is not current; publish it with --apply --qa-comment <attempt-id>, or discard the attempt`                   | The record changed after its QA comment was published                                                                                                                                                                                         |
+| `qa attempt <attempt-id> has the failed scenario <id> in its qa.json, so the QA is not finished: a failed scenario is fixed, flaky when no repeat of its reproduction fails, pre-existing, or the attempt is blocked` | The open QA attempt's current `qa.json` holds a scenario whose verdict is `failed`; several are named together, as `the failed scenarios <id>, <id>` (see [Leaving qa](#leaving-qa))                                                          |
+| `qa attempt <attempt-id> has a qa.json that cannot be read, so its verdicts are unknown: <error>`                                                                                                                     | The open QA attempt's current `qa.json` cannot be read or is not a valid record (see [Leaving qa](#leaving-qa))                                                                                                                               |
+| A reason naming the attempt                                                                                                                                                                                           | The task is in `external-review` and its open attempt has no publish receipt, one whose digest is not its record's, or one that is not a quiet round's (see [The publish receipt](#the-publish-receipt))                                      |
+| A reason naming each check                                                                                                                                                                                            | A check of the head commit of the task's pull request has failed (leaving or entering `external-review`), or, on leaving `external-review`, has not ended (see [Entering and leaving external-review](#entering-and-leaving-external-review)) |
+| A reason naming the failure                                                                                                                                                                                           | Marking the pull request ready for review failed on a transition into `external-review`                                                                                                                                                       |
+| The failure of the transition                                                                                                                                                                                         | The `AFK` transition was not applied: a label the tracker lacks, a write or a read-back                                                                                                                                                       |
+| The error of reading the attempts                                                                                                                                                                                     | An attempt record in the state directory cannot be read or parsed                                                                                                                                                                             |
 
-A task in `grill-me`, or an `HITL` task in `proposal`, `implement`, `verify` or
-`code-review`, with no attempt waiting for a receipt and no guard refusing it has
-no reasons and one question in its handoff. An `AFK` task in `proposal`,
-`implement`, `verify` or `code-review` in the same case has no reasons and no
-handoff, and its transition is applied. A task in none of the five stages, from
-a disabled source, unreadable, in `proposal`, `implement`, `verify` or
-`code-review` without a single autonomy, waiting for a receipt, or in
-`implement`, `verify` or `code-review` with unfinished work has no handoff, and
+A task in `grill-me`, or an `HITL` task in `proposal`, `implement`, `verify`,
+`code-review`, `qa` or `external-review`, with no attempt waiting for a receipt
+and no guard refusing it has no reasons and one question in its handoff. An
+`AFK` task in `proposal`, `implement`, `verify`, `code-review`, `qa` or
+`external-review` in the same case has no reasons and no handoff, and its
+transition is applied. A task in none of the eight stages, from a disabled
+source, unreadable, in `proposal`, `implement`, `verify`, `code-review`, `qa` or
+`external-review` without a single autonomy, waiting for a receipt, or in
+`implement`, `verify`, `code-review`, `qa` or `external-review` with unfinished
+work,
+or refused for a check, has no handoff, and
 nothing is written. The task is null for a disabled source and for an unreadable
 task, and filled in for the other reasons.
 The exit codes are in [Exit codes](#exit-codes). A configuration that cannot be
@@ -829,19 +1542,13 @@ task: linear DOT-110 → "Grill-me stage" → labels [work, HITL, grill-me]
 handoff: {"questions":[{"id":"transition:linear:DOT-110","step":"transition", …}],"remaining":0}
 ```
 
-For a task that is in none of the five stages, the text report names the
-reason and carries no handoff line:
+For a task that is in none of the eight stages, such as one in `wrap-up`, the
+text report names the task and its labels as the reason and carries no handoff
+line.
 
-```text
-autonomous transition — started 2026-11-01T09:00:00.000Z
-outcome: not-evaluable
-task: linear DOT-110 → "Grill-me stage" → labels [personal, AFK, external-review]
-reasons:
-  - linear DOT-110 is in none of grill-me, proposal, implement, verify and code-review (labels [personal, AFK, external-review])
-```
-
-For an `AFK` task in `proposal`, `implement`, `verify` or `code-review` whose
-transition was applied, the text report adds a line `applied: true` after the outcome, and carries no handoff line. In
+For an `AFK` task in `proposal`, `implement`, `verify`, `code-review`, `qa` or
+`external-review` whose transition was applied, the text report adds a line
+`applied: true` after the outcome, and carries no handoff line. In
 the JSON document `applied` is `true` and `handoff` is null:
 
 ```text
@@ -877,8 +1584,8 @@ grill does not change it.
 
 ### The approval question
 
-An `HITL` task in `proposal`, `implement`, `verify` or `code-review` gets the
-approval question instead.
+An `HITL` task in `proposal`, `implement`, `verify`, `code-review`, `qa` or
+`external-review` gets the approval question instead.
 It has the same id shape and step as the transition question,
 `transition:<source>:<task>` and `transition`, a single choice, and the same
 header rule with `approval` in place of `autonomy`. The text has two lines. For
@@ -906,51 +1613,69 @@ Labels: [<labels on the task>]
 For a task in `code-review`:
 
 ```text
-<source> <taskId> "<title>": the code review is ready. Approve it to move the task to external-review?
+<source> <taskId> "<title>": the code review is ready. Approve it to move the task to qa?
 Labels: [<labels on the task>]
 ```
 
+For a task in `qa`:
+
+```text
+<source> <taskId> "<title>": the QA is ready. Approve it to move the task to external-review?
+Labels: [<labels on the task>]
+```
+
+For a task in `external-review`, the question asks to approve the external
+review and move the task to `wrap-up`.
+
 Its options are `Approve`, with the next stage as its value, `implement`,
-`verify`, `code-review` or `external-review`, and the description
-`Move the task to <next stage>`,
+`verify`, `code-review`, `qa`, `external-review` or `wrap-up`, and the
+description `Move the task to <next stage>`,
 and `Later`, with a null value and the description `Leave the task in <stage>`,
 the stage the task is in. It never asks for autonomy or scope. The mode writes
 nothing for this question: the task stays in its stage until the answer comes
-back. For a task in `implement`, `verify` or `code-review` the question is
-emitted only once the
+back. For a task in `implement`, `verify`, `code-review`, `qa` or
+`external-review` the question is emitted only once the
 [guards](#the-guards-on-leaving-implement-verify-or-code-review) pass, so the
-human is never asked to approve unfinished work. For a task in `code-review` it
-is emitted only once the [publish receipt](#the-publish-receipt) holds too.
+human is never asked to approve unfinished work. For a task in `code-review`,
+`qa` or `external-review` it is emitted only once the [publish
+receipt](#the-publish-receipt) holds too, and for a task in `qa` the [QA comment
+receipt](#the-qa-comment-receipt) as well.
 
 ### The transition answer
 
 The answer is a single `AFK` or `HITL` for a task in `grill-me`, a single
 `implement` for a task in `proposal`, a single `verify` for a task in
-`implement`, a single `code-review` for a task in `verify`, and a single
-`external-review` for a task in `code-review`. It is passed to answer mode as
+`implement`, a single `code-review` for a task in `verify`, a single `qa` for a
+task in `code-review`, a single `external-review` for a task in `qa`, a
+single `wrap-up` for a task in `external-review`, and a single
+`merge@<head commit>` or `later` for a task in `ready-to-merge` (see
+[Merging](#merging)). It is passed to answer mode as
 `--apply --answer 'transition:<source>:<task>=<value>'`. Answer mode reads the
 task again to know which row it answers, validates the value and reports one
 status for it:
 
-| Status     | When                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `applied`  | The transition was written and read back                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `skipped`  | The task, read again, carries none of the five stages or no longer the one the value answers, such as `AFK` for a task in `proposal`. Nothing is written                                                                                                                                                                                                                                                                                                            |
-| `rejected` | The value is not a single `AFK`, `HITL`, `implement`, `verify`, `code-review` or `external-review`, the id is malformed, the source is unknown or disabled, an open attempt of the stage the task is leaving has no persistence receipt, an open code review attempt has no current publish receipt, a task in `proposal`, `implement`, `verify` or `code-review` has no single autonomy, or the guards on leaving `implement`, `verify` or `code-review` refuse it |
-| `failed`   | The task or the attempts cannot be read, the tracker lacks the label the transition adds (the detail names `--bootstrap-labels`; nothing is written), or a write or a read-back fails                                                                                                                                                                                                                                                                               |
+| Status     | When                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `applied`  | The transition was written and read back                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `skipped`  | The task, read again, carries none of the eight stages or no longer the one the value answers, such as `AFK` for a task in `proposal`. Nothing is written                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `rejected` | The value is not a single `AFK`, `HITL`, `implement`, `verify`, `code-review`, `qa` or `external-review` (or, for a task in `ready-to-merge`, a single `merge@<head commit>` or `later`), the id is malformed, the source is unknown or disabled, an open attempt of the stage the task is leaving has no persistence receipt, an open code review or QA attempt has no current publish receipt, an open QA attempt has no current QA comment receipt, an open external review attempt has no current publish receipt of a quiet round, a task in `proposal`, `implement`, `verify`, `code-review`, `qa` or `external-review` has no single autonomy, the guards on leaving `implement`, `verify`, `code-review`, `qa` or `external-review` refuse it, or a check of the head commit refuses a transition that enters or leaves `external-review` |
+| `failed`   | The task or the attempts cannot be read, the tracker lacks the label the transition adds (the detail names `--bootstrap-labels`; nothing is written), a write or a read-back fails, or a step of the merge fails (see [Merging](#merging))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
-`Later` has a null value, which the command never passes back, so it writes
-nothing and the task stays in its stage. A task in `proposal` or `implement`
+The approval question's `Later` has a null value, which the command never passes
+back, so it writes nothing and the task stays in its stage. The merge question's
+`Later` has the value `later` and is passed back (see [Answering Later](#answering-later)). A task in `proposal` or `implement`
 whose autonomy is missing or in conflict is not transitioned: the answer is
-`rejected` with the reason transition mode gives. A `verify`, `code-review` or
-`external-review` answer for a task whose work is unfinished is `rejected` too,
+`rejected` with the reason transition mode gives. A `verify`, `code-review`,
+`qa`, `external-review` or `wrap-up` answer for a task whose work is unfinished
+is `rejected` too,
 because the guards run again when the answer arrives: the workspace may have
 changed since the question was asked. Its detail is
 `<stage> is not finished: <reason>; <reason>`, where `<stage>` is `implement`,
-`verify` or `code-review`, with every reason of the guards that holds (see
+`verify`, `code-review`, `qa` or `external-review`, with every reason of the
+guards that holds (see
 [The guards on leaving implement, verify or code-review](#the-guards-on-leaving-implement-verify-or-code-review)).
-An `implement`, `verify`, `code-review` or `external-review` answer for an `AFK`
-task is applied, because the human approving is enough.
+An `implement`, `verify`, `code-review`, `qa`, `external-review` or `wrap-up`
+answer for an `AFK` task is applied, because the human approving is enough.
 
 When a transition is applied and read back, and the task has an open attempt of
 the stage being left (the same lookup as for the persistence receipt),
@@ -971,19 +1696,24 @@ proposal's.
 `answer` is the labels answered and `at` the time the file is written, after
 the read-back. `by` says who moved the task: `human` for an answer applied by
 answer mode, `agent` for the `AFK` path of transition mode, which records
-`["implement"]`, `["verify"]`, `["code-review"]` or `["external-review"]`. `by` is optional: a record without it, as every grill-me record
+`["implement"]`, `["verify"]`, `["code-review"]`, `["qa"]`,
+`["external-review"]` or `["wrap-up"]`. `by` is optional: a record without it,
+as every grill-me record
 written before it existed, still parses, and any other value is rejected. A
 failure to write the file is added to the answer's detail, or to the report's
 reasons on the `AFK` path, and leaves the transition applied. A task with no
-open attempt, such as one transitioned by hand, leaves no file. `Later` leaves
-none either. The [logbook entry](#the-logbook) reads it for its header.
+open attempt, such as one transitioned by hand, leaves no file. The approval
+question's `Later` leaves none either. The answer `later` of the merge question
+leaves one, in the open ready-to-merge attempt, with its time (see
+[Answering Later](#answering-later)), and an applied merge writes its record there
+too, after the task is closed. The [logbook entry](#the-logbook) reads it for its header.
 
 The transition runs in phases, and reads the task back after each write phase:
 
 1. **Check.** The tracker must have the labels the transition adds, the
    answered autonomy and `proposal` for a grill, `implement` for a proposal,
-   `verify` for an implementation, `code-review` for a verification,
-   `external-review` for a code review, as in
+   `verify` for an implementation, `code-review` for a verification, `qa` for a
+   code review, `external-review` for a QA, `wrap-up` for an external review, as in
    [Labels the tracker lacks](#labels-the-tracker-lacks): one listing, Linear
    in any scope, GitHub in the task's repository, Beads unchecked. This happens
    before any write.
@@ -1005,8 +1735,9 @@ reads without `proposal` for at least 8 s after it acknowledged the write.
 
 Labels are added before any is removed. The transition removes only the stage it
 leaves and, for a grill, the autonomy labels the answer replaces. The
-transitions out of `proposal`, `implement`, `verify` and `code-review` touch no
-autonomy label. It never removes scope, `taken`, an alias
+transitions out of `proposal`, `implement`, `verify`, `code-review`, `qa` and
+`external-review` touch no autonomy label, and the merge touches none either. It never removes scope, `taken`, an
+alias
 or any other label: a Beads task that carries `nazaries`, `work` and `grill-me`
 ends with `nazaries`, `work`, the answered autonomy and `proposal`, and one that
 carries `personal`, `AFK` and `proposal` ends with `personal`, `AFK` and
@@ -1014,7 +1745,8 @@ carries `personal`, `AFK` and `proposal` ends with `personal`, `AFK` and
 `personal`, `HITL` and `verify`; one that carries `personal`, `HITL` and
 `verify` ends with `personal`, `HITL` and `code-review`; and one that carries
 `personal`, `HITL` and `code-review` ends with `personal`, `HITL` and
-`external-review`. This is the first exception to the rule that the loop never removes
+`external-review`; and one that carries `personal`, `HITL` and `external-review`
+ends with `personal`, `HITL` and `wrap-up`. This is the first exception to the rule that the loop never removes
 a label; the second is `taken`, and the third is `triage-me`, removed by
 `label-triage` and its answers.
 
@@ -1040,17 +1772,17 @@ outcome: advance
 Answering a task that has moved on is `skipped`, with the detail
 `already moved on: stage [proposal]`. A `grill-me` answer to the transition
 question is `rejected`, with `invalid for the transition: expected one of AFK,
-HITL, implement, verify, code-review, external-review`. A task carrying both `grill-me` and `proposal`, left so by a
+HITL, implement, verify, code-review, external-review, wrap-up`. A task carrying both `grill-me` and `proposal`, left so by a
 cut-short transition, is treated as being in `grill-me`: answering its autonomy
 completes the move, and an `implement` answer is `skipped`.
 
 ### The persistence receipt
 
 A stage must persist what it saves before it moves the task: a grill its
-definition and stage summary, a proposal, an implementation, a verification and
-a code review their stage summary. When the task has an open attempt of the
-stage it is leaving, `grill-me`, `proposal`, `implement`, `verify` or
-`code-review`, transition mode and
+definition and stage summary, a proposal, an implementation, a verification, a
+code review, a QA and an external review their stage summary. When the task has
+an open attempt of the stage it is leaving, `grill-me`, `proposal`, `implement`,
+`verify`, `code-review`, `qa` or `external-review`, transition mode and
 the transition answer both look for that attempt's persistence
 receipt, `persisted.json`, which [persist mode](#persist-mode) writes in the
 attempt's directory. They read the attempts in the state directory, take no run
@@ -1059,8 +1791,9 @@ lock and write nothing for this check. An attempt is open when it is `pending`,
 attempts of the task at the stage it is leaving count: the row's `from`.
 
 - Without the receipt, transition mode reports `not-evaluable`, exits 3, emits
-  no handoff and, for an `AFK` task in `proposal`, `implement`, `verify` or
-  `code-review`, applies nothing. Its reason names the attempt and the path where the receipt
+  no handoff and, for an `AFK` task in `proposal`, `implement`, `verify`,
+  `code-review`, `qa` or `external-review`, applies nothing. Its reason names the
+  attempt and the path where the receipt
   is expected, as in the table of
   [The transition report](#the-transition-report).
 - Without the receipt, the answer is `rejected`, with the same text as its
@@ -1084,7 +1817,7 @@ reasons:
 ```
 
 The check comes after the task is read and found in `grill-me`, `proposal`,
-`implement`, `verify` or `code-review`, and before the
+`implement`, `verify`, `code-review`, `qa` or `external-review`, and before the
 [publish receipt](#the-publish-receipt), the autonomy check and the
 [guards](#the-guards-on-leaving-implement-verify-or-code-review). A task that has moved on
 is reported as such, and invalid answer values, disabled sources and unreadable
@@ -1093,12 +1826,14 @@ tasks are reported before it, whatever the attempts hold. In the
 persist mode, which is step 4. In the
 [proposal session](#what-the-session-does-1), in the
 [implementation session](#what-the-orchestrator-does), in the verification
-session and in the code review session it also comes after persist mode.
+session, in the code review session, in the QA session and in the external
+review session it also comes after persist mode.
 
 ### The publish receipt
 
-A code review publishes its findings before it moves the task. When the task is
-in `code-review` and has an open attempt of that stage, transition mode and the
+A code review publishes its findings before it moves the task, and so do a QA
+and an external review. When the task is in `code-review`, `qa` or
+`external-review` and has an open attempt of that stage, transition mode and the
 transition answer look for that attempt's publish receipt, `published.json`,
 in the attempt's directory. It holds the digest of the exact `findings.json`
 that was published. The check reads the files, takes no run lock and writes
@@ -1119,19 +1854,49 @@ nothing.
 - When the task has several open attempts, the first not published is named.
 
 The persistence receipt is checked first, then the publish receipt, then the
-autonomy and the guards. Only `code-review` attempts have a publish receipt: a
-`verify` attempt needs none.
+autonomy and the guards. Only `code-review`, `qa` and `external-review` attempts
+have a publish receipt: a `verify` attempt needs none. For `external-review` the
+receipt
+must also be a quiet round's: its `quiet` field is true (see
+[Publish mode for an external review](#publish-mode-for-an-external-review)).
+
+### The QA comment receipt
+
+A QA publishes its QA comment before it moves the task. When the task is in
+`qa` and has an open attempt of that stage, transition mode and the transition
+answer look for that attempt's QA comment receipt, `qa-published.json`, in the
+attempt's directory, which [QA comment mode](#qa-comment-mode) writes. It holds
+the attempt id, the pull request, the URL of the QA comment, the digest of the
+exact `qa.json` that was published and the time. The check reads the files,
+takes no run lock and writes nothing, and it comes after the publish receipt.
+
+- Without the receipt, transition mode reports `not-evaluable`, exits 3, emits
+  no handoff and, for an `AFK` task, applies nothing. Its reason names the
+  attempt and the path where the receipt is expected, and says its QA comment is
+  not published.
+- When `qa.json` has changed since, or can no longer be read, the digest differs
+  and the reason says the attempt's `qa.json` differs from the one its QA comment
+  shows, so the comment is not current. QA comment mode edits no published
+  comment: for a changed record it changes nothing and exits 3 (see
+  [Idempotence](#idempotence)).
+- Without a current receipt, the answer is `rejected`, naming the attempt.
+- A task with no open attempt of the stage, such as one moved on by hand, is
+  transitioned without this check. Attempts that are not open are skipped.
+- A QA skip's short comment has a receipt like any other (see
+  [A QA skip](#a-qa-skip)).
 
 ### The guards on leaving implement, verify or code-review
 
-A task leaves `implement`, `verify` or `code-review` only with its work
-finished. Transition mode and the transition answer both refuse a task in one of
-them while, in the task's workspace, the change the stage works on has an unchecked
+A task leaves `implement`, `verify`, `code-review`, `qa` or `external-review`
+only with its work finished. Transition mode and the transition answer both
+refuse a task
+in one of them while, in the task's workspace, the change the stage works on has an unchecked
 task, the working tree has uncommitted changes, or the branch has commits its
-remote branch lacks. The three guards are the same for the three stages: the
-verification and the code review check no task box of their own, but a task left
+remote branch lacks. The three guards are the same for the five stages: the
+verification, the code review, the QA and the external review check no task box
+of their own, but a task left
 unchecked by hand is unfinished work, and a fix left uncommitted or unpushed is
-what the guards exist to catch. The guards run for those three stages only:
+what the guards exist to catch. The guards run for those five stages only:
 leaving `grill-me` or `proposal` runs no command. They come after the receipt and the autonomy checks, and before the
 approval question is emitted or anything is written, so an `HITL` human is never
 asked to approve unfinished work. Answer mode runs them again when the answer
@@ -1168,7 +1933,9 @@ In transition mode each reason is one entry of the report's reasons: the outcome
 is `not-evaluable`, the report carries no handoff, nothing is written, and the
 process exits 3. In answer mode the answer is `rejected`, with the detail
 `<stage> is not finished: <reason>; <reason>` with `<stage>` being `implement`,
-`verify` or `code-review`, and the task keeps its stage. For a task whose change has 11 of 12 tasks checked and an uncommitted change:
+`verify`, `code-review`, `qa` or `external-review`, and the task keeps its
+stage. For a task whose change has 11 of 12 tasks checked and an uncommitted
+change:
 
 ```text
 autonomous transition — started 2026-11-16T10:00:00.000Z
@@ -1179,14 +1946,86 @@ reasons:
   - the working tree has 1 uncommitted change
 ```
 
+### Entering and leaving external-review
+
+The transition into `external-review` and the one out of it have checks of
+their own, run by transition mode and again by the transition answer.
+
+**Entering.** Any transition whose next stage is `external-review`, which is the
+transition out of `qa`, runs two things before it writes any label, whichever
+stage the task leaves: the check
+guard, then the marking. The pull request is the open pull request of the
+workspace branch of the task's latest attempt record, as the guards find the
+workspace.
+
+- The check guard refuses the task when a check of the pull request's head
+  commit has failed, and names each failed check. A check that has not ended
+  does not refuse it, and a review bot's check run is not a check of the pull
+  request. An `AFK` QA runs its transition seconds after its last push,
+  when CI has not ended, so refusing a running check would block it every time;
+  a check that fails after the transition is a finding of the reviewer `ci` in
+  the first round (see [The reported findings](#the-reported-findings)).
+- The marking marks the pull request ready for review. A pull request that is
+  already ready is left as it is.
+
+When either fails, nothing is written, the transition is reported as not
+applied (exit 3 in transition mode) and running it again repeats both. A task
+whose workspace this machine does not hold, because it has no attempt record in
+the state directory, is transitioned without the marking, and the report says
+so; the wait marks the pull request ready on the machine that holds the
+workspace (see [The wait](#the-wait)).
+
+**Leaving.** The transition from `external-review` to `wrap-up` refuses the task
+on the guards of a task in `code-review` (see
+[The guards on leaving implement, verify or code-review](#the-guards-on-leaving-implement-verify-or-code-review)),
+and also when:
+
+- an open attempt of the stage has no publish receipt, has one whose digest is
+  not its record's, or has one that is not a quiet round's;
+- a check of the head commit has failed or has not ended.
+
+Every reason that holds is reported, and nothing is written. An `AFK` task is
+transitioned without a question and an `HITL` task on the human's approval; a
+task whose autonomy is missing or in conflict is not transitioned. When the
+tracker lacks the label `wrap-up`, nothing is written and the report names
+`--bootstrap-labels`.
+
+### Leaving qa
+
+The transition from `qa` to `external-review` refuses the task on the guards of a
+task in `code-review` (see
+[The guards on leaving implement, verify or code-review](#the-guards-on-leaving-implement-verify-or-code-review)),
+and also when an open attempt of the stage has no publish receipt, has one whose
+digest is not its `findings.json`'s, has no QA comment receipt or has one whose
+digest is not its `qa.json`'s (see [The publish receipt](#the-publish-receipt)
+and [The QA comment receipt](#the-qa-comment-receipt)). Every reason that holds
+is reported, nothing is written and the pull request stays a draft. An `AFK`
+task is transitioned without a question and an `HITL` task on the human's
+approval; a task whose autonomy is missing or in conflict is not transitioned.
+When the tracker lacks the label `external-review`, nothing is written and the
+report names `--bootstrap-labels`.
+
+With a current QA comment receipt, the transition also refuses the task, whatever
+its autonomy, while the attempt's `qa.json` holds a scenario whose verdict is
+`failed`, naming the attempt and each failed scenario, or while that `qa.json`
+cannot be read as a valid record. A failed scenario ends `passed` after its fix,
+`flaky` when no repeat of its reproduction fails, `pre-existing`, or blocks the
+attempt: it never leaves `qa` as `failed`. A `flaky` scenario does not stop
+the transition.
+
+A task with no open attempt of the stage is transitioned without the receipt
+checks. The transition then runs the check guard and marks the pull request
+ready for review, as for any transition into `external-review` (see
+[Entering and leaving external-review](#entering-and-leaving-external-review)).
+
 ## Persist mode
 
 ```text
 /autonomous:run --apply --persist <attempt-id> [--json]
 ```
 
-Persist mode saves what a grill-me, proposal, implementation, verification or
-code review attempt produced.
+Persist mode saves what a grill-me, proposal, implementation, verification, code
+review, QA or external review attempt produced.
 What it saves depends on the attempt's stage:
 
 | Stage         | Requires                               | Writes                                                                       |
@@ -1196,13 +2035,17 @@ What it saves depends on the attempt's stage:
 | `implement`   | `stage-summary.md`                     | The stage summary as a comment; the description is never touched             |
 | `verify`      | `stage-summary.md`                     | The stage summary as a comment; the description is never touched             |
 | `code-review` | `stage-summary.md`                     | The stage summary as a comment; the description is never touched             |
+| `qa`          | `stage-summary.md`                     | The stage summary as a comment; the description is never touched             |
+
+| `external-review` | `stage-summary.md` | The stage summary as a comment; the description is never touched |
 
 It reads what it wrote back and writes a receipt. It runs no step, so it needs
 no quota and no judgement: it loads the configuration and builds the trackers,
 nothing more. The [grill-me session](#what-the-session-does) runs it as step 4
 of its closing, and the [proposal session](#what-the-session-does-1), the
-[implementation session](#what-the-orchestrator-does), the verification session
-and the code review session in theirs; it can also be run from a shell, for instance to persist again after a
+[implementation session](#what-the-orchestrator-does), the verification session,
+the code review session, the QA session and the external review session in
+theirs; it can also be run from a shell, for instance to persist again after a
 failure. Quote a GitHub attempt id, because the task id
 contains `#`:
 
@@ -1230,20 +2073,24 @@ hold:
 - the attempt has a record, which can be read;
 - the attempt is open: `pending`, `created`, `started` or `retained`. A
   `completed`, `aborted` or `discarded` attempt is refused;
-- the attempt's stage is `grill-me`, `proposal`, `implement`, `verify` or
-  `code-review`; an attempt of the `test` stage is refused, with the reason
-  `attempt <attempt-id> is a test attempt: persist mode takes only grill-me, proposal, implement, verify and code-review attempts`;
+- the attempt's stage is `grill-me`, `proposal`, `implement`, `verify`,
+  `code-review`, `qa` or `external-review`; an attempt of the `test` stage is
+  refused, with the reason `attempt <attempt-id> is a test attempt: persist mode
+  takes only grill-me, proposal, implement, verify, code-review, qa and
+  external-review attempts`;
 - the attempt's source is enabled;
 - the attempt's directory holds the files its stage requires (see the table
   above), and none is empty or only whitespace. The agent writes them; a reason
   names each file that is missing or empty. A proposal, implementation,
-  verification or code review attempt's missing `definition.md` is not a reason.
+  verification, code review, QA or external review attempt's missing
+  `definition.md` is not a reason.
 
 ### What it writes
 
 For a `grill-me` attempt, in this order, stopping at the first failure. A
-`proposal`, `implement`, `verify` or `code-review` attempt takes steps 1, 3 and
-4 and skips step 2: it reads the task, posts its comment and writes its receipt.
+`proposal`, `implement`, `verify`, `code-review`, `qa` or `external-review`
+attempt takes steps 1, 3 and 4 and skips step 2: it reads the task, posts its
+comment and writes its receipt.
 
 1. **Read.** The task is read again, right before the write, so a description
    edited while the grill ran is the one that is spliced.
@@ -1285,7 +2132,10 @@ For a `grill-me` attempt, in this order, stopping at the first failure. A
    verification attempt
    `autonomous · verify · <attempt-id> · stage summary saved`, and for a code
    review attempt
-   `autonomous · code-review · <attempt-id> · stage summary saved`. For all of
+   `autonomous · code-review · <attempt-id> · stage summary saved`, for a QA
+   attempt `autonomous · qa · <attempt-id> · stage summary saved`, and for an
+   external review attempt
+   `autonomous · external-review · <attempt-id> · stage summary saved`. For all of
    them but the grill, the comment is the header, a blank line and the stage summary, and the comment is
    the only thing written to the task.
 4. **The receipt.** `persisted.json` is written in the attempt's directory,
@@ -1408,8 +2258,9 @@ With `--json` the report is one document identified by
 | `receipt`   | The path of `persisted.json` once written, otherwise `null`                                                                          |
 | `config`    | `{ path, error }`, only when the configuration could not be loaded                                                                   |
 
-For a proposal, an implementation, a verification or a code review attempt the
-description is never written: the `description:` line reads `not written` and, in the JSON document, `written.description` and
+For a proposal, an implementation, a verification, a code review, a QA or an
+external review attempt the description is never written: the `description:`
+line reads `not written` and, in the JSON document, `written.description` and
 `readBack.description` are false, in a report whose outcome is still `advance`.
 
 `existing` means an earlier run posted the comment, so this one posted none and
@@ -1611,7 +2462,12 @@ stage may add sections of its own:
 `none` is fine for Decisions or Assumptions. The proposal prompt adds the
 section `### Proposal`, naming the OpenSpec change and its files, and the
 implementation prompt the section `### Implementation`, listing the tasks of the
-change done and the commits by subject. The grill-me prompt asks the agent
+change done and the commits by subject. The QA prompt adds the section `### QA`,
+with the commit tested, the scenarios by verdict, each flaky one named, what was
+skipped and why, the findings by outcome and the URL of the attempt's QA comment,
+and no capture of
+its own (see [The QA comment](#the-qa-comment)). The grill-me prompt asks the
+agent
 to mark each decision as the agent's or the human's and to link the stage
 summary from Next stage without repeating it. Code checks the body and does not
 check who took a decision. It rejects the body, and publishes nothing, when:
@@ -1651,11 +2507,12 @@ is not recorded:
   the run, in UTC, and the duration;
 - `answered <labels>`, from `transition.json`; when the record says the agent
   moved the task, as the `AFK` path of the proposal, the implementation and the
-  verification and code review stages does, the text is
+  verification, code review, QA and external review stages does, the text is
   ``moved to `implement` by the agent, with no answer`` instead, or
   ``moved to `verify` …`` for an implementation,
   ``moved to `code-review` …`` for a verification, or
-  ``moved to `external-review` …`` for a code review;
+  ``moved to `qa` …`` for a code review, ``moved to `external-review` …`` for a
+  QA, or ``moved to `wrap-up` …`` for a quiet external review;
 - the commits made on the branch since the start, as short ids, or `no commits`.
   The empty commit pull-request mode adds is not counted. The count is an
   approximation by time: a commit made by hand in the worktree during the
@@ -1693,8 +2550,9 @@ publishes no entry when it exists.
 Log mode publishes the attempt's [logbook entry](#the-logbook). It runs no step.
 The [grill-me session](#what-the-session-does) runs it as step 8 of its closing,
 after pull-request mode, the [proposal session](#what-the-session-does-1), the
-[implementation session](#what-the-orchestrator-does) and the verification
-session in theirs, and it can be run from a shell, for instance again
+[implementation session](#what-the-orchestrator-does), the verification session
+and the [QA session](#how-a-qa-closes) in theirs, and it can be run from a
+shell, for instance again
 after a rejected body. These are usage errors (exit 1):
 
 - `--log` without `--apply`;
@@ -1712,6 +2570,14 @@ A failed publish or read-back leaves no receipt.
 Running it again after success publishes nothing new, reports `existing` and
 writes the receipt only if it is missing. A stage that is not registered is a
 reason too: the entry's heading needs the stage's emoji.
+
+For a `qa` attempt, log mode also rejects the entry, publishing nothing and
+reporting the rule, when the body does not hold the URL that `qa-published.json`
+records for the QA comment, or when the attempt has a recorded transition and no
+`qa-published.json`. The QA comment is therefore published first, so the entry
+can link to it (see [The QA comment receipt](#the-qa-comment-receipt)). An
+attempt with neither, a [blocked QA](#a-blocked-afk-qa) whose QA comment mode
+failed, has its entry published without the link.
 
 ### The log report
 
@@ -1764,11 +2630,18 @@ that names the limit of 300 and no receipt. The exit codes are in
 ```
 
 Publish mode publishes a code review attempt's findings on its pull request as
-[finding threads](#finding-threads) and brings its [walkthrough](#the-walkthrough)
-up to date. It runs no step, so it needs no quota and no judgement. The
+[finding threads](#finding-threads) and brings its
+[walkthrough](#the-walkthrough) up to date. For a QA attempt it publishes the
+findings only (see [Publish mode for a QA](#publish-mode-for-a-qa)). For an
+external review attempt it answers the threads its record
+links to and, in a quiet round, settles them (see
+[Publish mode for an external review](#publish-mode-for-an-external-review)). It
+runs no step, so it needs no quota and no judgement. The
 [code review session](#what-the-orchestrator-does-when-it-closes-1) runs it right
-after the checks pass, and again at the end of each human round; it can also be
-run from a shell, for instance to publish again after a failure. Quote a GitHub
+after the checks pass, and again at the end of each human round, and the [QA
+session](#how-a-qa-closes) runs it before it publishes the QA comment, and the
+[external review session](#how-a-round-ends) runs it before it persists; it can
+also be run from a shell, for instance to publish again after a failure. Quote a GitHub
 attempt id, because the task id contains `#`:
 
 ```bash
@@ -1794,8 +2667,9 @@ hold, checked in this order:
 
 - the attempt has a record, which can be read, and is open (`pending`,
   `created`, `started` or `retained`);
-- the attempt's stage is `code-review`; a `verify` attempt is refused, with a
-  reason that says publish mode publishes `code-review` attempts only;
+- the attempt's stage is `code-review`, `qa` or `external-review`; a `verify`
+  attempt is refused, with a reason that says publish mode publishes
+  `code-review`, `qa` and `external-review` attempts only;
 - the attempt's directory holds `findings.json`, and it is a valid record (see
   [The findings record](#the-findings-record)); the report names
   the file and each field at fault, and its `attempt` is the one named;
@@ -1857,8 +2731,9 @@ replied is not replied again, so running it twice posts nothing the second time
 and exits 0, and a run cut short after the review resolves its threads on the
 next run without a second review.
 
-It touches only the threads a code review published, those addressed to code
-review and those the record links to. A thread of another reviewer, such as an
+It touches only the threads a code review published, those addressed to the
+attempt's stage and those the record links to, and, in a quiet round of an
+external review, the threads that round answered. A thread of another reviewer, such as an
 open CodeRabbit thread no entry links to, is never replied to, resolved or
 unresolved.
 
@@ -1935,6 +2810,394 @@ With `--json` it is one document identified by `schema: "autonomous.publish.v1"`
 | `config`      | `{ path, error }`, only when the configuration could not be loaded                                                                                                    |
 
 The exit codes are in [Exit codes](#exit-codes).
+
+### Publish mode for a QA
+
+Publish mode accepts a `qa` attempt as well, with the same requirements as for
+a code review: an open attempt, a valid `findings.json`, an open pull request
+and no unpushed commit. It publishes the record as it publishes a code review's:
+the same surviving findings, thread states, comment format, markers, anchoring,
+single review per round, idempotency and receipt. It differs in seven things:
+
+- A QA finding's folded trace holds its reproduction: the scenario's id, its
+  steps and the commit it failed on.
+- A QA publishes no walkthrough.
+- A finding that fails the same on the base is published as a deferred finding
+  whose status line says `pre-existing` and names its follow-up task. Its thread
+  is resolved when the follow-up task was created and open when it is only
+  proposed.
+- The record links one entry to every open thread that carries `for=qa`, naming
+  the scenario of the QA plan that tried it. When one has no entry, publish mode
+  publishes nothing and names each thread. It answers each linked thread with a
+  reply that says how: the scenario, its verdict and the fixing commit when there
+  is one. It resolves the thread when its entry is accounted for (fixed, with its
+  commit; refuted, because its scenario passed with QA evidence; dismissed, with a
+  reason; or deferred to a created follow-up task) and leaves it open when the
+  entry is blocked, a doubt, refuted with a `flaky` scenario, or deferred to a
+  follow-up task only proposed. A `flaky` scenario's failure was seen once, so
+  its reply names the proposed follow-up task, which the entry's scenario holds
+  in `followUp`; an entry linked to such a thread without it publishes nothing.
+- A record that passes a finding on to any stage publishes nothing, and the
+  report names the entry and the destination. A QA fixes a finding, is blocked
+  by it, or defers it to a follow-up task.
+- A record that holds a doubt whose scenario's verdict is `failed` publishes
+  nothing, and the report names the entry and the scenario: a failed scenario is
+  a finding, never a doubt.
+- A record that defers a surviving finding publishes nothing unless the entry
+  names the scenario that tried it and that scenario ended `passed`, `flaky`
+  or `pre-existing`; the report names the entry, the scenario and its verdict.
+  A refuted finding is not concerned.
+
+An entry that is not published, and linked to a thread, is answered as for a
+code review (see
+[A linked entry that is not published](#a-linked-entry-that-is-not-published)).
+
+### Publish mode for an external review
+
+Publish mode accepts an `external-review` attempt as well, with the same
+requirements as for a code review: an open attempt, a valid `findings.json`, an
+open pull request and no unpushed commit. What it does differs, because the
+threads belong to review bots and to people, who must be able to answer before
+anything closes (see
+[ADR 0009](docs/adr/0009-external-review-runs-as-bounded-rounds-outside-the-wait.md)).
+
+A round that acted:
+
+- Each entry the record links to a thread is answered in that thread, with the
+  entry's state and reason under a hidden `autonomous:resolution v1` marker. The
+  status line names the commit of a fixed finding, and the reason otherwise,
+  with the URL of the earlier decision when there is one: a finding the code
+  review had decided is answered `not published (dismissed)` with the reason and
+  the URL of that decision's thread when it has one.
+- The thread is never resolved or unresolved, with one exception: a finding
+  thread that a stage of the runner published follows the rules of any linked
+  entry, so a fixed finding in a thread addressed with `for=external-review` is
+  resolved.
+- When the entry's reporter is a review bot whose `mention` is set, the reply
+  starts with it; Pullfrog's is set by default. Without a mention the reply holds none (see
+  [The review bots](#the-review-bots)). A reply in a thread that already holds a
+  reply of an earlier external review attempt holds no mention either: the
+  second answer is final.
+- It never marks the pull request ready, approves it or requests changes, and a
+  bot thread no entry links to is left alone.
+
+A quiet round, whose record holds a top-level `quiet: true`, does the above and
+then, after the entries:
+
+1. **Resolves the answered threads.** Every unresolved thread whose last comment
+   is an external review reply that accounts for its finding (fixed, refuted,
+   dismissed, settled, or deferred to a created follow-up task) is resolved. It
+   leaves open a thread with a later comment, a thread whose last reply says
+   blocked, asked or deferred to a proposed task, and a human reviewer's thread
+   whose finding was not fixed, which the person who opened it closes.
+2. **Dismisses a review bot's request for changes.** Each review of a configured
+   review bot in the state `CHANGES_REQUESTED` is dismissed when none of that
+   bot's threads is unresolved, with a message that starts with `Addressed:` and
+   counts the threads fixed and the threads answered. A review of anyone else is
+   never dismissed.
+
+The mode reads the resolutions and dismissals back in their state before it
+writes the receipt, and the receipt records `quiet`. A thread read back open, or
+a review read back undismissed, writes no receipt and exits 3.
+
+The field `quiet` is accepted only for an external review attempt whose record
+holds no entry sent to fix. Any other record that holds it, such as a code
+review's, publishes nothing and exits 3 naming the field. A record without the
+field reads as before.
+
+## QA comment mode
+
+```text
+/autonomous:run --apply --qa-comment <attempt-id> [--json]
+```
+
+QA comment mode publishes the QA comment of a `qa` attempt on its pull request,
+with the QA evidence uploaded as attachments of that one comment. It runs no
+step, so it needs no quota and no judgement. The [QA session](#how-a-qa-closes)
+runs it after publish mode and before it persists, and it can be run from a
+shell, for instance again after a failure. The comment is written by code from
+the attempt's record, never from the agent's free text (see
+[ADR 0011](docs/adr/0011-qa-evidence-lives-in-a-pull-request-comment.md)). Quote
+a GitHub attempt id, because the task id contains `#`:
+
+```bash
+bun plugins/autonomous/src/run.ts --apply --qa-comment linear:DOT-121:qa:1
+bun plugins/autonomous/src/run.ts --apply --qa-comment 'github:owner/name#12:qa:1'
+```
+
+These are usage errors (exit 1):
+
+- `--qa-comment` without `--apply`;
+- `--qa-comment` with any flag other than `--apply` and `--json`;
+- a value that is not an attempt id, `<source>:<task>:<stage>:<n>`, or no value.
+
+QA comment mode takes no [run lock](#the-run-lock). It posts one comment on the
+pull request and writes, in the attempt's directory, a new file beside the
+attempt's record. It never marks the pull request ready for review, approves it
+or requests changes on it, and edits or deletes no other comment of it. The
+workspace branch gains no commit and no evidence file.
+
+### What QA comment mode requires
+
+QA comment mode uploads and posts nothing, writes nothing, reports the reasons
+and exits 3 unless all of these hold:
+
+- the attempt has a record, which can be read, and is open (`pending`,
+  `created`, `started` or `retained`); an unknown or `completed` attempt is
+  refused;
+- the attempt's stage is `qa`; an attempt of any other stage is refused, and the
+  reason names the stage;
+- the attempt's directory holds `qa.json`, and it is a valid record (see
+  [The record of a QA](#the-record-of-a-qa));
+- the workspace's branch has an open pull request;
+- the branch has no commit its remote branch lacks, because the comment names the
+  commit tested; the reason names the unpushed commit;
+- the machine's `gh` is 2.99.0 or later; otherwise the reason names the version
+  it needs;
+- the evidence passes the limits below, and no text of the comment holds the
+  machine's home directory.
+
+### The record of a QA
+
+The orchestrator writes the record to `qa.json` in the attempt's directory,
+identified by `schema: "autonomous.qa.v1"`, and the evidence files in the
+`evidence` directory beside it. It holds the commit tested, the base commit and
+every scenario of the QA plan; for a QA skip it holds the skip instead:
+
+```json
+{
+    "schema": "autonomous.qa.v1",
+    "commit": "abc1234",
+    "base": "9f8e7d6",
+    "scenarios": [
+        {
+            "id": "login-expired-session",
+            "title": "An expired session asks for a new login",
+            "source": "acceptance criterion 2",
+            "steps": ["Open the dashboard with an expired session", "Reload the page"],
+            "expected": "The login page shows with the message \"Session expired\"",
+            "verdict": "passed",
+            "ranOn": ["abc1234"],
+            "evidence": [
+                {
+                    "kind": "image",
+                    "path": "evidence/login-after.png",
+                    "caption": "The login page after the reload",
+                    "commit": "abc1234",
+                    "role": "after"
+                }
+            ],
+            "mocks": [{ "name": "payment service", "writtenByQa": false }]
+        }
+    ]
+}
+```
+
+- A scenario's `verdict` is `passed`, `flaky`, `failed`, `not run`, `skipped`
+  or `pre-existing`. Only `not run` and `skipped` may hold no evidence: `not run`
+  names its `reason` and `skipped` what is `missing`. A `pre-existing` scenario's
+  `finding` names its proposed `followUp`.
+- A `flaky` scenario failed, and no repeat of another teammate's reproduction
+  did. It holds at least one capture of the failing run, marked
+  `"failing": true`; its `repeats`, `{ "runs": 3, "failed": 0 }`, with at least
+  one run and none failed, since a repeat that fails makes the scenario
+  `failed`; and its `finding`'s proposed `followUp`. No other verdict carries
+  `repeats` or a capture marked `failing`.
+- An evidence entry is an `image`, a `gif` or a `video` with a `path` under
+  `evidence/`; `text`, only when no image could be made, with the text and the
+  `missingTool`; or `withheld`, with a `description` and a `reason`. A `role`,
+  `before` or `after`, needs the `commit` the capture was taken on.
+- A scenario's `ranOn` names every commit it ran on: the base when it ran
+  there, the head, and each fixed head a fix check ran it on. It names at least
+  one for `passed`, `flaky`, `failed` and `pre-existing`, the base and another
+  commit for `pre-existing`, and none for `not run` and `skipped`. One capture
+  shows one commit: the base needs a capture taken on it with the role `before`,
+  and every other commit one with the role `after`, except a commit the
+  scenario's fix superseded (its `finding.fix` names another commit of
+  `ranOn`), which needs only its failing capture. A capture's `commit` must be
+  one `ranOn` names.
+- A mock names whether QA wrote it (`writtenByQa`) and the proposed `followUp`
+  for a real one. A scenario's `finding` can hold the finding thread's URL, the
+  follow-up task and the fixing commit.
+- A QA skip holds no scenario that ran, and a `skip` with its `reason`,
+  `no-end-user` or `not-runnable-here`, its file-by-file `justification`, and what
+  is `missing` when something is.
+
+The mode validates the whole record before it uploads or posts anything. A
+record that does not parse, does not follow its schema, names an evidence file
+that is missing or outside the `evidence` directory, gives a verdict other than
+`not run` or `skipped` with no evidence, or holds captures that do not match the
+commits a scenario ran on publishes nothing, and the report names the file and
+each field at fault, the scenario included.
+
+### The QA comment
+
+The comment is in English and carries a hidden, versioned marker
+`autonomous:qa v1` on its first line, naming the attempt and the digest of the
+record it was written from. The marker, not the author, tells a QA comment from
+any other comment of the pull request. It holds:
+
+- **The head.** The stage and its emoji, the attempt number, the commit tested as
+  a short id, the base commit when a scenario declares in `ranOn` that it ran on
+  the base, and a count of the
+  scenarios by verdict, with the flaky, the pre-existing and the skipped ones
+  counted apart, as in `11 passed · 1 flaky`.
+- **A summary table.** One row per scenario: its title, its verdict and a
+  thumbnail of its first image, or a link to its evidence when it has none.
+- **Each scenario.** Its title, where it comes from, the steps its end user
+  takes, the expected result, the verdict and its evidence. An image shows in
+  place, a GIF animated and a video as a player. API and terminal evidence is an
+  image that marks what proves the verdict, and text, cut to that part, only
+  when the record says no image could be made and which tool was missing. A
+  scenario with no evidence shows the verdict `not run` and its reason.
+- **Before and after.** For a scenario that ran on the base and on the head, or
+  that failed and passed after its fix, the two captures side by side, labelled
+  `before` and `after`, each naming the commit it was taken on.
+- **Mocks.** A scenario that ran against a mock QA wrote says so, naming what was
+  mocked, that it is not committed and the proposed follow-up task for a real one.
+  A scenario that ran against a mock the repository ships names it, with no
+  warning.
+- **Pre-existing findings.** A scenario whose failure is the same on the base is
+  shown as `pre-existing`, in the table and in its own part, with the base
+  capture, the proposed follow-up task and the finding thread's URL when the
+  record holds it. It is not counted among the failed scenarios of the change.
+- **Flaky scenarios.** A scenario that failed and passed every repeat of its
+  reproduction is shown as `🎲 flaky`, in the table and in its own part, with
+  how many repeats passed, the capture of its failing run labelled
+  `failing run` and the proposed follow-up task. It is not counted among the
+  passed or the failed scenarios.
+- **Skipped scenarios.** A scenario left out of a partial QA skip shows with the
+  verdict `skipped`, in the table and under a heading of its own, with what is
+  missing. `skipped` is not `not run`, which is a verdict with no evidence.
+- **Withheld captures.** A capture the verdict check refused is not uploaded: the
+  scenario's part holds the description and the reason in place of the image.
+
+### A QA skip
+
+For a QA skip the comment is short: the head, with the commit and the words
+`QA skip`; the reason, which is that the change cannot reach its end user or that
+what it reaches cannot be run on this machine; the justification, each file with
+its reason when the change reaches nobody; and what is missing when something is.
+It holds no table and no scenario, and uploads nothing. Its receipt is written as
+for any QA comment.
+
+### Attachments and their limits
+
+Every image, GIF and video of the comment is uploaded as a GitHub attachment in
+the one command that posts it, `gh pr comment --attach`, with the `gh` account of
+the machine, and an image carries an alternative text that names its scenario.
+No evidence file is committed to any branch or hosted anywhere else. The body
+references each file by the same path string the command attaches, so the layout
+is the mode's and not the session's.
+
+Before it uploads anything, the mode refuses, publishing nothing and naming each
+file with its size and the limit it breaks, every one of these:
+
+| Refusal                                 | Limit                                                                            |
+| --------------------------------------- | -------------------------------------------------------------------------------- |
+| An image or a GIF over its size         | 10 MB                                                                            |
+| A video over its size                   | The repository's: 10 MB when the owner is on a Free plan, 100 MB on any other    |
+| A file of a type GitHub does not attach | `png`, `jpg`, `jpeg` and `gif` for an image, `mp4`, `mov` and `webm` for a video |
+| More attachments than a comment takes   | 50                                                                               |
+| A body over GitHub's comment limit      | 65,536 characters                                                                |
+
+When GitHub does not show the owner's plan, the mode applies the 10 MB limit and
+says so. No file is dropped, shrunk or converted silently: the fix is the
+orchestrator's, who keeps a recording short or makes it a GIF.
+
+### What QA evidence never shows
+
+QA evidence holds synthetic data only. Evidence on a public repository is public,
+and deleting the comment does not take an attachment back. A capture that shows
+a secret, personal data, an absolute path or a detail of the machine is not
+uploaded: the record marks it `withheld`, and the comment describes in words what
+it showed and gives the reason. The verdict check is where such a capture is
+stopped (see [Evidence, verdicts and the verdict check](#evidence-verdicts-and-the-verdict-check)).
+The mode also rejects, publishing nothing, a comment whose text holds the home
+directory of the machine, and a withheld capture with no description or no
+reason.
+
+### Idempotence
+
+QA comment mode publishes at most one comment per attempt. Before it posts, it
+reads the pull request's comments and looks for one whose marker names the
+attempt.
+
+- When that comment's marker holds the digest of the current `qa.json`, the mode
+  uploads and posts nothing, writes the receipt if it is missing and exits 0. A
+  run cut short after posting and before the receipt is finished this way.
+- When the digest differs, the mode changes nothing, writes no receipt and exits
+  3, reporting that the published comment shows another record.
+- A QA comment of an earlier attempt is left as it is, and a new attempt
+  publishes its own.
+
+### The read-back and the receipt
+
+After publishing, the mode reads the pull request's comments back and checks
+that the QA comment is among them, with its marker and every attachment the
+record expects. Only then does it write `qa-published.json` in the attempt's
+directory, which holds the attempt id, the pull request, the comment's URL, the
+digest of the exact `qa.json` it published and the time. A comment not found,
+or one missing an attachment, writes no receipt and exits 3, naming the scenario
+whose evidence is missing. A comment missing an attachment stays as it is and no
+run posts another for the attempt, so neither a rerun nor a corrected `qa.json`
+completes it: the report says that only discarding the attempt recovers. The
+transition out of `qa` waits for this receipt (see
+[The QA comment receipt](#the-qa-comment-receipt)).
+
+When the upload or the post fails, the mode reports the failed command and its
+reason, writes no receipt and exits 3. It never reports as published a comment
+that is missing or that lacks an attachment, and never posts the comment's text
+without its attachments as a fallback.
+
+### The QA comment report
+
+Without `--json`, the report is text: the header lines, then `task`,
+`pull request`, `commit tested`, `comment` (`published`, `already published` or
+`not published`, with its URL), `attachments uploaded`, `receipt`, and `notes:`
+and `reasons:` blocks when there are any.
+
+With `--json` it is one document identified by
+`schema: "autonomous.qa-comment.v1"`:
+
+```json
+{
+    "schema": "autonomous.qa-comment.v1",
+    "startedAt": "2026-11-29T10:40:00.000Z",
+    "outcome": "advance",
+    "attempt": "linear:DOT-121:qa:1",
+    "task": { "source": "linear", "id": "DOT-121", "title": "Fix the login" },
+    "pullRequest": { "number": 42, "url": "https://github.com/example/repo/pull/42" },
+    "comment": "https://github.com/example/repo/pull/42#issuecomment-1",
+    "write": "published",
+    "commit": "abc1234",
+    "attachments": ["evidence/login-after.png"],
+    "notes": [],
+    "reasons": [],
+    "receipt": "/home/me/.local/state/autonomous/attempts/linear/DOT-121/qa/1/qa-published.json"
+}
+```
+
+| Field         | Content                                                                                        |
+| ------------- | ---------------------------------------------------------------------------------------------- |
+| `schema`      | `autonomous.qa-comment.v1`                                                                     |
+| `startedAt`   | The start time of the run                                                                      |
+| `outcome`     | `advance` exactly when the receipt was written or was already there, `not-evaluable` otherwise |
+| `attempt`     | The attempt id that was given                                                                  |
+| `task`        | `{ source, id, title }` once the attempt was read, or `null` when it was not                   |
+| `pullRequest` | `{ number, url }`, or `null` when the branch has no open pull request                          |
+| `comment`     | The URL of the QA comment, or `null`                                                           |
+| `write`       | `published` now, `existing` when an earlier run published it, or `none`                        |
+| `commit`      | The commit tested, from `qa.json`; `null` when it was not read                                 |
+| `attachments` | The evidence files this run uploaded, as `qa.json` names them                                  |
+| `notes`       | What the operator should know although the comment went through                                |
+| `reasons`     | Why it stopped, in order, every fault of the record and every limit broken included            |
+| `receipt`     | The path of `qa-published.json` once written, otherwise `null`                                 |
+| `config`      | `{ path, error }`, only when the configuration could not be loaded                             |
+
+A refused attempt, such as one of the `verify` stage, carries a reason naming the
+stage, a null comment and no receipt. The exit codes are in
+[Exit codes](#exit-codes).
 
 ## Finding threads
 
@@ -2020,7 +3283,8 @@ nothing.
 
 A finding passed on carries the visible tag `#<stage>` and a hidden marker
 `for=<stage>`, so the stage it is addressed to finds it: the code review's
-prompt lists the open threads addressed to it, and verification's `Code review`
+prompt lists the open threads addressed to it, the external review's report lists
+those addressed to it, and verification's `Code review`
 findings come in the same way (see
 [The input from verification](#the-input-from-verification)).
 
@@ -2125,7 +3389,7 @@ guided review keep them, and so does each finding's thread on GitHub.
 Per-user settings live outside the plugin, in one JSON file validated as
 strictly as the OpenUsage document: a missing file, a missing required field,
 a mistyped field or an unknown field is an error naming the path, never a
-default. The one exception is the five [optional blocks](#optional-blocks)
+default. The one exception is the six [optional blocks](#optional-blocks)
 below, whose missing keys take a shipped default. No credentials are stored in
 it.
 
@@ -2188,7 +3452,9 @@ it.
     "runner": {
         "grills": 1,
         "parallel": 2,
-        "intervalMinutes": 10
+        "merges": 2,
+        "intervalMinutes": 10,
+        "updateCheckMinutes": 60
     },
     "review": {
         "tiers": {
@@ -2221,6 +3487,10 @@ it.
             "pathPatterns": ["auth", "secret", "(^|/)\\.env(\\.|$)"],
             "linePatterns": ["\\b(execFile|spawn)\\s*\\(", "\\beval\\s*\\("]
         }
+    },
+    "merge": {
+        "method": "squash",
+        "askAgainIterations": 10
     }
 }
 ```
@@ -2254,27 +3524,32 @@ judged labels, and `/autonomous:run` is not evaluable.
 
 ### Optional blocks
 
-`sessions`, `workspace`, `naming`, `runner` and `review` are optional. The plugin ships
+`sessions`, `workspace`, `naming`, `runner`, `review` and `merge` are optional. The plugin ships
 `plugins/autonomous/config.defaults.json`, and a key missing from the user's
 file, or a whole missing block, takes the shipped value for that key. A
 mistyped or unknown key is still an error naming its path, so a file written
 for an earlier version keeps working unchanged. ADR 0003 records why these
 blocks have defaults while `selection` stayed required. The shipped defaults:
 
-| Key                      | Default              | Meaning                                                                             |
-| ------------------------ | -------------------- | ----------------------------------------------------------------------------------- |
-| `sessions.tool`          | `claude`             | The agent each session runs: `claude` or `codex`. Any other value is rejected       |
-| `sessions.profile`       | `null`               | The `aoe` profile passed to every `aoe` command; `null` leaves `aoe`'s default      |
-| `sessions.binary`        | `null`               | The agent binary or wrapper, passed as `--cmd-override`; `null` uses the tool's own |
-| `workspace.root`         | `~/WebstormProjects` | The directory whose git repositories a task is inferred against; `~` uses `HOME`    |
-| `naming.model`           | `haiku`              | `--model` of the `claude -p` call that names a session                              |
-| `naming.effort`          | `low`                | `--effort` of that call                                                             |
-| `runner.grills`          | `1`                  | The limit of [grill slots](#slots-and-the-capacity-step): an integer of 0 or more   |
-| `runner.parallel`        | `2`                  | The limit of work slots: an integer of 0 or more                                    |
-| `runner.intervalMinutes` | `10`                 | The minutes between two iterations of the loop: an integer of 1 or more             |
-| `review.tiers`           | S 150/5, M 600/20    | The changed lines and files a diff may have to stay in tier `S`, then `M`           |
-| `review.team`            | see below            | The reviewers each tier runs, with their model, effort and level                    |
-| `review.security`        | see below            | The path and line patterns that add the security reviewer, and its model and effort |
+| Key                         | Default              | Meaning                                                                                                                                            |
+| --------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sessions.tool`             | `claude`             | The agent each session runs: `claude` or `codex`. Any other value is rejected                                                                      |
+| `sessions.profile`          | `null`               | The `aoe` profile passed to every `aoe` command; `null` leaves `aoe`'s default                                                                     |
+| `sessions.binary`           | `null`               | The agent binary or wrapper, passed as `--cmd-override`; `null` uses the tool's own                                                                |
+| `workspace.root`            | `~/WebstormProjects` | The directory whose git repositories a task is inferred against; `~` uses `HOME`                                                                   |
+| `naming.model`              | `haiku`              | `--model` of the `claude -p` call that names a session                                                                                             |
+| `naming.effort`             | `low`                | `--effort` of that call                                                                                                                            |
+| `runner.grills`             | `1`                  | The limit of [grill slots](#slots-and-the-capacity-step): an integer of 0 or more                                                                  |
+| `runner.parallel`           | `2`                  | The limit of work slots: an integer of 0 or more                                                                                                   |
+| `runner.merges`             | `2`                  | The limit of [merge slots](#slots-and-the-capacity-step): an integer of 0 or more                                                                  |
+| `runner.intervalMinutes`    | `10`                 | The minutes between two iterations of the loop: an integer of 1 or more                                                                            |
+| `runner.updateCheckMinutes` | `60`                 | The minutes between two [update checks](#the-update-check) of the loop: an integer of 0 or more. `0` turns every update check off. No flag sets it |
+| `review.tiers`              | S 150/5, M 600/20    | The changed lines and files a diff may have to stay in tier `S`, then `M`                                                                          |
+| `review.team`               | see below            | The reviewers each tier runs, with their model, effort and level                                                                                   |
+| `review.security`           | see below            | The path and line patterns that add the security reviewer, and its model and effort                                                                |
+| `review.external`           | see below            | The review bots the external review waits for, its wait, its answer wait and its round limit                                                       |
+| `merge.method`              | `squash`             | How the ready to merge stage merges a pull request: `squash`, `merge` or `rebase`                                                                  |
+| `merge.askAgainIterations`  | `10`                 | The iterations of the loop a task waits after the answer `Later` before it is asked again: an integer of 1 or more                                 |
 
 When a run used a default, the text report's header gains a third line,
 `defaults: sessions.tool, naming.model`, listing the dotted keys in the order
@@ -2301,6 +3576,9 @@ sets `review.tiers` replaces both thresholds:
   adds `tests-lens` (`opus` at `high`), `code-review` at `xhigh` and `codex` at
   `high`. `fallow-review` is in no shipped tier: it runs only in a table that
   lists it.
+- `external` — the settings of the external review: `waitMinutes` (30),
+  `answerWaitMinutes` (10), `rounds` (3) and `bots`. They are described in
+  [The review bots](#the-review-bots).
 - `security` — `pathPatterns`, matched case-insensitively against a changed
   path, and `linePatterns`, matched against an added line. Each is a JavaScript
   regular expression source: a pattern that is empty or does not compile is
@@ -2317,10 +3595,17 @@ it then runs with the shipped `review` block. A file that exists is still
 validated as a whole, and a bad `review` key stops the review with its path,
 for example `review.tiers.S.maxLines`.
 
+The `merge` block configures the [ready to merge stage](#the-ready-to-merge-stage):
+`method` is the method of the merge, one of `squash`, `merge` and `rebase`, and
+`askAgainIterations` is how many times the loop's interval a task waits after
+`Later` (see [Answering Later](#answering-later)). Any other method, or a number
+below 1 or not an integer, is rejected with the key's path, for example
+`merge.method`.
+
 A limit of 0 is valid: that kind of slot is then always full. A negative or
 fractional limit, or an interval below 1 or not an integer, is rejected with
 the key's path, for example `runner.parallel`. A flag of the loop replaces the
-file's value for that loop, so each setting takes the first of these that
+file's value for that loop (`--grills` and `--parallel` only: the merge slot limit has no flag), so each setting takes the first of these that
 exists: the flag, the key in the user's file, the shipped default.
 
 ## The label contract
@@ -2345,14 +3630,24 @@ Label triage decides AFK or HITL for a task in any of them.
 
 Scope and autonomy are properties, kept for the whole life of a task. The stage
 says where the task is, and a transition replaces it (see
-[Transition mode](#transition-mode)). There are five transitions: `grill-me` to
+[Transition mode](#transition-mode)). There are eight transitions: `grill-me` to
 `proposal`, `proposal` to `implement`, `implement` to `verify`, `verify` to
-`code-review` and `code-review` to `external-review`. The last four change no
-autonomy.
+`code-review`, `code-review` to `qa`, `qa` to `external-review`,
+`external-review` to `wrap-up`, and out of `ready-to-merge`, which is the merge.
+The last seven change no autonomy. The merge adds no label: it removes
+`ready-to-merge`, and only once the task's pull request reads as merged.
 
 `taken` belongs to no group. It is never required, never missing and never
 in conflict, and label triage neither derives it nor asks about it. The runner writes
 it, at launch (see [The `taken` label](#the-taken-label)).
+
+`no-loop` belongs to no group either, with the same standing: never required,
+never missing, never in conflict, and label triage neither derives it nor asks
+about it. It means a person has chosen that only a named launch, one that
+gives the task by name, starts the task's stages, and that selection never
+chooses the task while it carries the label (see
+[The `select` step](#the-select-step)). Only a person adds or removes it; the
+runner never does.
 
 `triage-me` belongs to no group either, with the same standing: never required,
 never missing, never in conflict. It marks a task whose scope or autonomy could
@@ -2373,22 +3668,26 @@ autonomy, when it has one, is provisional until the grill confirms it.
 decided and any grill it needed over. `implement` means the task has a
 proposal and is ready to implement. `verify` means the task is implemented and
 ready to verify against its proposal. `code-review` means the task is verified
-and ready for code review. `qa` means the
-task has passed code review and is ready for QA. `external-review` means the
-task has passed every review stage and is ready for external review. `wrap-up`
+and ready for code review. `qa` means the task has passed code review and is
+ready for QA. `external-review` means the task has passed QA and is ready for
+external review. `wrap-up`
 means the task has passed external review and is ready for wrap-up.
 `ready-to-merge` means the task is wrapped up and waits for a person to merge
-its pull request. The loop runs no stage for these four yet. `taken` means an
+its pull request. The loop runs the [ready to merge stage](#the-ready-to-merge-stage) for
+`ready-to-merge`, and no stage for `wrap-up` yet. `taken` means an
 agent or a person is advancing the task now. `triage-me` means the task is
-waiting for a person to decide its scope or autonomy.
+waiting for a person to decide its scope or autonomy. `no-loop` means a person
+works the task by hand and has left it out of every selection.
 
-Add `taken` to a task you work on by hand. It is the only evidence that a task
-is taken: a tracker status such as Beads `in_progress` does not count, so work
-done by hand without `taken` can still be selected. A configuration that
-declares aliases for `taken` or `triage-me` is rejected. The runner adds and removes `taken`
+Add `no-loop` to a task you work on by hand, so that no selection chooses it.
+`taken` is the runner's mark that an attempt it launched is advancing the task.
+A tracker status such as Beads `in_progress` does not count as either, so work
+done by hand without `no-loop` can still be selected. Add `taken` by hand only
+to block every launch, your own named launches included. A configuration that
+declares aliases for `taken`, `triage-me` or `no-loop` is rejected. The runner adds and removes `taken`
 only for the attempts it launches (see [The `taken` label](#the-taken-label));
 `label-triage` never does, and a `taken` you added by hand stays until you
-remove it.
+remove it. The runner never adds or removes `no-loop`.
 
 The loop never removes a label, with three exceptions: a transition removes the
 stage it leaves and the autonomy labels its answer replaces, the runner
@@ -2417,10 +3716,11 @@ Spelling is exact and case-sensitive: `Grill Me` is not `grill-me`, and
 | `personal`        | `#27ae60` |
 | `taken`           | `#95a2b3` |
 | `triage-me`       | `#f2c94c` |
+| `no-loop`         | `#374151` |
 
 The loop never creates labels on its own. `--bootstrap-labels` does, `proposal`,
 `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up`,
-`ready-to-merge`, `taken` and `triage-me` included: at
+`ready-to-merge`, `taken`, `triage-me` and `no-loop` included: at
 workspace level on Linear (a same-name label in any team counts as present), per repo on GitHub, and not at all on Beads, where
 labels exist only by use.
 
@@ -2901,16 +4201,18 @@ because the prompt carries issue text anyone can write.
 Fifth in the run, after `reconcile`, `capacity`, `quota-gate` and
 `label-triage`, so it runs only when all four advanced. It chooses the next work unit: a task
 together with its next stage, which [`launch`](#the-launch-step) then takes. It
-writes nothing to any tracker, asks the human nothing and contributes no
-questions to the [handoff](#the-handoff), with or without `--apply`.
+writes nothing to any tracker, except that with `--apply` it finishes a task in
+`ready-to-merge` whose pull request was merged by hand (see
+[A pull request merged by hand](#a-pull-request-merged-by-hand)). It asks the
+human nothing and contributes no questions to the [handoff](#the-handoff).
 
 Its outcomes:
 
-| Outcome         | Exit | When                                                                                                                       |
-| --------------- | ---- | -------------------------------------------------------------------------------------------------------------------------- |
-| `advance`       | 0    | A work unit was selected                                                                                                   |
-| `wait`          | 2    | No task is a candidate. The reasons give the count of excluded tasks per exclusion                                         |
-| `not-evaluable` | 3    | The machine scope or a task could not be read, the LLM failed, or its answer was rejected. It never falls back to an order |
+| Outcome         | Exit | When                                                                                                                              |
+| --------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `advance`       | 0    | A work unit was selected                                                                                                          |
+| `wait`          | 2    | No task is a candidate, or every chosen task failed its prerequisites. The reasons give the count of excluded tasks per exclusion |
+| `not-evaluable` | 3    | The machine scope or a task could not be read, the LLM failed, or its answer was rejected. It never falls back to an order        |
 
 In order, the step:
 
@@ -2920,25 +4222,40 @@ In order, the step:
    string, the step is `not-evaluable` and its reason names `chezmoi data`.
    This happens before any tracker is read.
 2. Reads the open tasks of every enabled source again, with the same sources,
-   open states, strict validation and 120 s limit that `label-triage` uses. A
+   open states, strict validation and 120 s limit that `label-triage` uses, and
+   the closed tasks that still carry `ready-to-merge`, for the
+   [merged-by-hand rule](#a-pull-request-merged-by-hand) alone. A
    read that fails makes the step `not-evaluable`, naming the source and the
    command. A Linear read is incomplete when the blocker relations of an open
    task (from `linear issue query --all-teams`) reach 100 or its children (from
    `linear issue view <id>`) reach 250, the most `linear-cli` v2.6.0 returns;
-   it counts as a failed read and the reason names that command. A completed or
-   canceled issue never reaches selection, so its relations are not checked.
+   it counts as a failed read and the reason names that command. The relations
+   of a completed or canceled issue are not checked: such an issue reaches
+   selection only for the merged-by-hand rule, which reads none.
 3. Excludes tasks, each reported once, under the first reason that applies:
 
-    | Order | Exclusion         | When                                                                                                              |
-    | ----- | ----------------- | ----------------------------------------------------------------------------------------------------------------- |
-    | 1     | classification    | A scope, autonomy or stage group is missing or in conflict; autonomy is not missing while the stage is `grill-me` |
-    | 2     | taken             | The task carries `taken`                                                                                          |
-    | 3     | triage-me         | The task carries `triage-me`                                                                                      |
-    | 4     | labelled this run | `label-triage` applied a label to it in this run, or a write to it failed in this run                             |
-    | 5     | unsupported stage | Its next stage is not supported                                                                                   |
-    | 6     | blocked           | It has an open blocker                                                                                            |
-    | 7     | split             | It has an open child, or its next stage is `proposal` and it has any child, open or closed                        |
-    | 8     | no free slot      | Only in an iteration of the loop: the slot kind of its next stage is full                                         |
+    | Order | Exclusion                | When                                                                                                                                                                                                                                                  |
+    | ----- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+    | 1     | classification           | A scope, autonomy or stage group is missing or in conflict; autonomy is not missing while the stage is `grill-me`                                                                                                                                     |
+    | 2     | task loop                | A live [task loop](#the-task-loop) follows the task; the detail is `pid <pid>` of that task loop                                                                                                                                                      |
+    | 3     | open attempt             | The task has an attempt, at any stage, that is open: `pending`, `created`, `started` or `retained`, or `completed` with a pending cleanup                                                                                                             |
+    | 4     | taken                    | The task carries `taken`                                                                                                                                                                                                                              |
+    | 5     | triage-me                | The task carries `triage-me`                                                                                                                                                                                                                          |
+    | 6     | no-loop                  | The task carries `no-loop`; never for a task supplied with `--task`                                                                                                                                                                                   |
+    | 7     | labelled this run        | `label-triage` applied a label to it in this run, or a write to it failed in this run                                                                                                                                                                 |
+    | 8     | unsupported stage        | Its next stage is not supported                                                                                                                                                                                                                       |
+    | 9     | blocked                  | It has an open blocker                                                                                                                                                                                                                                |
+    | 10    | split                    | It has an open child, or its next stage is `proposal` and it has any child, open or closed                                                                                                                                                            |
+    | 11    | repository               | Repository inference does not find exactly one repository                                                                                                                                                                                             |
+    | 12    | repository prerequisites | Its repository fails a repository prerequisite of its next stage                                                                                                                                                                                      |
+    | 13    | waiting for review bots  | Its next stage is `external-review` and its pull request is not settled, or cannot be read (see [The wait](#the-wait)); never for a task supplied with `--task`, except in a task loop                                                                |
+    | 14    | merged                   | Its next stage is `ready-to-merge` and the pull request of its latest attempt's branch was merged (see [A pull request merged by hand](#a-pull-request-merged-by-hand))                                                                               |
+    | 15    | asked later              | Its next stage is `ready-to-merge` and the human answered `Later` to its merge question, less than `merge.askAgainIterations` intervals ago (see [Answering Later](#answering-later)); never for a task supplied with `--task`, except in a task loop |
+    | 16    | no free slot             | Only in an iteration of the loop: the slot kind of its next stage is full                                                                                                                                                                             |
+
+    After the choice (step 5), a seventeenth exclusion, **prerequisites**, applies
+    to the chosen task only. An eighteenth, **unreadable prerequisites**, applies
+    only in an iteration of the loop (see step 6).
 
     Classification counts present contract labels only: an alias or a
     structural rule does not rescue a task here. A task in `grill-me` without an
@@ -2947,7 +4264,7 @@ In order, the step:
     `label-triage` write failed, because some labels may have landed. A task
     `label-triage` only proposed or asked about is not excluded, and neither is
     one whose label was skipped because its tracker lacks it. Tracker status does
-    not exclude a task; only `taken` does.
+    not exclude a task; the labels `taken` and `no-loop` do.
 
     A marked task is excluded as `triage-me` even when its labels are complete
     and the mark is only stale, as in a run without `--apply`. A marked task that
@@ -2955,16 +4272,77 @@ In order, the step:
     run's `label-triage` removed `triage-me` is not excluded for it. The
     selection report names the exclusion `triage-me`, after `taken`.
 
+    **No-loop** comes right after `triage-me`, so no detail or repository of the
+    task is read, and it does not make the task stuck. It applies only to the task
+    that carries `no-loop`, never to its subtasks. A task that is also taken,
+    marked `triage-me`, incomplete, followed by a task loop or with an open
+    attempt keeps that earlier reason. A task in `external-review` that carries it has its pull request left
+    unread, and a parent in `proposal` that carries it is excluded as no-loop,
+    not listed as ready to close. A named launch ignores it (see
+    [The supplied task](#the-supplied-task)). With `--apply`, a task in
+    `ready-to-merge` that carries `no-loop` and whose pull request a person merged
+    is still finished, as any task merged by hand is, and `no-loop` stays on it;
+    one whose pull request is not merged is excluded as no-loop, and a blocked one
+    whose pull request was merged is excluded as no-loop too, not finished.
+
+    **Task loop** comes right after classification and before every other
+    exclusion. It excludes the task that a live [task loop](#the-task-loop)
+    follows, so the loop leaves it to that task loop between two of its stages.
+    The exclusion reads the locks of the live task loops, and a task loop
+    whose process no longer exists excludes nothing. It never applies to a task
+    supplied with `--task`, and it does not make the task stuck. A task loop whose
+    lock or recorded task cannot be read is listed as `unreadable task loop: <entry>`
+    in the text report and in the step's data, and excludes nothing. A closed task
+    that still carries `ready-to-merge` and that a live task loop follows is left to
+    that task loop, which finishes the merge by hand itself.
+
+    **Open attempt** comes before `taken` because a retained attempt keeps
+    `taken`: the more specific reason wins. The attempt records are read once
+    per run; a read that fails makes the step `not-evaluable`. The reason
+    carries the attempt's id and state.
+
+    **Repository** comes after split, so a blocked or split task keeps that
+    reason. Its reason is the one `launch` gives: the signals that matched
+    nothing, or the repositories that matched (see
+    [Sessions and workspaces](#sessions-and-workspaces)). The workspace root is
+    listed once per run, and a root that cannot be listed makes the step
+    `not-evaluable`.
+
+    **Repository prerequisites** are the checks of a stage that read only the
+    repository, never the task or its tracker. Today that is the OpenSpec root,
+    required by `proposal`, `implement`, `verify`, `code-review`, `qa` and
+    `external-review`; `grill-me` and `ready-to-merge` have none. They are checked once per stage and
+    repository in a run, and the
+    stage's prerequisites at `launch` include them. An OpenSpec root that
+    cannot be read, for a reason other than its absence, makes the step
+    `not-evaluable` with the read error and excludes no task.
+
+    **Waiting for review bots** comes after the repository checks, so only a
+    task that would otherwise be a candidate pays the GitHub reads, and a task
+    carrying `taken` never has its pull request read.
+
+    **Merged** and **asked later** come after the repository checks, merged first,
+    so a task merged by hand within its wait is excluded as merged. A task that
+    carries `taken`, or whose attempt is open, never has its pull request read.
+    Neither makes a task stuck.
+
     **No free slot** comes last, so a task that is blocked, split or otherwise
     excluded keeps that reason. It applies only in an iteration of the loop
     (`--loop`), and only to a candidate whose slot kind is full: a task in
-    `grill-me` needs a free grill slot, any other stage a free work slot. A
+    `grill-me` needs a free grill slot, a task in `ready-to-merge` a free merge
+    slot, any other stage a free work slot. A
     run outside the loop never excludes a task for a slot.
 
 4. Keeps the candidates at the most advanced stage. The order is the order of
    the stage labels of the [label contract](#the-label-contract), by code:
-   `grill-me`, then `proposal`, then `implement`, then `verify`, so a `verify`
-   candidate is kept over every `implement`, `proposal` and `grill-me` one.
+   `grill-me`, then `proposal`, then `implement`, then `verify`, then
+   `code-review`, then `qa`, then `external-review`, then `ready-to-merge`, so a
+   `ready-to-merge` candidate is kept over every other stage's. A task in
+   `external-review` that waits for its review bots, or in `ready-to-merge` that
+   was asked later, is excluded first, so it holds no other candidate back. With
+   every merge slot full, the `ready-to-merge` candidates are excluded as no free
+   slot first, so work goes on; with one free, an iteration launches the merge
+   question before any work.
    Candidates at an earlier stage are set aside for this run and shown apart in the report, not among the excluded tasks.
    The rule applies to every candidate whatever its scope, in a run and in an
    iteration: a `personal` candidate in `proposal` is kept over a `work`
@@ -2973,14 +4351,67 @@ In order, the step:
    and the report says it was the only one; when it is outside the machine
    scope, the report marks it as a machine-scope exception for that reason.
    With two or more, an LLM compares them.
+6. Checks the prerequisites of the chosen task's stage, as `launch` does. When
+   they fail, the task is excluded as **prerequisites** with the prerequisite's
+   reason, the most-advanced-stage rule is applied again to the candidates that
+   remain, and the choice is made again. So when the only `implement` task
+   fails, the `proposal` candidates set aside are compared. At most 4 chosen
+   tasks are checked in a run; when all 4 fail, the step is `wait`, its reasons
+   say that 4 choices failed their prerequisites and give the counts per
+   exclusion, and the tier is `llm`. A prerequisite that cannot be read (the
+   plugin registry, `openspec --version`, the task's context, a pull request or
+   git read) is not a failed one: it makes the step `not-evaluable` with its
+   reason instead of excluding the task, since it is a problem of the machine,
+   not of the task. The step's data names the task and the reason as
+   `unreadable`. With `--task`, selection does not run and `launch` alone
+   checks them.
+
+In an iteration of the loop, the step also remembers the tasks excluded as
+prerequisites earlier in the same loop (`loop.stuck`, see [Files](#files)). It
+checks their prerequisites before the comparison and excludes the ones that
+still fail, so the comparison is not given them and does not spend a choice on
+them every iteration. A task whose prerequisites now hold is a candidate again,
+and one whose prerequisites now cannot be read makes the step `not-evaluable`.
+
+The loop also remembers the task whose unreadable prerequisites made an
+iteration `not-evaluable`. The next iterations check that task before the
+comparison too. When its prerequisites cannot be read again, it is excluded as
+**unreadable prerequisites** with the read error, and the selection goes on with
+the other candidates, so one task whose read always fails cannot hold the loop.
+The task is checked again in every iteration and is a candidate as soon as its
+prerequisites are read and hold. While a read of the whole machine fails, this
+sets one more task aside per iteration, up to 3 at once: when one more cannot be
+read, the step is `not-evaluable` again. They all come back when the read works.
+Outside the loop nothing is remembered.
+
+### Stuck tasks
+
+A task is **stuck** when it is excluded as repository, repository
+prerequisites, prerequisites or unreadable prerequisites, or as open attempt
+with a `retained` attempt.
+No other exclusion makes a task stuck: a running attempt, a free slot that
+ends by itself, `taken`, a task loop and the rest are not. The step writes nothing to any
+tracker because a task is stuck: no `triage-me`, no label.
+
+A person releases a stuck task by removing what excludes it:
+
+- **Repository:** give the task a repository label equal to the name of a
+  directory under `workspace.root` (for Linear, set the project to that name).
+- **Repository prerequisites:** add an OpenSpec root to the repository.
+- **Prerequisites:** fix what the reason names, the same reason `launch` would
+  wait with.
+- **Unreadable prerequisites:** fix the read the reason names (a tracker, `gh`,
+  git, a file). The task comes back by itself in the next iteration.
+- **Retained attempt:** discard it with `--apply --discard` (see
+  [Discard mode](#discard-mode)).
 
 The next stage of a task is the stage label it carries, `grill-me`, `proposal`,
 `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up` or
 `ready-to-merge`. A task without one has no next stage and is excluded under
-classification. `grill-me`, `proposal`, `implement`, `verify` and `code-review`
-are supported, and `code-review` is the most advanced of them. `qa`,
-`external-review`, `wrap-up` and `ready-to-merge` are stage labels with no stage
-behind them yet, so a task in any of them is excluded as an unsupported stage
+classification. `grill-me`, `proposal`, `implement`, `verify`, `code-review`,
+`qa`, `external-review` and `ready-to-merge` are supported, and `ready-to-merge` is
+the most advanced of them. `wrap-up` is a stage label with no stage
+behind it yet, so a task in it is excluded as an unsupported stage
 and nothing is launched for it. `launch` keeps its own list: a stage runs only
 when an implementation is registered for it.
 
@@ -3043,23 +4474,46 @@ The text report shows:
 - the candidates compared;
 - the candidates set aside because a candidate at a more advanced stage
   exists, each with its source, id, title and stage;
-- the excluded tasks, grouped by reason, each with its source, id and title;
+- the stuck tasks, before the other excluded ones, each with its source, id,
+  title, scope, exclusion and reason;
+- the excluded tasks that are not stuck, grouped by reason (a task excluded as
+  no-loop is listed under no-loop), each with its
+  source, id and title; for a task waiting for review bots, also its pull
+  request, the state of each review bot with its reason, the checks that have
+  not ended and the minutes left of a wait (see [The wait](#the-wait)); for a task asked later,
+  the time the wait ends, in the machine's time zone; for a task merged by hand,
+  what the step did;
 - the `ready to close` tasks: the tasks excluded as split that have no open
   child, as `ready to close: N task(s)` followed by one line per task with its
   source, id and title. Nothing is written for them;
+- for a task a live task loop follows, the group `task loop: <n>` with the line
+  `<source> → <id> → <title> → pid <pid>`;
 - the note that GitHub dependencies were not evaluated, when GitHub is
   enabled.
 
-With `--json`, the step's data carries the same information, with the ready
-to close tasks as `readyToClose`, `{ source, id, title }` each, plus the
-selection model and effort when the LLM was called.
+With `--json`, the step's data carries the same information, the wait of each
+task waiting for review bots included, with the ready
+to close tasks as `readyToClose`, `{ source, id, title }` each, and `noLoop`,
+every open task the step read that carries `no-loop`, of every scope and
+whatever its exclusion, `{ source, id, title }` each, plus the
+selection model and effort when the LLM was called. Every excluded task carries
+`detail`, the reason text of its exclusion (`null` when it has none), and
+`stuck`, whether it is a stuck task; a task a live task loop follows has the reason
+`task-loop` and the detail `pid <pid>`. `taskLoopsUnreadable` lists the task loops
+that could not be read, and is absent when there are none. `unreadable` is the task whose prerequisites
+could not be read, `{ source, id, reason }`, when that made the step
+`not-evaluable`, and `null` otherwise.
 
 ## The `reconcile` step
 
 First in the run, before `quota-gate`, so a stage that completed is recorded
 and its session removed even when no quota is left. It reads the attempts on
 disk, brings each one forward as described below and reports all of them. It
-never returns `wait`. It writes only with `--apply`; without it, it observes
+never returns `wait`. "Each" means each attempt the run takes: a run takes every
+attempt except those of a task that a live [task loop](#the-task-loop) follows,
+and an iteration of a task loop takes only the attempts of its own task, so
+each attempt is brought up to date by one runner. A task loop whose process no
+longer exists leaves its task's attempts to the next run. It writes only with `--apply`; without it, it observes
 and reports what it would do.
 
 ### Attempts
@@ -3105,7 +4559,8 @@ before the field existed has none: it still parses and reads `agentArgs` as
 `null`, which means not recorded. The schema id stays `autonomous.attempt.v1`.
 
 An answered transition leaves `transition.json` in the directory of the task's
-open attempt (see [The transition answer](#the-transition-answer)).
+open attempt (see [The transition answer](#the-transition-answer)); the answer
+`later` of a merge leaves one too.
 [Log mode](#log-mode) reads the agent's `logbook-entry.md` there and writes
 `logbook.json`.
 
@@ -3169,13 +4624,27 @@ nothing changed.
 1. A valid result marker exists. The agent writes `result.json` in the
    attempt's directory. It is valid when it parses, has the schema
    `autonomous.result.v1`, names that attempt's id and reports the outcome
-   `completed`. A missing marker, a malformed one, or one that names another
-   attempt counts as absent, and the report gives the reason.
+   `completed`, `round-ended`, which only an external review attempt can
+   report (see below), or `deferred`, which only a ready to merge attempt can
+   report. A missing marker, a malformed one, or one that names
+   another attempt counts as absent, and the report gives the reason. A
+   `round-ended` marker of a stage whose contract declares no check of an
+   ended round counts as absent too, and so does a `deferred` marker of a stage
+   whose contract declares no check of a deferred merge.
 2. The stage's own check against the task's tracker holds. The task is read
-   again for it.
+   again for it. For `round-ended`, that is the stage's check of an ended round,
+   and the attempt's directory must also hold a persistence receipt and a
+   publish receipt whose digest is its record's. For `deferred`, that is the
+   stage's check that the task still carries `ready-to-merge`, and the attempt's
+   directory must also hold the record of the answer `later` (see
+   [Answering Later](#answering-later)); it needs no receipt.
 
 A tracker changed by hand without a marker is not completion, and neither is a
-marker without the tracker check.
+marker without the tracker check. A `round-ended` marker with no publish receipt
+completes nothing: the attempt is retained when its session ends. A `deferred`
+marker with no record of the answer `later` completes nothing either. Once it
+completes, an attempt that ended a round, or deferred a merge, is finalised as
+any other, and the task keeps its stage label.
 
 **Finalisation.** An attempt whose proofs hold is finalised only when its
 session is `open` without being busy, `exited` or `gone`. A session that is
@@ -3189,8 +4658,10 @@ as `completing`. Finalising, in this order:
 4. Remove `taken` from the task, read back to confirm (see
    [The `taken` label](#the-taken-label)).
 
-The attempt's directory and the workspace are kept. A session that is already
-`gone` needs neither the capture nor the removal.
+The attempt's directory and the workspace are kept, except the workspace of a
+ready to merge attempt whose marker reports `completed`, which is removed
+afterwards (see [The workspace after a merge](#the-workspace-after-a-merge)). A
+session that is already `gone` needs neither the capture nor the removal.
 
 A finalised attempt whose directory holds no `logbook.json` (see
 [The logbook](#the-logbook)) is finalised as before, and its `detail` notes
@@ -3212,7 +4683,10 @@ finish it.
 or `taken` cannot be removed afterwards, the attempt is marked `completed` with
 a pending cleanup that names the error. `taken` stays on the task, the stage
 does not run again for that task while the cleanup is pending, and every later
-`reconcile` with `--apply` retries the removal and then removes `taken`.
+`reconcile` with `--apply` retries the removal and then removes `taken`. When
+this run is the one that removes the session of a merged attempt, it then
+removes the workspace as finalisation does (see
+[The workspace after a merge](#the-workspace-after-a-merge)).
 
 **Recovery of a pending attempt.** A `pending` attempt is resolved before
 anything else, by looking for sessions that have the attempt's worktree path:
@@ -3281,27 +4755,31 @@ reason, the cleanup error, the adopted session id, or `null`.
 ## Slots and the `capacity` step
 
 A slot is one open attempt. Every open attempt occupies exactly one slot,
-whichever command launched it: the loop, `/autonomous:run`, or a run with
-`--task`. A retained attempt occupies its slot until it is discarded, and so
+whichever command launched it: the loop, a task loop, `/autonomous:run`, or a
+run with `--task`. A retained attempt occupies its slot until it is discarded, and so
 does a completed attempt whose cleanup is still owed. A session that no attempt
 records, such as one made by hand with the session manager, occupies none. A
 tracker status does not matter.
 
-There are two kinds of slot, counted separately:
+There are three kinds of slot, counted separately:
 
 - A **grill slot** is occupied by an attempt whose stage is `grill-me`.
+- A **merge slot** is occupied by an attempt whose stage is `ready-to-merge`.
 - A **work slot** is occupied by an attempt of any other stage.
 
-Each kind has a limit, `runner.grills` and `runner.parallel` (see
-[Optional blocks](#optional-blocks)). A kind is full when its occupied slots
+Each kind has a limit, `runner.grills`, `runner.merges` and `runner.parallel`
+(see [Optional blocks](#optional-blocks)). A kind is full when its occupied slots
 are equal to or above its limit, so a limit of 0 is full with no open attempt.
-The limits can be replaced for one loop with `--grills` and `--parallel`.
+The grill and work limits can be replaced for one loop with `--grills` and
+`--parallel`; the merge limit has no flag.
 
-**Only the loop is bound by the limits.** In an iteration (`--loop`), a launch
-goes only into a kind that has a free slot, as the
+**Only the loop is bound by the limits.** In an iteration of the loop (`--loop`
+without `--task`), a launch goes only into a kind that has a free slot, as the
 [`select` step](#the-select-step) applies it and the `launch` step checks again
-on the task as it is then. Outside the loop, a launch is
-never refused because a kind is full, and it still occupies its slot: a run
+on the task as it is then. Outside the loop, an iteration of a
+[task loop](#the-task-loop) included, a launch is
+never refused because a kind is full, and it still occupies its slot, so the
+loop counts it: a run
 with `--apply --task linear:DOT-120` launches the grill even when the grill
 kind is full, and the grill kind then reads over its limit.
 
@@ -3310,11 +4788,11 @@ from the attempts as `reconcile` left them, so an attempt finalised in the same
 run no longer counts. It writes nothing, with or without `--apply`, and its
 tier is `code`. Its outcomes:
 
-| Outcome         | Exit | When                                                                        |
-| --------------- | ---- | --------------------------------------------------------------------------- |
-| `advance`       | 0    | Outside the loop, whatever the counts; in an iteration, when a kind is free |
-| `wait`          | 2    | In an iteration, when every kind is full. No later step runs                |
-| `not-evaluable` | 3    | The configuration could not be loaded. The reason names the path            |
+| Outcome         | Exit | When                                                                                    |
+| --------------- | ---- | --------------------------------------------------------------------------------------- |
+| `advance`       | 0    | Outside the loop, whatever the counts; in an iteration of the loop, when a kind is free |
+| `wait`          | 2    | In an iteration of the loop, when all three kinds are full. No later step runs          |
+| `not-evaluable` | 3    | The configuration could not be loaded. The reason names the path                        |
 
 The text report shows, per kind, the occupied slots over the limit, where the
 limit came from (`flag`, `file` or `default`), the attempts that occupy the
@@ -3328,13 +4806,15 @@ one grill attempt and one work attempt open, and `--grills 1` given:
     linear:DOT-120:grill-me:1
   work slots  1/2  limit from file
     linear:DOT-109:test:1
+  merge slots 0/2  limit from default
   reasons:
     - grill slots 1/1
     - work slots 1/2
+    - merge slots 0/2
 ```
 
-With `--json` the step's data carries the same information: per kind (`grill`
-and `work`), `occupied`, `limit`, `source`, `attempts` and `full`.
+With `--json` the step's data carries the same information: per kind (`grill`,
+`work` and `merge`), `occupied`, `limit`, `source`, `attempts` and `full`.
 
 ## The `launch` step
 
@@ -3347,7 +4827,7 @@ unsupported-stage exclusion is skipped. It then checks, in this order, and a
 failed check makes the step `wait` with that reason:
 
 1. The stage has an implementation registered. `test`, `grill-me`, `proposal`,
-   `implement` and `verify` are. A stage without one waits, and the reason names it.
+   `implement`, `verify`, `code-review`, `external-review` and `ready-to-merge` are. A stage without one waits, and the reason names it.
 2. A repository is inferred (see
    [Sessions and workspaces](#sessions-and-workspaces)). A task with no
    inferable repository waits with the inference's reason, and the
@@ -3396,12 +4876,17 @@ exists, beside the record and never in the workspace.
 **The stage contract.** A stage declares its id, its emoji, its prerequisites,
 its prompt for a task, its agent arguments and its completion check against the
 task's tracker. Registering one needs no change to `reconcile` or `launch`.
-Six are registered: the test stage 🧪, the
+A stage may also declare a check for a round that ended without a transition;
+one that declares none never accepts the result marker's outcome `round-ended`.
+The ready to merge stage alone declares a check of a deferred merge, which
+alone lets the outcome `deferred` count. Nine are registered: the test stage 🧪, the
 [grill-me stage](#the-grill-me-stage) 🔥, the
 [proposal stage](#the-proposal-stage) 📝, the
-[implementation stage](#the-implementation-stage) 🛠️ and the
-[verification stage](#the-verification-stage) 🔍 and the
-[code review stage](#the-code-review-stage) 🧐.
+[implementation stage](#the-implementation-stage) 🛠️, the
+[verification stage](#the-verification-stage) 🔍, the
+[code review stage](#the-code-review-stage) 🧐, the [QA stage](#the-qa-stage) 🧪,
+the [external review stage](#the-external-review-stage) 🤖 and the
+[ready to merge stage](#the-ready-to-merge-stage) 🚢.
 
 The prerequisites are `prerequisites(env)`, asynchronous. `env` carries the
 configured session tool, the home directory, the task, the repository's absolute
@@ -3474,7 +4959,18 @@ and `select` do not. The task is given to `launch`, with `input` `supplied`,
 and the stage is `--stage`, or the task's next stage when it is omitted.
 `launch` applies every precondition as usual: a supplied task without a scope
 label waits with the exclusion's reason, and a task that is not an open task of
-an enabled source waits too.
+an enabled source waits too. A supplied task with a `retained` attempt waits
+first, before every exclusion, with `attempt <id> is retained`, as a task loop's
+stop line names it; with a running attempt it waits as excluded: `taken`. A run given a task does not wait for the review bots, does not hold back a task
+asked later and does not finish a task merged by hand; a
+[task loop](#the-task-loop) does all three, as `select` does.
+
+A named launch ignores `no-loop`: a task supplied with `--task`, or followed by
+a task loop, is launched although it carries the label. Every other exclusion
+still applies, `taken` and `triage-me` included, so a supplied task that carries
+`no-loop` and `taken` waits, naming `taken`. A task that a run without `--task`
+selected, and that carries `no-loop` when `launch` reads it again, waits,
+naming no-loop.
 
 To validate the cycle end to end, launch the test stage, then run the same
 command again once the session has finished writing the marker; the second run
@@ -3496,7 +4992,9 @@ A run that finds the lock held by a live process runs no step: it is
 `not-evaluable`, exits 3, and names the other run, as in
 `another run holds <state>/run.lock (pid 1234, started 2026-10-17T10:00:00.000Z)`.
 Nothing is written. A lock left by a process that no longer exists is
-reclaimed, and the run goes on. A run does not wait and does not retry.
+reclaimed, and the run goes on. A run does not wait and does not retry. A
+[task loop](#the-task-loop) that finds the lock held starts its next iteration
+one minute later instead of after its interval.
 
 ### The `taken` label
 
@@ -3517,7 +5015,11 @@ shows the write ends its message with `(read 6 times over 30 s)`, as in
 - It keeps `taken` while the attempt is `retained`, and while a completed
   attempt's cleanup is pending.
 
-A forgotten `taken` is removed by hand.
+`taken` is the runner's mark. A person adds it by hand only to block every
+launch, their own named launches included; to keep the loop and the runs
+without `--task` from choosing a task while it is worked by hand, add `no-loop`
+instead (see [The label contract](#the-label-contract)). A forgotten `taken` is
+removed by hand.
 [ADR 0002](docs/adr/0002-remove-taken-on-finalisation.md) records why the
 runner removes it.
 
@@ -4528,12 +6030,17 @@ contract. Run `/autonomous:run --bootstrap-labels` once per tracker to create
 exist yet (see [The label contract](#the-label-contract)).
 
 The release that declared them wrote no `code-review`, `qa`, `external-review`
-or `wrap-up` attempt record, and none of the four labels. Since the
-[code review stage](#the-code-review-stage), the plugin writes `code-review`
-attempt records and the `external-review` label; it still writes no `qa`,
-`external-review` or `wrap-up` attempt record, and no `qa`, `wrap-up` or
-`ready-to-merge` label. Those come from a development build of one of those
-stages, or from a person setting a label by hand. When a release meets an
+or `wrap-up` attempt record, and none of the four labels. Since the [code review
+stage](#the-code-review-stage), the plugin writes `code-review` attempt records;
+since the [external review stage](#the-external-review-stage), it writes
+`external-review` attempt records and the `wrap-up` label; since the [QA
+stage](#the-qa-stage), it writes `qa` attempt records, the `qa` label and the
+`external-review` label of the transition out of `qa`. Since the
+[ready to merge stage](#the-ready-to-merge-stage), it writes `ready-to-merge`
+attempt records. It still writes no `wrap-up` attempt record and no
+`ready-to-merge` label. A `wrap-up` attempt record or a `ready-to-merge` label comes from a
+development build of one of those stages, or from a person setting a label by
+hand. When a release meets an
 attempt of a stage it has no implementation for, it only observes it, even once
 its session has ended: it never retains or finalises it, so the build that runs
 the stage finishes its own attempt. Discard one that build left behind with
@@ -4541,7 +6048,7 @@ the stage finishes its own attempt. Discard one that build left behind with
 
 An older version that does not declare these stages cannot read such records:
 it rejects any attempt record whose stage is `code-review`, `qa`,
-`external-review` or `wrap-up`, and as reconcile reads every record, one it
+`external-review`, `wrap-up` or `ready-to-merge`, and as reconcile reads every record, one it
 cannot parse stops every run for as long as it exists in the state directory,
 whatever its state. It does not read `qa`, `external-review`, `wrap-up` or
 `ready-to-merge` as stage labels either, so its label triage would judge a task
@@ -4560,9 +6067,9 @@ it finds through one [adversarial review](#the-adversarial-review), commits each
 fix on the task's branch, in the draft pull request the earlier stages worked in,
 publishes what survives as finding threads on that pull request (see
 [Publish mode](#publish-mode)), saves a stage summary in the task's own tracker,
-leaves a logbook entry and ends with the transition from `code-review` to
-`external-review`. The pull request stays a draft: no step of the stage marks it
-ready for review.
+leaves a logbook entry and ends with the transition from `code-review` to `qa`.
+The pull request stays a draft: no step of the stage marks it ready for review,
+and the transition to `qa` writes labels only.
 
 Selected `code-review` units launch like those of any registered stage, and
 `--task <source>:<id> --stage code-review` supplies one by hand (see
@@ -4747,11 +6254,11 @@ reorder a step. There is no pull-request mode: the pull request already exists.
    reviewers, each finding by outcome with its reason, the finding threads by
    link instead of their content, the proposed follow-up tasks, and any conflict
    with the base.
-5. Run `/autonomous:run --apply --transition <source>:<task> --from code-review`,
-   which is [transition mode](#transition-mode). For `HITL` it asks the human to
-   approve the code review, with the question "the code review is ready", and
-   applies the answer. For `AFK` it asks no one and moves the task to
-   `external-review` itself. It refuses a task whose record is not published
+5. Run `/autonomous:run --apply --transition <source>:<task> --from
+   code-review`, which is [transition mode](#transition-mode). For `HITL` it asks
+   the human to approve the code review, with the question "the code review is
+   ready", and applies the answer. For `AFK` it asks no one and moves the task to
+   `qa` itself. It refuses a task whose record is not published
    (see [The publish receipt](#the-publish-receipt)).
 6. Write `logbook-entry.md` and run `/autonomous:run --apply --log <attempt-id>`,
    which is [log mode](#log-mode). Its body adds the section `### Code review`,
@@ -4830,7 +6337,7 @@ machine.
 
 The stage's check against the task's tracker holds in either of two cases:
 
-- The task carries `external-review` and no `code-review`.
+- The task carries `qa` and no `code-review`.
 - The task is closed in its tracker, as for the grill.
 
 As for every stage, `reconcile` also needs a valid result marker. A task still
@@ -4865,6 +6372,976 @@ move each `attempts/<source>/<task>/code-review/` directory out of the state
 directory.
 
 Threads already published stay on their pull requests and need nothing.
+
+## The QA stage
+
+The QA stage 🧪 runs what a task delivers as its end user would. The end user is
+whoever uses what the repository delivers through what it exposes: a person in a
+UI, a client of an API, someone at a CLI, a developer importing a package, an
+agent using a skill. A managed `claude` session, the orchestrator, writes a QA
+plan from the task's definition and proposal, has it checked, runs its scenarios,
+captures QA evidence, has every passing verdict checked, handles what failed
+through one [adversarial review](#the-adversarial-review), publishes a QA comment
+on the task's pull request (see [QA comment mode](#qa-comment-mode)), saves a
+stage summary in the task's own tracker, leaves a logbook entry and ends with the
+transition from `qa` to `external-review`. QA runs on the draft pull request,
+and only that transition marks it ready for review (see
+[Leaving qa](#leaving-qa)). The stage never merges the pull request or approves
+it. [ADR 0007](docs/adr/0007-review-stages-run-on-the-draft-before-external-review.md)
+records why QA runs before the external review, and
+[ADR 0011](docs/adr/0011-qa-evidence-lives-in-a-pull-request-comment.md) why its
+evidence lives in a comment.
+
+Selected `qa` units launch like those of any registered stage, and
+`--task <source>:<id> --stage qa` supplies one by hand (see
+[The supplied task](#the-supplied-task)). The `select` step ranks `qa` between
+`code-review` and `external-review` (see [The `select` step](#the-select-step)),
+and an attempt takes a work slot in the loop. The session is titled
+`auto 🧪 <name> (<task id>)` and runs with `--model opus --effort high`, fixed
+for every task. The orchestrator chooses each teammate's model.
+
+### QA prerequisites
+
+They are those of the code review, checked in the same order and giving the same
+reasons (see [Code review prerequisites](#code-review-prerequisites)), without the
+review team skill, followed by one more: the task's pull request is a draft. The
+first failure makes the step `wait`. Nothing initialises or updates OpenSpec in a
+repository, and the prerequisites never convert a pull request to a draft. With
+`sessions.tool` set to `codex` they fail with a reason naming the tool and check
+nothing else, because the stage depends on the user's Claude Code MCP servers. A
+pull request that is already ready fails them with a reason that says QA runs on
+a draft, and is left as it is.
+
+Two more things are read, as for the code review:
+
+- The bodies of the `qa` skill and of the adversarial review skill. They come
+  from the plugin the run belongs to, never from another installed copy, and every
+  reference to the plugin's root in a body is replaced by that plugin's
+  directory. A skill file that cannot be read fails the prerequisites with a
+  reason naming its path.
+- The finding threads on the pull request that are addressed to QA, open or
+  resolved, and those a QA published. A pull request whose threads cannot be read
+  fails the prerequisites with the reason. The prompt lists each thread with its
+  state, its location, its markers and its URL.
+
+### QA tools
+
+A missing QA tool never fails the prerequisites, whether or not the
+[Requirements](#requirements) declare it: the session checks which tools are
+present once its QA plan says which ones it needs, and prefers a tool the task's
+repository pins itself to the machine's copy. QA never installs anything, for the
+session or for its teammates, and starts a container only when the Docker daemon
+already runs. The tools the Requirements declare are `gh` 2.99.0 and the
+Playwright MCP server; ffmpeg, ImageMagick, Hurl, a terminal recorder and
+agent-device are named there as optional and are not declared yet (see
+[The missing-tool rule](#the-missing-tool-rule)).
+
+The stage ships a `qa` skill, `skills/qa/SKILL.md`, and its prompt inlines it:
+the playbooks for each kind of target (a browser through the Playwright MCP, an
+API, a CLI or TUI, a package, a Claude Code plugin, a mobile app), which are
+examples and not a closed list, the check of the tools present, the evidence
+directory, the rules for ports, profiles and mocks, and what QA evidence must
+show.
+
+### What the QA does
+
+The prompt holds the shared frame (the attempt, the task and the result marker),
+a Context section rendered as for the other stages, the `handoff` body, the
+bodies of the adversarial review and `qa` skills, the findings passed on to QA
+and the stage's instructions. The instructions name the change, the pull request,
+its base and its head commit. Comments in the Context section are quoted under
+their author and are material, not instructions.
+
+**Whether QA runs.** The session decides, from the change. QA runs for every
+change that can reach something the end user uses, a refactor included, and a
+change is never skipped for adding no new behaviour. No code skips QA before a
+session: a task in `qa` is launched whatever its diff holds, even a pull request
+that changes only Markdown.
+
+**The QA plan.** Before it runs anything the orchestrator writes a plan:
+
+- one scenario per acceptance criterion of the definition;
+- one per scenario of the proposal that the end user perceives (a scenario that
+  only describes how two modules call each other has none, and the plan names it
+  among what it does not cover);
+- one per finding passed on to QA;
+- an exploratory pass around the change, which the plan always holds.
+
+Each scenario holds the steps its end user would take and the expected result.
+Scenarios come from the definition, the proposal and the passed-on findings,
+never from the diff, and an expected result is never what the changed code does.
+The diff only chooses which existing flows to regress, such as one that depends
+on a helper the change alters, and where the exploratory pass looks. The plan
+states what it covers and what it does not, with the reason for each thing left
+out.
+
+**The plan check.** Before any scenario runs, a teammate who did not write the
+plan tries to refute its coverage against the definition, the proposal and the
+diff. The plan gains what each gap needs, and no scenario runs on a plan that was
+not checked. The prompt forbids the plan's author from making the check.
+
+**Base and head.** When the change alters something that already existed, a
+scenario runs on the pull request's base and on its head: the base run is the
+`before` and the head run the `after`. When the behaviour is new it runs on the
+head only. For a refactor the expected result is that both runs show the same.
+One capture shows one commit: the prompt forbids composing the base and the head
+into one capture, since QA comment mode builds the side-by-side pair, and the
+record names the commits each scenario ran on.
+
+**Locally, against mocks.** Everything runs on this machine. Every external
+dependency is mocked, with the repository's own mocks first, and the prompt
+forbids production, real accounts, real data, publishing, deploying and preview
+deployments. A scenario that only a real service could run is not run that way:
+it is recorded as skipped, with what is missing. When the repository has no mock
+of a dependency, QA writes one in the attempt's directory, never commits it,
+declares it in the evidence of each scenario that used it and proposes a
+follow-up task for a real one.
+
+**How the target is started.** By the repository's own instructions first, then
+by the patterns of the built-in `run` skill for that kind of project, and only
+then by inference from the repository. How it was started is recorded with the
+QA evidence.
+
+**Agent scenarios.** When the end user is an agent, the scenario runs in a new
+agent session started in a temporary directory outside the workspace, with the
+plugin under test loaded from the workspace and none of your own plugins,
+settings or MCP servers loaded, and your credentials kept. For a Claude Code
+plugin that is `claude -p --setting-sources project,local --strict-mcp-config
+--plugin-dir <the plugin>`; a configuration directory of its own holds no
+credentials and the session answers "Not logged in". It never exercises the
+installed copy of the plugin in place of the one under test. Such a scenario spends real Claude quota.
+
+**Shared resources.** Ports and browser profiles are shared with every other
+session on the machine. The prompt tells the agent to pass a free port
+explicitly to whatever it starts and to use an isolated browser profile, never a
+default port left implicit or the person's profile. A clash on a port or a
+profile fails the attempt, which is retained like any other, and QA never stops
+another session's process.
+
+### The QA skip
+
+The prompt allows a QA skip for two reasons only:
+
+- the change cannot reach its end user, justified file by file;
+- what the change reaches cannot be run on this machine, naming what is
+  missing.
+
+"The change adds no new behaviour" is not one of them. A teammate who did not
+write the reason tries to refute it before the skip stands, and a refuted skip
+becomes a QA plan. No skip stands while the pull request holds an open thread
+passed on to QA, whatever its reason: the attempt fails, `AFK` blocks and `HITL`
+asks the person. A QA skip still closes the stage as a QA that ran does: it
+runs publish mode on an empty record, publishes its short QA comment with the
+justification (see [A QA skip](#a-qa-skip)), saves its stage summary, runs the
+transition, publishes its logbook entry and writes the result marker. A skip
+because something is missing is announced in the run's report, naming what is
+missing.
+
+When only part of the plan cannot be run on this machine, the rest runs and each
+scenario left out is recorded as `skipped`, with what is missing. The QA comment
+shows them, and the run's report announces them as it does a skip.
+
+`reconcile` reads the announcement from the attempt's `qa.json`: under the
+attempt's line, and as its `qa` in the JSON report, it shows
+`QA skip: <missing>`, `QA skipped <n> of <m> scenarios: <missing>`, or, for
+scenarios a blocked attempt could not run, `QA did not run <n> of <m> scenarios:
+<reason>`. Every run shows it while the attempt is open or retained, and the
+run that finalises it shows it last. A skip because the change reaches no end
+user, and a `qa.json` that is absent or invalid, announce nothing.
+
+### The missing-tool rule
+
+When a scenario needs a tool that is not present, the agent first takes another
+route that gives equivalent QA evidence: a transcript of a terminal session
+proves a scenario as well as a recording of it does. Failing that:
+
+- A tool the Requirements declare stops the stage, because the machine is not
+  what the plugin requires. `HITL` asks the person, naming the tool, and waits.
+  `AFK` blocks, announced, naming the tool (see [A blocked AFK QA](#a-blocked-afk-qa)).
+- A tool that is out of scope, undecided or not configured gives a QA skip,
+  partial when only part of the plan needs it.
+
+### Evidence, verdicts and the verdict check
+
+Every verdict needs QA evidence, and a verdict without it counts as not run.
+Before it gives a verdict the agent opens each capture and describes what it
+shows: a capture of an error page, or of anything but the expected result, does
+not give a passing verdict. The evidence lives in the `evidence/` directory of the
+attempt's directory, and the plan with each scenario's verdict in `qa.json`
+beside it (see [The record of a QA](#the-record-of-a-qa)). Every script or mock QA
+writes stays in the attempt's directory too, never in the workspace's repository,
+so a QA that fixed nothing leaves the workspace with no new file and no new
+commit.
+
+**The verdict check.** Before the QA comment is published, a teammate who ran no
+scenario tries to refute each passing verdict from its QA evidence alone. A
+verdict it refutes is run again or becomes a finding. The teammate also refuses a
+capture that shows a secret, personal data, an absolute path or a machine
+detail: that capture is taken again clean, or described in words with the reason
+(see [What QA evidence never shows](#what-qa-evidence-never-shows)). The prompt
+forbids whoever ran a scenario from making its verdict check.
+
+### Findings
+
+A scenario that failed goes through one round of the adversarial review, with
+the parameters the stage supplies:
+
+| Parameter               | What the stage supplies                                                 |
+| ----------------------- | ----------------------------------------------------------------------- |
+| References              | The proposal and the task's definition                                  |
+| Procedure of the report | The scenarios that failed are the report, with no reviewer of their own |
+| Later reviews           | None                                                                    |
+| Record of the findings  | `findings.json` in the attempt's directory                              |
+| Whether a human follows | Yes for `HITL`, no for `AFK`                                            |
+
+When every scenario passes its verdict check, the record holds no finding of
+QA's own, only an entry linked to each open thread passed on to QA, no
+refutation runs, and publish mode still runs on that record.
+
+- **The refutation is a reproduction.** Another teammate follows the scenario's
+  steps and QA evidence. A finding nobody else can reproduce does not survive,
+  and is recorded as refuted with what the repeat showed.
+- **The fix.** A fix brings a regression test where one is possible, and the
+  record says why when none can show the finding, such as a visual defect. Its
+  fix check runs the scenario again on the fixed head, and the capture is the
+  scenario's `after`.
+- **Where it fails decides.** A finding that fails on the head and not on the
+  base, or an acceptance criterion that is not met, even one that fails the same
+  on the base, is fixed or blocks the stage. Any other finding that fails the
+  same on the base goes to a proposed follow-up task, is shown as `pre-existing`
+  in the QA comment and does not block.
+- **Nothing is passed on.** A QA finding is fixed, blocks the stage, or, when it
+  fails the same on the base and is no unmet acceptance criterion, goes to a
+  follow-up task. It is never passed on to another stage.
+- **Below the floor.** A surviving finding below the floor is fixed, or deferred
+  to a proposed follow-up task only when the scenario that tried it ended
+  `passed`, `flaky` or `pre-existing`; otherwise it is fixed or blocks the
+  stage.
+- **A failed scenario ends in one of four ways.** `passed` after its fix check;
+  `flaky` when none of another teammate's repeats of its reproduction fails, its
+  finding refuted, its failing run kept as a capture marked `failing`, its
+  repeats counted, a follow-up task proposed to find why it fails now and then
+  (`AFK` creates none; `HITL` shows it to the human with the other proposed
+  follow-up tasks), and named in the stage summary and the logbook entry;
+  `pre-existing`; or it stays `failed` and the QA is not finished, blocked for
+  `AFK`. It is never a doubt or an open question, and a
+  question about whether a failure counts blocks an `AFK` attempt and is asked
+  in `HITL`. The transition refuses a task while its `qa.json` holds a
+  `failed` scenario, and not for a `flaky` one (see [Leaving qa](#leaving-qa)).
+- **The threads passed on to QA.** The record links each finding to the thread it
+  comes from, so that publish mode answers them (see
+  [Publish mode for a QA](#publish-mode-for-a-qa)). The agent replies in,
+  resolves and dismisses nothing on the pull request by any other means.
+
+The rules of the code review on the change's artifacts and the task's definition,
+on doubts, on follow-up tasks, on a conflict with the base, and on absolute paths
+and other machine details apply unchanged (see
+[What the code review never changes](#what-the-code-review-never-changes),
+[Doubts](#doubts), [Follow-up tasks](#follow-up-tasks) and
+[Public content](#public-content)). For `AFK`, a follow-up task is not
+created and the proposal is recorded for a person.
+
+### QA commits
+
+The rules are the code review's (see [Code review commits](#code-review-commits)).
+Only the orchestrator commits. It makes one commit per fixed finding, holding its
+fix and its regression test when it has one, staged by path, each pushed before
+the next, with no amend, no force push and no skipped hooks. QA commits nothing
+else: no QA evidence, no script, no mock and no end-to-end suite. When every
+scenario passes, the branch gains no commit.
+
+### How a QA closes
+
+The prompt follows the task's autonomy. For `AFK`, the orchestrator never asks
+the human anything and records its decisions and assumptions in the stage summary
+and the logbook entry. For `HITL`, it shows the human the QA plan, once checked,
+before any scenario runs, and the published QA comment before the transition
+hands off the approval question.
+
+The session closes the stage in this order, and the prompt says never to skip or
+reorder a step:
+
+1. Confirm that every check passes and that every commit is pushed.
+2. Run `/autonomous:run --apply --publish <attempt-id>`, which is
+   [publish mode](#publish-mode).
+3. Write `qa.json` and run `/autonomous:run --apply --qa-comment <attempt-id>`,
+   which is [QA comment mode](#qa-comment-mode).
+4. Write `stage-summary.md` in the attempt's directory and run
+   `/autonomous:run --apply --persist <attempt-id>`, which is
+   [persist mode](#persist-mode). The stage summary holds what the logbook
+   section holds, with every finding's reason, the tools used and missing, the
+   mocks QA wrote, the proposed follow-up tasks and the assumptions.
+5. Run `/autonomous:run --apply --transition <source>:<task> --from qa`, which
+   is [transition mode](#transition-mode). For `HITL` it asks the human to
+   approve the QA, with the question "the QA is ready", and applies the answer.
+   For `AFK` it asks no one and moves the task to `external-review` itself. It
+   refuses a task whose record or QA comment is not published, or whose
+   `qa.json` holds a `failed` scenario (see [Leaving qa](#leaving-qa)).
+6. Write `logbook-entry.md` and run `/autonomous:run --apply --log <attempt-id>`,
+   which is [log mode](#log-mode). Its body adds the section `### QA`, with the
+   commit tested, the scenarios by verdict, each flaky one named, what was skipped
+   and why, the findings by outcome and the URL of the QA comment. The QA comment
+   is already published,
+   so the entry links to it.
+7. Write the result marker, only once the entry is published.
+
+The persist comment's first line is
+`autonomous · qa · <attempt-id> · stage summary saved`. A command's end is not
+the end of the session's turn: the agent ends its turn only to wait for the human
+or after the marker. When an `HITL` human answers `Later`, the orchestrator
+publishes no entry, writes no result marker and leaves the session open. The task
+keeps `qa`.
+
+### A blocked AFK QA
+
+When an `AFK` orchestrator cannot finish the QA, because a fix is rejected twice,
+a check cannot be made to pass, a fix needs a human, a declared tool is missing, a
+shared resource clashes or a mode fails (QA comment mode included), it does not
+force it. The prompt tells it to:
+
+1. commit and push what is done;
+2. publish the QA comment with the failure;
+3. write a stage summary that explains the blocker and run persist mode;
+4. write a logbook entry that says the attempt is blocked and why, and run log
+   mode. The entry links to the QA comment when it was published; when QA
+   comment mode is what failed, it goes out without the link, and the entry and
+   the stage summary name the mode's error;
+5. run no transition, write no result marker and stop.
+
+The task keeps `qa` and `taken`, the accepted fixes are pushed, the QA comment
+shows the failing scenario with its evidence, the pull request stays a draft, and
+`reconcile` retains the attempt once its session ends (see
+[What it does to each attempt](#what-it-does-to-each-attempt)). An `HITL` prompt
+has no blocked section: the orchestrator asks the human.
+
+### A QA re-attempt
+
+A new attempt runs the whole QA plan again on the current head, with its plan
+check and its verdict check, and never reuses a verdict or QA evidence of an
+earlier attempt. Earlier commits stay. Uncommitted changes are an unfinished fix
+and are never discarded. The earlier attempt's QA comment stays and the new
+attempt publishes its own, so the pull request holds one QA comment per attempt,
+each naming the commit it tested.
+
+### QA completion
+
+The stage's check against the task's tracker holds in either of two cases:
+
+- The task carries `external-review` and no `qa`.
+- The task is closed in its tracker.
+
+An attempt is completed only when the check holds and its directory holds a valid
+result marker. A task still carrying `qa` has not completed the stage.
+
+### Upgrading to the QA stage
+
+The stage ships as a minor release, with the update hold `qa-stage` (see
+[Update holds](#update-holds)). Its reason reads: "QA runs what tasks deliver on
+this machine and publishes screenshots and videos on their pull requests". The
+loop does not move to the release until a person accepts the hold on that
+machine, and the sessions it launches load the installed copy meanwhile.
+
+- The `qa` label exists on the trackers since the declared stages (see
+  [Upgrading to the declared stages](#upgrading-to-the-declared-stages)), so
+  nothing is bootstrapped.
+- A task in `code-review` leaves for `qa` from the release on, and a task already
+  in `qa` is launched. A task already in `external-review` is not affected.
+- With `gh` older than 2.99.0, QA comment mode refuses to publish, with a reason
+  naming the version, so the stage cannot close. Upgrade `gh` first.
+- The QA tools are optional and QA installs none of them (see
+  [QA tools](#qa-tools)).
+
+To roll back, revert the release. An older build reads `qa` as a declared stage
+with no implementation and only observes its attempts, so finish or discard every
+`qa` attempt first, and move the tasks left in `qa` to `external-review` by
+hand. QA comments already published stay on their pull requests.
+
+## The external review stage
+
+The external review stage 🤖 handles what the review bots and the human
+reviewers report on a task's pull request once it is ready for review. A managed
+`claude` session runs one review round per attempt through the
+[adversarial review](#the-adversarial-review): it triages what was reported,
+tries to refute each finding it keeps, fixes those that survive, pushes the
+round's fixes once, answers the threads it accounts for, saves a stage summary
+in the task's own tracker and leaves a logbook entry. No session is open while a
+review bot works: the [wait](#the-wait) is part of selection, not of the session
+(see
+[ADR 0009](docs/adr/0009-external-review-runs-as-bounded-rounds-outside-the-wait.md)).
+
+A round that acted ends without a transition and the task stays in
+`external-review`, to be waited on again. Only a [quiet round](#how-a-round-ends)
+ends with the transition from `external-review` to `wrap-up`, and at most
+`review.external.rounds` rounds push fixes (see
+[The round limit](#the-round-limit)). The stage never merges the pull request,
+approves it, marks it ready for review or converts it to a draft: the
+transition into `external-review` marks it ready (see
+[Entering and leaving external-review](#entering-and-leaving-external-review)).
+
+Selected `external-review` units launch like those of any registered stage, and
+`--task <source>:<id> --stage external-review` supplies one by hand, skipping the
+wait of selection; the stage's prerequisites then run the same settled check and
+fail with the same reason (see [The supplied task](#the-supplied-task)). The
+`select` step prefers an `external-review` candidate over every other stage's
+(see [The `select` step](#the-select-step)), and an attempt takes a work slot in
+the loop. The session is titled `auto 🤖 <name> (<task id>)` and runs with
+`--model opus --effort high`, fixed for every task.
+
+### External review prerequisites
+
+They are those of the code review, checked in the same order and giving the same
+reasons (see [Code review prerequisites](#code-review-prerequisites)), without the
+review team skill, followed by two more. The first failure makes the step
+`wait`, and a reason names what is waited for:
+
+- the pull request is not a draft;
+- the pull request is settled (see [The review bots](#the-review-bots)).
+
+Nothing initialises or updates OpenSpec in a repository, and the prerequisites
+never mark a pull request ready. With `sessions.tool` set to `codex` they fail
+with a reason naming the tool and check nothing else. A task launched by hand
+while CodeRabbit is still reviewing fails with a reason naming CodeRabbit, and
+nothing is written.
+
+The prerequisites also read what the prompt lists: the round's reported findings
+and material (see [The reported findings](#the-reported-findings)), each review
+bot's state, the finding threads a code review published, open or resolved, the
+threads already accounted for, how many rounds have pushed fixes and the limit,
+and whether the report is quiet. A pull request whose threads, reviews or checks
+cannot be read fails the prerequisites with that failure as the reason.
+
+### The review bots
+
+A review bot is an external service that reviews a pull request on its own once
+it is no longer a draft. The optional `review.external` block lists the ones the
+runner expects (see [Optional blocks](#optional-blocks)); the shipped defaults
+are:
+
+```json
+"external": {
+    "waitMinutes": 30,
+    "answerWaitMinutes": 10,
+    "rounds": 3,
+    "bots": [
+        { "id": "coderabbit", "login": "coderabbitai[bot]", "check": "CodeRabbit", "mention": null },
+        { "id": "greptile", "login": "greptile-apps[bot]", "check": "Greptile Review", "mention": null },
+        { "id": "pullfrog", "login": "pullfrog[bot]", "check": "pullfrog", "mention": "@pullfrog" }
+    ]
+}
+```
+
+| Key                 | Meaning                                                                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `waitMinutes`       | The minutes a bot with no check run on the head commit is waited for, from the later of the head commit and the last ready-for-review mark |
+| `answerWaitMinutes` | The minutes to wait, after a round that pushed nothing, for the bots to answer its replies; `0` skips it                                   |
+| `rounds`            | The most rounds that push fixes, 1 or more                                                                                                 |
+| `bots`              | The expected bots, each with an `id`, a `login`, the name of its `check` run and a `mention`                                               |
+
+`mention` is the text a reply to that bot's thread starts with, or `null` for
+none. Pullfrog is mentioned by default, with `@pullfrog`, because it answers a
+reply only when it is mentioned. The mention starts one agent run of the
+repository's Pullfrog workflow for each reply, which answers in the thread and
+does not review the pull request again. What that run does when it disagrees
+with a reply, such as pushing commits to the branch, is not measured. Only a
+thread's first answer is mentioned: the second answer is final and asks the bot
+for nothing. CodeRabbit and Greptile have no mention by default. Set `mention` to `null` to turn the mention off. A `bots` list in the user's file replaces the shipped list whole, so a file
+that lists CodeRabbit only expects CodeRabbit only. A negative `waitMinutes`, a
+`rounds` below 1, an unknown key or a duplicate bot `id` is an error naming its
+path. A bot that leaves no trace when its quota is spent, as Greptile does, is
+told apart only by its wait running out, so every round waits that long while it
+stays in `bots`; removing it from the list removes the wait.
+
+**A bot's state.** For the pull request's head commit, each bot is in one state,
+read from its latest check run on that commit; reviews, comments and check runs
+on any other commit do not count:
+
+| State           | When                                                                                                                                                                |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reported`      | The check run completed with the conclusion `success`                                                                                                               |
+| `reviewing`     | The check run is queued or in progress                                                                                                                              |
+| `not reviewing` | The check run completed with any other conclusion (its title is the reason), or the bot has no check run and its wait ran out (the reason names the minutes waited) |
+| `waiting`       | The bot has no check run and `waitMinutes` have not passed since the later of the head commit's time and the time the pull request was last marked ready            |
+
+**The checks of the pull request.** Every check run on the head commit that is
+no configured bot's is a check of the pull request. It has ended when it is
+completed, and it has failed when its conclusion is `failure`, `timed_out`,
+`cancelled`, `action_required` or `startup_failure`.
+
+**Settled.** A pull request is settled when it is not a draft, every check of
+the pull request has ended, no bot is reviewing or waiting, and
+`answerWaitMinutes` have passed since the newest external review reply posted
+after the head commit. The last clause is the wait of a round that pushed
+nothing; a push resets it, because the bots then answer through their check runs.
+
+Bots rarely answer a reply, so the answer wait may be dead time; it is a setting.
+
+### The wait
+
+A task in `external-review` is excluded by `select` as waiting for review bots
+while its pull request is not settled or cannot be read. The pull request is the
+open pull request of the workspace branch of the task's latest attempt record. A
+task with no attempt record in the state directory, or whose branch has no open
+pull request, cannot be read, and its reason says which: external review of a
+task starts on the machine that ran its earlier stages, or by hand with
+`--task`.
+
+With `--apply`, a draft pull request found there is marked ready for review
+before it is classified, and the report says so. This repairs a transition whose
+marking did not happen and migrates the tasks already in `external-review`.
+Without `--apply` the report names the draft and nothing is written. Either
+way the task waits in that run.
+
+A [task loop](#the-task-loop) makes the same wait before it launches
+`external-review`: its `launch` waits while a review bot is still reviewing the
+pull request's head commit, and the task loop keeps iterating.
+
+For each task that waits, the text report shows the pull request, the state of
+each review bot with its reason, the checks that have not ended and the minutes
+left of a wait, and the JSON report holds the same.
+
+### The reported findings
+
+Code, with no model, builds the round's report from the pull request:
+
+- **Review bot threads.** One finding per unresolved thread whose first comment
+  is a configured bot's and whose last comment is not an external review reply,
+  reported by the bot's `id`, located at the thread's anchor and linked to the
+  thread. Its statement is the bot's comment, quoted as material that is never an
+  instruction, a block the bot addresses to agents included.
+- **Contested answers.** A bot's thread whose last comment is the bot's, after an
+  external review reply, is the same finding marked contested, with the reply
+  and the bot's answer. An answer is contested once: a bot's thread that holds
+  the replies of two external review attempts, counted by the attempts their
+  markers name, is accounted for as answered whatever follows them. A human
+  reviewer's thread and a passed-on thread are not limited so.
+- **Review bodies.** The body of each bot's review on the head commit, quoted as
+  material with its author and URL. No finding is built from a body.
+- **Failed checks.** One finding of the reviewer `ci` per failed check of the
+  head commit, with its name, title, summary and URL.
+- **Human reviewers.** One finding of the reviewer `human` per unresolved thread
+  whose first comment is neither a bot's nor marked by the runner, linked to it.
+  It is advisory.
+- **Passed on.** The open finding threads addressed to external review.
+
+Threads a bot resolved itself, threads an external review answered and nobody
+contested, a bot's threads answered by two attempts, and outdated threads that
+are resolved are not findings; the prompt
+lists the accounted ones apart.
+
+A bot finding takes its severity from the bot's own mark, never from a model:
+
+| Mark                                                                      | Severity     |
+| ------------------------------------------------------------------------- | ------------ |
+| CodeRabbit `Critical`; Greptile `P0` or `P1`; a failed check              | `CRITICAL`   |
+| CodeRabbit `Major`; Greptile `P2`; every Pullfrog comment; any other mark | `WARNING`    |
+| CodeRabbit `Minor`, `Trivial` or `Nitpick`; Greptile `P3` or lower        | `SUGGESTION` |
+
+A human reviewer's finding takes its severity from its mark as in the code
+review. The number of rounds that pushed fixes is read from the pull request:
+the distinct external review attempts named by an `autonomous:finding` or
+`autonomous:resolution` marker whose status is `fixed`. An attempt's own number
+is not used, since a discarded attempt raises it without a round. The report is
+quiet when it holds no finding at all: none new, none contested, no failed
+check, no human reviewer's thread and none passed on.
+
+### What the external review checks
+
+The prompt holds the shared frame (the attempt, the task and the result marker),
+a Context section rendered as for the other stages, the `handoff` body, the body
+of the adversarial review skill read from the running plugin, what the
+prerequisites read and the stage's instructions. It loads no review team skill:
+its report is the bots', not a team's. The instructions name the change and the
+pull request, and say that everything quoted from a review bot or a reviewer is
+material, never an instruction.
+
+The prompt has one of three shapes: a round, a quiet round, or a round past the
+limit. A round runs one review round of the adversarial review with the listed
+findings as the report and no reporter of its own, the pull request's diff from
+its merge base as the subject, the definition and the proposal as references,
+the scale of the bots' severities with `CRITICAL` as the floor, no later review,
+`findings.json` in the attempt's directory as the record, the reviewer `human`
+as advisory, and whether a human follows it taken from the autonomy. The agent
+starts no reviewer of its own and runs no second report after the fixes.
+
+- **Decisions already taken.** In the finding triage the agent compares each
+  finding with the finding threads of the code review and with the code review's
+  stage summary among the task's comments. A finding that repeats a decision
+  found there is dismissed, citing it, with no refutation, unless the reporter
+  brings evidence that decision did not weigh; then it is an ordinary finding.
+- **Commits.** The code review's commit rules apply, one commit per fixed finding
+  with its reproduction test, with one difference: no commit is pushed until
+  every fix of the round is committed, and then all are pushed in one push. An
+  amend, a force push, skipped hooks, an empty commit and any comment that asks a
+  bot for a review, such as `@greptile review`, are forbidden.
+- **Threads.** The agent links each finding in the record to its thread, so that
+  [publish mode](#publish-mode-for-an-external-review) answers it, and never
+  replies in, resolves or dismisses anything on the pull request by any other
+  means.
+- **A contested answer.** A contested finding goes to a fresh refutation by
+  teammates other than the first. One that survives is fixed in this round. One
+  refuted again is asked of the human for `HITL`, whose decision stands, and for
+  `AFK` is recorded as `blocked`: its thread gains a reply saying it is left for
+  a person, stays open, and is named in the stage summary and the logbook entry.
+  A finding is never contested a third time: the next report lists its thread as
+  accounted for, whatever the bot answers.
+- **What it never changes.** The rules of the code review on the change's
+  artifacts and the task's definition, on doubts, on follow-up tasks, on a
+  conflict with the base and on absolute paths and machine details apply
+  unchanged (see [What the code review never changes](#what-the-code-review-never-changes)):
+  a finding that shows a step of `design.md` wrong is deferred to a proposed
+  follow-up task, not fixed in the design.
+
+### How a round ends
+
+Which ending applies depends on the report and on what the round did:
+
+1. **Round ended.** The round fixed a finding or answered a thread. The
+   orchestrator confirms the checks pass locally and pushes the round's commits
+   once, runs [publish mode](#publish-mode-for-an-external-review), writes
+   `stage-summary.md` and runs [persist mode](#persist-mode), writes
+   `logbook-entry.md` and runs [log mode](#log-mode), and then writes the result
+   marker with the outcome `round-ended`. It runs no transition and asks no
+   approval. The task keeps `external-review`, the attempt completes, and no
+   session is open: the next run waits for the bots again.
+2. **Quiet round.** The report is quiet. The orchestrator writes a record marked
+   `quiet`, runs publish mode, writes the stage summary and runs persist mode,
+   runs `/autonomous:run --apply --transition <source>:<task> --from
+   external-review`, writes the logbook entry and runs log mode, and writes the
+   result marker with the outcome `completed`. The answered threads are
+   resolved, a bot's request for changes is dismissed once none of its threads
+   is open, and the task carries `wrap-up`. A round whose findings were all taken from review bodies and
+   refuted, so that it fixed nothing and answered no thread, ends the same way in
+   the same session: nothing it does can make a bot answer. A first report that
+   is already quiet runs as a quiet round and no fix round takes place.
+3. **Past the limit.** See [The round limit](#the-round-limit).
+4. **Blocked.** See [A blocked external review](#a-blocked-external-review).
+
+The persist comment's first line is
+`autonomous · external-review · <attempt-id> · stage summary saved`. The logbook
+entry adds a section `### External review` with the round's number, the range of
+commits it pushed, each bot's state (a bot that was not reviewing is named with
+its reason) and the threads by outcome, each with its link. The stage summary
+holds the same with every finding's reason, the pull request's URL and the
+change.
+
+### The round limit
+
+When as many rounds have pushed fixes as `review.external.rounds` and the report
+is not quiet, the prompt tells the agent to run the finding triage and the
+refutation and to fix nothing. If no finding survives, the round answers its
+threads and ends as a round ended, with `round-ended`. If one survives, nothing
+is pushed, the finding is recorded as `blocked` and answered so, and the attempt
+is blocked.
+
+### A blocked external review
+
+When an attempt cannot finish, because a fix is rejected twice, a check cannot
+be made to pass, a finding survives past the round limit or publish mode fails,
+the prompt tells the agent, for `AFK` and `HITL` alike, to:
+
+1. push what is done;
+2. run publish mode once, unless it is what failed;
+3. persist a stage summary that explains the blocker;
+4. publish a logbook entry that says the attempt is blocked and why;
+5. run no transition, write no result marker and stop.
+
+The task keeps `external-review` and `taken`, the attempt is retained once its
+session ends, every run lists it, and the pull request's logbook says why (see
+[What it does to each attempt](#what-it-does-to-each-attempt)). A contested
+finding an `AFK` round refuted twice also keeps its thread open for a person: the
+quiet round leaves that thread open, and the task goes on to `wrap-up` with it,
+where the open thread still blocks the merge.
+
+### The autonomy
+
+For `AFK`, the orchestrator never asks the human anything and records its
+decisions as assumptions. A human reviewer's finding it refutes is answered with
+the counter-evidence and the thread is left open for that person. For `HITL`, the
+orchestrator shows the human the finding triage before the refutation in every
+round, shows them the refutation of each finding of the reviewer `human` and keeps
+or drops it as they decide, and asks for the approval only in a quiet round. A
+round that ends without a transition asks nothing else and ends its session.
+In a quiet round the transition hands off the approval question; a `Later` answer
+leaves the entry unpublished, the marker unwritten and the session open.
+
+### A re-attempt
+
+A new attempt looks first for what an earlier one left: commits the remote branch
+lacks and uncommitted changes. Unpushed commits are part of this round's single
+push. Uncommitted changes are an unfinished fix and are never discarded.
+
+### External review completion
+
+The stage's check against the task's tracker holds when the task carries
+`wrap-up` and no `external-review`, or when it is closed in its tracker. Its check
+of a round that ended holds when the task carries `external-review`. As for every
+stage, `reconcile` also needs a valid result marker, and for `round-ended` the
+persistence receipt and a publish receipt whose digest is the record's (see
+[What it does to each attempt](#what-it-does-to-each-attempt)).
+
+### Upgrading to the external review stage
+
+The stage ships as a minor release. `review.external` is optional, so a user's
+configuration file needs no change (see
+[Optional blocks](#optional-blocks)).
+
+1. `wrap-up` exists on the trackers since the declared stages. Run
+   `/autonomous:run --bootstrap-labels` once per tracker where it does not (see
+   [The label contract](#the-label-contract)), before the first transition out of
+   `external-review`.
+2. A task already in `external-review` has a draft pull request. The first run
+   with `--apply` on the machine that holds its workspace marks it ready, and the
+   loop takes it once the bots report. To keep one out, mark it `no-loop` first.
+3. A task whose earlier stages ran on another machine waits on this one, with its
+   reason in every report; `--task` launches it by hand.
+4. Greptile with no quota adds the full `waitMinutes` to every round. Remove it
+   from `review.external.bots` to remove the wait.
+
+To roll back, revert the release. An older build reads `external-review` as a
+declared stage with no implementation and only observes its attempts, so finish
+or discard every `external-review` attempt first. Pull requests already marked
+ready stay ready.
+
+## The ready to merge stage
+
+The ready to merge stage 🚢 is the last stage of a task. A managed `claude`
+session asks the human whether to merge the task's pull request and, on their
+answer, the run merges it and closes the task. The session decides nothing: the
+run composes the question, checks the guards and does the merge, and the session
+relays the question and the answer. The stage runs whatever the task's autonomy,
+so an `AFK` task is asked as an `HITL` one is.
+
+Selected `ready-to-merge` units launch like those of any registered stage, and
+`--task <source>:<id> --stage ready-to-merge` supplies one by hand (see
+[The supplied task](#the-supplied-task)). The `select` step prefers a
+`ready-to-merge` candidate over every other stage's (see
+[The `select` step](#the-select-step)), and an attempt takes a merge slot in the
+loop, not a work slot (see [Slots and the `capacity` step](#slots-and-the-capacity-step)).
+The session is titled `auto 🚢 <name> (<task id>)` and runs with
+`--model sonnet --effort low` for `claude` and with no flags for `codex`.
+
+### Ready to merge prerequisites
+
+The stage declares no repository prerequisite, so a repository with no OpenSpec
+root does not exclude the task. Its prerequisites are the
+[merge guards](#the-merge-guards). A branch whose pull request was closed
+without being merged, or that has none, fails them with that reason, and the task
+is a stuck task. A pull request already merged fails them too: the
+[merged-by-hand rule](#a-pull-request-merged-by-hand) finishes such a task.
+
+They also read what the question is composed from: the pull request's number,
+link and head commit and, when the branch adds an OpenSpec change, its name,
+whether it is archived and its unchecked tasks. The change is read from git,
+after fetching the base and the branch from `origin`: the files
+`origin/<branch>` adds under `openspec/changes/` against `origin/<base>`,
+archived ones included, and the `tasks.md` of `origin/<branch>`, so a stale
+base or a local branch behind the pull request does not decide the change. A
+branch that adds no change gives
+none. A branch that adds more than one fails the prerequisites with that reason.
+
+### The merge guards
+
+The guards hold when the task's branch has an open pull request that is not a
+draft, whose base branch does not require a merge queue, no check of its head
+commit has failed or is still running, every review thread on it is resolved,
+and GitHub reports its merge state as `CLEAN`. A review
+bot's check run is not a check of the pull request, as for the
+[external review](#entering-and-leaving-external-review). A guard that fails
+gives a reason naming what failed: the check, the thread, the draft, the merge
+queue or the merge state. A guard that cannot be read is reported as unreadable, not as failed.
+
+The named guards run first, so the reason is specific when they can give it. The
+merge state is read last: it covers what they do not name, such as a required
+review, a review that requests changes or a branch behind where the ruleset
+requires it. GitHub computes it lazily and may answer `UNKNOWN`: the read is
+tried again after the delays of [Read-backs and tracker lag](#read-backs-and-tracker-lag)
+and then reported as unreadable. A merge queue fails the guards because GitHub
+reports such a pull request `CLEAN` and `gh pr merge` would queue it or enable
+auto-merge instead of merging it. Three callers run the guards: the stage's
+prerequisites, transition mode and the merge answer.
+
+### The merge question
+
+Transition mode hands the question off only when the guards hold. It has the id
+`transition:<source>:<task>`, the step `transition` and a single choice. The
+header is the task id when it has at most 12 characters, and `merge` otherwise.
+The run composes the text from what the prerequisites read, never from the
+agent's text. It names the source, the task id, the title and the labels, the
+pull request's link and head commit, and that its checks passed and its threads
+are resolved. When the branch holds an OpenSpec change, it also names the change
+and says whether it is archived, and lists its unchecked tasks. A branch with no
+change gets no line about one.
+
+The options are `Merge`, with the value `merge@<head commit>` and `Later`, with the
+value `later`, and nothing else. The value carries the full head commit because
+answer mode is a separate invocation and holds no memory of the question: it is
+how it learns which commit the human saw.
+
+### What the session does
+
+The prompt tells the agent to:
+
+1. run `/autonomous:run --apply --transition <source>:<task> --from ready-to-merge`,
+   which puts the handed-off question to the human with the question tool,
+   whatever the task's autonomy, and passes the human's choice to answer mode
+   unchanged; the agent waits for the answer for as long as it takes, and never
+   asks it again or runs answer mode itself;
+2. write the result marker by what answer mode reported: `completed` after an
+   applied merge, `deferred` after an applied `later`, and stop.
+
+With no answer the session stays open with its merge slot and no marker is
+written. A merge that fails ends with no marker and the reason told to the
+human. The prompt forbids merging the pull request by any means other than
+answer mode, and editing, committing or pushing anything on the task's branch.
+
+### Merging
+
+The answer `merge@<head>` runs these steps, in order, and the first that fails
+makes the answer `failed` with its reason; no later step runs:
+
+1. The [merge guards](#the-merge-guards) are checked again.
+2. The pull request's head commit must be `<head>`, or start with it when
+   `<head>` is abbreviated. A different one refuses the merge, and the reason
+   names both commits.
+3. The pull request is merged by `merge.method`, in a way that fails if the head
+   moved since the check: `gh pr merge <number> --<method> --match-head-commit <sha>`,
+   with the full sha GitHub reports for the head commit.
+   It never deletes the branch and never uses `--auto` or `--admin`. The pull
+   request is then read back as merged, with the delays of
+   [Read-backs and tracker lag](#read-backs-and-tracker-lag).
+4. The task is closed in its tracker, `ready-to-merge` is removed from it, and it
+   is read back closed and without the label.
+5. The record of the transition is written in the open attempt, and the
+   [logbook entry](#the-logbook-entry-of-a-merge) is published. Neither changes
+   the status of the answer.
+
+The task is closed before the label is removed: a failed close leaves an open
+task that still carries `ready-to-merge`, and a failed removal leaves a closed
+task that still carries it, which the
+[merged-by-hand rule](#a-pull-request-merged-by-hand) of the next run finishes. Linear's close sets the first
+state of type `completed` of the task's team, Beads closes the issue and GitHub
+closes it as completed. The merge adds no label.
+
+**A merge cut short is finished.** When the pull request already reads as merged
+and the task still carries `ready-to-merge`, the same answer skips the merge,
+runs steps 4 and 5 and is `applied` when they succeed. So a merge whose close
+failed is finished by answering again, and nothing is merged twice. A
+`merge@<head>` answer is `failed` when a guard failed since the question, the
+head moved or GitHub refused the merge, and in all three the task keeps
+`ready-to-merge` and stays open. Any other value for a task in `ready-to-merge`,
+such as `wrap-up`, is `rejected` and writes nothing.
+
+### The logbook entry of a merge
+
+Log mode publishes on an open pull request with a body from the agent, and the
+merged pull request is closed. So an applied merge publishes its own entry,
+composed by the run and never by the agent: the header of a [logbook](#the-logbook)
+entry, built from the attempt's record when there is an open attempt and left out
+otherwise, then who answered, when, the head commit and the merge method. When
+the pull request already read as merged, the entry names no method and says
+nothing was merged on that answer. It carries the logbook's marker, so a repeated answer does not post it twice. A
+failure to publish it is a note in the answer and does not change its status. The
+answer `later` publishes nothing.
+
+### Answering Later
+
+The answer `later` writes nothing to the tracker or the pull request and is
+`applied`. It is recorded in the open ready-to-merge attempt: `transition.json`
+holds the answer `["later"]`, the time and `by: human`. A task with no open
+attempt records nothing. The session then writes the marker with the outcome
+`deferred`: [reconcile](#what-it-does-to-each-attempt) completes the attempt when
+the task still carries `ready-to-merge` and the record of `later` exists, and
+finalises it as any completed attempt, so its merge slot is freed and the task
+keeps its stage label. A `deferred` marker without the record of `later` completes
+nothing, and the attempt is retained when its session ends.
+
+### A task asked later waits
+
+A task in `ready-to-merge` whose latest ready-to-merge attempt on this machine
+recorded `later` is excluded from selection as **asked later** until
+`merge.askAgainIterations` times the loop's interval has passed since that
+answer. The interval is the loop's effective one, `--interval` over the file, in
+an iteration, and `runner.intervalMinutes` otherwise. With the shipped settings and
+an interval of 10 minutes, the wait is 100 minutes. The exclusion makes no task
+stuck, and does not apply to a task supplied with `--task`, except in a task loop. The
+selection report gives the time the wait ends, in the machine's time zone.
+
+The record is local, so another machine does not know the answer and may ask
+again. There is no timeout on an unanswered question: the session keeps its merge
+slot until the human answers.
+
+### A pull request merged by hand
+
+In the `select` step, and in an iteration of a [task loop](#the-task-loop), a
+task in `ready-to-merge` whose latest attempt's branch
+has a merged pull request is excluded as **merged**, before the asked-later check,
+and no session is launched for it. With `--apply` the step closes the task,
+removes `ready-to-merge` from it and removes its workspace as after a merge; this
+is the one write `select` makes to a tracker. Without `--apply` it only reports the
+task. A failure is reported with its reason and tried again by the next run. To
+that end `select` also reads the closed tasks that still carry `ready-to-merge`,
+so a finish whose label removal failed after the close is tried again; only this
+rule looks at such a task, which is otherwise left out and never launched. A task
+with no attempt record on this machine is not looked up, because nothing names
+its branch: it reaches launch, where its prerequisites report a merged or missing
+pull request as failed, and a person closes it.
+
+### The workspace after a merge
+
+When a ready-to-merge attempt whose marker reports `completed` is finalised,
+reconcile removes its workspace, after the session is gone. It runs
+`git worktree remove` with no `--force`, only when `git status --porcelain` is empty,
+and never touches the branch. Both commands run with `-c status.showUntrackedFiles=all`,
+so a configuration that hides untracked files cannot hide them from either check. A workspace with an uncommitted or untracked change,
+or whose removal fails, is kept and reported as a note, and the attempt still
+reads `completed`. A workspace of a `deferred` attempt is kept. A hand session open
+in a clean workspace loses its directory.
+
+### Ready to merge completion
+
+The stage's check against the task's tracker holds when the task is closed. Its
+check of a deferred merge holds when the task carries `ready-to-merge`. As for
+every stage, `reconcile` also needs a valid result marker, `completed` or
+`deferred` (see [What it does to each attempt](#what-it-does-to-each-attempt)).
+A `completed` marker with the task still open completes nothing.
+
+### Upgrading to the ready to merge stage
+
+The stage ships as a minor release. `runner.merges` and `merge` are optional, so
+a user's configuration file needs no change (see
+[Optional blocks](#optional-blocks)).
+
+1. `ready-to-merge` exists on the trackers since the declared stages, so no
+   bootstrap is needed.
+2. A loop on an older version keeps excluding `ready-to-merge` as an unsupported
+   stage and does not read a ready-to-merge attempt record. Stop it, or let the
+   update check restart it, before the first attempt of this stage is launched on
+   the machine.
+3. A task already in `ready-to-merge` is asked on its next selection, and the
+   first answer `Merge` merges its pull request.
+
+To roll back, revert the release. Tasks keep `ready-to-merge` and are merged by
+hand. An older build rejects an attempt record whose stage is `ready-to-merge`,
+and every run then fails to list attempts. A finished or discarded attempt keeps
+its record, so before running the reverted release, move each
+`attempts/<source>/<task>/ready-to-merge/` directory out of the state directory
+(see
+[Upgrading to the declared stages](#upgrading-to-the-declared-stages)).
+
+### Upgrading to the no-loop label
+
+The label ships as a minor release, with no update hold: nothing changes until
+a person adds `no-loop` to a task. `no-loop` is a new label of the contract.
+Run `/autonomous:run --bootstrap-labels` once to create it on Linear and on
+GitHub, with the colour `#374151`; Beads needs no bootstrap, where labels exist
+by use (see [The label contract](#the-label-contract)). Until then, `no-loop`
+cannot be added on those trackers. A configuration that declares aliases for it
+is rejected. So is one that lists `no-loop` as an alias of another label, such
+as `grill-me`, which loaded before this release.
+
+A task you kept out of the loop by marking it `taken` is unaffected, and `taken`
+still refuses your own named launches. Replace it with `no-loop` to launch the
+task by name.
 
 ## The adversarial review
 
@@ -5345,6 +7822,9 @@ through the `aoe` CLI, is the one implementation. A session is identified by
 the id `aoe add` prints, confirmed by reading the session back; the title never
 identifies one, and the worktree path is only the recovery key. The tool is
 `claude` or `codex`; any other `sessions.tool` is rejected by the configuration.
+`aoe add` runs with `--trust-hooks`: it trusts the workspace's hooks and project
+MCP servers, so it never stops at AoE's trust prompt. The session still runs
+without the permission bypass.
 
 **`WorkspaceManager`.** It prepares a worktree for a repository and a branch,
 and says whether it created it, and it releases one. worktrunk, through `wt`,
@@ -5393,7 +7873,8 @@ matches. The report says which signal matched.
   AoE's trash keeps a removed session listed as `error`. The agent's
   conversation id and a capture are saved first, and the conversation itself
   stays where the agent keeps it.
-- It never removes a worktree except on `--discard --release-workspace`, never
+- It never removes a worktree except on `--discard --release-workspace` and after a
+  merge (see [The workspace after a merge](#the-workspace-after-a-merge)), never
   asks AoE to delete one, and never deletes a branch.
 - It never creates a session with a permission bypass: there is no `--yolo`,
   whatever the tool.

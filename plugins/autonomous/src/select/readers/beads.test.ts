@@ -10,7 +10,8 @@ function reader() {
     const exec = vi
         .fn<Exec>()
         .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(listing) })
-        .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(blocked) });
+        .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(blocked) })
+        .mockResolvedValueOnce({ ok: true, stdout: "[]" });
     return { exec, work: beadsWorkReader(exec, config) };
 }
 
@@ -44,6 +45,38 @@ describe("beadsWorkReader", () => {
                 ],
             ],
             [["-C", config.directory, "blocked", "--json"]],
+            [
+                [
+                    "-C",
+                    config.directory,
+                    "list",
+                    "--json",
+                    "--limit",
+                    "0",
+                    "--status",
+                    "closed",
+                    "--label",
+                    "ready-to-merge",
+                ],
+            ],
+        ]);
+    });
+    it("lists a closed task only while it carries ready-to-merge", async () => {
+        const [first] = listing;
+        const closed = [
+            { ...first, id: "demo-m", status: "closed", labels: ["personal", "ready-to-merge"] },
+            { ...first, id: "demo-n", status: "closed", labels: ["personal"] },
+        ];
+        const exec = vi
+            .fn<Exec>()
+            .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(listing) })
+            .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(blocked) })
+            .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(closed) });
+        const result = await beadsWorkReader(exec, config).list();
+        expect(result.ok && result.value.map(({ id, closed }) => ({ id, closed }))).toEqual([
+            { id: "demo-a", closed: false },
+            { id: "demo-b", closed: false },
+            { id: "demo-m", closed: true },
         ]);
     });
     it("includes blocked and deferred children of an open parent", async () => {
@@ -62,6 +95,7 @@ describe("beadsWorkReader", () => {
             .fn<Exec>()
             .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(subtask) })
             .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(blocked) })
+            .mockResolvedValueOnce({ ok: true, stdout: "[]" })
             .mockResolvedValueOnce({ ok: true, stdout: "[]" });
         const work = beadsWorkReader(exec, config);
         const listed = await work.list();
@@ -99,7 +133,7 @@ describe("beadsWorkReader", () => {
             ["demo-c", "demo-d"],
             4,
         ]);
-        expect(exec.mock.calls[2]).toEqual([
+        expect(exec.mock.calls[3]).toEqual([
             [
                 "-C",
                 config.directory,

@@ -391,6 +391,29 @@ describe("detect: the triage label", () => {
     });
 });
 
+// Spec label-contract, "The no-loop label".
+describe("detect: the no-loop label", () => {
+    it("Task without no-loop: work, AFK and proposal are complete and nothing reports no-loop missing", () => {
+        const detection = detect(task(["work", "AFK", "proposal"]), rules());
+        expect(Object.values(detection.groups).every(isComplete)).toBe(true);
+        expect(JSON.stringify(detection.groups)).not.toContain("no-loop");
+    });
+
+    it("Triage of a task that carries no-loop: judges autonomy and stage as for any task", () => {
+        const detection = detect(task(["personal", "no-loop"]), rules());
+        expect(detection.marked).toBe(false);
+        expect(detection.groups).toEqual({
+            scope: { status: "present", labels: ["personal"] },
+            autonomy: { status: "missing", evidence: [] },
+            stage: { status: "missing", evidence: [] },
+        });
+    });
+
+    it("never makes a group missing or in conflict", () => {
+        expect(isCompleteLabelSet(["work", "AFK", "proposal", "no-loop"])).toBe(true);
+    });
+});
+
 describe("isCompleteLabelSet", () => {
     it("is true with a scope, an autonomy and a stage", () => {
         expect(isCompleteLabelSet(["work", "AFK", "proposal"])).toBe(true);

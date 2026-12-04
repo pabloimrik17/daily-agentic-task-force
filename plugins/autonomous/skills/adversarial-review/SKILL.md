@@ -24,14 +24,17 @@ the adversarial review:
 - whether a human follows the review.
 
 If one is missing, ask the caller, or the person who asked for the review,
-before the report starts. Never guess the floor.
+before the report starts. Never guess the floor. The procedure of the report is
+not missing when the caller supplies the report itself.
 
-A caller may also supply these two. Never ask for them: without them, they do
+A caller may also supply these three. Never ask for them: without them, they do
 not apply.
 
 - human rounds: further rounds that follow the human's comments;
 - advisory reporters: the reporters whose findings the refutation only advises
-  on.
+  on;
+- the report itself, instead of its procedure: a caller that already holds the
+  findings has no reporter of its own, so none starts.
 
 ## The phases
 
@@ -94,8 +97,14 @@ reason in the record as an assumption.
 - Have teammates try to refute each finding sent to fix or to defer. Never
   refute a finding passed on or dismissed.
 - A finding survives only with its reproduction: a test that fails because of
-  it, when a test can show it; otherwise, the exact text it contradicts or
-  misses, beside the place that does so.
+  it, when a test can show it; the steps and QA evidence of a QA scenario that
+  someone else can repeat, when the finding comes from running what the subject
+  delivers; or else the exact text it contradicts or misses, beside the place
+  that does so.
+- A teammate who did not run a QA scenario repeats its steps. The same failure
+  captured: the finding survives, with those steps and that evidence as its
+  reproduction. The expected result showing: the finding does not survive, and
+  the record says what the repeat showed.
 - A finding with no reproduction does not survive. Write in the record why it
   does not hold. The only exception is a finding of an advisory reporter, below.
 - Once the record holds a reproduction test's path and its text, remove the
@@ -135,6 +144,8 @@ Teammates other than the fixer judge each fix. Accept it only when:
 - its reproduction no longer holds;
 - its reproduction test, if it has one, fails without the fix and passes with
   it;
+- its reproduction, if it is made of steps, no longer shows the failure when
+  the steps are repeated with the fix;
 - the fix does no more than its finding asks.
 
 Commit each accepted fix. A fix gets at most two fix checks: send a fix

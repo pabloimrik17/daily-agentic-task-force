@@ -1,5 +1,46 @@
 # Changelog
 
+## [2.10.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.9.0...autonomous--v2.10.0) (2026-12-03)
+
+
+### Features
+
+* **autonomous:** add the QA stage (DOT-187) ([#131](https://github.com/pabloimrik17/daily-agentic-task-force/issues/131)) ([89287d5](https://github.com/pabloimrik17/daily-agentic-task-force/commit/89287d59539bda538bcf932e812cc574a718b931))
+* **autonomous:** add the task loop (DOT-128) ([#143](https://github.com/pabloimrik17/daily-agentic-task-force/issues/143)) ([06d2133](https://github.com/pabloimrik17/daily-agentic-task-force/commit/06d21331a7a00adea3ec10208fc79876d97aca92))
+
+## [2.9.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.8.0...autonomous--v2.9.0) (2026-12-01)
+
+
+### Features
+
+* **autonomous:** add the ready-to-merge stage (DOT-186) ([#133](https://github.com/pabloimrik17/daily-agentic-task-force/issues/133)) ([d61d1fe](https://github.com/pabloimrik17/daily-agentic-task-force/commit/d61d1fe683a14d43bc274e0bac31dfe0983510a9))
+
+
+### Bug Fixes
+
+* **autonomous:** stop aoe add hanging on the repo-trust prompt (agentic-task-clgo) ([#124](https://github.com/pabloimrik17/daily-agentic-task-force/issues/124)) ([0334961](https://github.com/pabloimrik17/daily-agentic-task-force/commit/0334961456c48d7147c5c2bf25af2076c4743184))
+
+
+### Documentation
+
+* **openspec:** fit every requirement in 500 characters ([9a2902f](https://github.com/pabloimrik17/daily-agentic-task-force/commit/9a2902f1dd10cad2bc034013b055e15be35abaea))
+
+## [2.8.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.7.0...autonomous--v2.8.0) (2026-11-29)
+
+
+### Features
+
+* **autonomous:** restart the loop on the latest plugin version (DOT-182) ([#126](https://github.com/pabloimrik17/daily-agentic-task-force/issues/126)) ([58c2c6e](https://github.com/pabloimrik17/daily-agentic-task-force/commit/58c2c6e0442e0a7590e8e267593843cbd3cd5b89))
+
+## [2.7.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.6.0...autonomous--v2.7.0) (2026-11-28)
+
+
+### Features
+
+* **autonomous:** add the external review stage (DOT-157) ([#121](https://github.com/pabloimrik17/daily-agentic-task-force/issues/121)) ([cc2a858](https://github.com/pabloimrik17/daily-agentic-task-force/commit/cc2a85803441e9684cfeaaa5b448b56e8e6b4903))
+* **autonomous:** keep stuck tasks out of selection (DOT-174) ([#117](https://github.com/pabloimrik17/daily-agentic-task-force/issues/117)) ([2e4b805](https://github.com/pabloimrik17/daily-agentic-task-force/commit/2e4b805ac8b199e1cf991ac3377d20b015cab88f))
+* **autonomous:** record one notice per iteration of the loop (DOT-174) ([#118](https://github.com/pabloimrik17/daily-agentic-task-force/issues/118)) ([10fa78e](https://github.com/pabloimrik17/daily-agentic-task-force/commit/10fa78e38f6632d9b4362c22c224891e08681dc0))
+
 ## [2.6.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.5.0...autonomous--v2.6.0) (2026-11-27)
 
 
