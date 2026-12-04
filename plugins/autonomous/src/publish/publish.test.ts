@@ -2085,6 +2085,21 @@ describe("runPublish: a trusted person's reply carries out the decision", () => 
         );
     });
 
+    it("Reply not in its thread: nothing is posted, and the report says the reply is not in its thread", async () => {
+        const item = decidedGreptile("dismiss");
+        const port = fakePort({ threads: [item] });
+        const entry = carried(
+            { option: "dismiss", source: "reply", reply: `${replyUrl(item)}-elsewhere` },
+            { id: "g1", ...GREPTILE_REPORTED },
+        );
+        const report = await secondRound(port, [entry]);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(posts(port.calls)).toEqual([]);
+        expect(report.reasons.join("\n")).toContain(
+            `$.entries[g1].decided.reply ${replyUrl(item)}-elsewhere is not in its thread`,
+        );
+    });
+
     it("refuses a reply that is a review bot's or carries the runner's marker, and one no decision precedes", async () => {
         const byBot = decidedGreptile("x");
         byBot.comments[2] = { ...comment("G1", 2, "dismiss it"), author: GREPTILE };
