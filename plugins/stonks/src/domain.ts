@@ -76,7 +76,7 @@ export function formatListing(listing: Listing): string {
     return `${listing.exchange}:${listing.ticker}`;
 }
 
-/** A Simply Wall St stock link as read from a page. */
+/** A Simply Wall St stock or ETF listing link as read from a page. */
 export interface StockLink {
     href: string;
     text: string;
