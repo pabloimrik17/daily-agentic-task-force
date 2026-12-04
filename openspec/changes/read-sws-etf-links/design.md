@@ -72,6 +72,7 @@ No human was available in this stage (AFK). Where the definition left a gap, I a
 - **A2.** The spec states the link shapes once, as a new requirement ("Simply Wall St listing links"). The SWS portfolio read and the watchlist items requirement each gain a sentence and ETF scenarios. The alternative, putting the shapes in both requirements, would repeat them and push the SWS portfolio read past 500 characters.
 - **A3.** One selector constant serves all four places (D3), so the collectors and the row actions cannot drift apart. The definition asks only that they "recognise `/etfs/` links".
 - **A4.** The new parser cases live in `inputs/browser.test.ts`, as inline envelopes or a new fixture file. The existing fixtures stay byte-for-byte unchanged, so the old-shape test passes unchanged, as the acceptance criteria require.
+- **A5.** (implement stage) The shared selector is `LISTING_LINKS`, exported from the existing `plugins/stonks/src/browser/envelope.ts`, which both collectors already import, instead of a new module. The new parser cases are inline envelopes in `inputs/browser.test.ts`; no fixture file was added.
 
 ## Risks / Trade-offs
 
