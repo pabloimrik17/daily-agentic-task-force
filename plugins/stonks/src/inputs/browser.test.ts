@@ -96,6 +96,30 @@ describe("SWS portfolio read", () => {
             });
         });
 
+        it("reads 5 holdings, four stocks under /stocks/ and one ETF under /etfs/", () => {
+            const result = parseSwsPortfolio(
+                withLinks(
+                    [
+                        "/stocks/us/software/nyse-acme/acme-corp",
+                        "/stocks/us/software/nasdaq-hool/hooli",
+                        "/stocks/us/tech/nasdaq-crux/crux",
+                        "/stocks/us/transportation/nyse-glbx/globex",
+                        "/etfs/gb/lse-ffix",
+                    ],
+                    5,
+                ),
+                RUN,
+            );
+            expect(result.ok && result.value.tickers).toEqual([
+                "ACME",
+                "HOOL",
+                "CRUX",
+                "GLBX",
+                "FFIX",
+            ]);
+            expect(result.ok && result.value.count).toBe(5);
+        });
+
         it("counts the same ticker under both shapes once", () => {
             const result = parseSwsPortfolio(
                 withLinks(
