@@ -866,6 +866,14 @@ describe("The wrap-up prompt follows the autonomy", () => {
         );
     });
 
+    it("AFK follow-up task: created in the task's tracker, labelled by labelling-new-tasks and related to the task", () => {
+        const text = prompt();
+
+        expect(text).toContain("`labelling-new-tasks`");
+        expect(text).toContain("`bd dep add <new> <task> --type related`");
+        expect(text).toContain("never as its subtask");
+    });
+
     it("AFK: records its other decisions as assumptions", () => {
         expect(section(prompt(), "Working without a human \\(AFK\\)")).toContain(
             "Record your other decisions as assumptions.",

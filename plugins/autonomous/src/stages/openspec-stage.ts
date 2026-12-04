@@ -285,8 +285,11 @@ export const PROPOSED_FOLLOW_UPS =
 
 export const NO_FOLLOW_UPS = "Create none: no human vets them.";
 
-export const CONFIRMED_FOLLOW_UPS =
-    "Show the human the proposed follow-up tasks, and create only those they confirm, in the task's own tracker, labelled at creation by following the autonomous plugin's `labelling-new-tasks` skill. Relate each one to the task, never as its subtask: on Linear, `linear issue relation add <new> related <task>`; on Beads, `bd dep add <new> <task> --type related`; on GitHub, which has no such relation, a link to the task in the new issue's body. A follow-up task the human does not confirm stays proposed.";
+// Where a follow-up task is created and how it is labelled and related, for AFK and HITL alike.
+export const FOLLOW_UP_PLACEMENT =
+    "in the task's own tracker, labelled at creation by following the autonomous plugin's `labelling-new-tasks` skill. Relate each one to the task, never as its subtask: on Linear, `linear issue relation add <new> related <task>`; on Beads, `bd dep add <new> <task> --type related`; on GitHub, which has no such relation, a link to the task in the new issue's body.";
+
+export const CONFIRMED_FOLLOW_UPS = `Show the human the proposed follow-up tasks, and create only those they confirm, ${FOLLOW_UP_PLACEMENT} A follow-up task the human does not confirm stays proposed.`;
 
 export const UNCLAIMED: Record<AutonomyLabel, string> = {
     AFK: `Uncommitted changes that no finding claims by the end of the round block the attempt: follow the section "${BLOCKED_TITLE}", and name them in the stage summary.`,

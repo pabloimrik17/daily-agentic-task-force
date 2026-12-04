@@ -67,3 +67,4 @@ Results go to `openspec/changes/add-wrap-up-stage/evidence/wrap-up-verification.
 ## 14. Hardening found by the end-to-end verification
 
 - [x] 14.1 Pass the trackers to publish mode, so a wrap-up record with a decision made in the session publishes instead of ending `not-evaluable` (found by 13.1). Verify with a test that fails before the fix and drives publish mode with a session-decided entry and a tracker that reports the task's autonomy.
+- [x] 14.2 Make the AFK wrap-up prompt create a confirmed follow-up task in the task's tracker, labelled at creation through the `labelling-new-tasks` skill and related to the task, sharing that text with the HITL follow-up text (found by 13.2). Verify with a wrap-up prompt test that fails before the change, every other stage's prompt test unchanged.
