@@ -36,6 +36,9 @@ not apply.
 - the report itself, instead of its procedure: a caller that already holds the
   findings has no reporter of its own, so none starts.
 
+A caller may also name the decisions that only a person makes. Never ask for
+them either: without them, no decision is left to a person.
+
 ## The phases
 
 Run the phases in this order: the report, the finding triage, the refutation,
@@ -90,7 +93,19 @@ holds for every other finding.
 When the caller says a human follows the review, show them the finding triage,
 each finding with its destination and reason, before any refutation starts,
 and apply their changes. When no human follows it, write each decision and its
-reason in the record as an assumption.
+reason in the record as an assumption, except a decision the caller leaves to a
+person.
+
+## Decisions left to a person
+
+This applies only to a caller that named the decisions that only a person
+makes, and only when no human follows the review.
+
+- Never settle such a decision as an assumption.
+- Leave it to the person in the record, with its options and your
+  recommendation. The finding stays unsettled.
+- A later round brings the person's decision. Apply the person's decision as a
+  human's change to the finding triage, whatever the finding's severity.
 
 ## The refutation
 
