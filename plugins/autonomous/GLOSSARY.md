@@ -301,7 +301,8 @@ A task that carries the no-loop label: a person has chosen that only a named
 launch starts its stages. It is never a candidate, so neither the loop nor a
 run without a task chooses it. The runner still brings its open attempts up to
 date, triages its labels and closes it once a person merges its pull request.
-It is not stuck, since a person chose to leave it out.
+A task excluded as no-loop is not stuck, since a person chose to leave it out;
+one with a retained attempt is still stuck.
 _Avoid_: manual task, held task, excluded task
 
 **Named launch**:
