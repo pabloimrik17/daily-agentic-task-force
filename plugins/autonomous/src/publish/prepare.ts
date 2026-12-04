@@ -60,10 +60,12 @@ const PUBLISHED_STAGES: readonly string[] = ["code-review", "qa", "external-revi
 
 // A round's record, of external review or wrap-up, names the reporters of its report: `ci` and the
 // review bots (design D7 of add-external-review-stage, D1 of add-wrap-up-stage). A QA's report is
-// its failed scenarios, reported by `qa`.
+// its failed scenarios, reported by `qa`; so is a wrap-up's, whose replay of QA scenarios makes a
+// failed one a finding of the round (design D4 of add-wrap-up-stage).
 function recordOptions(record: AttemptRecord, config: AutonomousConfig): RecordOptions {
+    const bots = config.review.external.bots.map(({ id }) => id);
     if (roundStage(record.stage) !== null) {
-        return { reporters: ["ci", ...config.review.external.bots.map(({ id }) => id)] };
+        return { reporters: ["ci", ...(record.stage === "wrap-up" ? ["qa"] : []), ...bots] };
     }
     return record.stage === "qa" ? { reporters: ["qa"] } : {};
 }

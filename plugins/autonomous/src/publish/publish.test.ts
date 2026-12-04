@@ -1690,6 +1690,39 @@ describe("runPublish: a wrap-up rounds as an external review does", () => {
     });
 });
 
+// Spec qa-evidence, "A failed replayed scenario is a finding of the wrap-up": the wrap-up's
+// replay reports it by `qa`, and no other round stage does.
+describe("runPublish: a failed replayed scenario is a finding of the wrap-up", () => {
+    const replayed = () =>
+        qaFinding({
+            id: "q2",
+            reporters: [{ reviewer: "qa", ids: ["s2"] }],
+            scenario: { id: "s2", verdict: "failed", steps: STEPS, commit: "9f8e7d6" },
+        });
+
+    it("Replayed scenario fails: the wrap-up publishes a finding thread whose trace holds the scenario id, its steps and the failing commit", async () => {
+        const harness = await setup({ id: WRAP_UP, entries: [replayed()] });
+        const report = await publish(harness, WRAP_UP);
+        expect(report.reasons).toEqual([]);
+        expect(report.outcome).toBe("advance");
+        expect(report.threads.opened.map(({ finding: id }) => id)).toEqual(["q2"]);
+        expect(threadFor(harness.fake, "q2")?.comments[0]?.body).toContain(
+            "scenario s2 on 9f8e7d6: 1. Open the login page 2. Sign in with a revoked token",
+        );
+    });
+
+    it("Replayed scenario reported in an external review: nothing is posted, and the report names the reporter", async () => {
+        const port = fakePort();
+        const report = await publish(
+            await setup({ id: EXTERNAL, port, entries: [replayed()] }),
+            EXTERNAL,
+        );
+        expect(report.outcome).toBe("not-evaluable");
+        expect(posts(port.calls)).toEqual([]);
+        expect(report.reasons.join("\n")).toContain("$.entries[q2].reporters[0].reviewer");
+    });
+});
+
 // Spec finding-threads, the decision threads of a wrap-up (design D3 of add-wrap-up-stage).
 const SECOND_WRAP_UP = "linear:DOT-121:wrap-up:2" as AttemptId;
 const PULLFROG = "pullfrog";
