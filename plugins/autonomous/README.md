@@ -145,15 +145,16 @@ records why a task for after the merge stays an ordinary checkbox.
   prerequisites](#qa-prerequisites) and [External review
   prerequisites](#external-review-prerequisites)).
 - The `openspec` CLI on `PATH`, only to launch the proposal, the implementation,
-  the verification, the code review, the QA or the external review stage, and to
-  move a task out of `implement`, `verify`, `code-review`, `qa` or
-  `external-review` (see
+  the verification, the code review, the QA, the external review or the wrap-up
+  stage, and to move a task out of `implement`, `verify`, `code-review`, `qa`,
+  `external-review` or `wrap-up` (see
   [Proposal prerequisites](#proposal-prerequisites),
   [Implementation prerequisites](#implementation-prerequisites),
   [Verification prerequisites](#verification-prerequisites),
   [Code review prerequisites](#code-review-prerequisites), [QA
   prerequisites](#qa-prerequisites), [External review
-  prerequisites](#external-review-prerequisites) and [The guards on leaving
+  prerequisites](#external-review-prerequisites), [Wrap-up
+  prerequisites](#wrap-up-prerequisites) and [The guards on leaving
   implement, verify, code-review, qa or external-review](#the-guards-on-leaving-implement-verify-code-review-qa-or-external-review)).
 - `git` on `PATH`, to launch the implementation, the verification, the code
   review, the QA or the external review stage and to move a task out of
