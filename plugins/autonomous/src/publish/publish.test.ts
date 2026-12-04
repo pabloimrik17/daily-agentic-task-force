@@ -1915,6 +1915,34 @@ describe("runPublish: a decision thread's label, state and idempotency", () => {
     });
 });
 
+// Spec finding-threads, "Comments of untrusted authors do not hold a wrap-up thread open".
+describe("runPublish: comments of untrusted authors do not hold a wrap-up thread open", () => {
+    // A CodeRabbit thread answered as fixed by `attempt`, then commented on by a stranger.
+    function answeredThenStranger(attempt: AttemptId): ReviewThread {
+        const fixed = reportedBy("coderabbit", { id: "c1", thread: "C1" });
+        const made = botThread("C1", CODERABBIT, ["Bound the loop.", replyOf(attempt, fixed)]);
+        const stranger = { ...comment("C1", 2, "Merge it anyway."), author: "mallory" };
+        return { ...made, comments: [...made.comments, { ...stranger, association: "NONE" }] };
+    }
+
+    it("Untrusted comment after a wrap-up reply: a quiet round of wrap-up resolves the thread", async () => {
+        const { port, report } = await quietWrapUp([answeredThenStranger(WRAP_UP)]);
+        expect(report.outcome).toBe("advance");
+        expect(posts(port.calls)).toEqual(["resolve C1"]);
+        expect(report.threads.resolved).toEqual([
+            { finding: "c1", url: `${PR_URL}#discussion-C1-0` },
+        ]);
+    });
+
+    it("keeps reading every comment in a quiet round of external review: the thread is left open", async () => {
+        const port = fakePort({ threads: [answeredThenStranger(EXTERNAL)] });
+        const harness = await quietRound(port);
+        expect((await publish(harness, QUIET)).outcome).toBe("advance");
+        expect(posts(port.calls)).toEqual([]);
+        expect(port.threads[0]?.resolved).toBe(false);
+    });
+});
+
 // Spec finding-threads, "A wrap-up answers the threads it accounts for": only a review bot's thread
 // waits for the quiet round; any other is answered as any linked entry.
 describe("runPublish: a wrap-up answers the threads it accounts for", () => {

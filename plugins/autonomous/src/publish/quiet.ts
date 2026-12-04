@@ -8,6 +8,7 @@
 import type { PullRequests, Review, ReviewThread } from "../pull-request/port.ts";
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
+import { trustedComment } from "../review-bots/decisions.ts";
 import { botOf, roundReply } from "../review-bots/identify.ts";
 import type { ReviewBot } from "../review-bots/types.ts";
 import { parseMarkers } from "./markers.ts";
@@ -18,6 +19,9 @@ export interface QuietRound {
     port: PullRequests;
     number: number; // the pull request's
     bots: readonly ReviewBot[];
+    // A wrap-up reads past the comments of untrusted authors (spec finding-threads, "Comments of
+    // untrusted authors do not hold a wrap-up thread open"); an external review reads every one.
+    trustedOnly: boolean;
     report: PublishReport;
     wait?: Wait | undefined;
 }
@@ -48,10 +52,20 @@ function answered(thread: ReviewThread): string | null {
     return reply === undefined ? null : statusOf(reply.body);
 }
 
+// The thread's last comment, or its last comment of a trusted author when the round reads past
+// the others.
+function lastComment(thread: ReviewThread, round: QuietRound): string {
+    const counted = round.trustedOnly
+        ? thread.comments.filter((comment) =>
+              trustedComment(comment, (login) => botOf(login, round.bots) !== null),
+          )
+        : thread.comments;
+    return counted.at(-1)?.body ?? "";
+}
+
 // The status of the thread's last comment when an external review or a wrap-up wrote it; a later
 // comment contests the answer.
-function lastAnswer(thread: ReviewThread): string | null {
-    const body = thread.comments.at(-1)?.body ?? "";
+function lastAnswer(body: string): string | null {
     return roundReply(body) === null ? null : statusOf(body);
 }
 
@@ -66,16 +80,15 @@ function humanThread(thread: ReviewThread, bots: readonly ReviewBot[]): boolean 
     );
 }
 
-function resolvable(thread: ReviewThread, bots: readonly ReviewBot[]): boolean {
-    const status = lastAnswer(thread);
+function resolvable(thread: ReviewThread, round: QuietRound): boolean {
+    const status = lastAnswer(lastComment(thread, round));
     if (thread.resolved || status === null || !ACCOUNTED.test(status)) {
         return false;
     }
-    return FIXED.test(status) || !humanThread(thread, bots);
+    return FIXED.test(status) || !humanThread(thread, round.bots);
 }
 
-function findingOf(thread: ReviewThread): string {
-    const body = thread.comments.at(-1)?.body ?? "";
+function findingOf(body: string): string {
     const marker = parseMarkers(body).find((item) => item.kind === "resolution");
     return marker?.kind === "resolution" ? marker.finding : "";
 }
@@ -85,13 +98,16 @@ async function resolveAnswered(
     threads: readonly ReviewThread[],
 ): Promise<Result<string[]>> {
     const resolved: string[] = [];
-    for (const thread of threads.filter((item) => resolvable(item, round.bots))) {
+    for (const thread of threads.filter((item) => resolvable(item, round))) {
         const done = await round.port.resolve(thread.id);
         if (!done.ok) {
             return done;
         }
         resolved.push(thread.id);
-        round.report.threads.resolved.push({ finding: findingOf(thread), url: urlOf(thread) });
+        round.report.threads.resolved.push({
+            finding: findingOf(lastComment(thread, round)),
+            url: urlOf(thread),
+        });
     }
     return { ok: true, value: resolved };
 }

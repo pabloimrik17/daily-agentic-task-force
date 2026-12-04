@@ -137,11 +137,15 @@ async function conclude(
     threaded: readonly Threaded[],
     threads: readonly ReviewThread[],
 ): Promise<string | null> {
-    const { deps, findings, port, pullRequest, report } = publishing;
+    const { deps, findings, port, pullRequest, record, report } = publishing;
     if (findings.quiet === true) {
         const round = { port, number: pullRequest.number, report, wait: deps.wait };
         const settled = await settleQuietRound(
-            { ...round, bots: deps.config.review.external.bots },
+            {
+                ...round,
+                bots: deps.config.review.external.bots,
+                trustedOnly: record.stage === "wrap-up",
+            },
             threads,
         );
         if (settled !== null) {
