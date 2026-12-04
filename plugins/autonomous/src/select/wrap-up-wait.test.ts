@@ -6,7 +6,16 @@ import { config } from "../label-triage/test-fixtures.ts";
 import { renderMarker } from "../publish/markers.ts";
 import type { Review, ReviewThread, ThreadComment } from "../pull-request/port.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
-import { ALL_PASSED, CONFIG, comment, review, run, thread } from "../review-bots/test-fixtures.ts";
+import {
+    ALL_PASSED,
+    CONFIG,
+    comment,
+    externalReply,
+    review,
+    run,
+    thread,
+    wrapUpReply,
+} from "../review-bots/test-fixtures.ts";
 import { BRANCH, stateWithWorkspace } from "../transition/test-fixtures.ts";
 import { selectCandidates } from "./candidates.ts";
 import { fakePullRequests, type PullRequestFacts, workTask } from "./test-fixtures.ts";
@@ -213,7 +222,7 @@ describe("selectCandidates: waiting for your replies in decision threads", () =>
         const answeredThread = (author = "octocat"): ReviewThread =>
             thread([
                 comment(author, "Rename this.", undefined, "OWNER"),
-                runner(`Done.\n${answeredBy(1, "t")}`),
+                wrapUpReply(1, "t", "fixed", "fixed in def5678"),
             ]);
 
         const requested = (author = "octocat", association = "OWNER"): Review =>
@@ -313,14 +322,7 @@ describe("selectCandidates: waiting for your replies in decision threads", () =>
         });
 
         it("a bot's thread answered by an external review reply is answered; a person's is open", async () => {
-            const external = runner(
-                renderMarker({
-                    kind: "resolution",
-                    attempt: "linear:DOT-7:external-review:1",
-                    finding: "f1",
-                    state: "refuted",
-                }),
-            );
+            const external = runner(externalReply(1, "f1", "refuted"));
             const bots = thread([comment("coderabbitai[bot]", "Rename."), external]);
             const person = thread([comment("hubot", "Rename.", undefined, "MEMBER"), external]);
             const reviews = [requested()];
@@ -329,6 +331,19 @@ describe("selectCandidates: waiting for your replies in decision threads", () =>
 
             expect(answered.result).toMatchObject(waitingFor("octocat"));
             expect(open.result).toMatchObject(kept_);
+        });
+
+        it("a person's thread a wrap-up round answered is open while that person requests nothing", async () => {
+            const other = thread([
+                comment("hubot", "Rename.", undefined, "MEMBER"),
+                wrapUpReply(1, "h", "fixed", "fixed in def5678"),
+            ]);
+            const { result } = await evaluate({
+                threads: [answeredThread(), other],
+                reviews: [requested()],
+            });
+
+            expect(result).toMatchObject(kept_);
         });
 
         it("an untrusted comment after a wrap-up reply does not reopen the thread", async () => {

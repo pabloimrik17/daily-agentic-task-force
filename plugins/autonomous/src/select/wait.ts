@@ -173,14 +173,14 @@ async function personReview(
     if (!runs.ok) {
         return cannotRead("check runs", number, runs.error);
     }
-    const open = openBesides(
-        {
-            threads,
-            checks: pullRequestChecks(runs.value, bots),
-            mergeState: state.value.mergeStateStatus,
-        },
-        isBot,
-    );
+    const open = openBesides({
+        head: state.value.head.sha,
+        threads,
+        reviews: reviews.value,
+        checks: pullRequestChecks(runs.value, bots),
+        bots,
+        mergeState: state.value.mergeStateStatus,
+    });
     return open
         ? null
         : {

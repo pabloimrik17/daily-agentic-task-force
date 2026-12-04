@@ -210,7 +210,7 @@ A task in `wrap-up` SHALL be excluded as **waiting for your replies** while a de
 
 ### Requirement: A task waiting for a person's review is excluded
 
-A task in `wrap-up` SHALL be excluded as **waiting for a review** while its wrap-up report holds nothing open but standing requests for changes of persons, as the review bots define them. The reason SHALL name each person awaited, as in `waiting for a new review from octocat`. It SHALL apply after waiting for your replies and before waiting for review bots, SHALL NOT make the task stuck, and SHALL NOT apply to a task supplied with `--task`, except in a task loop.
+A task in `wrap-up` SHALL be excluded as **waiting for a review** while its wrap-up report holds nothing open but standing requests for changes of persons, as the review bots define them; their threads a wrap-up round answered are not open. The reason SHALL name each person awaited. It SHALL apply after waiting for your replies and before waiting for review bots, SHALL NOT make the task stuck, and SHALL NOT apply to a task supplied with `--task`, except in a task loop.
 
 #### Scenario: Threads answered, request standing
 

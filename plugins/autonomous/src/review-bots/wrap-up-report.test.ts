@@ -359,6 +359,71 @@ describe("Threads accounted for in the report of a wrap-up", () => {
     });
 });
 
+describe("A person's thread answered while their request stands", () => {
+    const answered = () =>
+        thread([person("hubot", "Rename it."), wrapUpReply(1, "h1", "fixed", "fixed in def5678")]);
+
+    it("Person's thread answered while their request stands: no finding, accounted for, only the request open", () => {
+        const open = answered();
+        const result = report({ threads: [open], reviews: [requested("hubot", "COLLABORATOR")] });
+
+        expect(result.findings).toEqual([]);
+        expect(result.accounted).toEqual([
+            {
+                reporters: ["human"],
+                thread: { id: open.id, url: open.comments[0]?.url },
+                location: "`src/a.ts`, line 12, new side",
+                reason: "answered",
+            },
+        ]);
+        expect(result.openBesidesRequests).toBe(false);
+        expect(result.quiet).toBe(false);
+    });
+
+    it("Person's thread answered, no request standing: the thread is a finding of `human`", () => {
+        const reviews = [
+            review("hubot", "Better.", { state: "COMMENTED", association: "COLLABORATOR" }),
+        ];
+        const result = report({ threads: [answered()], reviews });
+
+        expect(result.findings.map(({ reporters }) => reporters)).toEqual([["human"]]);
+        expect(result.openBesidesRequests).toBe(true);
+    });
+
+    it("keeps the thread a finding while another person's request stands", () => {
+        const result = report({ threads: [answered()], reviews: [requested("octocat", "OWNER")] });
+
+        expect(result.findings.map(({ reporters }) => reporters)).toEqual([["human"]]);
+    });
+
+    it("keeps the thread a finding when the wrap-up reply says blocked", () => {
+        const blocked = thread([
+            person("hubot", "Rename it."),
+            wrapUpReply(1, "h1", "blocked", "blocked: needs a migration"),
+        ]);
+        const result = report({
+            threads: [blocked],
+            reviews: [requested("hubot", "COLLABORATOR")],
+        });
+
+        expect(result.findings.map(({ reporters }) => reporters)).toEqual([["human"]]);
+    });
+
+    it("accounts for an adopted thread a round answered while the adopting person's request stands", () => {
+        const open = thread([
+            person("mallory", "Your cache is broken lol.", "NONE"),
+            asked(1, "u1", ["adopt", "dismiss"]),
+            person("hubot", "adopt the cache key ignores the locale"),
+            wrapUpReply(2, "u1", "fixed", "fixed in def5678"),
+        ]);
+        const result = report({ threads: [open], reviews: [requested("hubot", "COLLABORATOR")] });
+
+        expect(result.findings).toEqual([]);
+        expect(result.accounted).toMatchObject([{ reporters: ["human"], reason: "answered" }]);
+        expect(result.openBesidesRequests).toBe(false);
+    });
+});
+
 describe("A review bot's thread is judged twice at most across wrap-up", () => {
     it("Contested after two external review replies: Pullfrog's answer marks the finding judged twice, with both replies and the answer", () => {
         const first = externalBy(1, "f1");

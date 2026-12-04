@@ -92,7 +92,7 @@ No comment of an author who is not trusted SHALL reach a wrap-up report as text.
 
 ### Requirement: Threads accounted for in the report of a wrap-up
 
-A thread of a review bot or of the runner SHALL be accounted for as answered, and not reported, when its last comment is a reply of an external review or wrap-up attempt that accounts for its finding: fixed, refuted, dismissed, settled, or deferred to a created follow-up task. A review bot's thread whose last comment is the bot's, after such a reply, SHALL be reported as contested. A human reviewer's thread SHALL be reported while it is unresolved.
+A thread of a review bot or of the runner SHALL be accounted for as answered, and not reported, when its last comment is a reply of an external review or wrap-up attempt that accounts for its finding: fixed, refuted, dismissed, settled, or deferred to a created follow-up task. A review bot's thread whose last comment is the bot's, after such a reply, SHALL be reported as contested. A human reviewer's thread SHALL be reported while it is unresolved, unless answered while their request stands.
 
 #### Scenario: Answered by an earlier wrap-up round
 
@@ -107,6 +107,20 @@ A thread of a review bot or of the runner SHALL be accounted for as answered, an
 #### Scenario: Human reviewer's thread answered
 
 - **WHEN** a human reviewer's thread's last comment is an external review reply saying `not published (refuted)`
+- **THEN** the report holds a finding of the reviewer `human` for it
+
+### Requirement: A person's thread answered while their request stands
+
+A human reviewer's thread SHALL be accounted for as answered, and not reported, while that reviewer's request for changes stands and its last comment is a reply of a wrap-up attempt that accounts for its finding: the reviewer is then awaited for a new review. Once the request is lifted, the thread SHALL be reported again while it is unresolved. The reviewer of a thread a trusted person adopted is that person.
+
+#### Scenario: Person's thread answered while their request stands
+
+- **WHEN** `hubot`'s latest review is `CHANGES_REQUESTED` and the last comment of `hubot`'s thread is the reply of `linear:DOT-121:wrap-up:1` naming the fixing commit
+- **THEN** the report holds no finding for it, lists it as accounted for, answered, and holds nothing open but `hubot`'s request
+
+#### Scenario: Person's thread answered, no request standing
+
+- **WHEN** `hubot`'s latest review is `COMMENTED` and the last comment of `hubot`'s thread is the reply of `linear:DOT-121:wrap-up:1` naming the fixing commit
 - **THEN** the report holds a finding of the reviewer `human` for it
 
 ### Requirement: A review bot's thread is judged twice at most across wrap-up

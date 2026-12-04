@@ -19,7 +19,7 @@ import {
     trustedComment,
     optionOf,
 } from "./decisions.ts";
-import { bareLogin, botOf, roundReply } from "./identify.ts";
+import { bareLogin, botOf, type RoundStage, roundReply } from "./identify.ts";
 import {
     type CheckFinding,
     failedCheck,
@@ -98,7 +98,7 @@ export interface WrapUpInput extends ReportInput {
 }
 
 // Merge states of a pull request that cannot merge as it is: a conflict with the base, or behind it.
-export const CONFLICTING = ["DIRTY", "BEHIND"];
+const CONFLICTING = ["DIRTY", "BEHIND"];
 
 // The answers that account for a finding, as the quiet round reads them (publish/quiet.ts): fixed,
 // refuted, dismissed, settled, or deferred to a created task. Blocked and asked do not.
@@ -115,6 +115,7 @@ interface Context {
     bots: readonly ReviewBot[];
     isBot: IsBot;
     waiting: ReadonlySet<string>; // the ids of the decision threads with no reply
+    requesting: ReadonlySet<string>; // the bare logins of the persons whose request stands
 }
 
 interface Sorted {
@@ -169,11 +170,13 @@ function untrustedLinks(thread: ReviewThread, isBot: IsBot): string[] {
     );
 }
 
-// The last trusted comment is a round's reply that accounts for the finding.
-function answered(trusted: readonly ThreadComment[]): boolean {
+// The last trusted comment is a reply of a round of `stages` that accounts for the finding.
+function answered(trusted: readonly ThreadComment[], stages?: readonly RoundStage[]): boolean {
     const last = trusted.at(-1);
     return (
-        last !== undefined && roundReply(last.body) !== null && ACCOUNTED.test(statusOf(last.body))
+        last !== undefined &&
+        roundReply(last.body, stages) !== null &&
+        ACCOUNTED.test(statusOf(last.body))
     );
 }
 
@@ -225,12 +228,22 @@ function adoptedSubject(thread: ReviewThread, adoption: ThreadComment, ctx: Cont
     };
 }
 
-// An open thread no decision is pending in. A bot's or the runner's thread is accounted for once a
-// round's reply accounts for it; a person's is a finding while open.
+// A bot's or the runner's thread is answered once a round's reply accounts for it. A person's
+// thread, or one a person adopted, is answered only by a wrap-up round's reply while that person's
+// request for changes stands: the round did its part and the person reviews again. Selection reads
+// the same report (select/person-review.ts).
+function answeredFor({ starter, statement, later }: Subject, ctx: Context): boolean {
+    if (starter.kind !== "human") {
+        return answered(later);
+    }
+    return ctx.requesting.has(bareLogin(statement.author)) && answered(later, ["wrap-up"]);
+}
+
+// An open thread no decision is pending in: accounted for once answered, otherwise a finding.
 function sortOpen(thread: ReviewThread, subject: Subject, ctx: Context, sorted: Sorted): void {
     const { starter, reporters, later } = subject;
     const location = locationOf(thread);
-    if (starter.kind !== "human" && answered(later)) {
+    if (answeredFor(subject, ctx)) {
         sorted.accounted.push({ reporters, thread: linkOf(thread), location, reason: "answered" });
         return;
     }
@@ -353,9 +366,11 @@ export function personRequests(reviews: readonly Review[], isBot: IsBot): Person
 export function buildWrapUpReport(input: WrapUpInput): WrapUpReport {
     const isBot = (login: string) => botOf(login, input.bots) !== null;
     const waiting = new Set(threadsWithoutReply(input.threads, isBot).map(({ id }) => id));
+    const persons = personRequests(input.reviews, isBot);
+    const requesting = new Set(persons.map(({ author }) => bareLogin(author)));
     const sorted: Sorted = { findings: [], accounted: [], decisions: [], waiting: [], leftOut: [] };
     for (const thread of input.threads) {
-        sortThread(thread, { bots: input.bots, isBot, waiting }, sorted);
+        sortThread(thread, { bots: input.bots, isBot, waiting, requesting }, sorted);
     }
     const failedChecks = input.checks.failed.map(failedCheck);
     const conflict = CONFLICTING.includes(input.mergeState) ? input.mergeState : null;
@@ -364,7 +379,6 @@ export function buildWrapUpReport(input: WrapUpInput): WrapUpReport {
         [sorted.findings, failedChecks, sorted.decisions, sorted.waiting, sorted.leftOut].some(
             (items) => items.length > 0,
         );
-    const persons = personRequests(input.reviews, isBot);
     return {
         findings: sorted.findings,
         failedChecks,

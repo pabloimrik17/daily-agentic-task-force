@@ -1524,12 +1524,12 @@ describe("launch: the waits of a task loop", () => {
                 {
                     ...comment(
                         "octocat",
-                        renderMarker({
+                        `Status: fixed in def5678\n${renderMarker({
                             kind: "resolution",
                             attempt: "linear:DOT-109:wrap-up:1",
                             finding: "f1",
-                            state: "answered",
-                        }),
+                            state: "fixed",
+                        })}`,
                     ),
                     ...OWNER,
                 },
