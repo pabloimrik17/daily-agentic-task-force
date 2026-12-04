@@ -320,6 +320,38 @@ describe("What the prerequisites read reaches the prompt", () => {
         });
     });
 
+    it("reads a QA skip comment the QA formatter wrote as a skip", async () => {
+        const repository = pushedRepository();
+        const [tested = ""] = await commitsOf(repository, 1);
+        const url = `${PULL_REQUEST.url}#issuecomment-1`;
+        const body = qaCommentBody({
+            record: qaRecord({
+                commit: tested,
+                scenarios: [],
+                skip: {
+                    reason: "no-end-user",
+                    justification: [{ file: "docs/guide.md", why: "Prose no end user runs" }],
+                },
+            }),
+            attempt: "linear:DOT-121:qa:1",
+            digest: DIGEST,
+            emoji: "🧪",
+        });
+
+        const { ready } = await prerequisites({
+            repository,
+            comments: { ok: true, value: [{ url, body }] },
+        });
+
+        expect(readOf(ready).qa).toEqual({
+            comment: url,
+            attempt: "linear:DOT-121:qa:1",
+            skip: true,
+            commit: tested.slice(0, 7),
+            after: [],
+        });
+    });
+
     it("fails when the pull request's comments cannot be read", async () => {
         const { ready } = await prerequisites({
             comments: { ok: false, error: "gh failed: HTTP 502" },
