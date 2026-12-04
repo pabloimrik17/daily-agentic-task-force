@@ -101,3 +101,7 @@ The release declares the hold `wrap-up-stage`: once it is installed, the loop st
 1. Release with the hold `wrap-up-stage`; a person accepts it before loops move to it.
 2. Tasks already in `wrap-up` are launched on their next iteration. A change a person already archived by hand passes, since an archived change is accepted.
 3. Rollback: an earlier version excludes `wrap-up` as unsupported again. Its decision threads stay open and keep blocking the merge until a person resolves them.
+
+## Deviations found during implementation
+
+- **Publish mode reads the trackers (task 14.1).** The end-to-end run 13.1 showed that `--publish` on a wrap-up attempt whose record holds a decision made in the session ended `not-evaluable`: publish needs the task's autonomy to accept such a decision, and publish mode was given no tracker to read it from. Publish mode now receives the trackers as the other modes do. No requirement changes; the person decided in the Inbox on 2026-12-04 to fix it on the branch as a hardening task and to let the run continue on the fixed commit.

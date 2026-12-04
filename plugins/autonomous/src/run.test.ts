@@ -62,7 +62,7 @@ import {
     THREE_FILES,
     writeQaFiles,
 } from "./qa-comment/test-fixtures.ts";
-import { CHANGE, DIFF, finding, recordText } from "./publish/test-fixtures.ts";
+import { carried, CHANGE, DIFF, finding, recordText } from "./publish/test-fixtures.ts";
 import { openUsageSource } from "./quota-gate/openusage.ts";
 import {
     ANA,
@@ -2174,6 +2174,7 @@ describe("main --publish", () => {
                 "rev-list": `${ahead}\n`,
                 log: "f00dfee\n",
                 "merge-base": "5ca1ab1e\n",
+                "ls-tree": "", // a wrap-up's change, read with no tasks.md
                 diff: args.includes("--name-only") ? listing : DIFF,
             };
             const stdout = answers[args[2] ?? ""];
@@ -2186,11 +2187,12 @@ describe("main --publish", () => {
     }
 
     interface PublishSetup {
-        stage?: "code-review" | "external-review" | "verify";
+        stage?: "code-review" | "external-review" | "wrap-up" | "verify";
         record?: string | null;
         threads?: ReviewThread[]; // already on the pull request
         ahead?: number;
         env?: Record<string, string>;
+        trackers?: Trackers;
     }
 
     async function publishDeps(options: PublishSetup = {}) {
@@ -2211,6 +2213,7 @@ describe("main --publish", () => {
         const log: string[] = [];
         const result = deps([fakeStep("advance")], {
             env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, ...options.env },
+            trackers: () => options.trackers ?? trackers([], {}),
             pullRequests: () => threadedPullRequest(log, options.threads ?? []),
             git: workspaceGit(options.ahead ?? 0),
             plannotatorIn: () => () =>
@@ -2233,6 +2236,39 @@ describe("main --publish", () => {
     });
 
     const EXTERNAL = "linear:DOT-121:external-review:1";
+    const WRAP_UP = "linear:DOT-121:wrap-up:1";
+
+    it("Wrap-up decided in the session: publish mode reads the task's autonomy from the trackers and publishes", async () => {
+        const entry = carried(
+            { option: "dismiss", source: "session" },
+            {
+                id: "h1",
+                thread: "H1",
+                reporters: [{ reviewer: "human", ids: [] }],
+                destination: "fix",
+                refutation: { outcome: "refuted", reproduction: null },
+                reason: "The reviewer agreed the loop is bounded.",
+            },
+        );
+        const human: ReviewThread = {
+            ...botThread,
+            id: "H1",
+            comments: botThread.comments.map((item) => ({
+                ...item,
+                author: "reviewer",
+                association: "MEMBER",
+            })),
+        };
+        const { d, out } = await publishDeps({
+            stage: "wrap-up",
+            record: recordText([entry], { attempt: WRAP_UP }),
+            threads: [human],
+            trackers: trackers([], { linear: [task("linear", "DOT-121", ["autonomous", "HITL"])] }),
+        });
+        const code = await main(["--apply", "--publish", WRAP_UP, "--json"], d);
+        expect(code).toBe(0);
+        expect(JSON.parse(out[0] ?? "{}")).toMatchObject({ outcome: "advance" });
+    });
 
     // A CodeRabbit thread, its first comment the bot's as GraphQL names it.
     const botThread: ReviewThread = {

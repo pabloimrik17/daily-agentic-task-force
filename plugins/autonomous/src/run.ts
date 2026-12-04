@@ -749,6 +749,7 @@ async function runPublishMode(attempt: AttemptId, args: RunArgs, deps: MainDeps)
     const publishDeps = {
         config: load.config,
         state: resolveStateDir(deps.env),
+        trackers: deps.trackers(load.config),
         pullRequests: deps.pullRequests,
         git: deps.git,
         plannotatorIn: deps.plannotatorIn,
