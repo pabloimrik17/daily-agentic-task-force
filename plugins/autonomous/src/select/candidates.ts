@@ -322,7 +322,8 @@ async function afterDetail(task: WorkTask, deps: CandidateDeps): Promise<Tracker
     return { ok: true, value: hasNoFreeSlot(found, deps) ? { reason: "no-free-slot" } : { found } };
 }
 
-// Only the select step sets `merge`, so a launch pays no read for this.
+// A launch sets `merge` only when named (a task loop always names its task), and a named task
+// never reaches here, so a launch pays no read for this.
 async function judgeNoLoop(
     task: WorkTask,
     excluded: ExclusionVerdict,
