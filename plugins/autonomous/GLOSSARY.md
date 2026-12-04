@@ -8,14 +8,15 @@ Labels come in three groups: scope, autonomy and stage. Scope and autonomy are
 properties that persist, and each transition replaces the stage
 ([ADR 0001](docs/adr/0001-properties-persist-stages-replace.md)). The grill,
 proposal preparation, the implementation, the verification, the code review, the
-QA, the external review and the merge run as stages (see the README's
+QA, the external review, the wrap-up and the merge run as stages (see the README's
 [grill-me stage](README.md#the-grill-me-stage),
 [proposal stage](README.md#the-proposal-stage),
 [implementation stage](README.md#the-implementation-stage),
 [verification stage](README.md#the-verification-stage),
 [code review stage](README.md#the-code-review-stage),
 [QA stage](README.md#the-qa-stage),
-[external review stage](README.md#the-external-review-stage) and
+[external review stage](README.md#the-external-review-stage),
+[wrap-up stage](README.md#the-wrap-up-stage) and
 [ready to merge stage](README.md#the-ready-to-merge-stage)).
 
 ## Language
@@ -145,8 +146,10 @@ the task's proposal unless tasks remain that can only be done after the merge.
 Like the external review, it runs one review round per attempt until a quiet
 round. What only the human can decide, such as a doubt or a follow-up task to
 create, it asks them: in the session for an `HITL` task, and in a decision
-thread for an `AFK` task, whose next round waits for their reply. It does not
-exist yet.
+thread for an `AFK` task, whose next round waits for their reply. It ends with
+the transition to ready to merge once a quiet round leaves the change archived,
+or with only tasks for after the merge unchecked, and the merge guards hold (see
+the README's [wrap-up stage](README.md#the-wrap-up-stage)).
 _Avoid_: debt, cleanup, closing stage
 
 **Ready to merge**:
@@ -520,8 +523,10 @@ quiet round ends its external review. `qa` means the task's pull request is
 still a draft while its QA runs what the task changes.
 `external-review` means the task's pull request is open to the review bots and
 the human reviewers, and its external review handles what they report. A task
-in `wrap-up` moves to `ready-to-merge` when its wrap-up ends, and the merge
-removes `ready-to-merge` from the task it closes.
+in `wrap-up` moves to `ready-to-merge` when a quiet round ends its wrap-up, once
+the merge guards hold and its change is archived (or only tasks for after the
+merge remain unchecked), and the merge removes `ready-to-merge` from the task it
+closes.
 
 **Taken label**:
 `taken`: marks a taken task for as long as an agent or a person advances it.

@@ -50,7 +50,7 @@
 
 ## 11. Documentation
 
-- [ ] 11.1 Document in the README and `commands/run.md`: the wrap-up stage (prerequisites, report and trusted authors, rounds and limit, decision threads and how to reply, the QA replay, the base merge, the archive, the blocked attempt), the transition to `ready-to-merge` and its guard, the unchecked-task rule for `HITL` at every exit guard, and the upgrade notes (design Migration Plan). Update the glossary's current-state wording (Wrap-up's "It does not exist yet", the opening paragraph, Stage label's transitions) and ADR 0007's consequence on the replay. Verify with `bun run lint:markdownlint`.
+- [x] 11.1 Document in the README and `commands/run.md`: the wrap-up stage (prerequisites, report and trusted authors, rounds and limit, decision threads and how to reply, the QA replay, the base merge, the archive, the blocked attempt), the transition to `ready-to-merge` and its guard, the unchecked-task rule for `HITL` at every exit guard, and the upgrade notes (design Migration Plan). Update the glossary's current-state wording (Wrap-up's "It does not exist yet", the opening paragraph, Stage label's transitions) and ADR 0007's consequence on the replay. Verify with `bun run lint:markdownlint`.
 
 ## 12. Integration checks
 
