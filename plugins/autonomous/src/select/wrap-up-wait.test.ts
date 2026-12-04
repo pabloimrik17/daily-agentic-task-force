@@ -64,7 +64,7 @@ describe("selectCandidates: waiting for your replies in decision threads", () =>
             config: config(),
             labelledThisRun: new Set(),
             detail: (task) => Promise.resolve({ ok: true, value: task }),
-            stage: "wrap-up", // the stage has no implementation yet, which only --stage skips
+            stage: "wrap-up",
             wrapUp: wrapUpCheck({
                 bots: CONFIG.bots,
                 state: made.state,

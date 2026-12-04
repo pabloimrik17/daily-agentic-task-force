@@ -2,7 +2,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 
 import { type AttemptId, type AttemptRecord } from "../attempts/record.ts";
 import {
@@ -20,8 +20,6 @@ import type { PullRequest, PullRequests } from "../pull-request/port.ts";
 import { READ_BACK_DELAYS_MS, READ_BACK_TRIES } from "../read-back.ts";
 import { QA_RECEIPT_SCHEMA, writeQaReceipt } from "../qa-comment/receipt.ts";
 import { exitCodeFor } from "../report.ts";
-import { STAGES } from "../stages/registry.ts";
-import type { Stage, StageId } from "../stages/stage.ts";
 import type { Result } from "../result.ts";
 import { writeTransitioned } from "../transition/transitioned.ts";
 import { checkBody, MAX_WORDS } from "./body.ts";
@@ -673,19 +671,6 @@ describe("log: The logbook entry links to the QA comment", () => {
 describe("log: Wrap-up entries", () => {
     const WRAP_ID = "linear:DOT-121:wrap-up:1" as AttemptId;
     const COMMENT = "https://github.com/owner/repo/pull/42#issuecomment-2002";
-    const registry = STAGES as Map<StageId, Stage>;
-    let added = false;
-    beforeAll(() => {
-        if (!registry.has("wrap-up")) {
-            registry.set("wrap-up", { ...registry.get("grill-me")!, id: "wrap-up", emoji: "🎁" });
-            added = true;
-        }
-    });
-    afterAll(() => {
-        if (added) {
-            registry.delete("wrap-up");
-        }
-    });
 
     async function arrangeWrap(body: string, published: boolean, answer = true) {
         const arranged = await arrange({
