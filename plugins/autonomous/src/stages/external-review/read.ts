@@ -4,6 +4,7 @@
 // (design D1 of add-wrap-up-stage), reading its own report.
 
 import type { BotStatus } from "../../review-bots/classify.ts";
+import type { RoundStage } from "../../review-bots/identify.ts";
 import { readExternalReview } from "../../review-bots/read.ts";
 import type { ExternalReviewReport } from "../../review-bots/report.ts";
 import type { Settled } from "../../review-bots/settled.ts";
@@ -26,9 +27,6 @@ export interface ExternalReviewContext {
 }
 
 const failed = (error: string): { ok: false; error: string } => ({ ok: false, error });
-
-// The stages whose rounds wait for the review bots.
-type RoundStage = "external-review" | "wrap-up";
 
 type RoundReader<R> = (
     pullRequests: PullRequests,
