@@ -8,6 +8,7 @@ import type { AttemptRecord } from "../attempts/record.ts";
 import { listRecords } from "../attempts/state.ts";
 import type { CapacityData } from "../capacity/step.ts";
 import type { AutonomousConfig, Scope, SelectionConfig } from "../config.ts";
+import { NO_LOOP_LABEL } from "../label-contract/contract.ts";
 import { plural } from "../label-triage/render.ts";
 import type { TrackerResult } from "../label-triage/trackers/tracker.ts";
 import { readStuck } from "../loop/files.ts";
@@ -92,8 +93,9 @@ export const selectStep: Step<SelectData> = {
         if (!read.ok) {
             return result("not-evaluable", [read.error], known);
         }
-
-        return selectAmong(ctx, config, scope.scope, read.value, known);
+        // Named as soon as the tasks are read, so a later failure still carries them.
+        const withNoLoop = { ...known, noLoop: noLoopOf(read.value.tasks) };
+        return selectAmong(ctx, config, scope.scope, read.value, withNoLoop);
     },
     render: renderSelect,
 };
@@ -144,6 +146,12 @@ async function readTasks(readers: WorkReader[]): Promise<
     const detail = async (task: WorkTask) =>
         inSource(task.source, await bySource.get(task.source)!.detail(task));
     return { ok: true, value: { tasks, detail } };
+}
+
+function noLoopOf(tasks: readonly WorkTask[]): NonNullable<SelectData["noLoop"]> {
+    return tasks
+        .filter((task) => !task.closed && task.labels.includes(NO_LOOP_LABEL))
+        .map(({ source, id, title }) => ({ source, id, title }));
 }
 
 function summary({ task, scope, stage }: Candidate): SelectData["candidates"][number] {

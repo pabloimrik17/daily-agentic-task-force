@@ -2,7 +2,7 @@
 // summary line", "Detail lines", "Notice symbols"; design D3, D4): one summary line, then a detail
 // line for each thing that happened. A session waiting for a person has no detail line. Symbols:
 // ▶ launch, ⏸ nothing to launch, ✖ not evaluable, ✔ finalised, ⚠ needs the person, ■ stopped,
-// ↻ an update check the person need not act on.
+// ↻ an update check the person need not act on, ⏭ the tasks that carry no-loop.
 
 import { parseAttemptId } from "../attempts/record.ts";
 import type { LaunchData } from "../attempts/launch.ts";
@@ -133,11 +133,28 @@ function summaryLine(report: RunReport, { ended, next }: NoticeTimes): string {
     return `${ended} ${whatHappened(report)}${needYou(report)} · next ${next}`;
 }
 
-// The summary line first, then the detail lines; `stuck` are the lines stuckNotices made.
+// `null` when the select step did not read the tasks, so the loop keeps waiting to tell them.
+export function noLoopNotice(report: RunReport): string[] | null {
+    const noLoop = stepData<SelectData>(report, "select")?.noLoop;
+    if (noLoop === undefined) {
+        return null;
+    }
+    if (noLoop.length === 0) {
+        return [];
+    }
+    const names = noLoop.slice(0, MARKS_NAMED).map(({ source, id }) => `${source}:${id}`);
+    if (noLoop.length > MARKS_NAMED) {
+        names.push("…");
+    }
+    return [`${DETAIL}⏭ no-loop ${noLoop.length}: ${names.join(", ")}`];
+}
+
+// `stuck` are stuckNotices' lines; `last` the detail lines that follow them.
 export function iterationNotices(
     report: RunReport,
     stuck: readonly string[],
     times: NoticeTimes,
+    last: readonly string[] = [],
 ): string[] {
     const attempts = stepData<ReconcileData>(report, "reconcile")?.attempts ?? [];
     return [
@@ -145,6 +162,7 @@ export function iterationNotices(
         ...attempts.flatMap((attempt) => [...finalised(attempt), ...retained(attempt)]),
         ...newlyMarked(report),
         ...stuck,
+        ...last,
     ].map(oneLine);
 }
 

@@ -39,6 +39,7 @@ export type Exclusion =
     | "open-attempt"
     | "taken"
     | "triage-me"
+    | "no-loop"
     | "labelled-this-run"
     | "unsupported-stage"
     | "blocked"
@@ -131,6 +132,7 @@ export interface SelectData {
     setAside: Summary[]; // candidates at a less advanced stage, left for a later run
     excluded: Excluded[];
     readyToClose: { source: Source; id: string; title: string }[]; // split parents whose children are all closed
+    noLoop?: { source: Source; id: string; title: string }[]; // every open task read that carries no-loop, whatever its exclusion; absent until the tasks are read
     notEvaluated: string[]; // e.g. "github: dependencies"
     comparison: { model: string; effort: string } | null; // set only when the LLM was called
     unreadable: Unreadable | null; // the task whose prerequisites made the step not evaluable

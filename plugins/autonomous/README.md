@@ -745,7 +745,8 @@ When the selection found stuck tasks of the machine scope, the line carries
 or when selection did not run, it carries no count.
 
 After the summary line come the detail lines: the lines of the attempts, attempt
-by attempt, then the `triage-me` line, then the stuck tasks:
+by attempt, then the `triage-me` line, then the stuck tasks, then the no-loop
+line:
 
 - an iteration finalises an attempt: `✔ <source>:<task> <stage> → <stage now>`,
   where the last part is the stage label the task now carries, or `closed`;
@@ -764,7 +765,15 @@ by attempt, then the `triage-me` line, then the stuck tasks:
   `⚠ stuck +<n> more: see loop.log` when there are more; `loop.log` has the full
   report. The five are the ones a person can release soonest: tasks stuck for
   a retained attempt, for prerequisites or for unreadable prerequisites first,
-  then for repository prerequisites, then for repository.
+  then for repository prerequisites, then for repository;
+- the first iteration of a loop whose select step read the tasks names the
+  open tasks that carry `no-loop`, of every scope, after its other detail
+  lines: `⏭ no-loop <n>: <task>, <task>`, naming how many and the first five
+  in the order of the report, and ending with `…` when there are more. Every
+  scope is named because a task of the other scope can still be selected as
+  an exception. No later iteration of that loop records it, and a new loop
+  records it again. With no such task, no line is recorded. The line is not
+  counted in `need you`: a person chose to leave those tasks out.
 
 A session that waits for the person produces no line. The summary line and the
 detail lines of an iteration are recorded in one write, the summary line first.
@@ -785,6 +794,7 @@ that ends by itself records `<time> ■ loop stopped: <source>:<id> <why>`.
 | `⚠`    | Something that needs a person                                                  |
 | `■`    | The loop stopped                                                               |
 | `↻`    | An update check the person need not act on: a restart line, or a skipped check |
+| `⏭`    | The tasks that carry `no-loop`                                                 |
 
 Every time is the hour and minute in the user's locale and time zone, in the
 locale's short format. The locale is the first of `LC_ALL`, `LC_TIME` and
@@ -797,6 +807,7 @@ example, with locale `es-ES`:
 10:40 ▶ launched 📝 proposal beads:X-12 · 1 need you · next 10:50
   ✔ linear:DOT-98 grill-me → proposal
   ⚠ stuck beads:X-7: repository prerequisites
+  ⏭ no-loop 2: linear:DOT-142, beads:X-3
 10:50 ⏸ nothing to launch: capacity: every kind of slot is full: grill slots 1/1, work slots 2/2, merge slots 2/2 · next 11:00
 11:02 ■ loop stopped: received SIGTERM
 ```
@@ -3630,6 +3641,14 @@ The last seven change no autonomy. The merge adds no label: it removes
 in conflict, and label triage neither derives it nor asks about it. The runner writes
 it, at launch (see [The `taken` label](#the-taken-label)).
 
+`no-loop` belongs to no group either, with the same standing: never required,
+never missing, never in conflict, and label triage neither derives it nor asks
+about it. It means a person has chosen that only a named launch, one that
+gives the task by name, starts the task's stages, and that selection never
+chooses the task while it carries the label (see
+[The `select` step](#the-select-step)). Only a person adds or removes it; the
+runner never does.
+
 `triage-me` belongs to no group either, with the same standing: never required,
 never missing, never in conflict. It marks a task whose scope or autonomy could
 not be decided without the human. The label names no group: the group in doubt
@@ -3657,15 +3676,18 @@ means the task has passed external review and is ready for wrap-up.
 its pull request. The loop runs the [ready to merge stage](#the-ready-to-merge-stage) for
 `ready-to-merge`, and no stage for `wrap-up` yet. `taken` means an
 agent or a person is advancing the task now. `triage-me` means the task is
-waiting for a person to decide its scope or autonomy.
+waiting for a person to decide its scope or autonomy. `no-loop` means a person
+works the task by hand and has left it out of every selection.
 
-Add `taken` to a task you work on by hand. It is the only evidence that a task
-is taken: a tracker status such as Beads `in_progress` does not count, so work
-done by hand without `taken` can still be selected. A configuration that
-declares aliases for `taken` or `triage-me` is rejected. The runner adds and removes `taken`
+Add `no-loop` to a task you work on by hand, so that no selection chooses it.
+`taken` is the runner's mark that an attempt it launched is advancing the task.
+A tracker status such as Beads `in_progress` does not count as either, so work
+done by hand without `no-loop` can still be selected. Add `taken` by hand only
+to block every launch, your own named launches included. A configuration that
+declares aliases for `taken`, `triage-me` or `no-loop` is rejected. The runner adds and removes `taken`
 only for the attempts it launches (see [The `taken` label](#the-taken-label));
 `label-triage` never does, and a `taken` you added by hand stays until you
-remove it.
+remove it. The runner never adds or removes `no-loop`.
 
 The loop never removes a label, with three exceptions: a transition removes the
 stage it leaves and the autonomy labels its answer replaces, the runner
@@ -3694,10 +3716,11 @@ Spelling is exact and case-sensitive: `Grill Me` is not `grill-me`, and
 | `personal`        | `#27ae60` |
 | `taken`           | `#95a2b3` |
 | `triage-me`       | `#f2c94c` |
+| `no-loop`         | `#374151` |
 
 The loop never creates labels on its own. `--bootstrap-labels` does, `proposal`,
 `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up`,
-`ready-to-merge`, `taken` and `triage-me` included: at
+`ready-to-merge`, `taken`, `triage-me` and `no-loop` included: at
 workspace level on Linear (a same-name label in any team counts as present), per repo on GitHub, and not at all on Beads, where
 labels exist only by use.
 
@@ -4218,19 +4241,20 @@ In order, the step:
     | 3     | open attempt             | The task has an attempt, at any stage, that is open: `pending`, `created`, `started` or `retained`, or `completed` with a pending cleanup                                                                                                             |
     | 4     | taken                    | The task carries `taken`                                                                                                                                                                                                                              |
     | 5     | triage-me                | The task carries `triage-me`                                                                                                                                                                                                                          |
-    | 6     | labelled this run        | `label-triage` applied a label to it in this run, or a write to it failed in this run                                                                                                                                                                 |
-    | 7     | unsupported stage        | Its next stage is not supported                                                                                                                                                                                                                       |
-    | 8     | blocked                  | It has an open blocker                                                                                                                                                                                                                                |
-    | 9     | split                    | It has an open child, or its next stage is `proposal` and it has any child, open or closed                                                                                                                                                            |
-    | 10    | repository               | Repository inference does not find exactly one repository                                                                                                                                                                                             |
-    | 11    | repository prerequisites | Its repository fails a repository prerequisite of its next stage                                                                                                                                                                                      |
-    | 12    | waiting for review bots  | Its next stage is `external-review` and its pull request is not settled, or cannot be read (see [The wait](#the-wait)); never for a task supplied with `--task`, except in a task loop                                                                |
-    | 13    | merged                   | Its next stage is `ready-to-merge` and the pull request of its latest attempt's branch was merged (see [A pull request merged by hand](#a-pull-request-merged-by-hand))                                                                               |
-    | 14    | asked later              | Its next stage is `ready-to-merge` and the human answered `Later` to its merge question, less than `merge.askAgainIterations` intervals ago (see [Answering Later](#answering-later)); never for a task supplied with `--task`, except in a task loop |
-    | 15    | no free slot             | Only in an iteration of the loop: the slot kind of its next stage is full                                                                                                                                                                             |
+    | 6     | no-loop                  | The task carries `no-loop`; never for a task supplied with `--task`                                                                                                                                                                                   |
+    | 7     | labelled this run        | `label-triage` applied a label to it in this run, or a write to it failed in this run                                                                                                                                                                 |
+    | 8     | unsupported stage        | Its next stage is not supported                                                                                                                                                                                                                       |
+    | 9     | blocked                  | It has an open blocker                                                                                                                                                                                                                                |
+    | 10    | split                    | It has an open child, or its next stage is `proposal` and it has any child, open or closed                                                                                                                                                            |
+    | 11    | repository               | Repository inference does not find exactly one repository                                                                                                                                                                                             |
+    | 12    | repository prerequisites | Its repository fails a repository prerequisite of its next stage                                                                                                                                                                                      |
+    | 13    | waiting for review bots  | Its next stage is `external-review` and its pull request is not settled, or cannot be read (see [The wait](#the-wait)); never for a task supplied with `--task`, except in a task loop                                                                |
+    | 14    | merged                   | Its next stage is `ready-to-merge` and the pull request of its latest attempt's branch was merged (see [A pull request merged by hand](#a-pull-request-merged-by-hand))                                                                               |
+    | 15    | asked later              | Its next stage is `ready-to-merge` and the human answered `Later` to its merge question, less than `merge.askAgainIterations` intervals ago (see [Answering Later](#answering-later)); never for a task supplied with `--task`, except in a task loop |
+    | 16    | no free slot             | Only in an iteration of the loop: the slot kind of its next stage is full                                                                                                                                                                             |
 
-    After the choice (step 5), a sixteenth exclusion, **prerequisites**, applies
-    to the chosen task only. A seventeenth, **unreadable prerequisites**, applies
+    After the choice (step 5), a seventeenth exclusion, **prerequisites**, applies
+    to the chosen task only. An eighteenth, **unreadable prerequisites**, applies
     only in an iteration of the loop (see step 6).
 
     Classification counts present contract labels only: an alias or a
@@ -4240,13 +4264,26 @@ In order, the step:
     `label-triage` write failed, because some labels may have landed. A task
     `label-triage` only proposed or asked about is not excluded, and neither is
     one whose label was skipped because its tracker lacks it. Tracker status does
-    not exclude a task; only `taken` does.
+    not exclude a task; the labels `taken` and `no-loop` do.
 
     A marked task is excluded as `triage-me` even when its labels are complete
     and the mark is only stale, as in a run without `--apply`. A marked task that
     is also incomplete is excluded under classification. A task from which this
     run's `label-triage` removed `triage-me` is not excluded for it. The
     selection report names the exclusion `triage-me`, after `taken`.
+
+    **No-loop** comes right after `triage-me`, so no detail or repository of the
+    task is read, and it does not make the task stuck. It applies only to the task
+    that carries `no-loop`, never to its subtasks. A task that is also taken,
+    marked `triage-me`, incomplete, followed by a task loop or with an open
+    attempt keeps that earlier reason. A task in `external-review` that carries it has its pull request left
+    unread, and a parent in `proposal` that carries it is excluded as no-loop,
+    not listed as ready to close. A named launch ignores it (see
+    [The supplied task](#the-supplied-task)). With `--apply`, a task in
+    `ready-to-merge` that carries `no-loop` and whose pull request a person merged
+    is still finished, as any task merged by hand is, and `no-loop` stays on it;
+    one whose pull request is not merged is excluded as no-loop, and a blocked one
+    whose pull request was merged is excluded as no-loop too, not finished.
 
     **Task loop** comes right after classification and before every other
     exclusion. It excludes the task that a live [task loop](#the-task-loop)
@@ -4439,7 +4476,8 @@ The text report shows:
   exists, each with its source, id, title and stage;
 - the stuck tasks, before the other excluded ones, each with its source, id,
   title, scope, exclusion and reason;
-- the excluded tasks that are not stuck, grouped by reason, each with its
+- the excluded tasks that are not stuck, grouped by reason (a task excluded as
+  no-loop is listed under no-loop), each with its
   source, id and title; for a task waiting for review bots, also its pull
   request, the state of each review bot with its reason, the checks that have
   not ended and the minutes left of a wait (see [The wait](#the-wait)); for a task asked later,
@@ -4455,7 +4493,9 @@ The text report shows:
 
 With `--json`, the step's data carries the same information, the wait of each
 task waiting for review bots included, with the ready
-to close tasks as `readyToClose`, `{ source, id, title }` each, plus the
+to close tasks as `readyToClose`, `{ source, id, title }` each, and `noLoop`,
+every open task the step read that carries `no-loop`, of every scope and
+whatever its exclusion, `{ source, id, title }` each, plus the
 selection model and effort when the LLM was called. Every excluded task carries
 `detail`, the reason text of its exclusion (`null` when it has none), and
 `stuck`, whether it is a stuck task; a task a live task loop follows has the reason
@@ -4925,6 +4965,13 @@ stop line names it; with a running attempt it waits as excluded: `taken`. A run 
 asked later and does not finish a task merged by hand; a
 [task loop](#the-task-loop) does all three, as `select` does.
 
+A named launch ignores `no-loop`: a task supplied with `--task`, or followed by
+a task loop, is launched although it carries the label. Every other exclusion
+still applies, `taken` and `triage-me` included, so a supplied task that carries
+`no-loop` and `taken` waits, naming `taken`. A task that a run without `--task`
+selected, and that carries `no-loop` when `launch` reads it again, waits,
+naming no-loop.
+
 To validate the cycle end to end, launch the test stage, then run the same
 command again once the session has finished writing the marker; the second run
 finalises it:
@@ -4968,7 +5015,11 @@ shows the write ends its message with `(read 6 times over 30 s)`, as in
 - It keeps `taken` while the attempt is `retained`, and while a completed
   attempt's cleanup is pending.
 
-A forgotten `taken` is removed by hand.
+`taken` is the runner's mark. A person adds it by hand only to block every
+launch, their own named launches included; to keep the loop and the runs
+without `--task` from choosing a task while it is worked by hand, add `no-loop`
+instead (see [The label contract](#the-label-contract)). A forgotten `taken` is
+removed by hand.
 [ADR 0002](docs/adr/0002-remove-taken-on-finalisation.md) records why the
 runner removes it.
 
@@ -7040,7 +7091,7 @@ configuration file needs no change (see
    `external-review`.
 2. A task already in `external-review` has a draft pull request. The first run
    with `--apply` on the machine that holds its workspace marks it ready, and the
-   loop takes it once the bots report. To keep one out, mark it `taken` first.
+   loop takes it once the bots report. To keep one out, mark it `no-loop` first.
 3. A task whose earlier stages ran on another machine waits on this one, with its
    reason in every report; `--task` launches it by hand.
 4. Greptile with no quota adds the full `waitMinutes` to every round. Remove it
@@ -7276,6 +7327,21 @@ its record, so before running the reverted release, move each
 `attempts/<source>/<task>/ready-to-merge/` directory out of the state directory
 (see
 [Upgrading to the declared stages](#upgrading-to-the-declared-stages)).
+
+### Upgrading to the no-loop label
+
+The label ships as a minor release, with no update hold: nothing changes until
+a person adds `no-loop` to a task. `no-loop` is a new label of the contract.
+Run `/autonomous:run --bootstrap-labels` once to create it on Linear and on
+GitHub, with the colour `#374151`; Beads needs no bootstrap, where labels exist
+by use (see [The label contract](#the-label-contract)). Until then, `no-loop`
+cannot be added on those trackers. A configuration that declares aliases for it
+is rejected. So is one that lists `no-loop` as an alias of another label, such
+as `grill-me`, which loaded before this release.
+
+A task you kept out of the loop by marking it `taken` is unaffected, and `taken`
+still refuses your own named launches. Replace it with `no-loop` to launch the
+task by name.
 
 ## The adversarial review
 

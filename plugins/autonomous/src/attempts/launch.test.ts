@@ -30,6 +30,7 @@ import type { PullRequests } from "../pull-request/port.ts";
 import type { StagePrerequisites } from "../stages/stage.ts";
 import { externalReviewStage } from "../stages/external-review/stage.ts";
 import { grillMeStage } from "../stages/grill-me/stage.ts";
+import { proposalStage } from "../stages/proposal/stage.ts";
 import { readyToMergeStage } from "../stages/ready-to-merge/stage.ts";
 import { testStage } from "../stages/test.ts";
 import type { WorkspaceManager } from "../workspace/manager.ts";
@@ -128,6 +129,7 @@ function selectResult(overrides: Partial<SelectedUnit> = {}): StepResult<SelectD
             comparison: null,
             unreadable: null,
             readyToClose: [],
+            noLoop: [],
         },
     };
 }
@@ -1671,5 +1673,94 @@ describe("launch: the waits of a task loop", () => {
         expect(result.reasons[0]).toContain("record.json");
         expect(result.data).not.toHaveProperty("waited");
         expect(prCalls(calls)).toEqual([]);
+    });
+});
+
+// Spec work-selection, "A named launch ignores no-loop", and label-contract, "Who sets the no-loop
+// label".
+describe("launch: a task that carries no-loop", () => {
+    const labelled = (...labels: string[]) => ({ ...TASK, labels: [...labels, "no-loop"] });
+    const PROPOSAL = ["personal", "HITL", "proposal"];
+
+    beforeEach(() => {
+        vi.spyOn(proposalStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+        vi.spyOn(proposalStage, "prompt").mockReturnValue("THE PROMPT");
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it("Supplied task that carries no-loop: launches its proposal stage, and never adds or removes the label", async () => {
+        const {
+            ctx,
+            calls,
+            trackers: tracked,
+        } = setup({
+            tasks: [labelled(...PROPOSAL)],
+            args: MANUAL,
+        });
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "advance",
+            data: { input: "supplied", stage: "proposal", excluded: null },
+        });
+        expect((await readAttempt("linear:DOT-109:proposal:1")).state).toBe("started");
+        const read = await tracked.linear.readTask("DOT-109");
+        expect(read.ok && read.value.labels).toContain("no-loop");
+        expect(
+            calls.filter((call) => /^linear:(?:add|remove)Label:DOT-109:no-loop/.test(call)),
+        ).toEqual([]);
+    });
+
+    it("Supplied task that carries no-loop and taken: waits, naming the exclusion taken", async () => {
+        const { ctx, sessions } = setup({ tasks: [labelled(...PROPOSAL, "taken")], args: MANUAL });
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "wait",
+            reasons: ["linear:DOT-109 is excluded: taken"],
+            data: { waited: "excluded", excluded: { reason: "taken" } },
+        });
+        expect(sessionCalls(sessions.calls)).toEqual([]);
+    });
+
+    it("Supplied task that carries no-loop and triage-me: waits, naming the exclusion triage-me", async () => {
+        const { ctx, sessions } = setup({
+            tasks: [labelled("personal", "grill-me", "triage-me")],
+            args: MANUAL,
+        });
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "wait",
+            reasons: ["linear:DOT-109 is excluded: triage-me"],
+            data: { waited: "excluded", excluded: { reason: "triage-me" } },
+        });
+        expect(sessionCalls(sessions.calls)).toEqual([]);
+    });
+
+    it("Label added after selection: waits, naming the exclusion no-loop, and launches nothing", async () => {
+        const { ctx, workspace, sessions } = setup({
+            ...SELECTED_PATH,
+            tasks: [labelled(...PROPOSAL)],
+            results: [selectResult({ stage: "proposal" })],
+        });
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "wait",
+            reasons: ["linear:DOT-109 is excluded: no-loop"],
+            data: { input: "selected", waited: "excluded", excluded: { reason: "no-loop" } },
+        });
+        expect(workspace.calls).toEqual([]);
+        expect(sessionCalls(sessions.calls)).toEqual([]);
+        expect(await readdir(state)).toEqual([]);
+    });
+
+    it("A task loop's pass is a named launch: launches although the task carries no-loop", async () => {
+        const { ctx } = setup({ tasks: [labelled(...PROPOSAL)], args: TASK_LOOP });
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "advance",
+            data: { input: "supplied", excluded: null },
+        });
     });
 });

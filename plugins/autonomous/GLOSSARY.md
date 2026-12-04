@@ -296,6 +296,21 @@ occupies a slot. A tracker status such as "in progress" does not make a
 task taken.
 _Avoid_: claimed, locked
 
+**No-loop task**:
+A task that carries the no-loop label: a person has chosen that only a named
+launch starts its stages. It is never a candidate, so neither the loop nor a
+run without a task chooses it. The runner still brings its open attempts up to
+date, triages its labels and closes it once a person merges its pull request.
+A task excluded as no-loop is not stuck, since a person chose to leave it out;
+one with a retained attempt is still stuck.
+_Avoid_: manual task, held task, excluded task
+
+**Named launch**:
+A launch of a stage for a task a person gives by name, instead of one that
+selection chooses. It ignores the no-loop label, but never the taken label or
+the triage label.
+_Avoid_: manual launch, forced launch
+
 **Candidate**:
 A work unit that every verifiable constraint permits now. Selection compares
 candidates; it never chooses anything else.
@@ -517,6 +532,13 @@ the human. While a task carries it, the task is not judged again and is never a
 candidate. It is removed once the missing labels are on the task. Like the
 taken label, it is neither a property nor a stage.
 _Avoid_: undecided, needs-triage
+
+**No-loop label**:
+`no-loop`: marks a no-loop task. Only a person adds or removes it; the runner
+never does. It binds only the task that carries it, never its subtasks. Like
+the taken label, it is neither a property nor a stage
+([ADR 0013](docs/adr/0013-no-loop-binds-every-selection-never-a-named-launch.md)).
+_Avoid_: manual, exclusion label
 
 **Stage prompt**:
 The instructions the runner gives the agent session it opens for a task's

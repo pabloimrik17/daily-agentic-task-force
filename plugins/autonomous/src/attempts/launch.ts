@@ -256,6 +256,7 @@ async function readUnit(
         labelledThisRun: labelledThisRun(ctx.results),
         detail: (listed) => reader.detail(listed),
         stage: ctx.args.stage,
+        named: ctx.args.task !== undefined,
         ...slots(ctx),
         ...waits,
     });
