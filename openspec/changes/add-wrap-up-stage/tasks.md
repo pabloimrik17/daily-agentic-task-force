@@ -54,7 +54,7 @@
 
 ## 12. Integration checks
 
-- [ ] 12.1 Run the full toolchain and the strict validation: `bun run test`, `bun run typecheck`, `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run lint:marketplace`, and `openspec validate add-wrap-up-stage --strict` with the local CLI and with the CI pin. Verify that every command passes and that `bun.lock` is not modified.
+- [x] 12.1 Run the full toolchain and the strict validation: `bun run test`, `bun run typecheck`, `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run lint:marketplace`, and `openspec validate add-wrap-up-stage --strict` with the local CLI and with the CI pin. Verify that every command passes and that `bun.lock` is not modified.
 
 ## 13. End-to-end verification
 
