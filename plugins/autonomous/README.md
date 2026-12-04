@@ -154,8 +154,7 @@ records why a task for after the merge stays an ordinary checkbox.
   [Code review prerequisites](#code-review-prerequisites), [QA
   prerequisites](#qa-prerequisites), [External review
   prerequisites](#external-review-prerequisites) and [The guards on leaving
-  implement, verify or
-  code-review](#the-guards-on-leaving-implement-verify-or-code-review)).
+  implement, verify, code-review, qa or external-review](#the-guards-on-leaving-implement-verify-code-review-qa-or-external-review)).
 - `git` on `PATH`, to launch the implementation, the verification, the code
   review, the QA or the external review stage and to move a task out of
   `implement`, `verify`, `code-review`, `qa` or `external-review`: all find the
@@ -1381,7 +1380,7 @@ for a task in `qa` for its QA comment receipt too (see [The QA comment
 receipt](#the-qa-comment-receipt)). For a task in `implement`, `verify`,
 `code-review`, `qa` or `external-review` it also checks, in the task's
 workspace, that the work is finished (see [The guards on leaving implement,
-verify or code-review](#the-guards-on-leaving-implement-verify-or-code-review)).
+verify, code-review, qa or external-review](#the-guards-on-leaving-implement-verify-code-review-qa-or-external-review)).
 It does not check that a stage took place otherwise.
 
 Transition mode can now write: with `--apply`, the `AFK` path adds and removes
@@ -1446,26 +1445,26 @@ labels after the move, as read back. The outcome is `advance`
 exactly when a handoff is emitted or the transition was applied, and
 `not-evaluable` otherwise, with the reason:
 
-| Reason                                                                                                                                                                                                                | When                                                                                                                                                                                                                                          |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `<source> is not enabled`                                                                                                                                                                                             | The source is disabled; no task is read                                                                                                                                                                                                       |
-| The tracker's error                                                                                                                                                                                                   | The task cannot be read; the task is null                                                                                                                                                                                                     |
-| A reason naming the task and its labels                                                                                                                                                                               | The task carries none of the stage labels transition mode reads: `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa` and `external-review`                                                                                     |
-| `<source> <id> in <stage> has no autonomy: expected one of AFK, HITL`                                                                                                                                                 | The task in `proposal`, `implement`, `verify`, `code-review`, `qa` or `external-review` carries no autonomy label                                                                                                                             |
-| `<source> <id> in <stage> has conflicting autonomy [AFK, HITL]: expected one of AFK, HITL`                                                                                                                            | The task in `proposal`, `implement`, `verify`, `code-review`, `qa` or `external-review` carries both autonomy labels                                                                                                                          |
-| `<stage> attempt <attempt-id> has no persistence receipt at <path>; persist its <definition or stage summary> with --apply --persist <attempt-id>, or discard the attempt`                                            | The task has an open attempt of its stage without a receipt (see below)                                                                                                                                                                       |
-| Every reason of the guards that holds                                                                                                                                                                                 | The task is in `implement`, `verify`, `code-review`, `qa` or `external-review` and its work is not finished (see [The guards on leaving implement, verify or code-review](#the-guards-on-leaving-implement-verify-or-code-review))            |
-| `<stage> attempt <attempt-id> has no publish receipt at <path>, so its record is not published; publish it with --apply --publish <attempt-id>, or discard the attempt`                                               | The task has an open code review or QA attempt that was never published (see [The publish receipt](#the-publish-receipt)); `<stage>` is `code-review` or `qa`                                                                                 |
-| `<stage> attempt <attempt-id> has a findings.json that differs from the one published, so its record is not published; publish it with --apply --publish <attempt-id>, or discard the attempt`                        | The record changed after its last publication; `<stage>` is `code-review` or `qa`                                                                                                                                                             |
-| `qa attempt <attempt-id> has no QA comment receipt at <path>, so its QA comment is not published; publish it with --apply --qa-comment <attempt-id>, or discard the attempt`                                          | The task has an open QA attempt whose QA comment was never published (see [The QA comment receipt](#the-qa-comment-receipt))                                                                                                                  |
-| `qa attempt <attempt-id> has a qa.json that differs from the one its QA comment shows, so its QA comment is not current; publish it with --apply --qa-comment <attempt-id>, or discard the attempt`                   | The record changed after its QA comment was published                                                                                                                                                                                         |
-| `qa attempt <attempt-id> has the failed scenario <id> in its qa.json, so the QA is not finished: a failed scenario is fixed, flaky when no repeat of its reproduction fails, pre-existing, or the attempt is blocked` | The open QA attempt's current `qa.json` holds a scenario whose verdict is `failed`; several are named together, as `the failed scenarios <id>, <id>` (see [Leaving qa](#leaving-qa))                                                          |
-| `qa attempt <attempt-id> has a qa.json that cannot be read, so its verdicts are unknown: <error>`                                                                                                                     | The open QA attempt's current `qa.json` cannot be read or is not a valid record (see [Leaving qa](#leaving-qa))                                                                                                                               |
-| A reason naming the attempt                                                                                                                                                                                           | The task is in `external-review` and its open attempt has no publish receipt, one whose digest is not its record's, or one that is not a quiet round's (see [The publish receipt](#the-publish-receipt))                                      |
-| A reason naming each check                                                                                                                                                                                            | A check of the head commit of the task's pull request has failed (leaving or entering `external-review`), or, on leaving `external-review`, has not ended (see [Entering and leaving external-review](#entering-and-leaving-external-review)) |
-| A reason naming the failure                                                                                                                                                                                           | Marking the pull request ready for review failed on a transition into `external-review`                                                                                                                                                       |
-| The failure of the transition                                                                                                                                                                                         | The `AFK` transition was not applied: a label the tracker lacks, a write or a read-back                                                                                                                                                       |
-| The error of reading the attempts                                                                                                                                                                                     | An attempt record in the state directory cannot be read or parsed                                                                                                                                                                             |
+| Reason                                                                                                                                                                                                                | When                                                                                                                                                                                                                                                                       |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<source> is not enabled`                                                                                                                                                                                             | The source is disabled; no task is read                                                                                                                                                                                                                                    |
+| The tracker's error                                                                                                                                                                                                   | The task cannot be read; the task is null                                                                                                                                                                                                                                  |
+| A reason naming the task and its labels                                                                                                                                                                               | The task carries none of the stage labels transition mode reads: `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa` and `external-review`                                                                                                                  |
+| `<source> <id> in <stage> has no autonomy: expected one of AFK, HITL`                                                                                                                                                 | The task in `proposal`, `implement`, `verify`, `code-review`, `qa` or `external-review` carries no autonomy label                                                                                                                                                          |
+| `<source> <id> in <stage> has conflicting autonomy [AFK, HITL]: expected one of AFK, HITL`                                                                                                                            | The task in `proposal`, `implement`, `verify`, `code-review`, `qa` or `external-review` carries both autonomy labels                                                                                                                                                       |
+| `<stage> attempt <attempt-id> has no persistence receipt at <path>; persist its <definition or stage summary> with --apply --persist <attempt-id>, or discard the attempt`                                            | The task has an open attempt of its stage without a receipt (see below)                                                                                                                                                                                                    |
+| Every reason of the guards that holds                                                                                                                                                                                 | The task is in `implement`, `verify`, `code-review`, `qa` or `external-review` and its work is not finished (see [The guards on leaving implement, verify, code-review, qa or external-review](#the-guards-on-leaving-implement-verify-code-review-qa-or-external-review)) |
+| `<stage> attempt <attempt-id> has no publish receipt at <path>, so its record is not published; publish it with --apply --publish <attempt-id>, or discard the attempt`                                               | The task has an open code review or QA attempt that was never published (see [The publish receipt](#the-publish-receipt)); `<stage>` is `code-review` or `qa`                                                                                                              |
+| `<stage> attempt <attempt-id> has a findings.json that differs from the one published, so its record is not published; publish it with --apply --publish <attempt-id>, or discard the attempt`                        | The record changed after its last publication; `<stage>` is `code-review` or `qa`                                                                                                                                                                                          |
+| `qa attempt <attempt-id> has no QA comment receipt at <path>, so its QA comment is not published; publish it with --apply --qa-comment <attempt-id>, or discard the attempt`                                          | The task has an open QA attempt whose QA comment was never published (see [The QA comment receipt](#the-qa-comment-receipt))                                                                                                                                               |
+| `qa attempt <attempt-id> has a qa.json that differs from the one its QA comment shows, so its QA comment is not current; publish it with --apply --qa-comment <attempt-id>, or discard the attempt`                   | The record changed after its QA comment was published                                                                                                                                                                                                                      |
+| `qa attempt <attempt-id> has the failed scenario <id> in its qa.json, so the QA is not finished: a failed scenario is fixed, flaky when no repeat of its reproduction fails, pre-existing, or the attempt is blocked` | The open QA attempt's current `qa.json` holds a scenario whose verdict is `failed`; several are named together, as `the failed scenarios <id>, <id>` (see [Leaving qa](#leaving-qa))                                                                                       |
+| `qa attempt <attempt-id> has a qa.json that cannot be read, so its verdicts are unknown: <error>`                                                                                                                     | The open QA attempt's current `qa.json` cannot be read or is not a valid record (see [Leaving qa](#leaving-qa))                                                                                                                                                            |
+| A reason naming the attempt                                                                                                                                                                                           | The task is in `external-review` and its open attempt has no publish receipt, one whose digest is not its record's, or one that is not a quiet round's (see [The publish receipt](#the-publish-receipt))                                                                   |
+| A reason naming each check                                                                                                                                                                                            | A check of the head commit of the task's pull request has failed (leaving or entering `external-review`), or, on leaving `external-review`, has not ended (see [Entering and leaving external-review](#entering-and-leaving-external-review))                              |
+| A reason naming the failure                                                                                                                                                                                           | Marking the pull request ready for review failed on a transition into `external-review`                                                                                                                                                                                    |
+| The failure of the transition                                                                                                                                                                                         | The `AFK` transition was not applied: a label the tracker lacks, a write or a read-back                                                                                                                                                                                    |
+| The error of reading the attempts                                                                                                                                                                                     | An attempt record in the state directory cannot be read or parsed                                                                                                                                                                                                          |
 
 A task in `grill-me`, or an `HITL` task in `proposal`, `implement`, `verify`,
 `code-review`, `qa`, `external-review` or `wrap-up`, with no attempt waiting for a receipt
@@ -1640,8 +1639,8 @@ Labels: [<labels on the task>]
 When tasks of the change remain unchecked, the question lists them, and
 `Approve` vouches that they are for after the merge. The same list is added to
 the approval question of a task in `implement`, `verify`, `code-review`, `qa` or
-`external-review` (see [The guards on leaving implement, verify or
-code-review](#the-guards-on-leaving-implement-verify-or-code-review)).
+`external-review` (see [The guards on leaving implement, verify,
+code-review, qa or external-review](#the-guards-on-leaving-implement-verify-code-review-qa-or-external-review)).
 
 Its options are `Approve`, with the next stage as its value, `implement`,
 `verify`, `code-review`, `qa`, `external-review`, `wrap-up` or `ready-to-merge`, and the
@@ -1651,7 +1650,7 @@ the stage the task is in. It never asks for autonomy or scope. The mode writes
 nothing for this question: the task stays in its stage until the answer comes
 back. For a task in `implement`, `verify`, `code-review`, `qa` or
 `external-review` the question is emitted only once the
-[guards](#the-guards-on-leaving-implement-verify-or-code-review) pass, so the
+[guards](#the-guards-on-leaving-implement-verify-code-review-qa-or-external-review) pass, so the
 human is never asked to approve unfinished work. For a task in `code-review`,
 `qa`, `external-review` or `wrap-up` it is emitted only once the [publish
 receipt](#the-publish-receipt) holds too, and for a task in `qa` the [QA comment
@@ -1691,7 +1690,7 @@ changed since the question was asked. Its detail is
 `<stage> is not finished: <reason>; <reason>`, where `<stage>` is `implement`,
 `verify`, `code-review`, `qa`, `external-review` or `wrap-up`, with every reason of the
 guards that holds (see
-[The guards on leaving implement, verify or code-review](#the-guards-on-leaving-implement-verify-or-code-review)).
+[The guards on leaving implement, verify, code-review, qa or external-review](#the-guards-on-leaving-implement-verify-code-review-qa-or-external-review)).
 An `implement`, `verify`, `code-review`, `qa`, `external-review` or `wrap-up`
 answer for an `AFK` task is applied, because the human approving is enough.
 
@@ -1839,7 +1838,7 @@ reasons:
 The check comes after the task is read and found in `grill-me`, `proposal`,
 `implement`, `verify`, `code-review`, `qa`, `external-review` or `wrap-up`, and before the
 [publish receipt](#the-publish-receipt), the autonomy check and the
-[guards](#the-guards-on-leaving-implement-verify-or-code-review). A task that has moved on
+[guards](#the-guards-on-leaving-implement-verify-code-review-qa-or-external-review). A task that has moved on
 is reported as such, and invalid answer values, disabled sources and unreadable
 tasks are reported before it, whatever the attempts hold. In the
 [grill-me session](#what-the-session-does) the transition is step 6, after
@@ -1912,7 +1911,7 @@ takes no run lock and writes nothing, and it comes after the publish receipt.
   wrote no `qa.json`, because it skipped its replay, needs none (see [Leaving
   wrap-up](#leaving-wrap-up)).
 
-### The guards on leaving implement, verify or code-review
+### The guards on leaving implement, verify, code-review, qa or external-review
 
 A task leaves `implement`, `verify`, `code-review`, `qa` or `external-review`
 only with its work finished. Transition mode and the transition answer both
@@ -2008,7 +2007,7 @@ workspace (see [The wait](#the-wait)).
 
 **Leaving.** The transition from `external-review` to `wrap-up` refuses the task
 on the guards of a task in `code-review` (see
-[The guards on leaving implement, verify or code-review](#the-guards-on-leaving-implement-verify-or-code-review)),
+[The guards on leaving implement, verify, code-review, qa or external-review](#the-guards-on-leaving-implement-verify-code-review-qa-or-external-review)),
 and also when:
 
 - an open attempt of the stage has no publish receipt, has one whose digest is
@@ -2025,7 +2024,7 @@ tracker lacks the label `wrap-up`, nothing is written and the report names
 
 The transition from `qa` to `external-review` refuses the task on the guards of a
 task in `code-review` (see
-[The guards on leaving implement, verify or code-review](#the-guards-on-leaving-implement-verify-or-code-review)),
+[The guards on leaving implement, verify, code-review, qa or external-review](#the-guards-on-leaving-implement-verify-code-review-qa-or-external-review)),
 and also when an open attempt of the stage has no publish receipt, has one whose
 digest is not its `findings.json`'s, has no QA comment receipt or has one whose
 digest is not its `qa.json`'s (see [The publish receipt](#the-publish-receipt)
@@ -5728,9 +5727,10 @@ Code enforces the order that matters. The transition refuses without the receipt
 that persist mode writes (see
 [The persistence receipt](#the-persistence-receipt)), and it refuses unfinished
 work: transition mode and the transition answer check the task's workspace for
-unchecked tasks, uncommitted changes and unpushed commits, before an `HITL` human
-is asked and before anything is written (see
-[The guards on leaving implement, verify or code-review](#the-guards-on-leaving-implement-verify-or-code-review)). A marker
+unchecked tasks (an `AFK` task only: an `HITL` task's approval question lists them),
+uncommitted changes and unpushed commits, before an `HITL` human is asked and
+before anything is written (see
+[The guards on leaving implement, verify, code-review, qa or external-review](#the-guards-on-leaving-implement-verify-code-review-qa-or-external-review)). A marker
 written before the transition fails the stage's completion check. The logbook is
 not enforced: `reconcile` finalises an attempt that left no entry and notes it.
 
@@ -6028,10 +6028,11 @@ and its pull request may be public (see [Public content](#public-content)).
 
 A task leaves `verify` only with its work finished. Transition mode and the
 transition answer run the same three checks as for `implement`: an unchecked
-task of the change, uncommitted changes and unpushed commits. The verification
+task of the change (it refuses an `AFK` task only; an `HITL` task's approval
+question lists it), uncommitted changes and unpushed commits. The verification
 checks no task box of its own, but an unchecked task left by hand is unfinished
 work, and a fix left uncommitted or unpushed is what the guards exist to catch.
-See [The guards on leaving implement, verify or code-review](#the-guards-on-leaving-implement-verify-or-code-review).
+See [The guards on leaving implement, verify, code-review, qa or external-review](#the-guards-on-leaving-implement-verify-code-review-qa-or-external-review).
 
 ### A blocked AFK verification
 
@@ -6377,7 +6378,7 @@ request may be public (see [Public content](#public-content)).
 A task leaves `code-review` only with its work finished and its record
 published. Transition mode and the transition answer run the three checks of
 `implement` and `verify` (see
-[The guards on leaving implement, verify or code-review](#the-guards-on-leaving-implement-verify-or-code-review))
+[The guards on leaving implement, verify, code-review, qa or external-review](#the-guards-on-leaving-implement-verify-code-review-qa-or-external-review))
 and look for the attempt's publish receipt (see
 [The publish receipt](#the-publish-receipt)).
 
