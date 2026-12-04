@@ -83,7 +83,7 @@ export interface WrapUpReport {
     botRequests: ReviewBody[]; // the review bots' reviews requesting changes
     personRequests: PersonRequest[]; // the trusted persons' standing requests for changes
     conflict: string | null; // the merge state when it conflicts with the base or is behind it
-    leftOut: string[]; // the links of the open threads untrusted authors started
+    leftOut: ThreadLink[]; // the open threads untrusted authors started, never quoted
     decisions: WrapUpDecision[]; // decision threads a trusted person replied to
     waiting: WaitingDecision[]; // decision threads of the latest round with no reply
     accounted: WrapUpAccounted[];
@@ -122,7 +122,7 @@ interface Sorted {
     accounted: WrapUpAccounted[];
     decisions: WrapUpDecision[];
     waiting: WaitingDecision[];
-    leftOut: string[];
+    leftOut: ThreadLink[];
 }
 
 // Who started the thread: a review bot, a stage of the runner by its marker, or a person.
@@ -266,7 +266,7 @@ function sortDecided(
         leftOut: untrustedLinks(thread, ctx.isBot),
     });
     if (!trusted) {
-        sorted.leftOut.push(linkOf(thread).url);
+        sorted.leftOut.push(linkOf(thread));
     }
 }
 
@@ -298,7 +298,7 @@ function sortUnresolved(
         sorted.waiting.push({ thread: linkOf(thread), location: locationOf(thread) });
     }
     if (subject === null) {
-        sorted.leftOut.push(linkOf(thread).url);
+        sorted.leftOut.push(linkOf(thread));
     } else if (!pending) {
         sortOpen(thread, subject, ctx, sorted);
     }

@@ -246,7 +246,7 @@ describe("What the prerequisites read reaches the prompt", () => {
         const { ready } = await prerequisites({ threads: { ok: true, value: [stranger] } });
 
         const read = readOf(ready);
-        expect(read.report.leftOut).toEqual([stranger.comments[0]?.url]);
+        expect(read.report.leftOut).toEqual([{ id: stranger.id, url: stranger.comments[0]?.url }]);
         expect(read.report.findings).toEqual([]);
         expect(ready.ok && ready.context[WRAP_UP_KEY]).not.toContain(text);
     });

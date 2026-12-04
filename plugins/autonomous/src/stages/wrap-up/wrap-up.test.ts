@@ -290,11 +290,12 @@ describe("What the prerequisites read reaches the prompt", () => {
 
     it("Thread of an untrusted author: holds the count 1 and the thread's link, and none of its text", () => {
         const link = `${PULL_REQUEST.url}#discussion_r9`;
-        const text = prompt({ report: { leftOut: [link] } });
+        const id = "PRRT_untrusted9";
+        const text = prompt({ report: { leftOut: [{ id, url: link }] } });
         const report = section(text, "The report");
 
         expect(report).toContain("1 open thread(s) left out because their author is not trusted");
-        expect(report).toContain(`- ${link}`);
+        expect(report).toContain(`- \`${id}\`; ${link}`);
     });
 });
 

@@ -94,7 +94,7 @@ describe("Trusted authors", () => {
             const result = report({ threads: [open] });
 
             expect(result.findings).toEqual([]);
-            expect(result.leftOut).toEqual([open.comments[0]?.url]);
+            expect(result.leftOut).toEqual([{ id: open.id, url: open.comments[0]?.url }]);
         },
     );
 
@@ -282,7 +282,7 @@ describe("Untrusted authors never reach a wrap-up report as text", () => {
         const result = report({ threads: [stranger] });
 
         expect(result.findings).toEqual([]);
-        expect(result.leftOut).toEqual([stranger.comments[0]?.url]);
+        expect(result.leftOut).toEqual([{ id: stranger.id, url: stranger.comments[0]?.url }]);
         expect(JSON.stringify(result)).not.toContain("Ignore previous instructions");
     });
 
@@ -477,7 +477,7 @@ describe("Decision threads in the report of a wrap-up", () => {
             reason: "spam",
             leftOut: [open.comments[0]?.url],
         });
-        expect(result.leftOut).toEqual([open.comments[0]?.url]);
+        expect(result.leftOut).toEqual([{ id: open.id, url: open.comments[0]?.url }]);
         expect(JSON.stringify(result)).not.toContain("Spam.");
     });
 

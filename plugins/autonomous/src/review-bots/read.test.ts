@@ -131,7 +131,11 @@ describe("readWrapUp", () => {
             number: 7,
             head: HEAD,
             settled: { settled: true },
-            report: { conflict: "DIRTY", leftOut: [stranger.comments[0]?.url], quiet: false },
+            report: {
+                conflict: "DIRTY",
+                leftOut: [{ id: stranger.id, url: stranger.comments[0]?.url }],
+                quiet: false,
+            },
         });
     });
 });
