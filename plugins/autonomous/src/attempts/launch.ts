@@ -319,7 +319,7 @@ function admitted(
 const PERSON_WAITS: readonly Exclusion[] = ["waiting-for-replies", "waiting-for-review"];
 
 // A blocked task names its open blockers (design D3 of add-task-loop); a task waiting for a person
-// gives the wait as its detail words it (design D3 of add-wrap-up-stage).
+// gives its wait detail as the whole reason (design D3 of add-wrap-up-stage).
 function exclusionText(excluded: Excluded): string {
     const name = exclusionName(excluded);
     if (excluded.detail === null) {
