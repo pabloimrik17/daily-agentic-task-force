@@ -125,9 +125,9 @@ records why a task for after the merge stays an ordinary checkbox.
   [log mode](#log-mode) also need `gh` authenticated and a repository whose
   remote is on GitHub.
 - [`linear`](https://github.com/schpet/linear-cli) (schpet/linear-cli) on
-  `PATH`, verified against 2.6.0, authenticated with `linear auth login`
-  (credentials in the macOS keychain, or `LINEAR_API_KEY`). No official
-  Linear CLI exists.
+  `PATH`, 4.0.0 or later (verified against 4.0.0; the output of 2.x is not
+  read), authenticated with `linear auth login` (credentials in the macOS
+  keychain, or `LINEAR_API_KEY`). No official Linear CLI exists.
 - [`chezmoi`](https://www.chezmoi.io) on `PATH`. The `select` step reads the
   machine scope from `chezmoi data`; without it, that step is `not-evaluable`.
 - [`claude`](https://claude.com/product/claude-code) 2.1.283 or later, for
@@ -2260,10 +2260,7 @@ Persist mode is safe to repeat. The splice replaces the definition above the
 separator and leaves the rest, and the comment is skipped once its header
 exists, so a rerun after a partial failure converges without a second comment.
 A rerun that succeeds writes the receipt again, with a new `at`; one that fails
-leaves an earlier receipt as it was. A Linear task with more than one page of
-comments cannot be persisted: the listing would be incomplete, so persist mode
-stops at reading the comments, after the description was written, and posts
-nothing.
+leaves an earlier receipt as it was.
 
 ### The persist report
 
@@ -3880,7 +3877,7 @@ colour differs from the table, in each scope where it appears. On Linear that
 is the workspace and every team that has the label, each recoloured and
 reported as its own `recoloured` entry. On GitHub it is one scope per
 configured repository. Linear is recoloured through `linear api` with the
-`issueLabelUpdate` mutation, because `linear-cli` 2.6.0 has no label update;
+`issueLabelUpdate` mutation, because `linear-cli` 4.0.0 has no label update;
 GitHub through `gh label edit --color`. Beads has no colours. Each recoloured
 label is reported with the status `recoloured`, which the text report prints as
 `recoloured AFK (was #000000)`. A recolour that fails counts as failed, which
@@ -4378,9 +4375,10 @@ In order, the step:
    [merged-by-hand rule](#a-pull-request-merged-by-hand) alone. A
    read that fails makes the step `not-evaluable`, naming the source and the
    command. A Linear read is incomplete when the blocker relations of an open
-   task (from `linear issue query --all-teams`) reach 100 or its children (from
-   `linear issue view <id>`) reach 250, the most `linear-cli` v2.6.0 returns;
-   it counts as a failed read and the reason names that command. The relations
+   task (from `linear issue query --all-teams`) reach 100, the most
+   `linear-cli` v4.0.0 returns; it counts as a failed read and the reason names
+   that command. The children (from `linear issue view <id>`) have no limit:
+   that command returns every child. The relations
    of a completed or canceled issue are not checked: such an issue reaches
    selection only for the merged-by-hand rule, which reads none.
 3. Excludes tasks, each reported once, under the first reason that applies:
