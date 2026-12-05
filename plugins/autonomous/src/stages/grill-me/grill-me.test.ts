@@ -854,10 +854,20 @@ describe("the obsolescence check in the grill-me prompt", () => {
         );
     });
 
-    it("Older work does not count: tells the agent work before the last definition does not make the task obsolete", () => {
-        expect(check(grillMeStage.prompt(withDefinition(NEVER_GRILLED)))).toContain(
-            "Work done before 2026-10-20 does not make the task obsolete",
-        );
+    it("Older work does not count: tells the agent work before a grill's definition does not make the task obsolete", () => {
+        const grilled = { ...NEVER_GRILLED, from: "grill" as const };
+        const text = check(grillMeStage.prompt(withDefinition(grilled)));
+
+        expect(text).toContain("Work done before 2026-10-20 does not make the task obsolete");
+        expect(text).not.toContain("never grilled");
+    });
+
+    it("Work shipped before a never-grilled task was created: tells the agent any work counts", () => {
+        const text = check(grillMeStage.prompt(withDefinition(NEVER_GRILLED)));
+
+        expect(text).toContain("The task was never grilled");
+        expect(text).toContain("any work counts, including work done before the task was created");
+        expect(text).not.toContain("does not make the task obsolete");
     });
 
     it("Obsolete with evidence, suspicion without evidence: names the evidence, and without it the task holds", () => {

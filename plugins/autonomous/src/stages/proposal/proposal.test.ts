@@ -1103,10 +1103,20 @@ describe("The obsolescence check in the proposal prompt", () => {
         );
     });
 
-    it("Older work does not count: work before the last definition does not make the task obsolete", () => {
-        expect(section(prompt(), "Obsolescence check")).toContain(
-            "Work done before 2026-11-20 does not make the task obsolete",
-        );
+    it("Older work does not count: work before a grill's definition does not make the task obsolete", () => {
+        const text = section(prompt(), "Obsolescence check");
+
+        expect(text).toContain("Work done before 2026-11-20 does not make the task obsolete");
+        expect(text).not.toContain("never grilled");
+    });
+
+    it("Work shipped before a never-grilled task was created: any work counts", () => {
+        const never = { ...RECENT, from: "creation" as const };
+        const text = section(prompt({ definition: never }), "Obsolescence check");
+
+        expect(text).toContain("The task was never grilled");
+        expect(text).toContain("any work counts, including work done before the task was created");
+        expect(text).not.toContain("does not make the task obsolete");
     });
 
     it("Suspicion without evidence: an outcome without evidence counts as still holding", () => {

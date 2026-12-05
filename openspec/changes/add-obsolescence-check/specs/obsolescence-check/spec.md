@@ -25,17 +25,26 @@ Every grill-me prompt and every proposal prompt SHALL tell the agent to run the 
 
 ### Requirement: The quick look
 
-The check SHALL always take a quick look: whether the task is already done, or covered by work done since its last definition. The prompt SHALL tell the agent where to look: the pull requests merged and the commits made in the task's repository since that date, the tasks closed in its tracker since then, and the repository's OpenSpec specs and archived changes. Work older than the last definition SHALL NOT count, because the grill that set it already weighed it.
+The check SHALL always take a quick look: whether the task is already done, or covered by other work. The prompt SHALL tell the agent where to look: the pull requests merged and the commits made in the task's repository, the tasks closed in its tracker, and the repository's OpenSpec specs and archived changes, since the last definition when a grill set it.
 
 #### Scenario: Where to look
 
 - **WHEN** a proposal prompt is written for a task whose last definition is 2026-11-20
 - **THEN** it tells the agent to look at the pull requests merged, the commits made and the tasks closed since 2026-11-20, and at the OpenSpec specs and archived changes
 
+### Requirement: Which work the quick look counts
+
+Work older than the last definition SHALL NOT count when a grill set that definition, because that grill already weighed it. When the task was never grilled, so its last definition is its creation, any work SHALL count, including work done before the task was created.
+
 #### Scenario: Older work does not count
 
-- **WHEN** a grill-me prompt is written
+- **WHEN** a grill-me prompt is written for a task whose last definition is a grill's stage summary
 - **THEN** it tells the agent that work done before the task's last definition does not make the task obsolete
+
+#### Scenario: Work shipped before a never-grilled task was created
+
+- **WHEN** a prompt is written for a task never grilled, whose work shipped before the task was created
+- **THEN** it tells the agent the task was never grilled and that any work counts, including work done before the task was created
 
 ### Requirement: The full judgement
 

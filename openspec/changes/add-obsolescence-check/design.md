@@ -56,9 +56,13 @@ Grill-me gains a comment read at launch. It reuses the context readers but rende
 
 Alternative: the tracker's last update time. Rejected because label triage and every comment, the check's own included, move it, and it would hide old definitions.
 
-### D3. The quick look only counts work since the last definition
+### D3. The quick look counts work since the last definition only when a grill set it
 
-The quick look looks at what changed after the last definition. A grill that kept a task has already weighed what came before. Without that window, proposal preparation would find the same pull request again after the grill kept the task, and send it back again. The window settles that loop without any marker on the task.
+When a grill set the last definition, the quick look looks at what changed after it. A grill that kept a task has already weighed what came before. Without that window, proposal preparation would find the same pull request again after the grill kept the task, and send it back again. The window settles that loop without any marker on the task.
+
+When the task was never grilled, its last definition is its creation time and nothing has weighed earlier work, so any work counts, including work done before the task was created.
+
+**Deviation (implementation, 2026-12-05):** D3 first applied the window to every task. The 9.2 trial showed the gap: tasks filed after their work had shipped (PR #131, PR #146) were not found obsolete, because that work predated their creation. The justification above holds only when a grill set the last definition, so the window now applies only then.
 
 ### D4. Return mode is a new mode, not `--transition --to`
 

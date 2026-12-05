@@ -42,6 +42,20 @@ function judgement({ ageDays, fullJudgement, fullJudgementAfterDays }: LastDefin
           ];
 }
 
+// A grill that set the definition already weighed the work before it; a task never grilled has
+// nothing weighed, so any work counts, even work done before the task was created (design D3).
+function olderWork(definition: LastDefinition, since: string): string {
+    return definition.from === "grill"
+        ? `Work done before ${since} does not make the task obsolete: the grill that set that definition already weighed it.`
+        : `The task was never grilled, so no grill weighed earlier work: any work counts, including work done before the task was created.`;
+}
+
+function quickLook(definition: LastDefinition, since: string): string {
+    return definition.from === "grill"
+        ? `is the task already done, or covered by work done since ${since}? Look at the pull requests merged and the commits made in the task's repository since ${since}, the tasks closed in its tracker since then, and the repository's OpenSpec specs and archived changes.`
+        : "is the task already done, or covered by other work? Look at the pull requests merged and the commits made in the task's repository, the tasks closed in its tracker, and the repository's OpenSpec specs and archived changes, whenever they were done.";
+}
+
 // What the check is: the same text in both stages, ending with the outcomes. What each stage does
 // with an outcome follows it, in the stage's own prompt.
 export function checkLines(definition: LastDefinition): string[] {
@@ -51,7 +65,7 @@ export function checkLines(definition: LastDefinition): string[] {
         "",
         `The task's last definition is ${since}, from ${SOURCE[definition.from]}; it is ${definition.ageDays} days old. The run computed this in code.`,
         "",
-        `- The quick look, always: is the task already done, or covered by work done since ${since}? Look at the pull requests merged and the commits made in the task's repository since ${since}, the tasks closed in its tracker since then, and the repository's OpenSpec specs and archived changes. Work done before ${since} does not make the task obsolete: the grill that set that definition already weighed it.`,
+        `- The quick look, always: ${quickLook(definition, since)} ${olderWork(definition, since)}`,
         `- ${judgement(definition).join(" ")}`,
         "",
         "End the check with one outcome:",
