@@ -6,7 +6,7 @@ See proposal.md for the motivation. What shapes the approach:
 
 - The contract exists: `sessions/manager.ts` defines `SessionManager` (`create`, `start`, `observe`, `findByPath`, `listGroups`, `capture`, `remove`) and `sessions/aoe.ts` implements it. `run.ts` wires `aoeSessions` as the only factory, and `attempts/launch.ts`, `reconcile.ts` and `discard.ts` each receive one `SessionManager`.
 - The attempt record already stores `session.manager`, and `attempts/state.ts` accepts only `"aoe"` there.
-- The launch derives the group itself: it calls `listGroups()` and matches the repository name, with `null` when nothing matches.
+- The launch derives the group itself: it calls `listGroups()` and matches the repository name. `groupFor` in `workspace/infer.ts` returns the one group whose last segment matches, and otherwise (none, or several) the directory's name in sentence case, which `aoe add --group` creates.
 - `loop/restart.ts` imports `shellQuote` from `sessions/aoe.ts`.
 - Rex 1.0.1 (API revision 31), checked on this machine:
     - A Rex session holds windows (tabs), and a window holds blocks (terminals). Ids are stable; a block keeps its id when its tab moves to another session.
@@ -51,9 +51,9 @@ Alternative: accept the flag in every mode and ignore it where nothing is launch
 
 | Today | After | Why |
 | --- | --- | --- |
-| `listGroups(): string[]`, matched by the launch | `placement(project): string \| null`, read-only | "No match" means none in AoE and "create it" in Rex; only the adapter knows |
+| `listGroups(): string[]`, matched by the launch | `placement(project): string`, read-only, never null | Both adapters always name a group. For "no match" AoE humanises the name and lets `aoe add` create the group; Rex creates the session; only the adapter knows |
 | `SessionSpec.group` | `SessionSpec.project` and `SessionSpec.attempt` (the attempt id) | The adapter places the session, and Rex labels the terminal and keys the creation with the id |
-| `create` returns `{ id }` | `create` returns `{ id, group }` | The record's `session.group` is where the session landed |
+| `create` returns `{ id }` | `create` returns `{ id, group }`, with `group: string` | The record's `session.group` is where the session landed |
 | `findByPath(path)` | `find({ path, title, attempt })` | AoE lists by path; Rex looks up an exact label |
 | `create` then `start` | unchanged | See below |
 
@@ -111,3 +111,7 @@ The `launch` step data gains `manager`, and its `group` comes from `placement`. 
 - Open AoE attempts keep working through AoE (D1). A user who wants to stay on AoE adds `"manager": "aoe"`.
 - Rollback: set `"manager": "aoe"`, or pass `--session-manager aoe`. Attempts opened in Rex stay followed in Rex.
 - The running loop keeps its recorded arguments; it picks up the new default at its next restart after the release.
+
+## Deviations from the proposal
+
+- 2026-12-05. The proposal said AoE stays supported with no change of behaviour, yet this change's first drafts said AoE uses "an existing group or none". The code does not do that: `groupFor` returns the one existing group whose last segment matches, and otherwise the directory's name in sentence case, which `aoe add --group` creates. The person decided AoE keeps today's behaviour. Effect on the contract: `placement(project)` returns `string` and never null, `create` returns `{ id, group }` with `group: string`, and both managers follow one rule: an existing group, or a new one named in sentence case.

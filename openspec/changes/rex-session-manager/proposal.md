@@ -11,7 +11,7 @@ The autonomous runner opens every stage session through Agent of Empires (`aoe`)
 - Add the flag `--session-manager <rex|aoe>` to the commands that can launch a session: the run (with or without `--task`), the loop, the task loop and the loop restart. Precedence: flag, then the user's file, then the shipped default.
 - An attempt stays with the session manager that launched it: reconcile, discard and the captures use the manager in the attempt's record, so attempts opened in AoE before the update are still followed in AoE.
 - No fallback between managers: when the selected manager cannot be reached, nothing is launched and the reason names the failed command.
-- Adjust the contract where it was shaped by AoE: the project's group is decided by the manager instead of by the launch (AoE: an existing group or none; Rex: an existing session or a new one), and the recovery of a pending attempt asks the manager with the path, the title and the attempt id (Rex finds it by an exact label).
+- Adjust the contract where it was shaped by AoE: the project's group is decided by the manager instead of by the launch (AoE: the one existing group that matches, else a new group named in sentence case, as today; Rex: an existing session or a new one), and the recovery of a pending attempt asks the manager with the path, the title and the attempt id (Rex finds it by an exact label).
 - AoE stays supported with no change of behaviour and no retirement date.
 
 Not in this change: merging `create` and `start` into one operation (kept as a follow-up), showing why an agent is blocked (permission, question, credential), and Rex sessions on another machine.

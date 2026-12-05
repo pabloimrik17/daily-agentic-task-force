@@ -54,7 +54,7 @@ When the selected session manager cannot be reached, `launch` SHALL create no se
 
 ### Requirement: Session placement
 
-The group of a managed session SHALL be decided by its session manager from the repository directory's name, compared case-insensitively with `/`, `_` and `-` read as spaces. Agent of Empires SHALL use an existing group whose last segment matches, or none. Rex SHALL use an existing Rex session whose label matches, or create one labelled with the name in sentence case. Without `--apply` nothing SHALL be created.
+The group of a managed session SHALL be decided by its session manager from the repository directory's name, compared case-insensitively with `/`, `_` and `-` read as spaces. Each manager SHALL use the existing group that matches, or else a new one named with the directory's name in sentence case. Without `--apply` nothing SHALL be created.
 
 #### Scenario: Rex session of the project exists
 
@@ -76,10 +76,25 @@ The group of a managed session SHALL be decided by its session manager from the 
 - **WHEN** the run is invoked without `--apply`, Rex is selected and no Rex session's label matches
 - **THEN** the step reports the label of the Rex session it would create, and Rex holds no new session
 
-#### Scenario: No group in Agent of Empires
+#### Scenario: Agent of Empires group of the project exists
 
-- **WHEN** a session is launched in Agent of Empires and no group's last segment matches
-- **THEN** the session is created without a group
+- **WHEN** a session is launched in Agent of Empires for the repository `someNewRepo` and exactly one existing group's last segment matches
+- **THEN** the session is created in that group
+
+#### Scenario: No matching group in Agent of Empires
+
+- **WHEN** a session is launched in Agent of Empires for the repository `someNewRepo` and no group's last segment matches
+- **THEN** the session is created in a group named `Some new repo`, which Agent of Empires creates with the session
+
+#### Scenario: Several matching groups in Agent of Empires
+
+- **WHEN** a session is launched in Agent of Empires and more than one group's last segment matches the repository's name
+- **THEN** the session is created in a group named with the repository's name in sentence case, as when none matches
+
+#### Scenario: Dry run with no Agent of Empires group
+
+- **WHEN** the run is invoked without `--apply`, Agent of Empires is selected and no single group matches
+- **THEN** the step reports the name of the group it would create, and Agent of Empires holds no new group
 
 ### Requirement: A managed session in Rex
 
