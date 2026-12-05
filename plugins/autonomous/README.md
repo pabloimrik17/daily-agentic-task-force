@@ -4903,7 +4903,8 @@ With `--json`, the step's `data` carries the same information:
 | `needsHuman` | The ids whose session is open and needs a person                                                   |
 | `errors`     | The failed manager or tracker commands, one per attempt that hit one                               |
 
-In an attempt, `manager` is the session manager recorded in the record, and
+In an attempt, `manager` is the session manager recorded in the record, and is
+absent (not `null`) when the record names no session, and
 `before` is the state read from disk and `state` the state
 after the step (the same without `--apply`). `session` is
 `{ state, status, busy, needsHuman }`, or `null` when the session was not
@@ -5106,7 +5107,7 @@ With `--json`, the step's `data` carries:
 | `excluded`   | The `select` exclusion that stopped the unit, or `null`                                               |
 | `repository` | `{ path, inferredFrom }`, the repository and the signal that matched, or `null`                       |
 | `branch`     | The branch, or `null`                                                                                 |
-| `manager`    | The session manager, `rex` or `aoe`                                                                   |
+| `manager`    | The session manager, `rex` or `aoe`, or `null` when none is selected                                  |
 | `group`      | The group of the session, as its manager places it (a Rex session or an AoE group), or `null`         |
 | `title`      | `{ value, source, error }`: the session title, `llm` or `fallback`, and the fallback's reason         |
 | `workspace`  | `{ path, created }` with `--apply`, otherwise `null`                                                  |
