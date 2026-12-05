@@ -8,14 +8,15 @@ Labels come in three groups: scope, autonomy and stage. Scope and autonomy are
 properties that persist, and each transition replaces the stage
 ([ADR 0001](docs/adr/0001-properties-persist-stages-replace.md)). The grill,
 proposal preparation, the implementation, the verification, the code review, the
-QA, the external review and the merge run as stages (see the README's
+QA, the external review, the wrap-up and the merge run as stages (see the README's
 [grill-me stage](README.md#the-grill-me-stage),
 [proposal stage](README.md#the-proposal-stage),
 [implementation stage](README.md#the-implementation-stage),
 [verification stage](README.md#the-verification-stage),
 [code review stage](README.md#the-code-review-stage),
 [QA stage](README.md#the-qa-stage),
-[external review stage](README.md#the-external-review-stage) and
+[external review stage](README.md#the-external-review-stage),
+[wrap-up stage](README.md#the-wrap-up-stage) and
 [ready to merge stage](README.md#the-ready-to-merge-stage)).
 
 ## Language
@@ -166,17 +167,29 @@ the README's [review bots](README.md#the-review-bots)).
 _Avoid_: external agent, bot reviewer
 
 **Quiet round**:
-The review round of an external review in which no review bot brings a new
-finding or contests an answer not already judged twice, and the pull request's
-checks pass. It is the
-only one that resolves the review bots' threads and ends with the transition.
+The review round of an external review or a wrap-up in which no review bot
+brings a new finding or contests an answer not already judged twice, and the
+pull request's checks pass; in a wrap-up, nothing else is left open either. It
+is the only one that resolves the review bots' threads and ends with the
+transition.
 _Avoid_: final round, clean round
 
 **Wrap-up**:
-The stage that follows external review and precedes ready to merge. It checks
-that nothing is left to do before the merge, and archives the task's proposal
-unless tasks remain that can only be done after the merge. It does not exist
-yet.
+The stage that follows external review and precedes ready to merge, where
+everything still open on the task's pull request is settled before the merge.
+It runs an adversarial review whose report is every open thread on the pull
+request, the failed checks, the requests for changes and any conflict with the
+default branch, and which passes nothing on, since no review follows. It
+replays the QA scenarios whose behaviour later commits changed, and archives
+the task's proposal unless tasks remain that can only be done after the merge.
+Like the external review, it runs one review round per attempt until a quiet
+round. What only the human can decide, such as a doubt or a follow-up task to
+create, it asks them: in the session for an `HITL` task, and in a decision
+thread for an `AFK` task, whose next round waits for their reply. It ends with
+the transition to ready to merge once a quiet round leaves the change archived,
+or with only tasks for after the merge unchecked, and the merge guards hold (see
+the README's [wrap-up stage](README.md#the-wrap-up-stage)).
+_Avoid_: debt, cleanup, closing stage
 
 **Ready to merge**:
 The last stage of a task: it asks the human whether to merge the task's pull
@@ -198,7 +211,8 @@ check (see the README's
 **Review round**:
 One pass of an adversarial review through its phases, from one report to its
 fix checks. A review stage runs one, and an `HITL` code review adds human
-rounds after it. An external review runs one per attempt, up to its limit.
+rounds after it. An external review and a wrap-up each run one per attempt, up to their
+limit.
 _Avoid_: round (alone), pass, iteration
 
 **Human round**:
@@ -250,6 +264,14 @@ resolved, with a reply saying how, once it is accounted for. It holds the
 finding's state: every other place that shows the finding is a view of it
 ([ADR 0008](docs/adr/0008-findings-live-in-pull-request-threads.md)).
 _Avoid_: review comment, inline comment
+
+**Decision thread**:
+A finding thread in which an `AFK` wrap-up puts to the human a decision only
+they can make, with its options, the reply word of each, and its
+recommendation. It stays open until the repository's owner, a member or a
+collaborator replies with one of those words, and the next round takes that
+reply as the decision. While one waits, the task holds no slot.
+_Avoid_: question, block
 
 **Walkthrough**:
 The explanation of a task's pull request for the human who reviews it: the
@@ -341,6 +363,21 @@ occupies a slot. A tracker status such as "in progress" does not make a
 task taken.
 _Avoid_: claimed, locked
 
+**No-loop task**:
+A task that carries the no-loop label: a person has chosen that only a named
+launch starts its stages. It is never a candidate, so neither the loop nor a
+run without a task chooses it. The runner still brings its open attempts up to
+date, triages its labels and closes it once a person merges its pull request.
+A task excluded as no-loop is not stuck, since a person chose to leave it out;
+one with a retained attempt is still stuck.
+_Avoid_: manual task, held task, excluded task
+
+**Named launch**:
+A launch of a stage for a task a person gives by name, instead of one that
+selection chooses. It ignores the no-loop label, but never the taken label or
+the triage label.
+_Avoid_: manual launch, forced launch
+
 **Candidate**:
 A work unit that every verifiable constraint permits now. Selection compares
 candidates; it never chooses anything else.
@@ -399,19 +436,29 @@ when it shares a workspace path with an attempt.
 **Slot**:
 The unit of capacity for managed sessions. Every open attempt occupies one,
 whichever command launched it, until it is finalised or discarded; a session
-made by hand occupies none. Only the loop is bound by the slot limits: a launch
-a person asks for is never refused for capacity, and still occupies its slot
+made by hand occupies none. Only the loop is bound by the slot limits, never a
+task loop: a launch a person asks for is never refused for capacity, and still
+occupies its slot
 ([ADR 0005](docs/adr/0005-slot-limits-bind-only-the-loop.md)).
 _Avoid_: runner slot, seat
 
 **Loop**:
 The continuous mode of the runner: it repeats iterations at a fixed interval
-until a person stops it. Only one loop runs at a time.
+until a person stops it. Only one loop runs at a time; task loops run beside
+it.
 _Avoid_: watch, daemon
 
+**Task loop**:
+A loop given one task: each iteration advances only that task, as a run given
+that task would, and it ends by itself once the task is closed or can no longer
+advance without a person. Several can run at once, one per task, beside the
+loop, which never selects a task that a task loop follows
+([ADR 0011](docs/adr/0011-task-loops-run-beside-the-loop.md)).
+_Avoid_: single-task run, full run, drive
+
 **Iteration**:
-One pass of the loop: it brings the open attempts up to date and then launches
-at most one session, into a free slot.
+One pass of a loop or a task loop: it brings its open attempts up to date and
+then launches at most one session, into a free slot for the loop.
 _Avoid_: tick, cycle, round
 
 **Update check**:
@@ -423,8 +470,8 @@ going on its own version until one happens.
 _Avoid_: upgrade, self-update
 
 **Loop restart**:
-Stopping the live loop and starting it again on the installed version of the
-plugin, with the arguments it was started with except those given anew. It
+Stopping a live loop or task loop and starting it again on the installed
+version of the plugin, with the arguments it was started with except those given anew. It
 never starts a loop when none is alive
 ([ADR 0010](docs/adr/0010-the-relaying-session-restarts-the-loop.md)).
 _Avoid_: reload, relaunch
@@ -537,9 +584,11 @@ quiet round ends its external review. `qa` means the task's pull request is
 still a draft while its QA runs what the task changes.
 `external-review` means the task's pull request is open to the review bots and
 the human reviewers, and its external review handles what they report. A task
-in `wrap-up` moves to `ready-to-merge` when its wrap-up ends, and the merge
-removes `ready-to-merge` from the task it closes. A task in `proposal` returns
-to `grill-me` when its obsolescence check finds it obsolete or drifted.
+in `wrap-up` moves to `ready-to-merge` when a quiet round ends its wrap-up, once
+the merge guards hold and its change is archived (or only tasks for after the
+merge remain unchecked), and the merge removes `ready-to-merge` from the task it
+closes. A task in `proposal` returns to `grill-me` when its obsolescence check
+finds it obsolete or drifted.
 
 **Lagging stage label**:
 A stage label that says less than the work already on the task's branch or in
@@ -561,6 +610,13 @@ candidate. It is removed once the missing labels are on the task. Like the
 taken label, it is neither a property nor a stage.
 _Avoid_: undecided, needs-triage
 
+**No-loop label**:
+`no-loop`: marks a no-loop task. Only a person adds or removes it; the runner
+never does. It binds only the task that carries it, never its subtasks. Like
+the taken label, it is neither a property nor a stage
+([ADR 0013](docs/adr/0013-no-loop-binds-every-selection-never-a-named-launch.md)).
+_Avoid_: manual, exclusion label
+
 **Stage prompt**:
 The instructions the runner gives the agent session it opens for a task's
 stage. The runner writes them to a prompt file in the attempt's directory, and
@@ -572,9 +628,9 @@ to the human.
 A task leaving its stage: its stage label is replaced and, when the stage
 decided it, its autonomy label is set. It follows the human's answer to a
 question at the end of the stage, except when an `AFK` task leaves proposal
-preparation, implementation, verification, code review, QA or external review,
-which needs no answer. A return to the grill needs no answer either, whatever
-the autonomy. The transition into `external-review` also marks the
+preparation, implementation, verification, code review, QA, external review or
+wrap-up, which needs no answer. A return to the grill needs no answer either,
+whatever the autonomy. The transition into `external-review` also marks the
 task's pull request ready for review, which today is the one out of `qa`. The transition
 out of ready to merge is the merge: it always asks, whatever the autonomy, adds
 no label and removes `ready-to-merge`. A script applies it.

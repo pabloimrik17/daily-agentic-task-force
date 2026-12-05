@@ -24,6 +24,7 @@ import type {
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
 import { stageFor } from "../stages/registry.ts";
+import type { StageId } from "../stages/stage.ts";
 import { destinationOf, type QaAttachment, qaAttachments, qaCommentBody } from "./format.ts";
 import { checkLimits, IMAGE_LIMIT_BYTES, type LimitFile, videoLimitFor } from "./limits.ts";
 import { parseQaMarker } from "./marker.ts";
@@ -38,7 +39,8 @@ import {
 import { type QaEvidence, type QaRecord, parseQaRecord } from "./record.ts";
 import { blankQaComment, type QaCommentReport } from "./report.ts";
 
-const QA_STAGE = "qa";
+// The stages whose attempts publish a QA comment: a QA's, and a wrap-up's replay.
+const QA_STAGES: readonly StageId[] = ["qa", "wrap-up"];
 
 const BODY_FILE = "qa-comment.md";
 
@@ -99,8 +101,7 @@ export async function runQaComment(
     return report;
 }
 
-// Spec "QA comment preconditions": the open `qa` attempt, its valid record, the open pull request
-// of its branch and the branch pushed, since the comment names the commit tested.
+// The branch must be pushed because the comment names the commit tested.
 async function check(
     attempt: AttemptId,
     deps: QaCommentDeps,
@@ -112,12 +113,12 @@ async function check(
     }
     const { record, dir } = found.value;
     report.task = { ...record.task };
-    if (record.stage !== QA_STAGE) {
+    if (!QA_STAGES.includes(record.stage)) {
         return refused(
-            `attempt ${attempt} belongs to the ${record.stage} stage; QA comment mode publishes ${QA_STAGE} attempts only`,
+            `attempt ${attempt} belongs to the ${record.stage} stage; QA comment mode publishes qa and wrap-up attempts only`,
         );
     }
-    const read = await readQa(dir);
+    const read = await readQa(dir, record.stage === "wrap-up");
     if (!read.ok) {
         return read;
     }
@@ -129,9 +130,11 @@ async function check(
         : open;
 }
 
-// The digest is of the bytes validated, so the marker and the receipt name exactly the record
-// published.
-async function readQa(dir: string): Promise<Checked<Pick<Ready, "qa" | "digest">>> {
+// The digest is of the bytes validated, so the marker and the receipt name exactly the record published.
+async function readQa(
+    dir: string,
+    replay: boolean,
+): Promise<Checked<Pick<Ready, "qa" | "digest">>> {
     const file = join(dir, QA_FILE);
     let bytes: Buffer;
     try {
@@ -140,7 +143,7 @@ async function readQa(dir: string): Promise<Checked<Pick<Ready, "qa" | "digest">
         const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
         return refused(missing ? `${file} is missing` : `cannot read ${file}: ${messageOf(error)}`);
     }
-    const parsed = parseQaRecord(bytes.toString("utf8"), file);
+    const parsed = parseQaRecord(bytes.toString("utf8"), file, replay);
     return parsed.ok
         ? { ok: true, value: { qa: parsed.value, digest: digestOf(bytes) } }
         : refused(parsed.error);
@@ -271,9 +274,9 @@ async function prepareBody(
     references: readonly string[],
 ): Promise<Checked<string>> {
     const { deps, digest, qa, record } = publishing;
-    const stage = stageFor(QA_STAGE);
+    const stage = stageFor(record.stage);
     if (stage === undefined) {
-        return refused(`stage ${QA_STAGE} is not registered, so its QA comment has no heading`);
+        return refused(`stage ${record.stage} is not registered, so its QA comment has no heading`);
     }
     const attachable = await publishing.port.checkAttach();
     if (!attachable.ok) {
@@ -288,6 +291,7 @@ async function prepareBody(
         attempt: record.id,
         digest,
         emoji: stage.emoji,
+        stage: record.stage,
     });
     const files = await statFiles(publishing.dir, attachments);
     const faults = checkLimits({

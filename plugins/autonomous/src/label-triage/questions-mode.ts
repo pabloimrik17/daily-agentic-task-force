@@ -2,9 +2,10 @@
 // report"): the questions of the marked tasks, composed as the label-triage step does, with no
 // judgement, no write and no lock, so the loop command can ask them all before it starts.
 // A task listed without its description (Linear) is read for it, so the person does not
-// answer from the title alone.
+// answer from the title alone. Given a task (spec task-loop, "Questions before a task loop
+// starts"), it reads only that task's source and keeps only that task.
 
-import { type TaskKey, taskKey } from "../attempts/record.ts";
+import { type TaskKey, type TaskRef, taskKey } from "../attempts/record.ts";
 import type { AutonomousConfig } from "../config.ts";
 import type { Detection } from "../label-contract/detect.ts";
 import { buildHandoff, type Handoff, renderHandoffLine } from "../report.ts";
@@ -32,17 +33,20 @@ export interface TriageQuestionsReport {
 export interface TriageQuestionsDeps {
     config: AutonomousConfig;
     trackers: Trackers;
+    task?: TaskRef; // --task: the one task whose questions are listed
 }
 
 export async function runTriageQuestions(
     deps: TriageQuestionsDeps,
     startedAt: Date,
 ): Promise<TriageQuestionsReport> {
-    const read = await readDetections(deps.config, deps.trackers);
+    const read = await readDetections(sourcesOf(deps.config, deps.task), deps.trackers);
     if (!read.ok) {
         return notEvaluable(read.error, startedAt);
     }
-    const marked = read.value.filter((detection) => detection.marked);
+    const marked = read.value.filter(
+        (detection) => detection.marked && isTask(detection, deps.task),
+    );
     const asked = askedRecords(marked, deps.config.judgement.threshold);
     const questions = questionsFor(
         asked,
@@ -59,6 +63,27 @@ export async function runTriageQuestions(
         ...(questions.length > 0 ? { handoff: buildHandoff(questions) } : {}),
         reasons: [],
     };
+}
+
+// Only the task's source is read: the other sources are left off, so none of them is listed.
+function sourcesOf(config: AutonomousConfig, task: TaskRef | undefined): AutonomousConfig {
+    if (task === undefined) {
+        return config;
+    }
+    const sources = Object.fromEntries(
+        Object.entries(config.sources).map(([source, settings]) => [
+            source,
+            source === task.source ? settings : { ...settings, enabled: false },
+        ]),
+    ) as AutonomousConfig["sources"];
+    return { ...config, sources };
+}
+
+function isTask(detection: Detection, task: TaskRef | undefined): boolean {
+    return (
+        task === undefined ||
+        (detection.task.source === task.source && detection.task.id === task.id)
+    );
 }
 
 // A configuration that fails to load still yields one document with --json; the error itself

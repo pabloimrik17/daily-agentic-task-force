@@ -87,7 +87,7 @@ A run that reads or writes attempts SHALL hold a lock in the state directory for
 
 ### Requirement: The reconcile step
 
-`/autonomous:run` SHALL run a `reconcile` step first, before `quota-gate`, so a completed stage is recorded and its session removed even when no quota is left. The step SHALL resolve `pending` attempts, observe every `created` or `started` attempt, finalise, retain or report each as the requirements below define, retry pending cleanups, and SHALL NOT return `wait`. Without `--apply` it SHALL observe and report what it would do, writing nothing.
+`/autonomous:run` SHALL run a `reconcile` step first, before `quota-gate`, so a completed stage is recorded and its session removed even when no quota is left. The step SHALL resolve `pending` attempts, observe every `created` or `started` attempt it takes, finalise, retain or report each as the requirements below define, retry pending cleanups, and SHALL NOT return `wait`. Without `--apply` it SHALL observe and report what it would do, writing nothing.
 
 #### Scenario: Quota exhausted
 
@@ -425,13 +425,13 @@ A stage SHALL be launchable only when an implementation is registered for its id
 
 #### Scenario: Supplied task in a stage with no implementation
 
-- **WHEN** a task is supplied with `--task` and carries `wrap-up`, which is declared and has no implementation
+- **WHEN** a task is supplied with `--task` and carries the label of a stage that is declared and has no implementation
 - **THEN** `launch` waits with `<source>:<id> is excluded: unsupported stage` and writes nothing
 
 #### Scenario: Declared stage without implementation reaches launch
 
-- **WHEN** `launch` is reached with the declared stage `wrap-up`, which has no implementation
-- **THEN** `launch` waits with `stage wrap-up has no implementation` and writes nothing
+- **WHEN** `launch` is reached with a declared stage `<stage>` that has no implementation
+- **THEN** `launch` waits with `stage <stage> has no implementation` and writes nothing
 
 ### Requirement: The test stage
 
@@ -449,7 +449,7 @@ A stage `test` with emoji 🧪 SHALL exist whose prompt asks the agent only to w
 
 ### Requirement: Supplied task
 
-With `--task <source>:<id>`, the run SHALL skip `label-triage` and `select` and give that task to `launch` as the selected unit, with the task's next stage, or the stage named by `--stage`. `launch` SHALL apply every precondition as usual. `--stage` SHALL be accepted only together with `--task` and SHALL name a registered stage.
+With `--task <source>:<id>`, the run SHALL skip `label-triage` and `select` and give that task to `launch` as the selected unit, with the task's next stage, or the stage named by `--stage`. `launch` SHALL apply every precondition as usual, except that a `retained` attempt of the task SHALL make it `wait` first, naming the attempt. `--stage` SHALL be accepted only together with `--task` and SHALL name a registered stage.
 
 #### Scenario: Supplied task with the test stage
 
@@ -465,6 +465,11 @@ With `--task <source>:<id>`, the run SHALL skip `label-triage` and `select` and 
 
 - **WHEN** the supplied task carries no scope label
 - **THEN** `launch` is `wait` with the exclusion reason
+
+#### Scenario: Supplied task with a retained attempt
+
+- **WHEN** the supplied task carries `taken` and its attempt `linear:DOT-109:implement:1` is `retained`
+- **THEN** `launch` is `wait` with the reason `attempt linear:DOT-109:implement:1 is retained`, not the exclusion `taken`
 
 ### Requirement: Discard mode
 
@@ -659,6 +664,11 @@ A marker reporting `round-ended` SHALL be valid only for a stage whose contract 
 - **WHEN** the same marker exists and the attempt's directory holds no publish receipt
 - **THEN** the attempt is not completed, and it is retained when its session ends
 
+#### Scenario: Wrap-up round that opened decision threads
+
+- **WHEN** the marker of `linear:DOT-121:wrap-up:2` reports `round-ended`, the task carries `wrap-up`, the round opened two decision threads, and the attempt holds both receipts, the publish receipt current
+- **THEN** the attempt is eligible for finalisation, its slot is freed, and the task keeps `wrap-up`
+
 ### Requirement: Session creation trusts the workspace
 
 The session SHALL be created trusting the workspace's session manager hooks and project MCP servers, so creating it never asks for that trust. This trust SHALL NOT be the tool's permission bypass, which the session is still never created with.
@@ -686,3 +696,17 @@ A marker reporting `deferred` SHALL be valid only for an attempt of the `ready-t
 
 - **WHEN** the same marker exists and the attempt's directory holds no record of the answer `later`
 - **THEN** the attempt is not completed, and it is retained when its session ends
+
+### Requirement: Which attempts reconcile takes
+
+In an iteration of a task loop, `reconcile` SHALL take only the attempts of that task loop's task. Every other run SHALL take every attempt except those of a task that a live task loop follows. When the task loop's process no longer exists, its task's attempts SHALL be taken by the next run like any other.
+
+#### Scenario: Attempt of a followed task
+
+- **WHEN** an iteration of the loop runs while the task loop of `linear:DOT-120` is alive and `linear:DOT-120:proposal:1` has completed its stage
+- **THEN** the loop's `reconcile` leaves that attempt alone, and the task loop's next iteration finalises it and tells it
+
+#### Scenario: Task loop that died
+
+- **WHEN** the task loop of `linear:DOT-120` died while `linear:DOT-120:proposal:1` was started, and that attempt has since completed
+- **THEN** the loop's next iteration finalises it

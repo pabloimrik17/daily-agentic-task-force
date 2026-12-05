@@ -4,15 +4,16 @@
 // change. Nothing here scrolls: the page renders black when scrolled (D10),
 // and every row is already in the DOM.
 
-import { envelope } from "./envelope.ts";
+import { envelope, LISTING_LINKS } from "./envelope.ts";
 
 /**
  * Defines `rows`: one element per watchlist row, the closest row container of
- * each stock link outside footer, navigation and header, in document order.
+ * each stock or ETF link (`/stocks/` or `/etfs/`) outside footer, navigation
+ * and header, in document order.
  * The collector and the row actions share it so that an index means one row.
  */
 const ROWS = String.raw`var rows = [];
-    var anchors = document.querySelectorAll('a[href*="/stocks/"]');
+    var anchors = document.querySelectorAll('${LISTING_LINKS}');
     for (var r = 0; r < anchors.length; r++) {
         if (anchors[r].closest("footer, nav, header")) {
             continue;
@@ -51,7 +52,7 @@ const COLLECT = String.raw`(function () {
     }
     var items = [];
     for (var i = 0; i < rows.length; i++) {
-        var link = rows[i].querySelector('a[href*="/stocks/"]');
+        var link = rows[i].querySelector('${LISTING_LINKS}');
         items.push({
             href: link ? link.getAttribute("href") || "" : "",
             text: link ? txt(link) : "",
@@ -86,7 +87,7 @@ export function watchlistRowMenuAction(runId: string, index: number, path: strin
     if (!row) {
         return { done: false, reason: "no such row" };
     }
-    var link = row.querySelector('a[href*="/stocks/"]');
+    var link = row.querySelector('${LISTING_LINKS}');
     var shown = link ? new URL(link.getAttribute("href") || "", location.origin).pathname : null;
     if (shown !== ${JSON.stringify(path)}) {
         return { done: false, reason: "the row links to " + shown + ", not " + ${JSON.stringify(path)} };

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { anchorFor, hunkHolding, parseDiff, proposalPath } from "./anchor.ts";
-import { CHANGE, DIFF } from "./test-fixtures.ts";
+import { CHANGE, CHANGE_DIR, DIFF } from "./test-fixtures.ts";
 
 const FILES = parseDiff(DIFF);
 
@@ -12,8 +12,8 @@ describe("parseDiff", () => {
         ).toEqual([
             { path: "src/retry.ts", oldPath: "src/retry.ts", status: "modified", binary: false },
             {
-                path: proposalPath(CHANGE),
-                oldPath: proposalPath(CHANGE),
+                path: proposalPath(CHANGE_DIR),
+                oldPath: proposalPath(CHANGE_DIR),
                 status: "added",
                 binary: false,
             },
@@ -65,7 +65,7 @@ describe("Where a comment is anchored", () => {
             endLine: 12,
             side: "new",
         } as const;
-        expect(anchorFor(location, FILES, CHANGE)).toEqual({
+        expect(anchorFor(location, FILES, CHANGE_DIR)).toEqual({
             kind: "line",
             path: "src/retry.ts",
             line: 12,
@@ -81,7 +81,7 @@ describe("Where a comment is anchored", () => {
             endLine: 43,
             side: "new",
         } as const;
-        expect(anchorFor(range, FILES, CHANGE)).toEqual({
+        expect(anchorFor(range, FILES, CHANGE_DIR)).toEqual({
             kind: "line",
             path: "src/retry.ts",
             line: 43,
@@ -95,7 +95,7 @@ describe("Where a comment is anchored", () => {
             endLine: 2,
             side: "old",
         } as const;
-        expect(anchorFor(removed, FILES, CHANGE)).toEqual({
+        expect(anchorFor(removed, FILES, CHANGE_DIR)).toEqual({
             kind: "line",
             path: "src/gone.ts",
             line: 2,
@@ -111,7 +111,10 @@ describe("Where a comment is anchored", () => {
             endLine: 30,
             side: "new",
         } as const;
-        expect(anchorFor(location, FILES, CHANGE)).toEqual({ kind: "file", path: "src/retry.ts" });
+        expect(anchorFor(location, FILES, CHANGE_DIR)).toEqual({
+            kind: "file",
+            path: "src/retry.ts",
+        });
     });
 
     it("anchors a range across two hunks at file level", () => {
@@ -122,12 +125,15 @@ describe("Where a comment is anchored", () => {
             endLine: 42,
             side: "new",
         } as const;
-        expect(anchorFor(location, FILES, CHANGE)).toEqual({ kind: "file", path: "src/retry.ts" });
+        expect(anchorFor(location, FILES, CHANGE_DIR)).toEqual({
+            kind: "file",
+            path: "src/retry.ts",
+        });
     });
 
     it("anchors a renamed file's old path to its new one", () => {
         const location = { scope: "file", file: "src/old-name.ts" } as const;
-        expect(anchorFor(location, FILES, CHANGE)).toEqual({
+        expect(anchorFor(location, FILES, CHANGE_DIR)).toEqual({
             kind: "file",
             path: "src/new-name.ts",
         });
@@ -157,17 +163,17 @@ describe("Where a comment is anchored", () => {
         );
         const line = (side: "new" | "old") =>
             ({ scope: "line", file: "src/z.ts", startLine: 1, endLine: 1, side }) as const;
-        expect(anchorFor({ scope: "file", file: "src/z.ts" }, files, CHANGE)).toEqual({
+        expect(anchorFor({ scope: "file", file: "src/z.ts" }, files, CHANGE_DIR)).toEqual({
             kind: "file",
             path: "src/z.ts",
         });
-        expect(anchorFor(line("new"), files, CHANGE)).toEqual({
+        expect(anchorFor(line("new"), files, CHANGE_DIR)).toEqual({
             kind: "line",
             path: "src/z.ts",
             line: 1,
             side: "RIGHT",
         });
-        expect(anchorFor(line("old"), files, CHANGE)).toEqual({
+        expect(anchorFor(line("old"), files, CHANGE_DIR)).toEqual({
             kind: "line",
             path: "src/a.ts",
             line: 1,
@@ -176,7 +182,7 @@ describe("Where a comment is anchored", () => {
     });
 
     it("Whole change: anchored at file level to the change's proposal.md", () => {
-        expect(anchorFor({ scope: "change" }, FILES, CHANGE)).toEqual({
+        expect(anchorFor({ scope: "change" }, FILES, CHANGE_DIR)).toEqual({
             kind: "file",
             path: `openspec/changes/${CHANGE}/proposal.md`,
         });
@@ -184,14 +190,33 @@ describe("Where a comment is anchored", () => {
 
     it("anchors a file the diff does not change to the proposal", () => {
         const location = { scope: "file", file: "src/untouched.ts" } as const;
-        expect(anchorFor(location, FILES, CHANGE)).toEqual({
+        expect(anchorFor(location, FILES, CHANGE_DIR)).toEqual({
             kind: "file",
-            path: proposalPath(CHANGE),
+            path: proposalPath(CHANGE_DIR),
+        });
+    });
+
+    it("Whole change after the archive: anchored at file level to the archived proposal.md", () => {
+        const archived = "openspec/changes/archive/2026-12-03-add-export";
+        const files = parseDiff(
+            [
+                `diff --git a/${archived}/proposal.md b/${archived}/proposal.md`,
+                "new file mode 100644",
+                "--- /dev/null",
+                `+++ b/${archived}/proposal.md`,
+                "@@ -0,0 +1 @@",
+                "+## Why",
+                "",
+            ].join("\n"),
+        );
+        expect(anchorFor({ scope: "change" }, files, archived)).toEqual({
+            kind: "file",
+            path: `${archived}/proposal.md`,
         });
     });
 
     it("leaves a finding to the review body when the diff holds no proposal", () => {
-        expect(anchorFor({ scope: "change" }, FILES, "another-change")).toBeNull();
+        expect(anchorFor({ scope: "change" }, FILES, "openspec/changes/another-change")).toBeNull();
     });
 });
 

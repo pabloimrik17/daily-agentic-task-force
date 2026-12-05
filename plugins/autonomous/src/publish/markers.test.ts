@@ -29,6 +29,12 @@ describe("renderMarker", () => {
         );
     });
 
+    it("renders a decision marker naming the attempt and the finding", () => {
+        expect(renderMarker({ kind: "decision", attempt: ATTEMPT, finding: "f5" })).toBe(
+            `<!-- autonomous:decision v1 attempt=${ATTEMPT} finding=f5 -->`,
+        );
+    });
+
     it("refuses a value with whitespace", () => {
         expect(() => renderMarker({ kind: "finding", attempt: ATTEMPT, finding: "f 3" })).toThrow(
             /finding/u,
@@ -43,6 +49,7 @@ describe("parseMarkers", () => {
             { kind: "doubt", attempt: ATTEMPT, finding: "d1" },
             { kind: "resolution", attempt: ATTEMPT, finding: "f3", state: "fixed" },
             { kind: "review", attempt: ATTEMPT, round: 1 },
+            { kind: "decision", attempt: ATTEMPT, finding: "f5" },
         ] as const;
         const body = markers.map((marker) => `text\n${renderMarker(marker)}`).join("\n");
         expect(parseMarkers(body)).toEqual(markers);
@@ -54,6 +61,7 @@ describe("parseMarkers", () => {
             "<!-- autonomous:finding v2 attempt=a finding=f1 -->",
             "<!-- autonomous:review v1 attempt=a round=x -->",
             "<!-- autonomous:resolution v1 attempt=a finding=f1 -->",
+            "<!-- autonomous:decision v1 attempt=a -->",
             "<!-- autonomous:logbook linear:DOT-109:test:1 -->",
         ].join("\n");
         expect(parseMarkers(body)).toEqual([]);

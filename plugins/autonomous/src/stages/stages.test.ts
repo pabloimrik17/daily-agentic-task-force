@@ -22,6 +22,7 @@ import { isStageId, STAGE_IDS, type StagePromptInput } from "./stage.ts";
 import { selectedLaunch, stageEnv } from "./test-fixtures.ts";
 import { testStage } from "./test.ts";
 import { verifyStage } from "./verify/stage.ts";
+import { wrapUpStage } from "./wrap-up/stage.ts";
 
 const ID = "linear:DOT-109:test:1";
 const RESULT_PATH = "/state/attempts/linear/DOT-109/test/1/result.json";
@@ -61,7 +62,7 @@ function input(description: string | null = "Do the thing."): StagePromptInput {
 }
 
 describe("the stage registry", () => {
-    it("holds the test, grill-me, proposal, implement, verify, code-review, qa, external-review and ready-to-merge stages", () => {
+    it("holds the test, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up and ready-to-merge stages", () => {
         expect([...STAGES.keys()]).toEqual([
             "test",
             "grill-me",
@@ -71,6 +72,7 @@ describe("the stage registry", () => {
             "code-review",
             "qa",
             "external-review",
+            "wrap-up",
             "ready-to-merge",
         ]);
         expect(stageFor("test")).toBe(testStage);
@@ -81,20 +83,26 @@ describe("the stage registry", () => {
         expect(stageFor("code-review")).toBe(codeReviewStage);
         expect(stageFor("qa")).toBe(qaStage);
         expect(stageFor("external-review")).toBe(externalReviewStage);
+        expect(stageFor("wrap-up")).toBe(wrapUpStage);
         expect(stageFor("ready-to-merge")).toBe(readyToMergeStage);
     });
 
-    it("Stage with rounds: external-review declares both the completion check and the check of an ended round", () => {
+    it("Stage with rounds: external-review and wrap-up declare both the completion check and the check of an ended round", () => {
         const task = workTask("linear", "DOT-121", ["external-review"]);
         expect(externalReviewStage.completed(task)).toBe(false);
         expect(externalReviewStage.roundEnded?.(task)).toBe(true);
         expect([...STAGES.values()].filter((stage) => "roundEnded" in stage)).toEqual([
             externalReviewStage,
+            wrapUpStage,
         ]);
     });
 });
 
 describe("the declared stages", () => {
+    it("every declared stage has an implementation registered (design D10 of add-wrap-up-stage)", () => {
+        expect(STAGE_IDS.filter((id) => stageFor(id) === undefined)).toEqual([]);
+    });
+
     it("Record naming ready-to-merge: the stage is declared, so a record naming it is read whether or not a build implements it", () => {
         expect(isStageId("ready-to-merge")).toBe(true);
         expect(STAGE_IDS.at(-1)).toBe("ready-to-merge");

@@ -62,7 +62,7 @@ import {
     THREE_FILES,
     writeQaFiles,
 } from "./qa-comment/test-fixtures.ts";
-import { CHANGE, DIFF, finding, recordText } from "./publish/test-fixtures.ts";
+import { carried, CHANGE, DIFF, finding, recordText } from "./publish/test-fixtures.ts";
 import { openUsageSource } from "./quota-gate/openusage.ts";
 import {
     ANA,
@@ -471,7 +471,7 @@ describe("main --bootstrap-labels", () => {
             [
                 `label bootstrap — started ${NOW.toISOString()}`,
                 "outcome: advance",
-                "  linear    workspace: created work, personal, AFK, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me",
+                "  linear    workspace: created work, personal, AFK, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop",
             ].join("\n"),
         ]);
     });
@@ -506,7 +506,7 @@ describe("main --bootstrap-labels", () => {
             [
                 `label bootstrap — started ${NOW.toISOString()}`,
                 "outcome: not-evaluable",
-                `  linear    workspace: present work, personal, AFK, HITL, grill-me, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me; failed proposal (${error})`,
+                `  linear    workspace: present work, personal, AFK, HITL, grill-me, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop; failed proposal (${error})`,
             ].join("\n"),
         ]);
     });
@@ -519,7 +519,7 @@ describe("main --bootstrap-labels", () => {
             [
                 `label bootstrap — started ${NOW.toISOString()}`,
                 "outcome: advance",
-                "  linear    workspace: recoloured AFK (was #000000); present work, personal, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me",
+                "  linear    workspace: recoloured AFK (was #000000); present work, personal, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop",
             ].join("\n"),
         ]);
     });
@@ -548,7 +548,7 @@ describe("main --bootstrap-labels", () => {
             [
                 `label bootstrap — started ${NOW.toISOString()}`,
                 "outcome: not-evaluable",
-                `  linear    workspace: present work, personal, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me; failed AFK (${error})`,
+                `  linear    workspace: present work, personal, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop; failed AFK (${error})`,
             ].join("\n"),
         ]);
     });
@@ -1036,6 +1036,7 @@ describe("main with the real steps", () => {
             comparison: { model: "sonnet", effort: "high" },
             unreadable: null,
             readyToClose: [],
+            noLoop: [],
         } satisfies SelectData);
     });
 
@@ -1550,12 +1551,12 @@ describe("main --transition", () => {
     });
 
     it("Task not in grill-me: exits 3 with the reason and no handoff", async () => {
-        const { d, out, calls } = transitionDeps(["personal", "AFK", "wrap-up"]);
+        const { d, out, calls } = transitionDeps(["personal", "AFK"]);
         expect(await main(transitionArgs("--json"), d)).toBe(3);
         const report = documentOf(out);
         expect(report.outcome).toBe("not-evaluable");
         expect(report.reasons).toEqual([
-            "beads B-1 is in none of grill-me, proposal, implement, verify, code-review, qa, external-review and ready-to-merge (labels [personal, AFK, wrap-up])",
+            "beads B-1 is in none of grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up and ready-to-merge (labels [personal, AFK])",
         ]);
         expect(report).not.toHaveProperty("handoff");
         expect(calls).toEqual(["beads:readTask:B-1"]);
@@ -2174,6 +2175,7 @@ describe("main --publish", () => {
                 "rev-list": `${ahead}\n`,
                 log: "f00dfee\n",
                 "merge-base": "5ca1ab1e\n",
+                "ls-tree": "", // a wrap-up's change, read with no tasks.md
                 diff: args.includes("--name-only") ? listing : DIFF,
             };
             const stdout = answers[args[2] ?? ""];
@@ -2186,11 +2188,12 @@ describe("main --publish", () => {
     }
 
     interface PublishSetup {
-        stage?: "code-review" | "external-review" | "verify";
+        stage?: "code-review" | "external-review" | "wrap-up" | "verify";
         record?: string | null;
         threads?: ReviewThread[]; // already on the pull request
         ahead?: number;
         env?: Record<string, string>;
+        trackers?: Trackers;
     }
 
     async function publishDeps(options: PublishSetup = {}) {
@@ -2211,6 +2214,7 @@ describe("main --publish", () => {
         const log: string[] = [];
         const result = deps([fakeStep("advance")], {
             env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, ...options.env },
+            trackers: () => options.trackers ?? trackers([], {}),
             pullRequests: () => threadedPullRequest(log, options.threads ?? []),
             git: workspaceGit(options.ahead ?? 0),
             plannotatorIn: () => () =>
@@ -2233,6 +2237,39 @@ describe("main --publish", () => {
     });
 
     const EXTERNAL = "linear:DOT-121:external-review:1";
+    const WRAP_UP = "linear:DOT-121:wrap-up:1";
+
+    it("Wrap-up decided in the session: publish mode reads the task's autonomy from the trackers and publishes", async () => {
+        const entry = carried(
+            { option: "dismiss", source: "session" },
+            {
+                id: "h1",
+                thread: "H1",
+                reporters: [{ reviewer: "human", ids: [] }],
+                destination: "fix",
+                refutation: { outcome: "refuted", reproduction: null },
+                reason: "The reviewer agreed the loop is bounded.",
+            },
+        );
+        const human: ReviewThread = {
+            ...botThread,
+            id: "H1",
+            comments: botThread.comments.map((item) => ({
+                ...item,
+                author: "reviewer",
+                association: "MEMBER",
+            })),
+        };
+        const { d, out } = await publishDeps({
+            stage: "wrap-up",
+            record: recordText([entry], { attempt: WRAP_UP }),
+            threads: [human],
+            trackers: trackers([], { linear: [task("linear", "DOT-121", ["autonomous", "HITL"])] }),
+        });
+        const code = await main(["--apply", "--publish", WRAP_UP, "--json"], d);
+        expect(code).toBe(0);
+        expect(JSON.parse(out[0] ?? "{}")).toMatchObject({ outcome: "advance" });
+    });
 
     // A CodeRabbit thread, its first comment the bot's as GraphQL names it.
     const botThread: ReviewThread = {

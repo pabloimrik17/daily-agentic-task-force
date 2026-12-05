@@ -25,11 +25,12 @@ export interface ExclusionVerdict {
     attempt?: HoldingAttempt;
     wait?: ReviewBotsWait;
     until?: string;
+    retry?: true;
 }
 
 export function excludedTask(
     task: WorkTask,
-    { reason, detail, attempt, wait, until }: ExclusionVerdict,
+    { reason, detail, attempt, wait, until, retry }: ExclusionVerdict,
 ): Excluded {
     const excluded: Excluded = {
         source: task.source,
@@ -44,5 +45,6 @@ export function excludedTask(
         ...excluded,
         ...(wait === undefined ? {} : { wait }),
         ...(until === undefined ? {} : { until }),
+        ...(retry === undefined ? {} : { retry }),
     };
 }

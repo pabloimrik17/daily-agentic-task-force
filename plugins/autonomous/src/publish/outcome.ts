@@ -66,9 +66,25 @@ function placement(entry: FindingEntry): Placement | null {
     }
 }
 
+// Published whatever the entry's triage; its thread stays open until the person decides.
+const ASKED = "asked: waiting for your decision";
+
+function asked(entry: RecordEntry): Published {
+    return {
+        state: "open",
+        status: ASKED,
+        label: entry.kind === "doubt" ? "question" : entry.label,
+        blocking: true,
+        publication: entry.publication.state,
+    };
+}
+
 // Null when the entry is not published: a refuted, dismissed or fixed-SUGGESTION finding, or a
 // doubt the record does not mark for publication.
 export function publicationOf(entry: RecordEntry): Published | null {
+    if (entry.decision !== undefined) {
+        return asked(entry);
+    }
     if (entry.kind === "doubt") {
         return entry.destination === "publish"
             ? {

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -8,7 +8,8 @@ import { type AttemptId, attemptId } from "../attempts/record.ts";
 import { attemptDir, publishLockPath, writeRecord } from "../attempts/state.ts";
 import { record as startedAttempt, tempState } from "../attempts/test-fixtures.ts";
 import type { Exec, ExecResult } from "../exec.ts";
-import { config } from "../label-triage/test-fixtures.ts";
+import { config, task, trackers } from "../label-triage/test-fixtures.ts";
+import type { Trackers } from "../label-triage/trackers/tracker.ts";
 import type {
     NewThread,
     PullRequests,
@@ -20,7 +21,14 @@ import { READ_BACK_TRIES } from "../read-back.ts";
 import type { Result } from "../result.ts";
 import type { ReviewBot } from "../review-bots/types.ts";
 import type { StageId } from "../stages/stage.ts";
-import { firstComment, stateReply } from "./format.ts";
+import {
+    changeFiles,
+    gitSync,
+    isolatedGit,
+    repositoryAdding,
+    temporaryDirectories,
+} from "../stages/test-fixtures.ts";
+import { decisionReply, firstComment, stateReply } from "./format.ts";
 import { parseMarkers, threadMarker } from "./markers.ts";
 import { outcomeOf, publicationOf } from "./outcome.ts";
 import { type PublishDeps, runPublish } from "./publish.ts";
@@ -29,7 +37,10 @@ import type { FindingEntry, RecordEntry } from "./record.ts";
 import { PUBLISH_SCHEMA, renderPublishText, type PublishReport } from "./report.ts";
 import {
     ATTEMPT,
+    carried,
     CHANGE,
+    DECISION,
+    decided,
     DIFF,
     doubt,
     finding,
@@ -79,6 +90,7 @@ function comment(thread: string, index: number, body: string) {
         body,
         url: `${PR_URL}#discussion-${thread}-${index}`,
         author: "me", // the machine's gh account posts the stage's comments and the human's
+        association: "OWNER", // that account is the person's own
         createdAt: "2026-11-25T09:00:00Z",
     };
 }
@@ -222,6 +234,7 @@ function fakeGit(work: { ahead?: number | undefined; diff?: string | undefined }
             "rev-list": { ok: true, stdout: `${ahead}\n` },
             log: { ok: true, stdout: "f00dfee\n" },
             "merge-base": { ok: true, stdout: "5ca1ab1e\n" },
+            "ls-tree": { ok: true, stdout: "" }, // a wrap-up's change, read with no tasks.md
             diff: { ok: true, stdout: args.includes("--name-only") ? changes : diff },
         };
         return Promise.resolve(answers[verb ?? ""] ?? fail(`git ${verb} was not expected`));
@@ -239,6 +252,9 @@ interface Setup {
     walkthrough?: WalkthroughOutcome;
     ahead?: number;
     diff?: string;
+    workspace?: Workspace; // a temporary repository, read with `git`
+    git?: Exec;
+    trackers?: Trackers; // read for a decision made in the session
 }
 
 interface Harness {
@@ -268,8 +284,17 @@ function configWith(bots: readonly ReviewBot[]): PublishDeps["config"] {
     return { ...base, review: { ...base.review, external } };
 }
 
+interface Workspace {
+    path: string;
+    branch: string;
+}
+
 // A started attempt of linear:DOT-121 whose stage and number come from its id; its directory.
-async function writeAttempt(state: string, id: AttemptId): Promise<string> {
+async function writeAttempt(
+    state: string,
+    id: AttemptId,
+    { path, branch }: Workspace = { path: WORKTREE, branch: BRANCH },
+): Promise<string> {
     const [, , stage = "", n = ""] = id.split(":");
     const ref = { source: "linear" as const, id: "DOT-121" };
     const record = startedAttempt({
@@ -281,8 +306,8 @@ async function writeAttempt(state: string, id: AttemptId): Promise<string> {
             manager: "worktrunk",
             repository: "/w/repo",
             inferredFrom: "project Repo",
-            branch: BRANCH,
-            path: WORKTREE,
+            branch,
+            path,
         },
     });
     await writeRecord(state, record);
@@ -298,11 +323,13 @@ const plannotatorExec =
                 : fail("plannotator CLI not found on PATH"),
         );
 
+const trackersOf = ({ trackers: given }: Setup) => (given === undefined ? {} : { trackers: given });
+
 async function setup(options: Setup = {}): Promise<Harness> {
     const state = tempState();
     STATES.push(state);
     const id = options.id ?? ATTEMPT;
-    const dir = await writeAttempt(state, id);
+    const dir = await writeAttempt(state, id, options.workspace);
     const text =
         options.text === undefined
             ? textOf(id, options.entries ?? ROUND_ONE, options.quiet)
@@ -317,13 +344,14 @@ async function setup(options: Setup = {}): Promise<Harness> {
         config: configWith(options.bots ?? BOTS),
         state,
         pullRequests: () => fake.port,
-        git: fakeGit({ ahead: options.ahead, diff: options.diff }),
+        git: options.git ?? fakeGit({ ahead: options.ahead, diff: options.diff }),
         plannotatorIn: () => plannotatorExec(options.plannotator === true),
         walkthrough: (input, plannotator) => {
             walkthroughs.push({ input, plannotator });
             return Promise.resolve(outcome);
         },
         wait: () => Promise.resolve(),
+        ...trackersOf(options),
     };
     return { deps, dir, text, fake, walkthroughs };
 }
@@ -388,9 +416,9 @@ function changesRequested(id: string, author: string): Review {
     };
 }
 
-// A quiet round of the second external review attempt, whose record holds no entry.
-const quietRound = (port: FakePort, bots: readonly ReviewBot[] = BOTS) =>
-    setup({ id: QUIET, port, entries: [], quiet: true, bots });
+// A quiet round of the second external review attempt (or of `id`), whose record holds no entry.
+const quietRound = (port: FakePort, bots: readonly ReviewBot[] = BOTS, id: AttemptId = QUIET) =>
+    setup({ id, port, entries: [], quiet: true, bots });
 
 const POSTS: readonly string[] = ["review", "reply", "resolve", "unresolve", "dismiss"];
 
@@ -1157,7 +1185,7 @@ describe("runPublish: preconditions", () => {
         const harness = await setup({ id });
         const report = await publish(harness, id);
         expect(report.reasons).toEqual([
-            `attempt ${id} belongs to the verify stage; publish mode publishes code-review, qa and external-review attempts only`,
+            `attempt ${id} belongs to the verify stage; publish mode publishes code-review, qa, external-review and wrap-up attempts only`,
         ]);
         expect(harness.fake.calls).toEqual([]);
     });
@@ -1552,6 +1580,825 @@ describe("runPublish: the receipt records a quiet round", () => {
             readFileSync(join(round.dir, PUBLISH_RECEIPT_FILE), "utf8"),
         ) as Parameters<typeof isQuietReceipt>[0];
         expect("quiet" in plain).toBe(false);
+    });
+});
+
+// A round of wrap-up, keyed by its stage as an external review's is.
+const WRAP_UP = "linear:DOT-121:wrap-up:1" as AttemptId;
+const QUIET_WRAP_UP = "linear:DOT-121:wrap-up:2" as AttemptId;
+
+async function quietWrapUp(threads: ReviewThread[], reviews: Review[] = []) {
+    const port = fakePort({ threads, reviews });
+    const harness = await quietRound(port, BOTS, QUIET_WRAP_UP);
+    const report = await publish(harness, QUIET_WRAP_UP);
+    return { port, report, dir: harness.dir };
+}
+
+describe("runPublish: a wrap-up rounds as an external review does", () => {
+    it("Linked entry of a wrap-up: the bot's thread gains a reply naming the commit, and is not resolved before the quiet round", async () => {
+        const port = fakePort({ threads: [botThread("C1", CODERABBIT, ["Bound the loop."])] });
+        const entry = reportedBy("coderabbit", { id: "c1", thread: "C1" });
+        const report = await publish(await setup({ id: WRAP_UP, port, entries: [entry] }), WRAP_UP);
+        expect(report.outcome).toBe("advance");
+        expect(posts(port.calls)).toEqual(["reply C1"]);
+        expect(lastBody(port.threads[0])).toContain(`attempt=${WRAP_UP} finding=c1 state=fixed`);
+        expect(port.threads[0]?.resolved).toBe(false);
+    });
+
+    it("Bot thread fixed by a wrap-up: the Greptile thread gains a reply naming the commit, and stays open until a quiet round resolves it", async () => {
+        const port = fakePort({ threads: [botThread("G1", GREPTILE, ["**P1** It loops."])] });
+        const entry = reportedBy("greptile", { id: "g1", thread: "G1" });
+        expect(
+            (await publish(await setup({ id: WRAP_UP, port, entries: [entry] }), WRAP_UP)).outcome,
+        ).toBe("advance");
+        expect(lastBody(port.threads[0])).toContain("Status: fixed in abc1234");
+        expect(port.threads[0]?.resolved).toBe(false);
+        const quiet = await publish(await quietRound(port, BOTS, QUIET_WRAP_UP), QUIET_WRAP_UP);
+        expect(quiet.outcome).toBe("advance");
+        expect(port.threads[0]?.resolved).toBe(true);
+    });
+
+    it("Doubt of the code review settled: the question thread gains a reply saying settled, and a quiet round resolves it", async () => {
+        const port = fakePort({ threads: [published("E1", ATTEMPT, doubt({ id: "d2" }), false)] });
+        const settled = doubt({
+            id: "d4",
+            thread: "E1",
+            destination: "settled",
+            reason: "The definition answers it.",
+        });
+        expect(
+            (await publish(await setup({ id: WRAP_UP, port, entries: [settled] }), WRAP_UP))
+                .outcome,
+        ).toBe("advance");
+        expect(lastBody(port.threads[0])).toContain("Status: not published (settled)");
+        expect(port.threads[0]?.resolved).toBe(false);
+        expect(
+            (await publish(await quietRound(port, BOTS, QUIET_WRAP_UP), QUIET_WRAP_UP)).outcome,
+        ).toBe("advance");
+        expect(posts(port.calls).at(-1)).toBe("resolve E1");
+    });
+
+    it("Quiet mark on a wrap-up record: the answered threads are resolved and the bot's request for changes is dismissed", async () => {
+        const fixed = reportedBy("coderabbit", { id: "c1", thread: "C1" });
+        const { port, report, dir } = await quietWrapUp(
+            [botThread("C1", CODERABBIT, ["Bound the loop.", replyOf(WRAP_UP, fixed)])],
+            [changesRequested("R9", "coderabbitai[bot]")],
+        );
+        expect(report.outcome).toBe("advance");
+        expect(posts(port.calls)).toEqual(["resolve C1", "dismiss R9"]);
+        const receipt = JSON.parse(
+            readFileSync(join(dir, PUBLISH_RECEIPT_FILE), "utf8"),
+        ) as Parameters<typeof isQuietReceipt>[0];
+        expect(isQuietReceipt(receipt)).toBe(true);
+    });
+
+    it("Wrap-up reply naming the fix: a quiet round of wrap-up resolves the Greptile thread", async () => {
+        const entry = reportedBy("greptile", { id: "g2", thread: "G2" });
+        const { port, report } = await quietWrapUp([
+            botThread("G2", GREPTILE, ["**P2** Bound it.", replyOf(WRAP_UP, entry)]),
+        ]);
+        expect(posts(port.calls)).toEqual(["resolve G2"]);
+        expect(report.threads.resolved).toEqual([
+            { finding: "g2", url: `${PR_URL}#discussion-G2-0` },
+        ]);
+    });
+
+    it("Thread an external review answered, in a quiet round of wrap-up: publish mode resolves it", async () => {
+        const entry = reportedBy("coderabbit", { id: "c3", thread: "C3" });
+        const { port } = await quietWrapUp([
+            botThread("C3", CODERABBIT, ["Check the token.", replyOf(EXTERNAL, entry)]),
+        ]);
+        expect(posts(port.calls)).toEqual(["resolve C3"]);
+        expect(port.threads[0]?.resolved).toBe(true);
+    });
+
+    it("Wrap-up answers after an external review: the reply in the Pullfrog thread holds no @pullfrog", async () => {
+        const bots = BOTS.map((bot) =>
+            bot.id === "pullfrog" ? { ...bot, mention: "@pullfrog" } : bot,
+        );
+        const refuted = refutedBy("pullfrog", { id: "p1", thread: "P1" });
+        const port = fakePort({
+            threads: [
+                botThread("P1", "pullfrog", ["The loop never stops.", replyOf(EXTERNAL, refuted)]),
+            ],
+        });
+        const harness = await setup({ id: WRAP_UP, port, entries: [refuted], bots });
+        expect((await publish(harness, WRAP_UP)).outcome).toBe("advance");
+        expect(posts(port.calls)).toEqual(["reply P1"]);
+        expect(lastBody(port.threads[0])).not.toContain("@pullfrog");
+    });
+});
+
+// The wrap-up's replay reports a failed scenario by `qa`, and no other round stage does.
+describe("runPublish: a failed replayed scenario is a finding of the wrap-up", () => {
+    const replayed = () =>
+        qaFinding({
+            id: "q2",
+            reporters: [{ reviewer: "qa", ids: ["s2"] }],
+            scenario: { id: "s2", verdict: "failed", steps: STEPS, commit: "9f8e7d6" },
+        });
+
+    it("Replayed scenario fails: the wrap-up publishes a finding thread whose trace holds the scenario id, its steps and the failing commit", async () => {
+        const harness = await setup({ id: WRAP_UP, entries: [replayed()] });
+        const report = await publish(harness, WRAP_UP);
+        expect(report.reasons).toEqual([]);
+        expect(report.outcome).toBe("advance");
+        expect(report.threads.opened.map(({ finding: id }) => id)).toEqual(["q2"]);
+        expect(threadFor(harness.fake, "q2")?.comments[0]?.body).toContain(
+            "scenario s2 on 9f8e7d6: 1. Open the login page 2. Sign in with a revoked token",
+        );
+    });
+
+    it("Replayed scenario reported in an external review: nothing is posted, and the report names the reporter", async () => {
+        const port = fakePort();
+        const report = await publish(
+            await setup({ id: EXTERNAL, port, entries: [replayed()] }),
+            EXTERNAL,
+        );
+        expect(report.outcome).toBe("not-evaluable");
+        expect(posts(port.calls)).toEqual([]);
+        expect(report.reasons.join("\n")).toContain("$.entries[q2].reporters[0].reviewer");
+    });
+});
+
+const SECOND_WRAP_UP = "linear:DOT-121:wrap-up:2" as AttemptId;
+const PULLFROG = "pullfrog";
+const PULLFROG_THREAD = () => botThread("P1", PULLFROG, ["The loop never stops."]);
+
+const decisionMarkerOf = (body: string) =>
+    parseMarkers(body).find((marker) => marker.kind === "decision");
+
+function askedOf(attempt: string, entry: RecordEntry): string {
+    const outcome = publicationOf(entry);
+    if (outcome === null) {
+        throw new Error(`${entry.id} is not published`);
+    }
+    return decisionReply(attempt, entry, outcome);
+}
+
+function threadBy(id: string, author: string, association: string, bodies: string[]): ReviewThread {
+    const made = thread(id, bodies);
+    return { ...made, comments: made.comments.map((item) => ({ ...item, author, association })) };
+}
+
+// A failed check `main` left to the person, which no thread holds.
+const FAILED_CHECK = decided({
+    id: "f2",
+    reporters: [{ reviewer: "ci", ids: [] }],
+    title: "The check main fails.",
+    statement: "The check `main` fails on the pushed head.",
+    location: { scope: "change" },
+    refutation: { outcome: "survived", reproduction: null },
+});
+
+const DECISION_WORDS = ["fix", "defer", "dismiss"];
+
+describe("runPublish: a decision is put to the person in a decision thread", () => {
+    it("Decision in a review bot's thread: one reply lists the three words, names dismiss as recommended, holds no @pullfrog and carries a decision marker, and the thread stays open", async () => {
+        const bots = BOTS.map((bot) =>
+            bot.id === PULLFROG ? { ...bot, mention: "@pullfrog" } : bot,
+        );
+        const port = fakePort({ threads: [PULLFROG_THREAD()] });
+        const entries = [decided({ thread: "P1" })];
+        const report = await publish(await setup({ id: WRAP_UP, port, entries, bots }), WRAP_UP);
+        expect(report.outcome).toBe("advance");
+        expect(posts(port.calls)).toEqual(["reply P1"]);
+        const body = lastBody(port.threads[0]);
+        for (const word of DECISION_WORDS) {
+            expect(body).toContain(`- \`${word}\`: `);
+        }
+        expect(body).toContain("Recommended: `dismiss`");
+        expect(body).toContain("Reply with a comment that starts with one of these words");
+        expect(body).not.toContain("@pullfrog");
+        expect(decisionMarkerOf(body)).toEqual({
+            kind: "decision",
+            attempt: WRAP_UP,
+            finding: "p1",
+            options: DECISION_WORDS,
+        });
+        expect(port.threads[0]?.resolved).toBe(false);
+    });
+
+    it("Decision with no thread: a new open thread at file level on the change's proposal.md holds the finding and its decision", async () => {
+        const port = fakePort();
+        const harness = await setup({ id: WRAP_UP, port, entries: [FAILED_CHECK] });
+        expect((await publish(harness, WRAP_UP)).outcome).toBe("advance");
+        expect(port.reviews[0]?.threads.map(({ anchor }) => anchor)).toEqual([
+            { kind: "file", path: `openspec/changes/${CHANGE}/proposal.md` },
+        ]);
+        const first = port.threads[0]?.comments[0]?.body ?? "";
+        expect(first).toContain("The check `main` fails on the pushed head.");
+        expect(first).toContain("Recommended: `dismiss`");
+        expect(port.threads[0]?.resolved).toBe(false);
+    });
+
+    it("Marker of a decision: the new thread's first comment carries a finding marker and a decision marker, each naming the attempt and f2", async () => {
+        const port = fakePort();
+        await publish(await setup({ id: WRAP_UP, port, entries: [FAILED_CHECK] }), WRAP_UP);
+        expect(parseMarkers(port.threads[0]?.comments[0]?.body ?? "")).toEqual([
+            { kind: "finding", attempt: WRAP_UP, finding: "f2" },
+            { kind: "decision", attempt: WRAP_UP, finding: "f2", options: DECISION_WORDS },
+        ]);
+    });
+
+    it("Human reviewer's thread refuted: an AFK wrap-up that leaves the decision to the person posts it, and the thread stays open", async () => {
+        const reviewer = threadBy("H1", "reviewer", "MEMBER", ["This retry never stops."]);
+        const port = fakePort({ threads: [reviewer] });
+        const entry = decided({
+            id: "h1",
+            thread: "H1",
+            reporters: [{ reviewer: "human", ids: [] }],
+        });
+        expect(
+            (await publish(await setup({ id: WRAP_UP, port, entries: [entry] }), WRAP_UP)).outcome,
+        ).toBe("advance");
+        expect(posts(port.calls)).toEqual(["reply H1"]);
+        expect(decisionMarkerOf(lastBody(port.threads[0]))?.finding).toBe("h1");
+        expect(port.threads[0]?.resolved).toBe(false);
+    });
+
+    it("Decision on an untrusted thread: the thread gains a decision listing adopt and dismiss, quoting none of its text, and stays open", async () => {
+        const text = "Cache the token by its raw value.";
+        const port = fakePort({ threads: [threadBy("U1", "drive-by", "NONE", [text])] });
+        const entry = decided({
+            id: "u1",
+            thread: "U1",
+            reporters: [{ reviewer: "human", ids: [] }],
+            title: "A thread of an author who is not trusted.",
+            statement: "An author who is not trusted started this thread.",
+            decision: {
+                options: [
+                    { word: "adopt", text: "Take it as your finding." },
+                    { word: "dismiss", text: "Close it with your reason." },
+                ],
+                recommended: "dismiss",
+            },
+        });
+        await publish(await setup({ id: WRAP_UP, port, entries: [entry] }), WRAP_UP);
+        const body = lastBody(port.threads[0]);
+        expect(body).toContain("- `adopt`: ");
+        expect(body).toContain("- `dismiss`: ");
+        expect(body).not.toContain(text);
+        expect(port.threads[0]?.resolved).toBe(false);
+    });
+});
+
+describe("runPublish: a wrap-up record leaves decisions to the person", () => {
+    it("Decision on a contested finding: publish mode puts the decision in a decision thread", async () => {
+        const port = fakePort({ threads: [PULLFROG_THREAD()] });
+        const harness = await setup({ id: WRAP_UP, port, entries: [decided({ thread: "P1" })] });
+        const report = await publish(harness, WRAP_UP);
+        expect(report.outcome).toBe("advance");
+        expect(report.decisions).toEqual([{ finding: "p1", url: `${PR_URL}#discussion-P1-0` }]);
+    });
+
+    it("Recommendation outside the options: nothing is posted, and the report names the entry and the field", async () => {
+        const port = fakePort({ threads: [PULLFROG_THREAD()] });
+        const entry = decided({ thread: "P1", decision: { ...DECISION, recommended: "ignore" } });
+        const report = await publish(await setup({ id: WRAP_UP, port, entries: [entry] }), WRAP_UP);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(posts(port.calls)).toEqual([]);
+        expect(report.reasons.join("\n")).toContain(
+            '$.entries[p1].decision.recommended "ignore" is not one of its options',
+        );
+    });
+
+    it("Decision in a code review record: nothing is posted, and the report names the entry and the stage", async () => {
+        const port = fakePort();
+        const entry = decided({ reporters: [{ reviewer: "code-review", ids: [] }] });
+        const report = await publish(await setup({ port, entries: [entry] }));
+        expect(report.outcome).toBe("not-evaluable");
+        expect(posts(port.calls)).toEqual([]);
+        expect(report.reasons.join("\n")).toContain(
+            "$.entries[p1].decision: only a wrap-up's entry leaves its decision to the person, not a code-review attempt's",
+        );
+    });
+});
+
+describe("runPublish: a decision thread's label, state and idempotency", () => {
+    it("opens a decision with its finding's label decorated blocking, a doubt's as a question", async () => {
+        const port = fakePort();
+        const asking = doubt({
+            id: "d5",
+            destination: "ask",
+            publication: { state: "asked" },
+            decision: {
+                options: [
+                    { word: "retry", text: "Retry a revoked token." },
+                    { word: "stop", text: "Stop at a revoked token." },
+                ],
+                recommended: "stop",
+            },
+        });
+        const harness = await setup({ id: WRAP_UP, port, entries: [FAILED_CHECK, asking] });
+        await publish(harness, WRAP_UP);
+        const openings = port.threads.map((item) => item.comments[0]?.body.split("\n")[0]);
+        expect(openings).toEqual([
+            "issue (blocking): The check main fails.",
+            `question (blocking): ${asking.title}`,
+        ]);
+    });
+
+    it("Mode run twice: the second run posts no decision, and both reports list the two decision threads", async () => {
+        const port = fakePort({ threads: [PULLFROG_THREAD()] });
+        const entries = [decided({ thread: "P1" }), FAILED_CHECK];
+        const first = await publish(await setup({ id: WRAP_UP, port, entries }), WRAP_UP);
+        const posted = posts(port.calls);
+        const second = await publish(await setup({ id: WRAP_UP, port, entries }), WRAP_UP);
+        expect(second.outcome).toBe("advance");
+        expect(posts(port.calls)).toEqual(posted);
+        const listed = [
+            { finding: "p1", url: `${PR_URL}#discussion-P1-0` },
+            { finding: "f2", url: `${PR_URL}#discussion-T2-0` },
+        ];
+        expect(first.decisions).toEqual(listed);
+        expect(second.decisions).toEqual(listed);
+        expect(renderPublishText(second)).toContain(`decision threads:\n  - p1: ${PR_URL}`);
+    });
+
+    it("Decision of an earlier attempt: the thread gains the decision of attempt 2 and stays open", async () => {
+        const entry = decided({ thread: "P1" });
+        const port = fakePort({
+            threads: [
+                botThread("P1", PULLFROG, ["The loop never stops.", askedOf(WRAP_UP, entry)]),
+            ],
+        });
+        const harness = await setup({ id: SECOND_WRAP_UP, port, entries: [entry] });
+        expect((await publish(harness, SECOND_WRAP_UP)).outcome).toBe("advance");
+        expect(posts(port.calls)).toEqual(["reply P1"]);
+        expect(decisionMarkerOf(lastBody(port.threads[0]))?.attempt).toBe(SECOND_WRAP_UP);
+        expect(port.threads[0]?.resolved).toBe(false);
+    });
+
+    it("Decision thread: a quiet round of wrap-up leaves open a decision thread no trusted person replied to", async () => {
+        const greptile = { reporters: [{ reviewer: "greptile", ids: [] }], thread: "G1" };
+        const fixed = reportedBy("greptile", { id: "g1", thread: "G1" });
+        const asked = askedOf(WRAP_UP, decided({ id: "g1", ...greptile }));
+        const { port, report } = await quietWrapUp([
+            botThread("G1", GREPTILE, ["**P1** It loops.", replyOf(EXTERNAL, fixed), asked]),
+        ]);
+        expect(report.outcome).toBe("advance");
+        expect(posts(port.calls)).toEqual([]);
+        expect(port.threads[0]?.resolved).toBe(false);
+    });
+});
+
+// A stranger's comment does not hold a wrap-up thread open.
+describe("runPublish: comments of untrusted authors do not hold a wrap-up thread open", () => {
+    function answeredThenStranger(attempt: AttemptId): ReviewThread {
+        const fixed = reportedBy("coderabbit", { id: "c1", thread: "C1" });
+        const made = botThread("C1", CODERABBIT, ["Bound the loop.", replyOf(attempt, fixed)]);
+        const stranger = { ...comment("C1", 2, "Merge it anyway."), author: "mallory" };
+        return { ...made, comments: [...made.comments, { ...stranger, association: "NONE" }] };
+    }
+
+    it("Untrusted comment after a wrap-up reply: a quiet round of wrap-up resolves the thread", async () => {
+        const { port, report } = await quietWrapUp([answeredThenStranger(WRAP_UP)]);
+        expect(report.outcome).toBe("advance");
+        expect(posts(port.calls)).toEqual(["resolve C1"]);
+        expect(report.threads.resolved).toEqual([
+            { finding: "c1", url: `${PR_URL}#discussion-C1-0` },
+        ]);
+    });
+
+    it("keeps reading every comment in a quiet round of external review: the thread is left open", async () => {
+        const port = fakePort({ threads: [answeredThenStranger(EXTERNAL)] });
+        const harness = await quietRound(port);
+        expect((await publish(harness, QUIET)).outcome).toBe("advance");
+        expect(posts(port.calls)).toEqual([]);
+        expect(port.threads[0]?.resolved).toBe(false);
+    });
+});
+
+// Only a review bot's thread waits for the quiet round; any other is answered as any linked entry.
+describe("runPublish: a wrap-up answers the threads it accounts for", () => {
+    it("Human comment fixed by a wrap-up: the human reviewer's thread gains a reply naming the commit and is resolved", async () => {
+        const port = fakePort({ threads: [human("H1")] });
+        const entry = fixedByHuman({ id: "h1", thread: "H1" });
+        expect(
+            (await publish(await setup({ id: WRAP_UP, port, entries: [entry] }), WRAP_UP)).outcome,
+        ).toBe("advance");
+        expect(posts(port.calls)).toEqual(["reply H1", "resolve H1"]);
+        expect(lastBody(port.threads[0])).toContain("Status: fixed in abc1234");
+    });
+
+    it("an external review still holds a human reviewer's thread it answers as fixed", async () => {
+        const port = fakePort({ threads: [human("H1")] });
+        const entry = fixedByHuman({ id: "h1", thread: "H1" });
+        await publish(await setup({ id: EXTERNAL, port, entries: [entry] }), EXTERNAL);
+        expect(posts(port.calls)).toEqual(["reply H1"]);
+        expect(port.threads[0]?.resolved).toBe(false);
+    });
+});
+
+// A trusted person's reply in a decision thread, or the human of an HITL session, carries out a decision.
+const REVIEWER = { author: "reviewer", association: "MEMBER" };
+
+// `thread` with `body` appended as a comment of `by`; the comment's URL names it in a record.
+function repliedIn(
+    item: ReviewThread,
+    body: string,
+    by: { author: string; association: string } = REVIEWER,
+): ReviewThread {
+    const added = { ...comment(item.id, item.comments.length, body), ...by };
+    return { ...item, comments: [...item.comments, added] };
+}
+
+const replyUrl = (item: ReviewThread) => item.comments.at(-1)?.url ?? "";
+
+const GREPTILE_REPORTED = { reporters: [{ reviewer: "greptile", ids: [] }], thread: "G1" };
+
+function decidedGreptile(reply: string): ReviewThread {
+    const asked = askedOf(WRAP_UP, decided({ id: "g1", ...GREPTILE_REPORTED }));
+    return repliedIn(botThread("G1", GREPTILE, ["**P1** It loops.", asked]), reply);
+}
+
+const onReply = (option: string, item: ReviewThread) => ({
+    option,
+    source: "reply" as const,
+    reply: replyUrl(item),
+});
+
+const fixedOnReply = (item: ReviewThread) =>
+    carried(onReply("fix", item), {
+        id: "g1",
+        ...GREPTILE_REPORTED,
+        destination: "fix",
+        refutation: { outcome: "survived", reproduction: null },
+        publication: { state: "fixed", commit: "def5678" },
+    });
+
+const secondRound = (port: FakePort, entries: readonly RecordEntry[], more: Partial<Setup> = {}) =>
+    setup({ id: SECOND_WRAP_UP, port, entries, ...more }).then((harness) =>
+        publish(harness, SECOND_WRAP_UP),
+    );
+
+describe("runPublish: a trusted person's reply carries out the decision", () => {
+    it("Dismissed by the person: the next round's reply says dismissed with that reason, and the thread is resolved", async () => {
+        const item = decidedGreptile("dismiss covered by the integration test");
+        const port = fakePort({ threads: [item] });
+        const entry = carried(onReply("dismiss", item), { id: "g1", ...GREPTILE_REPORTED });
+        expect((await secondRound(port, [entry])).outcome).toBe("advance");
+        expect(posts(port.calls)).toEqual(["reply G1", "resolve G1"]);
+        expect(lastBody(port.threads[0])).toContain(
+            "Status: not published (dismissed): covered by the integration test",
+        );
+        expect(port.threads[0]?.resolved).toBe(true);
+    });
+
+    it("Fixed on the person's decision: the thread gains a reply naming def5678, and is resolved", async () => {
+        const item = decidedGreptile("fix");
+        const port = fakePort({ threads: [item] });
+        expect((await secondRound(port, [fixedOnReply(item)])).outcome).toBe("advance");
+        expect(posts(port.calls)).toEqual(["reply G1", "resolve G1"]);
+        expect(lastBody(port.threads[0])).toContain("Status: fixed in def5678");
+        expect(port.threads[0]?.resolved).toBe(true);
+    });
+
+    it("Reply with no option's word: the next round leaves the decision to the person again, and its decision thread gains a new decision", async () => {
+        const port = fakePort({ threads: [decidedGreptile("not sure, look again")] });
+        const again = decided({ id: "g1", ...GREPTILE_REPORTED });
+        expect((await secondRound(port, [again])).outcome).toBe("advance");
+        expect(posts(port.calls)).toEqual(["reply G1"]);
+        expect(decisionMarkerOf(lastBody(port.threads[0]))?.attempt).toBe(SECOND_WRAP_UP);
+        expect(port.threads[0]?.resolved).toBe(false);
+    });
+
+    it("Decision the reply does not hold: nothing is posted, the report names the entry and the reply, and the exit is 3", async () => {
+        const item = decidedGreptile("fix");
+        const port = fakePort({ threads: [item] });
+        const entry = carried(onReply("dismiss", item), { id: "g1", ...GREPTILE_REPORTED });
+        const report = await secondRound(port, [entry]);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(posts(port.calls)).toEqual([]);
+        expect(report.reasons.join("\n")).toContain(
+            `$.entries[g1].decided.reply ${replyUrl(item)} does not start with the option dismiss`,
+        );
+    });
+
+    it("Reply not in its thread: nothing is posted, and the report says the reply is not in its thread", async () => {
+        const item = decidedGreptile("dismiss");
+        const port = fakePort({ threads: [item] });
+        const entry = carried(
+            { option: "dismiss", source: "reply", reply: `${replyUrl(item)}-elsewhere` },
+            { id: "g1", ...GREPTILE_REPORTED },
+        );
+        const report = await secondRound(port, [entry]);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(posts(port.calls)).toEqual([]);
+        expect(report.reasons.join("\n")).toContain(
+            `$.entries[g1].decided.reply ${replyUrl(item)}-elsewhere is not in its thread`,
+        );
+    });
+
+    it("refuses a reply that is a review bot's or carries the runner's marker, and one no decision precedes", async () => {
+        const byBot = decidedGreptile("x");
+        byBot.comments[2] = { ...comment("G1", 2, "dismiss it"), author: GREPTILE };
+        const marked = decidedGreptile(`dismiss it\n${replyOf(WRAP_UP, fixedOnReply(byBot))}`);
+        const early = repliedIn(botThread("G3", GREPTILE, ["**P1** It loops."]), "dismiss it");
+        const entries = [
+            carried(onReply("dismiss", byBot), { id: "g1", ...GREPTILE_REPORTED }),
+            carried(onReply("dismiss", early), { id: "g3", thread: "G3" }),
+        ];
+        const port = fakePort({ threads: [byBot, early] });
+        const report = await secondRound(port, entries);
+        const reasons = report.reasons.join("\n");
+        expect(reasons).toContain(`${replyUrl(byBot)} is no trusted person's reply`);
+        expect(reasons).toContain(`${replyUrl(early)} follows no decision in its thread`);
+        const markedPort = fakePort({ threads: [marked] });
+        const markedEntry = carried(onReply("dismiss", marked), { id: "g1", ...GREPTILE_REPORTED });
+        expect((await secondRound(markedPort, [markedEntry])).reasons.join("\n")).toContain(
+            "is no trusted person's reply",
+        );
+        expect(posts([...port.calls, ...markedPort.calls])).toEqual([]);
+    });
+
+    it("Mode run twice: the second run of a carried-out decision posts nothing", async () => {
+        const item = decidedGreptile("fix");
+        const port = fakePort({ threads: [item] });
+        await secondRound(port, [fixedOnReply(item)]);
+        const posted = posts(port.calls);
+        expect((await secondRound(port, [fixedOnReply(item)])).outcome).toBe("advance");
+        expect(posts(port.calls)).toEqual(posted);
+    });
+
+    it("mentions no review bot when carrying out the decision an earlier attempt put in its thread", async () => {
+        const bots = BOTS.map((bot) =>
+            bot.id === "greptile" ? { ...bot, mention: "@greptileai" } : bot,
+        );
+        const item = decidedGreptile("fix");
+        const port = fakePort({ threads: [item] });
+        expect((await secondRound(port, [fixedOnReply(item)], { bots })).outcome).toBe("advance");
+        expect(lastBody(port.threads[0])).not.toContain("@greptileai");
+    });
+});
+
+const labelled = (...labels: string[]) =>
+    trackers([], { linear: [task("linear", "DOT-121", ["autonomous", ...labels])] });
+
+const REFUTED_REVIEWER = () => threadBy("H1", "reviewer", "MEMBER", ["This retry never stops."]);
+
+const dismissedInSession = carried(
+    { option: "dismiss", source: "session" },
+    {
+        id: "h1",
+        thread: "H1",
+        reporters: [{ reviewer: "human", ids: [] }],
+        destination: "fix",
+        refutation: { outcome: "refuted", reproduction: null },
+        reason: "The reviewer agreed the loop is bounded by the token check.",
+    },
+);
+
+describe("runPublish: a decision made in an HITL session", () => {
+    it("Human reviewer's thread dismissed in the session: its thread gains a reply saying dismissed with that reason, and is resolved", async () => {
+        const port = fakePort({ threads: [REFUTED_REVIEWER()] });
+        const report = await publish(
+            await setup({
+                id: WRAP_UP,
+                port,
+                entries: [dismissedInSession],
+                trackers: labelled("HITL"),
+            }),
+            WRAP_UP,
+        );
+        expect(report.outcome).toBe("advance");
+        expect(posts(port.calls)).toEqual(["reply H1", "resolve H1"]);
+        expect(lastBody(port.threads[0])).toContain(
+            "Status: not published (dismissed): The reviewer agreed the loop is bounded by the token check.",
+        );
+    });
+
+    it("Session named for an AFK task: nothing is posted, and the report names the entry", async () => {
+        const port = fakePort({ threads: [REFUTED_REVIEWER()] });
+        const harness = await setup({
+            id: WRAP_UP,
+            port,
+            entries: [dismissedInSession],
+            trackers: labelled("AFK"),
+        });
+        const report = await publish(harness, WRAP_UP);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(posts(port.calls)).toEqual([]);
+        expect(report.reasons.join("\n")).toContain(
+            "$.entries[h1].decided names the session, but the task is AFK, not HITL",
+        );
+    });
+
+    it("refuses a decision made in the session when the task's autonomy cannot be read", async () => {
+        const port = fakePort({ threads: [REFUTED_REVIEWER()] });
+        const harness = await setup({ id: WRAP_UP, port, entries: [dismissedInSession] });
+        const report = await publish(harness, WRAP_UP);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(report.reasons.join("\n")).toContain(
+            "a decision made in the session needs the task's autonomy",
+        );
+    });
+});
+
+const UNTRUSTED_TEXT = "Cache the token by its raw value.";
+const UNTRUSTED_DECISION = {
+    options: [
+        { word: "adopt", text: "Take it as your finding." },
+        { word: "dismiss", text: "Close it with your reason." },
+    ],
+    recommended: "dismiss",
+};
+const UNTRUSTED_REPORTED = { reporters: [{ reviewer: "human", ids: [] }], thread: "U1" };
+
+function untrustedAsked(): ReviewThread {
+    const asked = askedOf(
+        WRAP_UP,
+        decided({ id: "u1", ...UNTRUSTED_REPORTED, decision: UNTRUSTED_DECISION }),
+    );
+    const item = threadBy("U1", "drive-by", "NONE", [UNTRUSTED_TEXT]);
+    return repliedIn(item, asked, { author: "me", association: "OWNER" });
+}
+
+describe("runPublish: a thread of an untrusted author", () => {
+    it("Untrusted thread dismissed: the next round's reply says dismissed with the reason spam, and the thread is resolved", async () => {
+        const item = repliedIn(untrustedAsked(), "dismiss spam");
+        const port = fakePort({ threads: [item] });
+        const entry = carried(onReply("dismiss", item), { id: "u1", ...UNTRUSTED_REPORTED });
+        expect((await secondRound(port, [entry])).outcome).toBe("advance");
+        expect(posts(port.calls)).toEqual(["reply U1", "resolve U1"]);
+        const body = lastBody(port.threads[0]);
+        expect(body).toContain("Status: not published (dismissed): spam");
+        expect(body).not.toContain(UNTRUSTED_TEXT);
+    });
+
+    it("answers an adopted thread as any finding of human: fixed, and resolved", async () => {
+        const item = repliedIn(untrustedAsked(), "adopt the cache key ignores the locale");
+        const port = fakePort({ threads: [item] });
+        const entry = carried(onReply("adopt", item), {
+            id: "u1",
+            ...UNTRUSTED_REPORTED,
+            destination: "fix",
+            refutation: { outcome: "survived", reproduction: null },
+            publication: { state: "fixed", commit: "def5678" },
+        });
+        expect((await secondRound(port, [entry])).outcome).toBe("advance");
+        expect(posts(port.calls)).toEqual(["reply U1", "resolve U1"]);
+        expect(lastBody(port.threads[0])).toContain("Status: fixed in def5678");
+    });
+
+    it("refuses setting aside an adopted thread's finding alone, naming the entry and the thread", async () => {
+        const item = repliedIn(untrustedAsked(), "adopt the cache key ignores the locale");
+        const port = fakePort({ threads: [item] });
+        const entry = carried(onReply("adopt", item), { id: "u1", ...UNTRUSTED_REPORTED });
+        const report = await secondRound(port, [entry]);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(posts(port.calls)).toEqual([]);
+        expect(report.reasons.join("\n")).toContain(
+            `$.entries[u1] refutes, dismisses or defers the finding a trusted person adopted (${PR_URL}#discussion-U1-0)`,
+        );
+    });
+
+    it("Untrusted thread taken as a finding alone: nothing is posted, the report names the entry and the thread, and the exit is 3", async () => {
+        const item = threadBy("U2", "passer-by", "CONTRIBUTOR", ["The retry never stops."]);
+        const port = fakePort({ threads: [item] });
+        const entry = fixedByHuman({ id: "u2", thread: "U2" });
+        const report = await publish(await setup({ id: WRAP_UP, port, entries: [entry] }), WRAP_UP);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(posts(port.calls)).toEqual([]);
+        expect(report.reasons.join("\n")).toContain(
+            `$.entries[u2] links the thread ${PR_URL}#discussion-U2-0 of an author who is not trusted`,
+        );
+    });
+
+    it("refuses adopt on a thread a trusted author started, or on an entry with no thread", async () => {
+        const port = fakePort({ threads: [PULLFROG_THREAD()] });
+        const entries = [
+            decided({ thread: "P1", decision: UNTRUSTED_DECISION }),
+            decided({ id: "f2", decision: UNTRUSTED_DECISION }),
+        ];
+        const report = await publish(await setup({ id: WRAP_UP, port, entries }), WRAP_UP);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(posts(port.calls)).toEqual([]);
+        const reasons = report.reasons.join("\n");
+        for (const id of ["p1", "f2"]) {
+            expect(reasons).toContain(
+                `$.entries[${id}]: adopt is only for the thread of an author who is not trusted`,
+            );
+        }
+    });
+});
+
+describe("runPublish: a wrap-up sets aside a human reviewer's finding only on a person's decision", () => {
+    it("Human reviewer's finding dismissed alone: nothing is posted, the report names the entry, and the exit is 3", async () => {
+        const port = fakePort({ threads: [REFUTED_REVIEWER()] });
+        const entry = reportedBy("human", {
+            id: "h1",
+            thread: "H1",
+            destination: "dismiss",
+            refutation: { outcome: "not-refuted", reproduction: null },
+            publication: { state: "none" },
+        });
+        const report = await publish(await setup({ id: WRAP_UP, port, entries: [entry] }), WRAP_UP);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(posts(port.calls)).toEqual([]);
+        expect(report.reasons.join("\n")).toContain(
+            "$.entries[h1] refutes, dismisses or defers a human reviewer's finding",
+        );
+    });
+
+    it("Dismissed on a decision of a wrap-up: the Greptile thread gains one reply saying not published (dismissed) with the reason, and is resolved", async () => {
+        const item = decidedGreptile("dismiss the loop is bounded by the token check");
+        const port = fakePort({ threads: [item] });
+        const entry = carried(onReply("dismiss", item), { id: "g1", ...GREPTILE_REPORTED });
+        const report = await secondRound(port, [entry]);
+        expect(report.outcome).toBe("advance");
+        expect(report.threads.answered).toEqual([
+            { finding: "g1", url: `${PR_URL}#discussion-G1-0` },
+        ]);
+        expect(lastBody(port.threads[0])).toContain(
+            "Status: not published (dismissed): the loop is bounded by the token check",
+        );
+        expect(port.threads[0]?.resolved).toBe(true);
+    });
+});
+
+// Publish mode reads the branch's change in a temporary repository whose branch is pushed, its pull
+// request faked.
+describe("runPublish: wrap-up reads the branch's change archived or not", () => {
+    const repos = temporaryDirectories("publish-change");
+    afterAll(() => repos.removeAll());
+
+    const ARCHIVED = "openspec/changes/archive/2026-12-03-add-export";
+
+    function pushedBranch(files: readonly string[], archived: readonly string[] = []): Workspace {
+        const path = repositoryAdding(
+            { directory: repos.make("repo"), origin: repos.make("origin"), branch: BRANCH },
+            files,
+        );
+        if (archived.length > 0) {
+            mkdirSync(join(path, "openspec/changes/archive"), { recursive: true });
+            for (const name of archived) {
+                const to = `openspec/changes/archive/2026-12-03-${name}`;
+                gitSync(["-C", path, "mv", `openspec/changes/${name}`, to]);
+            }
+            gitSync(["-C", path, "commit", "-m", "archive"]);
+        }
+        gitSync(["-C", path, "push", "-u", "origin", BRANCH]);
+        return { path, branch: BRANCH };
+    }
+
+    const wholeChange = finding({
+        id: "w1",
+        location: { scope: "change" },
+        title: "No scenario covers a revoked token.",
+    });
+
+    async function publishIn(workspace: Workspace, id: AttemptId = WRAP_UP) {
+        const port = fakePort({ threads: [botThread("G1", GREPTILE, ["**P1** It loops."])] });
+        const entries = [wholeChange, reportedBy("greptile", { id: "g1", thread: "G1" })];
+        const harness = await setup({ id, port, entries, workspace, git: isolatedGit });
+        return { port, report: await publish(harness, id) };
+    }
+
+    const anchors = (port: FakePort) =>
+        port.reviews.flatMap(({ threads }) => threads.map((t) => t.anchor));
+
+    it("Publish after the archive: the change is not refused, the replies are posted and read back, and the whole change is anchored at its archived proposal.md", async () => {
+        const { port, report } = await publishIn(
+            pushedBranch(changeFiles("add-export"), ["add-export"]),
+        );
+        expect(report.reasons).toEqual([]);
+        expect(report.outcome).toBe("advance");
+        expect(posts(port.calls)).toContain("reply G1");
+        expect(anchors(port)).toEqual([{ kind: "file", path: `${ARCHIVED}/proposal.md` }]);
+    });
+
+    it("reads a wrap-up's active change as before the archive", async () => {
+        const { port, report } = await publishIn(pushedBranch(changeFiles("add-export")));
+        expect(report.outcome).toBe("advance");
+        expect(anchors(port)).toEqual([
+            { kind: "file", path: "openspec/changes/add-export/proposal.md" },
+        ]);
+    });
+
+    it("Branch without a change: refused, the reason says the branch adds no OpenSpec change, and nothing is posted", async () => {
+        const { port, report } = await publishIn(pushedBranch(["src/retry.ts"]));
+        expect(report.outcome).toBe("not-evaluable");
+        expect(report.reasons.join("\n")).toContain(`${BRANCH} adds no OpenSpec change`);
+        expect(posts(port.calls)).toEqual([]);
+    });
+
+    it("Branch adding more than one change: refused, the reason names one and two, one of them archived", async () => {
+        const files = [...changeFiles("one"), ...changeFiles("two")];
+        const { port, report } = await publishIn(pushedBranch(files, ["one"]));
+        expect(report.outcome).toBe("not-evaluable");
+        expect(report.reasons.join("\n")).toContain("more than one OpenSpec change");
+        expect(report.reasons.join("\n")).toContain("one, two");
+        expect(posts(port.calls)).toEqual([]);
+    });
+
+    it("keeps requiring an active change for an external review: an archived one refuses it", async () => {
+        const branch = pushedBranch(changeFiles("add-export"), ["add-export"]);
+        const { port, report } = await publishIn(branch, EXTERNAL);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(report.reasons.join("\n")).toContain("adds no OpenSpec change");
+        expect(posts(port.calls)).toEqual([]);
     });
 });
 

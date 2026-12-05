@@ -88,6 +88,7 @@ const PLANS: Readonly<Partial<Record<StageId, Plan>>> = {
     "code-review": SUMMARY_ONLY,
     qa: SUMMARY_ONLY,
     "external-review": SUMMARY_ONLY,
+    "wrap-up": SUMMARY_ONLY,
 };
 
 const supportedStages = () => {

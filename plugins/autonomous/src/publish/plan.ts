@@ -8,9 +8,12 @@
 // next one.
 
 import { parseAttemptId } from "../attempts/record.ts";
-import type { ReviewThread, ThreadAnchor } from "../pull-request/port.ts";
+import type { ReviewThread, ThreadAnchor, ThreadComment } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
+import { botOf, type RoundStage, roundStage } from "../review-bots/identify.ts";
+import type { ReviewBot } from "../review-bots/types.ts";
 import { anchorFor, type DiffFile } from "./anchor.ts";
+import { carriedOut } from "./decided.ts";
 import { sameTitle, titleOf } from "./format.ts";
 import { type Marker, parseMarkers, threadMarker } from "./markers.ts";
 import { outcomeOf, type Published } from "./outcome.ts";
@@ -28,8 +31,9 @@ export interface Planned {
     entry: RecordEntry;
     published: Published;
     target: Target;
-    // An external review's thread that no stage of the runner published: answered, never resolved
-    // or unresolved, since a review bot or a person may still contest the answer.
+    // A thread a round answers but leaves to the quiet round, since its reviewer may still contest the
+    // answer: for an external review, any thread no stage of the runner published; for a wrap-up, a review
+    // bot's.
     held: boolean;
 }
 
@@ -38,7 +42,8 @@ export interface PlanInput {
     entries: readonly RecordEntry[];
     threads: readonly ReviewThread[];
     files: readonly DiffFile[];
-    change: string;
+    changeDir: string; // the branch's change, under the archive once archived
+    bots: readonly ReviewBot[]; // review.external.bots
 }
 
 // A thread a code review published, whichever attempt.
@@ -121,7 +126,7 @@ function targetOf(
     if (posted !== undefined) {
         return { ok: true, value: { kind: "thread", thread: posted, match: false } };
     }
-    const anchor = anchorFor(entry.location, input.files, input.change);
+    const anchor = anchorFor(entry.location, input.files, input.changeDir);
     const matched = anchor === null ? undefined : exactMatch(input, entry, anchor, taken);
     return {
         ok: true,
@@ -143,11 +148,23 @@ function held(input: PlanInput): Set<string> {
     );
 }
 
+function heldBy(
+    stage: RoundStage,
+    first: ThreadComment | undefined,
+    bots: readonly ReviewBot[],
+): boolean {
+    if (threadMarker(first?.body ?? "") !== null) {
+        return false;
+    }
+    return stage === "external-review" || botOf(first?.author ?? "", bots) !== null;
+}
+
 function holds(input: PlanInput, target: Target): boolean {
+    const stage = roundStage(parseAttemptId(input.attempt)?.stage);
     return (
         target.kind === "thread" &&
-        parseAttemptId(input.attempt)?.stage === "external-review" &&
-        threadMarker(target.thread.comments[0]?.body ?? "") === null
+        stage !== null &&
+        heldBy(stage, target.thread.comments[0], input.bots)
     );
 }
 
@@ -165,14 +182,16 @@ export function planEntries(input: PlanInput): Result<Planned[]> {
         if (!target.ok) {
             return target;
         }
-        if (target.value.kind === "thread") {
-            taken.add(target.value.thread.id);
+        const thread = target.value.kind === "thread" ? target.value.thread : null;
+        if (thread !== null) {
+            taken.add(thread.id);
         }
+        // A person's decision is final: its thread is resolved even when a review bot started it.
         planned.push({
             entry,
-            published: answeredForQa(entry, published, target.value),
+            published: carriedOut(entry, answeredForQa(entry, published, target.value), thread),
             target: target.value,
-            held: holds(input, target.value),
+            held: entry.decided === undefined && holds(input, target.value),
         });
     }
     return { ok: true, value: planned };

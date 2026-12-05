@@ -4,7 +4,7 @@ import type { ReviewThread } from "../pull-request/port.ts";
 import { planEntries } from "./plan.ts";
 import { unaccountedForQa } from "./qa.ts";
 import { parseFindingsRecord } from "./record.ts";
-import { ATTEMPT, CHANGE, finding, recordText } from "./test-fixtures.ts";
+import { ATTEMPT, CHANGE_DIR, finding, recordText } from "./test-fixtures.ts";
 
 // Spec finding-threads, "A QA resolves the threads addressed to it that it accounts for": a thread
 // carrying `for=qa` is resolved for a refuted entry only when it is "refuted because its scenario
@@ -58,7 +58,8 @@ describe("a QA's refuted entry whose scenario never passed, linked to a thread a
                 entries: [entry],
                 threads: [passedOnThread],
                 files: [],
-                change: CHANGE,
+                changeDir: CHANGE_DIR,
+                bots: [],
             });
             const state = planned.ok ? planned.value[0]?.published.state : undefined;
             expect({ refused, state }).not.toEqual({ refused: false, state: "resolved" });

@@ -30,7 +30,7 @@ function node(
             type: overrides.stateType ?? "triage",
             position: 0,
         },
-        labels: { nodes: [{ name: "bug", color: "#eb5757" }] },
+        labels: [{ name: "bug", color: "#eb5757" }],
     };
 }
 
@@ -39,13 +39,13 @@ describe("linearTracker", () => {
         it("lists issues across all teams with the exact argv", async () => {
             const exec = fakeExec(() => ({
                 ok: true,
-                stdout: JSON.stringify({ nodes: [node({})], pageInfo: {} }),
+                stdout: JSON.stringify([node({})]),
             }));
             const tracker = linearTracker(exec, CONFIG);
             const result = await tracker.listTasks();
 
             expect(exec.calls).toEqual([
-                ["issue", "query", "--all-teams", "--limit", "0", "--json"],
+                ["issue", "query", "--all-teams", "--limit", "all", "--json"],
             ]);
             expect(result).toEqual({
                 ok: true,
@@ -67,26 +67,23 @@ describe("linearTracker", () => {
         it("drops completed, canceled and Duplicate issues, keeping the rest", async () => {
             const exec = fakeExec(() => ({
                 ok: true,
-                stdout: JSON.stringify({
-                    nodes: [
-                        node({ identifier: "DOT-1", stateName: "Done", stateType: "completed" }),
-                        node({ identifier: "DOT-2", stateName: "Canceled", stateType: "canceled" }),
-                        node({
-                            identifier: "DOT-3",
-                            stateName: "Duplicate",
-                            stateType: "unstarted",
-                        }),
-                        node({ identifier: "DOT-4", stateName: "duplicate", stateType: "backlog" }),
-                        node({ identifier: "DOT-5", stateName: "Triage", stateType: "triage" }),
-                        node({ identifier: "DOT-6", stateName: "Backlog", stateType: "backlog" }),
-                        node({
-                            identifier: "DOT-7",
-                            stateName: "In Progress",
-                            stateType: "started",
-                        }),
-                    ],
-                    pageInfo: {},
-                }),
+                stdout: JSON.stringify([
+                    node({ identifier: "DOT-1", stateName: "Done", stateType: "completed" }),
+                    node({ identifier: "DOT-2", stateName: "Canceled", stateType: "canceled" }),
+                    node({
+                        identifier: "DOT-3",
+                        stateName: "Duplicate",
+                        stateType: "unstarted",
+                    }),
+                    node({ identifier: "DOT-4", stateName: "duplicate", stateType: "backlog" }),
+                    node({ identifier: "DOT-5", stateName: "Triage", stateType: "triage" }),
+                    node({ identifier: "DOT-6", stateName: "Backlog", stateType: "backlog" }),
+                    node({
+                        identifier: "DOT-7",
+                        stateName: "In Progress",
+                        stateType: "started",
+                    }),
+                ]),
             }));
             const tracker = linearTracker(exec, CONFIG);
             const result = await tracker.listTasks();
@@ -148,14 +145,14 @@ describe("linearTracker", () => {
         it("reports the wrong shape naming the command and the JSON path", async () => {
             const exec = fakeExec(() => ({
                 ok: true,
-                stdout: JSON.stringify({ nodes: "not-an-array" }),
+                stdout: JSON.stringify({ nodes: [] }),
             }));
             const tracker = linearTracker(exec, CONFIG);
             const result = await tracker.listTasks();
 
             expect(result).toEqual({
                 ok: false,
-                error: "linear issue query --all-teams: output does not match the expected shape: $.nodes must be an array",
+                error: "linear issue query --all-teams: output does not match the expected shape: $ must be an array",
             });
         });
     });
@@ -166,7 +163,7 @@ describe("linearTracker", () => {
             title: "some task",
             description: "the body",
             state: { name: "Triage", color: "#000" },
-            labels: { nodes: [{ name: "bug", color: "#eb5757" }] },
+            labels: [{ name: "bug", color: "#eb5757" }],
         };
 
         function typeReply(type: string): string {
@@ -430,7 +427,7 @@ describe("linearTracker", () => {
         it("returns the bodies oldest first whatever order the CLI prints them in", async () => {
             const exec = fakeExec(() => ({
                 ok: true,
-                stdout: JSON.stringify({ ...comments, nodes: [...comments.nodes].reverse() }),
+                stdout: JSON.stringify([...comments].reverse()),
             }));
             const result = await linearTracker(exec, CONFIG).readComments("DOT-82");
 
@@ -438,7 +435,7 @@ describe("linearTracker", () => {
         });
 
         it("names each comment's author: the user, else the external user or the bot, else none", async () => {
-            const [first, second] = comments.nodes;
+            const [first, second] = comments;
             const nodes = [
                 first,
                 { ...second, user: null, externalUser: { name: "Outside Person" } },
@@ -447,7 +444,7 @@ describe("linearTracker", () => {
             ];
             const exec = fakeExec(() => ({
                 ok: true,
-                stdout: JSON.stringify({ ...comments, nodes }),
+                stdout: JSON.stringify(nodes),
             }));
             const result = await readAuthoredComments(exec, "DOT-82");
 
@@ -462,29 +459,23 @@ describe("linearTracker", () => {
         it("reads an issue without comments as an empty list", async () => {
             const exec = fakeExec(() => ({
                 ok: true,
-                stdout: JSON.stringify({
-                    nodes: [],
-                    pageInfo: { hasNextPage: false, endCursor: null },
-                }),
+                stdout: JSON.stringify([]),
             }));
             const result = await linearTracker(exec, CONFIG).readComments("DOT-82");
 
             expect(result).toEqual({ ok: true, value: [] });
         });
 
-        it("fails rather than return a partial listing when another page exists", async () => {
+        it("fails naming the path when the listing is the old { nodes } object", async () => {
             const exec = fakeExec(() => ({
                 ok: true,
-                stdout: JSON.stringify({
-                    ...comments,
-                    pageInfo: { hasNextPage: true, endCursor: "next" },
-                }),
+                stdout: JSON.stringify({ nodes: comments, pageInfo: { hasNextPage: false } }),
             }));
             const result = await linearTracker(exec, CONFIG).readComments("DOT-82");
 
             expect(result).toEqual({
                 ok: false,
-                error: "linear issue comment list DOT-82: more than one page of comments; the listing would be incomplete",
+                error: "linear issue comment list DOT-82: output does not match the expected shape: $ must be an array",
             });
         });
 
@@ -504,16 +495,13 @@ describe("linearTracker", () => {
         it("reports the wrong shape naming the command and the JSON path", async () => {
             const exec = fakeExec(() => ({
                 ok: true,
-                stdout: JSON.stringify({
-                    nodes: [{ createdAt: "x" }],
-                    pageInfo: { hasNextPage: false },
-                }),
+                stdout: JSON.stringify([{ createdAt: "x" }]),
             }));
             const result = await linearTracker(exec, CONFIG).readComments("DOT-82");
 
             expect(result).toEqual({
                 ok: false,
-                error: "linear issue comment list DOT-82: output does not match the expected shape: $.nodes[0].body must be a string",
+                error: "linear issue comment list DOT-82: output does not match the expected shape: $[0].body must be a string",
             });
         });
     });
@@ -522,19 +510,16 @@ describe("linearTracker", () => {
         it("lists labels with the exact argv, workspace and team scopes", async () => {
             const exec = fakeExec(() => ({
                 ok: true,
-                stdout: JSON.stringify({
-                    nodes: [
-                        { id: "l1", name: "AFK", description: "", color: "#5E6AD2", team: null },
-                        {
-                            id: "l2",
-                            name: "bug",
-                            description: "",
-                            color: "#EB5757",
-                            team: { key: "DOT", name: "Dot" },
-                        },
-                    ],
-                    pageInfo: {},
-                }),
+                stdout: JSON.stringify([
+                    { id: "l1", name: "AFK", description: "", color: "#5E6AD2", team: null },
+                    {
+                        id: "l2",
+                        name: "bug",
+                        description: "",
+                        color: "#EB5757",
+                        team: { key: "DOT", name: "Dot" },
+                    },
+                ]),
             }));
             const tracker = linearTracker(exec, CONFIG);
             const result = await tracker.listLabels();
@@ -552,12 +537,10 @@ describe("linearTracker", () => {
         it("fills the id of a workspace label and of a team label", async () => {
             const exec = fakeExec(() => ({
                 ok: true,
-                stdout: JSON.stringify({
-                    nodes: [
-                        { id: "uuid-1", name: "AFK", color: "#5e6ad2", team: null },
-                        { id: "uuid-2", name: "AFK", color: "#5e6ad2", team: { key: "DOT" } },
-                    ],
-                }),
+                stdout: JSON.stringify([
+                    { id: "uuid-1", name: "AFK", color: "#5e6ad2", team: null },
+                    { id: "uuid-2", name: "AFK", color: "#5e6ad2", team: { key: "DOT" } },
+                ]),
             }));
             const result = await linearTracker(exec, CONFIG).listLabels();
 
@@ -570,9 +553,7 @@ describe("linearTracker", () => {
         it("leaves the id absent when the listing carries none", async () => {
             const exec = fakeExec(() => ({
                 ok: true,
-                stdout: JSON.stringify({
-                    nodes: [{ name: "AFK", color: "#5e6ad2", team: null }],
-                }),
+                stdout: JSON.stringify([{ name: "AFK", color: "#5e6ad2", team: null }]),
             }));
             const result = await linearTracker(exec, CONFIG).listLabels();
 
@@ -585,15 +566,13 @@ describe("linearTracker", () => {
         it("reports an id that is not a string, naming the JSON path", async () => {
             const exec = fakeExec(() => ({
                 ok: true,
-                stdout: JSON.stringify({
-                    nodes: [{ id: 7, name: "AFK", color: "#5e6ad2", team: null }],
-                }),
+                stdout: JSON.stringify([{ id: 7, name: "AFK", color: "#5e6ad2", team: null }]),
             }));
             const result = await linearTracker(exec, CONFIG).listLabels();
 
             expect(result).toEqual({
                 ok: false,
-                error: "linear label list --all: output does not match the expected shape: $.nodes[0].id must be a string",
+                error: "linear label list --all: output does not match the expected shape: $[0].id must be a string",
             });
         });
     });

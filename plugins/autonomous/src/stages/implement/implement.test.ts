@@ -794,6 +794,29 @@ describe("The checks pass before the transition", () => {
     );
 });
 
+describe("The checks pass before the transition: a task for after the merge", () => {
+    const AFTER_MERGE =
+        "A task of the change that can only be done after the merge (a release, a check of the merged result) stays unchecked: finish every other task, then run the transition. Its approval question lists the unchecked tasks, and the human's `Approve` vouches that they are for after the merge (ADR 0012).";
+
+    it("Task for after the merge, HITL: the prompt leaves it unchecked and runs the transition, whose approval question lists it", () => {
+        const text = prompt({ autonomy: "HITL" });
+
+        expect(section(text, "Working with the human \\(HITL\\)")).toContain(AFTER_MERGE);
+        expect(section(text, "Closing")).toContain(
+            "that every task of the change is checked in its `tasks.md`, but a task that can only be done after the merge, which stays unchecked, that nothing is left uncommitted",
+        );
+    });
+
+    it("an AFK prompt keeps every task checked before the transition", () => {
+        const text = prompt({ autonomy: "AFK" });
+
+        expect(text).not.toContain(AFTER_MERGE);
+        expect(section(text, "Closing")).toContain(
+            "that every task of the change is checked in its `tasks.md`, that nothing is left uncommitted",
+        );
+    });
+});
+
 describe("The implementation prompt follows the autonomy", () => {
     it("AFK task: forbids questions to the human and has no review step", () => {
         const text = prompt({ autonomy: "AFK" });
@@ -912,7 +935,7 @@ describe("The implementation closing order", () => {
 
         expect(closing).not.toContain("run it once more");
         expect(closing).toContain(
-            'If it exits non-zero, the transition was refused (for example a task of the change is unchecked or a commit is unpushed) and it asked no question: tell the human what it reported and stop as for "Later".',
+            'If it exits non-zero, the transition was refused (for example an uncommitted change is left or a commit is unpushed) and it asked no question: tell the human what it reported and stop as for "Later".',
         );
         expect(closing).toContain("and leave this session open, so the human can come back to it");
     });

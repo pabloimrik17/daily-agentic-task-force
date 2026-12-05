@@ -19,6 +19,12 @@ export const FIX = "def5678";
 
 export const HOME = "/Users/someone";
 
+// A replay: it ran on REPLAY_HEAD, after FIX changed the behaviour of its scenarios, and replays
+// the QA comment that tested COMMIT.
+export const REPLAY_HEAD = "9f8e7d6";
+
+export const QA_COMMENT_URL = "https://github.com/o/r/pull/7#issuecomment-1";
+
 export function screenshot(overrides: Partial<QaEvidence> = {}): QaEvidence {
     return {
         kind: "image",
@@ -79,6 +85,29 @@ export function qaRecord(overrides: Partial<QaRecord> = {}): QaRecord {
         ...overrides,
     };
 }
+
+// A replayed scenario: it ran on the replay's head, which FIX led to, and names FIX.
+export function replayScenario(id: string, overrides: Partial<QaScenario> = {}): QaScenario {
+    return scenario({
+        id,
+        title: `Replayed scenario ${id}`,
+        ranOn: [REPLAY_HEAD],
+        evidence: [screenshot({ path: `evidence/${id}.png`, commit: REPLAY_HEAD, role: "after" })],
+        changedBy: [FIX],
+        ...overrides,
+    });
+}
+
+export function replayRecord(overrides: Partial<QaRecord> = {}): QaRecord {
+    return qaRecord({
+        commit: REPLAY_HEAD,
+        scenarios: [replayScenario("s2"), replayScenario("s5")],
+        replays: { comment: QA_COMMENT_URL, commit: COMMIT },
+        ...overrides,
+    });
+}
+
+export const REPLAY_FILES = { "evidence/s2.png": 1000, "evidence/s5.png": 2000 };
 
 export const FILE = "/state/attempts/x/qa.json";
 

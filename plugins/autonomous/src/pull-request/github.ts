@@ -192,7 +192,7 @@ function onPullRequest(selection: string): string {
 }
 
 const COMMENTS_FIELDS =
-    "pageInfo { hasNextPage endCursor } nodes { id body url author { login } createdAt }";
+    "pageInfo { hasNextPage endCursor } nodes { id body url author { login } authorAssociation createdAt }";
 
 const THREADS_QUERY = `query ReviewThreads(${PULL_REQUEST_VARIABLES}, $after: String) {
   ${onPullRequest(`reviewThreads(first: 100, after: $after) {
@@ -374,6 +374,13 @@ async function collect<T>(
     return { ok: true, value: all };
 }
 
+// GitHub's `authorAssociation`; left out when absent, which reads as untrusted (src/trust.ts).
+function association(json: Json, path: string): { association?: string } {
+    return json.authorAssociation === undefined
+        ? {}
+        : { association: string(json, "authorAssociation", path) };
+}
+
 function readComment(value: unknown, path: string): ThreadComment {
     const json = object(value, path);
     const author = json.author === null ? null : object(json.author, `${path}.author`);
@@ -382,6 +389,7 @@ function readComment(value: unknown, path: string): ThreadComment {
         body: string(json, "body", path),
         url: string(json, "url", path),
         author: author === null ? "" : string(author, "login", `${path}.author`),
+        ...association(json, path),
         createdAt: string(json, "createdAt", path),
     };
 }
@@ -591,7 +599,7 @@ const STATE_QUERY = `query PullRequestState(${PULL_REQUEST_VARIABLES}) {
 const REVIEWS_QUERY = `query Reviews(${PULL_REQUEST_VARIABLES}, $after: String) {
   ${onPullRequest(`reviews(first: 100, after: $after) {
     pageInfo { hasNextPage endCursor }
-    nodes { id author { login } state commit { oid } body url }
+    nodes { id author { login } authorAssociation state commit { oid } body url }
   }`)}
 }`;
 
@@ -631,6 +639,7 @@ function readReview(value: unknown, path: string): Review {
     return {
         id: string(json, "id", path),
         author: author === null ? "" : string(author, "login", `${path}.author`),
+        ...association(json, path),
         state: string(json, "state", path),
         commit: commit === null ? null : string(commit, "oid", `${path}.commit`),
         body: string(json, "body", path),

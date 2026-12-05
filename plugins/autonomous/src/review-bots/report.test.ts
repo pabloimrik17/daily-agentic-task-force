@@ -369,6 +369,43 @@ describe("Rounds are counted from the pull request", () => {
         ];
         expect(fixedRounds(threads)).toBe(1);
     });
+
+    // A reply of `stage`'s attempt `n` with the resolution state `state`, and `extra` markers.
+    const roundReply = (stage: string, n: number, state: string, extra = "") =>
+        `Status: ${state}\n${renderMarker({ kind: "resolution", attempt: `linear:DOT-7:${stage}:${n}`, finding: `f${n}`, state })}${extra}`;
+
+    it("Wrap-up after three external review rounds: no wrap-up round has pushed fixes, and the next is round 1", () => {
+        const threads = [1, 2, 3].map((n) =>
+            thread([
+                comment("coderabbitai", FIRST_LINES.coderabbitMajor),
+                comment("someone", roundReply("external-review", n, "fixed")),
+            ]),
+        );
+        expect(fixedRounds(threads, "wrap-up")).toBe(0);
+        expect(fixedRounds(threads, "external-review")).toBe(3);
+    });
+
+    it("Round that only answered or asked: wrap-up attempt 2 answered and put two decisions, so one wrap-up round has pushed fixes", () => {
+        const decision = (finding: string) =>
+            renderMarker({ kind: "decision", attempt: "linear:DOT-7:wrap-up:2", finding });
+        const opened = `issue (blocking): main failed\n\nStatus: asked\n${renderMarker({ kind: "finding", attempt: "linear:DOT-7:wrap-up:2", finding: "f9" })}\n${decision("f9")}`;
+        const threads = [
+            thread([
+                comment("greptile-apps", "**P1** It loops."),
+                comment("someone", roundReply("wrap-up", 1, "fixed")),
+            ]),
+            thread([
+                comment("pullfrog", "Bound it."),
+                comment("someone", roundReply("wrap-up", 2, "none")),
+            ]),
+            thread([
+                comment("coderabbitai", FIRST_LINES.coderabbitMinor),
+                comment("someone", roundReply("wrap-up", 2, "asked", `\n${decision("f2")}`)),
+            ]),
+            thread([comment("someone", opened)]),
+        ];
+        expect(fixedRounds(threads, "wrap-up")).toBe(1);
+    });
 });
 
 describe("A quiet report", () => {

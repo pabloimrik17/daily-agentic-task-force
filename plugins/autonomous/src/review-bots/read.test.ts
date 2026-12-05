@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { PullRequests } from "../pull-request/port.ts";
-import { readExternalReview } from "./read.ts";
+import { readExternalReview, readWrapUp } from "./read.ts";
 import {
     ALL_PASSED,
     COMMITTED_AT,
@@ -109,6 +109,33 @@ describe("readExternalReview", () => {
         expect(await readExternalReview(noRuns, 7, CONFIG, NOW)).toEqual({
             ok: false,
             error: "cannot read the check runs of pull request #7: rate limit",
+        });
+    });
+});
+
+describe("readWrapUp", () => {
+    it("reads what external review reads, and builds the wrap-up report with the merge state", async () => {
+        const calls: string[] = [];
+        const stranger = thread([comment("mallory", "Hi.", COMMITTED_AT, "NONE")]);
+        const port = fakePullRequests(
+            {
+                state: () =>
+                    Promise.resolve({ ok: true, value: prState({ mergeStateStatus: "DIRTY" }) }),
+                threads: () => Promise.resolve({ ok: true, value: [stranger] }),
+            },
+            calls,
+        );
+        const read = await readWrapUp(port, 7, CONFIG, NOW);
+        expect(calls).toEqual(["state 7", `checkRuns ${HEAD}`, "threads 7", "reviews 7"]);
+        expect(read.ok && read.value).toMatchObject({
+            number: 7,
+            head: HEAD,
+            settled: { settled: true },
+            report: {
+                conflict: "DIRTY",
+                leftOut: [{ id: stranger.id, url: stranger.comments[0]?.url }],
+                quiet: false,
+            },
         });
     });
 });

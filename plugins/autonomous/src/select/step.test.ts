@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -48,7 +48,26 @@ afterEach(async () => {
     vi.restoreAllMocks();
     await workspace.remove();
 });
-import type { SelectData } from "./types.ts";
+import type { SelectData, StageName } from "./types.ts";
+
+// Every declared stage is supported, so a test of a stage this
+// build does not support names it here, for that test alone.
+const unsupported = vi.hoisted(() => new Set<string>());
+
+vi.mock("./stage.ts", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("./stage.ts")>();
+    return {
+        ...actual,
+        isSupported: (stage: StageName) => !unsupported.has(stage) && actual.isSupported(stage),
+    };
+});
+
+function notSupported(stage: StageName): void {
+    unsupported.add(stage);
+    onTestFinished(() => {
+        unsupported.delete(stage);
+    });
+}
 
 const EMPTY: SelectData = {
     machineScope: null,
@@ -180,7 +199,7 @@ describe("select: reading the tasks again", () => {
             tier: "code",
             outcome: "not-evaluable",
             reasons: ["linear: linear issue view DOT-1: linear failed: boom"],
-            data: { ...EMPTY, machineScope: "personal", notEvaluated: GITHUB_NOTE },
+            data: { ...EMPTY, machineScope: "personal", noLoop: [], notEvaluated: GITHUB_NOTE },
         });
     });
 
@@ -262,6 +281,7 @@ describe("select: reading the tasks again", () => {
 
 describe("select: outcome", () => {
     it("waits with exit 2 and a count per reason when three are unsupported and one is taken", async () => {
+        notSupported("wrap-up");
         const calls: string[] = [];
         const result = await selectStep.run(
             selectContext({
@@ -577,7 +597,7 @@ describe("select: JSON data", () => {
                     id: "B-1",
                     title: "Task B-1",
                     reason: "classification",
-                    detail: null,
+                    detail: "scope",
                     stuck: false,
                     scope: null,
                 },
@@ -586,7 +606,7 @@ describe("select: JSON data", () => {
                     id: "B-2",
                     title: "Task B-2",
                     reason: "blocked",
-                    detail: null,
+                    detail: "B-9",
                     stuck: false,
                     scope: "work",
                 },
@@ -595,12 +615,13 @@ describe("select: JSON data", () => {
                     id: "DOT-4",
                     title: "Task DOT-4",
                     reason: "split",
-                    detail: null,
+                    detail: "linear:DOT-5",
                     stuck: false,
                     scope: "personal",
                 },
             ],
             readyToClose: [],
+            noLoop: [],
             notEvaluated: GITHUB_NOTE,
             comparison: null,
             unreadable: null,
@@ -1502,5 +1523,284 @@ describe("select: a ready-to-merge task", () => {
 
         expect(result.outcome).toBe("not-evaluable");
         expect(result.reasons[0]).toContain("gh: rate limited");
+    });
+});
+
+// Spec work-selection, "Tasks that carry no-loop in the step's data", "A merged no-loop task is
+// finished" and the runner's side of "Who sets the no-loop label".
+describe("select: a no-loop task", () => {
+    const kept: string[] = [];
+    const MERGED = {
+        number: 12,
+        url: "https://example.test/pull/12",
+        title: "Build",
+        state: "MERGED",
+    } as const;
+    const LABELS = ["personal", "HITL", "ready-to-merge", "no-loop"];
+
+    afterEach(() => {
+        for (const directory of kept.splice(0)) {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    });
+
+    const choosing = () =>
+        fakeSelection((request) => ({
+            ok: true,
+            answer: {
+                source: "linear",
+                id: request.candidates[0]!.task.id,
+                explanation: "only one",
+                exception: null,
+            },
+        }));
+
+    async function runMerging(
+        calls: string[],
+        options: {
+            facts?: PullRequestFacts;
+            apply?: boolean;
+            blockedBy?: string[];
+            others?: ReturnType<typeof workTask>[];
+        } = {},
+    ) {
+        const state = await readyToMergeState({ source: "linear", id: "DOT-7" });
+        kept.push(state);
+        const merging = workTask("linear", "DOT-7", LABELS, { blockedBy: options.blockedBy ?? [] });
+        return selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: [locatedReader("linear", [merging, ...(options.others ?? [])], calls)],
+                pullRequests: fakePullRequests(calls, options.facts ?? { any: null }),
+                trackers: closingTrackers(calls, "DOT-7", LABELS),
+                state,
+                args: options.apply === true ? { apply: true } : {},
+                selection: choosing(),
+            }),
+        );
+    }
+
+    it("Two tasks that carry no-loop: the data lists both, one excluded as no-loop, the other as taken", async () => {
+        const calls: string[] = [];
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: [
+                    locatedReader(
+                        "beads",
+                        [
+                            workTask("beads", "B-1", [
+                                "personal",
+                                "AFK",
+                                "implement",
+                                "taken",
+                                "no-loop",
+                            ]),
+                        ],
+                        calls,
+                    ),
+                    locatedReader(
+                        "linear",
+                        [
+                            workTask("linear", "DOT-1", [
+                                "personal",
+                                "AFK",
+                                "implement",
+                                "no-loop",
+                            ]),
+                            workTask("linear", "DOT-2", ["personal", "AFK", "implement"]),
+                        ],
+                        calls,
+                    ),
+                ],
+                selection: choosing(),
+                args: { json: true },
+            }),
+        );
+        const data = JSON.parse(JSON.stringify(result.data)) as SelectData;
+
+        expect(data.noLoop).toEqual([
+            { source: "beads", id: "B-1", title: "Task B-1" },
+            { source: "linear", id: "DOT-1", title: "Task DOT-1" },
+        ]);
+        expect(data.excluded.map(({ id, reason }) => [id, reason])).toEqual([
+            ["B-1", "taken"],
+            ["DOT-1", "no-loop"],
+        ]);
+        expect(data.selected).toMatchObject({ id: "DOT-2" });
+        expect(calls).not.toContain("linear:detail:DOT-1");
+    });
+
+    it("lists the tasks of every scope, a closed task not", async () => {
+        const calls: string[] = [];
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: [
+                    locatedReader(
+                        "linear",
+                        [
+                            workTask("linear", "DOT-1", ["work", "AFK", "implement", "no-loop"]),
+                            workTask("linear", "DOT-2", [
+                                "personal",
+                                "HITL",
+                                "proposal",
+                                "no-loop",
+                            ]),
+                            workTask(
+                                "linear",
+                                "DOT-3",
+                                ["personal", "HITL", "proposal", "no-loop"],
+                                {
+                                    closed: true,
+                                },
+                            ),
+                        ],
+                        calls,
+                    ),
+                ],
+                selection: choosing(),
+            }),
+        );
+
+        expect(result.data.noLoop?.map(({ id }) => id)).toEqual(["DOT-1", "DOT-2"]);
+        expect(result.outcome).toBe("wait");
+        expect(result.reasons).toEqual(["2 no-loop"]);
+    });
+
+    it("carries the tasks when a later read fails and the step is not evaluable", async () => {
+        const calls: string[] = [];
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: [
+                    locatedReader(
+                        "linear",
+                        [
+                            workTask("linear", "DOT-1", [
+                                "personal",
+                                "AFK",
+                                "implement",
+                                "no-loop",
+                            ]),
+                            workTask("linear", "DOT-2", ["personal", "AFK", "implement"]),
+                        ],
+                        calls,
+                        { detailErrors: { "DOT-2": "linear issue view failed" } },
+                    ),
+                ],
+                selection: choosing(),
+            }),
+        );
+
+        expect(result.outcome).toBe("not-evaluable");
+        expect(result.data.noLoop).toEqual([
+            { source: "linear", id: "DOT-1", title: "Task DOT-1" },
+        ]);
+    });
+
+    it("is empty when no task carries the label", async () => {
+        const calls: string[] = [];
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: [
+                    locatedReader(
+                        "linear",
+                        [workTask("linear", "DOT-1", ["personal", "AFK", "implement"])],
+                        calls,
+                    ),
+                ],
+                selection: choosing(),
+            }),
+        );
+
+        expect(result.data.noLoop).toEqual([]);
+    });
+
+    it("Merged by hand while it carries no-loop: with --apply it is closed and loses ready-to-merge, and no-loop stays", async () => {
+        const calls: string[] = [];
+        const result = await runMerging(calls, { facts: { any: MERGED }, apply: true });
+
+        expect(result.data.excluded).toMatchObject([{ id: "DOT-7", reason: "merged" }]);
+        expect(result.data.noLoop).toEqual([
+            { source: "linear", id: "DOT-7", title: "Task DOT-7" },
+        ]);
+        expect(result.data.selected).toBeNull();
+        expect(calls).toContain("linear:closeTask:DOT-7");
+        expect(calls).toContain("linear:removeLabel:DOT-7:ready-to-merge");
+        expect(calls.filter((call) => call.includes("no-loop"))).toEqual([]);
+    });
+
+    it("Merged by hand, run without apply: it is excluded as merged and nothing is written", async () => {
+        const calls: string[] = [];
+        const result = await runMerging(calls, { facts: { any: MERGED } });
+
+        expect(result.reasons).toEqual(["1 merged"]);
+        expect(result.data.excluded).toMatchObject([{ id: "DOT-7", reason: "merged" }]);
+        expect(calls.filter((call) => /^linear:(?:close|add|remove)/.test(call))).toEqual([]);
+    });
+
+    it("Merged by hand while blocked: it is excluded as no-loop and not finished", async () => {
+        const calls: string[] = [];
+        const result = await runMerging(calls, {
+            facts: { any: MERGED },
+            apply: true,
+            blockedBy: ["DOT-1"],
+        });
+
+        expect(result.data.excluded).toMatchObject([{ id: "DOT-7", reason: "no-loop" }]);
+        expect(calls.filter((call) => /^linear:(?:close|add|remove)/.test(call))).toEqual([]);
+        expect(calls.filter((call) => call.startsWith("pr "))).toEqual([]);
+    });
+
+    it("Not merged while it carries no-loop: it is excluded as no-loop and nothing is written", async () => {
+        const calls: string[] = [];
+        const result = await runMerging(calls, { apply: true });
+
+        expect(result.data.excluded).toMatchObject([{ id: "DOT-7", reason: "no-loop" }]);
+        expect(result.data.selected).toBeNull();
+        expect(calls.filter((call) => /^linear:(?:close|add|remove)/.test(call))).toEqual([]);
+    });
+
+    it("A lookup that fails for a no-loop task in ready-to-merge makes the step not evaluable", async () => {
+        const result = await runMerging([], { facts: { any: "gh: rate limited" } });
+
+        expect(result.outcome).toBe("not-evaluable");
+        expect(result.reasons[0]).toContain("gh: rate limited");
+    });
+
+    it("No-loop task in external-review: it is excluded as no-loop and its pull request is not read", async () => {
+        const calls: string[] = [];
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: [
+                    locatedReader(
+                        "linear",
+                        [
+                            workTask("linear", "DOT-9", [
+                                "personal",
+                                "AFK",
+                                "external-review",
+                                "no-loop",
+                            ]),
+                        ],
+                        calls,
+                    ),
+                ],
+                pullRequests: fakePullRequests(calls, {}),
+                selection: choosing(),
+            }),
+        );
+
+        expect(result.data.excluded).toMatchObject([{ id: "DOT-9", reason: "no-loop" }]);
+        expect(calls.filter((call) => call.startsWith("pr "))).toEqual([]);
     });
 });

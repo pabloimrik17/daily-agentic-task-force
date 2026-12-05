@@ -7,13 +7,13 @@ import { type Marker, parseMarkers, threadMarker } from "../publish/markers.ts";
 import type { Severity } from "../review-team/types.ts";
 import { locationOf } from "../stages/code-review/threads.ts";
 import type { PullRequestChecks } from "./classify.ts";
-import { botOf, externalReviewReply } from "./identify.ts";
+import { botOf, externalReviewReply, type RoundStage } from "./identify.ts";
 import { botSeverity, humanSeverity } from "./severity.ts";
 import type { ReviewBot } from "./types.ts";
 
 const STAGE = "external-review";
 
-interface ThreadLink {
+export interface ThreadLink {
     id: string; // GraphQL node id, what a record entry's `thread` names
     url: string;
 }
@@ -86,11 +86,11 @@ export interface ReportInput {
     bots: readonly ReviewBot[];
 }
 
-function quoted({ author, url, createdAt, body }: ThreadComment): QuotedComment {
+export function quoted({ author, url, createdAt, body }: ThreadComment): QuotedComment {
     return { author, url, createdAt, body };
 }
 
-function linkOf(thread: ReviewThread): ThreadLink {
+export function linkOf(thread: ReviewThread): ThreadLink {
     return { id: thread.id, url: thread.comments[0]?.url ?? "" };
 }
 
@@ -222,7 +222,7 @@ function sortThreads(threads: readonly ReviewThread[], bots: readonly ReviewBot[
     return result;
 }
 
-function failedCheck({ name, title, summary, url }: CheckRun): CheckFinding {
+export function failedCheck({ name, title, summary, url }: CheckRun): CheckFinding {
     return { reporter: "ci", severity: "CRITICAL", name, title, summary, url };
 }
 
@@ -237,20 +237,22 @@ function bodiesOf(input: ReportInput): ReviewBody[] {
 
 const FIXED_STATUS = /^Status: fixed in /mu;
 
-function fixedAttempt(marker: Marker, body: string): string | null {
-    if (marker.kind === "review" || parseAttemptId(marker.attempt)?.stage !== STAGE) {
+// A decision put to the person fixes nothing, so a round that only asked pushed no fix.
+function fixedAttempt(marker: Marker, body: string, stage: RoundStage): string | null {
+    const skipped = marker.kind === "review" || marker.kind === "decision";
+    if (skipped || parseAttemptId(marker.attempt)?.stage !== stage) {
         return null;
     }
     const fixed = marker.kind === "resolution" ? marker.state === "fixed" : FIXED_STATUS.test(body);
     return fixed ? marker.attempt : null;
 }
 
-// Distinct attempts, never an attempt's number: a discarded attempt raises it without a round.
-export function fixedRounds(threads: readonly ReviewThread[]): number {
+// Distinct attempts of `stage`, never an attempt's number: a discarded attempt raises it without a round.
+export function fixedRounds(threads: readonly ReviewThread[], stage: RoundStage = STAGE): number {
     const attempts = new Set<string>();
     for (const { body } of threads.flatMap(({ comments }) => comments)) {
         for (const marker of parseMarkers(body)) {
-            const attempt = fixedAttempt(marker, body);
+            const attempt = fixedAttempt(marker, body, stage);
             if (attempt !== null) {
                 attempts.add(attempt);
             }

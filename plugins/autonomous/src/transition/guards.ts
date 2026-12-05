@@ -1,6 +1,3 @@
-// Spec autonomous-run, "Leaving implement/verify/code-review needs the work finished", "Leaving
-// qa needs the work finished and a current QA comment" and "Leaving external-review needs a quiet
-// round"; designs D6, D13, and D14 of add-external-review-stage, and D6 of add-qa-stage.
 // Every reason that holds comes back, so one run tells the human all there is to finish.
 
 import { access } from "node:fs/promises";
@@ -13,7 +10,9 @@ import {
 } from "../attempts/record.ts";
 import { listRecords } from "../attempts/state.ts";
 import type { Exec } from "../exec.ts";
+import type { AutonomyLabel } from "../label-contract/contract.ts";
 import { plural } from "../label-triage/render.ts";
+import { mergeGuards } from "../merge/guards.ts";
 import type {
     CheckRun,
     PullRequests,
@@ -23,8 +22,17 @@ import type {
 import type { Result } from "../result.ts";
 import { type PullRequestChecks, pullRequestChecks } from "../review-bots/classify.ts";
 import type { ReviewBot } from "../review-bots/types.ts";
-import { findBranchChange } from "../stages/openspec-change.ts";
-import { uncommentedReasons, unpublishedReasons } from "./receipt.ts";
+import {
+    type BranchChange,
+    findBranchChange,
+    readBranchChange,
+} from "../stages/openspec-change.ts";
+import {
+    type HeadOf,
+    quietBeforeHeadReasons,
+    uncommentedReasons,
+    unpublishedReasons,
+} from "./receipt.ts";
 import { type TransitionStage, transitionRow } from "./table.ts";
 
 export interface GuardTools {
@@ -49,12 +57,15 @@ interface TaskCount {
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-// The reasons that stop a task leaving the stage; none for a stage the table does not guard.
+// The reasons that stop a task leaving the stage; none for a stage the table does not guard. An
+// unchecked task is one only for an AFK task: the approval question of a HITL task lists it
+// instead, see `uncheckedOnLeaving`.
 export async function guardsOnLeaving(
     from: TransitionStage,
     ref: TaskRef,
     state: string,
     tools: GuardTools,
+    autonomy: AutonomyLabel = "AFK",
 ): Promise<string[]> {
     if (!transitionRow(from).guarded) {
         return [];
@@ -63,7 +74,7 @@ export async function guardsOnLeaving(
     if (!found.ok) {
         return [found.error];
     }
-    const work = await workGuards(found.value, tools);
+    const work = await workGuards(from, found.value, tools, autonomy);
     return [...work, ...(await stageGuards(from, found.value, ref, state, tools))];
 }
 
@@ -76,39 +87,128 @@ async function stageGuards(
     tools: GuardTools,
 ): Promise<string[]> {
     if (from === "external-review") {
-        return roundGuards(workspace, ref, state, tools);
+        return roundGuards(from, workspace, ref, state, tools);
     }
     if (from === "qa") {
-        const uncommented = await uncommentedReasons(state, ref);
-        return uncommented.ok ? uncommented.value : [uncommented.error];
+        return reasonsOf(await uncommentedReasons(state, ref, from));
     }
-    return [];
+    return from === "wrap-up" ? wrapUpGuards(workspace, ref, state, tools) : [];
 }
 
-async function workGuards(
+const reasonsOf = (read: Result<string[]>) => (read.ok ? read.value : [read.error]);
+
+// The merge guards of ready to merge are called directly, as the merge question's module imports
+// these guards. They read the checks, so the quiet round's own check reading is not repeated.
+async function wrapUpGuards(
+    workspace: AttemptWorkspace,
+    ref: TaskRef,
+    state: string,
+    tools: GuardTools,
+): Promise<string[]> {
+    const headOf = openHead(tools.pullRequests(workspace.path));
+    return [
+        ...reasonsOf(await unpublishedReasons(state, ref, "wrap-up", true)),
+        ...reasonsOf(await quietBeforeHeadReasons(state, ref, "wrap-up", headOf)),
+        ...reasonsOf(await uncommentedReasons(state, ref, "wrap-up")),
+        ...(await mergeReasons(workspace, tools)),
+    ];
+}
+
+// A pull request already merged has no head left to review, as `mergeReasons` passes it.
+const openHead =
+    (pullRequests: PullRequests): HeadOf =>
+    async (number) => {
+        const read = await pullRequests.state(number);
+        if (!read.ok) {
+            return {
+                ok: false,
+                error: `cannot read the state of pull request #${number}: ${read.error}`,
+            };
+        }
+        return { ok: true, value: read.value.state === "OPEN" ? read.value.head : null };
+    };
+
+// A pull request already merged passes: ready to merge finishes such a task.
+async function mergeReasons(
     { path, branch }: AttemptWorkspace,
     tools: GuardTools,
 ): Promise<string[]> {
+    const guards = await mergeGuards(tools.pullRequests(path), branch, tools.bots);
+    if (guards.outcome === "unreadable") {
+        return [`the merge guards of ready to merge cannot be read: ${guards.reason}`];
+    }
+    return guards.outcome === "failed" ? [guards.reason] : [];
+}
+
+// The text of each unchecked task of the branch's change, for the approval question of a HITL task
+// none for a stage the table does not guard. Called once the guards hold, so the workspace and the
+// pushed branch exist.
+export async function uncheckedOnLeaving(
+    from: TransitionStage,
+    ref: TaskRef,
+    state: string,
+    tools: GuardTools,
+): Promise<Result<string[]>> {
+    if (!transitionRow(from).guarded) {
+        return { ok: true, value: [] };
+    }
+    const found = await workspaceOf(state, ref);
+    if (!found.ok) {
+        return found;
+    }
+    const read = await readChange(found.value, tools);
+    return read.ok ? { ok: true, value: read.value.change?.unchecked ?? [] } : read;
+}
+
+// The one change the branch adds, active or archived, with the default branch it was compared with.
+async function readChange(
+    { path, branch }: AttemptWorkspace,
+    tools: GuardTools,
+): Promise<Result<{ base: string; change: BranchChange | null }>> {
+    const base = await defaultBase(path, tools);
+    if (!base.ok) {
+        return base;
+    }
+    const lookup = { directory: path, base: base.value, ref: branch };
+    const change = await readBranchChange(tools.git, lookup);
+    return change.ok
+        ? { ok: true, value: { base: base.value, change: change.value } }
+        : { ok: false, error: change.error };
+}
+
+async function defaultBase(path: string, tools: GuardTools): Promise<Result<string>> {
+    const base = await tools.pullRequests(path).defaultBranch();
+    return base.ok ? base : { ok: false, error: `reading the default branch: ${base.error}` };
+}
+
+async function workGuards(
+    from: TransitionStage,
+    workspace: AttemptWorkspace,
+    tools: GuardTools,
+    autonomy: AutonomyLabel,
+): Promise<string[]> {
+    const { path, branch } = workspace;
     // Pruned, so a deleted remote branch cannot pass the unpushed check through a stale ref.
     const fetched = await tools.git(["-C", path, "fetch", "--prune", "origin"]);
     const reasons = [
         fetched.ok ? null : `fetching origin in the workspace: ${fetched.error}`,
-        await uncheckedTasks(path, tools),
+        await changeReason(from, workspace, tools, autonomy),
         await uncommittedChanges(path, tools.git),
         await unpushedCommits(path, branch, tools.git),
     ];
     return reasons.filter((reason) => reason !== null);
 }
 
-// D14: the open attempt's publish receipt is current and a quiet round's, and every check of the
-// head commit has ended without failing.
+// D14: the open attempt of the round's stage has a current publish receipt of a quiet round,
+// and every check of the head commit has ended without failing.
 async function roundGuards(
+    stage: TransitionStage,
     workspace: AttemptWorkspace,
     ref: TaskRef,
     state: string,
     tools: GuardTools,
 ): Promise<string[]> {
-    const unpublished = await unpublishedReasons(state, ref, "external-review", true);
+    const unpublished = await unpublishedReasons(state, ref, stage, true);
     const read = await readChecks(workspace, tools);
     const sha = read.ok ? read.value.state.head.sha : "";
     const checks = read.ok
@@ -186,10 +286,47 @@ export async function workspaceOf(state: string, ref: TaskRef): Promise<Result<A
     return { ok: true, value: workspace };
 }
 
-async function uncheckedTasks(path: string, tools: GuardTools): Promise<string | null> {
-    const base = await tools.pullRequests(path).defaultBranch();
+// Only wrap-up archives: a task leaving it has its change read
+// active or archived, and an unchecked task does not refuse it, but a change every task of which is
+// checked must be archived. The other stages need one active change.
+function changeReason(
+    from: TransitionStage,
+    workspace: AttemptWorkspace,
+    tools: GuardTools,
+    autonomy: AutonomyLabel,
+): Promise<string | null> {
+    return from === "wrap-up"
+        ? wrapUpChange(workspace, tools)
+        : uncheckedTasks(workspace.path, tools, autonomy);
+}
+
+async function wrapUpChange(
+    workspace: AttemptWorkspace,
+    tools: GuardTools,
+): Promise<string | null> {
+    const read = await readChange(workspace, tools);
+    if (!read.ok) {
+        return read.error;
+    }
+    const { base, change } = read.value;
+    if (change === null) {
+        return `${workspace.branch} adds no OpenSpec change under openspec/changes/, active or archived, compared with origin/${base}`;
+    }
+    return change.archived || change.unchecked.length > 0
+        ? null
+        : `the change ${change.name} is not archived, and every task of it is checked; archive it with openspec archive before leaving wrap-up`;
+}
+
+// The change is read whatever the autonomy, so a branch with no change is refused; its unchecked
+// tasks refuse an AFK task only.
+async function uncheckedTasks(
+    path: string,
+    tools: GuardTools,
+    autonomy: AutonomyLabel,
+): Promise<string | null> {
+    const base = await defaultBase(path, tools);
     if (!base.ok) {
-        return `reading the default branch: ${base.error}`;
+        return base.error;
     }
     const change = await findBranchChange(tools.git, {
         directory: path,
@@ -208,7 +345,7 @@ async function uncheckedTasks(path: string, tools: GuardTools): Promise<string |
         return counted.error;
     }
     const { completed, total } = counted.value;
-    return completed < total
+    return autonomy === "AFK" && completed < total
         ? `the change ${change.value} has ${total - completed} of ${plural(total, "task")} unchecked`
         : null;
 }
