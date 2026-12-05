@@ -76,7 +76,7 @@ function parseShow(value: unknown): Observed {
     };
 }
 
-function parseList(value: unknown): (ListedSession & { path: string })[] {
+function parseList(value: unknown): (ListedSession & { title: string; path: string })[] {
     return array(value, "$").map((item, index) => {
         const entry = object(item, `$[${index}]`);
         return {
@@ -233,7 +233,7 @@ async function find(
     const found: ListedSession[] = [];
     for (const { id, title: entryTitle, path: entryPath } of listed.value) {
         if (entryTitle === title && (await canonical(entryPath)) === target) {
-            found.push({ id, title: entryTitle });
+            found.push({ id });
         }
     }
     return { ok: true, value: found };

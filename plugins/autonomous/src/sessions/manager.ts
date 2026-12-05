@@ -33,7 +33,6 @@ export interface Observed {
 // A recovery candidate of a pending attempt, as its manager found it (design D3).
 export interface ListedSession {
     id: string;
-    title: string;
 }
 
 // What a pending attempt's recovery knows about the session it may have created.

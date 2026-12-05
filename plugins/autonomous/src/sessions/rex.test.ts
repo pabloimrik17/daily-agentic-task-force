@@ -851,7 +851,7 @@ describe("rexManager", () => {
                     title: SPEC.title,
                     attempt: SPEC.attempt,
                 }),
-            ).toEqual({ ok: true, value: [{ id: BLOCK, title: SPEC.attempt }] });
+            ).toEqual({ ok: true, value: [{ id: BLOCK }] });
         });
 
         it("finds both terminals labelled twice", async () => {
@@ -869,10 +869,7 @@ describe("rexManager", () => {
                 }),
             ).toEqual({
                 ok: true,
-                value: [
-                    { id: BLOCK, title: SPEC.attempt },
-                    { id: other, title: SPEC.attempt },
-                ],
+                value: [{ id: BLOCK }, { id: other }],
             });
         });
 

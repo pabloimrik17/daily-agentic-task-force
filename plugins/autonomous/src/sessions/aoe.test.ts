@@ -391,10 +391,7 @@ describe("aoeManager", () => {
 
             expect(result).toEqual({
                 ok: true,
-                value: [
-                    { id: "1111111111111111", title: "auto 🧪 Fixture (X-1)" },
-                    { id: "4444444444444444", title: "auto 🧪 Fixture (X-1)" },
-                ],
+                value: [{ id: "1111111111111111" }, { id: "4444444444444444" }],
             });
             expect(exec.calls).toEqual([["list", "--json"]]);
         });
@@ -410,7 +407,7 @@ describe("aoeManager", () => {
                 }),
             ).toEqual({
                 ok: true,
-                value: [{ id: "336c83018fca4d13", title: "auto 🧪 Fixture (X-1)" }],
+                value: [{ id: "336c83018fca4d13" }],
             });
         });
 

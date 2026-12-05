@@ -457,12 +457,12 @@ async function start(exec: Exec, agent: Agent, clock: Clock, id: string): Promis
     return confirmed.ok ? awaitAgent(exec, agent, clock, id) : confirmed;
 }
 
-function target(value: unknown, path: string): ListedSession {
+function target(value: unknown, path: string): ListedSession & { label: string } {
     const entry = object(value, path);
-    return { id: string(entry, "block_id", path), title: string(entry, "label", path) };
+    return { id: string(entry, "block_id", path), label: string(entry, "label", path) };
 }
 
-function parseTargets(value: unknown): ListedSession[] {
+function parseTargets(value: unknown): (ListedSession & { label: string })[] {
     return array(object(value, "$").results, "$.results").flatMap((item, index) => {
         const path = `$.results[${index}]`;
         const result = object(item, path);
@@ -493,7 +493,10 @@ async function find(exec: Exec, { attempt }: SessionQuery): Promise<Result<Liste
     if (!resolved.ok) {
         return resolved;
     }
-    return { ok: true, value: resolved.value.filter(({ title }) => title === attempt) };
+    return {
+        ok: true,
+        value: resolved.value.filter(({ label }) => label === attempt).map(({ id }) => ({ id })),
+    };
 }
 
 // The last `lines` lines of the screen and scrollback, ending with a newline as Rex prints it.
