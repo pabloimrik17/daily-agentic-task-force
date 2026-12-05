@@ -598,7 +598,7 @@ describe("launch: a grill-me unit", () => {
             config: {
                 ...config(),
                 workspace: { root },
-                sessions: { tool, profile: null, binary: null },
+                sessions: { tool, manager: "aoe", profile: null, binary: null },
             },
             results: supplied ? [] : [selected],
             args: supplied

@@ -667,7 +667,7 @@ describe("launch: stage prerequisites", () => {
                 config: {
                     ...config(),
                     workspace: { root },
-                    sessions: { tool: "codex", profile: null, binary: null },
+                    sessions: { tool: "codex", manager: "aoe", profile: null, binary: null },
                 },
             },
         });
@@ -1161,7 +1161,12 @@ describe("launch: session creation arguments", () => {
                 config: {
                     ...config(),
                     workspace: { root },
-                    sessions: { tool: "codex", profile: "work", binary: "/usr/local/bin/cx" },
+                    sessions: {
+                        tool: "codex",
+                        manager: "aoe",
+                        profile: "work",
+                        binary: "/usr/local/bin/cx",
+                    },
                 },
             },
             sessions: {

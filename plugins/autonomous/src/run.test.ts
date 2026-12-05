@@ -2755,6 +2755,7 @@ describe("main --discard", () => {
         );
         const defaulted = [
             "sessions.tool",
+            "sessions.manager",
             "sessions.profile",
             "sessions.binary",
             "runner.grills",
@@ -2767,7 +2768,9 @@ describe("main --discard", () => {
         expect((text.out[0] as string).split("\n").slice(0, 3)).toEqual([
             `autonomous discard — started ${NOW.toISOString()}`,
             "outcome: advance",
-            expect.stringMatching(/^defaults: sessions\.tool, sessions\.profile, sessions\.binary/),
+            expect.stringMatching(
+                /^defaults: sessions\.tool, sessions\.manager, sessions\.profile, sessions\.binary/,
+            ),
         ]);
 
         const json = await discardDeps({ AUTONOMOUS_CONFIG: bare });
@@ -2802,6 +2805,7 @@ describe("main configuration defaults", () => {
 
     const DEFAULTED = [
         "sessions.tool",
+        "sessions.manager",
         "sessions.profile",
         "sessions.binary",
         "workspace.root",
