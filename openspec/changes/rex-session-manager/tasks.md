@@ -2,9 +2,9 @@
 
 ## 1. Checks against the real tools
 
-- [ ] 1.1 In a new worktree under `workspace.root` with a `.mcp.json`, start `claude` in a Rex tab with the candidate trust arguments and no permission bypass; record in `evidence/trust.md` whether it asks to trust the folder or the MCP servers. If it asks and no argument avoids it, stop and ask the person before group 3
-- [ ] 1.2 Make Codex wait for an answer in a Rex tab and record in `evidence/status.md` the `program_status` it reports; do the same for Claude Code waiting on a permission and on a question
-- [ ] 1.3 Restart the Rex server with one `claude` tab and one tab started through a wrapper binary; record in `evidence/restart.md` the block ids before and after, and what `process` and `program_status` answer for each
+- [x] 1.1 In a new worktree under `workspace.root` with a `.mcp.json`, start `claude` in a Rex tab with the candidate trust arguments and no permission bypass; record in `evidence/trust.md` whether it asks to trust the folder or the MCP servers. If it asks and no argument avoids it, stop and ask the person before group 3
+- [x] 1.2 Make Codex wait for an answer in a Rex tab and record in `evidence/status.md` the `program_status` it reports; do the same for Claude Code waiting on a permission and on a question
+- [x] 1.3 Restart the Rex server with one `claude` tab and one tab started through a wrapper binary; record in `evidence/restart.md` the block ids before and after, and what `process` and `program_status` answer for each
 
 ## 2. Contract, registry and the AoE adapter
 
