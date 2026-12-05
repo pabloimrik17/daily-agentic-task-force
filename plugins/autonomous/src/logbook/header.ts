@@ -1,5 +1,6 @@
 import type { AttemptId } from "../attempts/record.ts";
 import type { StageId } from "../stages/stage.ts";
+import { RETURN_ANSWER } from "../transition/return.ts";
 import type { TransitionedBy } from "../transition/transitioned.ts";
 import { logbookMarker } from "./marker.ts";
 
@@ -82,6 +83,17 @@ function commitsFact(commits: readonly string[]): string {
     return `${commits.length} ${noun} (${commits.map(code).join(", ")})`;
 }
 
+// A return to the grill records `return`, not a stage (design D4 of add-obsolescence-check).
+function answerFact(answer: readonly string[], by: TransitionedBy | null | undefined): string {
+    if (answer.length === 1 && answer[0] === RETURN_ANSWER) {
+        return `returned to the grill (${code("grill-me")}) by the agent, with no answer`;
+    }
+    const labels = answer.map(code).join(", ");
+    return by === "agent"
+        ? `moved to ${labels} by the agent, with no answer`
+        : `answered ${labels}`;
+}
+
 function facts(input: HeaderInput): string[] {
     const found: string[] = [];
     if (input.autonomy !== null) {
@@ -92,12 +104,7 @@ function facts(input: HeaderInput): string[] {
     }
     found.push(span(input.start, input.end));
     if (input.answer !== null && input.answer.length > 0) {
-        const labels = input.answer.map(code).join(", ");
-        found.push(
-            input.answeredBy === "agent"
-                ? `moved to ${labels} by the agent, with no answer`
-                : `answered ${labels}`,
-        );
+        found.push(answerFact(input.answer, input.answeredBy));
     }
     found.push(commitsFact(input.commits));
     return found;

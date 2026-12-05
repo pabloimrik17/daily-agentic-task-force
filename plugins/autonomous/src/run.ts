@@ -24,6 +24,13 @@ import type { AttemptId, TaskRef } from "./attempts/record.ts";
 import { resolveStateDir } from "./attempts/state.ts";
 import { PRINT_TIMEOUT_MS } from "./claude-print.ts";
 import { capacityStep } from "./capacity/step.ts";
+import { runClose } from "./close/close.ts";
+import {
+    type CloseRequest,
+    renderCloseJson,
+    renderCloseText,
+    unconfiguredClose,
+} from "./close/report.ts";
 import { type ConfigLoad, loadConfig } from "./config.ts";
 import { cliContext } from "./context/cli.ts";
 import type { ContextReaderFactory } from "./context/types.ts";
@@ -94,6 +101,12 @@ import { aoeSessions } from "./sessions/aoe.ts";
 import type { SessionManagerFactory } from "./sessions/manager.ts";
 import { NAMING_TIMEOUT_MS } from "./sessions/naming.ts";
 import { transitionHandler } from "./transition/answer.ts";
+import {
+    renderReturnJson,
+    renderReturnText,
+    runReturn,
+    unconfiguredReturn,
+} from "./transition/return.ts";
 import {
     renderTransitionJson,
     renderTransitionText,
@@ -211,6 +224,13 @@ function dispatch(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promis
 function dispatchRest(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
     if (args.qaComment !== undefined) {
         return runQaCommentMode(args.qaComment, args, deps);
+    }
+    if (args.return !== undefined) {
+        return runReturnMode(args.return, args, deps);
+    }
+    const close = closeRequest(args);
+    if (close !== null) {
+        return runCloseMode(close, args, deps);
     }
     if (args.answers.length > 0) {
         return runAnswers(args, steps, deps);
@@ -756,6 +776,54 @@ async function runQaCommentMode(
     };
     const report = await runQaComment(attempt, qaCommentDeps, startedAt);
     deps.stdout(args.json ? renderQaCommentJson(report) : renderQaCommentText(report));
+    return exitCodeFor(report.outcome);
+}
+
+// Design D4 of add-obsolescence-check: no run lock, as transition mode; it writes only the task's
+// stage labels and the transition record beside the attempt record, never the record.
+async function runReturnMode(attempt: AttemptId, args: RunArgs, deps: MainDeps): Promise<number> {
+    const startedAt = deps.now();
+    const load = modeConfig(args, deps, (path, error) =>
+        renderReturnJson(unconfiguredReturn(attempt, path, error, startedAt)),
+    );
+    if (load === null) {
+        return exitCodeFor("not-evaluable");
+    }
+    const { config } = load;
+    const returnDeps = {
+        config,
+        trackers: deps.trackers(config),
+        state: resolveStateDir(deps.env),
+        now: deps.now,
+    };
+    const report = await runReturn(attempt, returnDeps, startedAt);
+    deps.stdout(args.json ? renderReturnJson(report) : renderReturnText(report));
+    return exitCodeFor(report.outcome);
+}
+
+// The usage checks make --as and --reason present with --close.
+function closeRequest(args: RunArgs): CloseRequest | null {
+    const { close, as, reason, link } = args;
+    if (close === undefined || as === undefined || reason === undefined) {
+        return null;
+    }
+    return { attempt: close, as, reason, link };
+}
+
+// Design D5 of add-obsolescence-check: no run lock, as persist mode; it writes only the comment's
+// body beside the attempt record, never the record.
+async function runCloseMode(close: CloseRequest, args: RunArgs, deps: MainDeps): Promise<number> {
+    const startedAt = deps.now();
+    const load = modeConfig(args, deps, (path, error) =>
+        renderCloseJson(unconfiguredClose(close, path, error, startedAt)),
+    );
+    if (load === null) {
+        return exitCodeFor("not-evaluable");
+    }
+    const { config } = load;
+    const closeDeps = { config, trackers: deps.trackers(config), state: resolveStateDir(deps.env) };
+    const report = await runClose(close, closeDeps, startedAt);
+    deps.stdout(args.json ? renderCloseJson(report) : renderCloseText(report));
     return exitCodeFor(report.outcome);
 }
 

@@ -29,13 +29,13 @@
 
 ## 6. Return mode
 
-- [ ] 6.1 Add `--return <attempt-id>` to `args.ts` and `run.ts`, with its usage errors, and implement the return: the preconditions, add `grill-me`, read back, remove `proposal`, read back, finish a cut-short return, write `transition.json` with the answer `return`, and the `autonomous.return.v1` report (design D4). Verify with tests, one per scenario of "Return mode", "Return preconditions", "Return and close reports" and the label-contract delta "The return to the grill".
+- [x] 6.1 Add `--return <attempt-id>` to `args.ts` and `run.ts`, with its usage errors, and implement the return: the preconditions, add `grill-me`, read back, remove `proposal`, read back, finish a cut-short return, write `transition.json` with the answer `return`, and the `autonomous.return.v1` report (design D4). Verify with tests, one per scenario of "Return mode", "Return preconditions", "Return and close reports" and the label-contract delta "The return to the grill".
 - [ ] 6.2 Accept a task in `grill-me` with no `proposal` in proposal's completion check. Verify with the proposal stage test for "Returned to the grill" and a reconcile test finalising such an attempt.
 - [ ] 6.3 Document return mode in the README's run modes and in `commands/run.md`, with its exit codes. Verify the documented command against the usage message the code prints.
 
 ## 7. Close mode
 
-- [ ] 7.1 Add `--close <attempt-id> --as done|cancelled --reason <text> [--link <ref>]` to `args.ts` and `run.ts`, and implement it: the preconditions, the comment first, the close, both read back, no second comment, the other-outcome refusal and the `autonomous.close.v1` report (design D5). Verify with tests, one per scenario of "Close mode", "Close preconditions" and "Return and close reports".
+- [x] 7.1 Add `--close <attempt-id> --as done|cancelled --reason <text> [--link <ref>]` to `args.ts` and `run.ts`, and implement it: the preconditions, the comment first, the close, both read back, no second comment, the other-outcome refusal and the `autonomous.close.v1` report (design D5). Verify with tests, one per scenario of "Close mode", "Close preconditions" and "Return and close reports".
 - [ ] 7.2 Document close mode in the README and `commands/run.md`, with its exit codes. Verify the documented command against the usage message.
 
 ## 8. The prompts
