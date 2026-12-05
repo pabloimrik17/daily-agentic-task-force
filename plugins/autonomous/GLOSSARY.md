@@ -386,7 +386,8 @@ _Avoid_: session
 The tool the runner asks to open, observe and remove the terminals that agents
 run in. Rex and Agent of Empires are the two the runner supports; one is
 configured for new launches, and an attempt stays with the one that launched
-it.
+it
+([ADR 0014](docs/adr/0014-rex-is-the-default-session-manager.md)).
 _Avoid_: multiplexer, terminal manager
 
 **Managed session**:

@@ -35,9 +35,9 @@
 
 ## 6. Documentation
 
-- [ ] 6.1 README: requirements (`rex` verified version, `aoe` only when kept), the settings table (`sessions.manager`, `sessions.profile` as AoE only), the session manager section (Rex mapping, state table, placement, trust, the recommended `rex skill setup` hook), the flag in every usage block, and the note for users with open AoE attempts; `bun run lint:markdownlint` passes
-- [ ] 6.2 Command prompts under `commands/` mention `--session-manager` where they list the flags of the run and the loop; each prompt's argument hint matches `USAGE`
-- [ ] 6.3 ADR `0014`: Rex is the default session manager and an attempt stays with the manager that launched it, with the alternatives of design D1 to D3; `GLOSSARY.md` links it from **Session manager**
+- [x] 6.1 README: requirements (`rex` verified version, `aoe` only when kept), the settings table (`sessions.manager`, `sessions.profile` as AoE only), the session manager section (Rex mapping, state table, placement, trust, the recommended `rex skill setup` hook), the flag in every usage block, and the note for users with open AoE attempts; `bun run lint:markdownlint` passes
+- [x] 6.2 Command prompts under `commands/` mention `--session-manager` where they list the flags of the run and the loop; each prompt's argument hint matches `USAGE`
+- [x] 6.3 ADR `0014`: Rex is the default session manager and an attempt stays with the manager that launched it, with the alternatives of design D1 to D3; `GLOSSARY.md` links it from **Session manager**
 
 ## 7. Integration
 

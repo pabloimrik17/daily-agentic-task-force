@@ -1,6 +1,6 @@
 ---
 description: Run the autonomous loop's iterations at a fixed interval under the slot limits and show its notices, one summary line per iteration, or with no --apply run one dry iteration and report it; with --apply, first check for a new version of the plugin and ask the questions of the tasks marked triage-me; with --task, run a task loop of that one task beside the loop
-argument-hint: "[--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>] [--task <source>:<id>]"
+argument-hint: "[--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>] [--session-manager <rex|aoe>] [--task <source>:<id>]"
 allowed-tools: Bash(bun:*), Skill(autonomous:loop-restart)
 ---
 
@@ -19,6 +19,10 @@ itself when the task cannot advance without a person. Read the task from
 `$ARGUMENTS` as typed and pass it verbatim, in single quotes, wherever the steps
 below say `<task>`, because GitHub ids contain `#`. Every step not named below
 is the same.
+
+`--session-manager <rex|aoe>` selects the session manager of the sessions the
+loop, or the task loop, launches, over the user's file; attempts already open
+keep theirs. It is a usage error in the other modes.
 
 `<flags>` below is `$ARGUMENTS` with every flag kept as typed, and the value of
 `--task`, when given, in single quotes.
