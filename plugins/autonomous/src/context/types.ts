@@ -16,6 +16,7 @@ export interface ContextLink {
 }
 
 export interface TaskContext {
+    createdAt: string; // when the task itself was created, as the tracker prints it
     comments: AuthoredComment[]; // oldest first
     parent: (RelatedTask & { description: string | null }) | null;
     children: RelatedTask[];

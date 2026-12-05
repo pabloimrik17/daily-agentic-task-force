@@ -62,8 +62,15 @@ function parseComments(value: unknown): string[] {
 
 // `bd close` may refuse a task that is already closed: that failure is a success once the
 // task reads back closed; any other failure is reported as it came.
-async function closeTask(exec: Exec, dir: string, id: string): Promise<TrackerResult<void>> {
-    const closed = await run(exec, `bd close ${id}`, ["-C", dir, "close", id]);
+async function closeAs(
+    exec: Exec,
+    dir: string,
+    id: string,
+    reason: string | null,
+): Promise<TrackerResult<void>> {
+    const command = reason === null ? `bd close ${id}` : `bd close ${id} --reason ${reason}`;
+    const args = reason === null ? ["close", id] : ["close", id, "--reason", reason];
+    const closed = await run(exec, command, ["-C", dir, ...args]);
     if (closed.ok) {
         return closed;
     }
@@ -118,7 +125,11 @@ export function beadsTracker(exec: Exec, config: BeadsConfig): Tracker {
         },
 
         closeTask(id: string): Promise<TrackerResult<void>> {
-            return closeTask(exec, dir, id);
+            return closeAs(exec, dir, id, null);
+        },
+
+        cancelTask(id: string, reason: string): Promise<TrackerResult<void>> {
+            return closeAs(exec, dir, id, reason);
         },
 
         listLabels(): Promise<TrackerResult<TrackerLabel[]>> {

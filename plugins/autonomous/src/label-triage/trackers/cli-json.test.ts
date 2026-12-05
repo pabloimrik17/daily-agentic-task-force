@@ -136,8 +136,8 @@ describe("authoredComments", () => {
                 (entry) => (typeof entry.by === "string" ? entry.by : null),
             ),
         ).toEqual([
-            { author: null, body: "first" },
-            { author: "b", body: "second" },
+            { author: null, body: "first", createdAt: "2026-01-01T00:00:00Z" },
+            { author: "b", body: "second", createdAt: "2026-01-02T00:00:00Z" },
         ]);
     });
 });

@@ -35,14 +35,53 @@ _Avoid_: step
 
 **Grill**:
 The stage that refines a task with the human before proposal preparation. It
-ends with a confirmed definition and a decided autonomy.
+ends with a confirmed definition and a decided autonomy, or with the task closed
+when its obsolescence check finds it an obsolete task and the human agrees.
 _Avoid_: refinement
 
 **Proposal preparation**:
 The stage that turns a task's definition into a proposal. It ends with the
 proposal committed on the task's branch, in a draft pull request, and the task
-ready to implement.
+ready to implement, or with a return to the grill when its obsolescence check
+finds the task obsolete or drifted.
 _Avoid_: propose stage, proposal stage
+
+**Obsolescence check**:
+The first phase of every grill and every proposal preparation, which judges
+whether a task is an obsolete task or a drifted task before any work is spent
+on it. It always takes a quick look, and adds a full judgement when the task's
+last definition is older than a set number of days. It is not a stage: it has
+no label, slot or session of its own
+([ADR 0014](docs/adr/0014-obsolescence-is-checked-in-session-and-closed-only-in-the-grill.md)).
+_Avoid_: relevance check, staleness check, revalidation, cancel stage
+
+**Quick look**:
+The part of the obsolescence check that every task gets: whether it is already
+done, or covered by something done since its last definition.
+_Avoid_: quick check, pre-check
+
+**Full judgement**:
+The part of the obsolescence check that only a task whose last definition is
+older than a set number of days gets: whether the task still fits where the
+work is going.
+_Avoid_: deep check, full review
+
+**Obsolete task**:
+A task that no longer needs doing: already done, covered by another task, or no
+longer making sense. Only the grill closes it, as done or by cancellation, and
+only with the human's confirmation.
+_Avoid_: stale task, dead task
+
+**Drifted task**:
+A task that still makes sense but whose definition no longer fits where the
+work is going. It needs a new grill, not a close.
+_Avoid_: stale task, outdated task
+
+**Cancellation**:
+The close of an obsolete task that was never done, recording why and linking
+the task that covers it when there is one. An obsolete task that is already
+done is closed as done instead, linking where the work was done.
+_Avoid_: discard, drop
 
 **Implementation**:
 The stage that turns a task's approved proposal into code. It ends with every
@@ -263,6 +302,12 @@ acceptance criteria, the decisions that shape it and its autonomy. A grill
 produces it, and the task's tracker holds the current one.
 _Avoid_: result, spec
 
+**Last definition**:
+When a task's current definition was settled: the end of its last grill, or its
+creation when it never had one. The obsolescence check measures a task's age
+from it.
+_Avoid_: last update, age
+
 **Non-goals**:
 What a task's definition explicitly leaves out.
 _Avoid_: scope, out of scope
@@ -340,7 +385,8 @@ candidates; it never chooses anything else.
 **Stuck task**:
 A task that is never a candidate because no session could be launched for it,
 for a reason that only a person can remove: no repository can be inferred for
-it, its stage's prerequisites fail or cannot be read twice in a loop, or one of
+it, its stage's prerequisites fail (as with a lagging stage label) or cannot be
+read twice in a loop, or one of
 its attempts is retained. A task
 that waits for something that ends by itself, such as a free slot, is not
 stuck.
@@ -541,7 +587,14 @@ the human reviewers, and its external review handles what they report. A task
 in `wrap-up` moves to `ready-to-merge` when a quiet round ends its wrap-up, once
 the merge guards hold and its change is archived (or only tasks for after the
 merge remain unchecked), and the merge removes `ready-to-merge` from the task it
-closes.
+closes. A task in `proposal` returns to `grill-me` when its obsolescence check
+finds it obsolete or drifted.
+
+**Lagging stage label**:
+A stage label that says less than the work already on the task's branch or in
+its workspace, such as `proposal` on a task whose code is already written. It
+makes the task a stuck task until a person corrects the label.
+_Avoid_: stale label, outdated label
 
 **Taken label**:
 `taken`: marks a taken task for as long as an agent or a person advances it.
@@ -576,10 +629,18 @@ A task leaving its stage: its stage label is replaced and, when the stage
 decided it, its autonomy label is set. It follows the human's answer to a
 question at the end of the stage, except when an `AFK` task leaves proposal
 preparation, implementation, verification, code review, QA, external review or
-wrap-up, which needs no answer. The transition into `external-review` also marks the
+wrap-up, which needs no answer. A return to the grill needs no answer either,
+whatever the autonomy. The transition into `external-review` also marks the
 task's pull request ready for review, which today is the one out of `qa`. The transition
 out of ready to merge is the merge: it always asks, whatever the autonomy, adds
 no label and removes `ready-to-merge`. A script applies it.
+
+**Return to the grill**:
+The transition that sends a task from `proposal` back to `grill-me` when its
+obsolescence check finds it obsolete or drifted, with a stage summary holding
+the reason and what the check found. It is the only transition that goes
+backwards.
+_Avoid_: rollback, reopen, demotion
 
 ### Talking to the human
 

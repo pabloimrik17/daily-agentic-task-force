@@ -33,6 +33,7 @@ export function config(): AutonomousConfig {
             batch: 20,
         },
         selection: { model: "sonnet", effort: "high" },
+        obsolescence: { fullJudgementAfterDays: 30 },
         sessions: { tool: "claude", profile: null, binary: null },
         workspace: { root: "/home/me/WebstormProjects" },
         naming: { model: "haiku", effort: "low" },
@@ -63,9 +64,10 @@ export function task(
 
 export const inertDocumentMethods: Pick<
     Tracker,
-    "updateDescription" | "addComment" | "readComments" | "closeTask"
+    "updateDescription" | "addComment" | "readComments" | "closeTask" | "cancelTask"
 > = {
     closeTask: () => Promise.resolve({ ok: true, value: undefined }),
+    cancelTask: () => Promise.resolve({ ok: true, value: undefined }),
     updateDescription: () => Promise.resolve({ ok: true, value: undefined }),
     addComment: () => Promise.resolve({ ok: true, value: undefined }),
     readComments: () => Promise.resolve({ ok: true, value: [] }),

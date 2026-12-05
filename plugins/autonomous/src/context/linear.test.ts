@@ -17,11 +17,12 @@ describe("linearContext", () => {
     it("Linear task after a grill: reads the comment, the parent with its description and the blocker without its description", async () => {
         const { exec, reader } = reading(blockers, {
             ok: true,
-            value: [{ author: "demo-user", body: GRILL }],
+            value: [{ author: "demo-user", createdAt: "2026-01-02T00:00:00.000Z", body: GRILL }],
         });
         const result = await reader.read(linearTask);
         expect(valueOf(result)).toMatchObject({
-            comments: [{ author: "demo-user", body: GRILL }],
+            createdAt: "2026-01-01T09:30:15.250Z",
+            comments: [{ author: "demo-user", createdAt: "2026-01-02T00:00:00.000Z", body: GRILL }],
             parent: {
                 id: "DEMO-82",
                 title: "Synthetic DEMO-82",
@@ -49,6 +50,7 @@ describe("linearContext", () => {
         expect(result).toEqual({
             ok: true,
             value: {
+                createdAt: "2026-01-01T09:30:15.250Z",
                 comments: [],
                 parent: null,
                 children: [],

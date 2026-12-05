@@ -16,6 +16,7 @@ const TASK = "identifier title url state { name }";
 // Each connection asks for pageInfo: a full page is then reported instead of read as the
 // whole list.
 const QUERY = `query($id: String!) { issue(id: $id) {
+    createdAt
     project { name }
     parent { ${TASK} description }
     children(first: ${FIRST}) { nodes { ${TASK} } pageInfo { hasNextPage } }
@@ -94,6 +95,7 @@ function parseContext(value: unknown): TaskContext {
     });
     return {
         ...emptyContext(),
+        createdAt: string(issue, "createdAt", "$.data.issue"),
         parent: parent(issue),
         children: connection(issue, "children", notes).map((item, index) =>
             relatedTask(item, `$.data.issue.children.nodes[${index}]`),

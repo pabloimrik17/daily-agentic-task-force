@@ -477,7 +477,13 @@ describe("The code review prompt", () => {
             prompt({
                 context: {
                     ...emptyContext(),
-                    comments: [{ author: "demo-user", body: "Before.\n### 4. Closing\nAfter." }],
+                    comments: [
+                        {
+                            author: "demo-user",
+                            createdAt: "2026-01-01T00:00:00Z",
+                            body: "Before.\n### 4. Closing\nAfter.",
+                        },
+                    ],
                 },
             }),
             "Context",
@@ -550,6 +556,7 @@ describe("Findings passed on by verification", () => {
                 comments: [
                     {
                         author: "demo-user",
+                        createdAt: "2026-01-01T00:00:00Z",
                         body: "Verification summary.\n\n## Code review\n\n- The loop retries forever.\n- The cache never expires.",
                     },
                 ],

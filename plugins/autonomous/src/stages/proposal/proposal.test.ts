@@ -26,14 +26,15 @@ import { fakeSessions, fakeWorkspace, tempState } from "../../attempts/test-fixt
 import type { ContextReader, TaskContext } from "../../context/types.ts";
 import type { Exec } from "../../exec.ts";
 import { config, task, trackers } from "../../label-triage/test-fixtures.ts";
-import type { PullRequest, PullRequests } from "../../pull-request/port.ts";
+import type { PullRequest, PullRequests, PullRequestState } from "../../pull-request/port.ts";
 import type { RunContext, StepResult } from "../../runner.ts";
 import { fakeReader, selectContext, workTask } from "../../select/test-fixtures.ts";
 import type { SelectData, WorkTask } from "../../select/types.ts";
+import { LAST_DEFINITION_KEY, type LastDefinition } from "../../obsolescence/definition.ts";
 import type { SessionSpec } from "../../sessions/manager.ts";
 import { SKILLS_PLUGIN } from "../grill-me/prompt.ts";
 import type { StageEnv, StagePromptInput } from "../stage.ts";
-import { stageEnv } from "../test-fixtures.ts";
+import { changeFiles, gitSync, isolatedGit, repositoryAdding, stageEnv } from "../test-fixtures.ts";
 import { CONTEXT_KEY, HANDOFF_SKILL, PULL_REQUEST_KEY, WORKFLOW_KEY } from "./prompt.ts";
 import { proposalStage } from "./stage.ts";
 
@@ -61,6 +62,7 @@ const BLOCKER = {
 };
 
 const EMPTY: TaskContext = {
+    createdAt: "2026-01-01T00:00:00Z",
     comments: [],
     parent: null,
     children: [],
@@ -77,8 +79,12 @@ const EMPTY: TaskContext = {
 const FULL: TaskContext = {
     ...EMPTY,
     comments: [
-        { author: "demo-user", body: "First: the grill's stage summary." },
-        { author: null, body: "Second: a later remark." },
+        {
+            author: "demo-user",
+            createdAt: "2026-01-02T00:00:00Z",
+            body: "First: the grill's stage summary.",
+        },
+        { author: null, createdAt: "2026-01-03T00:00:00Z", body: "Second: a later remark." },
     ],
     blockedBy: [BLOCKER],
 };
@@ -158,10 +164,35 @@ interface Reads {
     context?: Awaited<ReturnType<ContextReader["read"]>>;
     pullRequest?: Awaited<ReturnType<PullRequests["find"]>>;
     openspec?: Awaited<ReturnType<Exec>>;
+    git?: Exec; // the lagging stage label's reads
 }
 
+// The open pull request `find` gives, a draft, as the lagging stage label reads it.
+function lagReaders(calls: string[], reads: Reads): Partial<PullRequests> {
+    const found = reads.pullRequest ?? { ok: true, value: null };
+    return {
+        findAny: (branch) => {
+            calls.push(`findAny:${branch}`);
+            if (!found.ok || found.value === null) {
+                return Promise.resolve(found.ok ? { ok: true, value: null } : found);
+            }
+            return Promise.resolve({ ok: true, value: { ...found.value, state: "OPEN" } });
+        },
+        state: () => Promise.resolve({ ok: true, value: { draft: true } as PullRequestState }),
+        defaultBranch: () => Promise.resolve({ ok: true, value: "main" }),
+    };
+}
+
+// No branch and no workspace: git lists nothing.
+const quietGit =
+    (calls: string[]): Exec =>
+    (args) => {
+        calls.push(`git ${args[2] ?? ""}`);
+        return Promise.resolve({ ok: true, stdout: "" });
+    };
+
 // Readers that log each call to `calls` and answer as `reads` says, or with an empty context,
-// no pull request and a CLI that runs.
+// no pull request, a CLI that runs, and no branch or workspace.
 function readers(calls: string[], reads: Reads = {}): StageEnv["readers"] {
     const context: ContextReader = {
         source: "linear",
@@ -178,13 +209,11 @@ function readers(calls: string[], reads: Reads = {}): StageEnv["readers"] {
         calls.push(`openspec ${args.join(" ")}`);
         return Promise.resolve(reads.openspec ?? { ok: true, stdout: "1.0.0\n" });
     };
-    const git: Exec = () =>
-        Promise.resolve({ ok: false, error: "proposal preparation runs no git" });
     return {
         context,
-        pullRequests: { find } as Partial<PullRequests> as PullRequests,
+        pullRequests: { find, ...lagReaders(calls, reads) } as PullRequests,
         openspec,
-        git,
+        git: reads.git ?? quietGit(calls),
     };
 }
 
@@ -239,10 +268,27 @@ interface PromptOptions {
     context?: TaskContext;
     pullRequest?: PullRequest;
     workflow?: string;
+    definition?: LastDefinition;
 }
 
+// A grill 10 days before the launch, and one 45 days before it, with the shipped threshold of 30.
+const RECENT: LastDefinition = {
+    at: "2026-11-20T09:00:00.000Z",
+    from: "grill",
+    ageDays: 10,
+    fullJudgement: false,
+    fullJudgementAfterDays: 30,
+};
+const OLD: LastDefinition = { ...RECENT, ageDays: 45, fullJudgement: true };
+
 function input(options: PromptOptions = {}): StagePromptInput {
-    const { autonomy = "AFK", context = EMPTY, pullRequest, workflow = SKILL } = options;
+    const {
+        autonomy = "AFK",
+        context = EMPTY,
+        pullRequest,
+        workflow = SKILL,
+        definition = RECENT,
+    } = options;
     return {
         attempt: attempt(ATTEMPT, { source: "linear", id: "DOT-121" }),
         task: { ...AFK_TASK, labels: ["personal", autonomy, "proposal"] },
@@ -251,6 +297,7 @@ function input(options: PromptOptions = {}): StagePromptInput {
             [HANDOFF_SKILL]: HANDOFF_BODY,
             [CONTEXT_KEY]: JSON.stringify(context),
             [WORKFLOW_KEY]: workflow,
+            [LAST_DEFINITION_KEY]: JSON.stringify(definition),
             ...(pullRequest === undefined
                 ? {}
                 : { [PULL_REQUEST_KEY]: JSON.stringify(pullRequest) }),
@@ -400,6 +447,7 @@ describe("launch: a proposal unit", () => {
                 }),
                 pullRequests: () => read.pullRequests,
                 openspec: read.openspec,
+                git: read.git,
                 state,
                 home,
             },
@@ -539,6 +587,7 @@ describe("Proposal prerequisites", () => {
         expect(Object.keys(context).sort()).toEqual([
             CONTEXT_KEY,
             HANDOFF_SKILL,
+            LAST_DEFINITION_KEY,
             WORKFLOW_KEY,
             PULL_REQUEST_KEY,
         ]);
@@ -546,7 +595,14 @@ describe("Proposal prerequisites", () => {
         expect(context[WORKFLOW_KEY]).toBe(SKILL);
         expect(JSON.parse(context[CONTEXT_KEY] ?? "")).toEqual(FULL);
         expect(JSON.parse(context[PULL_REQUEST_KEY] ?? "")).toEqual(PULL_REQUEST);
-        expect(calls).toEqual(["openspec --version", "context:DOT-121", `find:${BRANCH}`]);
+        expect(calls).toEqual([
+            "openspec --version",
+            "context:DOT-121",
+            `find:${BRANCH}`,
+            "git for-each-ref",
+            "git worktree",
+            `findAny:${BRANCH}`,
+        ]);
         expect(readdirSync(repository)).toEqual([".claude", "openspec"]);
     });
 
@@ -559,8 +615,20 @@ describe("Proposal prerequisites", () => {
         expect(ready.ok ? Object.keys(ready.context).sort() : []).toEqual([
             CONTEXT_KEY,
             HANDOFF_SKILL,
+            LAST_DEFINITION_KEY,
             WORKFLOW_KEY,
         ]);
+    });
+
+    it("Comments cannot be read: the prerequisites are unreadable and name the task's creation time", async () => {
+        withOpenspec();
+        install();
+        const undated = { ok: true as const, value: { ...EMPTY, createdAt: "" } };
+
+        const ready = await proposalStage.prerequisites(env([], {}, { context: undated }));
+
+        expect(ready).toMatchObject({ ok: false, unreadable: true });
+        expect(ready.ok ? "" : ready.reason).toContain("creation time");
     });
 
     it("Tracker read fails: fails naming the command, and nothing is written", async () => {
@@ -594,6 +662,60 @@ describe("Proposal prerequisites", () => {
     });
 });
 
+describe("A lagging stage label fails the proposal prerequisites", () => {
+    let origin: string;
+
+    beforeEach(() => {
+        origin = mkdtempSync(join(tmpdir(), "proposal-origin-"));
+    });
+
+    afterEach(async () => {
+        await rm(origin, { recursive: true, force: true });
+    });
+
+    // The repository back on main, with `files` committed on the task's branch, which no
+    // workspace checks out.
+    function branchAdding(files: readonly string[]): void {
+        repositoryAdding({ directory: repository, origin, branch: BRANCH }, files);
+        gitSync(["-C", repository, "checkout", "main"]);
+        provide(repository, ["skill"]);
+        install();
+    }
+
+    it("Implementation already committed: fails naming proposal and the files outside openspec/", async () => {
+        branchAdding([...changeFiles("add-login-fix"), "src/index.ts", "src/login.ts"]);
+        const before = readdirSync(repository).sort();
+
+        const ready = await proposalStage.prerequisites(env([], {}, { git: isolatedGit }));
+
+        expect(ready).toEqual({
+            ok: false,
+            reason: `the stage label proposal lags: the branch ${BRANCH} changes src/index.ts, src/login.ts, outside glossaries, ADRs and OpenSpec files`,
+        });
+        expect(readdirSync(repository).sort()).toEqual(before);
+    });
+
+    it("Earlier proposal attempt: commits only to its OpenSpec change and a draft pull request hold", async () => {
+        branchAdding(changeFiles("add-login-fix"));
+        const reads: Reads = { git: isolatedGit, pullRequest: { ok: true, value: PULL_REQUEST } };
+
+        const ready = await proposalStage.prerequisites(env([], {}, reads));
+
+        expect(ready.ok).toBe(true);
+        expect(ready.ok ? JSON.parse(ready.context[PULL_REQUEST_KEY] ?? "") : null).toEqual(
+            PULL_REQUEST,
+        );
+    });
+
+    it("holds for an ADR and a change file whose names git would quote", async () => {
+        branchAdding(["docs/adr/0015-decisión.md", "openspec/changes/add-login-fix/ñote.md"]);
+
+        const ready = await proposalStage.prerequisites(env([], {}, { git: isolatedGit }));
+
+        expect(ready.ok).toBe(true);
+    });
+});
+
 describe("The proposal prompt", () => {
     it("holds the shared frame, the handoff body and the instructions' sections in order", () => {
         const text = prompt();
@@ -604,13 +726,14 @@ describe("The proposal prompt", () => {
         expect(text).toContain(HANDOFF_BODY);
         const sections = positions(text, [
             "## Instructions",
-            "### 1. Context",
-            "### 2. Proposal",
-            "### 3. Working without a human (AFK)",
-            "### 4. Closing",
-            "### 5. Stage summary",
-            "### 6. If you are blocked",
-            "### 7. Constraints",
+            "### 1. Obsolescence check",
+            "### 2. Context",
+            "### 3. Proposal",
+            "### 4. Working without a human (AFK)",
+            "### 5. Closing",
+            "### 6. Stage summary",
+            "### 7. If you are blocked",
+            "### 8. Constraints",
             "## Result marker",
         ]);
         expect(sections, String(sections)).toSatisfy(ascending);
@@ -921,5 +1044,139 @@ describe("Proposal completion", () => {
 
     it("Task closed: holds whatever its labels", () => {
         expect(proposalStage.completed(tracked(["personal", "AFK", "proposal"], true))).toBe(true);
+    });
+
+    it("Returned to the grill: holds when the task carries grill-me and no proposal", () => {
+        expect(proposalStage.completed(tracked(["personal", "HITL", "grill-me"]))).toBe(true);
+    });
+
+    it("a return cut short, with grill-me beside proposal, does not hold", () => {
+        expect(proposalStage.completed(tracked(["personal", "HITL", "grill-me", "proposal"]))).toBe(
+            false,
+        );
+    });
+});
+
+describe("The obsolescence check in the proposal prompt", () => {
+    const RETURN = "linear:DOT-121:proposal:1";
+
+    it("Proposal launched by hand: puts the obsolescence check before the propose workflow", () => {
+        const text = prompt();
+
+        expect(positions(text, ["### 1. Obsolescence check", "### 3. Proposal"])).toSatisfy(
+            ascending,
+        );
+        expect(
+            positions(text, ["Before any other work of this stage", `run \`${SKILL}\``]),
+        ).toSatisfy(ascending);
+    });
+
+    it("Where to look: names the date and what to look at since it", () => {
+        const check = section(prompt({ definition: RECENT }), "Obsolescence check");
+
+        expect(check).toContain(
+            "The task's last definition is 2026-11-20, from the stage summary of the task's last grill",
+        );
+        expect(check).toContain(
+            "pull requests merged and the commits made in the task's repository since 2026-11-20, the tasks closed in its tracker since then, and the repository's OpenSpec specs and archived changes",
+        );
+    });
+
+    it("Old definition: asks for the quick look and the full judgement", () => {
+        const check = section(prompt({ definition: OLD }), "Obsolescence check");
+
+        expect(check).toContain("The full judgement applies: the last definition is 45 days old");
+        expect(check).not.toContain("No full judgement is needed");
+    });
+
+    it("Recent definition: asks for the quick look only, and says no full judgement is needed", () => {
+        const check = section(prompt({ definition: RECENT }), "Obsolescence check");
+
+        expect(check).toContain("No full judgement is needed: the last definition is 10 days old");
+        expect(check).not.toContain("The full judgement applies");
+    });
+
+    it("Exactly at the threshold: asks for the quick look only", () => {
+        const atThreshold = { ...RECENT, ageDays: 30, fullJudgement: false };
+
+        expect(section(prompt({ definition: atThreshold }), "Obsolescence check")).toContain(
+            "No full judgement is needed: the last definition is 30 days old",
+        );
+    });
+
+    it("Older work does not count: work before a grill's definition does not make the task obsolete", () => {
+        const text = section(prompt(), "Obsolescence check");
+
+        expect(text).toContain("Work done before 2026-11-20 does not make the task obsolete");
+        expect(text).not.toContain("never grilled");
+    });
+
+    it("Work shipped before a never-grilled task was created: any work counts", () => {
+        const never = { ...RECENT, from: "creation" as const };
+        const text = section(prompt({ definition: never }), "Obsolescence check");
+
+        expect(text).toContain("The task was never grilled");
+        expect(text).toContain("any work counts, including work done before the task was created");
+        expect(text).not.toContain("does not make the task obsolete");
+    });
+
+    it("Suspicion without evidence: an outcome without evidence counts as still holding", () => {
+        expect(section(prompt(), "Obsolescence check")).toContain(
+            "Without evidence the task counts as still holding",
+        );
+    });
+
+    it.each(["AFK", "HITL"] as const)(
+        "AFK task already done, HITL task drifted: the %s prompt returns the task and asks nothing",
+        (autonomy) => {
+            const check = section(prompt({ autonomy }), "Obsolescence check");
+
+            expect(check).toContain(
+                "prepare no proposal, whatever the task's autonomy, and ask the human nothing",
+            );
+            expect(check).toContain(`\`/autonomous:run --apply --return ${RETURN}\``);
+            expect(check).toContain("keeps its autonomy label");
+        },
+    );
+
+    it("Draft pull request from an earlier attempt: summary and persist, return, logbook entry, marker, in order", () => {
+        const check = section(prompt(), "Obsolescence check");
+
+        const steps = positions(check, [
+            `1. Write the stage summary to \`${stageSummaryPath(DIR)}\``,
+            `\`/autonomous:run --apply --persist ${RETURN}\``,
+            `2. Run \`/autonomous:run --apply --return ${RETURN}\``,
+            `3. Only when this workspace's branch has a pull request, write the logbook entry's body to \`${logbookEntryPath(DIR)}\``,
+            `\`/autonomous:run --apply --log ${RETURN}\``,
+            "4. Write the result marker.",
+        ]);
+        expect(steps, String(steps)).toSatisfy(ascending);
+    });
+
+    it("Return mode fails twice: runs it once more, then ends without a marker and no other mode", () => {
+        expect(section(prompt({ autonomy: "AFK" }), "Obsolescence check")).toContain(
+            "If persist mode or return mode exits non-zero, run it once more. If it fails again, end without a result marker and run no other mode, whatever the task's autonomy; for an `HITL` task, tell the human what it reported.",
+        );
+    });
+
+    it("Cut-short return finished: the second run finishes it and the agent goes on", () => {
+        expect(section(prompt(), "Obsolescence check")).toContain(
+            "A return that added `grill-me` and failed to remove `proposal` is finished by the second run: then go on to the next step.",
+        );
+    });
+
+    it("Task still holds: prepares the proposal, with one sentence on the check in the summary and the entry", () => {
+        expect(section(prompt(), "Obsolescence check")).toContain(
+            "**Still holds:** prepare the proposal as usual. The stage summary and the logbook entry's `### Proposal` section each say, in one sentence, what the check looked at and what it found.",
+        );
+    });
+
+    it("AFK proposal finds the task done: never closes it, only the grill does", () => {
+        const check = section(prompt({ autonomy: "AFK" }), "Obsolescence check");
+
+        expect(check).toContain(
+            "Never close the task, whatever the evidence: only a grill closes a task, and only after the human confirms.",
+        );
+        expect(check).not.toContain("--close");
     });
 });
