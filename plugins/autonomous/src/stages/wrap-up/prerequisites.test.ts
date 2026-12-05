@@ -312,6 +312,12 @@ describe("What the prerequisites read reaches the prompt", () => {
             attempt: "linear:DOT-121:wrap-up:1",
             skip: false,
             commit: fix.slice(0, 7),
+            plan: {
+                comment: qaUrl,
+                attempt: "linear:DOT-121:qa:1",
+                skip: false,
+                commit: proposed.slice(0, 7),
+            },
             after: [{ commit: docs, subject: "docs: note the retry" }],
         });
     });

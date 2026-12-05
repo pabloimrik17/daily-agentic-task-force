@@ -3,6 +3,7 @@
 
 import { dirname, join } from "node:path";
 
+import { parseAttemptId } from "../../attempts/record.ts";
 import type { AutonomyLabel } from "../../label-contract/contract.ts";
 import { FINDINGS_FILE } from "../../publish/receipt.ts";
 import { QA_FILE, QA_RECEIPT_FILE } from "../../qa-comment/receipt.ts";
@@ -59,6 +60,7 @@ import {
 } from "../review-round.ts";
 import type { StagePromptInput } from "../stage.ts";
 import { wrapUpReportLines } from "./report.ts";
+import type { QaTested } from "./qa-tested.ts";
 import { type WrapUpContext, wrapUpOf } from "./read.ts";
 
 const STAGE = "wrap-up";
@@ -277,6 +279,16 @@ function reportSection(work: Work): Section {
     };
 }
 
+// An earlier replay holds only the scenarios it replayed, so it is never the plan itself.
+function planSource({ plan, attempt }: QaTested): string {
+    if (plan !== undefined) {
+        return `It is a replay and holds only the scenarios it replayed: the last QA plan is the scenarios of the QA's own comment, ${plan.comment}, of \`${plan.attempt}\`.`;
+    }
+    return parseAttemptId(attempt)?.stage === "wrap-up"
+        ? ""
+        : "Its scenarios are the last QA plan.";
+}
+
 function replayIntro({ qa }: WrapUpContext): string {
     if (qa === null) {
         return "The pull request holds no QA comment, so there is no QA plan to replay: skip the replay, write no `qa.json`, and say in the stage summary and the logbook entry that the replay was skipped and why.";
@@ -289,7 +301,7 @@ function replayIntro({ qa }: WrapUpContext): string {
             ? ["- None."]
             : qa.after.map(({ commit, subject }) => `- \`${commit}\` ${subject}`);
     return [
-        `The last QA comment, ${qa.comment}, of \`${qa.attempt}\`, tested \`${qa.commit}\`. Its scenarios are the last QA plan. The branch's commits after that commit, oldest first:`,
+        `The last QA comment, ${qa.comment}, of \`${qa.attempt}\`, tested \`${qa.commit}\`. ${planSource(qa)} The branch's commits after that commit, oldest first:`,
         "",
         ...after,
     ].join("\n");

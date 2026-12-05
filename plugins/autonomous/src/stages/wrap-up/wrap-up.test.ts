@@ -635,6 +635,18 @@ describe("The replay of QA scenarios", () => {
             "A replayed scenario that fails is a finding of this round, its reporter `qa` with the scenario's id, its `scenario` naming the scenario that tried it, reproduced by the scenario's steps and evidence",
         );
     });
+
+    it("REFUTER-e1 last comment is an earlier replay: does not name its subset the last QA plan", () => {
+        const text = replay({
+            qa: {
+                ...QA_TESTED,
+                comment: `${PULL_REQUEST.url}#issuecomment-2`,
+                attempt: "linear:DOT-121:wrap-up:1",
+            },
+        });
+
+        expect(text).not.toContain("Its scenarios are the last QA plan");
+    });
 });
 
 describe("The default branch is merged into the branch", () => {

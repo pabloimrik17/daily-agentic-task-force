@@ -19,29 +19,37 @@ export interface BranchCommit {
 }
 
 export interface QaTested extends QaComment {
+    plan?: QaComment; // the QA's own comment, whose scenarios are the plan, when the start is a replay
     after: BranchCommit[]; // the branch's commits after the tested one, oldest first
 }
 
 const QA_STAGES: ReadonlySet<string> = new Set(["qa", "wrap-up"]);
+const PLAN_STAGES: ReadonlySet<string> = new Set(["qa"]);
 
 // The head qa-comment/format.ts writes: "Commit tested" for a QA, "Replay ran on" for a replay,
 // each the commit its record tested, and the title of a QA skip.
 const TESTED = /^(?:Commit tested|Replay ran on) `([0-9a-f]{7,40})`/mu;
 const SKIP_TITLE = /^### .* QA skip · attempt /mu;
 
-function qaComment({ url, body }: PullRequestComment): QaComment | null {
+function qaComment(
+    { url, body }: PullRequestComment,
+    stages: ReadonlySet<string>,
+): QaComment | null {
     const marker = parseQaMarker(body);
     const stage = parseAttemptId(marker?.attempt ?? "")?.stage;
     const commit = TESTED.exec(body)?.[1];
-    if (marker === null || stage === undefined || !QA_STAGES.has(stage) || commit === undefined) {
+    if (marker === null || stage === undefined || !stages.has(stage) || commit === undefined) {
         return null;
     }
     return { comment: url, attempt: marker.attempt, skip: SKIP_TITLE.test(body), commit };
 }
 
-function lastQaComment(comments: readonly PullRequestComment[]): QaComment | null {
+function lastQaComment(
+    comments: readonly PullRequestComment[],
+    stages: ReadonlySet<string>,
+): QaComment | null {
     for (const found of comments.toReversed()) {
-        const qa = qaComment(found);
+        const qa = qaComment(found, stages);
         if (qa !== null) {
             return qa;
         }
@@ -71,10 +79,15 @@ export async function readQaTested(
     if (!comments.ok) {
         return unreadable(`cannot read the comments of pull request #${number}: ${comments.error}`);
     }
-    const last = lastQaComment(comments.value);
+    const last = lastQaComment(comments.value, QA_STAGES);
     if (last === null) {
         return { ok: true, value: null };
     }
+    // An earlier replay holds only the scenarios it replayed, so the plan stays the QA's own.
+    const plan =
+        parseAttemptId(last.attempt)?.stage === "qa"
+            ? undefined
+            : (lastQaComment(comments.value, PLAN_STAGES) ?? undefined);
     const range = `${last.commit}..origin/${branch}`;
     const log = await readers.git([
         "-C",
@@ -85,6 +98,6 @@ export async function readQaTested(
         range,
     ]);
     return log.ok
-        ? { ok: true, value: { ...last, after: commitsOf(log.stdout) } }
+        ? { ok: true, value: { ...last, ...(plan && { plan }), after: commitsOf(log.stdout) } }
         : unreadable(`listing the commits of ${branch} after ${last.commit}: ${log.error}`);
 }
