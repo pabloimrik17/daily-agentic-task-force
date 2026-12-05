@@ -138,12 +138,13 @@ function listSessions(exec: Exec): Promise<Result<RexSession[]>> {
     return runJson(exec, "rex ls --json", argv("ls", "--json"), parseSessions);
 }
 
-// The first session, in Rex's own order, whose label matches the project's name.
+// The first session, in Rex's own order, whose label matches the project's name or the
+// humanised name an earlier launch created it with (`someNewRepo` -> "Some new repo").
 function pickSession(sessions: readonly RexSession[], project: string): Labelled | undefined {
-    const target = comparableName(project);
+    const targets = [comparableName(project), comparableName(humanise(project))];
     return sessions.find(
         (session): session is Labelled =>
-            session.label !== null && comparableName(session.label) === target,
+            session.label !== null && targets.includes(comparableName(session.label)),
     );
 }
 

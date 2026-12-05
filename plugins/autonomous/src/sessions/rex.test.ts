@@ -268,13 +268,13 @@ describe("rexManager", () => {
                 sessions: [
                     { session_id: "session:01a0" },
                     { session_id: "session:01a1", label: null },
-                    { session_id: SESSION, label: "Some new repo" },
+                    { session_id: SESSION, label: "Some_New-Repo" },
                 ],
             });
 
             expect(await rexManager(exec, AGENT).placement("someNewRepo")).toEqual({
                 ok: true,
-                value: "Some new repo",
+                value: "Some_New-Repo",
             });
         });
 
