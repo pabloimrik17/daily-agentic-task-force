@@ -4,7 +4,7 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { acquireLoopLock } from "../attempts/lock.ts";
 import type { TaskRef } from "../attempts/record.ts";
@@ -26,7 +26,26 @@ import {
     type SelectWorkspace,
     workTask,
 } from "./test-fixtures.ts";
-import type { SelectData, WorkTask } from "./types.ts";
+import type { SelectData, StageName, WorkTask } from "./types.ts";
+
+// Every declared stage is supported, so a test of a stage this
+// build does not support names it here, for that test alone.
+const unsupported = vi.hoisted(() => new Set<string>());
+
+vi.mock("./stage.ts", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("./stage.ts")>();
+    return {
+        ...actual,
+        isSupported: (stage: StageName) => !unsupported.has(stage) && actual.isSupported(stage),
+    };
+});
+
+function notSupported(stage: StageName): void {
+    unsupported.add(stage);
+    onTestFinished(() => {
+        unsupported.delete(stage);
+    });
+}
 
 // A pid no process holds: above the largest pid macOS and Linux give by default.
 const DEAD = 2 ** 22;
@@ -333,6 +352,7 @@ describe("select: what an exclusion names", () => {
     });
 
     it("Unsupported stage: names the next stage, and the text report is unchanged", async () => {
+        notSupported("wrap-up");
         const result = await run([workTask("linear", "DOT-120", ["personal", "AFK", "wrap-up"])]);
 
         expect(result.data.excluded).toMatchObject([

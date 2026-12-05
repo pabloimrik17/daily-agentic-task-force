@@ -1,6 +1,6 @@
 import { rmSync } from "node:fs";
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { type AttemptRecord, taskKey } from "../attempts/record.ts";
 import { record as attemptRecord, tempState } from "../attempts/test-fixtures.ts";
@@ -18,9 +18,28 @@ import subIssues from "./readers/fixtures/github-subissues.json";
 import { githubWorkReader } from "./readers/github.ts";
 import { BRANCH, stateWithWorkspace } from "../transition/test-fixtures.ts";
 import { fakePullRequests, type PullRequestFacts, workTask } from "./test-fixtures.ts";
-import type { WorkTask } from "./types.ts";
+import type { StageName, WorkTask } from "./types.ts";
 import { reviewBotsCheck } from "./wait.ts";
 import type { MergeCheck } from "../merge/wait.ts";
+
+// Every declared stage is supported, so a test of a stage this
+// build does not support names it here, for that test alone.
+const unsupported = vi.hoisted(() => new Set<string>());
+
+vi.mock("./stage.ts", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("./stage.ts")>();
+    return {
+        ...actual,
+        isSupported: (stage: StageName) => !unsupported.has(stage) && actual.isSupported(stage),
+    };
+});
+
+function notSupported(stage: StageName): void {
+    unsupported.add(stage);
+    onTestFinished(() => {
+        unsupported.delete(stage);
+    });
+}
 
 function evaluate(
     tasks: WorkTask[],
@@ -284,6 +303,7 @@ describe("selectCandidates", () => {
         { labels: ["personal", "AFK", "wrap-up"], reason: "unsupported-stage" },
         { labels: ["personal", "grill-me"], reason: "blocked", blocked: true },
     ])("never reads detail for $reason", async ({ labels, reason, labelled, blocked }) => {
+        notSupported("wrap-up");
         const task = workTask("linear", "TEST-1", labels, {
             blockedBy: blocked ? ["TEST-0"] : [],
             children: ["TEST-2"],
@@ -362,9 +382,10 @@ describe("selectCandidates", () => {
         });
     });
 
-    it.each(["wrap-up"])(
+    it.each(["wrap-up"] as const)(
         "Task in a stage declared later: %s is excluded as an unsupported stage",
         async (stage) => {
+            notSupported(stage);
             const task = workTask("linear", "TEST-1", ["personal", "AFK", stage]);
 
             expect(await evaluate([task])).toMatchObject({

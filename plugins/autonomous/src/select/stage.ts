@@ -1,6 +1,5 @@
 // A task without exactly one stage label has no next stage, and selection excludes it under
-// classification before it asks. The stage label `wrap-up` has no stage behind it yet; it is
-// declared and unsupported.
+// classification before it asks. Every declared stage label has a stage behind it; a label declared later and not listed here is unsupported.
 
 import { isStageLabel, STAGE_ORDER } from "../label-contract/contract.ts";
 import type { StageName } from "./types.ts";
@@ -13,6 +12,7 @@ const SUPPORTED_STAGES: readonly StageName[] = [
     "code-review",
     "qa",
     "external-review",
+    "wrap-up",
     "ready-to-merge",
 ];
 

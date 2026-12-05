@@ -321,6 +321,7 @@ it("lists the review threads with their comments, markers intact", async () => {
             body: comment.body,
             url: comment.url,
             author: "demo-user",
+            association: "OWNER",
             createdAt: comment.createdAt,
         })),
     });
@@ -333,7 +334,11 @@ it("lists the review threads with their comments, markers intact", async () => {
     expect(threadMarker(second?.comments[0]?.body ?? "")).toMatchObject({ for: "qa" });
     // A single-line thread's start line equal to its line reads as null; a deleted author as "".
     expect(third).toMatchObject({ line: 7, startLine: null, side: "LEFT", outdated: true });
-    expect(third?.comments[0]).toMatchObject({ body: "true", author: "" });
+    expect(third?.comments[0]).toMatchObject({
+        body: "true",
+        author: "",
+        association: "NONE",
+    });
     const call = graphqlCall(gh, 0);
     expect(call.variables).toEqual(PR_42);
     expect(call.query).toMatchInlineSnapshot(`
@@ -342,7 +347,7 @@ it("lists the review threads with their comments, markers intact", async () => {
           pageInfo { hasNextPage endCursor }
           nodes {
             id path subjectType line startLine diffSide isResolved isOutdated
-            comments(first: 100) { pageInfo { hasNextPage endCursor } nodes { id body url author { login } createdAt } }
+            comments(first: 100) { pageInfo { hasNextPage endCursor } nodes { id body url author { login } authorAssociation createdAt } }
           }
         } } }
       }"
@@ -376,7 +381,7 @@ it("follows the pages of threads and of a thread's comments", async () => {
     expect(comments.query).toMatchInlineSnapshot(`
       "query ThreadComments($thread: ID!, $after: String) {
         node(id: $thread) {
-          ... on PullRequestReviewThread { comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { id body url author { login } createdAt } } }
+          ... on PullRequestReviewThread { comments(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { id body url author { login } authorAssociation createdAt } } }
         }
       }"
     `);
@@ -751,6 +756,16 @@ it("names the check-run listing in a failure and in an unparseable page", async 
     );
 });
 
+it("reads a comment and a review without an association as having none", async () => {
+    const [review = {}] = reviewsFixture.data.repository.pullRequest.reviews.nodes;
+    const { authorAssociation: _dropped, ...bare } = review as Record<string, unknown>;
+    const page = { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [bare] };
+    const { port } = scripted(data({ repository: { pullRequest: { reviews: page } } }));
+    const result = await port.reviews(42);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.value[0]).not.toHaveProperty("association");
+});
+
 it("lists the reviews oldest first with their author, state and commit", async () => {
     const { gh, port } = scripted(ok(reviewsFixture));
     const result = await port.reviews(42);
@@ -763,6 +778,7 @@ it("lists the reviews oldest first with their author, state and commit", async (
     expect(result.value[2]).toEqual({
         id: "PRR_demo3",
         author: "coderabbitai",
+        association: "NONE",
         state: "CHANGES_REQUESTED",
         commit: "c2338a22165151255d29a376636e2af04196e085",
         body: "<!-- coderabbit-ai-generated:v1 -->\n\n**Actionable comments posted: 15**\n\n---",
@@ -795,7 +811,7 @@ it("lists the reviews oldest first with their author, state and commit", async (
       "query Reviews($owner: String!, $name: String!, $number: Int!, $after: String) {
         repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviews(first: 100, after: $after) {
           pageInfo { hasNextPage endCursor }
-          nodes { id author { login } state commit { oid } body url }
+          nodes { id author { login } authorAssociation state commit { oid } body url }
         } } }
       }"
     `);

@@ -10,7 +10,11 @@ import {
     FIX,
     flakyScenario,
     QA_ATTEMPT as ATTEMPT,
+    QA_COMMENT_URL,
     qaRecord as record,
+    REPLAY_HEAD,
+    replayRecord,
+    replayScenario,
     scenario,
     screenshot,
 } from "./test-fixtures.ts";
@@ -669,5 +673,75 @@ describe("Evidence shows synthetic data only (body)", () => {
         expect(text).not.toContain("<img");
         expect(text).not.toContain("![");
         expect(qaAttachments(value)).toEqual([]);
+    });
+});
+
+describe("A replay shows what changed since the QA", () => {
+    const replayBody = (value: QaRecord) =>
+        qaCommentBody({
+            record: value,
+            attempt: "linear:DOT-121:wrap-up:1",
+            digest: DIGEST,
+            emoji: "🎁",
+            stage: "wrap-up",
+        });
+
+    it("Head of a replay: names wrap-up, the commit it ran on, the QA comment and the commit it tested, and counts two scenarios", () => {
+        const text = replayBody(replayRecord());
+        const lines = text.split("\n");
+        expect(lines[1]).toBe("### 🎁 wrap-up QA replay · attempt 1");
+        expect(lines[3]).toBe(`Replay ran on \`${REPLAY_HEAD}\``);
+        expect(lines[5]).toBe(
+            `Replays [the QA comment](${QA_COMMENT_URL}), which tested \`${COMMIT}\``,
+        );
+        expect(lines[7]).toBe("2 passed");
+    });
+
+    it("Commit that changed a scenario: its row and its part name it", () => {
+        const text = replayBody(replayRecord());
+        expect(rows(text)).toHaveLength(2);
+        expect(cells(rows(text)[0] ?? "")[0]).toContain(`changed in \`${FIX}\``);
+        expect(part(text, "s2")).toContain(`Behaviour changed in \`${FIX}\` since the QA.`);
+        expect(part(text, "s5")).toContain(FIX);
+    });
+
+    it("A scenario of the QA plan that was not replayed is neither shown nor counted", () => {
+        const text = replayBody(replayRecord({ scenarios: [replayScenario("s2")] }));
+        expect(rows(text)).toHaveLength(1);
+        expect(text).toContain("\n1 passed");
+        expect(text).not.toContain("s5");
+    });
+
+    it("A QA comment's head is the same whatever its record carries", () => {
+        const plain = body(record({ replays: replayRecord().replays }));
+        expect(plain).toContain("### 🧪 QA · attempt 1");
+        expect(plain).toContain("Commit tested");
+        expect(plain).not.toContain("Replays [");
+    });
+
+    it("Replayed scenario fails: the comment shows it as failed, with its finding thread", () => {
+        const failed = replayScenario("s2", {
+            verdict: "failed",
+            finding: { thread: "https://github.com/o/r/pull/7#discussion_r1" },
+        });
+        const text = replayBody(replayRecord({ scenarios: [failed] }));
+        expect(cells(rows(text)[0] ?? "")[1]).toContain("❌ failed");
+        expect(part(text, "s2")).toContain(
+            "Finding thread: https://github.com/o/r/pull/7#discussion_r1",
+        );
+    });
+
+    it("Failure fixed in the round: the failing capture is the before and the passing one the after, naming the fix", () => {
+        const fixed = replayScenario("s2", {
+            ranOn: [REPLAY_HEAD, "1a2b3c4"],
+            finding: { fix: "1a2b3c4" },
+            evidence: [
+                screenshot({ path: "evidence/s2-before.png", commit: REPLAY_HEAD, role: "before" }),
+                screenshot({ path: "evidence/s2-after.png", commit: "1a2b3c4", role: "after" }),
+            ],
+        });
+        const text = replayBody(replayRecord({ scenarios: [fixed] }));
+        expect(part(text, "s2")).toMatch(/\| before · `9f8e7d6`: .* \| after · `1a2b3c4`: .* \|/u);
+        expect(part(text, "s2")).toContain("Fixed in `1a2b3c4`.");
     });
 });

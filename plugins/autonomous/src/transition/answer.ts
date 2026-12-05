@@ -22,6 +22,7 @@ import {
     rowOf,
     type StageRow,
     stageAutonomy,
+    type TransitionStage,
 } from "./table.ts";
 import { awaitedDetails } from "./receipt.ts";
 import { recordTransition } from "./transitioned.ts";
@@ -32,6 +33,9 @@ const INVALID_VALUE = `invalid for the transition: expected one of ${VALUES.join
 
 // Only the merge question's values answer a task in ready-to-merge, whatever another stage takes.
 const INVALID_MERGE = `invalid for the merge: expected merge@<head> or ${LATER}`;
+
+// The merge's values answer the stage after wrap-up, not wrap-up itself.
+const INVALID_WRAP_UP = "invalid for wrap-up: expected ready-to-merge";
 
 interface Handling {
     state: string;
@@ -93,11 +97,20 @@ async function settle(answer: Answer, ctx: AnswerContext, handling: Handling): P
     return route({ tracker, ref, before, value, method: ctx.config.merge.method, ...handling });
 }
 
+// A merge value answers only the merge question, and only its values answer a task in ready-to-merge.
+function invalidFor(from: TransitionStage, value: string): string | null {
+    if (from === "ready-to-merge") {
+        return isMergeAnswer(value) ? null : INVALID_MERGE;
+    }
+    return from === "wrap-up" && isMergeAnswer(value) ? INVALID_WRAP_UP : null;
+}
+
 function route(routing: Routing): Promise<Settlement> | Settlement {
     const { before, value } = routing;
     const row = rowOf(before);
-    if (row?.asks === "merge" && !isMergeAnswer(value)) {
-        return { status: "rejected", detail: INVALID_MERGE };
+    const invalid = row === null ? null : invalidFor(row.from, value);
+    if (invalid !== null) {
+        return { status: "rejected", detail: invalid };
     }
     if (row === null || !accepts(row, value)) {
         return { status: "skipped", detail: `already moved on: stage ${list(stageOf(before))}` };
@@ -143,7 +156,7 @@ async function refusal({ ref, row, before, state, tools }: Answering): Promise<s
     if (!autonomy.ok) {
         return autonomy.error;
     }
-    const unfinished = await guardsOnLeaving(row.from, ref, state, tools);
+    const unfinished = await guardsOnLeaving(row.from, ref, state, tools, autonomy.value);
     return unfinished.length === 0 ? null : `${row.from} is not finished: ${unfinished.join("; ")}`;
 }
 

@@ -23,10 +23,18 @@ import type { PullRequests } from "./pull-request/port.ts";
 import type { RunReport } from "./report.ts";
 import { main, type MainDeps } from "./run.ts";
 import type { RunContext, Step, StepOutcome, StepResult } from "./runner.ts";
-import { fakeReader, workTask } from "./select/test-fixtures.ts";
+import { renderMarker } from "./publish/markers.ts";
+import { ALL_PASSED, comment, thread } from "./review-bots/test-fixtures.ts";
+import {
+    fakePullRequests,
+    fakeReader,
+    type PullRequestFacts,
+    workTask,
+} from "./select/test-fixtures.ts";
 import type { WorkTask } from "./select/types.ts";
 import type { Observed } from "./sessions/manager.ts";
 import { implementStage } from "./stages/implement/stage.ts";
+import { wrapUpStage } from "./stages/wrap-up/stage.ts";
 import { applyAnswers, copyPath, fakeClaude, writeCopy } from "./update/fixtures/fake-cache.ts";
 
 // The task loop mode of run.ts (spec task-loop; design D1, D2, D6, D10 of add-task-loop): a task
@@ -596,8 +604,12 @@ describe("main --loop --task with the real steps", () => {
     }
 
     // A started attempt whose session is gone and whose agent wrote its completion marker.
-    async function done(stateDir: string, id: AttemptId): Promise<void> {
-        await writeRecord(stateDir, attemptOf(id));
+    async function done(
+        stateDir: string,
+        id: AttemptId,
+        overrides: Partial<AttemptRecord> = {},
+    ): Promise<void> {
+        await writeRecord(stateDir, attemptOf(id, overrides));
         writeFileSync(
             resultPath(attemptDir(stateDir, id)),
             JSON.stringify({
@@ -811,5 +823,123 @@ describe("main --loop --task with the real steps", () => {
         expect(launch(manual)).toEqual(launch(looping));
         expect(stepOf(looping, "launch")?.data).toMatchObject({ waited: "open-attempt" });
         expect(stepOf(manual, "launch")?.data).toMatchObject({ waited: "open-attempt" });
+    });
+    // A task in wrap-up waits, in its task loop's launch, for its review bots and for replies in its
+    // decision threads, read from the pull request of its last attempt's workspace, which must exist.
+    describe("a task in wrap-up", () => {
+        const WRAP_UP = ["personal", "AFK", "wrap-up"];
+        const OWNER = { association: "OWNER" };
+
+        function inWorkspace(stage: AttemptRecord["stage"]): Partial<AttemptRecord> {
+            return { stage, workspace: { ...record().workspace, path: state() } };
+        }
+
+        function stubWrapUp(): void {
+            vi.spyOn(wrapUpStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+            vi.spyOn(wrapUpStage, "prompt").mockReturnValue("the prompt");
+        }
+
+        const decisionThread = (finding: string, reply?: string) => {
+            const marker = renderMarker({
+                kind: "decision",
+                attempt: "linear:DOT-120:wrap-up:1",
+                finding,
+            });
+            const asked = { ...comment("octocat", `Fix or defer?\n${marker}`), ...OWNER };
+            return thread(
+                reply === undefined ? [asked] : [asked, { ...comment("octocat", reply), ...OWNER }],
+            );
+        };
+
+        function withPullRequests(labels: string[], facts: () => PullRequestFacts) {
+            const w = world(labels);
+            const calls: string[] = [];
+            const pullRequests: MainDeps["pullRequests"] = (directory) =>
+                fakePullRequests(calls, facts())(directory);
+            return { ...w, overrides: { ...w.overrides, pullRequests } };
+        }
+
+        it("External review followed by wrap-up: the iteration that finalises external-review launches wrap-up, and the task loop goes on", async () => {
+            stubWrapUp();
+            const stateDir = state();
+            const review: AttemptId = "linear:DOT-120:external-review:1";
+            await done(stateDir, review, inWorkspace("external-review"));
+            const w = withPullRequests(WRAP_UP, () => ({ checkRuns: ALL_PASSED }));
+            const loop = looped(1);
+            const { d, err } = deps(stateDir, {
+                ...w.overrides,
+                steps: [reconcileStep, launchStep],
+                ...loop.overrides,
+            });
+
+            expect(await main(["--loop", "--apply", "--json", "--task", TASK], d), err.join()).toBe(
+                0,
+            );
+
+            const dir = loopDirOf(stateDir);
+            const [report] = loggedReports(dir);
+            expect(stepOf(report, "reconcile")?.data).toMatchObject({
+                attempts: [{ id: review, action: "finalised", stageNow: "wrap-up" }],
+            });
+            expect(stepOf(report, "launch")).toMatchObject({
+                outcome: "advance",
+                data: { attempt: { id: "linear:DOT-120:wrap-up:1", state: "started" } },
+            });
+            expect(notices(dir)).toEqual([
+                `${clock(0)} ▶ launched ${wrapUpStage.emoji} wrap-up ${TASK} · next ${clock(10)}`,
+                `  ✔ ${TASK} external-review → wrap-up`,
+                `${clock(0)} ■ loop stopped: received SIGTERM`,
+            ]);
+        });
+
+        it("Waiting for replies in decision threads: launches nothing while neither has a reply, and the iteration that finds both replied launches the next round", async () => {
+            stubWrapUp();
+            const stateDir = state();
+            const round: AttemptId = "linear:DOT-120:wrap-up:1";
+            let replied = false;
+            const w = withPullRequests(WRAP_UP, () => ({
+                checkRuns: ALL_PASSED,
+                threads: [
+                    decisionThread("f1", replied ? "fix" : undefined),
+                    decisionThread("f2", replied ? "defer out of scope" : undefined),
+                ],
+            }));
+            const loop = looped(2, (waits) => {
+                replied = waits >= 1;
+                return Promise.resolve();
+            });
+            // The round ended and was finalised, its decision threads open: only launch runs.
+            await writeRecord(
+                stateDir,
+                attemptOf(round, {
+                    ...inWorkspace("wrap-up"),
+                    state: "completed",
+                    taken: {
+                        added: "2026-11-14T08:00:00.000Z",
+                        removed: "2026-11-14T08:30:00.000Z",
+                    },
+                }),
+            );
+            const { d, err } = deps(stateDir, {
+                ...w.overrides,
+                steps: [launchStep],
+                ...loop.overrides,
+            });
+
+            expect(await main(["--loop", "--apply", "--json", "--task", TASK], d), err.join()).toBe(
+                0,
+            );
+
+            const [first, second] = loggedReports(loopDirOf(stateDir));
+            expect(stepOf(first, "launch")).toMatchObject({
+                outcome: "wait",
+                reasons: [`${TASK} is excluded: waiting for your replies in 2 decision threads`],
+            });
+            expect(stepOf(second, "launch")).toMatchObject({
+                outcome: "advance",
+                data: { attempt: { id: "linear:DOT-120:wrap-up:2", state: "started" } },
+            });
+            expect(loop.waits).toHaveLength(2);
+        });
     });
 });

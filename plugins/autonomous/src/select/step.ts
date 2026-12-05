@@ -43,7 +43,7 @@ import type {
     WorkReader,
     WorkTask,
 } from "./types.ts";
-import { type ReviewBotsCheck, reviewBotsCheck } from "./wait.ts";
+import { type ReviewBotsCheck, reviewBotsCheck, type WrapUpCheck, wrapUpCheck } from "./wait.ts";
 
 const SELECT = "select";
 
@@ -205,12 +205,12 @@ function mergeCheckOf(
 }
 
 // Design D7 of add-task-loop: the review-bots and merge checks of select, which a task loop's
-// launch also passes.
+// launch also passes, with wrap-up's waits on a person.
 export function stageWaitChecks(
     ctx: RunContext,
     config: AutonomousConfig,
     records: readonly AttemptRecord[],
-): { wait: ReviewBotsCheck; merge: MergeCheck } {
+): { wait: ReviewBotsCheck; wrapUp: WrapUpCheck; merge: MergeCheck } {
     return {
         wait: reviewBotsCheck({
             config: config.review.external,
@@ -218,6 +218,11 @@ export function stageWaitChecks(
             pullRequests: ctx.io.pullRequests,
             apply: ctx.args.apply,
             now: ctx.now,
+        }),
+        wrapUp: wrapUpCheck({
+            bots: config.review.external.bots,
+            state: ctx.io.state,
+            pullRequests: ctx.io.pullRequests,
         }),
         merge: mergeCheckOf(ctx, config, records),
     };

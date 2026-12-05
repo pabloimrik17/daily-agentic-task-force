@@ -1,8 +1,7 @@
 // The transition waits for the persistence receipt, for a code review's, a QA's or an external
-// review's publish receipt, and for a QA's QA comment receipt (spec autonomous-run). The attempts
-// are read without the run lock: the checks only read, and a receipt that appears while they run
-// can only make them pass. The verdicts of a `qa.json` are read from the bytes whose digest was
-// checked, so a record written meanwhile cannot pass under a comment that shows another.
+// review's publish receipt, and for a QA's or a wrap-up replay's QA comment receipt. The attempts are read
+// without the run lock: the checks only read, and a receipt that appears while they run can only
+// make them pass. The verdicts of a `qa.json` are read from the bytes whose digest was checked, so a record written meanwhile cannot pass under a comment that shows another.
 
 import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -15,6 +14,7 @@ import {
     type TaskRef,
 } from "../attempts/record.ts";
 import { attemptDir, listRecords, receiptPath } from "../attempts/state.ts";
+import { stageName } from "../publish/outcome.ts";
 import {
     digestOf,
     FINDINGS_FILE,
@@ -30,6 +30,7 @@ import {
     qaCommentState,
 } from "../qa-comment/receipt.ts";
 import { parseQaRecord } from "../qa-comment/record.ts";
+import type { PullRequestState } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
 import { type TransitionStage, transitionRow } from "./table.ts";
 
@@ -99,8 +100,8 @@ export async function exists(file: string): Promise<boolean> {
 }
 
 // The publish receipt each open attempt of `stage` lacks: none, one whose digest is not its
-// record's, or, with `quiet` (spec autonomous-run, "Leaving external-review needs a quiet round"),
-// one that is not a quiet round's. A receipt that cannot be read is the error.
+// record's, or, with `quiet`, one that is not a quiet round's. A receipt that cannot be read
+// is the error.
 export function unpublishedReasons(
     state: string,
     ref: TaskRef,
@@ -115,40 +116,91 @@ export function unpublishedReasons(
     });
 }
 
-// The QA comment receipt each open attempt of `qa` lacks: none, or one whose digest is not its
-// current `qa.json`'s (spec autonomous-run, "Leaving qa needs the work finished and a current QA
-// comment"; design D6 of add-qa-stage). With a current one, the record that holds a `failed`
-// scenario, or cannot be read (spec "Leaving qa needs no failed scenario"; design D9). A receipt
-// that cannot be read is the error.
-export function uncommentedReasons(state: string, ref: TaskRef): Promise<Result<string[]>> {
-    return openReasons(state, ref, "qa", async (attempt, dir) => {
-        const comment = await qaCommentState(dir);
-        if (!comment.ok) {
-            return comment;
+// The head commit of a pull request by its number; null when the pull request is no longer open.
+export type HeadOf = (pullRequest: number) => Promise<Result<PullRequestState["head"] | null>>;
+
+// Spec wrap-up-stage, "The archive push is reviewed like any other": a quiet round published before
+// the head commit was committed did not read that head, so the transition waits for a later one. A
+// missing, unreadable or not quiet receipt is `unpublishedReasons`'s to report.
+export function quietBeforeHeadReasons(
+    state: string,
+    ref: TaskRef,
+    stage: TransitionStage,
+    headOf: HeadOf,
+): Promise<Result<string[]>> {
+    return openReasons(state, ref, stage, async (attempt, dir) => {
+        const receipt = await readPublishReceipt(dir);
+        if (!receipt.ok || receipt.value === null || !isQuietReceipt(receipt.value)) {
+            return { ok: true, value: null };
+        }
+        const { pullRequest, publishedAt } = receipt.value;
+        const head = await headOf(pullRequest.number);
+        if (!head.ok || head.value === null) {
+            return head.ok ? { ok: true, value: null } : head;
         }
         return {
             ok: true,
             value:
-                comment.value.state === "current"
-                    ? failedScenarios(attempt, dir, comment.value.record)
-                    : uncommented(attempt, dir, comment.value.state),
+                Date.parse(head.value.committedAt) > Date.parse(publishedAt)
+                    ? `${stage} attempt ${attempt} has a quiet round's publish receipt at ${join(dir, PUBLISH_RECEIPT_FILE)} published before the head commit ${head.value.sha} of pull request #${pullRequest.number} was committed, so the quiet round did not read that head; leave the task to its next round, or discard the attempt`
+                    : null,
         };
     });
 }
 
-// A failed scenario is fixed, flaky, pre-existing or blocks the attempt: it never leaves `qa`. A
-// flaky scenario does. `bytes` are the `qa.json` bytes the QA comment receipt names.
-function failedScenarios(attempt: AttemptId, dir: string, bytes: Buffer): string | null {
-    const record = parseQaRecord(bytes.toString("utf8"), join(dir, QA_FILE));
+// The stages whose attempts publish a QA comment: a QA's, and a wrap-up attempt's replay.
+type QaStage = Extract<TransitionStage, "qa" | "wrap-up">;
+
+const QA_WORK: Record<QaStage, string> = { qa: "QA", "wrap-up": "QA replay" };
+
+interface QaAttempt {
+    stage: QaStage;
+    attempt: AttemptId;
+    dir: string;
+}
+
+// The QA comment receipt each open attempt of `stage` lacks: none, or one whose digest is not its
+// current `qa.json`'s. With a current one, the record that holds a `failed` scenario, or cannot be
+// read. A wrap-up attempt that wrote no `qa.json` skipped its replay and needs none. Each attempt's
+// receipt is read from its own directory, so another attempt's never counts. A receipt that cannot be read is the error.
+export function uncommentedReasons(
+    state: string,
+    ref: TaskRef,
+    stage: QaStage = "qa",
+): Promise<Result<string[]>> {
+    return openReasons(state, ref, stage, async (attempt, dir) => {
+        if (stage === "wrap-up" && !(await exists(join(dir, QA_FILE)))) {
+            return { ok: true, value: null };
+        }
+        const comment = await qaCommentState(dir);
+        if (!comment.ok) {
+            return comment;
+        }
+        const checked = { stage, attempt, dir };
+        return {
+            ok: true,
+            value:
+                comment.value.state === "current"
+                    ? failedScenarios(checked, comment.value.record)
+                    : uncommented(checked, comment.value.state),
+        };
+    });
+}
+
+// A failed scenario is fixed, flaky, pre-existing or blocks the attempt: it never leaves `qa` or
+// `wrap-up`. A flaky scenario does. `bytes` are the `qa.json` bytes the QA comment receipt names; a
+// wrap-up attempt's are read as a replay, as QA comment mode read them.
+function failedScenarios({ stage, attempt, dir }: QaAttempt, bytes: Buffer): string | null {
+    const record = parseQaRecord(bytes.toString("utf8"), join(dir, QA_FILE), stage === "wrap-up");
     if (!record.ok) {
-        return `qa attempt ${attempt} has a ${QA_FILE} that cannot be read, so its verdicts are unknown: ${record.error}`;
+        return `${stage} attempt ${attempt} has a ${QA_FILE} that cannot be read, so its verdicts are unknown: ${record.error}`;
     }
     const failed = record.value.scenarios
         .filter(({ verdict }) => verdict === "failed")
         .map(({ id }) => id);
     return failed.length === 0
         ? null
-        : `qa attempt ${attempt} has the failed ${failed.length === 1 ? "scenario" : "scenarios"} ${failed.join(", ")} in its ${QA_FILE}, so the QA is not finished: a failed scenario is fixed, flaky when no repeat of its reproduction fails, pre-existing, or the attempt is blocked`;
+        : `${stage} attempt ${attempt} has the failed ${failed.length === 1 ? "scenario" : "scenarios"} ${failed.join(", ")} in its ${QA_FILE}, so the ${QA_WORK[stage]} is not finished: a failed scenario is fixed, flaky when no repeat of its reproduction fails, pre-existing, or the attempt is blocked`;
 }
 
 // What `check` finds on each open attempt of `stage`, in order; the first error stops it.
@@ -175,13 +227,13 @@ async function openReasons(
     return { ok: true, value: reasons };
 }
 
-function uncommented(attempt: AttemptId, dir: string, comment: QaCommentState): string | null {
+function uncommented({ stage, attempt, dir }: QaAttempt, comment: QaCommentState): string | null {
     const publish = `publish it with --apply --qa-comment ${attempt}, or discard the attempt`;
     if (comment === "unpublished") {
-        return `qa attempt ${attempt} has no QA comment receipt at ${join(dir, QA_RECEIPT_FILE)}, so its QA comment is not published; ${publish}`;
+        return `${stage} attempt ${attempt} has no QA comment receipt at ${join(dir, QA_RECEIPT_FILE)}, so its QA comment is not published; ${publish}`;
     }
     return comment === "stale"
-        ? `qa attempt ${attempt} has a ${QA_FILE} that differs from the one its QA comment shows, so its QA comment is not current; ${publish}`
+        ? `${stage} attempt ${attempt} has a ${QA_FILE} that differs from the one its QA comment shows, so its QA comment is not current; ${publish}`
         : null;
 }
 
@@ -225,7 +277,7 @@ async function unpublished(
         return `${stage} attempt ${attempt} has a ${FINDINGS_FILE} that differs from the one published, so its record is not published; ${publish}, or discard the attempt`;
     }
     return quiet && !isQuietReceipt(receipt)
-        ? `${stage} attempt ${attempt} has a publish receipt at ${file} that is not a quiet round's, so the external review is not over; leave the task to its next round, or discard the attempt`
+        ? `${stage} attempt ${attempt} has a publish receipt at ${file} that is not a quiet round's, so the ${stageName(stage)} is not over; leave the task to its next round, or discard the attempt`
         : null;
 }
 

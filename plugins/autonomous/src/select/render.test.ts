@@ -20,7 +20,19 @@ import {
     selectWorkspace,
     type SelectWorkspace,
 } from "./test-fixtures.ts";
-import type { ReviewBotsWait, SelectData, SelectionAnswer } from "./types.ts";
+import type { ReviewBotsWait, SelectData, SelectionAnswer, StageName } from "./types.ts";
+
+// Every declared stage is supported, so this file's tasks in
+// `wrap-up` stand for tasks in a stage this build does not support.
+const unsupported = vi.hoisted(() => new Set<string>(["wrap-up"]));
+
+vi.mock("./stage.ts", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("./stage.ts")>();
+    return {
+        ...actual,
+        isSupported: (stage: StageName) => !unsupported.has(stage) && actual.isSupported(stage),
+    };
+});
 
 let workspace: SelectWorkspace;
 
@@ -576,6 +588,39 @@ describe("renderSelect: waiting for review bots", () => {
             },
         });
     }
+
+    it.each([
+        [
+            "waiting-for-replies",
+            "waiting for your replies",
+            "waiting for your replies in 2 decision threads",
+        ],
+        ["waiting-for-review", "waiting for a review", "waiting for a new review from octocat"],
+    ] as const)("names a task %s with its wait", (reason, name, detail) => {
+        const text = selectStep.render({
+            step: "select",
+            tier: "code",
+            outcome: "wait",
+            reasons: [],
+            data: {
+                ...EMPTY_DATA,
+                excluded: [
+                    {
+                        source: "linear",
+                        id: "DOT-7",
+                        title: "Away",
+                        reason,
+                        detail,
+                        stuck: false,
+                        scope: "personal",
+                    },
+                ],
+            },
+        });
+
+        expect(text).toContain(`    ${name}: 1\n      linear → DOT-7 → Away → ${detail}`);
+        expect(text).not.toContain("stuck");
+    });
 
     it("names the reason a pull request cannot be read, with no pull request to name", () => {
         const text = renderWaiting("Away", {

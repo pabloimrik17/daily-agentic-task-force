@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { parseArgs, type RunArgs, USAGE } from "./args.ts";
+import { withoutImplementation } from "./stages/test-fixtures.ts";
 
 const DEFAULTS: RunArgs = {
     task: undefined,
@@ -198,6 +199,18 @@ describe("parseArgs", () => {
         );
     });
 
+    it("reads --apply --transition --from wrap-up", () => {
+        expect(
+            parseArgs(["--apply", "--transition", "linear:DOT-121", "--from", "wrap-up"]),
+        ).toEqual(
+            accepted({
+                apply: true,
+                transition: { source: "linear", id: "DOT-121" },
+                from: "wrap-up",
+            }),
+        );
+    });
+
     it("reads --apply --transition --from ready-to-merge", () => {
         expect(
             parseArgs(["--apply", "--transition", "linear:DOT-121", "--from", "ready-to-merge"]),
@@ -345,8 +358,8 @@ describe("parseArgs", () => {
             "--stage given more than once",
         ],
         [
-            ["--task", "linear:A-1", "--stage", "wrap-up"],
-            "--stage wrap-up is not a registered stage (test, grill-me, proposal, implement, verify, code-review, qa, external-review, ready-to-merge)",
+            ["--task", "linear:A-1", "--stage", "merge-queue"],
+            "--stage merge-queue is not a registered stage (test, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge)",
         ],
         [["--stage", "test"], "--stage requires --task"],
         [
@@ -393,8 +406,8 @@ describe("parseArgs", () => {
             "--from requires a stage name",
         ],
         [
-            ["--apply", "--transition", "linear:DOT-110", "--from", "wrap-up"],
-            "--from wrap-up is not a stage a transition leaves (grill-me, proposal, implement, verify, code-review, qa, external-review, ready-to-merge)",
+            ["--apply", "--transition", "linear:DOT-110", "--from", "merged"],
+            "--from merged is not a stage a transition leaves (grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge)",
         ],
         [
             ["--apply", "--transition", "linear:DOT-110", "--from", "verify", "--from", "verify"],
@@ -737,6 +750,14 @@ describe("parseArgs", () => {
         [["--apply", "--notices", "0", "--qa-comment", "linear:DOT-121:qa:1"], NOTICES_ALONE],
     ])("rejects %j", (argv, error) => {
         expect(parseArgs(argv)).toEqual({ ok: false, error });
+    });
+
+    it("rejects --stage naming a declared stage with no implementation", () => {
+        withoutImplementation("wrap-up");
+        expect(parseArgs(["--task", "linear:A-1", "--stage", "wrap-up"])).toEqual({
+            ok: false,
+            error: "--stage wrap-up is not a registered stage (test, grill-me, proposal, implement, verify, code-review, qa, external-review, ready-to-merge)",
+        });
     });
 });
 

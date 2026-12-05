@@ -1,13 +1,15 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { exitCodeFor } from "../report.ts";
 import { tempState } from "../attempts/test-fixtures.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { digestOf } from "../publish/receipt.ts";
 import { startAttempt } from "../persist/test-fixtures.ts";
-import type { StageId } from "../stages/stage.ts";
+import { STAGES } from "../stages/registry.ts";
+import type { Stage, StageId } from "../stages/stage.ts";
 import { renderQaMarker } from "./marker.ts";
 import { runQaComment } from "./mode.ts";
 import { QA_FILE, QA_RECEIPT_FILE, QA_RECEIPT_SCHEMA, readQaReceipt } from "./receipt.ts";
@@ -23,6 +25,9 @@ import {
     PR_URL,
     pushedGit,
     qaRecord as record,
+    REPLAY_FILES,
+    replayRecord,
+    replayScenario,
     scenario,
     screenshot,
     THREE,
@@ -614,5 +619,102 @@ describe("Publishing the QA comment leaves the pull request a draft", () => {
             "find",
             "ownerPlan",
         ]);
+    });
+});
+
+// Until the wrap-up stage is registered, the comment's heading has no emoji to take from it.
+describe("QA comment mode: wrap-up replays", () => {
+    const WRAP = "linear:DOT-121:wrap-up:1";
+    const registry = STAGES as Map<StageId, Stage>;
+    let added = false;
+    beforeAll(() => {
+        if (!registry.has("wrap-up")) {
+            registry.set("wrap-up", { ...registry.get("qa")!, id: "wrap-up", emoji: "🎁" });
+            added = true;
+        }
+    });
+    afterAll(() => {
+        if (added) {
+            registry.delete("wrap-up");
+        }
+    });
+
+    const replaying = (options: Setup = {}) =>
+        setup({ stage: "wrap-up", qa: replayRecord(), files: REPLAY_FILES, ...options });
+
+    it("Replay published: one comment names the attempt, the receipt is in its directory and the pull request is left as it is", async () => {
+        const { run, log, dir, id, port } = await replaying();
+        const report = await run();
+        expect(id).toBe(WRAP);
+        expect(report).toMatchObject({
+            outcome: "advance",
+            write: "published",
+            receipt: join(dir, QA_RECEIPT_FILE),
+        });
+        expect(posts(log)).toEqual(["commentAttached 2"]);
+        expect(log.filter((call) => FORBIDDEN.includes(call))).toEqual([]);
+        const receipt = await readQaReceipt(dir);
+        expect(receipt.ok ? receipt.value?.attempt : null).toBe(WRAP);
+        const listed = await port.commentRecords(7);
+        expect(listed.ok ? listed.value : []).toHaveLength(1);
+        expect(listed.ok ? listed.value[0]?.body : "").toContain(`attempt=${WRAP} `);
+        expect(listed.ok ? listed.value[0]?.body : "").toContain("### 🎁 wrap-up QA replay");
+    });
+
+    it("QA's comment kept: a new comment is published for the wrap-up attempt", async () => {
+        const qa = {
+            url: `${PR_URL}#issuecomment-1`,
+            body: `${renderQaMarker({ attempt: "linear:DOT-121:qa:2", digest: "b".repeat(64) })}\nold`,
+        };
+        const { run, log, port } = await replaying({ comments: [qa] });
+        expect(await run()).toMatchObject({
+            outcome: "advance",
+            comment: `${PR_URL}#issuecomment-2`,
+        });
+        const listed = await port.commentRecords(7);
+        expect(listed.ok ? listed.value[0] : null).toEqual(qa);
+        expect(listed.ok ? listed.value[1]?.body : "").toContain(`attempt=${WRAP} `);
+        expect(posts(log)).toHaveLength(1);
+    });
+
+    it("A replay record the QA's rules would accept is refused when it names no QA comment", async () => {
+        const { run, log } = await replaying({ qa: THREE });
+        const report = await run();
+        expect(exitCodeFor(report.outcome)).toBe(3);
+        expect(report.reasons.join("\n")).toContain("$.replays is required");
+        expect(report.reasons.join("\n")).toContain("$.scenarios[login].changedBy");
+        expect(log).toEqual([]);
+    });
+
+    it("Replayed scenario with no later commit: nothing is uploaded or posted, the report names the scenario and the field", async () => {
+        const qa = replayRecord({
+            scenarios: [replayScenario("s2", { changedBy: [] }), replayScenario("s5")],
+        });
+        const { run, log, dir } = await replaying({ qa });
+        const report = await run();
+        expect(exitCodeFor(report.outcome)).toBe(3);
+        expect(report.reasons.join("\n")).toContain("$.scenarios[s2].changedBy");
+        expect(log).toEqual([]);
+        expect(await readQaReceipt(dir)).toEqual({ ok: true, value: null });
+    });
+
+    it("Replay with no scenario: nothing is posted and the report says a skipped replay publishes no QA comment", async () => {
+        const { run, log } = await replaying({ qa: replayRecord({ scenarios: [] }) });
+        const report = await run();
+        expect(exitCodeFor(report.outcome)).toBe(3);
+        expect(report.reasons.join("\n")).toContain("a skipped replay publishes no QA comment");
+        expect(log).toEqual([]);
+    });
+
+    it("Replay that is a QA skip: nothing is posted, for the same reason", async () => {
+        const skipped = replayRecord({
+            scenarios: [],
+            skip: { reason: "not-runnable-here", justification: [], missing: "a browser" },
+        });
+        const { run, log } = await replaying({ qa: skipped });
+        const report = await run();
+        expect(exitCodeFor(report.outcome)).toBe(3);
+        expect(report.reasons.join("\n")).toContain("a skipped replay publishes no QA comment");
+        expect(log).toEqual([]);
     });
 });

@@ -67,6 +67,7 @@ describe("What the prerequisites read reaches the question", () => {
             change: {
                 name: "add-ready-to-merge-stage",
                 archived: false,
+                dir: "openspec/changes/add-ready-to-merge-stage",
                 unchecked: ["9.1 Write the README section", "10.3 Real merge"],
             },
         };
@@ -81,7 +82,12 @@ describe("What the prerequisites read reaches the question", () => {
     it("an archived change with every task checked is said archived, with no task list", () => {
         const facts: ReadyToMergeContext = {
             ...FACTS,
-            change: { name: "add-ready-to-merge-stage", archived: true, unchecked: [] },
+            change: {
+                name: "add-ready-to-merge-stage",
+                archived: true,
+                dir: "openspec/changes/archive/2026-11-29-add-ready-to-merge-stage",
+                unchecked: [],
+            },
         };
         expect(mergeQuestion(TASK, facts, "squash").question.split("\n").slice(4)).toEqual([
             "OpenSpec change add-ready-to-merge-stage: archived",

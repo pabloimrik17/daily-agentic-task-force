@@ -3,7 +3,7 @@ import { readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { RunArgs } from "../args.ts";
 import type { CapacityData } from "../capacity/step.ts";
@@ -24,17 +24,20 @@ import {
     selectContext,
     workTask,
 } from "../select/test-fixtures.ts";
-import type { SelectData, SelectedUnit, WorkTask } from "../select/types.ts";
+import type { SelectData, SelectedUnit, StageName, WorkTask } from "../select/types.ts";
 import type { SessionManager, SessionSpec } from "../sessions/manager.ts";
 import type { PullRequests } from "../pull-request/port.ts";
-import type { StagePrerequisites } from "../stages/stage.ts";
+import type { StageId, StagePrerequisites } from "../stages/stage.ts";
 import { externalReviewStage } from "../stages/external-review/stage.ts";
 import { grillMeStage } from "../stages/grill-me/stage.ts";
 import { proposalStage } from "../stages/proposal/stage.ts";
 import { readyToMergeStage } from "../stages/ready-to-merge/stage.ts";
+import { withoutImplementation } from "../stages/test-fixtures.ts";
 import { testStage } from "../stages/test.ts";
 import type { WorkspaceManager } from "../workspace/manager.ts";
 import { stateWithWorkspace } from "../transition/test-fixtures.ts";
+import { renderMarker } from "../publish/markers.ts";
+import { ALL_PASSED, comment, review, thread } from "../review-bots/test-fixtures.ts";
 import { launchStep } from "./launch.ts";
 import { acquireLoopLock } from "./lock.ts";
 import { renderLaunch } from "./launch-render.ts";
@@ -49,6 +52,26 @@ import {
 } from "./state.ts";
 import { writeTransitioned } from "../transition/transitioned.ts";
 import { fakeSessions, fakeWorkspace, record, tempState } from "./test-fixtures.ts";
+
+// Every declared stage is supported, so a test of a stage this build does not support names it
+// here, for that test alone.
+const unsupported = vi.hoisted(() => new Set<string>());
+
+vi.mock("../select/stage.ts", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("../select/stage.ts")>();
+    return {
+        ...actual,
+        isSupported: (stage: StageName) => !unsupported.has(stage) && actual.isSupported(stage),
+    };
+});
+
+function unimplemented(stage: StageId): void {
+    unsupported.add(stage);
+    onTestFinished(() => {
+        unsupported.delete(stage);
+    });
+    withoutImplementation(stage);
+}
 
 const SESSION = "336c83018fca4d13";
 
@@ -321,6 +344,7 @@ describe("launch: the unit", () => {
     });
 
     it("waits as excluded when a supplied task carries a stage with no implementation", async () => {
+        unimplemented("wrap-up");
         const wrapUp = { ...TASK, labels: ["personal", "AFK", "wrap-up"] };
         const { ctx, workspace, sessions } = setup({ tasks: [wrapUp], args: { stage: undefined } });
 
@@ -385,6 +409,7 @@ describe("launch: preconditions", () => {
     it.each(["wrap-up"] as const)(
         "Declared stage without implementation reaches launch: %s waits naming a stage without implementation, before any workspace",
         async (stage) => {
+            unimplemented(stage);
             const { ctx, workspace, sessions } = setup({ args: { stage } });
 
             expect(await launchStep.run(ctx)).toMatchObject({
@@ -1219,6 +1244,7 @@ describe("launch: which check waited", () => {
     });
 
     it("no-implementation: the stage, which the data names, has none", async () => {
+        unimplemented("wrap-up");
         const { ctx } = setup({ args: { stage: "wrap-up" } });
 
         expect(await launchStep.run(ctx)).toMatchObject({
@@ -1447,6 +1473,104 @@ describe("launch: the waits of a task loop", () => {
                 outcome: "advance",
                 data: { stage: "external-review" },
             });
+            expect(prCalls(calls)).toEqual([]);
+        });
+    });
+
+    describe("A task in wrap-up waits on a person", () => {
+        const wrapping = workTask("linear", "DOT-109", ["personal", "AFK", "wrap-up"]);
+        const OWNER = { association: "OWNER" };
+
+        async function wrapUpState(): Promise<string> {
+            const made = await stateWithWorkspace({ source: "linear", id: "DOT-109" });
+            kept.push(made.workspace);
+            return made.state;
+        }
+
+        const asking = (finding: string) =>
+            thread([
+                {
+                    ...comment("octocat", `Fix or defer?\n${asked(finding)}`),
+                    ...OWNER,
+                },
+            ]);
+
+        const asked = (finding: string) =>
+            renderMarker({ kind: "decision", attempt: "linear:DOT-109:wrap-up:1", finding });
+
+        it("Task loop waiting for replies: waits with the task waiting for your replies, and launches nothing", async () => {
+            const { ctx, workspace, sessions } = waiting({
+                state: await wrapUpState(),
+                tasks: [wrapping],
+                args: TASK_LOOP,
+                facts: { threads: [asking("f1"), asking("f2")] },
+            });
+
+            const result = await launchStep.run(ctx);
+
+            expect(result).toMatchObject({
+                outcome: "wait",
+                reasons: [
+                    "linear:DOT-109 is excluded: waiting for your replies in 2 decision threads",
+                ],
+                data: { waited: "excluded", excluded: { reason: "waiting-for-replies" } },
+            });
+            expect(workspace.calls).toEqual([]);
+            expect(sessionCalls(sessions.calls)).toEqual([]);
+        });
+
+        it("Task loop waiting for a review: waits with the task waiting for a new review, and launches nothing", async () => {
+            const answered = thread([
+                { ...comment("octocat", "Rename this."), ...OWNER },
+                {
+                    ...comment(
+                        "octocat",
+                        `Status: fixed in def5678\n${renderMarker({
+                            kind: "resolution",
+                            attempt: "linear:DOT-109:wrap-up:1",
+                            finding: "f1",
+                            state: "fixed",
+                        })}`,
+                    ),
+                    ...OWNER,
+                },
+            ]);
+            const { ctx, workspace, sessions } = waiting({
+                state: await wrapUpState(),
+                tasks: [wrapping],
+                args: TASK_LOOP,
+                facts: {
+                    threads: [answered],
+                    reviews: [
+                        review("octocat", "Needs work.", { state: "CHANGES_REQUESTED", ...OWNER }),
+                    ],
+                    checkRuns: ALL_PASSED,
+                },
+            });
+
+            const result = await launchStep.run(ctx);
+
+            expect(result).toMatchObject({
+                outcome: "wait",
+                reasons: ["linear:DOT-109 is excluded: waiting for a new review from octocat"],
+                data: { waited: "excluded", excluded: { reason: "waiting-for-review" } },
+            });
+            expect(workspace.calls).toEqual([]);
+            expect(sessionCalls(sessions.calls)).toEqual([]);
+        });
+
+        it("Manual run: reads no pull request, as no wait is given", async () => {
+            const { ctx, calls } = waiting({
+                state: await wrapUpState(),
+                tasks: [wrapping],
+                args: MANUAL,
+                facts: { threads: [asking("f1")] },
+            });
+
+            const result = await launchStep.run(ctx);
+
+            expect(result.data.excluded).toBeNull();
+            expect(result.data.waited).not.toBe("excluded");
             expect(prCalls(calls)).toEqual([]);
         });
     });

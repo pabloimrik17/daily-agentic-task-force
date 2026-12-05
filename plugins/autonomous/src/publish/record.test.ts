@@ -2,7 +2,17 @@ import { describe, expect, it } from "vitest";
 
 import type { Verdict } from "../qa-comment/record.ts";
 import { parseFindingsRecord } from "./record.ts";
-import { ATTEMPT, doubt, finding, findingsRecord, recordText, ROUND_ONE } from "./test-fixtures.ts";
+import {
+    ATTEMPT,
+    carried,
+    DECISION,
+    decided,
+    doubt,
+    finding,
+    findingsRecord,
+    recordText,
+    ROUND_ONE,
+} from "./test-fixtures.ts";
 
 const FILE = "/state/attempts/x/findings.json";
 
@@ -84,6 +94,15 @@ describe("The record may mark a quiet round", () => {
         expect(errorOf(recordText([], { attempt: EXTERNAL, quiet: false }))).toContain(
             "$.quiet must be true",
         );
+    });
+
+    it("Quiet mark on a wrap-up record: reads quiet: true on a wrap-up record that sends nothing to fix", () => {
+        const wrapUp = "linear:DOT-121:wrap-up:1";
+        const parsed = parseFindingsRecord(recordText([], { attempt: wrapUp, quiet: true }), FILE);
+        expect(parsed.ok && parsed.value.quiet).toBe(true);
+        expect(
+            errorOf(recordText([finding({ id: "f8" })], { attempt: wrapUp, quiet: true })),
+        ).toContain("$.entries[f8] is sent to fix");
     });
 });
 
@@ -271,8 +290,14 @@ describe("The record of a QA", () => {
     it("refuses a scenario on another stage's record", () => {
         const named = finding({ scenario: { ...scenario, steps: [...scenario.steps] } });
         expect(errorOf(recordText([named]))).toContain(
-            "$.entries[f1].scenario: only a QA's entry names the scenario that tried it",
+            "$.entries[f1].scenario: only a QA's or a wrap-up's entry names the scenario that tried it",
         );
+    });
+
+    it("Replayed scenario fails: a wrap-up record's finding names the replayed scenario that tried it", () => {
+        const wrapUp = "linear:DOT-121:wrap-up:1";
+        const parsed = parseFindingsRecord(recordText([tried], { attempt: wrapUp }), FILE, OPTIONS);
+        expect(parsed.ok && parsed.value.entries[0]).toEqual(tried);
     });
 
     it("Passed on by a QA: the record is refused, naming the entry and the destination", () => {
@@ -393,5 +418,201 @@ describe("The record of a QA: a deferred finding", () => {
             publication: { state: "deferred", proposedTitle: "Later" },
         });
         expect(parseFindingsRecord(recordText([plain]), FILE).ok).toBe(true);
+    });
+});
+
+describe("A wrap-up record leaves decisions to the person", () => {
+    const WRAP_UP = "linear:DOT-121:wrap-up:1";
+    const OPTIONS = { reporters: ["ci", "pullfrog"] };
+
+    const read = (entries: readonly unknown[], attempt = WRAP_UP) =>
+        parseFindingsRecord(recordText(entries, { attempt }), FILE, OPTIONS);
+
+    const refusal = (entries: readonly unknown[], attempt = WRAP_UP) => {
+        const parsed = read(entries, attempt);
+        return parsed.ok ? "" : parsed.error;
+    };
+
+    const words = (...picked: string[]) => picked.map((word) => ({ word, text: `Pick ${word}.` }));
+
+    it("Decision on a contested finding: a Pullfrog finding refuted twice, left to the person with fix, defer and dismiss, is valid", () => {
+        const parsed = read([decided()]);
+        expect(parsed.ok && parsed.value.entries[0]).toEqual(decided());
+        expect(parsed.ok && parsed.value.entries[0]?.decision?.recommended).toBe("dismiss");
+    });
+
+    it("Recommendation outside the options: refused, naming the entry and the field", () => {
+        const ignored = decided({ decision: { ...DECISION, recommended: "ignore" } });
+        expect(refusal([ignored])).toContain(
+            '$.entries[p1].decision.recommended "ignore" is not one of its options (fix, defer, dismiss)',
+        );
+    });
+
+    it("Decision in a code review record: refused, naming the entry and the stage", () => {
+        const entry = decided({ reporters: [{ reviewer: "code-review", ids: [] }] });
+        expect(refusal([entry], ATTEMPT)).toContain(
+            "$.entries[p1].decision: only a wrap-up's entry leaves its decision to the person, not a code-review attempt's",
+        );
+    });
+
+    it("refuses a reply word used twice, naming the entry and the word", () => {
+        const twice = decided({ decision: { options: words("fix", "fix"), recommended: "fix" } });
+        expect(refusal([twice])).toContain(
+            '$.entries[p1].decision.options use the reply word "fix" more than once',
+        );
+    });
+
+    it("refuses a finding's reply word other than fix, defer, dismiss and adopt", () => {
+        const odd = decided({ decision: { options: words("fix", "ignore"), recommended: "fix" } });
+        expect(refusal([odd])).toContain(
+            '$.entries[p1].decision.options: a finding\'s reply words are fix, defer, dismiss, adopt (got "ignore")',
+        );
+    });
+
+    it("refuses a decision with a single option, or a word that is not one lower-case word", () => {
+        const single = decided({ decision: { options: words("fix"), recommended: "fix" } });
+        const spaced = decided({
+            decision: {
+                options: [{ word: "Fix it", text: "Fix." }, ...words("dismiss")],
+                recommended: "dismiss",
+            },
+        });
+        expect(refusal([single])).toContain(
+            "$.entries[p1].decision.options must name at least two options",
+        );
+        expect(refusal([spaced])).toContain(
+            "$.entries[p1].decision.options[0].word must be one lower-case word",
+        );
+    });
+
+    it("refuses a decision whose publication is not asked", () => {
+        const fixed = decided({
+            refutation: { outcome: "survived", reproduction: null },
+            publication: { state: "fixed", commit: "abc1234" },
+        });
+        expect(refusal([fixed])).toContain(
+            '$.entries[p1].publication.state "fixed" does not fit a decision left to the person (expected asked)',
+        );
+    });
+
+    it("reads a doubt asked of the person with the options the agent lists", () => {
+        const asking = doubt({
+            destination: "ask",
+            publication: { state: "asked" },
+            decision: { options: words("retry", "stop"), recommended: "stop" },
+        });
+        const parsed = read([asking]);
+        expect(parsed.ok && parsed.value.entries[0]).toEqual(asking);
+    });
+
+    it("refuses a doubt's decision unless the doubt is asked", () => {
+        const settled = doubt({
+            destination: "settled",
+            decision: { options: words("retry", "stop"), recommended: "stop" },
+        });
+        expect(refusal([settled])).toContain(
+            '$.entries[d1].decision: a doubt leaves its decision to the person only with the destination "ask"',
+        );
+    });
+});
+
+describe("A wrap-up record carries out a person's decision", () => {
+    const WRAP_UP = "linear:DOT-121:wrap-up:2";
+    const OPTIONS = { reporters: ["ci", "pullfrog"] };
+    const REPLY = "https://github.com/owner/repo/pull/7#discussion_r12";
+
+    const read = (entries: readonly unknown[], attempt = WRAP_UP) =>
+        parseFindingsRecord(recordText(entries, { attempt }), FILE, OPTIONS);
+
+    const refusal = (entries: readonly unknown[], attempt = WRAP_UP) => {
+        const parsed = read(entries, attempt);
+        return parsed.ok ? "" : parsed.error;
+    };
+
+    it("reads a finding dismissed on a reply in its decision thread, named by its URL", () => {
+        const entry = carried({ option: "dismiss", source: "reply", reply: REPLY });
+        const parsed = read([entry]);
+        expect(parsed.ok && parsed.value.entries[0]).toEqual(entry);
+    });
+
+    it("reads a decision made in the session, and a fix and a follow-up the person chose", () => {
+        const fixed = carried(
+            { option: "fix", source: "session" },
+            {
+                destination: "fix",
+                refutation: { outcome: "survived", reproduction: null },
+                publication: { state: "fixed", commit: "def5678" },
+            },
+        );
+        const deferred = carried(
+            { option: "defer", source: "reply", reply: REPLY },
+            {
+                id: "p2",
+                destination: "defer",
+                refutation: { outcome: "survived", reproduction: null },
+                publication: { state: "deferred", followUp: "https://linear.app/x/issue/DOT-9" },
+            },
+        );
+        expect(read([fixed, deferred]).ok).toBe(true);
+    });
+
+    it("reads a refuted finding the person dismissed", () => {
+        const refuted = carried(
+            { option: "dismiss", source: "reply", reply: REPLY },
+            { destination: "fix", refutation: { outcome: "refuted", reproduction: null } },
+        );
+        expect(read([refuted]).ok).toBe(true);
+    });
+
+    it("refuses an option that does not fit the entry's destination, naming the entry", () => {
+        const entry = carried({ option: "fix", source: "reply", reply: REPLY });
+        expect(refusal([entry])).toContain(
+            '$.entries[p1].decided.option "fix" does not fit the destination "dismiss" and the refutation "not-refuted"',
+        );
+    });
+
+    it("refuses an entry that both leaves its decision to the person and carries one out", () => {
+        const both = decided({ decided: { option: "dismiss", source: "session" } });
+        expect(refusal([both])).toContain(
+            "$.entries[p1]: an entry either leaves its decision to the person or carries one out, not both",
+        );
+    });
+
+    it("refuses a reply that is not a URL, and one named by an entry that links no thread", () => {
+        const loose = carried({ option: "dismiss", source: "reply", reply: "r12" });
+        const unlinked = carried(
+            { option: "dismiss", source: "reply", reply: REPLY },
+            { id: "p2", thread: null },
+        );
+        const error = refusal([loose, unlinked]);
+        expect(error).toContain('$.entries[p1].decided.reply must be a URL (got "r12")');
+        expect(error).toContain(
+            "$.entries[p2].decided.reply: a reply is named in the entry's decision thread",
+        );
+    });
+
+    it("refuses a doubt the person decided unless it is settled", () => {
+        const asked = doubt({
+            destination: "ask",
+            publication: { state: "asked" },
+            thread: "D1",
+            decided: { option: "stop", source: "reply", reply: REPLY },
+        });
+        expect(refusal([asked])).toContain(
+            '$.entries[d1].decided: a doubt the person decided is settled (got the destination "ask")',
+        );
+        expect(
+            read([{ ...asked, destination: "settled", publication: { state: "none" } }]).ok,
+        ).toBe(true);
+    });
+
+    it("refuses a carried-out decision in a code review record, naming the entry and the stage", () => {
+        const entry = carried(
+            { option: "dismiss", source: "session" },
+            { reporters: [{ reviewer: "code-review", ids: [] }] },
+        );
+        expect(refusal([entry], ATTEMPT)).toContain(
+            "$.entries[p1].decided: only a wrap-up's entry carries out a person's decision, not a code-review attempt's",
+        );
     });
 });

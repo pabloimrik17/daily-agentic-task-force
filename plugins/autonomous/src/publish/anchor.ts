@@ -220,15 +220,17 @@ function lineAnchor(location: Extract<Location, { scope: "line" }>, path: string
         : { kind: "line", path, line: location.endLine, startLine: location.startLine, side };
 }
 
-export function proposalPath(change: string): string {
-    return `openspec/changes/${change}/proposal.md`;
+// `changeDir`: the change's directory, `openspec/changes/<name>`, or its path under the archive once the
+// branch archived it.
+export function proposalPath(changeDir: string): string {
+    return `${changeDir}/proposal.md`;
 }
 
 // Null when no thread can hold the finding: it goes in the review's body.
 export function anchorFor(
     location: Location,
     files: readonly DiffFile[],
-    change: string,
+    changeDir: string,
 ): ThreadAnchor | null {
     const file =
         location.scope === "change" ? undefined : fileOf(files, location.file, sideOf(location));
@@ -241,6 +243,6 @@ export function anchorFor(
     if (file !== undefined) {
         return { kind: "file", path: file.path };
     }
-    const proposal = fileOf(files, proposalPath(change));
+    const proposal = fileOf(files, proposalPath(changeDir));
     return proposal === undefined ? null : { kind: "file", path: proposal.path };
 }

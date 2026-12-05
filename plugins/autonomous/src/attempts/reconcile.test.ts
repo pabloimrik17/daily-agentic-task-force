@@ -21,6 +21,7 @@ import { STAGES } from "../stages/registry.ts";
 import { selectCandidates } from "../select/candidates.ts";
 import { workTask } from "../select/test-fixtures.ts";
 import type { Stage } from "../stages/stage.ts";
+import { withoutImplementation } from "../stages/test-fixtures.ts";
 import { testStage } from "../stages/test.ts";
 import type { AttemptId, AttemptRecord } from "./record.ts";
 import { reconcileStep } from "./reconcile.ts";
@@ -360,6 +361,7 @@ describe("reconcile: completion needs two proofs", () => {
     it.each(["idle", "stopped", "gone"])(
         "reads a record of a stage this build does not implement and only observes it, its session %s",
         async (status) => {
+            withoutImplementation("wrap-up");
             const declared = record({
                 id: "linear:DOT-121:wrap-up:1",
                 task: { source: "linear", id: "DOT-121", title: "Wrap-up stage" },
