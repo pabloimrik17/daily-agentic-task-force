@@ -11,7 +11,8 @@ import type { TrackerTask, Trackers } from "../label-triage/trackers/tracker.ts"
 import type { Exec } from "../exec.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
-import type { Observed, SessionManager } from "../sessions/manager.ts";
+import type { Observed, SessionManager, SessionManagerResolver } from "../sessions/manager.ts";
+import type { SessionManagerName } from "../sessions/names.ts";
 import { FINDINGS_FILE, PUBLISH_RECEIPT_FILE, readPublishReceipt } from "../publish/receipt.ts";
 import { readQaAnnouncement } from "../qa-comment/announce.ts";
 import { answeredLater } from "../merge/deferred.ts";
@@ -62,6 +63,9 @@ type ReconcileAction =
 
 export interface ReconciledAttempt {
     id: AttemptId;
+    // The record's session manager, which every action on the session uses;
+    // absent when the record names no session.
+    manager?: SessionManagerName;
     before: AttemptState;
     state: AttemptState; // equal to `before` without --apply
     session: {
@@ -110,7 +114,7 @@ interface Reconciler {
     apply: boolean;
     at: string;
     state: string;
-    sessions: SessionManager;
+    sessions: SessionManagerResolver; // asked for each record's own manager, never the selected one
     trackers: Trackers;
     git: Exec;
 }
@@ -229,6 +233,7 @@ function reported(
     return {
         attempt: {
             id: before.id,
+            ...(before.session === null ? {} : { manager: before.session.manager }),
             before: before.state,
             state: after.state,
             session: null,
@@ -268,8 +273,18 @@ async function save(
     return next;
 }
 
-function sessionId(record: AttemptRecord): string | null {
-    return record.session?.id ?? null;
+// The recorded session and the manager that launched it, whichever one the run selects.
+interface RecordedSession {
+    id: string;
+    sessions: SessionManager;
+}
+
+function recordedSession(r: Reconciler, record: AttemptRecord): RecordedSession | null {
+    const { session } = record;
+    if (session === null || session.id === null) {
+        return null;
+    }
+    return { id: session.id, sessions: r.sessions(session.manager) };
 }
 
 const noSession = (record: AttemptRecord) => `record in state ${record.state} names no session`;
@@ -280,14 +295,16 @@ async function reconcilePending(r: Reconciler, record: AttemptRecord): Promise<R
     if (record.session === null || record.taken.added === null) {
         return abort(r, record);
     }
-    const found = await r.sessions.findByPath(record.workspace.path);
+    // Only a session the runner created is a candidate: the manager narrows what it finds
+    // (in AoE the title recorded before `create`, in Rex the attempt's label), so nothing
+    // here filters the candidates further.
+    const { manager, title } = record.session;
+    const query = { path: record.workspace.path, title, attempt: record.id };
+    const found = await r.sessions(manager).find(query);
     if (!found.ok) {
         return failed(record, found.error);
     }
-    // Only a session the runner created is a candidate: the title recorded
-    // before `create` narrows the path match, and never identifies one alone.
-    const { title } = record.session;
-    const ids = found.value.filter((listed) => listed.title === title).map(({ id }) => id);
+    const ids = found.value.map(({ id }) => id);
     const [first, ...others] = ids;
     if (first === undefined) {
         return abort(r, record);
@@ -328,7 +345,7 @@ async function abort(r: Reconciler, record: AttemptRecord): Promise<Reconciled> 
 }
 
 async function ambiguous(r: Reconciler, record: AttemptRecord, ids: string[]): Promise<Reconciled> {
-    const reason = `${ids.length} sessions share ${record.workspace.path}: ${ids.join(", ")}`;
+    const reason = `${ids.length} sessions match the attempt: ${ids.join(", ")}`;
     const after = r.apply
         ? await save(r, record, { state: "retained", retained: { at: r.at, reason } })
         : record;
@@ -336,14 +353,14 @@ async function ambiguous(r: Reconciler, record: AttemptRecord, ids: string[]): P
 }
 
 async function reconcileCreated(r: Reconciler, record: AttemptRecord): Promise<Reconciled> {
-    const id = sessionId(record);
-    if (id === null) {
+    const recorded = recordedSession(r, record);
+    if (recorded === null) {
         return failed(record, noSession(record));
     }
     if (!r.apply) {
         return reported(record, record, { action: "started" });
     }
-    const started = await r.sessions.start(id);
+    const started = await recorded.sessions.start(recorded.id);
     if (!started.ok) {
         return failed(record, started.error);
     }
@@ -499,25 +516,27 @@ function sessionView(observed: Observed): NonNullable<ReconciledAttempt["session
     return { state, status, busy, needsHuman };
 }
 
+type Seen = RecordedSession & { observed: Observed };
+
 async function observeRecorded(
     r: Reconciler,
     record: AttemptRecord,
-): Promise<{ ok: true; id: string; observed: Observed } | { ok: false; failure: Reconciled }> {
-    const id = sessionId(record);
-    if (id === null) {
+): Promise<({ ok: true } & Seen) | { ok: false; failure: Reconciled }> {
+    const recorded = recordedSession(r, record);
+    if (recorded === null) {
         return { ok: false, failure: failed(record, noSession(record)) };
     }
-    const seen = await r.sessions.observe(id);
+    const seen = await recorded.sessions.observe(recorded.id);
     if (!seen.ok) {
         return { ok: false, failure: failed(record, seen.error) };
     }
-    return { ok: true, id, observed: seen.value };
+    return { ok: true, ...recorded, observed: seen.value };
 }
 
-function removeUnlessGone(r: Reconciler, id: string, observed: Observed): Promise<Result<void>> {
+function removeUnlessGone({ id, sessions, observed }: Seen): Promise<Result<void>> {
     return observed.state === "gone"
         ? Promise.resolve({ ok: true, value: undefined })
-        : r.sessions.remove(id);
+        : sessions.remove(id);
 }
 
 async function reconcileStarted(r: Reconciler, record: AttemptRecord): Promise<Reconciled> {
@@ -525,7 +544,7 @@ async function reconcileStarted(r: Reconciler, record: AttemptRecord): Promise<R
     if (!seen.ok) {
         return seen.failure;
     }
-    const { id, observed } = seen;
+    const { id, sessions, observed } = seen;
     const current = r.apply
         ? await save(r, record, { observed: observation(r, observed) })
         : record;
@@ -538,7 +557,7 @@ async function reconcileStarted(r: Reconciler, record: AttemptRecord): Promise<R
     if (!r.apply || decision === "completing" || decision === "observe") {
         return reported(record, current, { ...parts, action: DRY_ACTIONS[decision] });
     }
-    const target = { record, current, id, observed, parts, outcome: proofs.outcome };
+    const target = { record, current, id, sessions, observed, parts, outcome: proofs.outcome };
     return decision === "finalise" ? finalise(r, target) : retain(r, target, proofs.failure);
 }
 
@@ -556,11 +575,9 @@ function observation(r: Reconciler, observed: Observed): AttemptRecord["observed
     return { status, state, needsHuman, at: r.at };
 }
 
-interface Target {
+interface Target extends Seen {
     record: AttemptRecord; // as read from disk, for `before`
     current: AttemptRecord; // with the observation written
-    id: string;
-    observed: Observed;
     parts: Partial<ReconciledAttempt>;
     outcome: MarkerOutcome | null; // the marker's
 }
@@ -573,7 +590,7 @@ async function saveCapture(
     if (target.observed.state === "gone") {
         return [];
     }
-    const captured = await r.sessions.capture(target.id, CAPTURE_LINES);
+    const captured = await target.sessions.capture(target.id, CAPTURE_LINES);
     if (!captured.ok) {
         return [`capture failed: ${captured.error}`];
     }
@@ -617,13 +634,13 @@ async function retain(r: Reconciler, target: Target, failure: string | null): Pr
 // removal, `completed`, then `taken` removal. A failed removal leaves the
 // cleanup pending for every later run to retry (reconcileCleanup).
 async function finalise(r: Reconciler, target: Target): Promise<Reconciled> {
-    const { record, id, observed, parts } = target;
+    const { record, observed, parts } = target;
     const notes = [
         ...(await saveCapture(r, target.current, target)),
         ...(await missingLogbook(r, record)),
     ];
     const current = await saveConversation(r, target.current, observed);
-    const removed = await removeUnlessGone(r, id, observed);
+    const removed = await removeUnlessGone(target);
     if (!removed.ok) {
         const cleanup = { pending: true as const, error: removed.error };
         const after = await save(r, current, { state: "completed", cleanup });
@@ -698,7 +715,7 @@ async function reconcileCleanup(
         return seen.failure;
     }
     const session = sessionView(seen.observed);
-    const removed = await removeUnlessGone(r, seen.id, seen.observed);
+    const removed = await removeUnlessGone(seen);
     if (!removed.ok) {
         const after = await save(r, record, { cleanup: { pending: true, error: removed.error } });
         return reported(record, after, {

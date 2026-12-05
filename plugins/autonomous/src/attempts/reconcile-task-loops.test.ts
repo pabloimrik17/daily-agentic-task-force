@@ -14,7 +14,7 @@ import { acquireLoopLock } from "./lock.ts";
 import type { AttemptId, AttemptRecord } from "./record.ts";
 import { reconcileStep } from "./reconcile.ts";
 import { readRecord, recordPath, attemptDir, writeRecord } from "./state.ts";
-import { fakeSessions, record, tempState } from "./test-fixtures.ts";
+import { fakeSessions, record, resolverOf, tempState } from "./test-fixtures.ts";
 
 const FOLLOWED = "linear:DOT-120:test:1";
 const FINISHED = "linear:DOT-120:test:2";
@@ -65,7 +65,10 @@ function run(args: Partial<RunArgs> = {}) {
         trackers: trackers([], { linear: [task("linear", "DOT-109", ["taken"])] }),
         args: { apply: true, ...args },
     });
-    const ctx: RunContext = { ...base, io: { ...base.io, sessions: () => sessions, state } };
+    const ctx: RunContext = {
+        ...base,
+        io: { ...base.io, sessions: () => resolverOf(sessions), state },
+    };
     return { sessions, result: reconcileStep.run(ctx) };
 }
 

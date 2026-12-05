@@ -28,6 +28,8 @@ import {
     type TierThreshold,
 } from "./review-team/types.ts";
 import type { SessionTool } from "./sessions/manager.ts";
+import { isSessionManagerName, SESSION_MANAGER_NAMES } from "./sessions/names.ts";
+import type { SessionManagerName } from "./sessions/names.ts";
 import {
     array,
     boolean,
@@ -89,6 +91,7 @@ export interface SelectionConfig {
 
 interface SessionsConfig {
     tool: SessionTool;
+    manager: SessionManagerName;
     profile: string | null; // the session manager's profile; null for its default
     binary: string | null; // the agent binary or wrapper; null for the tool's own
 }
@@ -254,7 +257,7 @@ function config(
     };
 }
 
-const SESSIONS_KEYS = ["tool", "profile", "binary"];
+const SESSIONS_KEYS = ["tool", "manager", "profile", "binary"];
 const WORKSPACE_KEYS = ["root"];
 const NAMING_KEYS = ["model", "effort"];
 const RUNNER_KEYS = ["grills", "parallel", "merges", "intervalMinutes", "updateCheckMinutes"];
@@ -367,8 +370,14 @@ function sessionsConfig(entry: Json, path: string): SessionsConfig {
     if (!isSessionTool(tool)) {
         throw new ParseError(`${path}.tool must be "claude" or "codex"`);
     }
+    const manager = string(entry, "manager", path);
+    if (!isSessionManagerName(manager)) {
+        const names = SESSION_MANAGER_NAMES.map((name) => `"${name}"`).join(" or ");
+        throw new ParseError(`${path}.manager must be ${names}`);
+    }
     return {
         tool,
+        manager,
         profile: nullableString(entry, "profile", path),
         binary: nullableString(entry, "binary", path),
     };

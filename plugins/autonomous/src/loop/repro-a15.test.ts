@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { reconcileStep } from "../attempts/reconcile.ts";
 import { writeRecord } from "../attempts/state.ts";
-import { fakeSessions, record, tempState } from "../attempts/test-fixtures.ts";
+import { fakeSessions, record, resolverOf, tempState } from "../attempts/test-fixtures.ts";
 import { task, trackers, triageContext } from "../label-triage/test-fixtures.ts";
 import type { RunContext } from "../runner.ts";
 import { taskLoopEnd } from "./task-loop-end.ts";
@@ -27,7 +27,10 @@ function context(dir: string): RunContext {
         trackers: trackers([], { linear: [task("linear", "DOT-109", ["taken", "test"])] }),
         args: { apply: true },
     });
-    return { ...base, io: { ...base.io, sessions: () => fakeSessions({}), state: dir } };
+    return {
+        ...base,
+        io: { ...base.io, sessions: () => resolverOf(fakeSessions({})), state: dir },
+    };
 }
 
 describe("A15: the stop line of an attempt retained in an earlier iteration", () => {

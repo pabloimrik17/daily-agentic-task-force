@@ -86,4 +86,33 @@ describe("loopFlags", () => {
             }),
         ).toEqual(["--task", "github:org/repo#12"]);
     });
+
+    it("records --session-manager after the existing valued flags", () => {
+        expect(
+            loopFlags({
+                apply: true,
+                force: false,
+                json: false,
+                grills: 1,
+                parallel: undefined,
+                interval: 5,
+                sessionManager: "aoe",
+            }),
+        ).toEqual(["--apply", "--grills", "1", "--interval", "5", "--session-manager", "aoe"]);
+    });
+
+    it("records --session-manager of a task loop after --task", () => {
+        expect(
+            loopFlags({
+                apply: true,
+                force: false,
+                json: false,
+                grills: undefined,
+                parallel: undefined,
+                interval: undefined,
+                sessionManager: "aoe",
+                task: { source: "linear", id: "DOT-120" },
+            }),
+        ).toEqual(["--apply", "--task", "linear:DOT-120", "--session-manager", "aoe"]);
+    });
 });

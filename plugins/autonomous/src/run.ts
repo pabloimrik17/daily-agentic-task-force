@@ -92,9 +92,9 @@ import { claudeSelection } from "./select/compare.ts";
 import { cliWork } from "./select/readers/cli.ts";
 import { selectStep } from "./select/step.ts";
 import type { SelectionExec, WorkReaderFactory } from "./select/types.ts";
-import { aoeSessions } from "./sessions/aoe.ts";
-import type { SessionManagerFactory } from "./sessions/manager.ts";
+import type { SessionResolverFactory } from "./sessions/manager.ts";
 import { NAMING_TIMEOUT_MS } from "./sessions/naming.ts";
+import { sharedSessionResolver } from "./sessions/registry.ts";
 import { transitionHandler } from "./transition/answer.ts";
 import {
     renderTransitionJson,
@@ -143,7 +143,7 @@ export interface MainDeps {
     chezmoi: Exec;
     work: WorkReaderFactory;
     selection: SelectionExec;
-    sessions: SessionManagerFactory;
+    sessions: SessionResolverFactory; // the selected manager for launch, the record's for the rest
     workspace: WorkspaceManagerFactory;
     naming: Exec;
     pullRequests: PullRequestsFactory;
@@ -496,7 +496,7 @@ function runStopLoopMode(task: TaskRef | undefined, deps: MainDeps): Promise<num
 // files and signals the owner; its update check holds the run lock. With a task, it restarts that
 // task's task loop from its own directory and recorded arguments (design D8 of add-task-loop).
 function runRestartLoopMode(args: RunArgs, deps: MainDeps): Promise<number> {
-    const { apply, force, json, grills, parallel, interval, task } = args;
+    const { apply, force, json, grills, parallel, interval, sessionManager, task } = args;
     const state = resolveStateDir(deps.env);
     return restartLoop({
         state: loopDir(state, task),
@@ -506,7 +506,7 @@ function runRestartLoopMode(args: RunArgs, deps: MainDeps): Promise<number> {
         stdout: deps.stdout,
         stderr: deps.stderr,
         signal: deps.signalLoop,
-        given: { apply, force, json, grills, parallel, interval, task },
+        given: { apply, force, json, grills, parallel, interval, sessionManager, task },
         ...restartChecks(deps),
     });
 }
@@ -846,7 +846,7 @@ if (import.meta.main) {
         chezmoi: execCommand("chezmoi"),
         work: cliWork,
         selection: claudeSelection(execCommand("claude", PRINT_TIMEOUT_MS)),
-        sessions: aoeSessions,
+        sessions: sharedSessionResolver(),
         workspace: worktrunkWorkspace,
         naming: execCommand("claude", NAMING_TIMEOUT_MS),
         pullRequests: ghPullRequests,

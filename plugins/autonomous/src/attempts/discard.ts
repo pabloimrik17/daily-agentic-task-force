@@ -12,7 +12,7 @@ import { hasEntry } from "../logbook/marker.ts";
 import { renderDiscardEntry } from "../logbook/header.ts";
 import type { PullRequests, PullRequestsFactory } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
-import type { SessionManager } from "../sessions/manager.ts";
+import type { SessionManager, SessionManagerResolver } from "../sessions/manager.ts";
 import { stageFor } from "../stages/registry.ts";
 import type { WorkspaceManager } from "../workspace/manager.ts";
 import { acquireLockAt } from "./lock.ts";
@@ -40,7 +40,7 @@ export const DISCARD_SCHEMA = "autonomous.discard.v1";
 
 export interface DiscardDeps {
     state: string;
-    sessions: SessionManager;
+    sessions: SessionManagerResolver; // asked for the record's own manager, never the selected one
     workspace: WorkspaceManager;
     trackers: Trackers;
     pullRequests: PullRequestsFactory;
@@ -200,8 +200,12 @@ async function byTask(ref: TaskRef, value: string, state: string): Promise<Resol
     return unresolved(reason, found);
 }
 
-async function saveCapture({ record, deps, report }: Discarding, id: string): Promise<void> {
-    const captured = await deps.sessions.capture(id, CAPTURE_LINES);
+async function saveCapture(
+    { record, deps, report }: Discarding,
+    sessions: SessionManager,
+    id: string,
+): Promise<void> {
+    const captured = await sessions.capture(id, CAPTURE_LINES);
     if (!captured.ok) {
         report.reasons.push(`capture of session ${id} failed: ${captured.error}`);
         return;
@@ -215,12 +219,15 @@ async function saveCapture({ record, deps, report }: Discarding, id: string): Pr
 
 async function removeSession(discarding: Discarding): Promise<string | null> {
     const { record, deps, report } = discarding;
-    const id = record.session?.id ?? null;
-    if (id === null) {
+    const { session } = record;
+    if (session === null || session.id === null) {
         report.reasons.push("no session recorded");
         return null;
     }
-    const observed = await deps.sessions.observe(id);
+    const id = session.id;
+    // The manager that launched the attempt, whichever one the configuration selects.
+    const sessions = deps.sessions(session.manager);
+    const observed = await sessions.observe(id);
     if (!observed.ok) {
         return `observing session ${id} failed: ${observed.error}; nothing was changed`;
     }
@@ -229,8 +236,8 @@ async function removeSession(discarding: Discarding): Promise<string | null> {
         return null;
     }
     discarding.conversation = observed.value.agentSessionId;
-    await saveCapture(discarding, id);
-    const removal = await deps.sessions.remove(id);
+    await saveCapture(discarding, sessions, id);
+    const removal = await sessions.remove(id);
     if (!removal.ok) {
         return `removing session ${id} failed: ${removal.error}; nothing was changed`;
     }

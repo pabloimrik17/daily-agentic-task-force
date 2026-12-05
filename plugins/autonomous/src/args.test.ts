@@ -36,7 +36,7 @@ const DEFAULTS: RunArgs = {
 
 const REQUIRE_LOOP = "--grills, --parallel and --interval require --loop or --restart-loop";
 const LOOP_ONLY =
-    "--loop can only be combined with --apply, --force, --json, --grills, --parallel, --interval and --task";
+    "--loop can only be combined with --apply, --force, --json, --grills, --parallel, --interval, --session-manager and --task";
 const NOTICES_ALONE = "--notices can only be combined with --task";
 const ACCOUNT_REMOVED =
     "--account is no longer accepted: the run evaluates the account Claude Code is logged in as";
@@ -1006,7 +1006,7 @@ describe("parseArgs --update-check", () => {
 
 describe("parseArgs --restart-loop", () => {
     const RESTART_ONLY =
-        "--restart-loop can only be combined with --apply, --force, --json, --grills, --parallel, --interval and --task";
+        "--restart-loop can only be combined with --apply, --force, --json, --grills, --parallel, --interval, --session-manager and --task";
 
     it("reads --restart-loop alone", () => {
         expect(parseArgs(["--restart-loop"])).toEqual(accepted({ restartLoop: true }));
@@ -1155,7 +1155,7 @@ describe("parseArgs task loop flags", () => {
             parseArgs(["--restart-loop", "--task", "linear:DOT-120", "--stage", "implement"]),
         ).toEqual({
             ok: false,
-            error: "--restart-loop can only be combined with --apply, --force, --json, --grills, --parallel, --interval and --task",
+            error: "--restart-loop can only be combined with --apply, --force, --json, --grills, --parallel, --interval, --session-manager and --task",
         });
     });
 
@@ -1256,6 +1256,86 @@ describe("parseArgs task loop flags", () => {
         );
         expect(USAGE).toContain("run.ts --notices <n> [--task <source>:<id>]");
         expect(USAGE).toContain("run.ts --stop-loop [--task <source>:<id>]");
-        expect(USAGE).toContain("[--interval <minutes>] [--task <source>:<id>]");
+        expect(USAGE).toContain("[--session-manager <rex|aoe>] [--task <source>:<id>]");
+    });
+});
+
+describe("parseArgs --session-manager", () => {
+    it.each([
+        [[], {}],
+        [["--apply"], { apply: true }],
+        [["--task", "linear:DOT-120", "--apply"], { task: { source: "linear", id: "DOT-120" } }],
+        [["--task", "linear:DOT-120", "--stage", "implement"], {}],
+        [["--loop", "--apply", "--grills", "1"], { loop: true, grills: 1 }],
+        [["--loop", "--task", "linear:DOT-120", "--interval", "5"], { loop: true }],
+        [["--restart-loop", "--apply"], { restartLoop: true }],
+        [["--restart-loop", "--task", "linear:DOT-120"], { restartLoop: true }],
+    ])("accepts the flag with %j", (argv, expected) => {
+        const parsed = parseArgs([...argv, "--session-manager", "aoe"]);
+        expect(parsed.ok).toBe(true);
+        expect(parsed).toMatchObject({ args: { ...expected, sessionManager: "aoe" } });
+    });
+
+    it("reads both managers and leaves the field absent without the flag", () => {
+        expect(parseArgs(["--session-manager", "rex"])).toEqual(
+            accepted({ sessionManager: "rex" }),
+        );
+        expect(parseArgs([])).toEqual(accepted({}));
+        expect(parseArgs([])).not.toHaveProperty("args.sessionManager");
+    });
+
+    it.each([
+        [["--session-manager", "tmux"]],
+        [["--session-manager", "Rex"]],
+        [["--session-manager"]],
+        [["--session-manager", "--apply"]],
+        [["--session-manager", "rex", "--session-manager", "aoe"]],
+    ])("rejects %j", (argv) => {
+        expect(parseArgs(argv)).toMatchObject({ ok: false });
+    });
+
+    it("names the managers in the unknown value error", () => {
+        expect(parseArgs(["--session-manager", "tmux"])).toEqual({
+            ok: false,
+            error: "--session-manager tmux is not a session manager (rex, aoe)",
+        });
+    });
+
+    it.each([
+        [["--apply", "--discard", "linear:DOT-120:implement:1"]],
+        [["--stop-loop"]],
+        [["--update-check"]],
+        [["--update-check", "--apply"]],
+        [["--bootstrap-labels"]],
+        [["--triage-questions"]],
+        [["--notices", "0"]],
+        [["--apply", "--answer", "a:b=HITL"]],
+        [["--apply", "--transition", "linear:DOT-121"]],
+        [["--apply", "--persist", "linear:DOT-121:grill-me:1"]],
+        [["--apply", "--pull-request", "linear:DOT-121:grill-me:1"]],
+        [["--apply", "--log", "linear:DOT-121:grill-me:1"]],
+        [["--apply", "--publish", "linear:DOT-121:code-review:1"]],
+        [["--apply", "--qa-comment", "linear:DOT-121:qa:1"]],
+    ])("rejects the flag with %j", (argv) => {
+        expect(parseArgs([...argv, "--session-manager", "rex"])).toMatchObject({ ok: false });
+        expect(parseArgs(["--session-manager", "rex", ...argv])).toMatchObject({ ok: false });
+    });
+
+    it("lists the flag on every usage line of a mode that accepts it", () => {
+        const lines = USAGE.split("\n");
+        const accepting = lines.filter(
+            (line) =>
+                /\/autonomous:(?:run|loop)/.test(line) &&
+                !/--(?:bootstrap-labels|triage-questions|answer|discard|transition|persist|pull-request|log|publish|qa-comment)/.test(
+                    line,
+                ),
+        );
+        expect(accepting).toHaveLength(4);
+        for (const line of [...accepting, ...lines.filter((l) => l.includes("--restart-loop"))]) {
+            expect(line).toContain("--session-manager <rex|aoe>");
+        }
+        expect(lines.filter((l) => l.includes("--update-check")).join()).not.toContain(
+            "--session-manager",
+        );
     });
 });

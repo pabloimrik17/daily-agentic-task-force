@@ -8,7 +8,13 @@ import { reconcileStep } from "./attempts/reconcile.ts";
 import type { AttemptId, AttemptRecord, TaskRef } from "./attempts/record.ts";
 import { RESULT_SCHEMA } from "./attempts/result.ts";
 import { attemptDir, resultPath, writeRecord } from "./attempts/state.ts";
-import { fakeSessions, fakeWorkspace, record, tempState } from "./attempts/test-fixtures.ts";
+import {
+    fakeSessions,
+    fakeWorkspace,
+    record,
+    resolverOf,
+    tempState,
+} from "./attempts/test-fixtures.ts";
 import { capacityStep } from "./capacity/step.ts";
 import type { AutonomousConfig } from "./config.ts";
 import type { ContextReader } from "./context/types.ts";
@@ -33,6 +39,7 @@ import {
 } from "./select/test-fixtures.ts";
 import type { WorkTask } from "./select/types.ts";
 import type { Observed } from "./sessions/manager.ts";
+import type { SessionManagerName } from "./sessions/names.ts";
 import { implementStage } from "./stages/implement/stage.ts";
 import { wrapUpStage } from "./stages/wrap-up/stage.ts";
 import { applyAnswers, copyPath, fakeClaude, writeCopy } from "./update/fixtures/fake-cache.ts";
@@ -642,8 +649,8 @@ describe("main --loop --task with the real steps", () => {
         const sessions = fakeSessions({
             calls,
             observe: () => Promise.resolve({ ok: true, value: observed }),
-            listGroups: () => Promise.resolve({ ok: true, value: ["Dotfiles"] }),
-            create: () => Promise.resolve({ ok: true, value: { id: SESSION } }),
+            placement: () => Promise.resolve({ ok: true, value: "Dotfiles" }),
+            create: () => Promise.resolve({ ok: true, value: { id: SESSION, group: "Dotfiles" } }),
             start: () => Promise.resolve({ ok: true, value: undefined }),
         });
         const worktree = state();
@@ -656,7 +663,7 @@ describe("main --loop --task with the real steps", () => {
             sessions,
             overrides: {
                 trackers: () => tracked,
-                sessions: () => sessions,
+                sessions: () => resolverOf(sessions),
                 workspace: () => workspace,
                 work: () => [fakeReader("linear", [work], calls)],
             } satisfies Partial<MainDeps>,
@@ -701,6 +708,88 @@ describe("main --loop --task with the real steps", () => {
             `  ✔ ${TASK} proposal → implement`,
             `${clock(0)} ■ loop stopped: received SIGTERM`,
         ]);
+    });
+
+    // A configuration file whose sessions.manager is `manager`, or absent.
+    function configWith(manager: SessionManagerName | undefined): string {
+        const path = configFile();
+        const settings = JSON.parse(readFileSync(path, "utf8")) as AutonomousConfig;
+        writeFileSync(
+            path,
+            JSON.stringify({ ...settings, sessions: { ...settings.sessions, manager } }),
+        );
+        return path;
+    }
+
+    it.each([
+        [["--session-manager", "aoe"], "rex", "aoe"],
+        [[], "aoe", "aoe"],
+        [[], undefined, "rex"],
+    ] as const)(
+        "Flag, then file, then default: a run given %j over the file's %s launches in %s",
+        async (flag, file, expected) => {
+            vi.spyOn(implementStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+            vi.spyOn(implementStage, "prompt").mockReturnValue("the prompt");
+            const stateDir = state();
+            const w = world(IMPLEMENT);
+            const asked: SessionManagerName[] = [];
+            const { d, out, err } = deps(stateDir, {
+                ...w.overrides,
+                env: { AUTONOMOUS_STATE: stateDir, AUTONOMOUS_CONFIG: configWith(file) },
+                sessions: () => (name) => {
+                    asked.push(name);
+                    return w.sessions;
+                },
+                steps: [launchStep],
+            });
+
+            expect(await main(["--task", TASK, "--apply", "--json", ...flag], d), err.join()).toBe(
+                0,
+            );
+
+            const report = JSON.parse(out[0] ?? "") as RunReport;
+            expect(stepOf(report, "launch")).toMatchObject({
+                outcome: "advance",
+                data: { manager: expected, attempt: { state: "started" } },
+            });
+            expect(asked).toEqual([expected]);
+            expect(report.config?.defaulted.includes("sessions.manager") ?? false).toBe(
+                file === undefined,
+            );
+            const launched = JSON.parse(
+                recordText(stateDir, "linear:DOT-120:implement:1"),
+            ) as AttemptRecord;
+            expect(launched.session?.manager).toBe(expected);
+        },
+    );
+
+    it("Flag over the file in a task loop: its launch takes --session-manager", async () => {
+        vi.spyOn(implementStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+        vi.spyOn(implementStage, "prompt").mockReturnValue("the prompt");
+        const stateDir = state();
+        const w = world(IMPLEMENT);
+        const asked: SessionManagerName[] = [];
+        const loop = looped(1);
+        const { d, err } = deps(stateDir, {
+            ...w.overrides,
+            env: { AUTONOMOUS_STATE: stateDir, AUTONOMOUS_CONFIG: configWith("rex") },
+            sessions: () => (name) => {
+                asked.push(name);
+                return w.sessions;
+            },
+            steps: [launchStep],
+            ...loop.overrides,
+        });
+        const argv = ["--loop", "--apply", "--json", "--task", TASK, "--session-manager", "aoe"];
+
+        expect(await main(argv, d), err.join()).toBe(0);
+
+        const [report] = loggedReports(loopDirOf(stateDir));
+        expect(stepOf(report, "launch")).toMatchObject({
+            outcome: "advance",
+            data: { manager: "aoe", attempt: { state: "started" } },
+        });
+        expect(asked).toEqual(["aoe"]);
     });
 
     it("Stage still running: the task's own started attempt holds taken, and the task loop waits the interval", async () => {

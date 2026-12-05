@@ -22,7 +22,12 @@ import {
     resultPath,
     stageSummaryPath,
 } from "../../attempts/state.ts";
-import { fakeSessions, fakeWorkspace, tempState } from "../../attempts/test-fixtures.ts";
+import {
+    fakeSessions,
+    fakeWorkspace,
+    resolverOf,
+    tempState,
+} from "../../attempts/test-fixtures.ts";
 import type { ContextReader, TaskContext } from "../../context/types.ts";
 import { config, task, trackers } from "../../label-triage/test-fixtures.ts";
 import type { PullRequest, PullRequests } from "../../pull-request/port.ts";
@@ -385,15 +390,20 @@ describe("The implementation stage", () => {
                 ...base.io,
                 trackers: () => trackers(calls, { linear: [TASK] }),
                 sessions: () =>
-                    fakeSessions({
-                        calls,
-                        listGroups: () => Promise.resolve({ ok: true, value: ["Dotfiles"] }),
-                        create: (spec) => {
-                            specs.push(spec);
-                            return Promise.resolve({ ok: true, value: { id: "5f0c1d2e3a4b5c6d" } });
-                        },
-                        start: () => Promise.resolve({ ok: true, value: undefined }),
-                    }),
+                    resolverOf(
+                        fakeSessions({
+                            calls,
+                            placement: () => Promise.resolve({ ok: true, value: "Dotfiles" }),
+                            create: (spec) => {
+                                specs.push(spec);
+                                return Promise.resolve({
+                                    ok: true,
+                                    value: { id: "5f0c1d2e3a4b5c6d", group: "Dotfiles" },
+                                });
+                            },
+                            start: () => Promise.resolve({ ok: true, value: undefined }),
+                        }),
+                    ),
                 workspace: () =>
                     fakeWorkspace({
                         prepare: () =>

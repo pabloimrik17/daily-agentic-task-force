@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { Exec, ExecResult } from "../exec.ts";
-import { aoeManager, mapStatus, shellQuote } from "./aoe.ts";
+import { aoeManager, mapStatus } from "./aoe.ts";
 import type { SessionSpec } from "./manager.ts";
 
 // Recorded from aoe 1.14.0 on 2026-10-17; paths shortened.
@@ -48,6 +48,17 @@ const LIST_ENTRY = {
     workspace_repos: [],
 };
 
+const GROUPS = [
+    { name: "Dotfiles", path: "Dotfiles", session_count: 18, children: [] },
+    {
+        name: "Monolab",
+        path: "Monolab",
+        session_count: 0,
+        children: [{ name: "Qup", path: "Monolab/Qup", session_count: 1, children: [] }],
+    },
+    { name: "Daily agentic task force", path: "Daily agentic task force", children: [] },
+];
+
 const NOT_FOUND_ERROR = "aoe failed: Error: Session not found: 0000000000000000";
 
 const NOT_FOUND: ExecResult = { ok: false, error: NOT_FOUND_ERROR };
@@ -55,7 +66,8 @@ const NOT_FOUND: ExecResult = { ok: false, error: NOT_FOUND_ERROR };
 const SPEC: SessionSpec = {
     path: "/repos/repo-worktrees/feature-X-1-fixture",
     title: "auto 🧪 Fixture (X-1)",
-    group: "Daily agentic task force",
+    project: "daily-agentic-task-force",
+    attempt: "1",
     tool: "claude",
     binary: null,
     args: ["--model", "haiku"],
@@ -96,7 +108,7 @@ function recorded(args: string[]): ExecResult {
         return json([LIST_ENTRY]);
     }
     if (command.startsWith("group list")) {
-        return json([{ name: "Dotfiles", path: "Dotfiles", session_count: 18, children: [] }]);
+        return json(GROUPS);
     }
     return { ok: true, stdout: "  Removed session: auto 🧪 Fixture (X-1) (from profile 'main')\n" };
 }
@@ -107,8 +119,7 @@ async function everyCommand(profile: string | null): Promise<string[][]> {
     await manager.create(SPEC);
     await manager.start("336c83018fca4d13");
     await manager.observe("336c83018fca4d13");
-    await manager.findByPath("/nowhere/repo");
-    await manager.listGroups();
+    await manager.find({ path: "/nowhere/repo", title: SPEC.title, attempt: "1" });
     await manager.capture("336c83018fca4d13", 200);
     await manager.remove("336c83018fca4d13");
     return exec.calls;
@@ -153,29 +164,28 @@ describe("mapStatus (design D3)", () => {
     });
 });
 
-describe("shellQuote", () => {
-    it("single-quotes the value and escapes ' as '\\''", () => {
-        expect(shellQuote("Read /tmp/it's/prompt.md and follow it.")).toBe(
-            "'Read /tmp/it'\\''s/prompt.md and follow it.'",
-        );
-    });
-});
-
 describe("aoeManager", () => {
     describe("create", () => {
         it("adds without --launch or --yolo, parses the ID line and confirms it", async () => {
             const exec = fakeExec(recorded);
             const result = await aoeManager(exec, null).create(SPEC);
 
-            expect(result).toEqual({ ok: true, value: { id: "336c83018fca4d13" } });
+            expect(result).toEqual({
+                ok: true,
+                value: {
+                    id: "336c83018fca4d13",
+                    group: "Daily agentic task force",
+                },
+            });
             expect(exec.calls).toEqual([
+                ["group", "list", "--json"],
                 [
                     "add",
                     SPEC.path,
                     "--title",
                     SPEC.title,
                     "--group",
-                    SPEC.group,
+                    "Daily agentic task force",
                     "--tool",
                     "claude",
                     "--trust-hooks",
@@ -198,13 +208,13 @@ describe("aoeManager", () => {
                 instruction: "Read the task's prompt.md.",
             });
 
-            expect(exec.calls[0]).toEqual([
+            expect(exec.calls[1]).toEqual([
                 "add",
                 SPEC.path,
                 "--title",
                 SPEC.title,
                 "--group",
-                SPEC.group,
+                "Daily agentic task force",
                 "--tool",
                 "codex",
                 "--cmd-override",
@@ -216,18 +226,23 @@ describe("aoeManager", () => {
         });
 
         it("is an error when the output carries no ID line", async () => {
-            const exec = fakeExec(() => ({
-                ok: true,
-                stdout: "✓ Added session: auto 🧪 Fixture (X-1)\n",
-            }));
+            const exec = fakeExec((args) =>
+                args[0] === "add"
+                    ? { ok: true, stdout: "✓ Added session: auto 🧪 Fixture (X-1)\n" }
+                    : recorded(args),
+            );
             const result = await aoeManager(exec, null).create(SPEC);
 
             expect(result).toEqual({ ok: false, error: "aoe add: no ID line in output" });
-            expect(exec.calls).toHaveLength(1);
+            expect(exec.calls).toHaveLength(2);
         });
 
         it("is an error naming aoe add when the command fails", async () => {
-            const exec = fakeExec(() => ({ ok: false, error: "aoe timed out after 120 s" }));
+            const exec = fakeExec((args) =>
+                args[0] === "add"
+                    ? { ok: false, error: "aoe timed out after 120 s" }
+                    : recorded(args),
+            );
 
             expect(await aoeManager(exec, null).create(SPEC)).toEqual({
                 ok: false,
@@ -235,8 +250,29 @@ describe("aoeManager", () => {
             });
         });
 
+        it("stops before aoe add when the placement fails", async () => {
+            const exec = fakeExec(() => ({ ok: false, error: "aoe CLI not found on PATH" }));
+
+            expect(await aoeManager(exec, null).create(SPEC)).toEqual({
+                ok: false,
+                error: "aoe group list --json: aoe CLI not found on PATH",
+            });
+            expect(exec.calls).toEqual([["group", "list", "--json"]]);
+        });
+
+        it("places the session in a nested group and returns it", async () => {
+            const exec = fakeExec(recorded);
+            const result = await aoeManager(exec, null).create({ ...SPEC, project: "qup" });
+
+            expect(result).toEqual({
+                ok: true,
+                value: { id: "336c83018fca4d13", group: "Monolab/Qup" },
+            });
+            expect(exec.calls[1]?.[exec.calls[1].indexOf("--group") + 1]).toBe("Monolab/Qup");
+        });
+
         it("is an error when the new id cannot be read back", async () => {
-            const exec = fakeExec((args) => (args[0] === "add" ? recorded(args) : NOT_FOUND));
+            const exec = fakeExec((args) => (args[0] === "session" ? NOT_FOUND : recorded(args)));
             const result = await aoeManager(exec, null).create(SPEC);
 
             expect(result).toEqual({
@@ -247,7 +283,7 @@ describe("aoeManager", () => {
 
         it("is the show's error when the read-back fails otherwise", async () => {
             const exec = fakeExec((args) =>
-                args[0] === "add" ? recorded(args) : { ok: false, error: "aoe failed: boom" },
+                args[0] === "session" ? { ok: false, error: "aoe failed: boom" } : recorded(args),
             );
 
             expect(await aoeManager(exec, null).create(SPEC)).toEqual({
@@ -322,7 +358,7 @@ describe("aoeManager", () => {
         });
     });
 
-    describe("findByPath", () => {
+    describe("find", () => {
         const dirs: string[] = [];
 
         afterEach(async () => {
@@ -331,7 +367,7 @@ describe("aoeManager", () => {
             );
         });
 
-        it("matches entries by realpath on both sides, with their listed titles", async () => {
+        it("matches entries by realpath on both sides and by title", async () => {
             const root = await mkdtemp(join(tmpdir(), "aoe-test-"));
             dirs.push(root);
             const real = join(root, "repo");
@@ -343,17 +379,19 @@ describe("aoeManager", () => {
                     { ...LIST_ENTRY, id: "1111111111111111", path: link },
                     { ...LIST_ENTRY, id: "2222222222222222", path: join(root, "other") },
                     { ...LIST_ENTRY, id: "3333333333333333", title: "by hand", path: real },
+                    { ...LIST_ENTRY, id: "4444444444444444", path: real },
                 ]),
             );
 
-            const result = await aoeManager(exec, null).findByPath(real);
+            const result = await aoeManager(exec, null).find({
+                path: real,
+                title: LIST_ENTRY.title,
+                attempt: "1",
+            });
 
             expect(result).toEqual({
                 ok: true,
-                value: [
-                    { id: "1111111111111111", title: "auto 🧪 Fixture (X-1)" },
-                    { id: "3333333333333333", title: "by hand" },
-                ],
+                value: [{ id: "1111111111111111" }, { id: "4444444444444444" }],
             });
             expect(exec.calls).toEqual([["list", "--json"]]);
         });
@@ -362,17 +400,35 @@ describe("aoeManager", () => {
             const exec = fakeExec(() => json([LIST_ENTRY]));
 
             expect(
-                await aoeManager(exec, null).findByPath("/private/tmp/scratchpad/wtfix/./repo/"),
+                await aoeManager(exec, null).find({
+                    path: "/private/tmp/scratchpad/wtfix/./repo/",
+                    title: LIST_ENTRY.title,
+                    attempt: "1",
+                }),
             ).toEqual({
                 ok: true,
-                value: [{ id: "336c83018fca4d13", title: "auto 🧪 Fixture (X-1)" }],
+                value: [{ id: "336c83018fca4d13" }],
             });
+        });
+
+        it("does not return a path match with another title", async () => {
+            const exec = fakeExec(() => json([{ ...LIST_ENTRY, title: "by hand" }]));
+
+            expect(
+                await aoeManager(exec, null).find({
+                    path: LIST_ENTRY.path,
+                    title: "auto 🧪 Fixture two (X-2)",
+                    attempt: "1",
+                }),
+            ).toEqual({ ok: true, value: [] });
         });
 
         it("is an error naming aoe list --json on a malformed entry", async () => {
             const exec = fakeExec(() => json([{ id: "336c83018fca4d13" }]));
 
-            expect(await aoeManager(exec, null).findByPath("/x")).toEqual({
+            expect(
+                await aoeManager(exec, null).find({ path: "/x", title: "t", attempt: "1" }),
+            ).toEqual({
                 ok: false,
                 error: "aoe list --json: output does not match the expected shape: $[0].title must be a string",
             });
@@ -382,47 +438,78 @@ describe("aoeManager", () => {
             const { path: _path, ...withoutPath } = LIST_ENTRY;
             const exec = fakeExec(() => json([withoutPath]));
 
-            expect(await aoeManager(exec, null).findByPath("/x")).toEqual({
+            expect(
+                await aoeManager(exec, null).find({ path: "/x", title: "t", attempt: "1" }),
+            ).toEqual({
                 ok: false,
                 error: "aoe list --json: output does not match the expected shape: $[0].path must be a string",
             });
         });
     });
 
-    describe("listGroups", () => {
-        it("collects every group path through nested children", async () => {
-            const exec = fakeExec(() =>
-                json([
-                    { name: "Dotfiles", path: "Dotfiles", session_count: 18, children: [] },
-                    {
-                        name: "Monolab",
-                        path: "Monolab",
-                        session_count: 0,
-                        children: [
-                            {
-                                name: "Qup",
-                                path: "Monolab/Qup",
-                                session_count: 1,
-                                children: [{ name: "Api", path: "Monolab/Qup/Api", children: [] }],
-                            },
-                        ],
-                    },
-                ]),
-            );
+    describe("placement", () => {
+        const place = async (project: string, groups: unknown = GROUPS) => {
+            const exec = fakeExec(() => json(groups));
+            return { result: await aoeManager(exec, null).placement(project), exec };
+        };
 
-            expect(await aoeManager(exec, null).listGroups()).toEqual({
-                ok: true,
-                value: ["Dotfiles", "Monolab", "Monolab/Qup", "Monolab/Qup/Api"],
-            });
+        it("picks the group whose last segment matches the project", async () => {
+            const { result, exec } = await place("daily-agentic-task-force");
+
+            expect(result).toEqual({ ok: true, value: "Daily agentic task force" });
             expect(exec.calls).toEqual([["group", "list", "--json"]]);
         });
 
-        it("is an error naming aoe group list --json with the nested path", async () => {
-            const exec = fakeExec(() => json([{ path: "Monolab", children: [{ name: "Qup" }] }]));
+        it("picks a nested group by its last segment", async () => {
+            expect((await place("qup")).result).toEqual({ ok: true, value: "Monolab/Qup" });
+        });
 
-            expect(await aoeManager(exec, null).listGroups()).toEqual({
+        it("humanises the project name when no group matches", async () => {
+            expect((await place("someNewRepo")).result).toEqual({
+                ok: true,
+                value: "Some new repo",
+            });
+            expect((await place("my_repo.name")).result).toEqual({
+                ok: true,
+                value: "My repo name",
+            });
+        });
+
+        it("humanises the project name when several groups match", async () => {
+            const groups = [
+                { path: "Monolab/Qup", children: [] },
+                { path: "Other/Qup", children: [] },
+            ];
+
+            expect((await place("qup", groups)).result).toEqual({ ok: true, value: "Qup" });
+        });
+
+        it("walks nested children", async () => {
+            const groups = [{ path: "Monolab", children: [{ path: "Monolab/Qup/Api" }] }];
+
+            expect((await place("api", groups)).result).toEqual({
+                ok: true,
+                value: "Monolab/Qup/Api",
+            });
+        });
+
+        it("is an error naming aoe group list --json with the nested path", async () => {
+            const { result } = await place("qup", [
+                { path: "Monolab", children: [{ name: "Qup" }] },
+            ]);
+
+            expect(result).toEqual({
                 ok: false,
                 error: "aoe group list --json: output does not match the expected shape: $[0].children[0].path must be a string",
+            });
+        });
+
+        it("is an error naming the command when the command fails", async () => {
+            const exec = fakeExec(() => ({ ok: false, error: "aoe CLI not found on PATH" }));
+
+            expect(await aoeManager(exec, null).placement("qup")).toEqual({
+                ok: false,
+                error: "aoe group list --json: aoe CLI not found on PATH",
             });
         });
     });
@@ -475,12 +562,12 @@ describe("aoeManager", () => {
     describe("profile", () => {
         it("passes --profile right after the leaf subcommand of every command", async () => {
             expect(await everyCommand("work")).toEqual([
-                ["add", "--profile", "work", ...(await everyCommand(null))[0]!.slice(1)],
+                ["group", "list", "--profile", "work", "--json"],
+                ["add", "--profile", "work", ...(await everyCommand(null))[1]!.slice(1)],
                 ["session", "show", "--profile", "work", "336c83018fca4d13", "--json"],
                 ["session", "start", "--profile", "work", "336c83018fca4d13"],
                 ["session", "show", "--profile", "work", "336c83018fca4d13", "--json"],
                 ["list", "--profile", "work", "--json"],
-                ["group", "list", "--profile", "work", "--json"],
                 [
                     "session",
                     "capture",
