@@ -253,6 +253,17 @@ describe("rexManager", () => {
             expect(exec.calls).toEqual([[...GLOBAL, "ls", "--json"]]);
         });
 
+        it("returns the matching session's own label, not the humanised project name", async () => {
+            const exec = server({
+                sessions: [{ session_id: SESSION, label: "DAILY agentic-task force" }],
+            });
+
+            expect(await rexManager(exec, AGENT).placement("daily-agentic-task-force")).toEqual({
+                ok: true,
+                value: "DAILY agentic-task force",
+            });
+        });
+
         it("names the session it would create when no label matches, and creates nothing", async () => {
             const exec = server();
 
