@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { Exec, ExecResult } from "../exec.ts";
-import { aoeManager, mapStatus, shellQuote } from "./aoe.ts";
+import { aoeManager, mapStatus } from "./aoe.ts";
 import type { SessionSpec } from "./manager.ts";
 
 // Recorded from aoe 1.14.0 on 2026-10-17; paths shortened.
@@ -150,14 +150,6 @@ describe("mapStatus (design D3)", () => {
                 agentSessionId: "4daf1b40-6249-4a25-bdd7-0a69bc77e342",
             },
         });
-    });
-});
-
-describe("shellQuote", () => {
-    it("single-quotes the value and escapes ' as '\\''", () => {
-        expect(shellQuote("Read /tmp/it's/prompt.md and follow it.")).toBe(
-            "'Read /tmp/it'\\''s/prompt.md and follow it.'",
-        );
     });
 });
 

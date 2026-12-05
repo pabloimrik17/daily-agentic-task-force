@@ -11,7 +11,7 @@ import { parseArgs } from "../args.ts";
 import { loopIsAlive, readLoopLock } from "../attempts/lock.ts";
 import { taskKey } from "../attempts/record.ts";
 import { CLI_TIMEOUT_MS } from "../exec.ts";
-import { shellQuote } from "../sessions/aoe.ts";
+import { shellQuote } from "../shell-quote.ts";
 import { rootHeldLine } from "../update/check.ts";
 import { pendingHolds, readAcceptedHolds, readDeclaredHolds } from "../update/holds.ts";
 import type { UpdateCheck } from "../update/types.ts";

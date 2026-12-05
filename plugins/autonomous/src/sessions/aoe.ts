@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 import { type Exec, execCommand } from "../exec.ts";
 import { run, runJson } from "../label-triage/trackers/cli-json.ts";
 import type { Result } from "../result.ts";
+import { shellQuote } from "../shell-quote.ts";
 import { array, type Json, object, string } from "../validate.ts";
 import type {
     ListedSession,
@@ -52,11 +53,6 @@ const GONE: Observed = {
 // An unknown status word maps like `unknown`; the caller still reports it verbatim.
 export function mapStatus(status: string): Mapped {
     return STATUSES.get(status) ?? OPEN_IDLE;
-}
-
-// `--extra-args` is spliced into a shell string, so the instruction is one single-quoted word.
-export function shellQuote(value: string): string {
-    return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
 // AoE takes the profile per subcommand, right after the leaf subcommand.

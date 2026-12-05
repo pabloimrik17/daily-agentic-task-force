@@ -9,7 +9,7 @@
 ## 2. Contract, registry and the AoE adapter
 
 - [ ] 2.1 Change `sessions/manager.ts` as design D3 (`placement`, `find`, `SessionSpec.project` and `attempt`, `create` returning `group`) and add `SessionManagerName`; `bun run typecheck` lists only the call sites still to move
-- [ ] 2.2 Move `shellQuote` and the name comparison to neutral modules and update `loop/restart.ts` and both importers; their existing tests pass unchanged
+- [x] 2.2 Move `shellQuote` and the name comparison to neutral modules and update `loop/restart.ts` and both importers; their existing tests pass unchanged
 - [ ] 2.3 Move `sessions/aoe.ts` to the new contract (`placement` from `aoe group list`, `find` by path and title) and update `aoe.test.ts`; the tests cover an existing group, no group, and a path match with another title
 - [ ] 2.4 Add `sessions/registry.ts` with the resolver that builds each manager at most once, with tests for both names and for the single construction
 

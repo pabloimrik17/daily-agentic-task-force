@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { workTask } from "../select/test-fixtures.ts";
 import {
     branchFor,
-    comparableName,
     groupFor,
     inferRepository,
     listRepositories,
@@ -28,14 +27,6 @@ function gitRepository(name: string): string {
     mkdirSync(join(root, name, ".git"), { recursive: true });
     return join(root, name);
 }
-
-describe("comparableName", () => {
-    it("folds case, separators, accents and punctuation", () => {
-        expect(comparableName("Daily_agentic-task/Force")).toBe("daily agentic task force");
-        expect(comparableName("Café (v2)!")).toBe("cafe v2");
-        expect(comparableName("  a   b ")).toBe("a b");
-    });
-});
 
 describe("listRepositories", () => {
     it("keeps the directories holding .git, a directory or a file, sorted", async () => {
