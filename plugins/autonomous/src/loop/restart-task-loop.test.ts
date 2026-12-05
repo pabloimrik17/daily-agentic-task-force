@@ -142,4 +142,32 @@ describe("restartLoop of a task loop", () => {
         expect(await restartLoop({ ...h.io, given: { ...GIVEN, task: undefined } })).toBe(0);
         expect(h.out.at(-1)).toBe(`${START} --apply`);
     });
+
+    it("keeps the recorded --session-manager of the task loop when none is given", async () => {
+        const h = setup();
+        loopLock(h.at, process.pid);
+        await writeLoopArgs(h.at, [
+            "--apply",
+            "--task",
+            "linear:DOT-120",
+            "--session-manager",
+            "aoe",
+        ]);
+        expect(await restartLoop(h.io)).toBe(0);
+        expect(h.out.at(-1)).toBe(`${START} --apply --task linear:DOT-120 --session-manager aoe`);
+    });
+
+    it("replaces the recorded --session-manager of the task loop with the given one", async () => {
+        const h = setup({ sessionManager: "rex" });
+        loopLock(h.at, process.pid);
+        await writeLoopArgs(h.at, [
+            "--apply",
+            "--task",
+            "linear:DOT-120",
+            "--session-manager",
+            "aoe",
+        ]);
+        expect(await restartLoop(h.io)).toBe(0);
+        expect(h.out.at(-1)).toBe(`${START} --apply --task linear:DOT-120 --session-manager rex`);
+    });
 });

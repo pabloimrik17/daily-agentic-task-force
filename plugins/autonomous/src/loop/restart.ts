@@ -88,6 +88,7 @@ function mergedFlags(recorded: LoopFlags, given: LoopFlags): LoopFlags {
         grills: given.grills ?? recorded.grills,
         parallel: given.parallel ?? recorded.parallel,
         interval: given.interval ?? recorded.interval,
+        sessionManager: given.sessionManager ?? recorded.sessionManager,
         task: given.task ?? recorded.task,
     };
 }

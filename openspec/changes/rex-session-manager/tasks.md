@@ -23,8 +23,8 @@
 ## 4. Configuration and flag
 
 - [x] 4.1 Add `sessions.manager` to `config.ts`, `config.defaults.json` (`rex`) and `config.example.json`; tests cover the default being listed as defaulted, `aoe`, and an unknown value rejected with its path
-- [ ] 4.2 Add `--session-manager` to `args.ts` and `USAGE`, valid only with the run, `--task`, `--loop` and `--restart-loop`; tests cover each accepted combination, an unknown value, and the flag with `--discard`, `--stop-loop` and `--update-check`
-- [ ] 4.3 Carry the flag in `loop/loop-args.ts` so it is recorded and survives a restart, and is replaced by a restart that gives it; tests cover the three scenarios of the loop and task-loop deltas
+- [x] 4.2 Add `--session-manager` to `args.ts` and `USAGE`, valid only with the run, `--task`, `--loop` and `--restart-loop`; tests cover each accepted combination, an unknown value, and the flag with `--discard`, `--stop-loop` and `--update-check`
+- [x] 4.3 Carry the flag in `loop/loop-args.ts` so it is recorded and survives a restart, and is replaced by a restart that gives it; tests cover the three scenarios of the loop and task-loop deltas
 
 ## 5. Attempts use the resolver
 
