@@ -1,6 +1,6 @@
 // Linear tracker (spec label-triage, "Read the open tasks"; label-contract,
 // "Label bootstrap"): reads and writes through `linear` (schpet/linear-cli
-// v2.6.0), across the whole workspace. Completed, canceled and Duplicate issues
+// v4.0.0), across the whole workspace. Completed, canceled and Duplicate issues
 // are dropped from the listing; a description is only available from
 // `issue view`, and a viewed issue's state type from a read-only `linear api` query.
 
@@ -32,11 +32,9 @@ export function mapExecError(command: string, error: string): string {
 
 function labelNames(entry: Json, path: string): string[] {
     const labelsPath = `${path}.labels`;
-    const nodesPath = `${labelsPath}.nodes`;
-    const items = array(object(entry.labels, labelsPath).nodes, nodesPath);
-    return items.map((item, index) => {
-        const nodePath = `${nodesPath}[${index}]`;
-        return string(object(item, nodePath), "name", nodePath);
+    return array(entry.labels, labelsPath).map((item, index) => {
+        const labelPath = `${labelsPath}[${index}]`;
+        return string(object(item, labelPath), "name", labelPath);
     });
 }
 
@@ -65,10 +63,8 @@ export function isExcluded(type: string, status: string): boolean {
 }
 
 function parseTasks(value: unknown): TrackerTask[] {
-    const root = object(value, "$");
-    const nodes = array(root.nodes, "$.nodes");
-    const entries = nodes.map((item, index) =>
-        listedTask(object(item, `$.nodes[${index}]`), `$.nodes[${index}]`),
+    const entries = array(value, "$").map((item, index) =>
+        listedTask(object(item, `$[${index}]`), `$[${index}]`),
     );
     return entries
         .filter(({ task, type }) => !isExcluded(type, task.status))
@@ -224,35 +220,22 @@ function commentAuthor(entry: Json, path: string): string | null {
     return typeof name === "string" ? name : null;
 }
 
-function parseComments(value: unknown): { comments: AuthoredComment[]; more: boolean } {
-    const root = object(value, "$");
-    const more = boolean(object(root.pageInfo, "$.pageInfo"), "hasNextPage", "$.pageInfo");
-    const nodes = array(root.nodes, "$.nodes");
+function parseComments(value: unknown): AuthoredComment[] {
     const keys = { body: "body", createdAt: "createdAt" };
-    return { comments: authoredComments(nodes, "$.nodes", keys, commentAuthor), more };
+    return authoredComments(array(value, "$"), "$", keys, commentAuthor);
 }
 
-export async function readAuthoredComments(
+export function readAuthoredComments(
     exec: Exec,
     id: string,
 ): Promise<TrackerResult<AuthoredComment[]>> {
-    const command = `linear issue comment list ${id}`;
-    const result = await runJson(
+    return runJson(
         exec,
-        command,
+        `linear issue comment list ${id}`,
         ["issue", "comment", "list", id, "--json"],
         parseComments,
         mapExecError,
     );
-    if (!result.ok) {
-        return result;
-    }
-    return result.value.more
-        ? {
-              ok: false,
-              error: `${command}: more than one page of comments; the listing would be incomplete`,
-          }
-        : { ok: true, value: result.value.comments };
 }
 
 async function readComments(exec: Exec, id: string): Promise<TrackerResult<string[]>> {
@@ -276,10 +259,8 @@ function labelEntry(entry: Json, path: string): TrackerLabel {
 }
 
 function parseLabels(value: unknown): TrackerLabel[] {
-    const root = object(value, "$");
-    const nodes = array(root.nodes, "$.nodes");
-    return nodes.map((item, index) =>
-        labelEntry(object(item, `$.nodes[${index}]`), `$.nodes[${index}]`),
+    return array(value, "$").map((item, index) =>
+        labelEntry(object(item, `$[${index}]`), `$[${index}]`),
     );
 }
 
@@ -330,7 +311,7 @@ export function linearTracker(exec: Exec, _config: LinearConfig): Tracker {
             return runJson(
                 exec,
                 "linear issue query --all-teams",
-                ["issue", "query", "--all-teams", "--limit", "0", "--json"],
+                ["issue", "query", "--all-teams", "--limit", "all", "--json"],
                 parseTasks,
                 mapExecError,
             );
