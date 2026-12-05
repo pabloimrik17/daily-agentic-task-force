@@ -5,7 +5,12 @@
 import type { RunArgs } from "../args.ts";
 import type { AutonomousConfig } from "../config.ts";
 import { aoeSessions } from "./aoe.ts";
-import type { SessionManager, SessionManagerFactory, SessionManagerResolver } from "./manager.ts";
+import type {
+    SessionManager,
+    SessionManagerFactory,
+    SessionManagerResolver,
+    SessionResolverFactory,
+} from "./manager.ts";
 import type { SessionManagerName } from "./names.ts";
 import { rexSessions } from "./rex.ts";
 
@@ -22,6 +27,22 @@ export function sessionResolver(
 ): SessionManagerResolver {
     const built: Partial<Record<SessionManagerName, SessionManager>> = {};
     return (name) => (built[name] ??= factories[name](config));
+}
+
+// One resolver per configuration object, so the reconcile and the launch of a run share the
+// managers they build (design D1).
+export function sharedSessionResolver(
+    factories: Record<SessionManagerName, SessionManagerFactory> = SESSION_MANAGERS,
+): SessionResolverFactory {
+    const resolvers = new WeakMap<AutonomousConfig, SessionManagerResolver>();
+    return (config) => {
+        let resolver = resolvers.get(config);
+        if (resolver === undefined) {
+            resolver = sessionResolver(config, factories);
+            resolvers.set(config, resolver);
+        }
+        return resolver;
+    };
 }
 
 // The flag, else the file, whose loading fills the shipped default (design D2).

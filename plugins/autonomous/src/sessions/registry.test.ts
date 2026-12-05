@@ -7,7 +7,12 @@ import { aoeSessions } from "./aoe.ts";
 import type { SessionManager, SessionManagerFactory } from "./manager.ts";
 import type { SessionManagerName } from "./names.ts";
 import { rexSessions } from "./rex.ts";
-import { SESSION_MANAGERS, selectedManager, sessionResolver } from "./registry.ts";
+import {
+    SESSION_MANAGERS,
+    selectedManager,
+    sessionResolver,
+    sharedSessionResolver,
+} from "./registry.ts";
 
 // Factories that log the name of each manager they build and the configuration they got.
 function counting() {
@@ -87,5 +92,33 @@ describe("selectedManager", () => {
 
     it.each(["rex", "aoe"] as const)("takes the file's %s without the flag", (manager) => {
         expect(selectedManager({}, sessions(manager))).toBe(manager);
+    });
+});
+
+describe("sharedSessionResolver", () => {
+    it("hands back one resolver for one configuration object, building a manager once", () => {
+        const { built, factories } = counting();
+        const sessions = sharedSessionResolver(factories);
+        const given = config();
+
+        const first = sessions(given);
+        const second = sessions(given);
+
+        expect(second).toBe(first);
+        expect(first("rex")).toBe(second("rex"));
+        expect(built).toEqual(["rex"]);
+    });
+
+    it("gives another configuration object its own resolver", () => {
+        const { built, factories } = counting();
+        const sessions = sharedSessionResolver(factories);
+
+        const first = sessions(config());
+        const second = sessions(config());
+
+        expect(second).not.toBe(first);
+        first("rex");
+        second("rex");
+        expect(built).toEqual(["rex", "rex"]);
     });
 });

@@ -94,7 +94,7 @@ import { selectStep } from "./select/step.ts";
 import type { SelectionExec, WorkReaderFactory } from "./select/types.ts";
 import type { SessionResolverFactory } from "./sessions/manager.ts";
 import { NAMING_TIMEOUT_MS } from "./sessions/naming.ts";
-import { sessionResolver } from "./sessions/registry.ts";
+import { sharedSessionResolver } from "./sessions/registry.ts";
 import { transitionHandler } from "./transition/answer.ts";
 import {
     renderTransitionJson,
@@ -846,7 +846,7 @@ if (import.meta.main) {
         chezmoi: execCommand("chezmoi"),
         work: cliWork,
         selection: claudeSelection(execCommand("claude", PRINT_TIMEOUT_MS)),
-        sessions: (config) => sessionResolver(config),
+        sessions: sharedSessionResolver(),
         workspace: worktrunkWorkspace,
         naming: execCommand("claude", NAMING_TIMEOUT_MS),
         pullRequests: ghPullRequests,
