@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.11.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.10.0...autonomous--v2.11.0) (2026-12-05)
+
+
+### Features
+
+* **autonomous:** add the no-loop label (DOT-142) ([#146](https://github.com/pabloimrik17/daily-agentic-task-force/issues/146)) ([ce957b0](https://github.com/pabloimrik17/daily-agentic-task-force/commit/ce957b0da277f92668325de09b60b3e79aaf4c7b))
+
 ## [2.10.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.9.0...autonomous--v2.10.0) (2026-12-03)
 
 
