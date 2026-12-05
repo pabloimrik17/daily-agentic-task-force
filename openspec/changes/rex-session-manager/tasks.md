@@ -18,7 +18,7 @@
 - [x] 3.1 Implement `placement` and `create` in `sessions/rex.ts` (existing session, missing session, idempotency key, block and window labels, no focus, kept open, trust arguments from 1.1), with tests on the exact argument lists and on a creation output without ids
 - [x] 3.2 Implement `observe` with the state mapping of the spec "Observed session state in Rex", with one test per scenario, including several records, no record, a foreground shell and a block not found
 - [x] 3.3 Implement `start`, `find`, `capture` and `remove`, with tests for a label found once, twice and never, the last-lines cut, and a removal of a block already gone
-- [ ] 3.4 Register the adapter and run it once by hand against the local Rex: create, observe, capture, remove in a scratch directory; record the commands and their output in `evidence/adapter.md`
+- [x] 3.4 Register the adapter and run it once by hand against the local Rex: create, observe, capture, remove in a scratch directory; record the commands and their output in `evidence/adapter.md`
 
 ## 4. Configuration and flag
 

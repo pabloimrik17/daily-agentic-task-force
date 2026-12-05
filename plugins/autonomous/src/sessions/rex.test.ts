@@ -10,7 +10,7 @@ const BLOCK = "block:01a246da-cfd9-77cc-a0b4-d98242775d10";
 const SESSION = "session:01a223d7-8197-74d2-ab6b-ec178321fd5b";
 const CONVERSATION = "fe4fd320-711a-4fdb-a151-bf091d87f540";
 const TRUST = ["--settings", '{"enableAllProjectMcpServers":true}'];
-const COLOR = ["--color", "never"];
+const GLOBAL = ["--autostart=false", "--color", "never"];
 const NOT_INSTALLED = "rex CLI not found on PATH";
 
 const SESSIONS = {
@@ -88,6 +88,9 @@ const PLAIN_SHELL = {
     home: "~",
 };
 
+// Right after a creation the interactive shell reads its startup files in the foreground.
+const STARTING = { last_exit: null, child: ZSH, foreground: ZSH, home: "~" };
+
 const RESUME = {
     records: [
         {
@@ -161,9 +164,38 @@ function block(replies: { process: unknown; status: unknown; resume?: unknown })
     });
 }
 
-// Answers like a Rex server holding `sessions`, where creation and inspection succeed.
+// A clock that moves only when slept on, recording each wait.
+function fakeClock() {
+    const waits: number[] = [];
+    let time = 0;
+    return {
+        waits,
+        now: () => time,
+        sleep: (ms: number) => {
+            waits.push(ms);
+            time += ms;
+            return Promise.resolve();
+        },
+    };
+}
+
+// `block inspect` succeeds; each `process` call takes the next reply, and the last one repeats.
+function starting(...replies: ExecResult[]) {
+    let next = 0;
+    return fakeExec((args) => {
+        if (args.at(-1) !== "process") {
+            return { ok: true, stdout: "" };
+        }
+        const reply = replies[Math.min(next, replies.length - 1)]!;
+        next += 1;
+        return reply;
+    });
+}
+
+// Answers like a Rex server holding `sessions`, where creation and inspection succeed and the
+// agent is in the foreground.
 function answer(args: string[], sessions: unknown = SESSIONS): ExecResult {
-    const command = args.slice(2, 5).join(" ");
+    const command = args.slice(3, 6).join(" ");
     if (command === "ls --json") {
         return json(sessions);
     }
@@ -172,6 +204,9 @@ function answer(args: string[], sessions: unknown = SESSIONS): ExecResult {
     }
     if (command === "api call session.create") {
         return json(CREATED);
+    }
+    if (args.at(-1) === "process") {
+        return json(RUNNING);
     }
     return { ok: true, stdout: "" };
 }
@@ -215,7 +250,7 @@ describe("rexManager", () => {
                 ok: true,
                 value: "Daily agentic task force",
             });
-            expect(exec.calls).toEqual([[...COLOR, "ls", "--json"]]);
+            expect(exec.calls).toEqual([[...GLOBAL, "ls", "--json"]]);
         });
 
         it("names the session it would create when no label matches, and creates nothing", async () => {
@@ -225,7 +260,7 @@ describe("rexManager", () => {
                 ok: true,
                 value: "Some new repo",
             });
-            expect(exec.calls).toEqual([[...COLOR, "ls", "--json"]]);
+            expect(exec.calls).toEqual([[...GLOBAL, "ls", "--json"]]);
         });
 
         it("skips a Rex session without a label", async () => {
@@ -272,9 +307,9 @@ describe("rexManager", () => {
                 value: { id: BLOCK, group: "Daily agentic task force" },
             });
             expect(exec.calls).toHaveLength(3);
-            expect(exec.calls[0]).toEqual([...COLOR, "ls", "--json"]);
+            expect(exec.calls[0]).toEqual([...GLOBAL, "ls", "--json"]);
             expect(exec.calls[1]!.slice(0, -1)).toEqual([
-                ...COLOR,
+                ...GLOBAL,
                 "api",
                 "call",
                 "session.new_window",
@@ -286,7 +321,7 @@ describe("rexManager", () => {
                 idempotency_key: SPEC.attempt,
                 layout: layout(CLAUDE_COMMAND),
             });
-            expect(exec.calls[2]).toEqual([...COLOR, "block", "inspect", BLOCK]);
+            expect(exec.calls[2]).toEqual([...GLOBAL, "block", "inspect", BLOCK]);
         });
 
         it("creates the Rex session with the tab as its first window when none matches", async () => {
@@ -298,7 +333,7 @@ describe("rexManager", () => {
 
             expect(result).toEqual({ ok: true, value: { id: BLOCK, group: "Some new repo" } });
             expect(exec.calls[1]!.slice(0, -1)).toEqual([
-                ...COLOR,
+                ...GLOBAL,
                 "api",
                 "call",
                 "session.create",
@@ -308,7 +343,7 @@ describe("rexManager", () => {
                 idempotency_key: SPEC.attempt,
                 initial_windows: [{ window_label: SPEC.title, layout: layout(CLAUDE_COMMAND) }],
             });
-            expect(exec.calls[2]).toEqual([...COLOR, "block", "inspect", BLOCK]);
+            expect(exec.calls[2]).toEqual([...GLOBAL, "block", "inspect", BLOCK]);
         });
 
         it("adds no trust arguments for codex and runs the binary override", async () => {
@@ -362,7 +397,7 @@ describe("rexManager", () => {
         ])(
             "is an error naming rex api call %s when its output has no block id",
             async (method, sessions, output) => {
-                const exec = fakeExec((args) => (args[2] === "ls" ? json(sessions) : json(output)));
+                const exec = fakeExec((args) => (args[3] === "ls" ? json(sessions) : json(output)));
 
                 expect(await rexManager(exec, AGENT).create(SPEC)).toEqual({
                     ok: false,
@@ -373,7 +408,7 @@ describe("rexManager", () => {
         );
 
         it("is an error naming the creation when its output has no ids at all", async () => {
-            const exec = fakeExec((args) => (args[2] === "ls" ? json(SESSIONS) : json({})));
+            const exec = fakeExec((args) => (args[3] === "ls" ? json(SESSIONS) : json({})));
 
             expect(await rexManager(exec, AGENT).create(SPEC)).toEqual({
                 ok: false,
@@ -383,7 +418,7 @@ describe("rexManager", () => {
 
         it("is an error naming the creation when it fails", async () => {
             const exec = fakeExec((args) =>
-                args[2] === "ls"
+                args[3] === "ls"
                     ? json(SESSIONS)
                     : { ok: false, error: "rex timed out after 120 s" },
             );
@@ -395,7 +430,7 @@ describe("rexManager", () => {
         });
 
         it("is an error naming rex block inspect when the new block cannot be read back", async () => {
-            const exec = fakeExec((args) => (args[2] === "block" ? notFound(BLOCK) : answer(args)));
+            const exec = fakeExec((args) => (args[3] === "block" ? notFound(BLOCK) : answer(args)));
 
             expect(await rexManager(exec, AGENT).create(SPEC)).toEqual({
                 ok: false,
@@ -415,14 +450,56 @@ describe("rexManager", () => {
     });
 
     describe("start", () => {
-        it("confirms the terminal exists", async () => {
-            const exec = server();
+        const inspected = [...GLOBAL, "block", "inspect", BLOCK];
+        const polled = [...GLOBAL, "block", "call", "-b", BLOCK, "process"];
+        const started = { ok: true, value: undefined };
 
-            expect(await rexManager(exec, AGENT).start(BLOCK)).toEqual({
-                ok: true,
-                value: undefined,
+        it("confirms the terminal and does not wait for an agent already in the foreground", async () => {
+            const exec = starting(json(RUNNING));
+            const clock = fakeClock();
+
+            expect(await rexManager(exec, AGENT, clock).start(BLOCK)).toEqual(started);
+            expect(exec.calls).toEqual([inspected, polled]);
+            expect(clock.waits).toEqual([]);
+        });
+
+        it("polls every 500 ms while the shell is still in the foreground", async () => {
+            const exec = starting(json(STARTING), json(STARTING), json(RUNNING));
+            const clock = fakeClock();
+
+            expect(await rexManager(exec, AGENT, clock).start(BLOCK)).toEqual(started);
+            expect(exec.calls).toEqual([inspected, polled, polled, polled]);
+            expect(clock.waits).toEqual([500, 500]);
+        });
+
+        it.each([
+            ["a set last_exit", EXITED],
+            ["no foreground", { last_exit: null, home: "~" }],
+        ])("stops waiting when the agent already exited: %s", async (_case, reply) => {
+            const exec = starting(json(STARTING), json(reply));
+            const clock = fakeClock();
+
+            expect(await rexManager(exec, AGENT, clock).start(BLOCK)).toEqual(started);
+            expect(exec.calls).toEqual([inspected, polled, polled]);
+            expect(clock.waits).toEqual([500]);
+        });
+
+        it("gives up after 20 s without failing the start", async () => {
+            const exec = starting(json(STARTING));
+            const clock = fakeClock();
+
+            expect(await rexManager(exec, AGENT, clock).start(BLOCK)).toEqual(started);
+            expect(clock.waits).toEqual(Array.from({ length: 40 }, () => 500));
+            expect(exec.calls).toHaveLength(42);
+        });
+
+        it("is an error naming the process call when the block is gone during the wait", async () => {
+            const exec = starting(json(STARTING), notFound(BLOCK));
+
+            expect(await rexManager(exec, AGENT, fakeClock()).start(BLOCK)).toEqual({
+                ok: false,
+                error: `rex block call -b ${BLOCK} process: rex failed: Error: block target "${BLOCK}" not found`,
             });
-            expect(exec.calls).toEqual([[...COLOR, "block", "inspect", BLOCK]]);
         });
 
         it("is an error naming rex block inspect when the block is gone", async () => {
@@ -432,6 +509,7 @@ describe("rexManager", () => {
                 ok: false,
                 error: `rex block inspect ${BLOCK}: rex failed: Error: block target "${BLOCK}" not found`,
             });
+            expect(exec.calls).toHaveLength(1);
         });
     });
 
@@ -452,9 +530,9 @@ describe("rexManager", () => {
             await rexManager(exec, AGENT).observe(BLOCK);
 
             expect(exec.calls).toEqual([
-                [...COLOR, "block", "call", "-b", BLOCK, "process"],
-                [...COLOR, "block", "call", "-b", BLOCK, "program_status"],
-                [...COLOR, "block", "call", "-b", BLOCK, "program_resume_records"],
+                [...GLOBAL, "block", "call", "-b", BLOCK, "process"],
+                [...GLOBAL, "block", "call", "-b", BLOCK, "program_status"],
+                [...GLOBAL, "block", "call", "-b", BLOCK, "program_resume_records"],
             ]);
         });
 
@@ -641,6 +719,17 @@ describe("rexManager", () => {
             });
         });
 
+        it("is an error naming the command, not a state, when no Rex server is running", async () => {
+            // An illustrative message: any failure of the first command but a closed block.
+            const exec = fakeExec(() => ({ ok: false, error: "rex failed: no server" }));
+
+            expect(await rexManager(exec, AGENT).observe(BLOCK)).toEqual({
+                ok: false,
+                error: `rex block call -b ${BLOCK} process: rex failed: no server`,
+            });
+            expect(exec.calls).toHaveLength(1);
+        });
+
         it("is an error naming the command, not gone, when rex is not installed", async () => {
             const exec = fakeExec(() => ({ ok: false, error: NOT_INSTALLED }));
 
@@ -694,7 +783,7 @@ describe("rexManager", () => {
 
             expect(exec.calls).toHaveLength(1);
             expect(exec.calls[0]!.slice(0, -1)).toEqual([
-                ...COLOR,
+                ...GLOBAL,
                 "api",
                 "call",
                 "target.resolve",
@@ -796,7 +885,7 @@ describe("rexManager", () => {
                 ok: true,
                 value: "\nfour\nfive\n",
             });
-            expect(exec.calls).toEqual([[...COLOR, "capture", "-b", BLOCK, "--trim"]]);
+            expect(exec.calls).toEqual([[...GLOBAL, "capture", "-b", BLOCK, "--trim"]]);
         });
 
         it("keeps everything when the screen has fewer lines", async () => {
@@ -835,7 +924,7 @@ describe("rexManager", () => {
                 ok: true,
                 value: undefined,
             });
-            expect(exec.calls).toEqual([[...COLOR, "block", "close", BLOCK]]);
+            expect(exec.calls).toEqual([[...GLOBAL, "block", "close", BLOCK]]);
             expect(exec.calls.flat()).not.toContain("kill");
         });
 
@@ -858,7 +947,7 @@ describe("rexManager", () => {
         });
     });
 
-    it("passes --color never to every command and never a profile", async () => {
+    it("passes the global flags to every command and never a profile", async () => {
         const exec = server();
         const manager = rexManager(exec, AGENT);
         await manager.placement("repo");
@@ -868,9 +957,9 @@ describe("rexManager", () => {
         await manager.capture(BLOCK, 10);
         await manager.remove(BLOCK);
 
-        expect(exec.calls).toHaveLength(8);
+        expect(exec.calls).toHaveLength(9);
         for (const call of exec.calls) {
-            expect(call.slice(0, 2)).toEqual(COLOR);
+            expect(call.slice(0, 3)).toEqual(GLOBAL);
         }
         expect(exec.calls.flat()).not.toContain("--profile");
     });

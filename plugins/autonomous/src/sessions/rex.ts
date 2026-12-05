@@ -9,6 +9,7 @@ import { basename } from "node:path";
 import { comparableName, humanise } from "../comparable-name.ts";
 import { type Exec, execCommand } from "../exec.ts";
 import { run, runJson } from "../label-triage/trackers/cli-json.ts";
+import { sleep, type Wait } from "../loop/signals.ts";
 import type { Result } from "../result.ts";
 import {
     array,
@@ -37,6 +38,19 @@ interface Agent {
     tool: SessionTool;
     binary: string | null;
 }
+
+// The time `start` reads while it waits for the agent; tests pass one that does not sleep.
+interface Clock {
+    now(): number; // milliseconds
+    sleep: Wait;
+}
+
+const CLOCK: Clock = { now: () => Date.now(), sleep };
+
+// The interactive shell held the foreground for 2.5 to 5.3 s after a creation
+// (evidence/adapter.md).
+const START_POLL_MS = 500;
+const START_LIMIT_MS = 20_000;
 
 const TERMINAL = "com.superlogical.terminal.shell";
 
@@ -90,9 +104,10 @@ interface Readings {
     agentSessionId: string | null;
 }
 
-// Rex takes `--color` as a global flag; every call carries it.
+// Global flags every call carries. With no Rex server a command fails instead of starting a
+// headless one, where nobody would see the agent.
 function argv(...args: string[]): string[] {
-    return ["--color", "never", ...args];
+    return ["--autostart=false", "--color", "never", ...args];
 }
 
 function isGone(result: Result<unknown>): boolean {
@@ -388,6 +403,40 @@ async function observe(exec: Exec, agent: Agent, id: string): Promise<Result<Obs
     return readings.ok ? { ok: true, value: observed(agent, readings.value) } : readings;
 }
 
+// The agent holds the foreground, or has already exited. No status records are read here, so
+// the agent is known by its process's names only.
+function settled(agent: Agent, program: Process): boolean {
+    return program.exited || program.foreground === null || runsAgent(agent, program, []);
+}
+
+// Until the shell hands the foreground to the agent, `observe` would read `exited`, and a
+// reconcile would retain an attempt whose agent is starting. A shell slower than the limit is
+// no failure: the terminal exists, and `observe` reads it as it is.
+async function awaitAgent(
+    exec: Exec,
+    agent: Agent,
+    clock: Clock,
+    id: string,
+): Promise<Result<void>> {
+    const deadline = clock.now() + START_LIMIT_MS;
+    for (;;) {
+        const program = await blockCall(exec, id, "process", parseProcess);
+        if (!program.ok) {
+            return program;
+        }
+        if (settled(agent, program.value) || clock.now() >= deadline) {
+            return { ok: true, value: undefined };
+        }
+        await clock.sleep(START_POLL_MS);
+    }
+}
+
+// The agent starts in `create` (D3); `start` confirms the terminal and waits for the agent.
+async function start(exec: Exec, agent: Agent, clock: Clock, id: string): Promise<Result<void>> {
+    const confirmed = await inspect(exec, id);
+    return confirmed.ok ? awaitAgent(exec, agent, clock, id) : confirmed;
+}
+
 function target(value: unknown, path: string): ListedSession {
     const entry = object(value, path);
     return { id: string(entry, "block_id", path), title: string(entry, "label", path) };
@@ -451,12 +500,11 @@ async function remove(exec: Exec, id: string): Promise<Result<void>> {
     return isGone(closed) ? { ok: true, value: undefined } : closed;
 }
 
-export function rexManager(exec: Exec, agent: Agent): SessionManager {
+export function rexManager(exec: Exec, agent: Agent, clock: Clock = CLOCK): SessionManager {
     return {
         placement: (project) => placement(exec, project),
         create: (spec) => create(exec, spec),
-        // The agent starts in `create`; `start` only confirms the terminal still exists (D3).
-        start: (id) => inspect(exec, id),
+        start: (id) => start(exec, agent, clock, id),
         observe: (id) => observe(exec, agent, id),
         find: (query) => find(exec, query),
         capture: (id, lines) => capture(exec, id, lines),

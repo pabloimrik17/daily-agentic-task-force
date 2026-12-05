@@ -345,7 +345,7 @@ async function abort(r: Reconciler, record: AttemptRecord): Promise<Reconciled> 
 }
 
 async function ambiguous(r: Reconciler, record: AttemptRecord, ids: string[]): Promise<Reconciled> {
-    const reason = `${ids.length} sessions share ${record.workspace.path}: ${ids.join(", ")}`;
+    const reason = `${ids.length} sessions match the attempt: ${ids.join(", ")}`;
     const after = r.apply
         ? await save(r, record, { state: "retained", retained: { at: r.at, reason } })
         : record;

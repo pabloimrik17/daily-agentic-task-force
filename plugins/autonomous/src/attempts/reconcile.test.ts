@@ -1383,7 +1383,7 @@ describe("reconcile: recovery of a pending attempt", () => {
         await given(pending());
         const sessions = fakeSessions({ find: () => ok([listed("aaaa"), listed("bbbb")]) });
         const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
-        const reason = `2 sessions share ${PATH}: aaaa, bbbb`;
+        const reason = "2 sessions match the attempt: aaaa, bbbb";
         expect(result.data.attempts[0]).toMatchObject({
             state: "retained",
             action: "ambiguous",
