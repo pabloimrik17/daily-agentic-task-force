@@ -239,19 +239,19 @@ A `pending` attempt SHALL be resolved before anything else, adopting only a sess
 
 ### Requirement: Session creation trusts the workspace
 
-The session SHALL be created trusting the workspace's hooks and project MCP servers, whichever session manager creates it, so creating it never asks for that trust. This trust SHALL NOT be the tool's permission bypass, which the session is still never created with.
+The session SHALL be created trusting the workspace's hooks and project MCP servers, whichever session manager creates it, so creating it never asks for that trust. In Rex, which has no trust switch, this SHALL apply to Claude Code when it already trusts `workspace.root`, and the creation command SHALL enable the project's MCP servers. This trust SHALL NOT be the tool's permission bypass, which the session is still never created with.
 
 #### Scenario: Workspace with a project MCP configuration not yet trusted
 
-- **WHEN** a session is created in a workspace that has a project MCP configuration and whose path has never been trusted
+- **WHEN** a session is created in a workspace that has a project MCP configuration and whose path has never been trusted, and, in Rex, Claude Code trusts `workspace.root`
 - **THEN** the session is created without asking anything, and the attempt reads `created`
 
 #### Scenario: Trust is not the permission bypass
 
 - **WHEN** a session is created for an attempt
-- **THEN** the creation command trusts the workspace's hooks and project MCP servers and does not carry the tool's permission bypass
+- **THEN** the creation command carries the session manager's trust of the workspace (in Agent of Empires its hooks and project MCP servers, in Rex for Claude Code the project MCP servers) and does not carry the tool's permission bypass
 
 #### Scenario: Rex session in a workspace never trusted
 
-- **WHEN** the session manager is Rex and a session is created in a new worktree that has a project MCP configuration
+- **WHEN** the session manager is Rex, Claude Code trusts `workspace.root`, and a session is created in a new worktree under it that has a project MCP configuration
 - **THEN** the agent starts on the attempt's prompt file without asking to trust the folder or its MCP servers
