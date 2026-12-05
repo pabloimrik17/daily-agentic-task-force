@@ -172,8 +172,8 @@ records why a task for after the merge stays an ordinary checkbox.
   session manager is Rex, the default. It creates, observes and removes the
   managed sessions. See [Session managers](#session-managers).
 - `aoe` (Agent of Empires) on `PATH`, verified against 1.14.0, only for a user
-  who keeps `"manager": "aoe"` or still has attempts opened in it. It does the
-  same for the sessions of that manager.
+  who keeps `"manager": "aoe"`, runs with `--session-manager aoe`, or still has
+  attempts opened in it. It does the same for the sessions of that manager.
 - With Rex, Claude Code must already trust the workspace root: see
   [Trust of the workspace](#trust-of-the-workspace).
 - `wt` (worktrunk) on `PATH`, verified against 0.77.0. It prepares and releases the workspaces.
