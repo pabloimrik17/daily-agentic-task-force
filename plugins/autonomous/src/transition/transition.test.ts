@@ -456,6 +456,31 @@ describe("transition mode: Transition mode", () => {
         expect(await labelsOf(given, "linear", "DOT-110")).toEqual(["personal", "AFK", "verify"]);
     });
 
+    // Spec label-contract, "Who sets the no-loop label", "Transition of a task that carries no-loop".
+    it("Task that carries no-loop in implement: verify replaces implement, and no-loop is neither added nor removed", async () => {
+        const calls: string[] = [];
+        const given = linear(calls, ["personal", "AFK", "implement", "no-loop"]);
+
+        const { state, tools } = await guarded("linear", "DOT-110");
+        const report = await runTransition(
+            { source: "linear", id: "DOT-110" },
+            modeDeps(given, config(), state, tools),
+            STARTED,
+        );
+
+        expect(report).toMatchObject({ outcome: "advance", applied: true, reasons: [] });
+        expect(writes(calls)).toEqual([
+            "linear:addLabel:DOT-110:verify",
+            "linear:removeLabel:DOT-110:implement",
+        ]);
+        expect(await labelsOf(given, "linear", "DOT-110")).toEqual([
+            "personal",
+            "AFK",
+            "no-loop",
+            "verify",
+        ]);
+    });
+
     it("HITL task in implement: the approval question, nothing written and exit 0", async () => {
         const calls: string[] = [];
         const given = linear(calls, ["personal", "HITL", "implement"]);

@@ -1,7 +1,8 @@
 // SWS portfolio parser (design D8). The tickers come only from the holding
-// links the collector gathered, read from the path
-// `/stocks/<country>/<industry>/<exchange>-<ticker>/<slug>`; the derived count
-// must equal the page's own counter.
+// links the collector gathered, read from either path shape:
+// `/stocks/<country>/<industry>/<exchange>-<ticker>/<slug>` or
+// `/etfs/<country>/<exchange>-<ticker>`; the derived count must equal the
+// page's own counter.
 
 import type { Listing, StockLink, SwsPortfolioRead } from "../domain.ts";
 import { normaliseTicker } from "../ticker.ts";
@@ -18,8 +19,9 @@ const KNOWN_EXCHANGES: Record<string, string> = {
 };
 
 /**
- * The link as a full address. Pages carry relative `/stocks/…` paths, and the
- * report and `listings.json` need a URL that opens (spec stonks-report).
+ * The link as a full address. Pages carry relative `/stocks/…` or `/etfs/…`
+ * paths, and the report and `listings.json` need a URL that opens (spec
+ * stonks-report).
  */
 export function absoluteHref(href: string, pageUrl: string): string {
     let base = "https://simplywall.st";
@@ -35,10 +37,23 @@ export function absoluteHref(href: string, pageUrl: string): string {
     }
 }
 
+function listingSegment(segments: string[]): string | undefined {
+    if (segments[0] === "stocks" && segments.length >= 4) {
+        return segments[3];
+    }
+    if (segments[0] === "etfs" && segments.length >= 3) {
+        return segments[2];
+    }
+    return undefined;
+}
+
 /**
- * The listing in a stock link's path; null when the path is not a stock
- * page. `nasdaq-hool` is exchange `Nasdaq` (no tier), which design D9 lets
- * match any Nasdaq tier; other exchanges keep the slug's spelling.
+ * The listing in a link's path; null when the path is neither a stock page
+ * (`/stocks/<country>/<industry>/<exchange>-<ticker>/…`, 4th segment) nor an
+ * ETF page (`/etfs/<country>/<exchange>-<ticker>`, 3rd segment; later
+ * segments are ignored). `nasdaq-hool` is exchange `Nasdaq` (no tier), which
+ * design D9 lets match any Nasdaq tier; other exchanges keep the slug's
+ * spelling.
  */
 export function listingFromHref(href: string): Listing | null {
     let path: string;
@@ -48,7 +63,7 @@ export function listingFromHref(href: string): Listing | null {
         return null;
     }
     const segments = path.split("/").filter((segment) => segment !== "");
-    const listing = segments[0] === "stocks" && segments.length >= 4 ? segments[3] : undefined;
+    const listing = listingSegment(segments);
     const dash = listing === undefined ? -1 : listing.indexOf("-");
     if (listing === undefined || dash <= 0 || dash === listing.length - 1) {
         return null;
@@ -80,7 +95,9 @@ export function parseSwsPortfolio(envelope: unknown, runId: string): ReadResult<
             const text = string(entry, "text", `${path}.links[${index}]`);
             const listing = listingFromHref(href);
             if (listing === null) {
-                return unreadable(`SWS portfolio link ${href} is not a /stocks/ listing path`);
+                return unreadable(
+                    `SWS portfolio link ${href} is not a /stocks/ or /etfs/ listing path`,
+                );
             }
             if (seen.has(listing.ticker)) {
                 continue;

@@ -331,6 +331,7 @@ describe("renderSelect: candidates set aside", () => {
             },
         ],
         readyToClose: [],
+        noLoop: [],
         notEvaluated: [],
         comparison: null,
         unreadable: null,
@@ -408,6 +409,42 @@ describe("renderSelect: candidates set aside", () => {
         expect(text).toContain("    triage-me: 1\n      linear → M-1 → Doubtful");
         expect(text.indexOf("triage-me: 1")).toBeGreaterThan(text.indexOf("taken: 1"));
         expect(text.indexOf("triage-me: 1")).toBeLessThan(text.indexOf("labelled this run: 1"));
+    });
+
+    // Spec work-selection, "No-loop task in the report".
+    it("names the no-loop exclusion after triage-me, among the excluded tasks and not the stuck ones", () => {
+        const excluded = (
+            id: string,
+            title: string,
+            reason: "triage-me" | "no-loop" | "labelled-this-run",
+        ) => ({
+            source: "linear" as const,
+            id,
+            title,
+            reason,
+            detail: null,
+            stuck: false,
+            scope: "personal" as const,
+        });
+        const text = selectStep.render({
+            step: "select",
+            tier: "code",
+            outcome: "wait",
+            reasons: [],
+            data: {
+                ...data,
+                excluded: [
+                    excluded("L-1", "Done now", "labelled-this-run"),
+                    excluded("DOT-142", "Keep the loop off", "no-loop"),
+                    excluded("M-1", "Doubtful", "triage-me"),
+                ],
+            },
+        });
+
+        expect(text).toContain("    no-loop: 1\n      linear → DOT-142 → Keep the loop off");
+        expect(text).not.toContain("stuck");
+        expect(text.indexOf("no-loop: 1")).toBeGreaterThan(text.indexOf("triage-me: 1"));
+        expect(text.indexOf("no-loop: 1")).toBeLessThan(text.indexOf("labelled this run: 1"));
     });
 
     it("names the no-free-slot exclusion last", () => {
@@ -694,6 +731,7 @@ const EMPTY_DATA: SelectData = {
     setAside: [],
     excluded: [],
     readyToClose: [],
+    noLoop: [],
     notEvaluated: [],
     comparison: null,
     unreadable: null,

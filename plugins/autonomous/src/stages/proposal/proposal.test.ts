@@ -340,6 +340,7 @@ describe("launch: a proposal unit", () => {
             setAside: [],
             excluded: [],
             readyToClose: [],
+            noLoop: [],
             notEvaluated: [],
             comparison: null,
             unreadable: null,

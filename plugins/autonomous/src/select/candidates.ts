@@ -5,7 +5,7 @@ import { type HoldingAttempt, holdingAttempt, holdingReason } from "../attempts/
 import type { AttemptRecord } from "../attempts/record.ts";
 import { type TaskKey, taskKey } from "../attempts/record.ts";
 import type { AutonomousConfig } from "../config.ts";
-import { TAKEN_LABEL, TRIAGE_LABEL } from "../label-contract/contract.ts";
+import { NO_LOOP_LABEL, TAKEN_LABEL, TRIAGE_LABEL } from "../label-contract/contract.ts";
 import { detect, isComplete } from "../label-contract/detect.ts";
 import { LABEL_TRIAGE } from "../label-triage/question-id.ts";
 import type { LabelTriageData } from "../label-triage/step.ts";
@@ -47,6 +47,8 @@ interface CandidateDeps {
     merge?: MergeCheck; // likewise: a ready-to-merge task merged by hand, or asked later
     // Set only by the select step, so launch never excludes for it (design D5 of add-task-loop).
     followed?: readonly LiveTaskLoop[];
+    // Judges the task as if it lacked no-loop; absent, the label excludes.
+    named?: boolean;
 }
 
 export interface RepositoryChecks {
@@ -166,6 +168,7 @@ const BEFORE_DETAIL: readonly Check[] = [
     openAttempt,
     when("taken", (task) => task.labels.includes(TAKEN_LABEL)),
     when("triage-me", (task) => task.labels.includes(TRIAGE_LABEL)),
+    when("no-loop", (task, { named }) => named !== true && task.labels.includes(NO_LOOP_LABEL)),
     when("labelled-this-run", (task, deps) =>
         deps.labelledThisRun.has(taskKey(task.source, task.id)),
     ),
@@ -332,8 +335,29 @@ async function afterDetail(task: WorkTask, deps: CandidateDeps): Promise<Tracker
     return { ok: true, value: hasNoFreeSlot(found, deps) ? { reason: "no-free-slot" } : { found } };
 }
 
+// A launch sets `merge` only when named (a task loop always names its task), and a named task
+// never reaches here, so a launch pays no read for this.
+async function judgeNoLoop(
+    task: WorkTask,
+    excluded: ExclusionVerdict,
+    deps: CandidateDeps,
+): Promise<TrackerResult<Verdict>> {
+    if (deps.merge === undefined || nextStage(task.labels) !== "ready-to-merge") {
+        return { ok: true, value: excluded };
+    }
+    const again = await judge(task, { ...deps, named: true });
+    if (!again.ok) {
+        return again;
+    }
+    const merged = "reason" in again.value && again.value.reason === "merged";
+    return merged ? again : { ok: true, value: excluded };
+}
+
 async function judge(task: WorkTask, deps: CandidateDeps): Promise<TrackerResult<Verdict>> {
     const excluded = exclusionBeforeDetail(task, deps);
+    if (excluded?.reason === "no-loop") {
+        return judgeNoLoop(task, excluded, deps);
+    }
     if (excluded !== null) {
         return { ok: true, value: excluded };
     }
