@@ -30,6 +30,7 @@ import type { PullRequest, PullRequests, PullRequestState } from "../../pull-req
 import type { RunContext, StepResult } from "../../runner.ts";
 import { fakeReader, selectContext, workTask } from "../../select/test-fixtures.ts";
 import type { SelectData, WorkTask } from "../../select/types.ts";
+import { LAST_DEFINITION_KEY, type LastDefinition } from "../../obsolescence/definition.ts";
 import type { SessionSpec } from "../../sessions/manager.ts";
 import { SKILLS_PLUGIN } from "../grill-me/prompt.ts";
 import type { StageEnv, StagePromptInput } from "../stage.ts";
@@ -267,10 +268,27 @@ interface PromptOptions {
     context?: TaskContext;
     pullRequest?: PullRequest;
     workflow?: string;
+    definition?: LastDefinition;
 }
 
+// A grill 10 days before the launch, and one 45 days before it, with the shipped threshold of 30.
+const RECENT: LastDefinition = {
+    at: "2026-11-20T09:00:00.000Z",
+    from: "grill",
+    ageDays: 10,
+    fullJudgement: false,
+    fullJudgementAfterDays: 30,
+};
+const OLD: LastDefinition = { ...RECENT, ageDays: 45, fullJudgement: true };
+
 function input(options: PromptOptions = {}): StagePromptInput {
-    const { autonomy = "AFK", context = EMPTY, pullRequest, workflow = SKILL } = options;
+    const {
+        autonomy = "AFK",
+        context = EMPTY,
+        pullRequest,
+        workflow = SKILL,
+        definition = RECENT,
+    } = options;
     return {
         attempt: attempt(ATTEMPT, { source: "linear", id: "DOT-121" }),
         task: { ...AFK_TASK, labels: ["personal", autonomy, "proposal"] },
@@ -279,6 +297,7 @@ function input(options: PromptOptions = {}): StagePromptInput {
             [HANDOFF_SKILL]: HANDOFF_BODY,
             [CONTEXT_KEY]: JSON.stringify(context),
             [WORKFLOW_KEY]: workflow,
+            [LAST_DEFINITION_KEY]: JSON.stringify(definition),
             ...(pullRequest === undefined
                 ? {}
                 : { [PULL_REQUEST_KEY]: JSON.stringify(pullRequest) }),
@@ -567,6 +586,7 @@ describe("Proposal prerequisites", () => {
         expect(Object.keys(context).sort()).toEqual([
             CONTEXT_KEY,
             HANDOFF_SKILL,
+            LAST_DEFINITION_KEY,
             WORKFLOW_KEY,
             PULL_REQUEST_KEY,
         ]);
@@ -594,8 +614,20 @@ describe("Proposal prerequisites", () => {
         expect(ready.ok ? Object.keys(ready.context).sort() : []).toEqual([
             CONTEXT_KEY,
             HANDOFF_SKILL,
+            LAST_DEFINITION_KEY,
             WORKFLOW_KEY,
         ]);
+    });
+
+    it("Comments cannot be read: the prerequisites are unreadable and name the task's creation time", async () => {
+        withOpenspec();
+        install();
+        const undated = { ok: true as const, value: { ...EMPTY, createdAt: "" } };
+
+        const ready = await proposalStage.prerequisites(env([], {}, { context: undated }));
+
+        expect(ready).toMatchObject({ ok: false, unreadable: true });
+        expect(ready.ok ? "" : ready.reason).toContain("creation time");
     });
 
     it("Tracker read fails: fails naming the command, and nothing is written", async () => {
@@ -693,13 +725,14 @@ describe("The proposal prompt", () => {
         expect(text).toContain(HANDOFF_BODY);
         const sections = positions(text, [
             "## Instructions",
-            "### 1. Context",
-            "### 2. Proposal",
-            "### 3. Working without a human (AFK)",
-            "### 4. Closing",
-            "### 5. Stage summary",
-            "### 6. If you are blocked",
-            "### 7. Constraints",
+            "### 1. Obsolescence check",
+            "### 2. Context",
+            "### 3. Proposal",
+            "### 4. Working without a human (AFK)",
+            "### 5. Closing",
+            "### 6. Stage summary",
+            "### 7. If you are blocked",
+            "### 8. Constraints",
             "## Result marker",
         ]);
         expect(sections, String(sections)).toSatisfy(ascending);
@@ -1010,5 +1043,129 @@ describe("Proposal completion", () => {
 
     it("Task closed: holds whatever its labels", () => {
         expect(proposalStage.completed(tracked(["personal", "AFK", "proposal"], true))).toBe(true);
+    });
+
+    it("Returned to the grill: holds when the task carries grill-me and no proposal", () => {
+        expect(proposalStage.completed(tracked(["personal", "HITL", "grill-me"]))).toBe(true);
+    });
+
+    it("a return cut short, with grill-me beside proposal, does not hold", () => {
+        expect(proposalStage.completed(tracked(["personal", "HITL", "grill-me", "proposal"]))).toBe(
+            false,
+        );
+    });
+});
+
+describe("The obsolescence check in the proposal prompt", () => {
+    const RETURN = "linear:DOT-121:proposal:1";
+
+    it("Proposal launched by hand: puts the obsolescence check before the propose workflow", () => {
+        const text = prompt();
+
+        expect(positions(text, ["### 1. Obsolescence check", "### 3. Proposal"])).toSatisfy(
+            ascending,
+        );
+        expect(
+            positions(text, ["Before any other work of this stage", `run \`${SKILL}\``]),
+        ).toSatisfy(ascending);
+    });
+
+    it("Where to look: names the date and what to look at since it", () => {
+        const check = section(prompt({ definition: RECENT }), "Obsolescence check");
+
+        expect(check).toContain(
+            "The task's last definition is 2026-11-20, from the stage summary of the task's last grill",
+        );
+        expect(check).toContain(
+            "pull requests merged and the commits made in the task's repository since 2026-11-20, the tasks closed in its tracker since then, and the repository's OpenSpec specs and archived changes",
+        );
+    });
+
+    it("Old definition: asks for the quick look and the full judgement", () => {
+        const check = section(prompt({ definition: OLD }), "Obsolescence check");
+
+        expect(check).toContain("The full judgement applies: the last definition is 45 days old");
+        expect(check).not.toContain("No full judgement is needed");
+    });
+
+    it("Recent definition: asks for the quick look only, and says no full judgement is needed", () => {
+        const check = section(prompt({ definition: RECENT }), "Obsolescence check");
+
+        expect(check).toContain("No full judgement is needed: the last definition is 10 days old");
+        expect(check).not.toContain("The full judgement applies");
+    });
+
+    it("Exactly at the threshold: asks for the quick look only", () => {
+        const atThreshold = { ...RECENT, ageDays: 30, fullJudgement: false };
+
+        expect(section(prompt({ definition: atThreshold }), "Obsolescence check")).toContain(
+            "No full judgement is needed: the last definition is 30 days old",
+        );
+    });
+
+    it("Older work does not count: work before the last definition does not make the task obsolete", () => {
+        expect(section(prompt(), "Obsolescence check")).toContain(
+            "Work done before 2026-11-20 does not make the task obsolete",
+        );
+    });
+
+    it("Suspicion without evidence: an outcome without evidence counts as still holding", () => {
+        expect(section(prompt(), "Obsolescence check")).toContain(
+            "Without evidence the task counts as still holding",
+        );
+    });
+
+    it.each(["AFK", "HITL"] as const)(
+        "AFK task already done, HITL task drifted: the %s prompt returns the task and asks nothing",
+        (autonomy) => {
+            const check = section(prompt({ autonomy }), "Obsolescence check");
+
+            expect(check).toContain(
+                "prepare no proposal, whatever the task's autonomy, and ask the human nothing",
+            );
+            expect(check).toContain(`\`/autonomous:run --apply --return ${RETURN}\``);
+            expect(check).toContain("keeps its autonomy label");
+        },
+    );
+
+    it("Draft pull request from an earlier attempt: summary and persist, return, logbook entry, marker, in order", () => {
+        const check = section(prompt(), "Obsolescence check");
+
+        const steps = positions(check, [
+            `1. Write the stage summary to \`${stageSummaryPath(DIR)}\``,
+            `\`/autonomous:run --apply --persist ${RETURN}\``,
+            `2. Run \`/autonomous:run --apply --return ${RETURN}\``,
+            `3. Only when this workspace's branch has a pull request, write the logbook entry's body to \`${logbookEntryPath(DIR)}\``,
+            `\`/autonomous:run --apply --log ${RETURN}\``,
+            "4. Write the result marker.",
+        ]);
+        expect(steps, String(steps)).toSatisfy(ascending);
+    });
+
+    it("Return mode fails twice: runs it once more, then ends without a marker and no other mode", () => {
+        expect(section(prompt({ autonomy: "AFK" }), "Obsolescence check")).toContain(
+            "If persist mode or return mode exits non-zero, run it once more. If it fails again, end without a result marker and run no other mode, whatever the task's autonomy; for an `HITL` task, tell the human what it reported.",
+        );
+    });
+
+    it("Cut-short return finished: the second run finishes it and the agent goes on", () => {
+        expect(section(prompt(), "Obsolescence check")).toContain(
+            "A return that added `grill-me` and failed to remove `proposal` is finished by the second run: then go on to the next step.",
+        );
+    });
+
+    it("Task still holds: prepares the proposal, with one sentence on the check in the summary and the entry", () => {
+        expect(section(prompt(), "Obsolescence check")).toContain(
+            "**Still holds:** prepare the proposal as usual. The stage summary and the logbook entry's `### Proposal` section each say, in one sentence, what the check looked at and what it found.",
+        );
+    });
+
+    it("AFK proposal finds the task done: never closes it, only the grill does", () => {
+        const check = section(prompt({ autonomy: "AFK" }), "Obsolescence check");
+
+        expect(check).toContain(
+            "Never close the task, whatever the evidence: only a grill closes a task, and only after the human confirms.",
+        );
+        expect(check).not.toContain("--close");
     });
 });

@@ -1,5 +1,6 @@
 import { isAutonomyLabel } from "../../label-contract/contract.ts";
 import type { TrackerTask } from "../../label-triage/trackers/tracker.ts";
+import { readObsolescence } from "../../obsolescence/definition.ts";
 import { laggingLabel } from "../../obsolescence/lagging.ts";
 import { transitionRow } from "../../transition/table.ts";
 import {
@@ -12,8 +13,8 @@ import {
 import { loadSkills } from "../skills.ts";
 import { GRILL_ME_SKILLS, grillMePrompt, SKILLS_PLUGIN } from "./prompt.ts";
 
-// The lagging stage label is read last, so a task that cannot launch for a missing skill costs no
-// git or gh read.
+// The obsolescence check reads the task's comments, and the lagging stage label comes last, so a
+// task that cannot launch for a missing skill costs no tracker, git or gh read.
 async function prerequisites(env: StageEnv): Promise<StagePrerequisites> {
     const { tool, home } = env;
     if (tool !== "claude") {
@@ -23,8 +24,14 @@ async function prerequisites(env: StageEnv): Promise<StagePrerequisites> {
     if (!skills.ok) {
         return notMet(skills);
     }
+    const obsolescence = await readObsolescence(env);
+    if (!obsolescence.ok) {
+        return notMet(obsolescence);
+    }
     const lagging = await laggingLabel(env, "grill-me");
-    return lagging.ok ? { ok: true, context: skills.value } : notMet(lagging);
+    return lagging.ok
+        ? { ok: true, context: { ...skills.value, ...obsolescence.value } }
+        : notMet(lagging);
 }
 
 const { from, to } = transitionRow("grill-me");

@@ -20,7 +20,7 @@
 
 ## 4. The last definition and the threshold
 
-- [ ] 4.1 Implement `obsolescence/`: the last definition from the comments and the creation time, the age in whole days, whether the full judgement applies, and the return's reason for grill-me (design D2, D3). Verify with unit tests, one per scenario of "The last definition", "The full judgement" and "The grill opens with a return's reason".
+- [x] 4.1 Implement `obsolescence/`: the last definition from the comments and the creation time, the age in whole days, whether the full judgement applies, and the return's reason for grill-me (design D2, D3). Verify with unit tests, one per scenario of "The last definition", "The full judgement" and "The grill opens with a return's reason".
 
 ## 5. The lagging stage label
 
@@ -30,7 +30,7 @@
 ## 6. Return mode
 
 - [x] 6.1 Add `--return <attempt-id>` to `args.ts` and `run.ts`, with its usage errors, and implement the return: the preconditions, add `grill-me`, read back, remove `proposal`, read back, finish a cut-short return, write `transition.json` with the answer `return`, and the `autonomous.return.v1` report (design D4). Verify with tests, one per scenario of "Return mode", "Return preconditions", "Return and close reports" and the label-contract delta "The return to the grill".
-- [ ] 6.2 Accept a task in `grill-me` with no `proposal` in proposal's completion check. Verify with the proposal stage test for "Returned to the grill" and a reconcile test finalising such an attempt.
+- [x] 6.2 Accept a task in `grill-me` with no `proposal` in proposal's completion check. Verify with the proposal stage test for "Returned to the grill" and a reconcile test finalising such an attempt.
 - [ ] 6.3 Document return mode in the README's run modes and in `commands/run.md`, with its exit codes. Verify the documented command against the usage message the code prints.
 
 ## 7. Close mode
@@ -40,7 +40,7 @@
 
 ## 8. The prompts
 
-- [ ] 8.1 Add the obsolescence check as the grill-me prompt's first section (design D1, D2). The section covers:
+- [x] 8.1 Add the obsolescence check as the grill-me prompt's first section (design D1, D2). The section covers:
     - the quick look, and the full judgement when it applies, with the last definition, its source and the age;
     - the outcomes and their evidence;
     - the close proposal through close mode, after the human's confirmation, naming any open pull request of the task;
@@ -48,7 +48,7 @@
     - the return section when there is one.
 
     Rewrite "A closed task ends the grill" to use close mode. Verify with `grill-me` prompt tests, one per scenario of the obsolescence-check requirements that name the grill and of the grill-me-stage deltas.
-- [ ] 8.2 Add the obsolescence check as the proposal prompt's first section (design D1, D2). The section covers:
+- [x] 8.2 Add the obsolescence check as the proposal prompt's first section (design D1, D2). The section covers:
     - the quick look and the full judgement;
     - the return order: stage summary and persist mode, then return mode, then the logbook entry when the branch has a pull request, then the marker;
     - a failed persist or return mode run once more, then the blocked end without a marker;

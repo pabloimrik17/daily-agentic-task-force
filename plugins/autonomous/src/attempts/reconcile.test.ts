@@ -1539,3 +1539,42 @@ describe("reconcile: a QA attempt announces what it left out", () => {
         expect(result.data.attempts[0]).not.toHaveProperty("qa");
     });
 });
+
+describe("reconcile: a proposal attempt returned to the grill", () => {
+    const PROPOSAL: AttemptId = "linear:DOT-121:proposal:1";
+
+    async function returned(labels: string[]) {
+        await given(
+            record({
+                id: PROPOSAL,
+                stage: "proposal",
+                task: { source: "linear", id: "DOT-121", title: "Returned to the grill" },
+            }),
+        );
+        await marker(PROPOSAL, PROPOSAL);
+        const fakes = trackers([], { linear: [task("linear", "DOT-121", labels)] });
+        const sessions = fakeSessions({
+            observe: () => ok(seen("idle")),
+            capture: () => ok("pane"),
+            remove: () => ok(undefined),
+        });
+        return reconcileStep.run(context({ sessions, trackers: fakes }));
+    }
+
+    it("Returned to the grill: finalises the attempt with the task in grill-me", async () => {
+        const result = await returned(["taken", "personal", "HITL", "grill-me"]);
+        expect(result.data.attempts[0]).toMatchObject({
+            marker: { ok: true },
+            state: "completed",
+            action: "finalised",
+            stageNow: "grill-me",
+        });
+        expect((await stored(PROPOSAL)).state).toBe("completed");
+    });
+
+    it("a return cut short, with grill-me beside proposal, is not completed", async () => {
+        const result = await returned(["taken", "personal", "HITL", "grill-me", "proposal"]);
+        expect(result.data.attempts[0]).not.toMatchObject({ action: "finalised" });
+        expect((await stored(PROPOSAL)).state).toBe("started");
+    });
+});

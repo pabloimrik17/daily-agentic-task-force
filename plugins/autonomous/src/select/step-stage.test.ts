@@ -452,7 +452,18 @@ describe("select: a lagging stage label", () => {
             git: readers.git,
         });
 
-        const result = await selectStep.run({ ...ctx, io: { ...ctx.io, home: grillSkills() } });
+        const result = await selectStep.run({
+            ...ctx,
+            io: {
+                ...ctx.io,
+                home: grillSkills(),
+                context: () => ({
+                    beads: readers.context,
+                    github: readers.context,
+                    linear: readers.context,
+                }),
+            },
+        });
 
         expect(result.data.selected).toBeNull();
         expect(result.data.excluded).toMatchObject([

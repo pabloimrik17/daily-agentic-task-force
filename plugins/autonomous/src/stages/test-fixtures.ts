@@ -78,13 +78,23 @@ export function stageEnv(overrides: Partial<StageEnv> = {}): StageEnv {
         repository: "/unused/repository",
         branch: "feature/DOT-109-stage-sessions",
         readers: {
-            context: { source: "linear", read: unused },
+            // The obsolescence check of grill-me and proposal reads it: a task never grilled, created
+            // before the run's clock below.
+            context: {
+                source: "linear",
+                read: () =>
+                    Promise.resolve({
+                        ok: true,
+                        value: { ...emptyContext(), createdAt: "2026-11-20T00:00:00Z" },
+                    }),
+            },
             pullRequests: new Proxy({} as StageEnv["readers"]["pullRequests"], {
                 get: () => unused,
             }),
             openspec: unused,
             git: unused,
         },
+        obsolescence: { config: config().obsolescence, now: new Date("2026-12-04T12:00:00Z") },
         ...overrides,
     };
 }
