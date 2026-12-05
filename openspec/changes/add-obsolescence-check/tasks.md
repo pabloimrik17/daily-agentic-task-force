@@ -6,7 +6,7 @@
 
 ## 2. Configuration
 
-- [ ] 2.1 Add the optional `obsolescence` block with `fullJudgementAfterDays` (an integer of at least 1, default 30) to `config.ts`, `config.defaults.json` and `config.example.json`, and document it in the README's configuration section (design D7). Verify with `config.test.ts`: one test per scenario of "The full judgement threshold" and of the label-contract delta "Optional configuration blocks with shipped defaults", with every existing test unchanged.
+- [x] 2.1 Add the optional `obsolescence` block with `fullJudgementAfterDays` (an integer of at least 1, default 30) to `config.ts`, `config.defaults.json` and `config.example.json`, and document it in the README's configuration section (design D7). Verify with `config.test.ts`: one test per scenario of "The full judgement threshold" and of the label-contract delta "Optional configuration blocks with shipped defaults", with every existing test unchanged.
 
 ## 3. Trackers
 
@@ -25,18 +25,18 @@
 ## 5. The lagging stage label
 
 - [x] 5.1 Implement the lagging check (design D6): the branch the run infers for the task, the diff from the default branch, the workspace's uncommitted and untracked changes, the allowlist, the pull request's state, and `unreadable` on a failed read. Verify with unit tests on a fake `Exec`, one per scenario of "A lagging stage label" and "A lagging stage label makes the task stuck".
-- [ ] 5.2 Add the check to the prerequisites of grill-me and proposal. Verify with `grill-me` and `proposal` stage tests for the scenarios "Lagging stage label", "Implementation already committed" and "Earlier proposal attempt", and with a `select` test showing such a task reported as stuck with the reason. Document the reason in the README's stuck-task section.
+- [x] 5.2 Add the check to the prerequisites of grill-me and proposal. Verify with `grill-me` and `proposal` stage tests for the scenarios "Lagging stage label", "Implementation already committed" and "Earlier proposal attempt", and with a `select` test showing such a task reported as stuck with the reason. Document the reason in the README's stuck-task section.
 
 ## 6. Return mode
 
 - [x] 6.1 Add `--return <attempt-id>` to `args.ts` and `run.ts`, with its usage errors, and implement the return: the preconditions, add `grill-me`, read back, remove `proposal`, read back, finish a cut-short return, write `transition.json` with the answer `return`, and the `autonomous.return.v1` report (design D4). Verify with tests, one per scenario of "Return mode", "Return preconditions", "Return and close reports" and the label-contract delta "The return to the grill".
 - [x] 6.2 Accept a task in `grill-me` with no `proposal` in proposal's completion check. Verify with the proposal stage test for "Returned to the grill" and a reconcile test finalising such an attempt.
-- [ ] 6.3 Document return mode in the README's run modes and in `commands/run.md`, with its exit codes. Verify the documented command against the usage message the code prints.
+- [x] 6.3 Document return mode in the README's run modes and in `commands/run.md`, with its exit codes. Verify the documented command against the usage message the code prints.
 
 ## 7. Close mode
 
 - [x] 7.1 Add `--close <attempt-id> --as done|cancelled --reason <text> [--link <ref>]` to `args.ts` and `run.ts`, and implement it: the preconditions, the comment first, the close, both read back, no second comment, the other-outcome refusal and the `autonomous.close.v1` report (design D5). Verify with tests, one per scenario of "Close mode", "Close preconditions" and "Return and close reports".
-- [ ] 7.2 Document close mode in the README and `commands/run.md`, with its exit codes. Verify the documented command against the usage message.
+- [x] 7.2 Document close mode in the README and `commands/run.md`, with its exit codes. Verify the documented command against the usage message.
 
 ## 8. The prompts
 
@@ -55,7 +55,7 @@
     - for a holding task, the one sentence on the check in the stage summary and the logbook entry.
 
     Verify with proposal prompt tests, one per scenario of "An obsolete or drifted task in proposal preparation", "A failed return ends blocked", "A holding task in proposal preparation" and "Only the grill closes a task".
-- [ ] 8.3 Document the check in the README's grill-me and proposal stage sections, linking the glossary terms and ADR 0014. Verify that every README link resolves and that `bun run lint:markdownlint` passes.
+- [x] 8.3 Document the check in the README's grill-me and proposal stage sections, linking the glossary terms and ADR 0014. Verify that every README link resolves and that `bun run lint:markdownlint` passes.
 
 ## 9. Integration
 
