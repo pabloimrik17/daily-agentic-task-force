@@ -63,7 +63,7 @@ type ReconcileAction =
 
 export interface ReconciledAttempt {
     id: AttemptId;
-    // The record's session manager, which every action on the session uses (design D1, D7);
+    // The record's session manager, which every action on the session uses;
     // absent when the record names no session.
     manager?: SessionManagerName;
     before: AttemptState;
@@ -273,7 +273,7 @@ async function save(
     return next;
 }
 
-// The recorded session and the manager that launched it, whichever one the run selects (design D1).
+// The recorded session and the manager that launched it, whichever one the run selects.
 interface RecordedSession {
     id: string;
     sessions: SessionManager;

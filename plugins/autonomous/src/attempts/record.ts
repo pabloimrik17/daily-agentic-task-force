@@ -50,7 +50,7 @@ export interface AttemptWorkspace {
 }
 
 export interface AttemptSession {
-    manager: SessionManagerName; // the manager that launched the attempt keeps it (design D1)
+    manager: SessionManagerName; // the manager that launched the attempt keeps it
     profile: string | null;
     id: string | null; // null until the creation command's output was parsed
     group: string;

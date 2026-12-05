@@ -225,7 +225,7 @@ async function removeSession(discarding: Discarding): Promise<string | null> {
         return null;
     }
     const id = session.id;
-    // The manager that launched the attempt (design D1), whichever one the configuration selects.
+    // The manager that launched the attempt, whichever one the configuration selects.
     const sessions = deps.sessions(session.manager);
     const observed = await sessions.observe(id);
     if (!observed.ok) {

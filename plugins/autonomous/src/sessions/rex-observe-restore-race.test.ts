@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Exec, ExecResult } from "../exec.ts";
 import { rexManager } from "./rex.ts";
 
-// Shapes recorded from Rex 1.0.1 (openspec/changes/rex-session-manager/evidence/restart.md).
+// Shapes recorded from Rex 1.0.1.
 const BLOCK = "block:01a246da-cfd9-77cc-a0b4-d98242775d10";
 const LOGIN = { pid: 63946, name: "login", path: "/usr/bin/login" };
 const ZSH = { pid: 63963, name: "zsh", path: "/bin/zsh", argv0: "-zsh", cwd: "~" };

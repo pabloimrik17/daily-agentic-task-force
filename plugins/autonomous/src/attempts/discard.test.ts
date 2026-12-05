@@ -187,7 +187,7 @@ async function setup(options: Setup = {}) {
     const directories: string[] = [];
     const deps = {
         state,
-        sessions: resolverOf(sessions), // one fake for every manager
+        sessions: resolverOf(sessions),
         workspace,
         trackers: trackers(calls, { linear: tasks }),
         pullRequests: (directory: string) => {
@@ -403,8 +403,8 @@ describe("discardAttempt by attempt id", () => {
         expect((await read(state)).state).toBe("discarded");
     });
 
-    // Spec stage-sessions, "An attempt keeps its session manager"; design D1. Which manager the
-    // configuration selects is the run's to pass on (run.ts): the discard never asks for it.
+    // Which manager the configuration selects is the run's to pass on (run.ts): the discard
+    // never asks for it.
     it("Discard with the other manager selected: captures and removes through the record's", async () => {
         const { calls, deps, sessions } = await setup();
         const rex = fakeSessions({});

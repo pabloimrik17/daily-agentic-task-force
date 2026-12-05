@@ -1,7 +1,5 @@
-// The Rex adapter (design D4, D5 of rex-session-manager; spec stage-sessions, "A managed
-// session in Rex", "Observed session state in Rex", "Session placement", "Recovery
-// candidates of each session manager") over the `rex` CLI (1.0.1, API revision 31). A
-// managed session is one tab holding one terminal, identified by the terminal's block id.
+// The Rex adapter over the `rex` CLI (1.0.1, API revision 31). A managed session is one tab
+// holding one terminal, identified by the terminal's block id.
 // Every error names the rex command that failed.
 
 import { basename } from "node:path";
@@ -41,14 +39,13 @@ interface Agent {
 
 // The time `start` reads while it waits for the agent; tests pass one that does not sleep.
 interface Clock {
-    now(): number; // milliseconds
+    now(): number;
     sleep: Wait;
 }
 
 const CLOCK: Clock = { now: () => Date.now(), sleep };
 
-// The interactive shell held the foreground for 2.5 to 5.3 s after a creation
-// (evidence/adapter.md).
+// The interactive shell held the foreground for 2.5 to 5.3 s after a creation.
 const START_POLL_MS = 500;
 const START_LIMIT_MS = 20_000;
 
@@ -58,8 +55,8 @@ const TERMINAL = "com.superlogical.terminal.shell";
 // text, never on "not found" alone: a missing `rex` is "rex CLI not found on PATH".
 const NOT_FOUND = /block target "[^"]*" not found/;
 
-// Design D5: the workspace's project MCP servers enabled, in front of the stage's arguments
-// (evidence/trust.md). Never the tool's permission bypass.
+// The workspace's project MCP servers enabled, in front of the stage's arguments. Never the
+// tool's permission bypass.
 const TRUST: Readonly<Record<SessionTool, readonly string[]>> = {
     claude: ["--settings", JSON.stringify({ enableAllProjectMcpServers: true })],
     codex: [],
@@ -162,7 +159,7 @@ function command(spec: SessionSpec): string[] {
 
 // One terminal labelled with the attempt id, running the agent as an argument list (never a
 // shell string), kept open after it exits. `interactive` reads the shell's startup files,
-// where the person's hooks find `node` (evidence/trust.md).
+// where the person's hooks find `node`.
 function layout(spec: SessionSpec): Json {
     return {
         block: {
@@ -451,7 +448,7 @@ async function awaitAgent(
     }
 }
 
-// The agent starts in `create` (D3); `start` confirms the terminal and waits for the agent.
+// The agent starts in `create`; `start` confirms the terminal and waits for the agent.
 async function start(exec: Exec, agent: Agent, clock: Clock, id: string): Promise<Result<void>> {
     const confirmed = await inspect(exec, id);
     return confirmed.ok ? awaitAgent(exec, agent, clock, id) : confirmed;

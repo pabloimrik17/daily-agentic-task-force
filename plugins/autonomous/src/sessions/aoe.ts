@@ -103,7 +103,7 @@ function parseGroups(value: unknown): string[] {
     return paths;
 }
 
-// Design D3: exactly one group whose last segment matches the project -> that group;
+// Exactly one group whose last segment matches the project -> that group;
 // none or several -> the humanised name, which `aoe add --group` creates.
 function pickGroup(project: string, groups: readonly string[]): string {
     const target = comparableName(project);

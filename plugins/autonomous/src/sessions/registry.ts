@@ -1,6 +1,4 @@
-// The session managers a run can drive (spec stage-sessions, "Supported session managers",
-// "An attempt keeps its session manager"; design D1, D2 of rex-session-manager). The only
-// module that maps a manager's name to its adapter.
+// The only module that maps a session manager's name to its adapter.
 
 import type { RunArgs } from "../args.ts";
 import type { AutonomousConfig } from "../config.ts";
@@ -30,7 +28,7 @@ export function sessionResolver(
 }
 
 // One resolver per configuration object, so the reconcile and the launch of a run share the
-// managers they build (design D1).
+// managers they build.
 export function sharedSessionResolver(
     factories: Record<SessionManagerName, SessionManagerFactory> = SESSION_MANAGERS,
 ): SessionResolverFactory {
@@ -45,7 +43,7 @@ export function sharedSessionResolver(
     };
 }
 
-// The flag, else the file, whose loading fills the shipped default (design D2).
+// The flag, else the file, whose loading fills the shipped default.
 export function selectedManager(
     args: Pick<RunArgs, "sessionManager">,
     config: Pick<AutonomousConfig, "sessions">,

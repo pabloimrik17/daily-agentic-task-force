@@ -48,7 +48,7 @@ const ID = "linear:DOT-109:test:1";
 const PATH = "/w/dotfiles-worktrees/feature-DOT-109-stage-session-manager";
 const NOTE = `attempt ${ID} left no logbook entry (no logbook.json)`;
 const TITLE = "auto 🧪 Stage session manager (DOT-109)";
-// What a pending attempt's recovery asks its manager (design D3), as the fake logs it.
+// What a pending attempt's recovery asks its manager, as the fake logs it.
 const FIND = `find ${JSON.stringify({ path: PATH, title: TITLE, attempt: ID })}`;
 
 // A session listed at the workspace path, titled as the record names it unless told otherwise.
@@ -1419,8 +1419,6 @@ describe("reconcile: manual sessions are untouched", () => {
     });
 });
 
-// Spec stage-sessions, "An attempt keeps its session manager", "No fallback between session
-// managers", "Recovery of a pending attempt" and "The report names the session manager"; design D1.
 describe("reconcile: each attempt uses the session manager in its record", () => {
     const REX_ID: AttemptId = "linear:DOT-110:test:1";
     const BLOCK = "01900000-0000-7000-8000-000000000110";

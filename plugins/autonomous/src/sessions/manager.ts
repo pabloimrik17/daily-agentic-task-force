@@ -14,7 +14,7 @@ export type SessionState = "open" | "exited" | "gone";
 export interface SessionSpec {
     path: string; // the workspace the agent runs in
     title: string;
-    project: string; // the repository directory's name; the manager places the session (design D3)
+    project: string; // the repository directory's name; the manager places the session
     attempt: string; // the attempt id: Rex labels the terminal and keys the creation with it
     tool: SessionTool;
     binary: string | null; // the agent binary or wrapper, or null for the tool's own
@@ -30,7 +30,7 @@ export interface Observed {
     agentSessionId: string | null; // the agent's own conversation id, when known
 }
 
-// A recovery candidate of a pending attempt, as its manager found it (design D3).
+// A recovery candidate of a pending attempt, as its manager found it.
 export interface ListedSession {
     id: string;
 }
@@ -39,7 +39,7 @@ export interface ListedSession {
 export interface SessionQuery {
     path: string; // the attempt's workspace
     title: string; // recorded before the creation
-    attempt: string; // the attempt id
+    attempt: string;
 }
 
 export interface SessionManager {
@@ -54,7 +54,7 @@ export interface SessionManager {
 
 export type SessionManagerFactory = (config: AutonomousConfig) => SessionManager; // real: one adapter over execs
 
-// An attempt stays with the manager that launched it (design D1): the launch asks for the
+// An attempt stays with the manager that launched it: the launch asks for the
 // selected name, and every later action for the name in the attempt's record.
 export type SessionManagerResolver = (name: SessionManagerName) => SessionManager;
 

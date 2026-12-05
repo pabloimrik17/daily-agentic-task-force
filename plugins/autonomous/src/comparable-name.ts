@@ -9,7 +9,7 @@ export function comparableName(value: string): string {
 }
 
 // A directory name in sentence case (`someNewRepo` -> "Some new repo"): the name of the group a
-// session manager creates when no existing one matches (spec stage-sessions, "Session placement").
+// session manager creates when no existing one matches.
 export function humanise(name: string): string {
     const words = name
         .replace(/[_.-]+/g, " ")

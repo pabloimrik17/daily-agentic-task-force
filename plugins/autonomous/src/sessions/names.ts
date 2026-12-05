@@ -1,6 +1,5 @@
-// The session managers a launch can select (spec stage-sessions, "Supported session
-// managers"; design D1 of rex-session-manager). A leaf module: the configuration, the
-// arguments and the attempt record all read the list from here.
+// A leaf module: the configuration, the arguments and the attempt record all read the list of
+// session managers from here.
 
 export const SESSION_MANAGER_NAMES = ["rex", "aoe"] as const;
 

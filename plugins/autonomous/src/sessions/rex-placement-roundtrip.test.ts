@@ -6,7 +6,7 @@ import type { SessionSpec } from "./manager.ts";
 import { rexManager } from "./rex.ts";
 
 // A Rex server that keeps the sessions `session.create` makes, so a second launch for the same
-// repository sees the session the first one created (spec stage-sessions, "Session placement").
+// repository sees the session the first one created.
 const BLOCK = "block:01a246da-cfd9-77cc-a0b4-d98242775d10";
 const RUNNING = {
     last_exit: null,

@@ -91,7 +91,7 @@ export interface SelectionConfig {
 
 interface SessionsConfig {
     tool: SessionTool;
-    manager: SessionManagerName; // the session manager the launch drives
+    manager: SessionManagerName;
     profile: string | null; // the session manager's profile; null for its default
     binary: string | null; // the agent binary or wrapper; null for the tool's own
 }

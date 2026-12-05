@@ -4,8 +4,8 @@ import type { Exec, ExecResult } from "../exec.ts";
 import type { SessionSpec, SessionTool } from "./manager.ts";
 import { rexManager } from "./rex.ts";
 
-// Shapes recorded from Rex 1.0.1 (API revision 31) on 2026-12-05
-// (openspec/changes/rex-session-manager/evidence); paths shortened, user fields left out.
+// Shapes recorded from Rex 1.0.1 (API revision 31) on 2026-12-05; paths shortened, user fields
+// left out.
 const BLOCK = "block:01a246da-cfd9-77cc-a0b4-d98242775d10";
 const SESSION = "session:01a223d7-8197-74d2-ab6b-ec178321fd5b";
 const CONVERSATION = "fe4fd320-711a-4fdb-a151-bf091d87f540";

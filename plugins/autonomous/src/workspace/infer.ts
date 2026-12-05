@@ -1,6 +1,5 @@
-// Repository inference and the branch for a launched attempt (design D5): which git
-// repository under the workspace root a task belongs to, and the branch its session gets.
-// The name comparison is imported from comparable-name.ts.
+// Repository inference and the branch for a launched attempt: which git repository under the
+// workspace root a task belongs to, and the branch its session gets.
 
 import { readdir, stat } from "node:fs/promises";
 import { basename, join } from "node:path";

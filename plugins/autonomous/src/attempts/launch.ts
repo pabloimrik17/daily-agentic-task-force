@@ -61,7 +61,7 @@ export interface LaunchData {
     excluded: Excluded | null;
     repository: { path: string; inferredFrom: string } | null;
     branch: string | null;
-    manager: SessionManagerName | null; // the selected session manager
+    manager: SessionManagerName | null;
     group: string | null; // where the manager places the session; once created, where it landed
     title: { value: string; source: "llm" | "fallback"; error: string | null } | null;
     workspace: { path: string; created: boolean } | null; // --apply only
@@ -216,8 +216,7 @@ async function plan(
 }
 
 // The selected manager places the session from the repository directory's name and creates
-// nothing (spec stage-sessions, "Session placement"). One it cannot reach stops the launch, and
-// the other manager is never asked (spec "No fallback between session managers").
+// nothing. One it cannot reach stops the launch, and the other manager is never asked.
 async function place(
     ctx: RunContext,
     config: AutonomousConfig,
@@ -615,7 +614,7 @@ async function writePrompt(launching: Launching): Promise<Result<void>> {
     return { ok: true, value: undefined };
 }
 
-// The manager places the session itself; the record keeps the group it landed in (design D3).
+// The manager places the session itself; the record keeps the group it landed in.
 async function createSession(launching: Launching): Promise<Result<void>> {
     const { plan, dir, record, at, binary } = launching;
     const session = record.session!; // set by begin()
