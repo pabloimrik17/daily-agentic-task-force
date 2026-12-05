@@ -458,9 +458,9 @@ A transition SHALL move a task out of its stage. It adds the next stage, if any,
 - **WHEN** adding `proposal` fails after `AFK` was added to a task carrying `work` and `grill-me`
 - **THEN** nothing is removed and the task still carries `grill-me`
 
-### Requirement: The eight transitions
+### Requirement: The nine transitions
 
-There SHALL be eight transitions: from `grill-me` to `proposal`, on a human's answer that sets the autonomy; from `proposal` to `implement`; from `implement` to `verify`; from `verify` to `code-review`; from `code-review` to `qa`; from `qa` to `external-review`; from `external-review` to `wrap-up`; and out of `ready-to-merge`, which is the merge. The last seven SHALL change no autonomy. The merge SHALL add no label: it removes `ready-to-merge`, only once the task's pull request reads as merged.
+There SHALL be nine transitions: `grill-me` to `proposal`, on a human's answer that sets the autonomy; `proposal` to `implement`; `implement` to `verify`; `verify` to `code-review`; `code-review` to `qa`; `qa` to `external-review`; `external-review` to `wrap-up`; `wrap-up` to `ready-to-merge`; and out of `ready-to-merge`, which is the merge. The last eight SHALL change no autonomy. The merge SHALL add no label: it removes `ready-to-merge`, only once the task's pull request reads as merged.
 
 #### Scenario: Proposal ready
 
@@ -501,6 +501,11 @@ There SHALL be eight transitions: from `grill-me` to `proposal`, on a human's an
 
 - **WHEN** the transition out of `qa` is applied to a task carrying `personal`, `HITL` and `qa`
 - **THEN** the task carries `personal`, `HITL` and `external-review`, and `qa` was removed
+
+#### Scenario: Wrap-up done
+
+- **WHEN** the transition out of `wrap-up` is applied to a task carrying `personal`, `HITL` and `wrap-up`
+- **THEN** the task carries `personal`, `HITL` and `ready-to-merge`, and `wrap-up` was removed
 
 ### Requirement: The autonomy decides whether leaving proposal needs an answer
 
@@ -742,3 +747,27 @@ The configuration SHALL NOT declare aliases for `no-loop`. The label bootstrap S
 
 - **WHEN** a configured GitHub repository lacks `no-loop` and the bootstrap runs
 - **THEN** `no-loop` is created with colour `#374151` and reported as created
+
+### Requirement: The autonomy decides whether leaving wrap-up needs an answer
+
+The transition from `wrap-up` to `ready-to-merge` SHALL be applied without a human's answer for a task carrying `AFK`, and only on a human's approval for a task carrying `HITL`. A task in `wrap-up` whose autonomy is missing or in conflict SHALL NOT be transitioned.
+
+#### Scenario: AFK task
+
+- **WHEN** the transition out of `wrap-up` is requested for a task carrying `work`, `AFK` and `wrap-up`, its round is quiet and its change is archived
+- **THEN** it is applied with no question, and the task carries `work`, `AFK` and `ready-to-merge`
+
+#### Scenario: HITL task not approved
+
+- **WHEN** the human answers "Later" for a task carrying `HITL` and `wrap-up`
+- **THEN** the task keeps `wrap-up` and nothing is written
+
+#### Scenario: Autonomy missing
+
+- **WHEN** the transition out of `wrap-up` is requested for a task carrying `personal` and `wrap-up` only
+- **THEN** nothing is written and the reason names the missing autonomy
+
+#### Scenario: Autonomy in conflict
+
+- **WHEN** the transition out of `wrap-up` is requested for a task carrying `personal`, `AFK`, `HITL` and `wrap-up`
+- **THEN** nothing is written and the reason names the autonomy conflict

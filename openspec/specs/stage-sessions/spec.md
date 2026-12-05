@@ -425,13 +425,13 @@ A stage SHALL be launchable only when an implementation is registered for its id
 
 #### Scenario: Supplied task in a stage with no implementation
 
-- **WHEN** a task is supplied with `--task` and carries `wrap-up`, which is declared and has no implementation
+- **WHEN** a task is supplied with `--task` and carries the label of a stage that is declared and has no implementation
 - **THEN** `launch` waits with `<source>:<id> is excluded: unsupported stage` and writes nothing
 
 #### Scenario: Declared stage without implementation reaches launch
 
-- **WHEN** `launch` is reached with the declared stage `wrap-up`, which has no implementation
-- **THEN** `launch` waits with `stage wrap-up has no implementation` and writes nothing
+- **WHEN** `launch` is reached with a declared stage `<stage>` that has no implementation
+- **THEN** `launch` waits with `stage <stage> has no implementation` and writes nothing
 
 ### Requirement: The test stage
 
@@ -663,6 +663,11 @@ A marker reporting `round-ended` SHALL be valid only for a stage whose contract 
 
 - **WHEN** the same marker exists and the attempt's directory holds no publish receipt
 - **THEN** the attempt is not completed, and it is retained when its session ends
+
+#### Scenario: Wrap-up round that opened decision threads
+
+- **WHEN** the marker of `linear:DOT-121:wrap-up:2` reports `round-ended`, the task carries `wrap-up`, the round opened two decision threads, and the attempt holds both receipts, the publish receipt current
+- **THEN** the attempt is eligible for finalisation, its slot is freed, and the task keeps `wrap-up`
 
 ### Requirement: Session creation trusts the workspace
 

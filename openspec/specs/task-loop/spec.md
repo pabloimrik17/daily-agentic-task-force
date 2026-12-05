@@ -22,7 +22,7 @@ Advances one task a person chose through its stages, one iteration at a time at 
 
 ### Requirement: A task loop's iteration
 
-An iteration of a task loop SHALL run the steps of a run given its task, in the same order and under the same rules, with no handoff, except that `reconcile` takes only the attempts of its task and `launch` waits for the review bots and on a merge asked later as `select` would. It SHALL launch at most one session, for the task's next stage.
+An iteration of a task loop SHALL run the steps of a run given its task, in the same order and under the same rules, with no handoff, except that `reconcile` takes only the attempts of its task and `launch` waits for the review bots, for replies in decision threads, for a person's new review and on a merge asked later as `select` would. It SHALL launch at most one session, for the task's next stage.
 
 #### Scenario: Stage completed and the next one launched
 
@@ -43,6 +43,11 @@ An iteration of a task loop SHALL run the steps of a run given its task, in the 
 
 - **WHEN** the task's next stage is `external-review` and a review bot is reviewing its pull request's head commit
 - **THEN** the iteration launches nothing and reports the task as waiting for review bots
+
+#### Scenario: Decision threads without a reply
+
+- **WHEN** the task's next stage is `wrap-up` and a decision thread of its latest wrap-up round has no reply
+- **THEN** the iteration launches nothing and reports the task as waiting for your replies
 
 ### Requirement: Task loop flags
 
@@ -131,8 +136,13 @@ A task loop SHALL end after an iteration whose report shows any of these: it was
 
 #### Scenario: Next stage without an implementation
 
+- **WHEN** an iteration finalises an attempt of the task and the task now carries a declared stage that has no implementation
+- **THEN** the task loop ends with a stop line that names that stage
+
+#### Scenario: External review followed by wrap-up
+
 - **WHEN** an iteration finalises the task's `external-review` attempt and the task now carries `wrap-up`
-- **THEN** the task loop ends with a stop line that names `wrap-up`
+- **THEN** the task loop does not end, and the same iteration launches `linear:DOT-120:wrap-up:1`
 
 #### Scenario: Attempt retained
 
@@ -161,7 +171,7 @@ A task loop SHALL end after an iteration whose report shows any of these: it was
 
 ### Requirement: A task loop keeps waiting
 
-An iteration that ends in `wait` or `not-evaluable` for any other reason SHALL NOT end the task loop. Such reasons include an exhausted quota, an unreachable tracker, an open attempt of the task that is not retained, the review bots' wait, an open blocker, and a merge answered `Later`. When the task has an open blocker, `launch` SHALL wait with a reason that names each open blocker, so the summary line of each iteration names them.
+An iteration that ends in `wait` or `not-evaluable` for any other reason SHALL NOT end the task loop. Such reasons include an exhausted quota, an unreachable tracker, an open attempt of the task that is not retained, the review bots' wait, the waits for decision-thread replies and a person's review, an open blocker, and a merge answered `Later`. When the task has an open blocker, `launch` SHALL wait with a reason that names each open blocker, so the summary line of each iteration names them.
 
 #### Scenario: Quota exhausted
 
@@ -192,6 +202,11 @@ An iteration that ends in `wait` or `not-evaluable` for any other reason SHALL N
 
 - **WHEN** `linear:DOT-120` has the open blocker `DOT-119`
 - **THEN** the task loop keeps iterating, and the summary line of each iteration names `DOT-119`
+
+#### Scenario: Waiting for replies in decision threads
+
+- **WHEN** a wrap-up round of `linear:DOT-120` ended `round-ended` with two decision threads open, and an iteration finds neither with a reply
+- **THEN** the task loop keeps iterating and launches nothing, and the iteration that finds both replied launches the next wrap-up round
 
 ### Requirement: The reason to end comes from the pass
 
