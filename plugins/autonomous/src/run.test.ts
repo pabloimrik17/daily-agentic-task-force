@@ -14,7 +14,13 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { Answer } from "./args.ts";
-import { fakeSessions, fakeWorkspace, record, tempState } from "./attempts/test-fixtures.ts";
+import {
+    fakeSessions,
+    fakeWorkspace,
+    record,
+    resolverOf,
+    tempState,
+} from "./attempts/test-fixtures.ts";
 import {
     attemptDir,
     logbookEntryPath,
@@ -2643,7 +2649,7 @@ describe("main --discard", () => {
             FIVE.map((id) => named(id, "advance", log)),
             {
                 env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: attempts, ...env },
-                sessions: () => sessions,
+                sessions: () => resolverOf(sessions),
                 workspace: () => fakeWorkspace({}),
                 trackers: () =>
                     trackers(calls, { linear: [task("linear", "DOT-109", ["work", "taken"])] }),

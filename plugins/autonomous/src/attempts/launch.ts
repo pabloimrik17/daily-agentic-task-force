@@ -3,6 +3,7 @@
 // depends on it, so a crash at any point leaves a record `reconcile` resolves.
 
 import { mkdir, writeFile } from "node:fs/promises";
+import { basename } from "node:path";
 
 import type { AutonomousConfig, Source } from "../config.ts";
 import type { Tracker } from "../label-triage/trackers/tracker.ts";
@@ -13,7 +14,9 @@ import { labelledThisRun, selectCandidates } from "../select/candidates.ts";
 import { slots, stageWaitChecks } from "../select/step.ts";
 import type { Excluded, Exclusion, SelectData, WorkReader, WorkTask } from "../select/types.ts";
 import type { SessionManager } from "../sessions/manager.ts";
+import type { SessionManagerName } from "../sessions/names.ts";
 import { type Naming, nameSession } from "../sessions/naming.ts";
+import { selectedManager } from "../sessions/registry.ts";
 import type { StageLabel } from "../label-contract/contract.ts";
 import { STAGES } from "../stages/registry.ts";
 import {
@@ -23,7 +26,7 @@ import {
     type StageId,
     type StagePrerequisites,
 } from "../stages/stage.ts";
-import { groupFor, inferRepository, listRepositories } from "../workspace/infer.ts";
+import { inferRepository, listRepositories } from "../workspace/infer.ts";
 import { exclusionName, renderLaunch } from "./launch-render.ts";
 import { holdingAttempt, holdingReason } from "./open-attempt.ts";
 import {
@@ -58,7 +61,8 @@ export interface LaunchData {
     excluded: Excluded | null;
     repository: { path: string; inferredFrom: string } | null;
     branch: string | null;
-    group: string | null;
+    manager: SessionManagerName | null; // the selected session manager
+    group: string | null; // where the manager places the session; once created, where it landed
     title: { value: string; source: "llm" | "fallback"; error: string | null } | null;
     workspace: { path: string; created: boolean } | null; // --apply only
     attempt: { id: AttemptId; state: AttemptState; session: string | null } | null; // --apply only; the record's last state
@@ -83,6 +87,7 @@ const EMPTY: LaunchData = {
     excluded: null,
     repository: null,
     branch: null,
+    manager: null,
     group: null,
     title: null,
     workspace: null,
@@ -125,8 +130,9 @@ interface Plan {
     records: AttemptRecord[];
     repository: { path: string; inferredFrom: string };
     branch: string;
-    group: string;
     naming: Naming;
+    manager: SessionManagerName;
+    group: string;
     sessions: SessionManager;
 }
 
@@ -198,17 +204,35 @@ async function plan(
         return checked;
     }
     data.repository = checked.value.repository;
-    const sessions = ctx.io.sessions(config);
-    const groups = await sessions.listGroups();
-    if (!groups.ok) {
-        return broken(groups.error);
+    const placed = await place(ctx, config, checked.value.repository.path, data);
+    if (!placed.ok) {
+        return placed;
     }
-    const { task, stage, records, repository } = checked.value;
+    const { task, stage, records } = checked.value;
     const naming = await nameSession(ctx.io.naming, config.naming, task, stage);
     const branch = branchOf(records, task);
-    const group = groupFor(repository.path, groups.value);
-    Object.assign(data, { branch, group, title: titleOf(naming) });
-    return pass({ ...checked.value, branch, group, naming, sessions });
+    Object.assign(data, { branch, title: titleOf(naming) });
+    return pass({ ...checked.value, ...placed.value, branch, naming });
+}
+
+// The selected manager places the session from the repository directory's name and creates
+// nothing (spec stage-sessions, "Session placement"). One it cannot reach stops the launch, and
+// the other manager is never asked (spec "No fallback between session managers").
+async function place(
+    ctx: RunContext,
+    config: AutonomousConfig,
+    repository: string,
+    data: LaunchData,
+): Promise<Gate<Pick<Plan, "manager" | "group" | "sessions">>> {
+    const manager = selectedManager(ctx.args, config);
+    data.manager = manager;
+    const sessions = ctx.io.sessions(config)(manager);
+    const group = await sessions.placement(basename(repository));
+    if (!group.ok) {
+        return broken(group.error);
+    }
+    data.group = group.value;
+    return pass({ manager, group: group.value, sessions });
 }
 
 function titleOf(naming: Naming): LaunchData["title"] {
@@ -478,7 +502,7 @@ async function launch(
     const launching = begin(ctx, config, plan, prepared.value.path);
     for (const [name, action] of SEQUENCE) {
         const done = await perform(name, action, launching);
-        data.attempt = summary(launching.written);
+        progress(data, launching.written);
         if (!done.ok) {
             return broken(done.error);
         }
@@ -496,6 +520,12 @@ async function perform(name: string, action: Action, launching: Launching): Prom
     }
 }
 
+// The report follows the record on disk: its state, and the group the session landed in.
+function progress(data: LaunchData, written: AttemptRecord | null): void {
+    data.attempt = summary(written);
+    data.group = written?.session?.group ?? data.group;
+}
+
 function summary(record: AttemptRecord | null): LaunchData["attempt"] {
     return record === null
         ? null
@@ -503,7 +533,7 @@ function summary(record: AttemptRecord | null): LaunchData["attempt"] {
 }
 
 function begin(ctx: RunContext, config: AutonomousConfig, plan: Plan, path: string): Launching {
-    const { task, stage, records, repository, branch, group, naming } = plan;
+    const { task, stage, records, repository, branch, manager, group, naming } = plan;
     const n = nextAttempt(records, task, stage.id);
     const id = attemptId(task, stage.id, n);
     const at = ctx.now.toISOString();
@@ -524,7 +554,7 @@ function begin(ctx: RunContext, config: AutonomousConfig, plan: Plan, path: stri
             path,
         },
         session: {
-            manager: "aoe",
+            manager,
             profile: config.sessions.profile,
             id: null,
             group,
@@ -585,13 +615,15 @@ async function writePrompt(launching: Launching): Promise<Result<void>> {
     return { ok: true, value: undefined };
 }
 
+// The manager places the session itself; the record keeps the group it landed in (design D3).
 async function createSession(launching: Launching): Promise<Result<void>> {
     const { plan, dir, record, at, binary } = launching;
     const session = record.session!; // set by begin()
     const created = await plan.sessions.create({
         path: record.workspace.path,
         title: session.title,
-        group: session.group,
+        project: basename(plan.repository.path),
+        attempt: record.id,
         tool: session.tool,
         binary,
         args: plan.stage.agentArgs(session.tool),
@@ -602,7 +634,7 @@ async function createSession(launching: Launching): Promise<Result<void>> {
     }
     return save(launching, {
         ...moved(record, "created", at),
-        session: { ...session, id: created.value.id },
+        session: { ...session, id: created.value.id, group: created.value.group },
     });
 }
 

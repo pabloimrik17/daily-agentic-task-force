@@ -8,16 +8,16 @@
 
 ## 2. Contract, registry and the AoE adapter
 
-- [ ] 2.1 Change `sessions/manager.ts` as design D3 (`placement`, `find`, `SessionSpec.project` and `attempt`, `create` returning `group`) and add `SessionManagerName`; `bun run typecheck` lists only the call sites still to move
+- [x] 2.1 Change `sessions/manager.ts` as design D3 (`placement`, `find`, `SessionSpec.project` and `attempt`, `create` returning `group`) and add `SessionManagerName`; `bun run typecheck` lists only the call sites still to move
 - [x] 2.2 Move `shellQuote` and the name comparison to neutral modules and update `loop/restart.ts` and both importers; their existing tests pass unchanged
-- [ ] 2.3 Move `sessions/aoe.ts` to the new contract (`placement` from `aoe group list`, `find` by path and title) and update `aoe.test.ts`; the tests cover an existing group, no matching group (the humanised name), and a path match with another title
-- [ ] 2.4 Add `sessions/registry.ts` with the resolver that builds each manager at most once, with tests for both names and for the single construction
+- [x] 2.3 Move `sessions/aoe.ts` to the new contract (`placement` from `aoe group list`, `find` by path and title) and update `aoe.test.ts`; the tests cover an existing group, no matching group (the humanised name), and a path match with another title
+- [x] 2.4 Add `sessions/registry.ts` with the resolver that builds each manager at most once, with tests for both names and for the single construction
 
 ## 3. The Rex adapter
 
-- [ ] 3.1 Implement `placement` and `create` in `sessions/rex.ts` (existing session, missing session, idempotency key, block and window labels, no focus, kept open, trust arguments from 1.1), with tests on the exact argument lists and on a creation output without ids
-- [ ] 3.2 Implement `observe` with the state mapping of the spec "Observed session state in Rex", with one test per scenario, including several records, no record, a foreground shell and a block not found
-- [ ] 3.3 Implement `start`, `find`, `capture` and `remove`, with tests for a label found once, twice and never, the last-lines cut, and a removal of a block already gone
+- [x] 3.1 Implement `placement` and `create` in `sessions/rex.ts` (existing session, missing session, idempotency key, block and window labels, no focus, kept open, trust arguments from 1.1), with tests on the exact argument lists and on a creation output without ids
+- [x] 3.2 Implement `observe` with the state mapping of the spec "Observed session state in Rex", with one test per scenario, including several records, no record, a foreground shell and a block not found
+- [x] 3.3 Implement `start`, `find`, `capture` and `remove`, with tests for a label found once, twice and never, the last-lines cut, and a removal of a block already gone
 - [ ] 3.4 Register the adapter and run it once by hand against the local Rex: create, observe, capture, remove in a scratch directory; record the commands and their output in `evidence/adapter.md`
 
 ## 4. Configuration and flag
@@ -28,10 +28,10 @@
 
 ## 5. Attempts use the resolver
 
-- [ ] 5.1 `attempts/record.ts` and `state.ts` accept `rex` and `aoe`; a test reads an existing record with `aoe` unchanged and rejects another name
-- [ ] 5.2 `launch.ts` takes the selected manager, writes its name in the pending record, uses `placement` for the dry run and `create`'s group for the record, and maps an unreachable manager to `not-evaluable`; tests cover both managers, the dry run with a session to create, and Rex not installed with nothing written
-- [ ] 5.3 `reconcile.ts` and `discard.ts` resolve the manager from each record; tests cover attempts of both managers in one run, one manager down, recovery through `find` for each manager, and a discard with the other manager selected
-- [ ] 5.4 `run.ts` and `runner.ts` build the resolver and pass the effective name; the step data and the text report carry `manager` as design D7, with report tests updated
+- [x] 5.1 `attempts/record.ts` and `state.ts` accept `rex` and `aoe`; a test reads an existing record with `aoe` unchanged and rejects another name
+- [x] 5.2 `launch.ts` takes the selected manager, writes its name in the pending record, uses `placement` for the dry run and `create`'s group for the record, and maps an unreachable manager to `not-evaluable`; tests cover both managers, the dry run with a session to create, and Rex not installed with nothing written
+- [x] 5.3 `reconcile.ts` and `discard.ts` resolve the manager from each record; tests cover attempts of both managers in one run, one manager down, recovery through `find` for each manager, and a discard with the other manager selected
+- [x] 5.4 `run.ts` and `runner.ts` build the resolver and pass the effective name; the step data and the text report carry `manager` as design D7, with report tests updated
 
 ## 6. Documentation
 

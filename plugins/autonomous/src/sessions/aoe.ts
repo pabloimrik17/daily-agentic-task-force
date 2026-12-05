@@ -5,6 +5,7 @@
 import { realpath } from "node:fs/promises";
 import { resolve } from "node:path";
 
+import { comparableName, humanise } from "../comparable-name.ts";
 import { type Exec, execCommand } from "../exec.ts";
 import { run, runJson } from "../label-triage/trackers/cli-json.ts";
 import type { Result } from "../result.ts";
@@ -15,6 +16,7 @@ import type {
     Observed,
     SessionManager,
     SessionManagerFactory,
+    SessionQuery,
     SessionSpec,
 } from "./manager.ts";
 
@@ -101,6 +103,31 @@ function parseGroups(value: unknown): string[] {
     return paths;
 }
 
+// Design D3: exactly one group whose last segment matches the project -> that group;
+// none or several -> the humanised name, which `aoe add --group` creates.
+function pickGroup(project: string, groups: readonly string[]): string {
+    const target = comparableName(project);
+    const matches = groups.filter(
+        (group) => comparableName(group.split("/").at(-1) ?? group) === target,
+    );
+    const [only] = matches;
+    return matches.length === 1 && only !== undefined ? only : humanise(project);
+}
+
+async function placement(
+    exec: Exec,
+    profile: string | null,
+    project: string,
+): Promise<Result<string>> {
+    const groups = await runJson(
+        exec,
+        "aoe group list --json",
+        argv(profile, ["group", "list"], ["--json"]),
+        parseGroups,
+    );
+    return groups.ok ? { ok: true, value: pickGroup(project, groups.value) } : groups;
+}
+
 async function canonical(path: string): Promise<string> {
     try {
         return await realpath(path);
@@ -109,7 +136,7 @@ async function canonical(path: string): Promise<string> {
     }
 }
 
-function createArgs(profile: string | null, spec: SessionSpec): string[] {
+function createArgs(profile: string | null, spec: SessionSpec, group: string): string[] {
     const override = spec.binary === null ? [] : ["--cmd-override", spec.binary];
     const extra = [...spec.args, shellQuote(spec.instruction)].join(" ");
     return argv(
@@ -120,7 +147,7 @@ function createArgs(profile: string | null, spec: SessionSpec): string[] {
             "--title",
             spec.title,
             "--group",
-            spec.group,
+            group,
             "--tool",
             spec.tool,
             ...override,
@@ -131,8 +158,13 @@ function createArgs(profile: string | null, spec: SessionSpec): string[] {
     );
 }
 
-async function add(exec: Exec, profile: string | null, spec: SessionSpec): Promise<Result<string>> {
-    const result = await exec(createArgs(profile, spec));
+async function add(
+    exec: Exec,
+    profile: string | null,
+    spec: SessionSpec,
+    group: string,
+): Promise<Result<string>> {
+    const result = await exec(createArgs(profile, spec, group));
     if (!result.ok) {
         return { ok: false, error: `aoe add: ${result.error}` };
     }
@@ -160,8 +192,13 @@ async function create(
     exec: Exec,
     profile: string | null,
     spec: SessionSpec,
-): Promise<Result<{ id: string }>> {
-    const added = await add(exec, profile, spec);
+): Promise<Result<{ id: string; group: string }>> {
+    const placed = await placement(exec, profile, spec.project);
+    if (!placed.ok) {
+        return placed;
+    }
+    const group = placed.value;
+    const added = await add(exec, profile, spec, group);
     if (!added.ok) {
         return added;
     }
@@ -175,13 +212,13 @@ async function create(
             error: `aoe session show ${added.value} --json: ${NOT_FOUND} right after aoe add`,
         };
     }
-    return { ok: true, value: { id: added.value } };
+    return { ok: true, value: { id: added.value, group } };
 }
 
-async function findByPath(
+async function find(
     exec: Exec,
     profile: string | null,
-    path: string,
+    { path, title }: SessionQuery,
 ): Promise<Result<ListedSession[]>> {
     const listed = await runJson(
         exec,
@@ -194,9 +231,9 @@ async function findByPath(
     }
     const target = await canonical(path);
     const found: ListedSession[] = [];
-    for (const { id, title, path: entryPath } of listed.value) {
-        if ((await canonical(entryPath)) === target) {
-            found.push({ id, title });
+    for (const { id, title: entryTitle, path: entryPath } of listed.value) {
+        if (entryTitle === title && (await canonical(entryPath)) === target) {
+            found.push({ id, title: entryTitle });
         }
     }
     return { ok: true, value: found };
@@ -218,18 +255,12 @@ async function capture(
 
 export function aoeManager(exec: Exec, profile: string | null): SessionManager {
     return {
+        placement: (project) => placement(exec, profile, project),
         create: (spec) => create(exec, profile, spec),
         start: (id) =>
             run(exec, `aoe session start ${id}`, argv(profile, ["session", "start"], [id])),
         observe: (id) => show(exec, profile, id),
-        findByPath: (path) => findByPath(exec, profile, path),
-        listGroups: () =>
-            runJson(
-                exec,
-                "aoe group list --json",
-                argv(profile, ["group", "list"], ["--json"]),
-                parseGroups,
-            ),
+        find: (query) => find(exec, profile, query),
         capture: (id, lines) => capture(exec, profile, id, lines),
         // `--purge`: AoE's trash keeps a removed session listed as `error`. Never
         // `--delete-worktree`: the workspace belongs to the workspace manager.

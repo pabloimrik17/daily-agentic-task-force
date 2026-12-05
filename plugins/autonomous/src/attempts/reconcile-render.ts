@@ -15,12 +15,13 @@ export function renderReconcile(result: StepResult<ReconcileData>): string {
     return lines.join("\n");
 }
 
-// A QA attempt's announcement follows its line.
+// A QA attempt's announcement follows its line. The session manager is the record's (design D7).
 function renderAttempt(attempt: ReconciledAttempt): string[] {
     const detail = attempt.detail === null ? "" : `: ${attempt.detail}`;
     const line = [
         `  ${attempt.id}`,
         `${attempt.before} → ${attempt.state}`,
+        ...(attempt.manager === undefined ? [] : [`manager ${attempt.manager}`]),
         renderSession(attempt.session),
         renderMarker(attempt.marker),
         `${attempt.action}${detail}`,

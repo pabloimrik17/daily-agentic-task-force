@@ -7,7 +7,7 @@ import type { TrackerFactory, Trackers } from "./label-triage/trackers/tracker.t
 import type { PullRequestsFactory } from "./pull-request/port.ts";
 import type { QuotaSource } from "./quota-gate/source.ts";
 import type { SelectionExec, WorkReaderFactory } from "./select/types.ts";
-import type { SessionManagerFactory } from "./sessions/manager.ts";
+import type { SessionResolverFactory } from "./sessions/manager.ts";
 import type { WorkspaceManagerFactory } from "./workspace/manager.ts";
 
 // Provisional contract (design D2): expected to change as further steps land.
@@ -56,7 +56,7 @@ export interface RunContext {
         chezmoi: Exec;
         work: WorkReaderFactory;
         selection: SelectionExec;
-        sessions: SessionManagerFactory;
+        sessions: SessionResolverFactory;
         workspace: WorkspaceManagerFactory;
         naming: Exec; // claude, bounded to the naming time limit
         context: ContextReaderFactory;

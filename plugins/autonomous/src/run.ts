@@ -92,9 +92,9 @@ import { claudeSelection } from "./select/compare.ts";
 import { cliWork } from "./select/readers/cli.ts";
 import { selectStep } from "./select/step.ts";
 import type { SelectionExec, WorkReaderFactory } from "./select/types.ts";
-import { aoeSessions } from "./sessions/aoe.ts";
-import type { SessionManagerFactory } from "./sessions/manager.ts";
+import type { SessionResolverFactory } from "./sessions/manager.ts";
 import { NAMING_TIMEOUT_MS } from "./sessions/naming.ts";
+import { sessionResolver } from "./sessions/registry.ts";
 import { transitionHandler } from "./transition/answer.ts";
 import {
     renderTransitionJson,
@@ -143,7 +143,7 @@ export interface MainDeps {
     chezmoi: Exec;
     work: WorkReaderFactory;
     selection: SelectionExec;
-    sessions: SessionManagerFactory;
+    sessions: SessionResolverFactory; // the selected manager for launch, the record's for the rest
     workspace: WorkspaceManagerFactory;
     naming: Exec;
     pullRequests: PullRequestsFactory;
@@ -846,7 +846,7 @@ if (import.meta.main) {
         chezmoi: execCommand("chezmoi"),
         work: cliWork,
         selection: claudeSelection(execCommand("claude", PRINT_TIMEOUT_MS)),
-        sessions: aoeSessions,
+        sessions: (config) => sessionResolver(config),
         workspace: worktrunkWorkspace,
         naming: execCommand("claude", NAMING_TIMEOUT_MS),
         pullRequests: ghPullRequests,

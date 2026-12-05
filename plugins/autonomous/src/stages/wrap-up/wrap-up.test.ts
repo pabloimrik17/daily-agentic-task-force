@@ -16,7 +16,12 @@ import {
     writeJsonAtomic,
     writeRecord,
 } from "../../attempts/state.ts";
-import { fakeSessions, record as attemptRecord, tempState } from "../../attempts/test-fixtures.ts";
+import {
+    fakeSessions,
+    record as attemptRecord,
+    resolverOf,
+    tempState,
+} from "../../attempts/test-fixtures.ts";
 import { emptyContext } from "../../context/shared.ts";
 import { task, trackers, triageContext } from "../../label-triage/test-fixtures.ts";
 import type { PullRequest } from "../../pull-request/port.ts";
@@ -1010,7 +1015,7 @@ describe("An ended wrap-up round completes its attempt", () => {
 
         const result = await reconcileStep.run({
             ...base,
-            io: { ...base.io, sessions: () => sessions, state },
+            io: { ...base.io, sessions: () => resolverOf(sessions), state },
         });
 
         expect(result.data.attempts).toMatchObject([

@@ -16,7 +16,12 @@ import {
     resultPath,
     stageSummaryPath,
 } from "../../attempts/state.ts";
-import { fakeSessions, fakeWorkspace, tempState } from "../../attempts/test-fixtures.ts";
+import {
+    fakeSessions,
+    fakeWorkspace,
+    resolverOf,
+    tempState,
+} from "../../attempts/test-fixtures.ts";
 import type { Exec } from "../../exec.ts";
 import { config, task, trackers } from "../../label-triage/test-fixtures.ts";
 import type { RunContext, StepResult } from "../../runner.ts";
@@ -577,10 +582,10 @@ describe("launch: a grill-me unit", () => {
         const specs: SessionSpec[] = [];
         const sessions = fakeSessions({
             calls,
-            listGroups: () => Promise.resolve({ ok: true, value: ["Dotfiles"] }),
+            placement: () => Promise.resolve({ ok: true, value: "Dotfiles" }),
             create: (spec) => {
                 specs.push(spec);
-                return Promise.resolve({ ok: true, value: { id: SESSION } });
+                return Promise.resolve({ ok: true, value: { id: SESSION, group: "Dotfiles" } });
             },
             start: () => Promise.resolve({ ok: true, value: undefined }),
         });
@@ -611,7 +616,7 @@ describe("launch: a grill-me unit", () => {
             io: {
                 ...base.io,
                 trackers: () => tracked,
-                sessions: () => sessions,
+                sessions: () => resolverOf(sessions),
                 workspace: () => workspace,
                 naming: answering("Login fix"),
                 context: () => ({ beads: env.context, github: env.context, linear: env.context }),
@@ -634,9 +639,9 @@ describe("launch: a grill-me unit", () => {
         });
         expect(await readdir(state)).toEqual([]);
         expect(calls.filter((call) => /addLabel/.test(call))).toEqual([]);
-        expect(
-            sessions.calls.filter((call) => /^(?:listGroups|create|start)\b/.test(call)),
-        ).toEqual([]);
+        expect(sessions.calls.filter((call) => /^(?:placement|create|start)\b/.test(call))).toEqual(
+            [],
+        );
         expect(workspace.calls).toEqual([]);
     });
 

@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { Result } from "../result.ts";
-import type { SessionManager } from "../sessions/manager.ts";
+import type { SessionManager, SessionManagerResolver } from "../sessions/manager.ts";
+import type { SessionManagerName } from "../sessions/names.ts";
 import type { WorkspaceManager } from "../workspace/manager.ts";
 import { ATTEMPT_SCHEMA, type AttemptRecord } from "./record.ts";
 
@@ -79,10 +80,23 @@ export function fakeSessions(
         create: (spec) => invoke(calls, "create", [spec], script.create),
         start: (id) => invoke(calls, "start", [id], script.start),
         observe: (id) => invoke(calls, "observe", [id], script.observe),
-        findByPath: (path) => invoke(calls, "findByPath", [path], script.findByPath),
-        listGroups: () => invoke(calls, "listGroups", [], script.listGroups),
+        placement: (project) => invoke(calls, "placement", [project], script.placement),
+        find: (query) => invoke(calls, "find", [query], script.find),
         capture: (id, lines) => invoke(calls, "capture", [id, lines], script.capture),
         remove: (id) => invoke(calls, "remove", [id], script.remove),
+    };
+}
+
+// One fake for every name, or one fake per name; a name with no fake throws.
+export function resolverOf(
+    managers: SessionManager | Partial<Record<SessionManagerName, SessionManager>>,
+): SessionManagerResolver {
+    return (name) => {
+        const manager = "create" in managers ? managers : managers[name];
+        if (manager === undefined) {
+            throw new Error(`no fake session manager for ${name}`);
+        }
+        return manager;
     };
 }
 

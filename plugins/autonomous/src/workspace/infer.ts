@@ -1,5 +1,5 @@
 // Repository inference and naming for a launched attempt (design D5): which git
-// repository under the workspace root a task belongs to, the branch and the AoE
+// repository under the workspace root a task belongs to, the branch and the
 // group its session gets. The name comparison is ghd-aoe's.
 
 import { readdir, stat } from "node:fs/promises";
@@ -91,24 +91,4 @@ export function branchFor(task: { id: string; title: string }): string {
         .slice(0, 40)
         .replace(/-+$/, "");
     return `feature/${id}-${slug}`;
-}
-
-function humanise(name: string): string {
-    const words = name
-        .replace(/[_.-]+/g, " ")
-        .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-        .replace(/\s+/g, " ")
-        .trim()
-        .toLowerCase();
-    return words ? words[0]!.toUpperCase() + words.slice(1) : "Repository";
-}
-
-export function groupFor(repository: string, groups: readonly string[]): string {
-    const name = basename(repository);
-    const target = comparableName(name);
-    const matches = groups.filter(
-        (group) => comparableName(group.split("/").at(-1) ?? group) === target,
-    );
-    const [only] = matches;
-    return matches.length === 1 && only !== undefined ? only : humanise(name);
 }
