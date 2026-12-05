@@ -948,6 +948,15 @@ describe("rexManager", () => {
             });
         });
 
+        it("keeps output without a final newline as it is", async () => {
+            const exec = fakeExec(() => ({ ok: true, stdout: "a\nb\nc" }));
+
+            expect(await rexManager(exec, AGENT).capture(BLOCK, 2)).toEqual({
+                ok: true,
+                value: "b\nc",
+            });
+        });
+
         it("keeps nothing for no lines", async () => {
             const exec = fakeExec(() => ({ ok: true, stdout: "one\ntwo\n" }));
 
