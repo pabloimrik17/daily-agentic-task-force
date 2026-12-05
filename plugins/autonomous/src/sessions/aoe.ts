@@ -192,8 +192,8 @@ async function create(
     exec: Exec,
     profile: string | null,
     spec: SessionSpec,
+    placed: Result<string>,
 ): Promise<Result<{ id: string; group: string }>> {
-    const placed = await placement(exec, profile, spec.project);
     if (!placed.ok) {
         return placed;
     }
@@ -254,9 +254,26 @@ async function capture(
 }
 
 export function aoeManager(exec: Exec, profile: string | null): SessionManager {
+    // The launch places the session just before it creates it: create takes that group, so a
+    // launch lists AoE's groups once.
+    const placed = new Map<string, string>();
+    const place = async (project: string): Promise<Result<string>> => {
+        const group = await placement(exec, profile, project);
+        if (group.ok) {
+            placed.set(project, group.value);
+        }
+        return group;
+    };
+    const take = (project: string): Promise<Result<string>> => {
+        const group = placed.get(project);
+        placed.delete(project);
+        return group === undefined
+            ? placement(exec, profile, project)
+            : Promise.resolve({ ok: true, value: group });
+    };
     return {
-        placement: (project) => placement(exec, profile, project),
-        create: (spec) => create(exec, profile, spec),
+        placement: place,
+        create: async (spec) => create(exec, profile, spec, await take(spec.project)),
         start: (id) =>
             run(exec, `aoe session start ${id}`, argv(profile, ["session", "start"], [id])),
         observe: (id) => show(exec, profile, id),
