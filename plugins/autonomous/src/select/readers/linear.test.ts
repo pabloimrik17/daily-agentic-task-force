@@ -23,19 +23,16 @@ function readerWith(queryOutput: unknown, viewOutput: unknown = detail) {
 
 function withRelations(count: number, index = 0) {
     const related = { type: "related", issue: { identifier: "DEMO-500" } };
-    const inverseRelations = { nodes: Array.from({ length: count }, () => related) };
-    const nodes = listing.nodes.map((node, at) =>
-        at === index ? { ...node, inverseRelations } : node,
-    );
-    return { ...listing, nodes };
+    const inverseRelations = Array.from({ length: count }, () => related);
+    return listing.map((node, at) => (at === index ? { ...node, inverseRelations } : node));
 }
 
 function withChildren(count: number) {
-    const filler = Array.from({ length: count - detail.children.nodes.length }, (_, index) => ({
-        ...detail.children.nodes[1],
+    const filler = Array.from({ length: count - detail.children.length }, (_, index) => ({
+        ...detail.children[1],
         identifier: `DEMO-${1000 + index}`,
     }));
-    return { ...detail, children: { nodes: [...detail.children.nodes, ...filler] } };
+    return { ...detail, children: [...detail.children, ...filler] };
 }
 
 async function detailOf(view: unknown) {
@@ -63,7 +60,7 @@ describe("linearWorkReader", () => {
             { id: "DEMO-82", blocks: [], priority: null, children: null },
         ]);
         expect(exec.mock.calls[0]).toEqual([
-            ["issue", "query", "--all-teams", "--limit", "0", "--json"],
+            ["issue", "query", "--all-teams", "--limit", "all", "--json"],
         ]);
     });
     it("ignores a completed blocker", async () => {
@@ -89,23 +86,20 @@ describe("linearWorkReader", () => {
         ]);
     });
     it("counts three completed sub-issues as three children and no open child", async () => {
-        const done = { ...listing.nodes[3]!, identifier: "DEMO-202" };
-        const query = { ...listing, nodes: [...listing.nodes, done] };
+        const done = { ...listing[3]!, identifier: "DEMO-202" };
+        const query = [...listing, done];
         const children = ["DEMO-200", "DEMO-201", "DEMO-202"].map((identifier) => ({
             identifier,
             title: "Synthetic child",
             state: { name: "Done", color: "#000000" },
         }));
         const work = readerWith(
-            {
-                ...query,
-                nodes: query.nodes.map((node) =>
-                    node.identifier === "DEMO-201"
-                        ? { ...node, state: { ...node.state, name: "Done", type: "completed" } }
-                        : node,
-                ),
-            },
-            { ...detail, children: { nodes: children } },
+            query.map((node) =>
+                node.identifier === "DEMO-201"
+                    ? { ...node, state: { ...node.state, name: "Done", type: "completed" } }
+                    : node,
+            ),
+            { ...detail, children },
         );
         const listed = await work.list();
         if (!listed.ok) throw new Error(listed.error);
@@ -113,19 +107,19 @@ describe("linearWorkReader", () => {
         expect(result.ok && [result.value.children, result.value.childCount]).toEqual([[], 3]);
     });
     it("reads a child whose state name changed since the listing as open", async () => {
-        const reopened = detail.children.nodes.map((child) =>
+        const reopened = detail.children.map((child) =>
             child.identifier === "DEMO-200"
                 ? { ...child, state: { ...child.state, name: "Backlog" } }
                 : child,
         );
-        const result = await detailOf({ ...detail, children: { nodes: reopened } });
+        const result = await detailOf({ ...detail, children: reopened });
         expect(result.ok && [result.value.children, result.value.childCount]).toEqual([
             ["DEMO-108", "DEMO-200", "DEMO-999"],
             4,
         ]);
     });
     it("counts no children for an issue without sub-issues", async () => {
-        const result = await detailOf({ ...detail, children: { nodes: [] } });
+        const result = await detailOf({ ...detail, children: [] });
         expect(result.ok && [result.value.children, result.value.childCount]).toEqual([[], 0]);
     });
     it("leaves the child count unread in the listing", async () => {
@@ -230,12 +224,12 @@ describe("linearWorkReader", () => {
         expect(await readerWith(withRelations(100)).list()).toEqual({
             ok: false,
             error:
-                "linear issue query --all-teams: output does not match the expected shape: $.nodes[0].inverseRelations has 100 nodes, " +
+                "linear issue query --all-teams: output does not match the expected shape: $[0].inverseRelations has 100 entries, " +
                 "the most linear-cli returns; blockers may be missing",
         });
     });
     it("does not cap the relations of a completed issue, which selection never reads", async () => {
-        const completed = listing.nodes.findIndex((node) => node.state.type === "completed");
+        const completed = listing.findIndex((node) => node.state.type === "completed");
         const result = await readerWith(withRelations(100, completed)).list();
         expect(result.ok && result.value.map(({ id }) => id)).toEqual([
             "DEMO-108",
@@ -243,16 +237,23 @@ describe("linearWorkReader", () => {
             "DEMO-82",
         ]);
     });
-    it("parses 249 children", async () => {
-        const result = await detailOf(withChildren(249));
-        expect(result.ok && result.value.children).toHaveLength(249 - 2);
+    it("reads 250 children and more, since linear issue view returns every child", async () => {
+        const result = await detailOf(withChildren(300));
+        expect(result.ok && [result.value.children?.length, result.value.childCount]).toEqual([
+            300 - 2,
+            300,
+        ]);
     });
-    it("fails closed at 250 children, the most linear-cli returns", async () => {
-        expect(await detailOf(withChildren(250))).toEqual({
+    it("fails naming the path when the listing is the old { nodes } object", async () => {
+        expect(await readerWith({ nodes: listing }).list()).toEqual({
             ok: false,
-            error:
-                "linear issue view DEMO-82: output does not match the expected shape: $.children has 250 nodes, " +
-                "the most linear-cli returns; children may be missing",
+            error: "linear issue query --all-teams: output does not match the expected shape: $ must be an array",
+        });
+    });
+    it("fails naming the path when the children are the old { nodes } object", async () => {
+        expect(await detailOf({ ...detail, children: { nodes: detail.children } })).toEqual({
+            ok: false,
+            error: "linear issue view DEMO-82: output does not match the expected shape: $.children must be an array",
         });
     });
 });

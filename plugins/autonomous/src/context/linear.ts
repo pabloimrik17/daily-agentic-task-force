@@ -1,4 +1,4 @@
-// linear-cli 2.6.0's `issue view --json` prints neither relations nor the parent's url and
+// linear-cli 4.0.0's `issue view --json` prints neither relations nor the parent's url and
 // description, so one read-only `linear api` query reads them.
 
 import type { Exec } from "../exec.ts";
@@ -13,8 +13,8 @@ const FIRST = 100;
 
 const TASK = "identifier title url state { name }";
 
-// Each connection asks for pageInfo, which linear-cli's own queries leave out: a full page
-// is then reported instead of read as the whole list.
+// Each connection asks for pageInfo: a full page is then reported instead of read as the
+// whole list.
 const QUERY = `query($id: String!) { issue(id: $id) {
     project { name }
     parent { ${TASK} description }
