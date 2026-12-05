@@ -59,8 +59,8 @@
 
 ## 9. Integration
 
-- [ ] 9.1 Run the whole toolchain: `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run typecheck`, `bun run test` and `openspec validate add-obsolescence-check --strict`. Verify that all pass.
-- [ ] 9.2 With the person present and the loop stopped, run each mode once on a throwaway task in each tracker:
+- [x] 9.1 Run the whole toolchain: `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run typecheck`, `bun run test` and `openspec validate add-obsolescence-check --strict`. Verify that all pass.
+- [x] 9.2 With the person present and the loop stopped, run each mode once on a throwaway task in each tracker:
     - a dry `--task … --stage proposal` launch that shows the check in the prompt;
     - return mode on a task in `proposal`;
     - close mode as done and as cancelled on tasks in `grill-me`.
