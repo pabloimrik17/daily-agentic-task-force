@@ -1,5 +1,16 @@
 # Changelog
 
+## [3.0.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.12.0...autonomous--v3.0.0) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* **autonomous:** the plugin reads linear-cli 4.0.0 or later only. A host must upgrade linear before it takes this release; with 2.6.0 every Linear read fails.
+
+### Bug Fixes
+
+* **autonomous:** read linear-cli 4.0 output (agentic-task-u1j6) ([#155](https://github.com/pabloimrik17/daily-agentic-task-force/issues/155)) ([9f09a79](https://github.com/pabloimrik17/daily-agentic-task-force/commit/9f09a790c0a88acdb45c3e0d9d606291857910eb))
+
 ## [2.12.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.11.0...autonomous--v2.12.0) (2026-12-05)
 
 
