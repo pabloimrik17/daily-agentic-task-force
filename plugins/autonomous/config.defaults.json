@@ -80,5 +80,6 @@
             ]
         }
     },
-    "merge": { "method": "squash", "askAgainIterations": 10 }
+    "merge": { "method": "squash", "askAgainIterations": 10 },
+    "obsolescence": { "fullJudgementAfterDays": 30 }
 }

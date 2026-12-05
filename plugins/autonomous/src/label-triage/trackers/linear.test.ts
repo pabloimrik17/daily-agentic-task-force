@@ -600,7 +600,7 @@ describe("linearTracker", () => {
 
     describe("closeTask", () => {
         const QUERY =
-            "query($id: String!) { issue(id: $id) { state { name type } team { states { nodes { name type position } } } } }";
+            "query($id: String!) { issue(id: $id) { state { name type } team { key states { nodes { name type position } } } } }";
         const READ_COMMAND = "linear api issue --variable id=DOT-82";
         const TEAM_STATES = [
             { name: "Triage", type: "triage", position: 0 },
@@ -613,7 +613,7 @@ describe("linearTracker", () => {
             return {
                 ok: true,
                 stdout: JSON.stringify({
-                    data: { issue: { state, team: { states: { nodes: states } } } },
+                    data: { issue: { state, team: { key: "DOT", states: { nodes: states } } } },
                 }),
             };
         }
@@ -663,7 +663,7 @@ describe("linearTracker", () => {
             expect(exec.calls).toHaveLength(1);
             expect(result).toEqual({
                 ok: false,
-                error: `${READ_COMMAND}: the issue's team has no state of type completed`,
+                error: `${READ_COMMAND}: the team DOT has no state of type completed`,
             });
         });
 
@@ -711,6 +711,75 @@ describe("linearTracker", () => {
             expect(result).toEqual({
                 ok: false,
                 error: `${READ_COMMAND}: Linear CLI is not authenticated, run \`linear auth login\``,
+            });
+        });
+    });
+
+    describe("cancelTask", () => {
+        const READ_COMMAND = "linear api issue --variable id=DOT-121";
+        const STATES = [
+            { name: "Triage", type: "triage", position: 0 },
+            { name: "Done", type: "completed", position: 4 },
+            { name: "Duplicate", type: "canceled", position: 7 },
+            { name: "Canceled", type: "canceled", position: 6 },
+        ];
+
+        function reading(state: { name: string; type: string }, states = STATES): ExecResult {
+            return {
+                ok: true,
+                stdout: JSON.stringify({
+                    data: { issue: { state, team: { key: "DOT", states: { nodes: states } } } },
+                }),
+            };
+        }
+
+        it("Linear cancellation: moves the issue to the team's first canceled state", async () => {
+            const exec = fakeExec((args) =>
+                args[0] === "api"
+                    ? reading({ name: "In Review", type: "started" })
+                    : { ok: true, stdout: "" },
+            );
+            const result = await linearTracker(exec, CONFIG).cancelTask("DOT-121", "Not needed");
+
+            expect(exec.calls.map((args) => args.slice(0, 1).concat(args.slice(2)))).toEqual([
+                ["api", "--variable", "id=DOT-121"],
+                ["issue", "DOT-121", "--state", "Canceled"],
+            ]);
+            expect(result).toEqual({ ok: true, value: undefined });
+        });
+
+        it("No canceled state: names the team and updates nothing", async () => {
+            const exec = fakeExec(() =>
+                reading({ name: "In Review", type: "started" }, [STATES[1]!]),
+            );
+            const result = await linearTracker(exec, CONFIG).cancelTask("DOT-121", "Not needed");
+
+            expect(exec.calls).toHaveLength(1);
+            expect(result).toEqual({
+                ok: false,
+                error: `${READ_COMMAND}: the team DOT has no state of type canceled`,
+            });
+        });
+
+        it("succeeds without updating an issue that is already closed", async () => {
+            const exec = fakeExec(() => reading({ name: "Done", type: "completed" }));
+            const result = await linearTracker(exec, CONFIG).cancelTask("DOT-121", "Not needed");
+
+            expect(exec.calls).toHaveLength(1);
+            expect(result).toEqual({ ok: true, value: undefined });
+        });
+
+        it("reports a failed update naming its command", async () => {
+            const exec = fakeExec((args) =>
+                args[0] === "api"
+                    ? reading({ name: "In Review", type: "started" })
+                    : { ok: false, error: "linear failed: boom" },
+            );
+            const result = await linearTracker(exec, CONFIG).cancelTask("DOT-121", "Not needed");
+
+            expect(result).toEqual({
+                ok: false,
+                error: "linear issue update DOT-121 --state Canceled: linear failed: boom",
             });
         });
     });

@@ -142,17 +142,18 @@ async function readTask(exec: Exec, id: string): Promise<TrackerResult<TrackerTa
     return { ok: true, value: { ...viewed.value, closed } };
 }
 
-// Closing: the issue's own state, and the team's states to pick the first completed one from.
+// Closing: the issue's own state, and the team's states to pick the first completed or canceled one from.
 const CLOSE_QUERY =
-    "query($id: String!) { issue(id: $id) { state { name type } team { states { nodes { name type position } } } } }";
+    "query($id: String!) { issue(id: $id) { state { name type } team { key states { nodes { name type position } } } } }";
 
 interface CloseReading {
     closed: boolean;
-    completed: string | null; // the team's first state of type completed, null when it has none
+    team: string;
+    states: { name: string; type: string; position: number }[];
 }
 
-function firstCompleted(nodes: unknown[], path: string): string | null {
-    const states = nodes.map((node, index) => {
+function teamStates(nodes: unknown[], path: string): CloseReading["states"] {
+    return nodes.map((node, index) => {
         const nodePath = `${path}[${index}]`;
         const entry = object(node, nodePath);
         return {
@@ -161,9 +162,13 @@ function firstCompleted(nodes: unknown[], path: string): string | null {
             position: number(entry, "position", nodePath),
         };
     });
-    const completed = states.filter((state) => state.type === "completed");
-    completed.sort((a, b) => a.position - b.position);
-    return completed[0]?.name ?? null;
+}
+
+// The team's first state, by position, of the given type; null when it has none.
+function firstOfType(states: CloseReading["states"], type: string): string | null {
+    const found = states.filter((state) => state.type === type);
+    found.sort((a, b) => a.position - b.position);
+    return found[0]?.name ?? null;
 }
 
 function parseCloseReading(value: unknown): CloseReading {
@@ -171,18 +176,23 @@ function parseCloseReading(value: unknown): CloseReading {
     const issue = object(object(object(value, "$").data, "$.data").issue, issuePath);
     const statePath = `${issuePath}.state`;
     const state = object(issue.state, statePath);
-    const statesPath = `${issuePath}.team.states`;
-    const states = object(object(issue.team, `${issuePath}.team`).states, statesPath);
+    const teamPath = `${issuePath}.team`;
+    const team = object(issue.team, teamPath);
+    const statesPath = `${teamPath}.states`;
+    const states = object(team.states, statesPath);
     return {
         closed: isExcluded(string(state, "type", statePath), string(state, "name", statePath)),
-        completed: firstCompleted(
-            array(states.nodes, `${statesPath}.nodes`),
-            `${statesPath}.nodes`,
-        ),
+        team: string(team, "key", teamPath),
+        states: teamStates(array(states.nodes, `${statesPath}.nodes`), `${statesPath}.nodes`),
     };
 }
 
-async function closeTask(exec: Exec, id: string): Promise<TrackerResult<void>> {
+// Moves the issue to the team's first state of `type`; an issue already closed succeeds.
+async function closeAs(
+    exec: Exec,
+    id: string,
+    type: "completed" | "canceled",
+): Promise<TrackerResult<void>> {
     const reading = await runJson(
         exec,
         `linear api issue --variable id=${id}`,
@@ -196,11 +206,11 @@ async function closeTask(exec: Exec, id: string): Promise<TrackerResult<void>> {
     if (reading.value.closed) {
         return { ok: true, value: undefined };
     }
-    const state = reading.value.completed;
+    const state = firstOfType(reading.value.states, type);
     if (state === null) {
         return {
             ok: false,
-            error: `linear api issue --variable id=${id}: the issue's team has no state of type completed`,
+            error: `linear api issue --variable id=${id}: the team ${reading.value.team} has no state of type ${type}`,
         };
     }
     return run(
@@ -360,7 +370,11 @@ export function linearTracker(exec: Exec, _config: LinearConfig): Tracker {
         },
 
         closeTask(id: string): Promise<TrackerResult<void>> {
-            return closeTask(exec, id);
+            return closeAs(exec, id, "completed");
+        },
+
+        cancelTask(id: string, _reason: string): Promise<TrackerResult<void>> {
+            return closeAs(exec, id, "canceled");
         },
 
         updateDescription(id: string, file: string): Promise<TrackerResult<void>> {

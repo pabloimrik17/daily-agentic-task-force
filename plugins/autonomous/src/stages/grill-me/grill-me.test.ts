@@ -24,7 +24,7 @@ import { fakeReader, selectContext, workTask } from "../../select/test-fixtures.
 import type { SelectData, WorkTask } from "../../select/types.ts";
 import type { SessionSpec, SessionTool } from "../../sessions/manager.ts";
 import type { StagePromptInput } from "../stage.ts";
-import { stageEnv } from "../test-fixtures.ts";
+import { stageEnv, unlagged } from "../test-fixtures.ts";
 import { SKILLS_PLUGIN } from "./prompt.ts";
 import { grillMeStage } from "./stage.ts";
 
@@ -38,6 +38,14 @@ const HANDOFF_BODY = [
 const CONTEXT = { "grill-with-docs": GRILL_BODY, handoff: HANDOFF_BODY };
 
 const ATTEMPT: AttemptId = "linear:DOT-121:grill-me:1";
+
+const MERGED_URL = "https://github.com/demo/dotfiles/pull/12";
+
+// The task's branch has a merged pull request, so its stage label lags.
+const MERGED = {
+    ok: true as const,
+    value: { number: 12, url: MERGED_URL, title: "Login fix", state: "MERGED" as const },
+};
 const DIR = attemptDir("/state", ATTEMPT);
 
 let home: string;
@@ -196,7 +204,9 @@ describe("grill-me prerequisites", () => {
     it("holds for claude with both skill bodies, without their frontmatter, as the context", async () => {
         install();
 
-        const ready = await grillMeStage.prerequisites(stageEnv({ tool: "claude", home }));
+        const ready = await grillMeStage.prerequisites(
+            stageEnv({ tool: "claude", home, readers: unlagged() }),
+        );
 
         expect(ready.ok).toBe(true);
         const context = ready.ok ? ready.context : {};
@@ -227,9 +237,26 @@ describe("grill-me prerequisites", () => {
     it("finds the skills of a new plugin version under other category directories", async () => {
         install({ "core/grill-with-docs": GRILL_BODY, "writing/handoff": HANDOFF_BODY }, "1.4.0");
 
-        expect((await grillMeStage.prerequisites(stageEnv({ tool: "claude", home }))).ok).toBe(
-            true,
-        );
+        const env = stageEnv({ tool: "claude", home, readers: unlagged() });
+
+        expect((await grillMeStage.prerequisites(env)).ok).toBe(true);
+    });
+
+    it("fails naming grill-me and the pull request when the branch's pull request is merged", async () => {
+        install();
+        const env = stageEnv({ tool: "claude", home, readers: unlagged(undefined, MERGED) });
+
+        expect(await grillMeStage.prerequisites(env)).toEqual({
+            ok: false,
+            reason: `the stage label grill-me lags: the pull request ${MERGED_URL} from ${env.branch} is merged`,
+        });
+    });
+
+    it("reads no branch or pull request when a skill is missing", async () => {
+        install({ "engineering/grill-with-docs": GRILL_BODY });
+        const env = stageEnv({ tool: "claude", home });
+
+        expect(await grillMeStage.prerequisites(env)).toMatchObject({ ok: false });
     });
 });
 
@@ -572,7 +599,7 @@ describe("launch: a grill-me unit", () => {
 
     // DOT-121 under `--apply`, over a workspace root holding `dotfiles`: the selected unit, or
     // with `supplied` the unit `--task linear:DOT-121 --stage grill-me` names, select not run.
-    function setup(tool: SessionTool, supplied = false) {
+    function setup(tool: SessionTool, supplied = false, env = unlagged()) {
         const calls: string[] = [];
         const specs: SessionSpec[] = [];
         const sessions = fakeSessions({
@@ -605,7 +632,6 @@ describe("launch: a grill-me unit", () => {
                 ? { apply: true, task: { source: "linear", id: "DOT-121" }, stage: "grill-me" }
                 : { apply: true },
         });
-        const env = stageEnv().readers;
         const ctx: RunContext = {
             ...base,
             io: {
@@ -616,6 +642,7 @@ describe("launch: a grill-me unit", () => {
                 naming: answering("Login fix"),
                 context: () => ({ beads: env.context, github: env.context, linear: env.context }),
                 pullRequests: () => env.pullRequests,
+                git: env.git,
                 state,
                 home,
             },
@@ -631,6 +658,29 @@ describe("launch: a grill-me unit", () => {
             outcome: "wait",
             reasons: ["grill-me runs only with claude; sessions.tool is codex"],
             data: { stage: "grill-me", repository: null, workspace: null, attempt: null },
+        });
+        expect(await readdir(state)).toEqual([]);
+        expect(calls.filter((call) => /addLabel/.test(call))).toEqual([]);
+        expect(
+            sessions.calls.filter((call) => /^(?:listGroups|create|start)\b/.test(call)),
+        ).toEqual([]);
+        expect(workspace.calls).toEqual([]);
+    });
+
+    it("Lagging stage label: waits naming grill-me and the merged pull request, and writes nothing", async () => {
+        install();
+        const { ctx, calls, sessions, workspace } = setup(
+            "claude",
+            false,
+            unlagged(undefined, MERGED),
+        );
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "wait",
+            reasons: [
+                `the stage label grill-me lags: the pull request ${MERGED_URL} from feature/DOT-121-login-fix is merged`,
+            ],
+            data: { stage: "grill-me", attempt: null },
         });
         expect(await readdir(state)).toEqual([]);
         expect(calls.filter((call) => /addLabel/.test(call))).toEqual([]);

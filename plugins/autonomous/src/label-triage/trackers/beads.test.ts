@@ -433,6 +433,57 @@ describe("beadsTracker", () => {
         });
     });
 
+    describe("cancelTask", () => {
+        const REASON = "Covered by agentic-task-x2";
+
+        it("Beads cancellation: closes the task with the reason as given", async () => {
+            const exec = fakeExec(() => ({ ok: true, stdout: "" }));
+            const result = await beadsTracker(exec, CONFIG).cancelTask(
+                "agentic-task-kc2.29",
+                REASON,
+            );
+
+            expect(exec.calls).toEqual([
+                ["-C", "/repo/.beads", "close", "agentic-task-kc2.29", "--reason", REASON],
+            ]);
+            expect(result).toEqual({ ok: true, value: undefined });
+        });
+
+        it("succeeds for a task that is already closed, even when bd refuses to close it again", async () => {
+            const exec = fakeExec((args) =>
+                args.includes("close")
+                    ? { ok: false, error: "bd failed: issue is already closed" }
+                    : {
+                          ok: true,
+                          stdout: JSON.stringify([{ ...LIST_FIXTURE[0], status: "closed" }]),
+                      },
+            );
+            const result = await beadsTracker(exec, CONFIG).cancelTask(
+                "agentic-task-kc2.29",
+                REASON,
+            );
+
+            expect(result).toEqual({ ok: true, value: undefined });
+        });
+
+        it("reports the close failure naming its command", async () => {
+            const exec = fakeExec((args) =>
+                args.includes("close")
+                    ? { ok: false, error: "bd failed: boom" }
+                    : { ok: true, stdout: JSON.stringify([LIST_FIXTURE[0]]) },
+            );
+            const result = await beadsTracker(exec, CONFIG).cancelTask(
+                "agentic-task-kc2.29",
+                REASON,
+            );
+
+            expect(result).toEqual({
+                ok: false,
+                error: `bd close agentic-task-kc2.29 --reason ${REASON}: bd failed: boom`,
+            });
+        });
+    });
+
     describe("createLabel", () => {
         it("always refuses: beads needs no label creation", async () => {
             const exec = fakeExec(() => ({ ok: true, stdout: "" }));

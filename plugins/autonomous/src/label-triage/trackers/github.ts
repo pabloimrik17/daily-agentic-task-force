@@ -217,6 +217,21 @@ export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
             );
         },
 
+        // `gh issue close` on a closed issue only says so and exits 0.
+        cancelTask(id: string, _reason: string): Promise<TrackerResult<void>> {
+            return onIssue(id, (repo, number) =>
+                run(exec, `gh issue close ${number} --repo ${repo} --reason "not planned"`, [
+                    "issue",
+                    "close",
+                    number,
+                    "--repo",
+                    repo,
+                    "--reason",
+                    "not planned",
+                ]),
+            );
+        },
+
         updateDescription(id: string, file: string): Promise<TrackerResult<void>> {
             return onIssue(id, (repo, number) =>
                 run(exec, `gh issue edit ${number} --repo ${repo} --body-file ${file}`, [

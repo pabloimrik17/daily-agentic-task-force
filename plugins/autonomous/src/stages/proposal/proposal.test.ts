@@ -26,14 +26,14 @@ import { fakeSessions, fakeWorkspace, tempState } from "../../attempts/test-fixt
 import type { ContextReader, TaskContext } from "../../context/types.ts";
 import type { Exec } from "../../exec.ts";
 import { config, task, trackers } from "../../label-triage/test-fixtures.ts";
-import type { PullRequest, PullRequests } from "../../pull-request/port.ts";
+import type { PullRequest, PullRequests, PullRequestState } from "../../pull-request/port.ts";
 import type { RunContext, StepResult } from "../../runner.ts";
 import { fakeReader, selectContext, workTask } from "../../select/test-fixtures.ts";
 import type { SelectData, WorkTask } from "../../select/types.ts";
 import type { SessionSpec } from "../../sessions/manager.ts";
 import { SKILLS_PLUGIN } from "../grill-me/prompt.ts";
 import type { StageEnv, StagePromptInput } from "../stage.ts";
-import { stageEnv } from "../test-fixtures.ts";
+import { changeFiles, gitSync, isolatedGit, repositoryAdding, stageEnv } from "../test-fixtures.ts";
 import { CONTEXT_KEY, HANDOFF_SKILL, PULL_REQUEST_KEY, WORKFLOW_KEY } from "./prompt.ts";
 import { proposalStage } from "./stage.ts";
 
@@ -61,6 +61,7 @@ const BLOCKER = {
 };
 
 const EMPTY: TaskContext = {
+    createdAt: "2026-01-01T00:00:00Z",
     comments: [],
     parent: null,
     children: [],
@@ -77,8 +78,12 @@ const EMPTY: TaskContext = {
 const FULL: TaskContext = {
     ...EMPTY,
     comments: [
-        { author: "demo-user", body: "First: the grill's stage summary." },
-        { author: null, body: "Second: a later remark." },
+        {
+            author: "demo-user",
+            createdAt: "2026-01-02T00:00:00Z",
+            body: "First: the grill's stage summary.",
+        },
+        { author: null, createdAt: "2026-01-03T00:00:00Z", body: "Second: a later remark." },
     ],
     blockedBy: [BLOCKER],
 };
@@ -158,10 +163,35 @@ interface Reads {
     context?: Awaited<ReturnType<ContextReader["read"]>>;
     pullRequest?: Awaited<ReturnType<PullRequests["find"]>>;
     openspec?: Awaited<ReturnType<Exec>>;
+    git?: Exec; // the lagging stage label's reads
 }
 
+// The open pull request `find` gives, a draft, as the lagging stage label reads it.
+function lagReaders(calls: string[], reads: Reads): Partial<PullRequests> {
+    const found = reads.pullRequest ?? { ok: true, value: null };
+    return {
+        findAny: (branch) => {
+            calls.push(`findAny:${branch}`);
+            if (!found.ok || found.value === null) {
+                return Promise.resolve(found.ok ? { ok: true, value: null } : found);
+            }
+            return Promise.resolve({ ok: true, value: { ...found.value, state: "OPEN" } });
+        },
+        state: () => Promise.resolve({ ok: true, value: { draft: true } as PullRequestState }),
+        defaultBranch: () => Promise.resolve({ ok: true, value: "main" }),
+    };
+}
+
+// No branch and no workspace: git lists nothing.
+const quietGit =
+    (calls: string[]): Exec =>
+    (args) => {
+        calls.push(`git ${args[2] ?? ""}`);
+        return Promise.resolve({ ok: true, stdout: "" });
+    };
+
 // Readers that log each call to `calls` and answer as `reads` says, or with an empty context,
-// no pull request and a CLI that runs.
+// no pull request, a CLI that runs, and no branch or workspace.
 function readers(calls: string[], reads: Reads = {}): StageEnv["readers"] {
     const context: ContextReader = {
         source: "linear",
@@ -178,13 +208,11 @@ function readers(calls: string[], reads: Reads = {}): StageEnv["readers"] {
         calls.push(`openspec ${args.join(" ")}`);
         return Promise.resolve(reads.openspec ?? { ok: true, stdout: "1.0.0\n" });
     };
-    const git: Exec = () =>
-        Promise.resolve({ ok: false, error: "proposal preparation runs no git" });
     return {
         context,
-        pullRequests: { find } as Partial<PullRequests> as PullRequests,
+        pullRequests: { find, ...lagReaders(calls, reads) } as PullRequests,
         openspec,
-        git,
+        git: reads.git ?? quietGit(calls),
     };
 }
 
@@ -400,6 +428,7 @@ describe("launch: a proposal unit", () => {
                 }),
                 pullRequests: () => read.pullRequests,
                 openspec: read.openspec,
+                git: read.git,
                 state,
                 home,
             },
@@ -546,7 +575,14 @@ describe("Proposal prerequisites", () => {
         expect(context[WORKFLOW_KEY]).toBe(SKILL);
         expect(JSON.parse(context[CONTEXT_KEY] ?? "")).toEqual(FULL);
         expect(JSON.parse(context[PULL_REQUEST_KEY] ?? "")).toEqual(PULL_REQUEST);
-        expect(calls).toEqual(["openspec --version", "context:DOT-121", `find:${BRANCH}`]);
+        expect(calls).toEqual([
+            "openspec --version",
+            "context:DOT-121",
+            `find:${BRANCH}`,
+            "git for-each-ref",
+            "git worktree",
+            `findAny:${BRANCH}`,
+        ]);
         expect(readdirSync(repository)).toEqual([".claude", "openspec"]);
     });
 
@@ -591,6 +627,60 @@ describe("Proposal prerequisites", () => {
         expect(reasonOf(ready)).toBe(
             `cannot look up the open pull request of ${BRANCH}: gh failed: HTTP 502`,
         );
+    });
+});
+
+describe("A lagging stage label fails the proposal prerequisites", () => {
+    let origin: string;
+
+    beforeEach(() => {
+        origin = mkdtempSync(join(tmpdir(), "proposal-origin-"));
+    });
+
+    afterEach(async () => {
+        await rm(origin, { recursive: true, force: true });
+    });
+
+    // The repository back on main, with `files` committed on the task's branch, which no
+    // workspace checks out.
+    function branchAdding(files: readonly string[]): void {
+        repositoryAdding({ directory: repository, origin, branch: BRANCH }, files);
+        gitSync(["-C", repository, "checkout", "main"]);
+        provide(repository, ["skill"]);
+        install();
+    }
+
+    it("Implementation already committed: fails naming proposal and the files outside openspec/", async () => {
+        branchAdding([...changeFiles("add-login-fix"), "src/index.ts", "src/login.ts"]);
+        const before = readdirSync(repository).sort();
+
+        const ready = await proposalStage.prerequisites(env([], {}, { git: isolatedGit }));
+
+        expect(ready).toEqual({
+            ok: false,
+            reason: `the stage label proposal lags: the branch ${BRANCH} changes src/index.ts, src/login.ts, outside glossaries, ADRs and OpenSpec files`,
+        });
+        expect(readdirSync(repository).sort()).toEqual(before);
+    });
+
+    it("Earlier proposal attempt: commits only to its OpenSpec change and a draft pull request hold", async () => {
+        branchAdding(changeFiles("add-login-fix"));
+        const reads: Reads = { git: isolatedGit, pullRequest: { ok: true, value: PULL_REQUEST } };
+
+        const ready = await proposalStage.prerequisites(env([], {}, reads));
+
+        expect(ready.ok).toBe(true);
+        expect(ready.ok ? JSON.parse(ready.context[PULL_REQUEST_KEY] ?? "") : null).toEqual(
+            PULL_REQUEST,
+        );
+    });
+
+    it("holds for an ADR and a change file whose names git would quote", async () => {
+        branchAdding(["docs/adr/0015-decisión.md", "openspec/changes/add-login-fix/ñote.md"]);
+
+        const ready = await proposalStage.prerequisites(env([], {}, { git: isolatedGit }));
+
+        expect(ready.ok).toBe(true);
     });
 });
 

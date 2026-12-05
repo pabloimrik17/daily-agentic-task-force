@@ -1,10 +1,16 @@
 // Stage order in the step (spec work-selection, "Most advanced stage first").
 
-import { rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ALL_PASSED } from "../review-bots/test-fixtures.ts";
+import { grillMeStage } from "../stages/grill-me/stage.ts";
+import { SKILLS_PLUGIN } from "../stages/grill-me/prompt.ts";
+import { installHandoff, unlagged } from "../stages/test-fixtures.ts";
+import { branchFor } from "../workspace/infer.ts";
 import { stateWithWorkspace } from "../transition/test-fixtures.ts";
 import { selectStep } from "./step.ts";
 import {
@@ -416,5 +422,46 @@ describe("select: slots in a loop", () => {
         );
 
         expect(result.data.selected).toMatchObject({ id: "G-1" });
+    });
+});
+
+describe("select: a lagging stage label", () => {
+    // Both grill-me skills where the run finds them, so only the lagging label fails.
+    function grillSkills(): string {
+        const home = installHandoff(mkdtempSync(join(tmpdir(), "select-home-")), "Hand off.");
+        kept.push(home);
+        const skill = join(home, ".claude", "plugins", "cache", "mattpocock", SKILLS_PLUGIN, "1");
+        const dir = join(skill, "skills", "engineering", "grill-with-docs");
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, "SKILL.md"), "---\nname: grill-with-docs\n---\n\nGrill.\n");
+        return home;
+    }
+
+    it("reports the chosen grill-me task whose pull request is merged as stuck, with the reason", async () => {
+        vi.spyOn(grillMeStage, "prerequisites").mockRestore();
+        const task = workTask("linear", "G-1", GRILL);
+        const url = "https://github.com/demo/dotfiles/pull/12";
+        const merged = { number: 12, url, title: "Task G-1", state: "MERGED" as const };
+        const readers = unlagged(undefined, { ok: true, value: merged });
+        const calls: string[] = [];
+        const ctx = selectContext({
+            workspace,
+            calls,
+            readers: [locatedReader("linear", [task], calls)],
+            pullRequests: () => readers.pullRequests,
+            git: readers.git,
+        });
+
+        const result = await selectStep.run({ ...ctx, io: { ...ctx.io, home: grillSkills() } });
+
+        expect(result.data.selected).toBeNull();
+        expect(result.data.excluded).toMatchObject([
+            {
+                id: "G-1",
+                reason: "prerequisites",
+                detail: `the stage label grill-me lags: the pull request ${url} from ${branchFor(task)} is merged`,
+                stuck: true,
+            },
+        ]);
     });
 });
