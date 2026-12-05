@@ -676,6 +676,46 @@ describe("rexManager", () => {
             });
         });
 
+        describe("resume records", () => {
+            const [chosen] = RESUME.records;
+            const OTHER = "11111111-2222-4333-8444-555555555555";
+            const ageing = { ...chosen, chosen: false, command: ["claude", "--resume", OTHER] };
+            const idOf = async (records: unknown[]) =>
+                rexManager(
+                    block({
+                        process: RUNNING,
+                        status: status(record("idle")),
+                        resume: { records },
+                    }),
+                    AGENT,
+                ).observe(BLOCK);
+
+            it("takes the id of the chosen record, not of the first one", async () => {
+                expect(await idOf([ageing, chosen])).toMatchObject({
+                    ok: true,
+                    value: { agentSessionId: CONVERSATION },
+                });
+            });
+
+            it("has no id when the chosen record has no --resume", async () => {
+                const plain = { ...chosen, command: ["claude", "--model", "haiku"] };
+
+                expect(await idOf([ageing, plain])).toMatchObject({
+                    ok: true,
+                    value: { agentSessionId: null },
+                });
+            });
+
+            it("has no id when --resume is the last argument", async () => {
+                const last = { ...chosen, command: ["claude", "--resume"] };
+
+                expect(await idOf([last])).toMatchObject({
+                    ok: true,
+                    value: { agentSessionId: null },
+                });
+            });
+        });
+
         it("recognises Codex by its process name; it keeps no resume record", async () => {
             const blocked = record("blocked", {
                 kind: "permission",
