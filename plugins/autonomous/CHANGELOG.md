@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.12.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.11.0...autonomous--v2.12.0) (2026-12-05)
+
+
+### Features
+
+* **autonomous:** add the wrap-up stage (DOT-147) ([#147](https://github.com/pabloimrik17/daily-agentic-task-force/issues/147)) ([529a915](https://github.com/pabloimrik17/daily-agentic-task-force/commit/529a915b35b3a729ebb59d1af186af1ffd1e9eed))
+
 ## [2.11.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.10.0...autonomous--v2.11.0) (2026-12-05)
 
 
