@@ -357,14 +357,33 @@ async function read(exec: Exec, id: string): Promise<Result<Readings>> {
     if (!status.ok) {
         return status;
     }
+    const current = await recheck(exec, id, program.value, status.value);
+    if (!current.ok) {
+        return current;
+    }
     const resume = await blockCall(exec, id, "program_resume_records", parseResume);
     if (!resume.ok) {
         return resume;
     }
     return {
         ok: true,
-        value: { program: program.value, records: status.value, agentSessionId: resume.value },
+        value: { program: current.value, records: status.value, agentSessionId: resume.value },
     };
+}
+
+// A record owned by another process than the foreground one may come from an agent that
+// resumed after `process` was read, as Rex restores a terminal: the foreground is read again.
+function recheck(
+    exec: Exec,
+    id: string,
+    program: Process,
+    found: StatusRecord[],
+): Promise<Result<Process>> {
+    const pid = program.foreground?.pid;
+    const stale = found.some((record) => record.owner !== null && record.owner !== pid);
+    return stale
+        ? blockCall(exec, id, "process", parseProcess)
+        : Promise.resolve({ ok: true, value: program });
 }
 
 // The foreground program is the agent's when it is named after the configured tool or binary,
