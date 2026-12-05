@@ -382,6 +382,13 @@ stage from 1. Its record lives in the local state directory, outside every
 tracker and every workspace.
 _Avoid_: session
 
+**Session manager**:
+The tool the runner asks to open, observe and remove the terminals that agents
+run in. Rex and Agent of Empires are the two the runner supports; one is
+configured for new launches, and an attempt stays with the one that launched
+it.
+_Avoid_: multiplexer, terminal manager
+
 **Managed session**:
 A session of the session manager whose id is recorded in an attempt. The runner
 acts only on managed sessions; a session made by hand is never touched, even
