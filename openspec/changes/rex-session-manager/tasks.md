@@ -41,9 +41,9 @@
 
 ## 7. Integration
 
-- [ ] 7.1 Run `bun run typecheck`, `bun run test`, `bun run lint:eslint`, `bun run lint:oxfmt`, `bun run lint:knip` and `bun run lint:fallow`; all pass
-- [ ] 7.2 With the test stage, launch one attempt in Rex and one with `--session-manager aoe` in a sandbox state directory, reconcile both in one run and discard both; record the reports in `evidence/end-to-end.md`
-- [ ] 7.3 `openspec validate rex-session-manager --strict` passes
+- [x] 7.1 Run `bun run typecheck`, `bun run test`, `bun run lint:eslint`, `bun run lint:oxfmt`, `bun run lint:knip` and `bun run lint:fallow`; all pass
+- [x] 7.2 With the test stage, launch one attempt in Rex and one with `--session-manager aoe` in a sandbox state directory, reconcile both in one run and discard both; record the reports in `evidence/end-to-end.md`
+- [x] 7.3 `openspec validate rex-session-manager --strict` passes
 
 ## Workflow follow-up
 
