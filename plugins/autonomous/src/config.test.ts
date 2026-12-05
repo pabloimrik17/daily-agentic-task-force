@@ -54,7 +54,7 @@ const valid = () => ({
     },
     judgement: { model: "claude-sonnet-5", effort: "medium", threshold: 0.95, cap: 25, batch: 20 },
     selection: { model: "sonnet", effort: "high" },
-    sessions: { tool: "claude", profile: null, binary: null },
+    sessions: { tool: "claude", manager: "rex", profile: null, binary: null },
     workspace: { root: "/home/me/WebstormProjects" },
     naming: { model: "haiku", effort: "low" },
     runner: { grills: 1, parallel: 2, merges: 2, intervalMinutes: 10, updateCheckMinutes: 60 },
@@ -75,6 +75,7 @@ const withoutOptional = (): Record<string, unknown> => {
 
 const ALL_DEFAULTED = [
     "sessions.tool",
+    "sessions.manager",
     "sessions.profile",
     "sessions.binary",
     "workspace.root",
@@ -263,6 +264,7 @@ describe("optional blocks", () => {
         expect(result.ok && result.defaulted).toEqual(ALL_DEFAULTED);
         expect(result.ok && result.value.sessions).toEqual({
             tool: "claude",
+            manager: "rex",
             profile: null,
             binary: null,
         });
@@ -288,14 +290,51 @@ describe("optional blocks", () => {
         const result = parseConfig(input, undefined, "/home/me");
         expect(result.ok && result.value.sessions).toEqual({
             tool: "codex",
+            manager: "rex",
             profile: null,
             binary: null,
         });
         expect(result.ok && result.defaulted).toEqual(ALL_DEFAULTED.slice(1));
     });
 
+    it("Default manager: no sessions.manager takes rex and is listed as defaulted", () => {
+        const input = { ...valid(), sessions: { tool: "claude", profile: null, binary: null } };
+        const result = parseConfig(input);
+        expect(result.ok && result.value.sessions.manager).toBe("rex");
+        expect(result.ok && result.defaulted).toEqual(["sessions.manager"]);
+    });
+
+    it("accepts aoe as the session manager", () => {
+        const input = { ...valid(), sessions: { ...valid().sessions, manager: "aoe" } };
+        const result = parseConfig(input);
+        expect(result.ok && result.value.sessions.manager).toBe("aoe");
+        expect(result.ok && result.defaulted).toEqual([]);
+    });
+
+    it("rejects an unknown session manager, with its path", () => {
+        const input = { ...valid(), sessions: { ...valid().sessions, manager: "tmux" } };
+        expect(parseConfig(input)).toEqual({
+            ok: false,
+            error: `${MISMATCH}$.sessions.manager must be "rex" or "aoe"`,
+        });
+    });
+
+    it("keeps profile accepted with rex", () => {
+        const input = { ...valid(), sessions: { ...valid().sessions, profile: "work" } };
+        const result = parseConfig(input);
+        expect(result.ok && result.value.sessions).toMatchObject({
+            manager: "rex",
+            profile: "work",
+        });
+    });
+
     it("takes a block's own values for profile and binary", () => {
-        const sessions = { tool: "claude", profile: "work", binary: "/usr/local/bin/claude-w" };
+        const sessions = {
+            tool: "claude",
+            manager: "aoe",
+            profile: "work",
+            binary: "/usr/local/bin/claude-w",
+        };
         const result = parseConfig({ ...valid(), sessions });
         expect(result.ok && result.value.sessions).toEqual(sessions);
     });
@@ -370,7 +409,7 @@ describe("optional blocks", () => {
     it("takes the shipped defaults from the defaults file", () => {
         const shipped = JSON.parse(readFileSync(DEFAULTS_PATH, "utf8")) as unknown;
         expect(shipped).toEqual({
-            sessions: { tool: "claude", profile: null, binary: null },
+            sessions: { tool: "claude", manager: "rex", profile: null, binary: null },
             workspace: { root: "~/WebstormProjects" },
             naming: { model: "haiku", effort: "low" },
             runner: {
@@ -428,12 +467,12 @@ describe("optional blocks", () => {
             updateCheckMinutes: 60,
         });
         expect(result.ok && result.defaulted).toEqual([
-            ...ALL_DEFAULTED.slice(0, 6),
+            ...ALL_DEFAULTED.slice(0, 7),
             "runner.grills",
             "runner.merges",
             "runner.intervalMinutes",
             "runner.updateCheckMinutes",
-            ...ALL_DEFAULTED.slice(11),
+            ...ALL_DEFAULTED.slice(12),
         ]);
     });
 
@@ -488,7 +527,7 @@ describe("optional blocks", () => {
 
     it("uses the defaults it is given", () => {
         const defaults = {
-            sessions: { tool: "codex", profile: "p", binary: "b" },
+            sessions: { tool: "codex", manager: "aoe", profile: "p", binary: "b" },
             workspace: { root: "/srv" },
             naming: { model: "m", effort: "max" },
             runner: {
@@ -504,6 +543,7 @@ describe("optional blocks", () => {
         const result = parseConfig(withoutOptional(), defaults);
         expect(result.ok && result.value.sessions).toEqual({
             tool: "codex",
+            manager: "aoe",
             profile: "p",
             binary: "b",
         });

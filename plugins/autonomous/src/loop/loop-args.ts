@@ -6,7 +6,7 @@ import type { RunArgs } from "../args.ts";
 
 export type LoopFlags = Pick<
     RunArgs,
-    "apply" | "force" | "json" | "grills" | "parallel" | "interval"
+    "apply" | "force" | "json" | "grills" | "parallel" | "interval" | "sessionManager"
 > & { task?: RunArgs["task"] }; // a task loop's (design D8 of add-task-loop)
 
 export function loopFlags(args: LoopFlags): string[] {
@@ -21,6 +21,7 @@ export function loopFlags(args: LoopFlags): string[] {
             ["--grills", args.grills],
             ["--parallel", args.parallel],
             ["--interval", args.interval],
+            ["--session-manager", args.sessionManager],
         ] as const
     ).flatMap(([flag, value]) => (value === undefined ? [] : [[flag, String(value)]]));
     return [...switches, ...valued].flat();

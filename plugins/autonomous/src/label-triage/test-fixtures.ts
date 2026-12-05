@@ -33,7 +33,7 @@ export function config(): AutonomousConfig {
             batch: 20,
         },
         selection: { model: "sonnet", effort: "high" },
-        sessions: { tool: "claude", profile: null, binary: null },
+        sessions: { tool: "claude", manager: "aoe", profile: null, binary: null },
         workspace: { root: "/home/me/WebstormProjects" },
         naming: { model: "haiku", effort: "low" },
         runner: { grills: 1, parallel: 2, merges: 2, intervalMinutes: 10, updateCheckMinutes: 60 },

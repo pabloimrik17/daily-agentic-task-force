@@ -5,18 +5,9 @@
 import { readdir, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 
+import { comparableName } from "../comparable-name.ts";
 import { isContractLabel } from "../label-contract/contract.ts";
 import type { WorkTask } from "../select/types.ts";
-
-export function comparableName(value: string): string {
-    return value
-        .normalize("NFKD")
-        .replace(/[/_-]+/g, " ")
-        .replace(/[^a-z0-9 ]+/gi, "")
-        .replace(/\s+/g, " ")
-        .trim()
-        .toLowerCase();
-}
 
 async function hasGit(directory: string): Promise<boolean> {
     try {

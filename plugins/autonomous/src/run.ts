@@ -496,7 +496,7 @@ function runStopLoopMode(task: TaskRef | undefined, deps: MainDeps): Promise<num
 // files and signals the owner; its update check holds the run lock. With a task, it restarts that
 // task's task loop from its own directory and recorded arguments (design D8 of add-task-loop).
 function runRestartLoopMode(args: RunArgs, deps: MainDeps): Promise<number> {
-    const { apply, force, json, grills, parallel, interval, task } = args;
+    const { apply, force, json, grills, parallel, interval, sessionManager, task } = args;
     const state = resolveStateDir(deps.env);
     return restartLoop({
         state: loopDir(state, task),
@@ -506,7 +506,7 @@ function runRestartLoopMode(args: RunArgs, deps: MainDeps): Promise<number> {
         stdout: deps.stdout,
         stderr: deps.stderr,
         signal: deps.signalLoop,
-        given: { apply, force, json, grills, parallel, interval, task },
+        given: { apply, force, json, grills, parallel, interval, sessionManager, task },
         ...restartChecks(deps),
     });
 }
