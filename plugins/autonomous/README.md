@@ -3676,26 +3676,26 @@ mistyped or unknown key is still an error naming its path, so a file written
 for an earlier version keeps working unchanged. ADR 0003 records why these
 blocks have defaults while `selection` stayed required. The shipped defaults:
 
-| Key                         | Default              | Meaning                                                                                                                                             |
-| --------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sessions.manager`          | `rex`                | The [session manager](#session-managers): `rex` or `aoe`. Optional. The `--session-manager` flag replaces it for a run. Any other value is rejected |
-| `sessions.tool`             | `claude`             | The agent each session runs: `claude` or `codex`. Any other value is rejected                                                                       |
-| `sessions.profile`          | `null`               | A setting of AoE only: the profile passed to every `aoe` command; `null` leaves `aoe`'s default. Accepted and ignored with Rex                      |
-| `sessions.binary`           | `null`               | The agent binary or wrapper, passed as `--cmd-override` in AoE and run as the terminal's command in Rex; `null` uses the tool's own                 |
-| `workspace.root`            | `~/WebstormProjects` | The directory whose git repositories a task is inferred against; `~` uses `HOME`                                                                    |
-| `naming.model`              | `haiku`              | `--model` of the `claude -p` call that names a session                                                                                              |
-| `naming.effort`             | `low`                | `--effort` of that call                                                                                                                             |
-| `runner.grills`             | `1`                  | The limit of [grill slots](#slots-and-the-capacity-step): an integer of 0 or more                                                                   |
-| `runner.parallel`           | `2`                  | The limit of work slots: an integer of 0 or more                                                                                                    |
-| `runner.merges`             | `2`                  | The limit of [merge slots](#slots-and-the-capacity-step): an integer of 0 or more                                                                   |
-| `runner.intervalMinutes`    | `10`                 | The minutes between two iterations of the loop: an integer of 1 or more                                                                             |
-| `runner.updateCheckMinutes` | `60`                 | The minutes between two [update checks](#the-update-check) of the loop: an integer of 0 or more. `0` turns every update check off. No flag sets it  |
-| `review.tiers`              | S 150/5, M 600/20    | The changed lines and files a diff may have to stay in tier `S`, then `M`                                                                           |
-| `review.team`               | see below            | The reviewers each tier runs, with their model, effort and level                                                                                    |
-| `review.security`           | see below            | The path and line patterns that add the security reviewer, and its model and effort                                                                 |
-| `review.external`           | see below            | The review bots the external review waits for, its wait, its answer wait and its round limit                                                        |
-| `merge.method`              | `squash`             | How the ready to merge stage merges a pull request: `squash`, `merge` or `rebase`                                                                   |
-| `merge.askAgainIterations`  | `10`                 | The iterations of the loop a task waits after the answer `Later` before it is asked again: an integer of 1 or more                                  |
+| Key                         | Default              | Meaning                                                                                                                                                       |
+| --------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sessions.manager`          | `rex`                | The [session manager](#session-managers): `rex` or `aoe`. Optional. The `--session-manager` flag replaces it for a run. Any other value is rejected           |
+| `sessions.tool`             | `claude`             | The agent each session runs: `claude` or `codex`. Any other value is rejected                                                                                 |
+| `sessions.profile`          | `null`               | A setting of AoE only: the profile passed to every `aoe` command; `null` leaves `aoe`'s default. Accepted and ignored with Rex                                |
+| `sessions.binary`           | `null`               | The agent binary or wrapper, passed as `--cmd-override` in AoE and run as the terminal's command in Rex (`~` is expanded in both); `null` uses the tool's own |
+| `workspace.root`            | `~/WebstormProjects` | The directory whose git repositories a task is inferred against; `~` uses `HOME`                                                                              |
+| `naming.model`              | `haiku`              | `--model` of the `claude -p` call that names a session                                                                                                        |
+| `naming.effort`             | `low`                | `--effort` of that call                                                                                                                                       |
+| `runner.grills`             | `1`                  | The limit of [grill slots](#slots-and-the-capacity-step): an integer of 0 or more                                                                             |
+| `runner.parallel`           | `2`                  | The limit of work slots: an integer of 0 or more                                                                                                              |
+| `runner.merges`             | `2`                  | The limit of [merge slots](#slots-and-the-capacity-step): an integer of 0 or more                                                                             |
+| `runner.intervalMinutes`    | `10`                 | The minutes between two iterations of the loop: an integer of 1 or more                                                                                       |
+| `runner.updateCheckMinutes` | `60`                 | The minutes between two [update checks](#the-update-check) of the loop: an integer of 0 or more. `0` turns every update check off. No flag sets it            |
+| `review.tiers`              | S 150/5, M 600/20    | The changed lines and files a diff may have to stay in tier `S`, then `M`                                                                                     |
+| `review.team`               | see below            | The reviewers each tier runs, with their model, effort and level                                                                                              |
+| `review.security`           | see below            | The path and line patterns that add the security reviewer, and its model and effort                                                                           |
+| `review.external`           | see below            | The review bots the external review waits for, its wait, its answer wait and its round limit                                                                  |
+| `merge.method`              | `squash`             | How the ready to merge stage merges a pull request: `squash`, `merge` or `rebase`                                                                             |
+| `merge.askAgainIterations`  | `10`                 | The iterations of the loop a task waits after the answer `Later` before it is asked again: an integer of 1 or more                                            |
 
 When a run used a default, the text report's header gains a third line,
 `defaults: sessions.manager, sessions.tool, naming.model`, listing the dotted keys in the order

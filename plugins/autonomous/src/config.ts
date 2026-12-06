@@ -416,7 +416,7 @@ function mergeConfig(entry: Json, path: string): MergeConfig {
     };
 }
 
-function expandHome(value: string, home: string): string {
+export function expandHome(value: string, home: string): string {
     if (value === "~") {
         return home;
     }

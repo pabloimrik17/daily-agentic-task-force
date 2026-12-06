@@ -2,9 +2,11 @@
 // holding one terminal, identified by the terminal's block id.
 // Every error names the rex command that failed.
 
+import { homedir } from "node:os";
 import { basename } from "node:path";
 
 import { comparableName, humanise } from "../comparable-name.ts";
+import { expandHome } from "../config.ts";
 import { type Exec, execCommand } from "../exec.ts";
 import { run, runJson } from "../label-triage/trackers/cli-json.ts";
 import { sleep, type Wait } from "../loop/signals.ts";
@@ -153,8 +155,10 @@ async function placement(exec: Exec, project: string): Promise<Result<string>> {
     return { ok: true, value: pickSession(listed.value, project)?.label ?? humanise(project) };
 }
 
+// Rex runs the command without a shell, so a `~` in the binary is expanded here, as AoE's shell does.
 function command(spec: SessionSpec): string[] {
-    return [spec.binary ?? spec.tool, ...TRUST[spec.tool], ...spec.args, spec.instruction];
+    const binary = spec.binary === null ? spec.tool : expandHome(spec.binary, homedir());
+    return [binary, ...TRUST[spec.tool], ...spec.args, spec.instruction];
 }
 
 // One terminal labelled with the attempt id, running the agent as an argument list (never a
