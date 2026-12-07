@@ -1,8 +1,9 @@
 // Spec obsolescence-check, "A lagging stage label" and "A lagging stage label makes the task
 // stuck"; design D6. A task in `grill-me` or `proposal` whose branch, workspace or pull request
 // already holds later work fails its prerequisites. The reads stop at the first finding: the
-// branch, read locally; the workspace checked out on it, when it still exists; then the pull
-// request, read through gh so one pushed from another machine is seen too.
+// branch, read locally after a `git fetch origin <default branch>` that updates `origin/<default
+// branch>`, so the check needs the network; the workspace checked out on it, when it still
+// exists; then the pull request, read through gh so one pushed from another machine is seen too.
 
 import type { Exec } from "../exec.ts";
 import type { ReadResult, StageContext, StageEnv } from "../stages/stage.ts";

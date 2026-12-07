@@ -4661,8 +4661,9 @@ A person releases a stuck task by removing what excludes it:
   past its label. The reason reads `the stage label <stage> lags:` and names the
   files, or the pull request and its state. Correct the label (see
   [The label contract](#the-label-contract)), or remove the stray file. Commits
-  count from where the branch leaves the default branch. A task with no branch
-  and no workspace does not lag.
+  count from where the branch leaves the default branch, and the check first
+  runs `git fetch origin <default branch>`, which needs the network and updates
+  `origin/<default branch>`. A task with no branch and no workspace does not lag.
 - **Unreadable prerequisites:** fix the read the reason names (a tracker, `gh`,
   git, a file). The task comes back by itself in the next iteration.
 - **Retained attempt:** discard it with `--apply --discard` (see
