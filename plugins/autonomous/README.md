@@ -5752,7 +5752,9 @@ its grill opens with the stage summary. If persist mode or return mode exits
 non-zero, the agent runs it once more; if it fails again, it ends without a
 result marker and runs no other mode, and tells the human for an `HITL` task.
 Reconcile then retains the attempt, so the task is a stuck task until a person
-reruns return mode or discards the attempt. The quick look only counts work
+finishes persist mode and then reruns return mode, or discards the attempt.
+Return mode needs the persistence receipt, so rerunning it alone fails when
+both persist calls failed before creating one. The quick look only counts work
 since the last definition, so a task the grill kept is not returned again for
 the same evidence.
 
