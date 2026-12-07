@@ -3685,8 +3685,8 @@ blocks have defaults while `selection` stayed required. The shipped defaults:
 
 | Key                         | Default              | Meaning                                                                                                                                                       |
 | --------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sessions.manager`          | `rex`                | The [session manager](#session-managers): `rex` or `aoe`. Optional. The `--session-manager` flag replaces it for a run. Any other value is rejected           |
 | `sessions.tool`             | `claude`             | The agent each session runs: `claude` or `codex`. Any other value is rejected                                                                                 |
+| `sessions.manager`          | `rex`                | The [session manager](#session-managers): `rex` or `aoe`. Optional. The `--session-manager` flag replaces it for a run. Any other value is rejected           |
 | `sessions.profile`          | `null`               | A setting of AoE only: the profile passed to every `aoe` command; `null` leaves `aoe`'s default. Accepted and ignored with Rex                                |
 | `sessions.binary`           | `null`               | The agent binary or wrapper, passed as `--cmd-override` in AoE and run as the terminal's command in Rex (`~` is expanded in both); `null` uses the tool's own |
 | `workspace.root`            | `~/WebstormProjects` | The directory whose git repositories a task is inferred against; `~` uses `HOME`                                                                              |
@@ -3705,7 +3705,7 @@ blocks have defaults while `selection` stayed required. The shipped defaults:
 | `merge.askAgainIterations`  | `10`                 | The iterations of the loop a task waits after the answer `Later` before it is asked again: an integer of 1 or more                                            |
 
 When a run used a default, the text report's header gains a third line,
-`defaults: sessions.manager, sessions.tool, naming.model`, listing the dotted keys in the order
+`defaults: sessions.tool, sessions.manager, naming.model`, listing the dotted keys in the order
 of the table; with `--json` the report holds `config.defaulted`, the same list.
 A run whose configuration sets every key shows neither.
 
