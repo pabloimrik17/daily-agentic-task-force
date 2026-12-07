@@ -321,9 +321,30 @@ describe("grill-me prerequisites", () => {
 
     it("reads no branch or pull request when a skill is missing", async () => {
         install({ "engineering/grill-with-docs": GRILL_BODY });
-        const env = stageEnv({ tool: "claude", home });
+        const base = stageEnv({ tool: "claude", home });
+        let reads = 0;
+        const git = () => {
+            reads += 1;
+            return Promise.reject(new Error("a missing skill reads no git"));
+        };
+        const env = stageEnv({
+            tool: "claude",
+            home,
+            readers: {
+                ...base.readers,
+                git,
+                context: {
+                    ...base.readers.context,
+                    read: (...args) => {
+                        reads += 1;
+                        return base.readers.context.read(...args);
+                    },
+                },
+            },
+        });
 
         expect(await grillMeStage.prerequisites(env)).toMatchObject({ ok: false });
+        expect(reads).toBe(0);
     });
 });
 
