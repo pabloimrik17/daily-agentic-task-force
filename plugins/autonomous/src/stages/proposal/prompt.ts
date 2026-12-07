@@ -165,7 +165,7 @@ function checkSection(paths: Paths, context: StageContext): Section {
             "",
             "What the session does with the outcome:",
             "",
-            "- **Still holds:** prepare the proposal as usual. The stage summary and the logbook entry's `### Proposal` section each say, in one sentence, what the check looked at and what it found.",
+            "- **Still holds:** prepare the proposal as usual. Then write exactly one sentence on the check, never more, that names what the check looked at and what it found, in this form: `The obsolescence check looked at <what it looked at> and found <what it found>.` Put that one sentence in the stage summary and in the logbook entry's `### Proposal` section.",
             "- **Obsolete or drifted:** prepare no proposal, whatever the task's autonomy, and ask the human nothing. Return the task to the grill, in this order, and never skip or reorder a step:",
             "",
             ...returnSteps(paths),
