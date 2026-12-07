@@ -179,8 +179,18 @@ async function confirmComment({
 
 // A task someone already closed is not closed again, whichever way they closed it.
 async function closeTask(closing: Closing): Promise<string | null> {
-    const { request, record, tracker, task, report } = closing;
-    if (task.closed) {
+    const { request, record, tracker, report } = closing;
+    const read = await tracker.readTask(record.task.id);
+    if (!read.ok) {
+        return read.error;
+    }
+    closing.task = read.value;
+    report.task = taskOf(read.value);
+    const refused = refuseTask(closing);
+    if (refused !== null) {
+        return refused;
+    }
+    if (read.value.closed) {
         report.closed = { written: "already-closed", readBack: true };
         return null;
     }
