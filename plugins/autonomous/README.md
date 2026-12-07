@@ -5596,13 +5596,13 @@ repository and before it writes anything. The first failure makes the step
 - The task's context is read (see below). A read that fails names its command.
 - The open pull request of the workspace's branch is looked up. The lookup
   failing names the branch and the error.
+- The task's last definition is read from the context already read (see
+  [The obsolescence check in proposal](#the-obsolescence-check-in-proposal)).
+  A failure names the task's creation time.
 - The task's [stage label does not lag](GLOSSARY.md), as
   [Stuck tasks](#stuck-tasks) defines it. The reason names `proposal` and what
   was found. Commits that change only the task's OpenSpec change, and a draft
   pull request, do not lag: an attempt can continue the change.
-- The task's last definition is read (see
-  [The obsolescence check in proposal](#the-obsolescence-check-in-proposal)).
-  A comment read that fails names its command.
 
 The stage's context carries the `handoff` skill's body, the propose workflow's
 name as the prompt writes it (`/openspec-propose` or `/opsx:propose`), the
