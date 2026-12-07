@@ -173,6 +173,9 @@ records why a task for after the merge stays an ordinary checkbox.
   managed sessions. The Rex server must already be running before the runner
   launches or observes Rex attempts: the runner never starts one. See
   [Session managers](#session-managers).
+  [The state in Rex](#the-state-in-rex) is read from the program status the agent
+  reports, verified with Claude Code 2.1.337 and Codex 0.173.0; an agent that
+  reports none keeps the attempt busy while its session is open.
 - `aoe` (Agent of Empires) on `PATH`, verified against 1.14.0, only for a user
   who keeps `"manager": "aoe"`, runs with `--session-manager aoe`, or still has
   attempts opened in it. It does the same for the sessions of that manager.
