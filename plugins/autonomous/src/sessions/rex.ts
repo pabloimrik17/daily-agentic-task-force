@@ -140,10 +140,13 @@ function listSessions(exec: Exec): Promise<Result<RexSession[]>> {
 // The first session, in Rex's own order, whose label matches the project's name or the
 // humanised name an earlier launch created it with (`someNewRepo` -> "Some new repo").
 function pickSession(sessions: readonly RexSession[], project: string): Labelled | undefined {
-    const targets = [comparableName(project), comparableName(humanise(project))];
+    const names = [project, humanise(project)];
+    // A name with no ASCII letter or digit normalises to "", and so would any other such label.
+    const targets = names.map((name) => comparableName(name)).filter((target) => target !== "");
     return sessions.find(
         (session): session is Labelled =>
-            session.label !== null && targets.includes(comparableName(session.label)),
+            session.label !== null &&
+            (names.includes(session.label) || targets.includes(comparableName(session.label))),
     );
 }
 
