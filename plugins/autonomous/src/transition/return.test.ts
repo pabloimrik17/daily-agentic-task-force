@@ -1,4 +1,4 @@
-import { existsSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, rmSync } from "node:fs";
 
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -13,7 +13,9 @@ import {
 import { record, tempState } from "../attempts/test-fixtures.ts";
 import type { Source } from "../config.ts";
 import { config, task, trackers } from "../label-triage/test-fixtures.ts";
+import { READ_BACK_MISMATCH } from "../label-triage/write.ts";
 import type { Trackers } from "../label-triage/trackers/tracker.ts";
+import { READ_BACK_DELAYS_MS } from "../read-back.ts";
 import { exitCodeFor } from "../report.ts";
 import {
     renderReturnJson,
@@ -185,6 +187,78 @@ describe("Return mode", () => {
             "linear issue update DOT-121: network down; proposal may remain beside grill-me, running return mode again completes the return",
         ]);
         expect(existsSync(transitionedPath(attemptDir(arranged.state, ATTEMPT)))).toBe(false);
+    });
+
+    it("an addition that fails says that proposal was not removed, and removes nothing", async () => {
+        const arranged = await arrange(["personal", "AFK", "proposal"]);
+        arranged.fakes = trackers(
+            arranged.calls,
+            { linear: [task("linear", "DOT-121", ["personal", "AFK", "proposal"])] },
+            { linear: { addLabelError: "linear issue update DOT-121: network down" } },
+        );
+        const report = await run(arranged);
+        expect(exitCodeFor(report.outcome)).toBe(3);
+        expect(report.reasons).toEqual([
+            "linear issue update DOT-121: network down; proposal was not removed",
+        ]);
+        expect(arranged.calls).not.toContain("linear:removeLabel:DOT-121:proposal");
+        expect(await labelsOf(arranged)).toEqual(["personal", "AFK", "proposal"]);
+        expect(existsSync(transitionedPath(attemptDir(arranged.state, ATTEMPT)))).toBe(false);
+    });
+
+    it("an addition that never shows in the read-back is read again, then removes nothing", async () => {
+        const arranged = await arrange(["personal", "AFK", "proposal"]);
+        arranged.fakes.linear = {
+            ...arranged.fakes.linear,
+            addLabel: () => Promise.resolve({ ok: true, value: undefined }),
+        };
+        const waits: number[] = [];
+        const report = await runReturn(
+            ATTEMPT,
+            {
+                config: config(),
+                trackers: arranged.fakes,
+                state: arranged.state,
+                now: () => AT,
+                wait: (ms) => {
+                    waits.push(ms);
+                    return Promise.resolve();
+                },
+            },
+            STARTED,
+        );
+        expect(exitCodeFor(report.outcome)).toBe(3);
+        expect(report.reasons).toHaveLength(1);
+        expect(report.reasons[0]).toContain(READ_BACK_MISMATCH);
+        expect(report.reasons[0]).toContain(
+            "before [personal, AFK, proposal], expected [personal, AFK, proposal, grill-me] → after [personal, AFK, proposal]",
+        );
+        expect(report.reasons[0]).toMatch(/; proposal was not removed$/);
+        expect(waits).toEqual([...READ_BACK_DELAYS_MS]);
+        expect(arranged.calls).not.toContain("linear:removeLabel:DOT-121:proposal");
+        expect(existsSync(transitionedPath(attemptDir(arranged.state, ATTEMPT)))).toBe(false);
+    });
+
+    it("a record that cannot be written still returns the task, with the failure in the reasons", async () => {
+        const arranged = await arrange(["personal", "AFK", "proposal"]);
+        const dir = attemptDir(arranged.state, ATTEMPT);
+        chmodSync(dir, 0o500);
+        try {
+            const report = await run(arranged);
+            expect(report.outcome).toBe("advance");
+            expect(exitCodeFor(report.outcome)).toBe(0);
+            expect(report.task?.labels).toEqual(["personal", "AFK", "grill-me"]);
+            expect(await labelsOf(arranged)).toEqual(["personal", "AFK", "grill-me"]);
+            expect(report.reasons).toHaveLength(1);
+            expect(report.reasons[0]).toContain(
+                `the task was returned, but its transition record could not be written in ${dir}: `,
+            );
+            expect(renderReturnText(report)).toContain("returned: proposal → grill-me");
+            expect(renderReturnText(report)).toContain("reasons:");
+            expect(existsSync(transitionedPath(dir))).toBe(false);
+        } finally {
+            chmodSync(dir, 0o700);
+        }
     });
 
     it("a missing grill-me label in a tracker that creates labels writes nothing", async () => {
