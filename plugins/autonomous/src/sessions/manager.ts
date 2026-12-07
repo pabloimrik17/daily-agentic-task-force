@@ -44,7 +44,7 @@ export interface SessionQuery {
 
 export interface SessionManager {
     placement(project: string): Promise<Result<string>>; // the group the session would land in; read-only
-    create(spec: SessionSpec): Promise<Result<{ id: string; group: string }>>; // created, not started
+    create(spec: SessionSpec): Promise<Result<{ id: string; group: string }>>; // in Rex the agent already starts here
     start(id: string): Promise<Result<void>>;
     observe(id: string): Promise<Result<Observed>>; // a missing session is `gone`, not an error
     find(query: SessionQuery): Promise<Result<ListedSession[]>>; // recovery candidates, already narrowed

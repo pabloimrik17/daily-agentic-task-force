@@ -8393,18 +8393,20 @@ implementation; the session contract has two, Rex and Agent of Empires (see
 [Session managers](#session-managers)). Replacing one touches one module and its
 tests, not the steps or the stages.
 
-**`SessionManager`.** It creates a session without starting it, starts it,
-observes it (reduced to `open`, `exited` or `gone`, with whether it needs a
-person and whether it is busy), finds the sessions that are candidates for a
-`pending` attempt (only to recover it), names the group the session goes to,
-captures the session's last lines, and removes it permanently with the worktree
-kept. A session is identified by the id its manager gives it, confirmed by
-reading the session back; the title never identifies one. The tool is `claude`
-or `codex`; any other `sessions.tool` is rejected by the configuration. In AoE,
-`aoe add` runs with `--trust-hooks`: it trusts the workspace's hooks and project
-MCP servers, so it never stops at AoE's trust prompt. Rex has its own
-arrangement (see [Trust of the workspace](#trust-of-the-workspace)). Either way
-the session runs without the permission bypass.
+**`SessionManager`.** It creates a session and starts it, as two separate
+operations: in Rex, `create` already starts the agent, and `start` confirms the
+terminal and waits for it. It also observes a session (reduced to `open`,
+`exited` or `gone`, with whether it needs a person and whether it is busy),
+finds the sessions that are candidates for a `pending` attempt (only to recover
+it), names the group the session goes to, captures the session's last lines,
+and removes it permanently with the worktree kept. A session is identified by
+the id its manager gives it, confirmed by reading the session back; the title
+never identifies one. The tool is `claude` or `codex`; any other
+`sessions.tool` is rejected by the configuration. In AoE, `aoe add` runs with
+`--trust-hooks`: it trusts the workspace's hooks and project MCP servers, so it
+never stops at AoE's trust prompt. Rex has its own arrangement (see [Trust of
+the workspace](#trust-of-the-workspace)). Either way the session runs without
+the permission bypass.
 
 **`WorkspaceManager`.** It prepares a worktree for a repository and a branch,
 and says whether it created it, and it releases one. worktrunk, through `wt`,
