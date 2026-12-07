@@ -1160,9 +1160,10 @@ person must act on before loops move to it. A release that needs nothing
 declares nothing.
 
 A release declares holds in `plugins/autonomous/update-holds.json`. The release
-that adds the [QA stage](#the-qa-stage) declared one, and the one
-that adds the [wrap-up stage](#the-wrap-up-stage) declares another,
-`wrap-up-stage`:
+that adds the [QA stage](#the-qa-stage) declared one, the one
+that adds the [wrap-up stage](#the-wrap-up-stage) declared another,
+`wrap-up-stage`, and the one that makes Rex the default [session
+manager](#session-managers) declares `rex-session-manager`:
 
 ```json
 {
@@ -1174,6 +1175,10 @@ that adds the [wrap-up stage](#the-wrap-up-stage) declares another,
         {
             "id": "wrap-up-stage",
             "reason": "Wrap-up starts on the tasks already labelled wrap-up: it merges the default branch into their branches, archives their changes and resolves their threads"
+        },
+        {
+            "id": "rex-session-manager",
+            "reason": "New sessions open in Rex instead of Agent of Empires: have rex installed with its server running and Claude Code trusting workspace.root, or set sessions.manager to aoe"
         }
     ]
 }
@@ -8542,6 +8547,11 @@ changes to Rex. Keep `aoe` installed until they are finalised or discarded; with
 it gone, each reconcile reports the failed command for them and leaves them as
 they are. `"manager": "aoe"` under `sessions`, or `--session-manager aoe`, keeps
 the old behaviour for new launches. Attempts opened in Rex stay in Rex.
+
+The change of default ships as a minor release, with the update hold
+`rex-session-manager` (see [Update holds](#update-holds)). Its reason reads:
+"New sessions open in Rex instead of Agent of Empires: have rex installed with its server running and Claude Code trusting workspace.root, or set sessions.manager to aoe". The loop
+does not move to the release until a person accepts the hold on that machine.
 
 ## The quota gate
 

@@ -53,4 +53,21 @@ describe("the shipped update holds", () => {
         );
         expect(pending.map((hold) => hold.id)).toContain("wrap-up-stage");
     });
+
+    it("declares the rex-session-manager hold with its reason", async () => {
+        const declared = await readDeclaredHolds(PLUGIN_ROOT);
+        expect(declared.map((hold) => hold.id)).not.toContain(UNREADABLE_HOLD_ID);
+        expect(declared).toContainEqual({
+            id: "rex-session-manager",
+            reason: "New sessions open in Rex instead of Agent of Empires: have rex installed with its server running and Claude Code trusting workspace.root, or set sessions.manager to aoe",
+        });
+    });
+
+    it("leaves the rex-session-manager hold pending on a fresh state directory", async () => {
+        const pending = pendingHolds(
+            await readDeclaredHolds(PLUGIN_ROOT),
+            await readAcceptedHolds(state),
+        );
+        expect(pending.map((hold) => hold.id)).toContain("rex-session-manager");
+    });
 });
