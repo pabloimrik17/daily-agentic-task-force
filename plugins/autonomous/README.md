@@ -170,7 +170,9 @@ records why a task for after the merge stays an ordinary checkbox.
   [Code review prerequisites](#code-review-prerequisites)).
 - `rex` on `PATH`, verified against Rex 1.0.1 (API revision 31), when the
   session manager is Rex, the default. It creates, observes and removes the
-  managed sessions. See [Session managers](#session-managers).
+  managed sessions. The Rex server must already be running before the runner
+  launches or observes Rex attempts: the runner never starts one. See
+  [Session managers](#session-managers).
 - `aoe` (Agent of Empires) on `PATH`, verified against 1.14.0, only for a user
   who keeps `"manager": "aoe"`, runs with `--session-manager aoe`, or still has
   attempts opened in it. It does the same for the sessions of that manager.
