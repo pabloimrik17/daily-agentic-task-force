@@ -262,7 +262,7 @@ describe("A lagging stage label", () => {
 });
 
 describe("A lagging stage label makes the task stuck", () => {
-    it("DOT-179's case: an implementation committed on the branch fails naming proposal and every file found", async () => {
+    it("DOT-179's case: an implementation committed on the branch fails naming proposal and the files found", async () => {
         const committed = [
             "src/a.ts",
             "src/b.ts",
