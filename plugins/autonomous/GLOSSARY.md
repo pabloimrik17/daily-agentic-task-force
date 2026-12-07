@@ -57,7 +57,9 @@ _Avoid_: relevance check, staleness check, revalidation, cancel stage
 
 **Quick look**:
 The part of the obsolescence check that every task gets: whether it is already
-done, or covered by something done since its last definition.
+done, or covered by something done since its last definition. When a grill set
+that definition, older work stays out; for a task never grilled, any work
+counts, including work done before the task was created.
 _Avoid_: quick check, pre-check
 
 **Full judgement**:

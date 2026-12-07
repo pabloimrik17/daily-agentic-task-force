@@ -5424,8 +5424,9 @@ command.
 The agent always takes the [quick look](GLOSSARY.md): the pull
 requests merged and the commits made in the task's repository since the last
 definition, the tasks closed in its tracker since then, and the repository's
-OpenSpec specs and archived changes. Work older than the last definition does
-not count. Above the threshold it also makes the [full
+OpenSpec specs and archived changes. Work older than the last definition stays
+out only when a grill set that definition. For a task never grilled, any
+work counts, including work done before the task was created. Above the threshold it also makes the [full
 judgement](GLOSSARY.md): whether the task still fits where the
 work is going, read from the specs, ADRs and glossaries, the decisions recorded
 since the last definition, and the state of the task's parent and siblings.
@@ -5754,9 +5755,10 @@ result marker and runs no other mode, and tells the human for an `HITL` task.
 Reconcile then retains the attempt, so the task is a stuck task until a person
 finishes persist mode and then reruns return mode, or discards the attempt.
 Return mode needs the persistence receipt, so rerunning it alone fails when
-both persist calls failed before creating one. The quick look only counts work
-since the last definition, so a task the grill kept is not returned again for
-the same evidence.
+both persist calls failed before creating one. When a grill set the last definition,
+the quick look only counts work since then, so a task the grill kept is not
+returned again for the same evidence. For a task never grilled, any work
+counts.
 
 ### A blocked AFK agent
 
