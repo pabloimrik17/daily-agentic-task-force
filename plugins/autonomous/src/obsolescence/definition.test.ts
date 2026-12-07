@@ -111,6 +111,32 @@ describe("The last definition", () => {
         });
     });
 
+    it("Returned task: reads the return's reason for the grill, not the proposal's", async () => {
+        const returned = summary(PROPOSAL(1), "2026-11-28T10:00:00Z");
+        const read = task(
+            "2026-08-24T00:00:00Z",
+            summary(GRILL(1), "2026-11-15T10:00:00Z"),
+            returned,
+        );
+        const reading = stageEnv({
+            readers: {
+                ...stageEnv().readers,
+                context: {
+                    source: "linear",
+                    read: () => Promise.resolve({ ok: true, value: read }),
+                },
+            },
+            obsolescence: { config: { fullJudgementAfterDays: 30 }, now: NOW },
+        });
+
+        const found = await readObsolescence(reading);
+
+        expect(found.ok ? Object.keys(found.value).sort() : found).toEqual([
+            LAST_DEFINITION_KEY,
+            RETURN_REASON_KEY,
+        ]);
+    });
+
     it("is unreadable when a stage summary or the task cannot be dated", () => {
         expect(
             obsolescenceContext(
