@@ -1183,7 +1183,7 @@ manager](#session-managers) declares `rex-session-manager`:
         },
         {
             "id": "rex-session-manager",
-            "reason": "New sessions open in Rex instead of Agent of Empires: have rex installed with its server running and Claude Code trusting workspace.root, or set sessions.manager to aoe"
+            "reason": "New sessions open in Rex instead of Agent of Empires: have rex installed with its server running and Claude Code trusting workspace.root, or, to keep Agent of Empires, stop every loop, set sessions.manager to aoe, then start again and accept"
         }
     ]
 }
@@ -8557,8 +8557,12 @@ the old behaviour for new launches. Attempts opened in Rex stay in Rex.
 
 The change of default ships as a minor release, with the update hold
 `rex-session-manager` (see [Update holds](#update-holds)). Its reason reads:
-"New sessions open in Rex instead of Agent of Empires: have rex installed with its server running and Claude Code trusting workspace.root, or set sessions.manager to aoe". The loop
-does not move to the release until a person accepts the hold on that machine.
+"New sessions open in Rex instead of Agent of Empires: have rex installed with its server running and Claude Code trusting workspace.root, or, to keep Agent of Empires, stop every loop, set sessions.manager to aoe, then start again and accept". The loop
+does not move to the release until a person accepts the hold on that machine. A
+version from before this release does not know `sessions.manager` and rejects a
+configuration that sets it, and a held loop still runs that version: stop every
+loop before setting the key, then start it with `/autonomous:loop --apply`, which
+asks the hold.
 
 ## The quota gate
 
