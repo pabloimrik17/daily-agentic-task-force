@@ -16,7 +16,7 @@ What exists today:
 - `linear issue view --json` gives no creation time and no `state.type`; the per-issue `linear api` query in `context/linear.ts` can ask for `createdAt`. Linear's comment read refuses more than one page (`label-triage/trackers/linear.ts`).
 - The transition table (`TRANSITIONS`) is keyed by the stage a task leaves. Transition mode records its answer in the attempt's `transition.json`, which the logbook header reads.
 - Optional configuration blocks take shipped defaults key by key (ADR 0003, `config.ts`, `config.defaults.json`).
-- `add-wrap-up-stage` is in flight. Among others, it renames "The eight transitions" in label-contract, and modifies "Expected stage", "Transition answers", "Persist mode" and "Persist preconditions" in autonomous-run and "Next stage of a task" in work-selection. None of them is a requirement this change modifies.
+- `add-wrap-up-stage` is archived (merged to main on 2026-12-05). Among others, it renamed "The eight transitions" in label-contract to "The nine transitions", and modified "Expected stage", "Transition answers", "Persist mode" and "Persist preconditions" in autonomous-run and "Next stage of a task" in work-selection. None of them is a requirement this change modifies.
 
 ## Goals / Non-Goals
 
@@ -24,7 +24,7 @@ What exists today:
 
 - Keep everything deterministic in code: the last definition, whether the full judgement applies, the lagging stage label, and every tracker write. The agent only judges what needs reading and reasoning.
 - Leave the grill's and the proposal's normal path unchanged when the check finds a task still holding, apart from one sentence in proposal's stage summary and logbook entry.
-- Touch no requirement that `add-wrap-up-stage` modifies, so both changes archive in either order.
+- Touch no requirement that `add-wrap-up-stage` modified, so this change archives without a rebase of those requirements.
 
 **Non-Goals:**
 
@@ -69,7 +69,7 @@ When the task was never grilled, its last definition is its creation time and no
 `--apply --return <attempt-id>` sits beside transition mode, not inside it:
 
 - Transition mode means "leave forward, after the answer or guards that stage needs".
-- `add-wrap-up-stage` is changing transition mode's "Expected stage" and answer rules.
+- `add-wrap-up-stage` changed transition mode's "Expected stage" and answer rules.
 
 Return mode:
 
@@ -120,9 +120,9 @@ The check runs in the prerequisites of both stages, so a task launched by hand i
 
 Proposal's existing blocked path stays for a definition that contradicts itself, or a proposal the agent cannot write soundly: the task keeps `proposal` and a person reads why. Drift is a definition that contradicts where the repository has gone since, with evidence from after its last definition, and it returns the task to the grill. After a drift return and a new grill, the next proposal attempt finds the earlier change in the workspace and continues it, updating it to the new definition, as "A new attempt continues the work" already says.
 
-### D9. Spec placement avoids the in-flight change
+### D9. Spec placement leaves the modified requirements alone
 
-- **The return.** It is an ADDED requirement in label-contract, worded as "besides the transitions that move a task forward". "The eight transitions" stays as it is, because `add-wrap-up-stage` renames it to nine; whichever archives second needs no rebase of that requirement. The glossary already calls the return a transition, and a later cleanup can fold the count.
+- **The return.** It is an ADDED requirement in label-contract, worded as "besides the transitions that move a task forward". "The nine transitions" stays as it is, so this change needs no rebase of a requirement `add-wrap-up-stage` renamed. The glossary already calls the return a transition, and a later cleanup can fold the count.
 - **The lagging check in proposal.** It is an ADDED requirement. "Proposal prerequisites" is 476 characters long, so adding the check would push it past the 500-character limit, and a MODIFIED block must not be trimmed to make room.
 - **The lagging check in grill-me.** "Grill-me prerequisites" has room, so it is MODIFIED there.
 
@@ -133,10 +133,10 @@ Proposal's existing blocked path stays for a definition that contradicts itself,
 - **The full judgement costs reading time on about 72 % of today's backlog,** counted by creation date; counted by last definition it is fewer. It runs inside the existing session, not a new one, and the threshold is configurable. The quick look is bounded by the window since the last definition.
 - **A task with more than one page of Linear comments cannot be read,** so its grill becomes unreadable, as its proposal already is. Paging the comment read is a separate fix.
 - **A stray untracked file in a workspace makes the task lag.** The reason names the file, and a person removes it.
-- **The main spec keeps "There SHALL be eight transitions"** next to the return after archive. A follow-up in tasks.md folds the return into that requirement once both in-flight changes are archived.
+- **The main spec keeps "There SHALL be nine transitions"** next to the return after archive. A follow-up in tasks.md folds the return into that requirement once this change is archived.
 - **A grill that commits a file outside the allowlist** would make its own task lag later. The grill-me spec already limits its commits to glossary and ADR files, so such a commit is already a violation.
 - **A Linear team without a canceled state** cannot cancel. Close mode exits 3 and names the team, nothing is closed, and the attempt is retained for a person.
-- **Merge conflicts with `add-wrap-up-stage`** in the README, `commands/run.md` and the glossary's Stage label and Transition entries. These are text-only, and whoever merges second rebases them by hand.
+- **Merge conflicts with the already merged `add-wrap-up-stage`** in the README, `commands/run.md` and the glossary's Stage label and Transition entries. These are text-only, and the branch rebases them by hand.
 
 ## Migration Plan
 

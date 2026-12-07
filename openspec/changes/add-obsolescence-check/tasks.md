@@ -70,4 +70,4 @@
 ## Workflow follow-up
 
 - Close Linear DOT-179 as done by this change once it is merged, with a link to the pull request.
-- Archive the change after review. Once both this change and `add-wrap-up-stage` are archived, fold the return into the main label-contract spec's transitions requirement (by then "The nine transitions"), so it no longer reads as exhaustive.
+- Archive the change after review. Once this change is archived, fold the return into the main label-contract spec's transitions requirement ("The nine transitions", since `add-wrap-up-stage` is already archived), so it no longer reads as exhaustive.

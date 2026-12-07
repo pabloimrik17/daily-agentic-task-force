@@ -40,5 +40,5 @@ Non-goals: a bulk sweep of the backlog (Linear DOT-196); the check in any other 
     - `args.ts`, `run.ts`, `config.ts` and `config.defaults.json`.
 - **Docs:** `plugins/autonomous/README.md`, `commands/run.md` and `config.example.json`. The glossary and ADR 0014 are already written.
 - **Trackers:** new writes, all applied by a script: closing as cancelled, and moving a task from `proposal` back to `grill-me`.
-- **In flight:** `add-wrap-up-stage` renames "The eight transitions" and modifies, among others, "Expected stage", "Persist mode" and "Persist preconditions". This change modifies none of the requirements it modifies, so the two archive independently.
+- **Archived:** `add-wrap-up-stage` merged to main on 2026-12-05. It renamed "The eight transitions" to "The nine transitions" and modified, among others, "Expected stage", "Persist mode" and "Persist preconditions". This change modifies none of those requirements.
 - **Release:** a minor `feat(autonomous)`. The new configuration is optional and has a shipped default.
