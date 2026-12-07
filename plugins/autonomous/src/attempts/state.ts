@@ -7,6 +7,7 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promise
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
+import { SESSION_MANAGER_NAMES } from "../sessions/names.ts";
 import { STAGE_IDS, type StageId } from "../stages/stage.ts";
 import {
     array,
@@ -172,7 +173,7 @@ function parseSession(session: Json, path: string): AttemptSession {
         path,
     );
     return {
-        manager: choice(session, "manager", path, ["aoe"]),
+        manager: choice(session, "manager", path, SESSION_MANAGER_NAMES),
         profile: nullableString(session, "profile", path),
         id: nullableString(session, "id", path),
         group: string(session, "group", path),
