@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.0.0...autonomous--v3.1.0) (2026-12-07)
+
+
+### Features
+
+* **autonomous:** add Rex as session manager (DOT-214) ([#154](https://github.com/pabloimrik17/daily-agentic-task-force/issues/154)) ([8cbe77a](https://github.com/pabloimrik17/daily-agentic-task-force/commit/8cbe77a4561cf5f77980d84d0e665fa14098ee58))
+
 ## [3.0.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.12.0...autonomous--v3.0.0) (2026-12-05)
 
 
