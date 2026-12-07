@@ -127,6 +127,13 @@ describe("The last definition", () => {
 });
 
 describe("The full judgement", () => {
+    it("Clock behind the tracker: counts no time passed", () => {
+        expect(definitionOf(task("2026-12-07T12:00:00Z"))).toMatchObject({
+            ageDays: 0,
+            fullJudgement: false,
+        });
+    });
+
     it("Old definition: applies at 45 days with a threshold of 30", () => {
         expect(definitionOf(task(DAYS_AGO(45)))).toMatchObject({
             ageDays: 45,
@@ -188,6 +195,16 @@ describe("The grill opens with a return's reason", () => {
             author: "demo-user",
             body: returned.body,
         });
+    });
+
+    it("is unreadable when a proposal stage summary cannot be dated", () => {
+        expect(
+            obsolescenceContext(
+                env(),
+                task("2026-08-24T00:00:00Z", grilled, summary(PROPOSAL(1), "?")),
+                "grill-me",
+            ),
+        ).toMatchObject({ ok: false, unreadable: true });
     });
 
     it("Returned as obsolete: holds the body whole, so the grill can read the evidence", () => {
