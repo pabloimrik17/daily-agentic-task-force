@@ -68,6 +68,11 @@ async function branchLag({ repository, branch, readers }: StageEnv): Promise<Fou
     if (!base.ok) {
         return unreadable(`cannot read the default branch of ${repository}: ${base.error}`);
     }
+    // The default branch moves on origin, so a stale `origin/<base>` would count its files as the branch's.
+    const fetched = await gitRead(readers.git, repository, ["fetch", "origin", base.value]);
+    if (!fetched.ok) {
+        return fetched;
+    }
     const range = `origin/${base.value}...${ref}`;
     const diff = await gitRead(readers.git, repository, [
         "diff",
