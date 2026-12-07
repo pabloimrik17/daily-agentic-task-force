@@ -40,6 +40,8 @@ interface Facts {
     draft?: boolean;
     failing?: string; // the git subcommand that fails
     findAny?: Result<null>; // a failing pull request lookup
+    defaultBranch?: Result<string>; // a failing default branch read
+    state?: Result<PullRequestState>; // a failing pull request state read
 }
 
 const ok = (stdout: string): ExecResult => ({ ok: true, stdout });
@@ -86,7 +88,7 @@ function fakePullRequests(facts: Facts, calls: string[]): PullRequests {
     const port: Partial<PullRequests> = {
         defaultBranch: () => {
             calls.push("defaultBranch");
-            return Promise.resolve({ ok: true, value: "main" });
+            return Promise.resolve(facts.defaultBranch ?? { ok: true, value: "main" });
         },
         findAny: (branch) => {
             calls.push(`findAny ${branch}`);
@@ -95,7 +97,7 @@ function fakePullRequests(facts: Facts, calls: string[]): PullRequests {
         state: (number) => {
             calls.push(`state ${number}`);
             const value = { state: "OPEN", draft: facts.draft ?? true } as PullRequestState;
-            return Promise.resolve({ ok: true, value });
+            return Promise.resolve(facts.state ?? { ok: true, value });
         },
     };
     return port as PullRequests;
@@ -297,6 +299,44 @@ describe("A lagging stage label makes the task stuck", () => {
 
         expect(found).toMatchObject({ ok: false, unreadable: true });
         expect(errorOf(found)).toContain("`git for-each-ref --format=%(refname)");
+    });
+
+    it("fails as unreadable when the default branch cannot be read, before any fetch", async () => {
+        const { calls, result } = check({
+            branch: true,
+            defaultBranch: { ok: false, error: "gh repo view failed: HTTP 502" },
+        });
+
+        expect(await result).toEqual({
+            ok: false,
+            error: `cannot read the default branch of ${REPOSITORY}: gh repo view failed: HTTP 502`,
+            unreadable: true,
+        });
+        expect(calls.some((call) => call.includes(" fetch "))).toBe(false);
+    });
+
+    it("fails as unreadable when the fetch of the default branch fails, naming the command", async () => {
+        const { calls, result } = check({ branch: true, failing: "fetch" });
+
+        expect(await result).toEqual({
+            ok: false,
+            error: `cannot run \`git fetch origin main\` in ${REPOSITORY}: git failed: fatal: bad object`,
+            unreadable: true,
+        });
+        expect(calls.some((call) => call.includes(" diff "))).toBe(false);
+    });
+
+    it("fails as unreadable when the state of the pull request cannot be read", async () => {
+        const { result } = check({
+            pullRequest: "OPEN",
+            state: { ok: false, error: "gh pr view 7 failed: HTTP 502" },
+        });
+
+        expect(await result).toEqual({
+            ok: false,
+            error: `cannot read the state of ${PULL_REQUEST.url}: gh pr view 7 failed: HTTP 502`,
+            unreadable: true,
+        });
     });
 
     it("fails as unreadable when the workspace's status cannot be read", async () => {
