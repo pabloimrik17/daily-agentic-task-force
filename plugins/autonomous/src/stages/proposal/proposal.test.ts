@@ -620,7 +620,7 @@ describe("Proposal prerequisites", () => {
         ]);
     });
 
-    it("Comments cannot be read: the prerequisites are unreadable and name the task's creation time", async () => {
+    it("An undated task: the prerequisites are unreadable and name the task's creation time", async () => {
         withOpenspec();
         install();
         const undated = { ok: true as const, value: { ...EMPTY, createdAt: "" } };
