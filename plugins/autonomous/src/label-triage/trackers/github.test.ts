@@ -526,7 +526,7 @@ describe("githubTracker", () => {
             expect(result).toEqual({ ok: true, value: undefined });
         });
 
-        it("succeeds for an issue that is already closed, as gh exits 0 on it", async () => {
+        it("succeeds whenever gh exits 0, whatever it prints", async () => {
             const exec = fakeExec(() => ({ ok: true, stdout: "already closed" }));
             const result = await githubTracker(exec, CONFIG).cancelTask(
                 "pabloimrik17/monolab#296",
