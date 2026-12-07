@@ -144,8 +144,6 @@ function constraintsSection(autonomy: Autonomy): Section {
     };
 }
 
-// Spec obsolescence-check, "An obsolete or drifted task in proposal preparation", "A failed return
-// ends blocked", "A holding task in proposal preparation" and "Only the grill closes a task".
 function returnSteps({ attempt, summary, entry }: Paths): string[] {
     return numbered([
         `Write the stage summary to \`${summary}\` (see the stage summary section): the outcome, its reason and its evidence. Then run \`/autonomous:run --apply --persist ${attempt}\`, which posts it on the task.`,

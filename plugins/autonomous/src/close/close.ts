@@ -1,8 +1,7 @@
-// Close mode (spec autonomous-run, "Close mode", "Close preconditions"; design D5 of
-// add-obsolescence-check). Only a grill closes a task, and only after the human confirms it in
-// the session. The comment goes first, so a close that fails leaves the reason on the task; a
-// rerun finds the comment by its first line, posts nothing twice and retries the close. It writes
-// one file beside the attempt record and never the record, so it takes no run lock.
+// Only a grill closes a task, and only after the human confirms it in the session. The comment
+// goes first, so a failed close leaves the reason on the task and a rerun finds the comment by its
+// first line and retries only the close. No run lock: it writes one file beside the attempt record,
+// never the record.
 
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -29,7 +28,7 @@ const STAGE = "grill-me";
 export interface CloseDeps {
     config: AutonomousConfig;
     trackers: Trackers;
-    state: string; // where the attempt is read and the comment's file is written, without the run lock
+    state: string;
 }
 
 interface Closing {
@@ -37,8 +36,8 @@ interface Closing {
     record: AttemptRecord;
     dir: string;
     tracker: Tracker;
-    task: TrackerTask; // as last read
-    commented: boolean; // the task already holds this attempt's close comment
+    task: TrackerTask;
+    commented: boolean;
     report: CloseReport;
 }
 
@@ -68,7 +67,7 @@ export async function runClose(
     return report;
 }
 
-// Spec autonomous-run, "Close preconditions": nothing is written before every one holds.
+// Nothing is written before every precondition holds.
 async function check(
     request: CloseRequest,
     deps: CloseDeps,
@@ -177,7 +176,6 @@ async function confirmComment({
     return null;
 }
 
-// A task someone already closed is not closed again, whichever way they closed it.
 async function closeTask(closing: Closing): Promise<string | null> {
     const { request, record, tracker, report } = closing;
     const read = await tracker.readTask(record.task.id);

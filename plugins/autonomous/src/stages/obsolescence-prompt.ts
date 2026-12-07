@@ -1,7 +1,5 @@
-// Spec obsolescence-check, "The check opens the grill and proposal preparation", "The quick look",
-// "The full judgement" and "Each outcome names its evidence"; design D1 and D2. The text of the
-// check the grill-me and the proposal prompts share, written from the last definition the run read
-// in code at launch, so the two stages cannot drift on what the check looks at.
+// One text for the grill-me and proposal prompts, so the two stages cannot drift on what the check
+// looks at.
 
 import {
     LAST_DEFINITION_KEY,
@@ -43,7 +41,7 @@ function judgement({ ageDays, fullJudgement, fullJudgementAfterDays }: LastDefin
 }
 
 // A grill that set the definition already weighed the work before it; a task never grilled has
-// nothing weighed, so any work counts, even work done before the task was created (design D3).
+// nothing weighed, so any work counts, even work done before the task was created.
 function olderWork(definition: LastDefinition, since: string): string {
     return definition.from === "grill"
         ? `Work done before ${since} does not make the task obsolete: the grill that set that definition already weighed it.`
@@ -56,8 +54,6 @@ function quickLook(definition: LastDefinition, since: string): string {
         : "is the task already done, or covered by other work? Look at the pull requests merged and the commits made in the task's repository, the tasks closed in its tracker, and the repository's OpenSpec specs and archived changes, whenever they were done.";
 }
 
-// What the check is: the same text in both stages, ending with the outcomes. What each stage does
-// with an outcome follows it, in the stage's own prompt.
 export function checkLines(definition: LastDefinition): string[] {
     const since = definition.at.slice(0, 10);
     return [

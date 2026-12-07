@@ -11,7 +11,6 @@ export interface Answer {
     values: string[];
 }
 
-// How close mode closes a task (spec autonomous-run, "Close mode").
 export type CloseAs = "done" | "cancelled";
 
 const CLOSE_AS: readonly CloseAs[] = ["done", "cancelled"];
@@ -48,9 +47,10 @@ export interface RunArgs {
     // Optional, so the argument sets built before return and close mode existed stay whole.
     return?: AttemptId | undefined;
     close?: AttemptId | undefined;
-    as?: CloseAs | undefined; // only with --close
-    reason?: string | undefined; // only with --close
-    link?: string | undefined; // only with --close
+    // The three below only with --close.
+    as?: CloseAs | undefined;
+    reason?: string | undefined;
+    link?: string | undefined;
 }
 
 export type ParseArgsResult = { ok: true; args: RunArgs } | { ok: false; error: string };
@@ -453,7 +453,6 @@ const publishing = (args: RunArgs) => args.publish !== undefined;
 const qaCommenting = (args: RunArgs) => args.qaComment !== undefined;
 const returning = (args: RunArgs) => args.return !== undefined;
 const closing = (args: RunArgs) => args.close !== undefined;
-// The flags only close mode takes.
 const closeFlags = (args: RunArgs) =>
     [args.as, args.reason, args.link].some((value) => value !== undefined);
 const forcing = (args: RunArgs) => args.force;

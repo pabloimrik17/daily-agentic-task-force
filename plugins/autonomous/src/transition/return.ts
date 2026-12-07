@@ -1,10 +1,6 @@
-// Return mode (spec autonomous-run, "Return mode", "Return preconditions" and "Return and close
-// reports"; spec label-contract, "The return to the grill"; design D4 of add-obsolescence-check):
-// moves the task of a `proposal` attempt back to `grill-me`. It adds `grill-me`, reads it back,
-// then removes `proposal` and reads the task back, so a return cut short leaves both labels and a
-// second run removes `proposal`. It changes no autonomy, asks nothing and emits no handoff. It
-// writes only the task's stage labels and the attempt's `transition.json`, never the record, so it
-// takes no run lock.
+// `grill-me` is added and read back before `proposal` is removed, so a return cut short leaves both
+// labels and a second run removes `proposal`. No run lock: it writes only the task's stage labels
+// and the attempt's `transition.json`, never the record.
 
 import { readOpenAttempt } from "../attempts/open.ts";
 import type { AttemptId, AttemptRecord } from "../attempts/record.ts";
@@ -36,18 +32,18 @@ interface ReturnTask {
 export interface ReturnReport {
     schema: typeof RETURN_SCHEMA;
     startedAt: string;
-    outcome: "advance" | "not-evaluable"; // advance exactly when the task carries grill-me and no proposal
+    outcome: "advance" | "not-evaluable";
     attempt: AttemptId;
-    task: ReturnTask | null; // null when the task was not read
+    task: ReturnTask | null;
     reasons: string[];
-    // Present only when the configuration failed to load, leaving nothing to read.
+    // Only when the configuration failed to load.
     config?: { path: string; error: string };
 }
 
 export interface ReturnDeps {
     config: AutonomousConfig;
     trackers: Trackers;
-    state: string; // where the attempt is read and its transition record written, without the run lock
+    state: string;
     wait?: Wait;
     now?: () => Date;
 }
@@ -56,7 +52,7 @@ interface Returning {
     tracker: Tracker;
     record: AttemptRecord;
     dir: string;
-    task: ReturnTask; // as read before any write
+    task: ReturnTask;
     wait?: Wait;
 }
 
@@ -109,7 +105,7 @@ const refused = (reason: string, task: ReturnTask | null = null): Checked => ({
     task,
 });
 
-// Spec autonomous-run, "Return preconditions": nothing is written before every one holds, so the
+// Nothing is written before every precondition holds, so the
 // reason for the return is on the task before the task moves.
 async function check(attempt: AttemptId, deps: ReturnDeps): Promise<Checked> {
     const found = await readOpenAttempt(deps.state, attempt, deps.config);
@@ -157,7 +153,6 @@ function stageProblem({ source, id, labels }: ReturnTask): string | null {
         : `${where} is in ${others.join(", ")}, not ${FROM} (labels ${list(labels)})`;
 }
 
-// The labels read back once the task carries grill-me and no proposal.
 async function moveLabels(returning: Returning): Promise<TrackerResult<string[]>> {
     const added = await addGrillMe(returning);
     if (!added.ok) {
@@ -230,7 +225,6 @@ function sameLabels(labels: readonly string[], expected: readonly string[]): boo
     return found.size === wanted.size && [...wanted].every((label) => found.has(label));
 }
 
-// Returns why the record could not be written, or null.
 async function recordReturn(dir: string, at: Date): Promise<string | null> {
     try {
         await writeTransitioned(dir, [RETURN_ANSWER], at, "agent");

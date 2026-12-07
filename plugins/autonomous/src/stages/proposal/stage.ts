@@ -17,7 +17,6 @@ import {
 import { opusHighArgs, type Stage } from "../stage.ts";
 import { proposalPrompt, WORKFLOW_KEY } from "./prompt.ts";
 
-// The last definition, from the task context the checks above already read.
 const lastDefinition: Check = (env, read) =>
     Promise.resolve(
         obsolescenceContext(
@@ -28,7 +27,7 @@ const lastDefinition: Check = (env, read) =>
     );
 
 // No open pull request is fine: the first attempt opens it. The last definition and then the
-// lagging stage label come last (spec proposal-stage, "A lagging stage label fails the proposal prerequisites").
+// lagging stage label come last.
 const CHECKS: readonly Check[] = [
     ...openspecChecks({
         stage: "proposal",
@@ -41,8 +40,7 @@ const CHECKS: readonly Check[] = [
 
 const left = leftStage("proposal");
 
-// Left forward, closed, or returned to the grill (spec proposal-stage, "Proposal completion"); a
-// returned task keeps its autonomy for the grill to confirm, so none is required here.
+// A task returned to the grill keeps its autonomy for the grill to confirm, so none is required.
 function completed(task: TrackerTask): boolean {
     const { labels } = task;
     return left(task) || (labels.includes("grill-me") && !labels.includes("proposal"));

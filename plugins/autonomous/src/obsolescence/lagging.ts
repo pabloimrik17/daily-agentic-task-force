@@ -1,16 +1,11 @@
-// Spec obsolescence-check, "A lagging stage label" and "A lagging stage label makes the task
-// stuck"; design D6. A task in `grill-me` or `proposal` whose branch, workspace or pull request
-// already holds later work fails its prerequisites. The reads stop at the first finding: the
-// branch, read locally after a `git fetch origin <default branch>` that updates `origin/<default
-// branch>`, so the check needs the network; the workspace checked out on it, when it still
-// exists; then the pull request, read through gh so one pushed from another machine is seen too.
+// The branch is read locally after a `git fetch origin <default branch>`, so the check needs the
+// network. The pull request is read through gh so one pushed from another machine is seen too.
 
 import type { Exec } from "../exec.ts";
 import type { ReadResult, StageContext, StageEnv } from "../stages/stage.ts";
 
 type LaggingStage = "grill-me" | "proposal";
 
-// What was found, or null when nothing lags.
 type Found = ReadResult<string | null>;
 
 const NOTHING: Found = { ok: true, value: null };
@@ -19,7 +14,6 @@ const HOLDS: ReadResult<StageContext> = { ok: true, value: {} };
 
 const unreadable = (error: string): Found => ({ ok: false, error, unreadable: true });
 
-// Glossaries at any depth, ADRs under any `docs/adr/`, and the repository's OpenSpec root.
 const DOC_FILES = new Set(["GLOSSARY.md", "GLOSSARY-MAP.md", "CONTEXT.md", "CONTEXT-MAP.md"]);
 
 function allowed(path: string): boolean {
@@ -27,7 +21,6 @@ function allowed(path: string): boolean {
     return DOC_FILES.has(name) || /(?:^|\/)docs\/adr\//.test(path) || path.startsWith("openspec/");
 }
 
-// How many files a reason names before it counts the rest.
 const SHOWN = 5;
 
 function outside(where: string, paths: readonly string[]): string | null {
@@ -101,7 +94,6 @@ function worktreeOf(listing: string, branch: string): string | null {
     return null;
 }
 
-// Uncommitted changes and untracked files git does not ignore, each file named on its own.
 async function workspaceLag({ repository, branch, readers }: StageEnv): Promise<Found> {
     const listing = await gitRead(readers.git, repository, [
         "worktree",

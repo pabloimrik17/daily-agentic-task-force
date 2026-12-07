@@ -4,7 +4,6 @@ import type { Source } from "../config.ts";
 
 const CLOSE_SCHEMA = "autonomous.close.v1";
 
-// What close mode is asked to do (spec autonomous-run, "Close mode").
 export interface CloseRequest {
     attempt: AttemptId;
     as: CloseAs;
@@ -28,14 +27,14 @@ type TaskClose = "closed" | "already-closed" | "none";
 export interface CloseReport {
     schema: typeof CLOSE_SCHEMA;
     startedAt: string;
-    outcome: "advance" | "not-evaluable"; // advance exactly when the comment is found and the task reads as closed
+    outcome: "advance" | "not-evaluable";
     attempt: AttemptId;
-    task: CloseTaskRead | null; // null when the task was not read
+    task: CloseTaskRead | null;
     as: CloseAs;
     closed: { written: TaskClose; readBack: boolean };
     comment: { text: string; written: CommentWrite; readBack: boolean };
     reasons: string[];
-    // Present only when the configuration failed to load, leaving nothing to read.
+    // Only when the configuration failed to load.
     config?: { path: string; error: string };
 }
 
@@ -44,7 +43,6 @@ export function closeHeader(attempt: AttemptId, as: CloseAs): string {
     return `autonomous · grill-me · ${attempt} · closed as ${as}`;
 }
 
-// The header, a blank line, the reason and the link.
 function closeComment({ attempt, as, reason, link }: CloseRequest): string {
     const body = link === undefined ? reason : `${reason}\n\n${link}`;
     return `${closeHeader(attempt, as)}\n\n${body}\n`;

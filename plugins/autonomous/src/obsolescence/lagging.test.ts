@@ -32,16 +32,16 @@ const PULL_REQUEST: PullRequest = {
 };
 
 interface Facts {
-    branch?: boolean; // the branch exists locally
-    committed?: string[]; // what the branch changes from the default branch
+    branch?: boolean;
+    committed?: string[];
     workspace?: "present" | "prunable" | "none";
     uncommitted?: string[]; // `git status --porcelain` entries, without the NUL
     pullRequest?: PullRequestLifecycle | "none";
     draft?: boolean;
     failing?: string; // the git subcommand that fails
-    findAny?: Result<null>; // a failing pull request lookup
-    defaultBranch?: Result<string>; // a failing default branch read
-    state?: Result<PullRequestState>; // a failing pull request state read
+    findAny?: Result<null>;
+    defaultBranch?: Result<string>;
+    state?: Result<PullRequestState>;
 }
 
 const ok = (stdout: string): ExecResult => ({ ok: true, stdout });
@@ -64,7 +64,6 @@ function answers(facts: Facts): Record<string, string> {
     };
 }
 
-// A git that answers by subcommand, the one after `-C <directory>`, logging `<directory> <args>`.
 function fakeGit(facts: Facts, calls: string[]): Exec {
     const answer = answers(facts);
     return (args) => {

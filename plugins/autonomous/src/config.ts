@@ -107,7 +107,7 @@ interface MergeConfig {
 }
 
 interface ObsolescenceConfig {
-    fullJudgementAfterDays: number; // age in days from which the obsolescence check judges in full
+    fullJudgementAfterDays: number;
 }
 
 export interface RunnerConfig {

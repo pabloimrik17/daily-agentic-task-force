@@ -55,7 +55,6 @@ const CONTEXT = {
     [LAST_DEFINITION_KEY]: JSON.stringify(DEFINITION),
 };
 
-// A task never grilled, created 45 days before the launch, with the shipped threshold of 30.
 const NEVER_GRILLED: LastDefinition = {
     at: "2026-10-20T09:00:00.000Z",
     from: "creation",
@@ -81,7 +80,6 @@ const ATTEMPT: AttemptId = "linear:DOT-121:grill-me:1";
 
 const MERGED_URL = "https://github.com/demo/dotfiles/pull/12";
 
-// The task's branch has a merged pull request, so its stage label lags.
 const MERGED = {
     ok: true as const,
     value: { number: 12, url: MERGED_URL, title: "Login fix", state: "MERGED" as const },
@@ -828,7 +826,6 @@ describe("launch: a grill-me unit", () => {
     });
 });
 
-// The text of the obsolescence check, up to the grill's own section.
 function check(prompt: string): string {
     const start = prompt.indexOf("### 1. Obsolescence check");
     expect(start).toBeGreaterThanOrEqual(0);

@@ -164,10 +164,9 @@ interface Reads {
     context?: Awaited<ReturnType<ContextReader["read"]>>;
     pullRequest?: Awaited<ReturnType<PullRequests["find"]>>;
     openspec?: Awaited<ReturnType<Exec>>;
-    git?: Exec; // the lagging stage label's reads
+    git?: Exec;
 }
 
-// The open pull request `find` gives, a draft, as the lagging stage label reads it.
 function lagReaders(calls: string[], reads: Reads): Partial<PullRequests> {
     const found = reads.pullRequest ?? { ok: true, value: null };
     return {
@@ -183,7 +182,6 @@ function lagReaders(calls: string[], reads: Reads): Partial<PullRequests> {
     };
 }
 
-// No branch and no workspace: git lists nothing.
 const quietGit =
     (calls: string[]): Exec =>
     (args) => {
@@ -191,8 +189,6 @@ const quietGit =
         return Promise.resolve({ ok: true, stdout: "" });
     };
 
-// Readers that log each call to `calls` and answer as `reads` says, or with an empty context,
-// no pull request, a CLI that runs, and no branch or workspace.
 function readers(calls: string[], reads: Reads = {}): StageEnv["readers"] {
     const context: ContextReader = {
         source: "linear",
@@ -271,7 +267,6 @@ interface PromptOptions {
     definition?: LastDefinition;
 }
 
-// A grill 10 days before the launch, and one 45 days before it, with the shipped threshold of 30.
 const RECENT: LastDefinition = {
     at: "2026-11-20T09:00:00.000Z",
     from: "grill",
@@ -673,8 +668,6 @@ describe("A lagging stage label fails the proposal prerequisites", () => {
         await rm(origin, { recursive: true, force: true });
     });
 
-    // The repository back on main, with `files` committed on the task's branch, which no
-    // workspace checks out.
     function branchAdding(files: readonly string[]): void {
         repositoryAdding({ directory: repository, origin, branch: BRANCH }, files);
         gitSync(["-C", repository, "checkout", "main"]);

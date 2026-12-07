@@ -56,7 +56,6 @@ function definitionOf(
     return JSON.parse(found.value[LAST_DEFINITION_KEY] ?? "") as LastDefinition;
 }
 
-// A definition `days` whole days (and a few hours) before the launch.
 const DAYS_AGO = (days: number) =>
     new Date(NOW.getTime() - (days * 24 + 3) * 3_600_000).toISOString();
 

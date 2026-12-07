@@ -79,8 +79,7 @@ export function stageEnv(overrides: Partial<StageEnv> = {}): StageEnv {
         repository: "/unused/repository",
         branch: "feature/DOT-109-stage-sessions",
         readers: {
-            // The obsolescence check of grill-me and proposal reads it: a task never grilled, created
-            // before the run's clock below.
+            // For the obsolescence check: a task never grilled, created before `now` below.
             context: {
                 source: "linear",
                 read: () =>
@@ -100,9 +99,6 @@ export function stageEnv(overrides: Partial<StageEnv> = {}): StageEnv {
     };
 }
 
-// Readers on which a stage label does not lag (obsolescence/lagging.ts): git finds no local branch
-// and no workspace, and the branch has no pull request, `found` when given. `readers` answers the
-// rest.
 export function unlagged(
     readers: StageEnv["readers"] = stageEnv().readers,
     found: Awaited<ReturnType<PullRequests["findAny"]>> = { ok: true, value: null },

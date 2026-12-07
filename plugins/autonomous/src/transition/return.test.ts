@@ -51,10 +51,9 @@ interface Options {
     attempt?: Partial<AttemptRecord>;
     receipt?: boolean;
     closed?: boolean;
-    known?: boolean; // whether the attempt has a record
+    known?: boolean;
 }
 
-// An open proposal attempt of DOT-121 with its persistence receipt, and the task in a fake tracker.
 async function arrange(labels: string[], options: Options = {}): Promise<Arranged> {
     const state = tempState();
     STATES.push(state);

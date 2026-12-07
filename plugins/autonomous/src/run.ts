@@ -806,7 +806,7 @@ async function runQaCommentMode(
     return exitCodeFor(report.outcome);
 }
 
-// Design D4 of add-obsolescence-check: no run lock, as transition mode; it writes only the task's
+// No run lock, as transition mode: it writes only the task's
 // stage labels and the transition record beside the attempt record, never the record.
 async function runReturnMode(attempt: AttemptId, args: RunArgs, deps: MainDeps): Promise<number> {
     const startedAt = deps.now();
@@ -837,7 +837,7 @@ function closeRequest(args: RunArgs): CloseRequest | null {
     return { attempt: close, as, reason, link };
 }
 
-// Design D5 of add-obsolescence-check: no run lock, as persist mode; it writes only the comment's
+// No run lock, as persist mode: it writes only the comment's
 // body beside the attempt record, never the record.
 async function runCloseMode(close: CloseRequest, args: RunArgs, deps: MainDeps): Promise<number> {
     const startedAt = deps.now();

@@ -138,7 +138,6 @@ async function readTask(exec: Exec, id: string): Promise<TrackerResult<TrackerTa
     return { ok: true, value: { ...viewed.value, closed } };
 }
 
-// Closing: the issue's own state, and the team's states to pick the first completed or canceled one from.
 const CLOSE_QUERY =
     "query($id: String!) { issue(id: $id) { state { name type } team { key states { nodes { name type position } } } } }";
 
@@ -160,7 +159,6 @@ function teamStates(nodes: unknown[], path: string): CloseReading["states"] {
     });
 }
 
-// The team's first state, by position, of the given type; null when it has none.
 function firstOfType(states: CloseReading["states"], type: string): string | null {
     const found = states.filter((state) => state.type === type);
     found.sort((a, b) => a.position - b.position);
@@ -183,7 +181,6 @@ function parseCloseReading(value: unknown): CloseReading {
     };
 }
 
-// Moves the issue to the team's first state of `type`; an issue already closed succeeds.
 async function closeAs(
     exec: Exec,
     id: string,

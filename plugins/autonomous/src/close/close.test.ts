@@ -59,7 +59,7 @@ interface TaskScript {
     // A method that fails: its `call`-th call (counted from 1), or every call when `call` is absent.
     failures?: readonly { method: Method; call?: number; error: string }[];
     dropComment?: boolean; // addComment succeeds, but the comment never shows in a read
-    staysOpen?: boolean; // a close succeeds, but the task keeps reading open
+    staysOpen?: boolean;
 }
 
 interface FakeTask {
@@ -69,7 +69,6 @@ interface FakeTask {
     closedAs: () => "done" | "cancelled" | null;
 }
 
-// A tracker that keeps one task's labels, comments and closed state, and reads the files it is handed.
 function fakeTask(source: Source, script: TaskScript = {}): FakeTask {
     const calls: string[] = [];
     const counts = new Map<Method, number>();
@@ -135,7 +134,7 @@ interface Arrange {
     source?: Source;
     taskId?: string;
     stage?: StageId;
-    record?: boolean; // false: no attempt record
+    record?: boolean;
     as?: CloseAs;
     reason?: string;
     link?: string;

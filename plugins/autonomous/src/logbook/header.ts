@@ -83,7 +83,6 @@ function commitsFact(commits: readonly string[]): string {
     return `${commits.length} ${noun} (${commits.map(code).join(", ")})`;
 }
 
-// A return to the grill records `return`, not a stage (design D4 of add-obsolescence-check).
 function answerFact(answer: readonly string[], by: TransitionedBy | null | undefined): string {
     if (answer.length === 1 && answer[0] === RETURN_ANSWER) {
         return `returned to the grill (${code("grill-me")}) by the agent, with no answer`;

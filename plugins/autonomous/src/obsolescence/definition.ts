@@ -1,8 +1,4 @@
-// Spec obsolescence-check, "The last definition", "The full judgement", "The full judgement
-// threshold" and "The grill opens with a return's reason"; design D2 and D3. The run reads in code
-// when a task was last defined, how many whole days ago, whether the check judges in full, and,
-// for the grill, the stage summary of the proposal attempt that returned the task since. A stage
-// summary comment is told apart by its first line, the header persist mode writes.
+// A stage summary comment is told apart by its first line, the header persist mode writes.
 
 import { type AttemptId, parseAttemptId } from "../attempts/record.ts";
 import type { TaskContext } from "../context/types.ts";
@@ -15,16 +11,16 @@ export const LAST_DEFINITION_KEY = "lastDefinition";
 export const RETURN_REASON_KEY = "returnReason";
 
 export interface LastDefinition {
-    at: string; // ISO time of the newest grill-me stage summary comment, or of the task's creation
+    at: string; // the newest grill-me stage summary, else the task's creation
     from: "grill" | "creation";
-    ageDays: number; // whole days from `at` to the launch
-    fullJudgement: boolean; // whether `ageDays` is greater than `fullJudgementAfterDays`
+    ageDays: number;
+    fullJudgement: boolean;
     fullJudgementAfterDays: number;
 }
 
 export interface ReturnReason {
-    attempt: AttemptId; // the proposal attempt whose stage summary this is
-    at: string; // ISO time of the comment
+    attempt: AttemptId;
+    at: string;
     author: string | null;
     body: string; // as the tracker holds it, header included
 }
@@ -41,7 +37,6 @@ const DAY_MS = 86_400_000;
 
 const unreadable = (error: string) => ({ ok: false as const, error, unreadable: true as const });
 
-// The attempt whose stage summary header opens the comment, or null for any other comment.
 function summaryOf({ body }: AuthoredComment, stage: SummaryStage): AttemptId | null {
     const line = (body.split("\n", 1)[0] ?? "").trim();
     const parsed = parseAttemptId(line.split(" · ")[2] ?? "");
@@ -116,7 +111,7 @@ function lastDefinition(
     };
 }
 
-// Design D3: only a proposal stage summary newer than the last definition is a return's reason; one
+// Only a proposal stage summary newer than the last definition is a return's reason; one
 // the grill after it already weighed is not.
 function returnReason(
     context: TaskContext,
@@ -156,8 +151,6 @@ function withReturnReason(
     return { ok: true, value };
 }
 
-// What grill-me's and proposal's prerequisites add to the stage context, from the task context
-// already read: the last definition, and for grill-me the return's reason when there is one.
 export function obsolescenceContext(
     { obsolescence }: StageEnv,
     context: TaskContext,
