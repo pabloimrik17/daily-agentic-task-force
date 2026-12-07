@@ -1,4 +1,4 @@
-import { readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -58,6 +58,8 @@ interface TaskScript {
     comments?: string[];
     // A method that fails: its `call`-th call (counted from 1), or every call when `call` is absent.
     failures?: readonly { method: Method; call?: number; error: string }[];
+    dropComment?: boolean; // addComment succeeds, but the comment never shows in a read
+    staysOpen?: boolean; // a close succeeds, but the task keeps reading open
 }
 
 interface FakeTask {
@@ -93,7 +95,7 @@ function fakeTask(source: Source, script: TaskScript = {}): FakeTask {
         );
     };
     const close = (as: "done" | "cancelled") => () => {
-        stored.closed = true;
+        stored.closed = script.staysOpen !== true;
         stored.closedAs = as;
     };
     const tracker: Tracker = {
@@ -108,7 +110,10 @@ function fakeTask(source: Source, script: TaskScript = {}): FakeTask {
         readComments: (id) => act("readComments", `readComments ${id}`, () => [...stored.comments]),
         addComment: (id, file) =>
             act("addComment", `addComment ${id}`, () => {
-                stored.comments.push(readFileSync(file, "utf8"));
+                const body = readFileSync(file, "utf8");
+                if (script.dropComment !== true) {
+                    stored.comments.push(body);
+                }
             }),
         closeTask: (id) => act("closeTask", `closeTask ${id}`, close("done")),
         cancelTask: (id, reason) =>
@@ -251,6 +256,48 @@ describe("close mode (spec autonomous-run, Close mode)", () => {
         );
         const report = await run();
         expect(report.reasons).toEqual(["linear issue comment list DOT-121: offline"]);
+        expect(fake.closedAs()).toBeNull();
+        expect(exitCodeFor(report.outcome)).toBe(3);
+    });
+});
+
+describe("close mode failures (spec autonomous-run, Close mode)", () => {
+    it("a comment that reads back without its header exits 3 and closes nothing", async () => {
+        const { fake, run } = await arrange({}, { dropComment: true });
+        const report = await run();
+        expect(report.reasons).toHaveLength(1);
+        expect(report.reasons[0]).toContain("was not found when read back");
+        expect(report.comment).toMatchObject({ written: "posted", readBack: false });
+        expect(fake.closedAs()).toBeNull();
+        expect(exitCodeFor(report.outcome)).toBe(3);
+    });
+
+    it("a task that never reads closed after the close exits 3", async () => {
+        const { run } = await arrange({}, { staysOpen: true });
+        const report = await run();
+        expect(report.reasons).toHaveLength(1);
+        expect(report.reasons[0]).toContain("does not read as closed after the close");
+        expect(report.closed).toMatchObject({ written: "closed", readBack: false });
+        expect(exitCodeFor(report.outcome)).toBe(3);
+    });
+
+    it("a comment the tracker refuses exits 3 and closes nothing", async () => {
+        const error = "linear issue comment add DOT-121: offline";
+        const { fake, run } = await arrange({}, { failures: [{ method: "addComment", error }] });
+        const report = await run();
+        expect(report.reasons).toEqual([error]);
+        expect(report.comment.written).toBe("none");
+        expect(fake.calls.some((call) => /^(?:closeTask|cancelTask) /u.test(call))).toBe(false);
+        expect(exitCodeFor(report.outcome)).toBe(3);
+    });
+
+    it("a comment file that cannot be written exits 3 and posts nothing", async () => {
+        const { id, state, fake, run } = await arrange();
+        mkdirSync(join(attemptDir(state, id), "close-comment.md"));
+        const report = await run();
+        expect(report.reasons).toHaveLength(1);
+        expect(report.reasons[0]).toContain("cannot write");
+        expect(fake.calls.some((call) => call.startsWith("addComment"))).toBe(false);
         expect(fake.closedAs()).toBeNull();
         expect(exitCodeFor(report.outcome)).toBe(3);
     });
