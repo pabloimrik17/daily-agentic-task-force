@@ -74,7 +74,7 @@ brew install mise && mise install
 
 mise (2026.10.0 or newer) is required. It holds the security binaries the
 git hooks run: gitleaks, osv-scanner, zizmor and actionlint. CI also installs
-osv-scanner from it. Their versions are pinned in `mise.toml`, with checksums in
+gitleaks and osv-scanner from it. Their versions are pinned in `mise.toml`, with checksums in
 `mise.lock`, and the hooks call them with `mise x`.
 
 To scan the lockfile by hand, run:
@@ -88,7 +88,9 @@ If you have turned mise's auto-install off, run `mise install` first; otherwise 
 Exit 0 means no advisories remain after the acceptances in `osv-scanner.toml`
 are applied. Exit 1 means advisories were found; CI decides whether they block. Any other exit is a scan error.
 
-gitleaks runs the Secret scan. To run it by hand over the full history of `HEAD`, run:
+gitleaks runs the Secret scan: over the staged changes in pre-commit, over the commits no remote has yet in pre-push, and in CI, where the `main` check scans the full history of the checked-out commit on every pull request and every push to `main`. A finding blocks the commit, the push or the check.
+
+To run it by hand as CI runs it, over the full history of `HEAD`, run:
 
 ```bash
 mise x -- gitleaks git --redact -v --no-banner --ignore-gitleaks-allow --log-opts="--remerge-diff HEAD"

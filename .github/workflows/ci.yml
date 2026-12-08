@@ -20,7 +20,23 @@ jobs:
             - name: Checkout code
               uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
+                  fetch-depth: 0
                   persist-credentials: false
+
+            # The Secret scan stays before "CVE scan scope": that step's depth-1 fetch cuts the clone's history at the base commit.
+            - name: Require mise.lock
+              run: |
+                  test -f mise.lock || { echo "::error::mise.lock is missing, so gitleaks cannot be installed locked."; exit 1; }
+
+            - name: Install mise and gitleaks
+              uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+              with:
+                  version: 2026.11.8
+                  install_args: gitleaks
+                  cache: false
+
+            - name: 🔍 Secret scan
+              run: gitleaks git --redact -v --no-banner --ignore-gitleaks-allow --log-opts="--remerge-diff HEAD"
 
             # Pull requests only; cve-scan.yml scans pushes to main. A path filter
             # on the workflow would leave this required check pending instead.

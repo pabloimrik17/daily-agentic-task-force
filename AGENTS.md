@@ -123,6 +123,9 @@ CVSS 7 and above, and on unscored advisories unless every one is LOW or
 MODERATE. The expiry field is `ignoreUntil` while osv-scanner is 2.7.0 and
 `effectiveUntil` from 2.7.1. An expired suppression counts again.
 
+In CI, the `main` check runs the Secret scan over the full history of the
+checked-out commit, on every pull request and every push to `main`.
+
 A Secret scan finding is cleared only in `.gitleaks.toml` or `.gitleaksignore`;
 an inline `gitleaks:allow` comment has no effect. A False positive goes in
 `.gitleaks.toml` as one `[[allowlists]]` entry: `targetRules` with the one rule
