@@ -99,11 +99,13 @@ requests.
 
 pre-commit checks only what is staged: oxfmt, staged ESLint, markdownlint, the
 Renovate validator when `renovate.json` is staged, `fallow audit`, gitleaks over
-the staged changes (redacted output), and `zizmor --offline` plus `actionlint`
-when a file under `.github/workflows/` is staged.
+the staged changes (redacted output, inline `gitleaks:allow` comments ignored),
+and `zizmor --offline` plus `actionlint` when a file under `.github/workflows/`
+is staged.
 
 pre-push runs, in order: gitleaks over the commits on HEAD that no remote has yet
-(merge-commit diffs included); osv-scanner on `bun.lock` (dev dependencies
+(merge-commit diffs included, inline `gitleaks:allow` comments ignored);
+osv-scanner on `bun.lock` (dev dependencies
 included), only when `bun.lock` changed against `origin/main...HEAD`, and it
 only reports, never blocks; then knip, typecheck and unit tests. Every check
 looks at HEAD and the working tree, and a deletion-only push runs them too. knip
@@ -111,12 +113,30 @@ runs at pre-push and in CI, never at pre-commit. The osv-scanner step needs
 network (the OSV API). Do not use
 `git push --no-verify` except in an emergency; CI is the authority.
 
+pre-commit and pre-push both stop on their first line, before any other check,
+with a one-line hint to install mise when `mise` is not on `PATH`.
+
 Fix an osv-scanner advisory by upgrading first. Suppress it only in
 `osv-scanner.toml`, with an expiry no more than 90 days after adding it, a
 reason, `Owner: pfe` and a follow-up task. The CI gate blocks the merge on
 CVSS 7 and above, and on unscored advisories unless every one is LOW or
 MODERATE. The expiry field is `ignoreUntil` while osv-scanner is 2.7.0 and
 `effectiveUntil` from 2.7.1. An expired suppression counts again.
+
+In CI, the `main` check runs the Secret scan over the full history of the
+checked-out commit, on every pull request and every push to `main`.
+
+A Secret scan finding is cleared only in `.gitleaks.toml` or `.gitleaksignore`;
+an inline `gitleaks:allow` comment has no effect. A False positive goes in
+`.gitleaks.toml` as one `[[allowlists]]` entry: `targetRules` with the one rule
+that matched, a regex on the captured value (or on the whole match, with
+`regexTarget = "match"`), and a `description` that says why. A
+path only narrows the regex, and needs `condition = "AND"` to do so. If you find
+a real credential, stop and report it to the owner; never record it as a False
+positive. `.gitleaksignore` takes only Revoked secrets: the commit fingerprint
+of a credential that is already revoked, under its `# revoked` line. A pull
+request that records one is merged as a squash merge, never as a rebase merge.
+README has the steps and [`GLOSSARY.md`](GLOSSARY.md) defines the terms.
 
 Scope plugin changes to the plugin (`feat(datf-lab): ...`) so release-please
 attributes them to the right changelog.

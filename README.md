@@ -74,7 +74,7 @@ brew install mise && mise install
 
 mise (2026.10.0 or newer) is required. It holds the security binaries the
 git hooks run: gitleaks, osv-scanner, zizmor and actionlint. CI also installs
-osv-scanner from it. Their versions are pinned in `mise.toml`, with checksums in
+gitleaks and osv-scanner from it. Their versions are pinned in `mise.toml`, with checksums in
 `mise.lock`, and the hooks call them with `mise x`.
 
 To scan the lockfile by hand, run:
@@ -87,6 +87,50 @@ If you have turned mise's auto-install off, run `mise install` first; otherwise 
 
 Exit 0 means no advisories remain after the acceptances in `osv-scanner.toml`
 are applied. Exit 1 means advisories were found; CI decides whether they block. Any other exit is a scan error.
+
+gitleaks runs the Secret scan: over the staged changes in pre-commit, over the commits no remote has yet in pre-push, and in CI, where the `main` check scans the full history of the checked-out commit on every pull request and every push to `main`. A finding blocks the commit, the push or the check.
+
+The Secret scan does not read a merge commit with three or more parents: git prints no added lines for it, so a credential added only in that merge is not found.
+
+To run it by hand as CI runs it, over the full history of `HEAD`, run:
+
+```bash
+mise x -- gitleaks git --redact -v --no-banner --ignore-gitleaks-allow --log-opts="--remerge-diff HEAD"
+```
+
+If you have turned mise's auto-install off, run `mise install` first; otherwise `mise x` runs whichever `gitleaks` is on your PATH.
+
+Exit 0 means no finding remains after the recorded False positives and Revoked secrets. Exit 1 means findings: each names its rule, file, line and commit, and the matched text is redacted.
+
+A finding is cleared only in `.gitleaks.toml` or `.gitleaksignore`. An inline `gitleaks:allow` comment has no effect.
+
+To tell a False positive from a real credential, read the line the finding names. A token or key that works, or ever worked, is a real credential. An identifier, a hash or a test value that only fits the rule's pattern is a False positive. When in doubt, treat it as real.
+
+To record a False positive, add one `[[allowlists]]` entry to `.gitleaks.toml`:
+
+```toml
+[[allowlists]]
+description = "<why the match is not a credential>"
+targetRules = ["<the rule the finding names>"]
+regexes = ['''<a regex on the captured value>''']
+```
+
+- `targetRules` holds the one rule that matched, so the entry cannot hide a match of another rule. If the scan then reports the same text under another rule, usually `generic-api-key`, add a second entry for that rule. Do not drop `targetRules`: the entry would then apply to every rule.
+- `regexes` is tested against the value the rule captured, not against the whole match, a line or a commit, so the entry still holds after the code moves. To anchor the regex on the text around the value, such as a field name, add `regexTarget = "match"`.
+- Add `paths` only to narrow the regex, and then add `condition = "AND"` too. Without it, gitleaks skips every match of that rule in those paths, whatever the regex says.
+
+A real credential that a hook stopped has not left your machine. If the pre-commit hook stopped it, remove it from the staged files and commit again. If the pre-push hook stopped it, remove it by amending or rebasing the unpushed commit, and push only then. Revoke it anyway if it was exposed anywhere else. Nothing is recorded.
+
+To handle a real credential in a commit already pushed:
+
+- Revoke and rotate it at its provider first.
+- Add the fingerprint the finding prints, `<commit>:<file>:<rule>:<line>`, to `.gitleaksignore` under a line `# revoked YYYY-MM-DD: <provider, reason>`. Only that one finding in that commit is skipped, so the same credential added again fails the Secret scan.
+- Remove the credential from the files in the same pull request.
+- Merge that pull request as a squash merge, never as a rebase merge. A rebase merge replays the commit under a new id that the fingerprint does not name, and the next Secret scan of `main` fails.
+- Never add a fingerprint without the commit (`<file>:<rule>:<line>`, as the pre-commit hook prints it): it skips that line in every commit.
+- Never record a real credential as a False positive, and never rewrite pushed history.
+
+Secret scan, False positive and Revoked secret are defined in the [Repository tooling glossary](GLOSSARY.md).
 
 | Command                     | What it checks                                                     |
 | --------------------------- | ------------------------------------------------------------------ |
@@ -102,16 +146,21 @@ are applied. Exit 1 means advisories were found; CI decides whether they block. 
 Commits and pushes are gated by husky. Branches must match
 `main`, `develop`, or `<feature|fix|hotfix|chore|renovate>/<name>`.
 
-- **pre-commit** checks only what is staged: `validate-branch-name`, then
+- **pre-commit** stops on its first line, before any other check, with a
+  one-line hint to install mise when `mise` is not on your PATH. Then it checks
+  only what is staged: `validate-branch-name`, then
   `lint-staged` (oxfmt, ESLint on staged TypeScript and YAML, markdownlint, the Renovate
   validator when `renovate.json` is staged, `fallow audit`, and `zizmor --offline`
   plus `actionlint` when a file under `.github/workflows/` is staged), then
-  gitleaks over the staged changes with redacted output. The branch-name check is
+  gitleaks over the staged changes, with redacted output and inline
+  `gitleaks:allow` comments ignored. The branch-name check is
   skipped on a detached HEAD, for example while amending during an interactive
   rebase. CI enforces the branch name on pull requests.
 - **commit-msg** runs `commitlint`.
-- **pre-push** runs, in order: gitleaks over the commits on `HEAD` that no
-  remote has yet, including the diffs of merge commits; osv-scanner on
+- **pre-push** stops on its first line with the same hint when `mise` is not on
+  your PATH. Then it runs, in order: gitleaks over the commits on `HEAD` that no
+  remote has yet, including the diffs of merge commits and ignoring inline
+  `gitleaks:allow` comments; osv-scanner on
   `bun.lock` (dev dependencies included), only when `bun.lock` changed against
   `origin/main...HEAD`, and report-only; then knip, typecheck and the unit
   tests. Every check looks at `HEAD` and the working tree, and a push that only

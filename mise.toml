@@ -1,4 +1,4 @@
-# Security binaries for the git hooks, plus osv-scanner in CI; Bun stays on .bun-version.
+# Security binaries for the git hooks, plus gitleaks and osv-scanner in CI; Bun stays on .bun-version.
 min_version = "2026.10.0"
 
 [tools]
