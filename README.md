@@ -195,9 +195,11 @@ pull request for that bump.
    name, `./plugins/<name>` as source, the same version, and a description.
 5. Add matching entries to `release-please-config.json` and
    `.release-please-manifest.json`.
-6. Run `bun run lint:marketplace`.
+6. Run `bun install --lockfile-only` to add the plugin's workspace entry to
+   `bun.lock`.
+7. Run `bun run lint:marketplace`.
 
-Step 6 is not optional: a plugin directory that exists but is unlisted fails
+Step 7 is not optional: a plugin directory that exists but is unlisted fails
 validation, and so does one whose four versions disagree.
 
 ## Stonks OAuth documentation site
