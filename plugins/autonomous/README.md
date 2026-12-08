@@ -4967,9 +4967,11 @@ without `--task`), a launch goes only into a kind that has a free slot, as the
 [`select` step](#the-select-step) applies it and the `launch` step checks again
 on the task as it is then. Outside the loop, an iteration of a
 [task loop](#the-task-loop) included, a launch is
-never refused because a kind is full, and its attempt occupies no slot: a run
-with `--apply --task linear:DOT-120` launches the grill even when the grill
-kind is full, and the grill kind still reads the same count.
+never refused because a kind is full. A named launch, a run with `--task` or an
+iteration of a task loop, also occupies no slot: a run with
+`--apply --task linear:DOT-120` launches the grill even when the grill kind is
+full, and the grill kind still reads the same count. A run without `--task`
+is not refused either, but its attempt occupies its slot.
 
 `capacity` is the second step, after `reconcile`. It counts the open attempts
 that occupy slots, from the attempts as `reconcile` left them, so an attempt
