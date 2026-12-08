@@ -112,9 +112,9 @@ describe("capacity: limits", () => {
     it("takes the shipped limits", async () => {
         const result = await capacityStep.run(capacityContext());
         expect(result.data).toEqual({
-            grill: { occupied: 0, limit: 1, source: "file", attempts: [], full: false },
-            work: { occupied: 0, limit: 2, source: "file", attempts: [], full: false },
-            merge: { occupied: 0, limit: 2, source: "file", attempts: [], full: false },
+            grill: { occupied: 0, limit: 1, source: "file", attempts: [], named: [], full: false },
+            work: { occupied: 0, limit: 2, source: "file", attempts: [], named: [], full: false },
+            merge: { occupied: 0, limit: 2, source: "file", attempts: [], named: [], full: false },
         });
     });
 
@@ -251,6 +251,162 @@ describe("capacity: task loops", () => {
         const result = await capacityStep.run(capacityContext({ leftOpen: [GRILL, GRILL_2] }));
         expect(result.outcome).toBe("advance");
         expect(result.data?.grill).toMatchObject({ occupied: 2, full: true });
+    });
+});
+
+describe("capacity: named launches occupy no slot", () => {
+    const QA = "linear:DOT-199:qa:1";
+    const NAMED_TASK = { source: "linear", id: "DOT-120" } as const;
+
+    it("Attempt launched with a supplied task: occupies no slot", async () => {
+        const result = await capacityStep.run(
+            capacityContext({
+                attempts: [attempt(GRILL, "started")],
+                named: [GRILL],
+                args: { apply: true, task: NAMED_TASK },
+            }),
+        );
+        expect(result.data?.grill).toMatchObject({
+            occupied: 0,
+            attempts: [],
+            named: [GRILL],
+            full: false,
+        });
+    });
+
+    it("Attempt launched by a run without a task: occupies a slot", async () => {
+        const result = await capacityStep.run(
+            capacityContext({ attempts: [attempt(GRILL, "started")], args: { apply: true } }),
+        );
+        expect(result.data?.grill).toMatchObject({ occupied: 1, attempts: [GRILL], named: [] });
+    });
+
+    it("Attempt launched by a task loop: occupies no slot", async () => {
+        const result = await capacityStep.run(
+            capacityContext({
+                attempts: [attempt(QA)],
+                named: [QA],
+                args: { loop: true, task: { source: "linear", id: "DOT-199" } },
+            }),
+        );
+        expect(result.data?.work).toMatchObject({ occupied: 0, attempts: [], named: [QA] });
+    });
+
+    it("Task loop stopped while its attempt is open: still occupies no slot", async () => {
+        const result = await capacityStep.run(
+            capacityContext({ attempts: [attempt(QA)], named: [QA], args: { loop: true } }),
+        );
+        expect(result.data?.work).toMatchObject({ occupied: 0, attempts: [], named: [QA] });
+    });
+
+    it("Retained attempt of a named launch: occupies no slot", async () => {
+        const result = await capacityStep.run(
+            capacityContext({ attempts: [attempt(QA, "retained")], named: [QA] }),
+        );
+        expect(result.data?.work).toMatchObject({ occupied: 0, attempts: [], named: [QA] });
+    });
+
+    it("a named attempt whose cleanup is owed occupies no slot", async () => {
+        const result = await capacityStep.run(
+            capacityContext({ attempts: [attempt(QA, "completed")], cleanups: [QA], named: [QA] }),
+        );
+        expect(result.data?.work).toMatchObject({ occupied: 0, named: [QA] });
+    });
+
+    it("Loop's attempt of a task a task loop follows: occupies a work slot", async () => {
+        const IMPLEMENT = "linear:DOT-120:implement:1";
+        const result = await capacityStep.run(
+            capacityContext({ leftOpen: [IMPLEMENT], args: { loop: true } }),
+        );
+        expect(result.data?.work).toMatchObject({
+            occupied: 1,
+            attempts: [IMPLEMENT],
+            named: [],
+        });
+    });
+
+    it("a named attempt left to a task loop is listed as named, not counted", async () => {
+        const result = await capacityStep.run(
+            capacityContext({ leftOpen: [QA], named: [QA], args: { loop: true } }),
+        );
+        expect(result.data?.work).toMatchObject({ occupied: 0, attempts: [], named: [QA] });
+    });
+
+    it("Record written before the launch was recorded: counts (in neither list)", async () => {
+        const result = await capacityStep.run(
+            capacityContext({ attempts: [attempt(TEST)], named: [] }),
+        );
+        expect(result.data?.work).toMatchObject({ occupied: 1, attempts: [TEST], named: [] });
+    });
+
+    it("lists no named id that is not open", async () => {
+        const result = await capacityStep.run(
+            capacityContext({
+                attempts: [attempt(QA, "completed", { before: "started", action: "finalised" })],
+                named: [QA],
+            }),
+        );
+        expect(result.data?.work).toMatchObject({ occupied: 0, named: [] });
+    });
+
+    it("lists the named attempts of each kind in id order", async () => {
+        const result = await capacityStep.run(
+            capacityContext({
+                attempts: [attempt(GRILL), attempt(TEST), attempt(QA), attempt(MERGE)],
+                named: [GRILL, TEST, QA, MERGE],
+            }),
+        );
+        expect(result.data?.grill.named).toEqual([GRILL]);
+        expect(result.data?.work.named).toEqual([TEST, QA]);
+        expect(result.data?.merge.named).toEqual([MERGE]);
+    });
+
+    it("The incident: work 1/2 is not full with a task loop's attempt open", async () => {
+        const result = await capacityStep.run(
+            capacityContext({
+                attempts: [attempt("linear:DOT-121:implement:1"), attempt(QA)],
+                named: [QA],
+                args: { loop: true },
+            }),
+        );
+        expect(result.data?.work).toMatchObject({
+            occupied: 1,
+            limit: 2,
+            full: false,
+            attempts: ["linear:DOT-121:implement:1"],
+            named: [QA],
+        });
+        expect(result.reasons).toContain("work slots 1/2");
+    });
+
+    it("Manual run over the limit: advances and the named attempt takes no slot", async () => {
+        const result = await capacityStep.run(
+            capacityContext({
+                attempts: [attempt(GRILL), attempt(GRILL_2)],
+                named: [GRILL_2],
+                args: { apply: true, task: { source: "linear", id: "DOT-121" } },
+            }),
+        );
+        expect(result.outcome).toBe("advance");
+        expect(result.data?.grill).toMatchObject({ occupied: 1, limit: 1, named: [GRILL_2] });
+    });
+
+    it("Task loop over the limit: advances and the count stays at the limit", async () => {
+        const result = await capacityStep.run(
+            capacityContext({
+                attempts: [
+                    attempt(GRILL),
+                    attempt(TEST),
+                    attempt(TEST_2),
+                    attempt(MERGE),
+                    attempt(TEST_3),
+                ],
+                named: [TEST_3],
+                args: { loop: true, task: NAMED_TASK },
+            }),
+        );
+        expect(result.outcome).toBe("advance");
+        expect(result.data?.work).toMatchObject({ occupied: 2, limit: 2, full: true });
     });
 });
 

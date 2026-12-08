@@ -15,7 +15,11 @@ export function renderCapacity(result: StepResult<CapacityData | null>): string 
 
 function renderKind(label: string, kind: KindCapacity): string[] {
     const head = `  ${label.padEnd(11)} ${kind.occupied}/${kind.limit}  limit from ${kind.source}`;
-    return [`${head}${state(kind)}`, ...kind.attempts.map((id) => `    ${id}`)];
+    return [
+        `${head}${state(kind)}`,
+        ...kind.attempts.map((id) => `    ${id}`),
+        ...kind.named.map((id) => `    ${id}  named, not counted`),
+    ];
 }
 
 function state({ occupied, limit, full }: KindCapacity): string {

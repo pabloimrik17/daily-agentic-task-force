@@ -13,6 +13,7 @@ export interface KindCapacity {
     limit: number;
     source: SettingSource;
     attempts: AttemptId[]; // the open attempts that occupy the slots, in id order
+    named: AttemptId[]; // the open attempts of named launches, which occupy none, in id order
     full: boolean; // occupied >= limit; a limit of 0 is full
 }
 
@@ -32,13 +33,19 @@ function result(
     return { step: CAPACITY, tier: "code", outcome, reasons, data };
 }
 
-function kindOf(ids: readonly AttemptId[], { value, source }: Setting): KindCapacity {
+function kindOf(
+    ids: readonly AttemptId[],
+    named: readonly AttemptId[],
+    { value, source }: Setting,
+): KindCapacity {
+    const counted = ids.filter((id) => !named.includes(id));
     return {
-        occupied: ids.length,
+        occupied: counted.length,
         limit: value,
         source,
-        attempts: [...ids],
-        full: ids.length >= value,
+        attempts: counted,
+        named: ids.filter((id) => named.includes(id)),
+        full: counted.length >= value,
     };
 }
 
@@ -47,7 +54,8 @@ function kindOf(ids: readonly AttemptId[], { value, source }: Setting): KindCapa
 // attempts the real iteration would no longer find open.
 const LEAVING: ReadonlySet<string> = new Set(["finalised", "aborted"]);
 
-// The open attempts `reconcile` left to another runner count as they are (design D10 of add-task-loop).
+// The open attempts `reconcile` left to another runner are open as they are (design D10 of add-task-loop);
+// `kindOf` then keeps the named ones out of the count (design D3 of named-launches-occupy-no-slot).
 function openIds({ attempts, cleanups, leftOpen = [] }: ReconcileData): AttemptId[] {
     const taken = attempts
         .filter(({ action }) => !LEAVING.has(action))
@@ -77,15 +85,18 @@ export const capacityStep: Step<CapacityData | null> = {
                 result("not-evaluable", ["the reconcile step has not run"], null),
             );
         }
-        const open = openIds(reconcile.data as ReconcileData);
+        const reconciled = reconcile.data as ReconcileData;
+        const { named = [] } = reconciled;
+        const open = openIds(reconciled);
         const settings = resolveRunnerSettings(ctx.args, ctx.config);
         const data = {
-            grill: kindOf(open.filter(isGrill), settings.grills),
+            grill: kindOf(open.filter(isGrill), named, settings.grills),
             work: kindOf(
                 open.filter((id) => !isGrill(id) && !isMerge(id)),
+                named,
                 settings.parallel,
             ),
-            merge: kindOf(open.filter(isMerge), settings.merges),
+            merge: kindOf(open.filter(isMerge), named, settings.merges),
         };
         const sums = [
             summary("grill slots", data.grill),

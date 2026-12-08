@@ -381,6 +381,7 @@ describe("select: the slots of a task loop", () => {
             limit: 1,
             source: "default" as const,
             attempts: [],
+            named: [],
             full: true,
         };
         return {

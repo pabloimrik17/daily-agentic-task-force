@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { capacityStep } from "./step.ts";
+import { type CapacityData, capacityStep } from "./step.ts";
 import { attempt, capacityContext } from "./test-fixtures.ts";
 
 async function render(options: Parameters<typeof capacityContext>[0]) {
@@ -72,10 +72,35 @@ describe("capacity report", () => {
                 limit: 2,
                 source: "flag",
                 attempts: ["linear:DOT-120:grill-me:1"],
+                named: [],
                 full: false,
             },
-            work: { occupied: 0, limit: 2, source: "file", attempts: [], full: false },
-            merge: { occupied: 0, limit: 2, source: "file", attempts: [], full: false },
+            work: { occupied: 0, limit: 2, source: "file", attempts: [], named: [], full: false },
+            merge: { occupied: 0, limit: 2, source: "file", attempts: [], named: [], full: false },
         });
+    });
+
+    it("Named attempts listed apart: after the counted ones, marked as not counted", async () => {
+        const text = await render({
+            attempts: [attempt("linear:DOT-121:implement:1"), attempt("linear:DOT-199:qa:1")],
+            named: ["linear:DOT-199:qa:1"],
+        });
+        expect(text).toMatch(/work slots\s+1\/2 {2}limit from file\n/);
+        expect(text).toContain(
+            "    linear:DOT-121:implement:1\n    linear:DOT-199:qa:1  named, not counted",
+        );
+    });
+
+    it("Named attempts in JSON: the named attempt appears only under named", async () => {
+        const result = await capacityStep.run(
+            capacityContext({
+                attempts: [attempt("linear:DOT-121:implement:1"), attempt("linear:DOT-199:qa:1")],
+                named: ["linear:DOT-199:qa:1"],
+            }),
+        );
+        const data = JSON.parse(JSON.stringify(result.data)) as CapacityData;
+        expect(data.work.occupied).toBe(1);
+        expect(data.work.attempts).toEqual(["linear:DOT-121:implement:1"]);
+        expect(data.work.named).toEqual(["linear:DOT-199:qa:1"]);
     });
 });
