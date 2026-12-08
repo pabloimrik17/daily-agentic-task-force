@@ -19,7 +19,7 @@ One pull request (beads:agentic-task-jisf). The proposal is its first commit, an
 
 ## 4. Integration
 
-- [ ] 4.1 Run the full local gate on the branch: `bun install --frozen-lockfile`, `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run typecheck`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run test` and `bun run lint:marketplace`. Verify that each exits 0 and that the pull request's `main` and `audit` checks are green.
+- [x] 4.1 Run the full local gate on the branch: `bun install --frozen-lockfile`, `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run typecheck`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run test` and `bun run lint:marketplace`. Verify that each exits 0 and that the pull request's `main` and `audit` checks are green.
 
 ## Workflow follow-up
 
