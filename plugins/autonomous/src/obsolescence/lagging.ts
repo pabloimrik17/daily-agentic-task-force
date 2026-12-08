@@ -1,5 +1,6 @@
-// The branch is read locally after a `git fetch origin <default branch>`, so the check needs the
-// network. The pull request is read through gh so one pushed from another machine is seen too.
+// The branch is read locally after fetching the default branch into its remote-tracking ref, so the
+// check needs the network. The pull request is read through gh so one pushed from another machine is
+// seen too.
 
 import type { Exec } from "../exec.ts";
 import type { ReadResult, StageContext, StageEnv } from "../stages/stage.ts";
@@ -63,7 +64,11 @@ async function branchLag({ repository, branch, readers }: StageEnv): Promise<Fou
         return unreadable(`cannot read the default branch of ${repository}: ${base.error}`);
     }
     // The default branch moves on origin, so a stale `origin/<base>` would count its files as the branch's.
-    const fetched = await gitRead(readers.git, repository, ["fetch", "origin", base.value]);
+    const fetched = await gitRead(readers.git, repository, [
+        "fetch",
+        "origin",
+        `+refs/heads/${base.value}:refs/remotes/origin/${base.value}`,
+    ]);
     if (!fetched.ok) {
         return fetched;
     }

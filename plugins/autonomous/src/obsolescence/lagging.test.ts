@@ -319,7 +319,7 @@ describe("A lagging stage label makes the task stuck", () => {
 
         expect(await result).toEqual({
             ok: false,
-            error: `cannot run \`git fetch origin main\` in ${REPOSITORY}: git failed: fatal: bad object`,
+            error: `cannot run \`git fetch origin +refs/heads/main:refs/remotes/origin/main\` in ${REPOSITORY}: git failed: fatal: bad object`,
             unreadable: true,
         });
         expect(calls.some((call) => call.includes(" diff "))).toBe(false);
