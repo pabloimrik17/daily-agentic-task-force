@@ -4,8 +4,10 @@ import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { findBranchChange } from "./openspec-change.ts";
-import { gitSync, isolatedGit as git } from "./test-fixtures.ts";
+import type { PullRequests } from "../pull-request/port.ts";
+import { findBranchChange, readBranchChange } from "./openspec-change.ts";
+import { wrapUpChangeCheck } from "./openspec-stage.ts";
+import { gitSync, isolatedGit as git, stageEnv } from "./test-fixtures.ts";
 
 let root: string;
 let clone: string;
@@ -34,6 +36,15 @@ function write(path: string, content = "x\n"): void {
 function commit(message: string): void {
     run(clone, "add", "-A");
     run(clone, "commit", "-m", message);
+}
+
+function push(): void {
+    run(clone, "push", "origin", "feature/work");
+}
+
+function archive(name: string, date = "2026-12-03"): void {
+    mkdirSync(join(clone, "openspec/changes/archive"), { recursive: true });
+    run(clone, "mv", `openspec/changes/${name}`, `openspec/changes/archive/${date}-${name}`);
 }
 
 beforeEach(() => {
@@ -127,5 +138,214 @@ describe("findBranchChange", () => {
 
         expect(found.ok).toBe(false);
         expect(!found.ok && found.error).toContain("finding the merge base");
+    });
+});
+
+describe("readBranchChange", () => {
+    it("Change not archived: the branch's change is read active, with its unchecked tasks", async () => {
+        write("openspec/changes/add-export/proposal.md");
+        write(
+            "openspec/changes/add-export/tasks.md",
+            "- [x] 1.1 Done\n- [ ] 1.2 Left\n  - [ ] 1.3 Nested\n",
+        );
+        commit("propose");
+        push();
+
+        expect(await readBranchChange(git, lookup())).toEqual({
+            ok: true,
+            value: {
+                name: "add-export",
+                archived: false,
+                dir: "openspec/changes/add-export",
+                unchecked: ["1.2 Left", "1.3 Nested"],
+            },
+        });
+    });
+
+    it("Change archived by the branch: the change is read archived, under its dated directory", async () => {
+        write("openspec/changes/add-export/proposal.md");
+        write("openspec/changes/add-export/tasks.md", "- [x] 1.1 Done\n");
+        commit("propose");
+        archive("add-export");
+        commit("archive");
+        push();
+
+        expect(await readBranchChange(git, lookup())).toEqual({
+            ok: true,
+            value: {
+                name: "add-export",
+                archived: true,
+                dir: "openspec/changes/archive/2026-12-03-add-export",
+                unchecked: [],
+            },
+        });
+    });
+
+    it("Change archived with a task left unchecked: the archived change lists it", async () => {
+        write(
+            "openspec/changes/add-export/tasks.md",
+            "- [x] 1.1 Done\n- [ ] 2.1 After the merge\n",
+        );
+        commit("propose");
+        archive("add-export");
+        commit("archive");
+        push();
+
+        const read = await readBranchChange(git, lookup());
+
+        expect(read.ok && read.value?.archived).toBe(true);
+        expect(read.ok && read.value?.unchecked).toEqual(["2.1 After the merge"]);
+    });
+
+    it("Change with loosely written task lines: the unchecked ones are listed as OpenSpec counts them", async () => {
+        write("openspec/changes/add-export/proposal.md");
+        write(
+            "openspec/changes/add-export/tasks.md",
+            [
+                "-[ ] tight",
+                "-  [ ] wide",
+                "-\t[ ] tab",
+                "- [] empty box",
+                "- [  ] padded box",
+                "- [ ]",
+                "- [~] partial",
+                "- [ ] crlf\r",
+                "- [x] done",
+                "- [ ](./link.md)",
+                "- [A](./link.md)",
+                "- [Some doc](./doc.md)",
+                "",
+            ].join("\n"),
+        );
+        commit("propose");
+        push();
+
+        const read = await readBranchChange(git, lookup());
+
+        expect(read.ok && read.value?.unchecked).toEqual([
+            "tight",
+            "wide",
+            "tab",
+            "empty box",
+            "padded box",
+            "- [ ]",
+            "partial",
+            "crlf",
+            "(./link.md)",
+        ]);
+    });
+
+    it("Change without a tasks.md: it has no unchecked task", async () => {
+        write("openspec/changes/add-export/proposal.md");
+        commit("propose");
+        push();
+
+        const read = await readBranchChange(git, lookup());
+
+        expect(read.ok && read.value?.unchecked).toEqual([]);
+    });
+
+    it("Branch without a change: nothing is read, and the reader says so with no change", async () => {
+        write("docs/notes.md");
+        commit("notes");
+        push();
+
+        expect(await readBranchChange(git, lookup())).toEqual({ ok: true, value: null });
+    });
+
+    it("Branch adding more than one change: refused, naming both, one of them archived", async () => {
+        write("openspec/changes/one/proposal.md");
+        write("openspec/changes/two/proposal.md");
+        commit("propose");
+        archive("one");
+        commit("archive one");
+        push();
+
+        const read = await readBranchChange(git, lookup());
+
+        expect(read.ok).toBe(false);
+        expect(!read.ok && read.error).toContain("more than one OpenSpec change");
+        expect(!read.ok && read.error).toContain("one, two");
+        expect(!read.ok && read.unreadable).toBeUndefined();
+    });
+
+    it("Branch not on origin: unreadable, with the fetch's reason", async () => {
+        write("openspec/changes/add-export/proposal.md");
+        commit("propose");
+
+        const read = await readBranchChange(git, lookup());
+
+        expect(read.ok).toBe(false);
+        expect(!read.ok && read.unreadable).toBe(true);
+        expect(!read.ok && read.error).toContain("fetching main and feature/work from origin");
+    });
+});
+
+// Wrap-up reads the branch's change as ready to merge's prerequisites do: one change, active or
+// archived, and its unchecked tasks refuse nothing.
+describe("wrapUpChangeCheck", () => {
+    function check() {
+        const defaultBranch: PullRequests["defaultBranch"] = () =>
+            Promise.resolve({ ok: true, value: "main" });
+        const env = stageEnv({ repository: clone, branch: "feature/work" });
+        return wrapUpChangeCheck(
+            {
+                ...env,
+                readers: {
+                    ...env.readers,
+                    git,
+                    pullRequests: { defaultBranch } as Partial<PullRequests> as PullRequests,
+                },
+            },
+            {},
+        );
+    }
+
+    it("Change not archived: the context names it, its unchecked task refusing nothing", async () => {
+        write(
+            "openspec/changes/add-export/tasks.md",
+            "- [x] 1.1 Done\n- [ ] 1.2 After the merge\n",
+        );
+        commit("propose");
+        push();
+
+        expect(await check()).toEqual({ ok: true, value: { change: "add-export" } });
+    });
+
+    it("Change archived by the branch: the context names the archived change", async () => {
+        write("openspec/changes/add-export/tasks.md", "- [x] 1.1 Done\n");
+        commit("propose");
+        archive("add-export");
+        commit("archive");
+        push();
+
+        expect(await check()).toEqual({ ok: true, value: { change: "add-export" } });
+    });
+
+    it("Branch without a change: refused, saying the branch adds no OpenSpec change", async () => {
+        write("docs/notes.md");
+        commit("notes");
+        push();
+
+        expect(await check()).toEqual({
+            ok: false,
+            error: "feature/work adds no OpenSpec change under openspec/changes/ compared with origin/main",
+        });
+    });
+
+    it("Branch adding more than one change: refused, naming both", async () => {
+        write("openspec/changes/one/proposal.md");
+        write("openspec/changes/two/proposal.md");
+        commit("propose");
+        archive("one");
+        commit("archive one");
+        push();
+
+        const found = await check();
+
+        expect(found.ok).toBe(false);
+        expect(!found.ok && found.error).toBe(
+            "feature/work adds more than one OpenSpec change compared with origin/main: one, two",
+        );
     });
 });

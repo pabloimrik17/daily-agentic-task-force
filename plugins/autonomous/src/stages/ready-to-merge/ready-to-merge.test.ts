@@ -138,7 +138,12 @@ function attempt(): AttemptRecord {
 function promptInput(autonomy: AutonomyLabel = "AFK"): StagePromptInput {
     const read: ReadyToMergeContext = {
         pullRequest: { ...READING, head: "4f2a9c1e0b7d" },
-        change: { name: CHANGE, archived: false, unchecked: ["9.1 Write the README"] },
+        change: {
+            name: CHANGE,
+            archived: false,
+            dir: `openspec/changes/${CHANGE}`,
+            unchecked: ["9.1 Write the README"],
+        },
     };
     return {
         attempt: attempt(),
@@ -217,7 +222,12 @@ describe("Ready to merge prerequisites", () => {
         const { ready, calls } = await prerequisites(repository());
         expect(readOf(ready)).toEqual({
             pullRequest: READING,
-            change: { name: CHANGE, archived: false, unchecked: [] },
+            change: {
+                name: CHANGE,
+                archived: false,
+                dir: `openspec/changes/${CHANGE}`,
+                unchecked: [],
+            },
         });
         expect(calls).toEqual([
             `findAny:${BRANCH}`,
@@ -255,6 +265,7 @@ describe("Ready to merge prerequisites", () => {
                 mergeStateStatus: "BLOCKED",
                 draft: false,
                 mergeQueue: false,
+                base: "main",
                 head: { sha: HEAD, committedAt: "2026-01-01T00:00:00Z" },
                 readyAt: null,
             },
@@ -276,6 +287,7 @@ describe("Ready to merge prerequisites", () => {
                 mergeStateStatus: "UNKNOWN",
                 draft: false,
                 mergeQueue: false,
+                base: "main",
                 head: { sha: HEAD, committedAt: "2026-01-01T00:00:00Z" },
                 readyAt: null,
             },
@@ -351,6 +363,7 @@ describe("What the prerequisites read reaches the question", () => {
         expect(readOf(ready).change).toEqual({
             name: CHANGE,
             archived: false,
+            dir: `openspec/changes/${CHANGE}`,
             unchecked: ["9.1 Write the README", "9.2 Update the glossary"],
         });
     });
@@ -364,6 +377,7 @@ describe("What the prerequisites read reaches the question", () => {
         expect(readOf(ready).change).toEqual({
             name: CHANGE,
             archived: true,
+            dir: dated,
             unchecked: ["10.2 Dry check"],
         });
     });
@@ -386,6 +400,7 @@ describe("What the prerequisites read reaches the question", () => {
         expect(ready.ok ? readyToMergeOf(ready.context).change : ready).toEqual({
             name: CHANGE,
             archived: false,
+            dir: `openspec/changes/${CHANGE}`,
             unchecked: ["2.1 Implement"],
         });
     });
@@ -452,6 +467,7 @@ describe("The change is read on origin, fetched", () => {
         expect(ready.ok ? readyToMergeOf(ready.context).change : ready).toEqual({
             name: CHANGE,
             archived: false,
+            dir: `openspec/changes/${CHANGE}`,
             unchecked: [],
         });
     });
@@ -470,6 +486,7 @@ describe("The change is read on origin, fetched", () => {
                 mergeStateStatus: "CLEAN",
                 draft: false,
                 mergeQueue: false,
+                base: "main",
                 head: { sha: head, committedAt: "2026-01-01T00:00:00Z" },
                 readyAt: null,
             },
@@ -481,7 +498,12 @@ describe("The change is read on origin, fetched", () => {
         const read = ready.ok ? readyToMergeOf(ready.context) : null;
         expect(read?.pullRequest.head).toBe(head);
         // At the head commit the question will name, no task is unchecked.
-        expect(read?.change).toEqual({ name: CHANGE, archived: false, unchecked: [] });
+        expect(read?.change).toEqual({
+            name: CHANGE,
+            archived: false,
+            dir: `openspec/changes/${CHANGE}`,
+            unchecked: [],
+        });
     });
 });
 

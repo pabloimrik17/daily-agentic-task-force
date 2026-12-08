@@ -6,6 +6,7 @@ import type { LabelTriageData } from "../label-triage/step.ts";
 import type { MarkRecord } from "../label-triage/write.ts";
 import type { RunReport } from "../report.ts";
 import type { StepResult } from "../runner.ts";
+import { withoutImplementation } from "../stages/test-fixtures.ts";
 import { type StuckEntry, UNREAD_ONCE } from "./files.ts";
 import {
     heldNotice,
@@ -20,6 +21,7 @@ import {
 import {
     attempt,
     launched,
+    launchWaited,
     reconciled,
     report,
     selected,
@@ -118,6 +120,34 @@ describe("iterationNotices", () => {
         ]);
     });
 
+    it("ends a finalised QA attempt's line with what it left out", () => {
+        const qa = attempt({
+            id: "linear:DOT-121:qa:1",
+            state: "completed",
+            action: "finalised",
+            stageNow: "external-review",
+            qa: "QA skip: an iOS device",
+        });
+        expect(details(report("advance", [reconciled([qa])]))).toEqual([
+            "  ✔ linear:DOT-121 qa → external-review · QA skip: an iOS device",
+        ]);
+    });
+
+    it("ends a newly retained QA attempt's line with what it did not run, told once", () => {
+        const qa = attempt({
+            id: "linear:DOT-121:qa:1",
+            state: "retained",
+            action: "retained",
+            detail: "session stopped; no result marker",
+            qa: "QA did not run 2 of 3 scenarios: the terminal recorder is missing",
+        });
+        const still = { ...qa, before: "retained" as const, action: "none" as const };
+        expect(details(report("advance", [reconciled([qa])]))).toEqual([
+            "  ⚠ retained linear:DOT-121:qa:1: session stopped; no result marker · QA did not run 2 of 3 scenarios: the terminal recorder is missing",
+        ]);
+        expect(details(report("advance", [reconciled([still])]))).toEqual([]);
+    });
+
     it("tells a retained attempt once, not in the iterations after", () => {
         const still = attempt({ before: "retained", state: "retained", action: "none" });
         expect(details(report("advance", [reconciled([still])]))).toEqual([]);
@@ -153,9 +183,10 @@ describe("iterationNotices summary line", () => {
     });
 
     it("leaves out the emoji and its space for a stage that declares none", () => {
-        const steps = [launched("qa", "X-12")];
+        withoutImplementation("wrap-up");
+        const steps = [launched("wrap-up", "X-12")];
         expect(summary(report("advance", steps))).toBe(
-            "10:40 ▶ launched qa beads:X-12 · next 10:50",
+            "10:40 ▶ launched wrap-up beads:X-12 · next 10:50",
         );
     });
 
@@ -211,6 +242,15 @@ describe("iterationNotices summary line", () => {
         const dry = { ...step, data: { ...(data as object), attempt: null } };
         expect(summary(report("advance", [reconciled([]), dry]))).toBe(
             "10:40 ⏸ nothing to launch: launch: launched · next 10:50",
+        );
+    });
+
+    it("names every open blocker of a task loop's task that waits (scenario Open blocker)", () => {
+        const blocked = launchWaited("linear:DOT-120 is excluded: blocked by DOT-119, DOT-118", {
+            waited: "excluded",
+        });
+        expect(summary(report("wait", [reconciled([]), blocked]))).toBe(
+            "10:40 ⏸ nothing to launch: launch: linear:DOT-120 is excluded: blocked by DOT-119, DOT-118 · next 10:50",
         );
     });
 
@@ -534,6 +574,14 @@ describe("a notice is one line", () => {
             "10:40 ✖ not evaluable: select: cannot read [31m/repo[0m prerequisites · next 10:50",
         );
         expect(summary).not.toMatch(/\p{Cc}/u);
+    });
+
+    it("flattens a task loop's long stop reason into one line (design D11 of add-task-loop)", () => {
+        const why = `needs you: linear:DOT-120:implement:1 retained: ${"session exited ".repeat(20)}\nwith code 1`;
+        const line = stopNotice("11:02", `linear:DOT-120 ${why}`);
+        expect(line.startsWith("11:02 ■ loop stopped: linear:DOT-120 needs you:")).toBe(true);
+        expect(line).not.toMatch(/[\r\n]/);
+        expect(line.endsWith("session exited with code 1")).toBe(true);
     });
 
     it("flattens the line breaks of the stop reason", () => {

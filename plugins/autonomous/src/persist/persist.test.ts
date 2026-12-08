@@ -633,7 +633,7 @@ describe("persist: Persist preconditions", () => {
         const report = await run();
         expectNothingWritten(report, fake, dir);
         expect(report.reasons).toEqual([
-            `attempt ${id} is a test attempt: persist mode takes only grill-me, proposal, implement, verify, code-review and external-review attempts`,
+            `attempt ${id} is a test attempt: persist mode takes only grill-me, proposal, implement, verify, code-review, qa, external-review and wrap-up attempts`,
         ]);
     });
 
@@ -1031,6 +1031,36 @@ describe("persist: External review attempts", () => {
     });
 });
 
+describe("persist: QA attempts", () => {
+    const QA = "linear:DOT-121:qa:1";
+    const QA_HEADER = `autonomous · qa · ${QA} · stage summary saved`;
+
+    const arrangeQa = (options: AttemptOptions = {}) =>
+        arrange({ stage: "qa", definition: null, ...options });
+
+    it("QA attempt persisted: the first line is the header, the comment is read back, the description is unchanged and the receipt is written", async () => {
+        const { run, fake, dir, id } = await arrangeQa({ summary: SUMMARY });
+        const report = await run();
+        expect(id).toBe(QA);
+        expect(headerOf(QA)).toBe(QA_HEADER);
+        expect(fake.comments()).toEqual([`${QA_HEADER}\n\n${SUMMARY}`]);
+        expect(report.written).toEqual({ description: false, comment: "posted" });
+        expect(report.readBack).toEqual({ description: false, comment: true });
+        expect(exitCodeFor(report.outcome)).toBe(0);
+        expect(fake.description()).toBe("Fix the login");
+        expect(readJson(receiptPath(dir))).toMatchObject({ attempt: QA, header: QA_HEADER });
+    });
+
+    it("QA attempt without a stage summary: the missing file is reported and nothing is written", async () => {
+        const { run, fake, dir } = await arrangeQa({ summary: null });
+        const report = await run();
+        expect(exitCodeFor(report.outcome)).toBe(3);
+        expect(report.reasons).toEqual([`${join(dir, "stage-summary.md")} is missing`]);
+        expect(fake.calls).toEqual([]);
+        expect(existsSync(receiptPath(dir))).toBe(false);
+    });
+});
+
 describe("persist: Persist report", () => {
     it("Persist JSON report: one document with the schema, the sections and the receipt's path", async () => {
         const { run, dir, id } = await arrange();
@@ -1164,5 +1194,41 @@ describe("persist: Persist report", () => {
             config: { path: "/home/me/config.json", error: "configuration file not found" },
         });
         expect(exitCodeFor(report.outcome)).toBe(3);
+    });
+});
+
+describe("persist: Wrap-up attempts", () => {
+    const WRAP = "linear:DOT-121:wrap-up:2";
+    const WRAP_HEADER = `autonomous · wrap-up · ${WRAP} · stage summary saved`;
+
+    const arrangeWrap = (options: AttemptOptions = {}) =>
+        arrange({ stage: "wrap-up", number: 2, definition: null, ...options });
+
+    it("Wrap-up attempt persisted: the comment is written and read back, the description is unchanged and the receipt is written", async () => {
+        const { run, fake, dir, id } = await arrangeWrap({ summary: SUMMARY });
+        const report = await run();
+        expect(id).toBe(WRAP);
+        expect(report).toMatchObject({
+            outcome: "advance",
+            attempt: WRAP,
+            written: { description: false, comment: "posted" },
+            readBack: { description: false, comment: true },
+            reasons: [],
+            receipt: receiptPath(dir),
+        });
+        expect(exitCodeFor(report.outcome)).toBe(0);
+        expect(headerOf(WRAP)).toBe(WRAP_HEADER);
+        expect(fake.comments()).toEqual([`${WRAP_HEADER}\n\n${SUMMARY}`]);
+        expect(fake.description()).toBe("Fix the login");
+        expect(readJson(receiptPath(dir))).toMatchObject({ attempt: WRAP, header: WRAP_HEADER });
+    });
+
+    it("Wrap-up attempt without a stage summary: the missing file is reported and nothing is written", async () => {
+        const { run, fake, dir } = await arrangeWrap({ summary: null });
+        const report = await run();
+        expect(report.outcome).toBe("not-evaluable");
+        expect(report.reasons).toEqual([`${join(dir, "stage-summary.md")} is missing`]);
+        expect(fake.calls).toEqual([]);
+        expect(existsSync(receiptPath(dir))).toBe(false);
     });
 });

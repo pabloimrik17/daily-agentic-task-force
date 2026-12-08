@@ -32,6 +32,7 @@ export function prState(change: Partial<PullRequestState> = {}): PullRequestStat
         mergeStateStatus: "CLEAN",
         draft: false,
         mergeQueue: false,
+        base: "main",
         head: { sha: HEAD, committedAt: COMMITTED_AT },
         readyAt: null,
         ...change,
@@ -64,9 +65,15 @@ export const ALL_PASSED: CheckRun[] = [
 
 let next = 0;
 
-export function comment(author: string, body: string, createdAt = COMMITTED_AT): ThreadComment {
+export function comment(
+    author: string,
+    body: string,
+    createdAt = COMMITTED_AT,
+    association?: string,
+): ThreadComment {
     next += 1;
-    return { id: `c${next}`, body, url: `https://example.test/pull/7#c${next}`, author, createdAt };
+    const url = `https://example.test/pull/7#c${next}`;
+    return { id: `c${next}`, body, url, author, createdAt, ...(association && { association }) };
 }
 
 export function thread(
@@ -108,6 +115,22 @@ export function externalReply(attempt: number, finding: string, state: string): 
         state,
     });
     return `Status: not published (refuted): the guard already covers it\n${marker}`;
+}
+
+// A wrap-up attempt's reply, posted with the person's own account, so its author is trusted.
+export function wrapUpReply(
+    attempt: number,
+    finding: string,
+    state: string,
+    status = "not published (refuted): the guard already covers it",
+): ThreadComment {
+    const marker = renderMarker({
+        kind: "resolution",
+        attempt: `linear:DOT-7:wrap-up:${attempt}`,
+        finding,
+        state,
+    });
+    return comment("octocat", `Status: ${status}\n${marker}`, COMMITTED_AT, "OWNER");
 }
 
 // The real first lines of review bot comments on pull requests #96–#110 of this repository.

@@ -16,6 +16,9 @@ import {
 } from "../validate.ts";
 import {
     type CheckRun,
+    MINIMUM_GH_VERSION,
+    type OwnerPlan,
+    type PullRequestComment,
     type DiffSide,
     EMPTY_COMMIT_SUBJECT,
     type NewThread,
@@ -132,6 +135,15 @@ function readCommentBodies(json: unknown): string[] {
     });
 }
 
+function readCommentRecords(json: unknown): PullRequestComment[] {
+    const comments = array(object(json, "output").comments, "output.comments");
+    return comments.map((comment, index) => {
+        const path = `output.comments[${index}]`;
+        const item = object(comment, path);
+        return { url: string(item, "url", path), body: string(item, "body", path) };
+    });
+}
+
 // `gh pr create` prints the new pull request's URL, `…/pull/<n>`, as its last line.
 function parseCreated(label: string, stdout: string, title: string): Result<PullRequest> {
     const url = stdout.trim().split("\n").at(-1)?.trim() ?? "";
@@ -180,7 +192,7 @@ function onPullRequest(selection: string): string {
 }
 
 const COMMENTS_FIELDS =
-    "pageInfo { hasNextPage endCursor } nodes { id body url author { login } createdAt }";
+    "pageInfo { hasNextPage endCursor } nodes { id body url author { login } authorAssociation createdAt }";
 
 const THREADS_QUERY = `query ReviewThreads(${PULL_REQUEST_VARIABLES}, $after: String) {
   ${onPullRequest(`reviewThreads(first: 100, after: $after) {
@@ -362,6 +374,13 @@ async function collect<T>(
     return { ok: true, value: all };
 }
 
+// GitHub's `authorAssociation`; left out when absent, which reads as untrusted (src/trust.ts).
+function association(json: Json, path: string): { association?: string } {
+    return json.authorAssociation === undefined
+        ? {}
+        : { association: string(json, "authorAssociation", path) };
+}
+
 function readComment(value: unknown, path: string): ThreadComment {
     const json = object(value, path);
     const author = json.author === null ? null : object(json.author, `${path}.author`);
@@ -370,6 +389,7 @@ function readComment(value: unknown, path: string): ThreadComment {
         body: string(json, "body", path),
         url: string(json, "url", path),
         author: author === null ? "" : string(author, "login", `${path}.author`),
+        ...association(json, path),
         createdAt: string(json, "createdAt", path),
     };
 }
@@ -569,7 +589,7 @@ async function postReview(
 // dismissal wants the numeric id instead, and the two are not interchangeable.
 
 const STATE_QUERY = `query PullRequestState(${PULL_REQUEST_VARIABLES}) {
-  ${onPullRequest(`state mergeStateStatus isDraft isMergeQueueEnabled
+  ${onPullRequest(`state mergeStateStatus isDraft isMergeQueueEnabled baseRefName
     commits(last: 1) { nodes { commit { oid committedDate } } }
     timelineItems(last: 1, itemTypes: [READY_FOR_REVIEW_EVENT]) {
       nodes { ... on ReadyForReviewEvent { createdAt } }
@@ -579,7 +599,7 @@ const STATE_QUERY = `query PullRequestState(${PULL_REQUEST_VARIABLES}) {
 const REVIEWS_QUERY = `query Reviews(${PULL_REQUEST_VARIABLES}, $after: String) {
   ${onPullRequest(`reviews(first: 100, after: $after) {
     pageInfo { hasNextPage endCursor }
-    nodes { id author { login } state commit { oid } body url }
+    nodes { id author { login } authorAssociation state commit { oid } body url }
   }`)}
 }`;
 
@@ -602,6 +622,7 @@ function readState(data: Json): PullRequestState {
         mergeStateStatus: string(pullRequest, "mergeStateStatus", path),
         draft: boolean(pullRequest, "isDraft", path),
         mergeQueue: boolean(pullRequest, "isMergeQueueEnabled", path),
+        base: string(pullRequest, "baseRefName", path),
         head: {
             sha: string(head, "oid", headPath),
             committedAt: string(head, "committedDate", headPath),
@@ -618,6 +639,7 @@ function readReview(value: unknown, path: string): Review {
     return {
         id: string(json, "id", path),
         author: author === null ? "" : string(author, "login", `${path}.author`),
+        ...association(json, path),
         state: string(json, "state", path),
         commit: commit === null ? null : string(commit, "oid", `${path}.commit`),
         body: string(json, "body", path),
@@ -784,6 +806,105 @@ function reviewThreads(gh: Exec): ReviewThreadMethods {
     };
 }
 
+// What the QA comment needs of the pull request (design D6 and D7 of add-qa-stage). The comment, its
+// files and nothing else go in one command: a failure names it whole, and no fallback posts the text
+// without its attachments.
+
+const VERSION_PATTERN = /^gh version (\d+)\.(\d+)\.(\d+)/m;
+
+function versionParts(version: string): number[] {
+    return version.split(".").map(Number);
+}
+
+function isOlder(found: number[], needed: number[]): boolean {
+    const differing = found.findIndex((part, index) => part !== needed[index]);
+    return differing !== -1 && (found[differing] ?? 0) < (needed[differing] ?? 0);
+}
+
+function checkVersion(stdout: string): Result<void> {
+    const match = VERSION_PATTERN.exec(stdout);
+    if (match === null) {
+        const shown = JSON.stringify(stdout.trim());
+        return { ok: false, error: `gh --version: unparseable output: no version in ${shown}` };
+    }
+    const found = match.slice(1).join(".");
+    return isOlder(versionParts(found), versionParts(MINIMUM_GH_VERSION))
+        ? {
+              ok: false,
+              error: `gh ${found} cannot attach files to a comment: gh ${MINIMUM_GH_VERSION} or newer is needed`,
+          }
+        : { ok: true, value: undefined };
+}
+
+interface Owner {
+    login: string;
+    organization: boolean;
+}
+
+function readOwner(json: unknown): Owner {
+    const owner = object(object(json, "output").owner, "output.owner");
+    return {
+        login: string(owner, "login", "output.owner"),
+        organization: string(owner, "type", "output.owner") === "Organization",
+    };
+}
+
+// GitHub gives the plan of the authenticated account in `user`, and of an organization in `orgs/<login>`
+// to its owners alone: for anyone else the field is missing, which is not an error.
+function readPlan(json: unknown): { login: string; plan: string | null } {
+    const account = object(json, "output");
+    const plan = account.plan === undefined ? null : object(account.plan, "output.plan");
+    return {
+        login: string(account, "login", "output"),
+        plan: plan === null ? null : string(plan, "name", "output.plan").toLowerCase(),
+    };
+}
+
+async function readOwnerPlan(gh: Exec): Promise<Result<OwnerPlan>> {
+    const repository = "gh api repos/{owner}/{repo}";
+    const found = await run(gh, repository, ["api", "repos/{owner}/{repo}"]);
+    const owner = found.ok ? parseJson(repository, found.value, readOwner) : found;
+    if (!owner.ok) {
+        return owner;
+    }
+    const { login, organization } = owner.value;
+    const endpoint = organization ? `orgs/${login}` : "user";
+    const label = `gh api ${endpoint}`;
+    const account = await run(gh, label, ["api", endpoint]);
+    const read = account.ok ? parseJson(label, account.value, readPlan) : account;
+    // An account GitHub will not show (an organization behind SAML SSO, a token with no user of its
+    // own) is an unknown plan, as a missing field is; only the repository read fails the port.
+    // `user` is the token's own account, which says nothing of another owner's plan.
+    const known = read.ok && read.value.login === login ? read.value.plan : null;
+    return { ok: true, value: { owner: login, plan: known } };
+}
+
+type QaCommentMethods = Pick<
+    PullRequests,
+    "commentAttached" | "checkAttach" | "commentRecords" | "ownerPlan"
+>;
+
+function qaComment(gh: Exec): QaCommentMethods {
+    return {
+        commentAttached(pullNumber, file, attachments) {
+            const files = attachments.flatMap((attachment) => ["--attach", attachment]);
+            const args = ["pr", "comment", String(pullNumber), "--body-file", file, ...files];
+            return runVoid(gh, `gh ${args.join(" ")}`, args);
+        },
+        async checkAttach() {
+            const out = await run(gh, "gh --version", ["--version"]);
+            return out.ok ? checkVersion(out.value) : out;
+        },
+        async commentRecords(pullNumber) {
+            const label = `gh pr view ${pullNumber}`;
+            const args = ["pr", "view", String(pullNumber), "--json", "comments"];
+            const out = await run(gh, label, args);
+            return out.ok ? parseJson(label, out.value, readCommentRecords) : out;
+        },
+        ownerPlan: () => readOwnerPlan(gh),
+    };
+}
+
 export function gitHubPullRequests(execs: GitHubExecs, directory: string): PullRequests {
     const { gh, git, hooked, wait } = execs;
     const inDirectory = ["-C", directory];
@@ -875,6 +996,7 @@ export function gitHubPullRequests(execs: GitHubExecs, directory: string): PullR
         },
         ...reviewThreads(gh),
         ...externalReview(gh, wait),
+        ...qaComment(gh),
     };
 }
 

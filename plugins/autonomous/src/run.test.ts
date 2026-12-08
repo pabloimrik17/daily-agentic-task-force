@@ -14,7 +14,13 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { Answer } from "./args.ts";
-import { fakeSessions, fakeWorkspace, record, tempState } from "./attempts/test-fixtures.ts";
+import {
+    fakeSessions,
+    fakeWorkspace,
+    record,
+    resolverOf,
+    tempState,
+} from "./attempts/test-fixtures.ts";
 import {
     attemptDir,
     logbookEntryPath,
@@ -53,7 +59,16 @@ import {
 import type { Exec, ExecResult } from "./exec.ts";
 import type { PullRequests, ReviewThread } from "./pull-request/port.ts";
 import { FINDINGS_FILE, PUBLISH_RECEIPT_FILE } from "./publish/receipt.ts";
-import { CHANGE, DIFF, finding, recordText } from "./publish/test-fixtures.ts";
+import { QA_RECEIPT_FILE } from "./qa-comment/receipt.ts";
+import {
+    fakeQaPort,
+    PR_URL as QA_PR_URL,
+    pushedGit,
+    THREE,
+    THREE_FILES,
+    writeQaFiles,
+} from "./qa-comment/test-fixtures.ts";
+import { carried, CHANGE, DIFF, finding, recordText } from "./publish/test-fixtures.ts";
 import { openUsageSource } from "./quota-gate/openusage.ts";
 import {
     ANA,
@@ -462,7 +477,7 @@ describe("main --bootstrap-labels", () => {
             [
                 `label bootstrap — started ${NOW.toISOString()}`,
                 "outcome: advance",
-                "  linear    workspace: created work, personal, AFK, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me",
+                "  linear    workspace: created work, personal, AFK, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop",
             ].join("\n"),
         ]);
     });
@@ -497,7 +512,7 @@ describe("main --bootstrap-labels", () => {
             [
                 `label bootstrap — started ${NOW.toISOString()}`,
                 "outcome: not-evaluable",
-                `  linear    workspace: present work, personal, AFK, HITL, grill-me, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me; failed proposal (${error})`,
+                `  linear    workspace: present work, personal, AFK, HITL, grill-me, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop; failed proposal (${error})`,
             ].join("\n"),
         ]);
     });
@@ -510,7 +525,7 @@ describe("main --bootstrap-labels", () => {
             [
                 `label bootstrap — started ${NOW.toISOString()}`,
                 "outcome: advance",
-                "  linear    workspace: recoloured AFK (was #000000); present work, personal, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me",
+                "  linear    workspace: recoloured AFK (was #000000); present work, personal, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop",
             ].join("\n"),
         ]);
     });
@@ -539,7 +554,7 @@ describe("main --bootstrap-labels", () => {
             [
                 `label bootstrap — started ${NOW.toISOString()}`,
                 "outcome: not-evaluable",
-                `  linear    workspace: present work, personal, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me; failed AFK (${error})`,
+                `  linear    workspace: present work, personal, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop; failed AFK (${error})`,
             ].join("\n"),
         ]);
     });
@@ -1026,6 +1041,7 @@ describe("main with the real steps", () => {
             comparison: { model: "sonnet", effort: "high" },
             unreadable: null,
             readyToClose: [],
+            noLoop: [],
         } satisfies SelectData);
     });
 
@@ -1540,12 +1556,12 @@ describe("main --transition", () => {
     });
 
     it("Task not in grill-me: exits 3 with the reason and no handoff", async () => {
-        const { d, out, calls } = transitionDeps(["personal", "AFK", "wrap-up"]);
+        const { d, out, calls } = transitionDeps(["personal", "AFK"]);
         expect(await main(transitionArgs("--json"), d)).toBe(3);
         const report = documentOf(out);
         expect(report.outcome).toBe("not-evaluable");
         expect(report.reasons).toEqual([
-            "beads B-1 is in none of grill-me, proposal, implement, verify, code-review, external-review and ready-to-merge (labels [personal, AFK, wrap-up])",
+            "beads B-1 is in none of grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up and ready-to-merge (labels [personal, AFK])",
         ]);
         expect(report).not.toHaveProperty("handoff");
         expect(calls).toEqual(["beads:readTask:B-1"]);
@@ -1881,6 +1897,10 @@ function fakePullRequests(log: string[]): PullRequests {
         edit: () => ok("edit", undefined),
         comment: () => ok("comment", undefined),
         comments: () => ok("comments", []),
+        commentAttached: () => ok("commentAttached", undefined),
+        checkAttach: () => ok("checkAttach", undefined),
+        commentRecords: () => ok("commentRecords", []),
+        ownerPlan: () => ok("ownerPlan", { owner: "o", plan: null }),
         threads: () => ok("threads", []),
         pendingReview: () => ok("pendingReview", null),
         review: () =>
@@ -1894,6 +1914,7 @@ function fakePullRequests(log: string[]): PullRequests {
                 mergeStateStatus: "CLEAN",
                 draft: false,
                 mergeQueue: false,
+                base: "main",
                 head: { sha: "0ddba11", committedAt: "2026-11-25T09:00:00Z" },
                 readyAt: null,
             }),
@@ -2159,6 +2180,7 @@ describe("main --publish", () => {
                 "rev-list": `${ahead}\n`,
                 log: "f00dfee\n",
                 "merge-base": "5ca1ab1e\n",
+                "ls-tree": "", // a wrap-up's change, read with no tasks.md
                 diff: args.includes("--name-only") ? listing : DIFF,
             };
             const stdout = answers[args[2] ?? ""];
@@ -2171,11 +2193,12 @@ describe("main --publish", () => {
     }
 
     interface PublishSetup {
-        stage?: "code-review" | "external-review" | "verify";
+        stage?: "code-review" | "external-review" | "wrap-up" | "verify";
         record?: string | null;
         threads?: ReviewThread[]; // already on the pull request
         ahead?: number;
         env?: Record<string, string>;
+        trackers?: Trackers;
     }
 
     async function publishDeps(options: PublishSetup = {}) {
@@ -2196,6 +2219,7 @@ describe("main --publish", () => {
         const log: string[] = [];
         const result = deps([fakeStep("advance")], {
             env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, ...options.env },
+            trackers: () => options.trackers ?? trackers([], {}),
             pullRequests: () => threadedPullRequest(log, options.threads ?? []),
             git: workspaceGit(options.ahead ?? 0),
             plannotatorIn: () => () =>
@@ -2218,6 +2242,39 @@ describe("main --publish", () => {
     });
 
     const EXTERNAL = "linear:DOT-121:external-review:1";
+    const WRAP_UP = "linear:DOT-121:wrap-up:1";
+
+    it("Wrap-up decided in the session: publish mode reads the task's autonomy from the trackers and publishes", async () => {
+        const entry = carried(
+            { option: "dismiss", source: "session" },
+            {
+                id: "h1",
+                thread: "H1",
+                reporters: [{ reviewer: "human", ids: [] }],
+                destination: "fix",
+                refutation: { outcome: "refuted", reproduction: null },
+                reason: "The reviewer agreed the loop is bounded.",
+            },
+        );
+        const human: ReviewThread = {
+            ...botThread,
+            id: "H1",
+            comments: botThread.comments.map((item) => ({
+                ...item,
+                author: "reviewer",
+                association: "MEMBER",
+            })),
+        };
+        const { d, out } = await publishDeps({
+            stage: "wrap-up",
+            record: recordText([entry], { attempt: WRAP_UP }),
+            threads: [human],
+            trackers: trackers([], { linear: [task("linear", "DOT-121", ["autonomous", "HITL"])] }),
+        });
+        const code = await main(["--apply", "--publish", WRAP_UP, "--json"], d);
+        expect(code).toBe(0);
+        expect(JSON.parse(out[0] ?? "{}")).toMatchObject({ outcome: "advance" });
+    });
 
     // A CodeRabbit thread, its first comment the bot's as GraphQL names it.
     const botThread: ReviewThread = {
@@ -2346,6 +2403,111 @@ describe("main --publish", () => {
         expect(out).toHaveLength(1);
         expect(JSON.parse(out[0] as string)).toMatchObject({
             schema: "autonomous.publish.v1",
+            outcome: "not-evaluable",
+            receipt: null,
+        });
+    });
+});
+
+describe("main --qa-comment", () => {
+    const dir = mkdtempSync(join(tmpdir(), "autonomous-qa-comment-"));
+    const configPath = join(dir, "config.json");
+    writeFileSync(configPath, JSON.stringify(config()));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+    const ATTEMPT = "linear:DOT-121:qa:1";
+
+    async function qaDeps(stage: "qa" | "verify" = "qa", env: Record<string, string> = {}) {
+        const stateDir = state();
+        const { dir: attempt } = await startAttempt(stateDir, { stage });
+        writeQaFiles(attempt, THREE, THREE_FILES);
+        const log: string[] = [];
+        const port = fakeQaPort(log, {});
+        const result = deps([fakeStep("advance")], {
+            env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, ...env },
+            pullRequests: () => port,
+            git: pushedGit([]),
+        });
+        return { ...result, log, attempt };
+    }
+
+    const posted = (log: readonly string[]) =>
+        log.filter((call) => call.startsWith("commentAttached"));
+
+    it("QA comment published: runs no step, publishes and reads back, writes the receipt and exits 0", async () => {
+        const { d, out, log, attempt } = await qaDeps();
+        expect(await main(["--apply", "--qa-comment", ATTEMPT], d)).toBe(0);
+        expect(out).toHaveLength(1);
+        expect(out[0]).toContain("autonomous qa-comment");
+        expect(out[0]).not.toContain("[fake]");
+        expect(posted(log)).toEqual(["commentAttached 3"]);
+        expect(existsSync(join(attempt, QA_RECEIPT_FILE))).toBe(true);
+    });
+
+    it("QA comment already published: posts nothing, the receipt is there and exits 0", async () => {
+        const { d, log, attempt } = await qaDeps();
+        expect(await main(["--apply", "--qa-comment", ATTEMPT], d)).toBe(0);
+        expect(await main(["--apply", "--qa-comment", ATTEMPT], d)).toBe(0);
+        expect(posted(log)).toHaveLength(1);
+        expect(existsSync(join(attempt, QA_RECEIPT_FILE))).toBe(true);
+    });
+
+    it("QA comment mode without apply: usage error, exit 1", async () => {
+        const { d, out, err, log } = await qaDeps();
+        expect(await main(["--qa-comment", ATTEMPT], d)).toBe(1);
+        expect(out).toEqual([]);
+        expect(err.join("\n")).toContain("--qa-comment requires --apply");
+        expect(log).toEqual([]);
+    });
+
+    it("Combined with another mode: usage error, exit 1", async () => {
+        const { d, log } = await qaDeps();
+        const argv = ["--apply", "--qa-comment", ATTEMPT, "--publish", ATTEMPT];
+        expect(await main(argv, d)).toBe(1);
+        expect(log).toEqual([]);
+    });
+
+    it("Malformed attempt id: usage error, exit 1", async () => {
+        const { d, err } = await qaDeps();
+        expect(await main(["--apply", "--qa-comment", "DOT-121"], d)).toBe(1);
+        expect(err.join("\n")).toContain("--qa-comment DOT-121 must be an attempt id");
+    });
+
+    it("QA comment JSON report: one autonomous.qa-comment.v1 document with the comment, the commit and the receipt", async () => {
+        const { d, out, attempt } = await qaDeps();
+        expect(await main(["--apply", "--qa-comment", ATTEMPT, "--json"], d)).toBe(0);
+        expect(out).toHaveLength(1);
+        expect(JSON.parse(out[0] as string)).toMatchObject({
+            schema: "autonomous.qa-comment.v1",
+            outcome: "advance",
+            attempt: ATTEMPT,
+            task: { source: "linear", id: "DOT-121" },
+            pullRequest: { number: 7, url: QA_PR_URL },
+            comment: `${QA_PR_URL}#issuecomment-1`,
+            write: "published",
+            commit: "abc1234",
+            attachments: Object.keys(THREE_FILES),
+            receipt: join(attempt, QA_RECEIPT_FILE),
+        });
+    });
+
+    it("Refused attempt: a verify attempt's JSON names the stage, a null comment and no receipt, exit 3", async () => {
+        const { d, out, log } = await qaDeps("verify");
+        const id = "linear:DOT-121:verify:1";
+        expect(await main(["--apply", "--qa-comment", id, "--json"], d)).toBe(3);
+        const report = JSON.parse(out[0] as string) as Record<string, unknown>;
+        expect(report).toMatchObject({ schema: "autonomous.qa-comment.v1", comment: null });
+        expect(report.receipt).toBeNull();
+        expect(String(report.reasons)).toContain("belongs to the verify stage");
+        expect(posted(log)).toEqual([]);
+    });
+
+    it("prints a configuration that cannot be loaded as one autonomous.qa-comment.v1 document", async () => {
+        const { d, out } = await qaDeps("qa", { AUTONOMOUS_CONFIG: join(dir, "absent.json") });
+        expect(await main(["--apply", "--qa-comment", ATTEMPT, "--json"], d)).toBe(3);
+        expect(out).toHaveLength(1);
+        expect(JSON.parse(out[0] as string)).toMatchObject({
+            schema: "autonomous.qa-comment.v1",
             outcome: "not-evaluable",
             receipt: null,
         });
@@ -2486,7 +2648,7 @@ describe("main --discard", () => {
             FIVE.map((id) => named(id, "advance", log)),
             {
                 env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: attempts, ...env },
-                sessions: () => sessions,
+                sessions: () => resolverOf(sessions),
                 workspace: () => fakeWorkspace({}),
                 trackers: () =>
                     trackers(calls, { linear: [task("linear", "DOT-109", ["work", "taken"])] }),
@@ -2598,6 +2760,7 @@ describe("main --discard", () => {
         );
         const defaulted = [
             "sessions.tool",
+            "sessions.manager",
             "sessions.profile",
             "sessions.binary",
             "runner.grills",
@@ -2610,7 +2773,9 @@ describe("main --discard", () => {
         expect((text.out[0] as string).split("\n").slice(0, 3)).toEqual([
             `autonomous discard — started ${NOW.toISOString()}`,
             "outcome: advance",
-            expect.stringMatching(/^defaults: sessions\.tool, sessions\.profile, sessions\.binary/),
+            expect.stringMatching(
+                /^defaults: sessions\.tool, sessions\.manager, sessions\.profile, sessions\.binary/,
+            ),
         ]);
 
         const json = await discardDeps({ AUTONOMOUS_CONFIG: bare });
@@ -2645,6 +2810,7 @@ describe("main configuration defaults", () => {
 
     const DEFAULTED = [
         "sessions.tool",
+        "sessions.manager",
         "sessions.profile",
         "sessions.binary",
         "workspace.root",

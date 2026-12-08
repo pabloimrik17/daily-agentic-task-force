@@ -8,10 +8,12 @@ import type { AttemptRecord } from "../attempts/record.ts";
 import { listRecords } from "../attempts/state.ts";
 import type { CapacityData } from "../capacity/step.ts";
 import type { AutonomousConfig, Scope, SelectionConfig } from "../config.ts";
+import { NO_LOOP_LABEL } from "../label-contract/contract.ts";
 import { plural } from "../label-triage/render.ts";
 import type { TrackerResult } from "../label-triage/trackers/tracker.ts";
 import { readStuck } from "../loop/files.ts";
-import { mergeCheck } from "../merge/wait.ts";
+import { liveTaskLoops, type TaskLoops } from "../loop/task-loops.ts";
+import { type MergeCheck, mergeCheck } from "../merge/wait.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult, StepTier } from "../runner.ts";
 import { listRepositories } from "../workspace/infer.ts";
@@ -41,7 +43,7 @@ import type {
     WorkReader,
     WorkTask,
 } from "./types.ts";
-import { reviewBotsCheck } from "./wait.ts";
+import { type ReviewBotsCheck, reviewBotsCheck, type WrapUpCheck, wrapUpCheck } from "./wait.ts";
 
 const SELECT = "select";
 
@@ -87,19 +89,22 @@ export const selectStep: Step<SelectData> = {
         if (!read.ok) {
             return result("not-evaluable", [read.error], known);
         }
-
-        return selectAmong(ctx, config, scope.scope, read.value, known);
+        // Named as soon as the tasks are read, so a later failure still carries them.
+        const withNoLoop = { ...known, noLoop: noLoopOf(read.value.tasks) };
+        return selectAmong(ctx, config, scope.scope, read.value, withNoLoop);
     },
     render: renderSelect,
 };
 
-// Only an iteration of the loop binds the slots, and only when `capacity` could tell.
+// Only an iteration of the loop binds the slots, and only when `capacity` could tell; an iteration
+// of a task loop does not (design D6 of add-task-loop).
 export function slots(ctx: RunContext): { full?: SlotsFull } {
     const capacity = ctx.results.find((r) => r.step === "capacity")?.data as
         | CapacityData
         | null
         | undefined;
-    if (!ctx.args.loop || capacity === null || capacity === undefined) {
+    const bound = ctx.args.loop && ctx.args.task === undefined;
+    if (!bound || capacity === null || capacity === undefined) {
         return {};
     }
     return {
@@ -137,6 +142,12 @@ async function readTasks(readers: WorkReader[]): Promise<
     const detail = async (task: WorkTask) =>
         inSource(task.source, await bySource.get(task.source)!.detail(task));
     return { ok: true, value: { tasks, detail } };
+}
+
+function noLoopOf(tasks: readonly WorkTask[]): NonNullable<SelectData["noLoop"]> {
+    return tasks
+        .filter((task) => !task.closed && task.labels.includes(NO_LOOP_LABEL))
+        .map(({ source, id, title }) => ({ source, id, title }));
 }
 
 function summary({ task, scope, stage }: Candidate): SelectData["candidates"][number] {
@@ -189,13 +200,45 @@ function mergeCheckOf(
     });
 }
 
+// Design D7 of add-task-loop: the review-bots and merge checks of select, which a task loop's
+// launch also passes, with wrap-up's waits on a person.
+export function stageWaitChecks(
+    ctx: RunContext,
+    config: AutonomousConfig,
+    records: readonly AttemptRecord[],
+): { wait: ReviewBotsCheck; wrapUp: WrapUpCheck; merge: MergeCheck } {
+    return {
+        wait: reviewBotsCheck({
+            config: config.review.external,
+            state: ctx.io.state,
+            pullRequests: ctx.io.pullRequests,
+            apply: ctx.args.apply,
+            now: ctx.now,
+        }),
+        wrapUp: wrapUpCheck({
+            bots: config.review.external.bots,
+            state: ctx.io.state,
+            pullRequests: ctx.io.pullRequests,
+        }),
+        merge: mergeCheckOf(ctx, config, records),
+    };
+}
+
+// A task loop that cannot be read excludes nothing and is named in the data (design D5 of
+// add-task-loop); none leaves the data as it was.
+function withUnreadable(data: SelectData, { unreadable }: TaskLoops): SelectData {
+    return unreadable.length === 0 ? data : { ...data, taskLoopsUnreadable: unreadable };
+}
+
 async function selectAmong(
     ctx: RunContext,
     config: AutonomousConfig,
     machineScope: Scope,
     { tasks, detail }: Tasks,
-    known: SelectData,
+    given: SelectData,
 ): Promise<StepResult<SelectData>> {
+    const loops = await liveTaskLoops(ctx.io.state);
+    const known = withUnreadable(given, loops);
     const read = await readChecks(ctx, config);
     if (!read.ok) {
         return result("not-evaluable", [read.error], known);
@@ -204,17 +247,11 @@ async function selectAmong(
         config,
         labelledThisRun: labelledThisRun(ctx.results),
         detail,
+        followed: loops.live,
         ...slots(ctx),
         records: read.value.records,
         workspace: repositoryChecks(read.value.repositories),
-        wait: reviewBotsCheck({
-            config: config.review.external,
-            state: ctx.io.state,
-            pullRequests: ctx.io.pullRequests,
-            apply: ctx.args.apply,
-            now: ctx.now,
-        }),
-        merge: mergeCheckOf(ctx, config, read.value.records),
+        ...stageWaitChecks(ctx, config, read.value.records),
     });
     if (!found.ok) {
         return result("not-evaluable", [found.error], known);

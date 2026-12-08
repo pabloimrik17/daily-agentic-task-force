@@ -148,7 +148,7 @@ The prompt SHALL tell the agent that only the orchestrator commits, never a team
 
 ### Requirement: The checks pass before the transition
 
-The prompt SHALL tell the agent to run every check the repository defines, such as its tests, linters and type checks, and to run the transition only when they all pass and every task of the change is checked. For `HITL`, a check that cannot be made to pass SHALL be put to the human, and the agent SHALL go on only as the human decides.
+The prompt SHALL tell the agent to run every check the repository defines, such as its tests, linters and type checks, and to run the transition only when they all pass and every task of the change is checked, except, for `HITL`, a task that can only be done after the merge, which stays unchecked and which the approval question lists. For `HITL`, a check that cannot be made to pass SHALL be put to the human, and the agent SHALL go on only as the human decides.
 
 #### Scenario: A check fails
 
@@ -159,6 +159,11 @@ The prompt SHALL tell the agent to run every check the repository defines, such 
 
 - **WHEN** the repository's tests of an `HITL` task cannot be made to pass
 - **THEN** the prompt tells the agent to tell the human what they reported and to go on only as the human decides
+
+#### Scenario: Task for after the merge, HITL
+
+- **WHEN** a task of the change of an `HITL` task can only be done after the merge, every other task is checked and the checks pass
+- **THEN** the prompt tells the agent to leave that task unchecked and to run the transition, whose approval question lists it
 
 ### Requirement: The implementation prompt follows the autonomy
 
@@ -201,8 +206,13 @@ The prompt SHALL tell the agent to end the stage in this order:
 
 #### Scenario: Transition refused, HITL
 
-- **WHEN** the transition of an `HITL` task is refused because a task of the change is unchecked
+- **WHEN** the transition of an `HITL` task is refused because an uncommitted change is left or a commit is unpushed
 - **THEN** the prompt's order leaves the entry unpublished, the result marker unwritten and the session open
+
+#### Scenario: Unchecked task, HITL
+
+- **WHEN** the transition of an `HITL` task runs while a task of the change is unchecked, and nothing else refuses it
+- **THEN** it is not refused: it hands off the approval question, which lists the unchecked task, and `Approve` vouches that it is for after the merge
 
 #### Scenario: Transition refused once, AFK
 

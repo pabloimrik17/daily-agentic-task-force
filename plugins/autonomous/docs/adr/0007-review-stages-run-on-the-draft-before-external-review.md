@@ -23,7 +23,18 @@ the code review has changed it.
 
 - External review sees only code that has passed every review stage, and its
   fixes are the only ones no review stage has judged.
-- Until QA exists, a task leaves `code-review` straight for `external-review`.
-  The transition that reaches `external-review` marks the pull request ready
-  for review, and external review takes it from there
+- QA does not run the fixes external review makes after it. Its QA evidence
+  names the commit it tested, and wrap-up replays the QA scenarios whose
+  behaviour later commits touched. It writes its own `qa.json` with only the
+  replayed scenarios and publishes them in a QA comment of its own, leaving the
+  QA's comment as it is; with no such commit it skips the replay and says why. A
+  failed replayed scenario is a finding of the wrap-up.
+- A task leaves `code-review` for `qa` with its pull request still a draft,
+  and leaves `qa` for `external-review`. The transition that reaches
+  `external-review` marks the pull request ready for review, and external
+  review takes it from there
   ([ADR 0009](0009-external-review-runs-as-bounded-rounds-outside-the-wait.md)).
+- QA runs on the draft before external review, so the fixes external review
+  makes are replayed by wrap-up, not by QA. There is no transition back to
+  `qa`, and a full QA would rerun what nothing changed, so the replay is a
+  wrap-up's own, limited to the scenarios later commits touched.

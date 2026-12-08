@@ -20,7 +20,19 @@ import {
     selectWorkspace,
     type SelectWorkspace,
 } from "./test-fixtures.ts";
-import type { ReviewBotsWait, SelectData, SelectionAnswer } from "./types.ts";
+import type { ReviewBotsWait, SelectData, SelectionAnswer, StageName } from "./types.ts";
+
+// Every declared stage is supported, so this file's tasks in
+// `wrap-up` stand for tasks in a stage this build does not support.
+const unsupported = vi.hoisted(() => new Set<string>(["wrap-up"]));
+
+vi.mock("./stage.ts", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("./stage.ts")>();
+    return {
+        ...actual,
+        isSupported: (stage: StageName) => !unsupported.has(stage) && actual.isSupported(stage),
+    };
+});
 
 let workspace: SelectWorkspace;
 
@@ -54,7 +66,7 @@ function readers(calls: string[]) {
                 workTask("linear", "DOT-4", ["personal", "grill-me", "taken"], {
                     title: "Being worked on",
                 }),
-                workTask("linear", "DOT-5", ["personal", "AFK", "qa"], {
+                workTask("linear", "DOT-5", ["personal", "AFK", "wrap-up"], {
                     title: "Build the feature",
                 }),
             ],
@@ -193,7 +205,7 @@ describe("renderSelect", () => {
                     locatedReader(
                         "beads",
                         ["B-1", "B-2", "B-3"].map((id) =>
-                            workTask("beads", id, ["personal", "AFK", "qa"]),
+                            workTask("beads", id, ["personal", "AFK", "wrap-up"]),
                         ),
                         calls,
                     ),
@@ -315,6 +327,7 @@ describe("renderSelect: candidates set aside", () => {
             },
         ],
         readyToClose: [],
+        noLoop: [],
         comparison: null,
         unreadable: null,
     };
@@ -391,6 +404,42 @@ describe("renderSelect: candidates set aside", () => {
         expect(text).toContain("    triage-me: 1\n      linear → M-1 → Doubtful");
         expect(text.indexOf("triage-me: 1")).toBeGreaterThan(text.indexOf("taken: 1"));
         expect(text.indexOf("triage-me: 1")).toBeLessThan(text.indexOf("labelled this run: 1"));
+    });
+
+    // Spec work-selection, "No-loop task in the report".
+    it("names the no-loop exclusion after triage-me, among the excluded tasks and not the stuck ones", () => {
+        const excluded = (
+            id: string,
+            title: string,
+            reason: "triage-me" | "no-loop" | "labelled-this-run",
+        ) => ({
+            source: "linear" as const,
+            id,
+            title,
+            reason,
+            detail: null,
+            stuck: false,
+            scope: "personal" as const,
+        });
+        const text = selectStep.render({
+            step: "select",
+            tier: "code",
+            outcome: "wait",
+            reasons: [],
+            data: {
+                ...data,
+                excluded: [
+                    excluded("L-1", "Done now", "labelled-this-run"),
+                    excluded("DOT-142", "Keep the loop off", "no-loop"),
+                    excluded("M-1", "Doubtful", "triage-me"),
+                ],
+            },
+        });
+
+        expect(text).toContain("    no-loop: 1\n      linear → DOT-142 → Keep the loop off");
+        expect(text).not.toContain("stuck");
+        expect(text.indexOf("no-loop: 1")).toBeGreaterThan(text.indexOf("triage-me: 1"));
+        expect(text.indexOf("no-loop: 1")).toBeLessThan(text.indexOf("labelled this run: 1"));
     });
 
     it("names the no-free-slot exclusion last", () => {
@@ -534,6 +583,39 @@ describe("renderSelect: waiting for review bots", () => {
         });
     }
 
+    it.each([
+        [
+            "waiting-for-replies",
+            "waiting for your replies",
+            "waiting for your replies in 2 decision threads",
+        ],
+        ["waiting-for-review", "waiting for a review", "waiting for a new review from octocat"],
+    ] as const)("names a task %s with its wait", (reason, name, detail) => {
+        const text = selectStep.render({
+            step: "select",
+            tier: "code",
+            outcome: "wait",
+            reasons: [],
+            data: {
+                ...EMPTY_DATA,
+                excluded: [
+                    {
+                        source: "linear",
+                        id: "DOT-7",
+                        title: "Away",
+                        reason,
+                        detail,
+                        stuck: false,
+                        scope: "personal",
+                    },
+                ],
+            },
+        });
+
+        expect(text).toContain(`    ${name}: 1\n      linear → DOT-7 → Away → ${detail}`);
+        expect(text).not.toContain("stuck");
+    });
+
     it("names the reason a pull request cannot be read, with no pull request to name", () => {
         const text = renderWaiting("Away", {
             pullRequest: null,
@@ -642,6 +724,7 @@ const EMPTY_DATA: SelectData = {
     setAside: [],
     excluded: [],
     readyToClose: [],
+    noLoop: [],
     comparison: null,
     unreadable: null,
 };

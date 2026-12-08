@@ -16,6 +16,16 @@ function unique(values: readonly string[]): string[] {
     return [...new Set(values)];
 }
 
+// Spec finding-threads, "A QA publishes its findings as finding threads": a QA finding's
+// reproduction is the scenario that tried it, its steps and the commit it ran on.
+function scenarioTrace({ scenario }: RecordEntry): string[] {
+    if (scenario === undefined) {
+        return [];
+    }
+    const steps = scenario.steps.map((step, index) => `${index + 1}. ${step}`).join(" ");
+    return [`scenario ${scenario.id} on ${scenario.commit}: ${steps}`];
+}
+
 function trace(entry: RecordEntry): string {
     const reporters = `Reported by ${unique(entry.reporters.map(({ reviewer }) => reviewer)).join(", ")}`;
     const engines = unique(
@@ -29,10 +39,27 @@ function trace(entry: RecordEntry): string {
                   ...(entry.refutation.reproduction === null
                       ? []
                       : [`reproduction: ${entry.refutation.reproduction}`]),
+                  ...scenarioTrace(entry),
               ]
             : [reporters];
     const all = engines.length === 0 ? parts : [...parts, engines.join(", ")];
     return all.join(" · ");
+}
+
+// No review bot is mentioned: the person decides.
+function decisionLines({ decision, reason }: RecordEntry): string[] {
+    if (decision === undefined) {
+        return [];
+    }
+    const why = reason.split(/\s+/u).filter(Boolean).join(" ");
+    return [
+        "Only you can decide this. Reply with a comment that starts with one of these words; the rest of your reply is the reason.",
+        "",
+        ...decision.options.map(({ word, text }) => `- \`${word}\`: ${text}`),
+        "",
+        `Recommended: \`${decision.recommended}\` — ${why}`,
+        "",
+    ];
 }
 
 function comment(entry: RecordEntry, published: Published): string {
@@ -41,6 +68,7 @@ function comment(entry: RecordEntry, published: Published): string {
         "",
         entry.statement.trim(),
         "",
+        ...decisionLines(entry),
         `Status: ${published.status}`,
         "<details><summary>Trace</summary>",
         "",
@@ -58,6 +86,11 @@ function resolutionMarker(attempt: string, entry: RecordEntry, published: Publis
     });
 }
 
+function decisionMarker(attempt: string, entry: RecordEntry): string {
+    const options = entry.decision?.options.map(({ word }) => word) ?? [];
+    return renderMarker({ kind: "decision", attempt, finding: entry.id, options });
+}
+
 export function firstComment(attempt: string, entry: RecordEntry, published: Published): string {
     const marker = renderMarker({
         kind: entry.kind,
@@ -65,19 +98,33 @@ export function firstComment(attempt: string, entry: RecordEntry, published: Pub
         finding: entry.id,
         ...(published.for === undefined ? {} : { for: published.for }),
     });
-    return `${comment(entry, published)}\n${marker}`;
+    const decided = entry.decision === undefined ? "" : `\n${decisionMarker(attempt, entry)}`;
+    return `${comment(entry, published)}\n${marker}${decided}`;
 }
 
-// `mention`: what a reply to a review bot starts with (spec finding-threads, "A reply may mention
-// its review bot"); its own paragraph, so the status line still starts a line.
+// Under the decision's marker alone, so no round counts it as an answer. It quotes nothing of the
+// thread, which an untrusted author may have started.
+export function decisionReply(attempt: string, entry: RecordEntry, published: Published): string {
+    return [
+        opening(entry, published),
+        "",
+        ...decisionLines(entry),
+        `Status: ${published.status}`,
+        decisionMarker(attempt, entry),
+    ].join("\n");
+}
+
+// `lead`: what the reply starts with, its own paragraph so the status line still starts a line: a
+// review bot's mention (spec finding-threads, "A reply may mention its review bot"), or the
+// scenario that tried a finding passed on to QA ("A QA accounts for the threads addressed to it").
 export function stateReply(
     attempt: string,
     entry: RecordEntry,
     published: Published,
-    mention: string | null = null,
+    lead: string | null = null,
 ): string {
     const reply = `Status: ${published.status}\n${resolutionMarker(attempt, entry, published)}`;
-    return mention === null ? reply : `${mention}\n\n${reply}`;
+    return lead === null ? reply : `${lead}\n\n${reply}`;
 }
 
 export function continuingReply(attempt: string, entry: RecordEntry, published: Published): string {

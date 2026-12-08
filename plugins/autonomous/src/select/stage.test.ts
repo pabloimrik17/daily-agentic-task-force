@@ -1,7 +1,17 @@
+import { rmSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
+import { STAGE_ORDER } from "../label-contract/contract.ts";
+import { config } from "../label-triage/test-fixtures.ts";
+import { renderMarker } from "../publish/markers.ts";
+import { ALL_PASSED, CONFIG, comment, thread } from "../review-bots/test-fixtures.ts";
+import { stateWithWorkspace } from "../transition/test-fixtures.ts";
+import { selectCandidates } from "./candidates.ts";
 import { isSupported, nextStage, splitByStage } from "./stage.ts";
 import type { StageName } from "./types.ts";
+import { fakePullRequests, workTask } from "./test-fixtures.ts";
+import { wrapUpCheck } from "./wait.ts";
 
 describe("nextStage", () => {
     it("gives grill-me, which is supported, for a grill-me task", () => {
@@ -40,16 +50,28 @@ describe("nextStage", () => {
         expect(stage !== null && isSupported(stage)).toBe(true);
     });
 
+    it("Task ready for QA: gives qa, which is supported", () => {
+        const stage = nextStage(["personal", "HITL", "qa"]);
+        expect(stage).toBe("qa");
+        expect(stage !== null && isSupported(stage)).toBe(true);
+    });
+
     it("Task ready to merge: gives ready-to-merge, which is supported", () => {
         const stage = nextStage(["personal", "AFK", "ready-to-merge"]);
         expect(stage).toBe("ready-to-merge");
         expect(stage !== null && isSupported(stage)).toBe(true);
     });
 
-    it.each(["qa", "wrap-up"])("Task in a stage declared later: %s is not supported", (label) => {
-        const stage = nextStage(["personal", "AFK", label]);
-        expect(stage).toBe(label);
-        expect(stage !== null && isSupported(stage)).toBe(false);
+    it("Task ready for wrap-up: gives wrap-up, which is supported", () => {
+        const stage = nextStage(["personal", "AFK", "wrap-up"]);
+        expect(stage).toBe("wrap-up");
+        expect(stage !== null && isSupported(stage)).toBe(true);
+    });
+
+    // A stage declared later is one this build does not list.
+    it("Task in a stage declared later: a stage not among the supported ones is not supported", () => {
+        expect(STAGE_ORDER.filter((label) => !isSupported(label))).toEqual([]);
+        expect(isSupported("merge-queue" as StageName)).toBe(false);
     });
 
     it("gives grill-me for an HITL task that also carries grill-me", () => {
@@ -114,10 +136,34 @@ describe("splitByStage", () => {
         });
     });
 
+    it("QA before code review: keeps the qa candidate and sets the code-review one aside", () => {
+        const review = at("a", "code-review");
+        const qa = at("b", "qa");
+        expect(splitByStage([review, qa])).toEqual({ kept: [qa], setAside: [review] });
+    });
+
+    it("External review before QA: keeps the external-review candidate and sets the qa one aside", () => {
+        const qa = at("a", "qa");
+        const external = at("b", "external-review");
+        expect(splitByStage([qa, external])).toEqual({ kept: [external], setAside: [qa] });
+    });
+
     it("Ready to merge before external review: keeps the ready-to-merge candidate and sets the external-review one aside", () => {
         const external = at("a", "external-review");
         const merge = at("b", "ready-to-merge");
         expect(splitByStage([external, merge])).toEqual({ kept: [merge], setAside: [external] });
+    });
+
+    it("Wrap-up before external review: keeps the wrap-up candidate and sets the external-review one aside", () => {
+        const external = at("a", "external-review");
+        const wrapUp = at("b", "wrap-up");
+        expect(splitByStage([external, wrapUp])).toEqual({ kept: [wrapUp], setAside: [external] });
+    });
+
+    it("Ready to merge before wrap-up: keeps the ready-to-merge candidate and sets the wrap-up one aside", () => {
+        const wrapUp = at("a", "wrap-up");
+        const merge = at("b", "ready-to-merge");
+        expect(splitByStage([merge, wrapUp])).toEqual({ kept: [merge], setAside: [wrapUp] });
     });
 
     it("keeps every candidate of the most advanced stage, in order", () => {
@@ -144,5 +190,44 @@ describe("splitByStage", () => {
 
     it("keeps nothing for no candidate", () => {
         expect(splitByStage([])).toEqual({ kept: [], setAside: [] });
+    });
+});
+
+describe("the most advanced stage among the candidates", () => {
+    // An excluded task is no candidate, so it holds no stage back.
+    it("Task waiting for replies does not hold the others back: the implement candidate is kept", async () => {
+        const wrapping = workTask("linear", "DOT-7", ["personal", "AFK", "wrap-up"]);
+        const implement = workTask("linear", "DOT-9", ["personal", "AFK", "implement"]);
+        const made = await stateWithWorkspace({ source: "linear", id: "DOT-7" });
+        const marker = renderMarker({
+            kind: "decision",
+            attempt: "linear:DOT-7:wrap-up:1",
+            finding: "f1",
+        });
+        const asked = thread([comment("octocat", `Fix or defer?\n${marker}`, undefined, "OWNER")]);
+        try {
+            const found = await selectCandidates([wrapping, implement], {
+                config: config(),
+                labelledThisRun: new Set(),
+                detail: (task) => Promise.resolve({ ok: true, value: task }),
+                wrapUp: wrapUpCheck({
+                    bots: CONFIG.bots,
+                    state: made.state,
+                    pullRequests: fakePullRequests([], { checkRuns: ALL_PASSED, threads: [asked] }),
+                }),
+            });
+
+            const { candidates, excluded } = found.ok
+                ? found.value
+                : { candidates: [], excluded: [] };
+            expect(excluded).toMatchObject([{ id: "DOT-7", reason: "waiting-for-replies" }]);
+            expect(splitByStage(candidates)).toMatchObject({
+                kept: [{ task: { id: "DOT-9" }, stage: "implement" }],
+                setAside: [],
+            });
+        } finally {
+            rmSync(made.state, { recursive: true, force: true });
+            rmSync(made.workspace, { recursive: true, force: true });
+        }
     });
 });

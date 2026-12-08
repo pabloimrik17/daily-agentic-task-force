@@ -203,6 +203,34 @@ describe("parseRecord: agent arguments", () => {
     });
 });
 
+describe("parseRecord: session manager", () => {
+    const withManager = (manager: string): Record<string, unknown> => {
+        const copy = structuredClone(record()) as unknown as Record<string, unknown>;
+        (copy.session as { manager: string }).manager = manager;
+        return copy;
+    };
+
+    it("reads an existing record of Agent of Empires unchanged, through the file", async () => {
+        const existing = record();
+        const dir = attemptDir(state, existing.id);
+        await mkdir(dir, { recursive: true });
+        await writeFile(recordPath(dir), JSON.stringify(existing));
+
+        expect(existing.session?.manager).toBe("aoe");
+        expect(await readRecord(recordPath(dir))).toEqual(existing);
+    });
+
+    it("accepts a record of Rex", () => {
+        const rex = record({ session: { ...record().session!, manager: "rex" } });
+
+        expect(parseRecord(withManager("rex"))).toEqual(rex);
+    });
+
+    it("rejects any other manager, naming the path", () => {
+        expect(() => parseRecord(withManager("tmux"))).toThrow("$.session.manager");
+    });
+});
+
 describe("nextAttempt", () => {
     it("is one past the highest of that task and stage", () => {
         const records = [

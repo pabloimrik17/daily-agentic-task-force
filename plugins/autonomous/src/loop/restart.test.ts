@@ -174,6 +174,28 @@ describe("restartLoop arguments", () => {
         );
     });
 
+    it("keeps a recorded --session-manager that the restart does not repeat", async () => {
+        const dir = state();
+        loopLock(dir, LOOP_PID);
+        await writeLoopArgs(dir, loopFlags({ ...NONE, apply: true, sessionManager: "aoe" }));
+        const h = harness(dir);
+        expect(await restartLoop(h.io)).toBe(0);
+        expect(started(h)).toBe(
+            "start: bun '/plugins/2.7.0/src/run.ts' --loop --apply --session-manager aoe",
+        );
+    });
+
+    it("replaces a recorded --session-manager with the given one", async () => {
+        const dir = state();
+        loopLock(dir, LOOP_PID);
+        await writeLoopArgs(dir, loopFlags({ ...NONE, apply: true, sessionManager: "aoe" }));
+        const h = harness(dir, { given: { ...NONE, sessionManager: "rex" } });
+        expect(await restartLoop(h.io)).toBe(0);
+        expect(started(h)).toBe(
+            "start: bun '/plugins/2.7.0/src/run.ts' --loop --apply --session-manager rex",
+        );
+    });
+
     it("adds a --force given to the restart", async () => {
         const dir = state();
         loopLock(dir, LOOP_PID);

@@ -150,6 +150,7 @@ export function context(
             title: undefined,
             log: undefined,
             publish: undefined,
+            qaComment: undefined,
             releaseWorkspace: false,
             force: false,
             json: false,

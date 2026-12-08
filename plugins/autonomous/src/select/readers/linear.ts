@@ -11,20 +11,9 @@ import { leftToFinish } from "../../merge/finish.ts";
 import { array, type Json, number, object, ParseError, string } from "../../validate.ts";
 import type { TaskLink, WorkReader, WorkTask } from "../types.ts";
 
-// linear-cli v2.6.0 requests these connections without pageInfo, so a full page may hide more.
+// linear-cli v4.0.0's issue query reads one page of 100 inverse relations per issue and no
+// more, so a full page may hide more. issue view reads every child.
 const INVERSE_RELATIONS_CAP = 100;
-const CHILDREN_CAP = 250;
-
-function nodes(entry: Json, key: string, path: string, cap: number): unknown[] {
-    const list = array(object(entry[key], `${path}.${key}`).nodes, `${path}.${key}.nodes`);
-    if (list.length >= cap) {
-        throw new ParseError(
-            `${path}.${key} has ${list.length} nodes, the most linear-cli returns; ` +
-                `${key === "children" ? "children" : "blockers"} may be missing`,
-        );
-    }
-    return list;
-}
 
 function openState(type: string | undefined): boolean {
     return type !== "completed" && type !== "canceled";
@@ -42,8 +31,16 @@ function stillOpen(listed: ListedState | undefined, name: string): boolean {
 }
 
 function blockers(entry: Json, path: string): string[] {
-    return nodes(entry, "inverseRelations", path, INVERSE_RELATIONS_CAP).flatMap((item, index) => {
-        const relationPath = `${path}.inverseRelations.nodes[${index}]`;
+    const relationsPath = `${path}.inverseRelations`;
+    const relations = array(entry.inverseRelations, relationsPath);
+    if (relations.length >= INVERSE_RELATIONS_CAP) {
+        throw new ParseError(
+            `${relationsPath} has ${relations.length} entries, the most linear-cli returns; ` +
+                "blockers may be missing",
+        );
+    }
+    return relations.flatMap((item, index) => {
+        const relationPath = `${relationsPath}[${index}]`;
         const relation = object(item, relationPath);
         if (string(relation, "type", relationPath) !== "blocks") return [];
         const issuePath = `${relationPath}.issue`;
@@ -56,9 +53,8 @@ function blockers(entry: Json, path: string): string[] {
 }
 
 function parseListing(value: unknown) {
-    const root = object(value, "$");
-    return array(root.nodes, "$.nodes").map((item, index) => {
-        const path = `$.nodes[${index}]`;
+    return array(value, "$").map((item, index) => {
+        const path = `$[${index}]`;
         const entry = object(item, path);
         const listed = listedTask(entry, path);
         return {
@@ -84,7 +80,7 @@ function nullable(entry: Json, key: string, path: string): string | null {
     return value === undefined || value === null ? null : string(entry, key, path);
 }
 
-// linear-cli 2.6.0 returns the parent as { identifier, title, state } with no url, so its url is
+// linear-cli 4.0.0 returns the parent as { identifier, title, state } with no url, so its url is
 // null unless a later CLI adds one.
 function parentLink(entry: Json, path: string): TaskLink | null {
     const value = entry.parent;
@@ -103,8 +99,8 @@ function parseDetail(
     states: ReadonlyMap<string, ListedState>,
 ): WorkTask {
     const entry = object(value, "$");
-    const children = nodes(entry, "children", "$", CHILDREN_CAP).map((item, index) => {
-        const path = `$.children.nodes[${index}]`;
+    const children = array(entry.children, "$.children").map((item, index) => {
+        const path = `$.children[${index}]`;
         const child = object(item, path);
         const name = string(object(child.state, `${path}.state`), "name", `${path}.state`);
         return { id: string(child, "identifier", path), name };
@@ -130,7 +126,7 @@ export function linearWorkReader(exec: Exec, _config: LinearConfig): WorkReader 
             const result = await runJson(
                 exec,
                 "linear issue query --all-teams",
-                ["issue", "query", "--all-teams", "--limit", "0", "--json"],
+                ["issue", "query", "--all-teams", "--limit", "all", "--json"],
                 parseListing,
                 mapExecError,
             );

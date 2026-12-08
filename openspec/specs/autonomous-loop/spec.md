@@ -157,7 +157,7 @@ When `--notices <n>` finds no live loop, it SHALL first wait up to 10 seconds fo
 
 ### Requirement: Loop flags
 
-`--loop` SHALL combine only with `--apply`, `--force`, `--json`, `--grills`, `--parallel` and `--interval`. `--grills`, `--parallel` and `--interval` SHALL require `--loop` or `--restart-loop`. `--notices` SHALL combine with nothing. `--stop-loop` SHALL combine with nothing. A broken combination or a value that is not an integer in range SHALL be a usage error with exit code 1.
+`--loop` SHALL combine only with `--apply`, `--force`, `--json`, `--grills`, `--parallel`, `--interval`, `--session-manager` and `--task`, as the task loop's flags allow. `--grills`, `--parallel` and `--interval` SHALL require `--loop` or `--restart-loop`. `--notices` SHALL combine only with `--task`. `--stop-loop` SHALL combine only with `--task`. A broken combination or a value that is not an integer in range SHALL be a usage error with exit code 1.
 
 #### Scenario: Limit flag on a run
 
@@ -167,7 +167,7 @@ When `--notices <n>` finds no live loop, it SHALL first wait up to 10 seconds fo
 #### Scenario: Loop with a supplied task
 
 - **WHEN** the step runner is invoked with `--loop --task linear:DOT-120`
-- **THEN** it prints a usage message and exits with code 1
+- **THEN** it runs the dry iteration of a task loop of `linear:DOT-120`
 
 #### Scenario: Interval of zero
 
@@ -183,6 +183,26 @@ When `--notices <n>` finds no live loop, it SHALL first wait up to 10 seconds fo
 
 - **WHEN** the step runner is invoked with `--restart-loop --parallel 1`
 - **THEN** the flag is accepted and replaces the recorded `--parallel`
+
+#### Scenario: Stop of a task loop
+
+- **WHEN** the step runner is invoked with `--stop-loop --task linear:DOT-120`
+- **THEN** the flags are accepted and only the task loop of `linear:DOT-120` is asked to stop
+
+#### Scenario: Notices with another flag
+
+- **WHEN** the step runner is invoked with `--notices 0 --json`
+- **THEN** it prints a usage message and exits with code 1
+
+#### Scenario: Session manager of a loop
+
+- **WHEN** the loop is started with `--loop --apply --session-manager aoe`
+- **THEN** the flag is recorded with the loop's arguments, and every iteration launches its session in Agent of Empires
+
+#### Scenario: Session manager on a restart
+
+- **WHEN** the step runner is invoked with `--restart-loop --session-manager rex` and the loop recorded `--session-manager aoe`
+- **THEN** the flag is accepted and replaces the recorded `--session-manager`
 
 ### Requirement: Questions before the loop starts
 
@@ -295,7 +315,7 @@ When `--stop-loop` finds no live loop it SHALL print `loop stopped: not running`
 
 ### Requirement: The stop command
 
-The plugin SHALL expose `/autonomous:loop-stop`, which takes no arguments, asks nothing, executes the step runner once with `--stop-loop`, and shows its standard output and standard error verbatim followed by its exit code. It SHALL add no text of its own.
+The plugin SHALL expose `/autonomous:loop-stop`, which takes no argument other than an optional `--task <source>:<id>`, asks nothing, executes the step runner once with `--stop-loop` and that argument, and shows its standard output and standard error verbatim followed by its exit code. It SHALL add no text of its own.
 
 #### Scenario: Loop stopped from a new session
 
@@ -306,6 +326,11 @@ The plugin SHALL expose `/autonomous:loop-stop`, which takes no arguments, asks 
 
 - **WHEN** the user runs `/autonomous:loop-stop` and no loop is alive
 - **THEN** the session shows `loop stopped: not running` and exit code 2, and nothing else
+
+#### Scenario: Task loop stopped
+
+- **WHEN** the user runs `/autonomous:loop-stop --task linear:DOT-120` while that task loop and the loop are alive
+- **THEN** the step runner is executed with `--stop-loop --task linear:DOT-120`, the session shows `loop stopped` and exit code 0, and the loop keeps running
 
 ### Requirement: The active account is read in every iteration
 
@@ -418,7 +443,7 @@ When the iteration's selection found stuck tasks of the machine scope, the summa
 
 ### Requirement: Detail lines
 
-After its summary line, an iteration SHALL record one detail line, indented by two spaces, for each of: an attempt it finalised, with the task, the stage it completed and the stage label the task now carries, or `closed`; an attempt it newly retained, with the reason; the tasks it newly marked `triage-me`, as a count and at most five names; each stuck task notice. A session that waits for the person and a task that already carried `triage-me` SHALL produce no line.
+After its summary line, an iteration SHALL record one detail line, indented by two spaces, for each of: an attempt it finalised, with the task, the stage it completed and the stage label the task now carries, or `closed`; an attempt it newly retained, with the reason; the tasks it newly marked `triage-me`, as a count and at most five names; each stuck task notice; the no-loop line. A session that waits for the person and a task that already carried `triage-me` SHALL produce no line.
 
 #### Scenario: Stage completed
 
@@ -447,7 +472,7 @@ After its summary line, an iteration SHALL record one detail line, indented by t
 
 #### Scenario: Nothing beyond the summary
 
-- **WHEN** an iteration launches a session and finalises, retains, marks and newly tells nothing
+- **WHEN** an iteration launches a session and finalises, retains, marks and newly tells nothing, and records no no-loop line
 - **THEN** it records its summary line and no detail line
 
 #### Scenario: Session waiting for the person
@@ -475,7 +500,7 @@ When the loop stops, it SHALL record one line `<time> ■ loop stopped: <reason>
 
 ### Requirement: Notice symbols
 
-Each line SHALL start, after its time when it has one, with the symbol of its kind: `▶` a launch, `⏸` nothing to launch, `✖` not evaluable, `✔` an attempt finalised, `⚠` something that needs the person, `■` the loop stopped, `↻` an update check that the person need not act on. A stage named in a launch SHALL be preceded by the emoji that stage declares. Lines SHALL carry no colour or other terminal control sequence.
+Each line SHALL start, after its time when it has one, with the symbol of its kind: `▶` a launch, `⏸` nothing to launch, `✖` not evaluable, `✔` an attempt finalised, `⚠` something that needs the person, `■` the loop stopped, `↻` an update check that the person need not act on, `⏭` the tasks that carry `no-loop`. A stage named in a launch SHALL be preceded by the emoji that stage declares. Lines SHALL carry no colour or other terminal control sequence.
 
 #### Scenario: No control sequences
 
@@ -491,6 +516,11 @@ Each line SHALL start, after its time when it has one, with the symbol of its ki
 
 - **WHEN** an update check records a restart line, and a later one fails
 - **THEN** the restart line starts with `↻` after its time, and the failure's detail line starts with `⚠`
+
+#### Scenario: No-loop line
+
+- **WHEN** the first iteration of a loop names the tasks that carry `no-loop`
+- **THEN** its detail line starts with `⏭`
 
 ### Requirement: Notice times
 
@@ -850,7 +880,7 @@ The plugin SHALL expose `/autonomous:loop-restart`, taking the flags of `--resta
 
 ### Requirement: Questions before a restart
 
-Unless given `--no-handoff`, `/autonomous:loop-restart` SHALL ask the questions of the tasks marked `triage-me` after the loop has ended and before it starts the loop again, as `/autonomous:loop --apply` does before it starts the loop. With `--no-handoff` it SHALL ask nothing.
+Unless given `--no-handoff`, `/autonomous:loop-restart` SHALL ask the questions of the tasks marked `triage-me` after the loop has ended and before it starts the loop again, as `/autonomous:loop --apply` does before it starts the loop. For a task loop it SHALL ask only that task's questions. With `--no-handoff` it SHALL ask nothing.
 
 #### Scenario: Questions waiting at a restart
 
@@ -862,23 +892,38 @@ Unless given `--no-handoff`, `/autonomous:loop-restart` SHALL ask the questions 
 - **WHEN** the relay runs `/autonomous:loop-restart --no-handoff` and two tasks are marked `triage-me`
 - **THEN** no question is asked
 
+#### Scenario: Questions at a task loop's restart
+
+- **WHEN** the user runs `/autonomous:loop-restart --task linear:DOT-120`, that task is marked `triage-me` and two other tasks are marked
+- **THEN** the command asks only the question of `linear:DOT-120` after the task loop has ended, and then starts it again
+
 ### Requirement: Restart and update check flags
 
-`--restart-loop` SHALL combine only with `--apply`, `--force`, `--json`, `--grills`, `--parallel` and `--interval`. `--update-check` SHALL combine only with `--apply`, `--json` and `--accept-hold`, and `--accept-hold` SHALL require `--update-check` and `--apply`. A broken combination SHALL be a usage error with exit code 1.
+`--restart-loop` SHALL combine only with `--apply`, `--force`, `--json`, `--grills`, `--parallel`, `--interval`, `--session-manager` and `--task`, as the task loop's flags allow. `--update-check` SHALL combine only with `--apply`, `--json` and `--accept-hold`, and `--accept-hold` SHALL require `--update-check` and `--apply`. A broken combination SHALL be a usage error with exit code 1.
 
 #### Scenario: Restart with a supplied task
 
 - **WHEN** the step runner is invoked with `--restart-loop --task linear:DOT-120`
-- **THEN** it prints a usage message and exits with code 1
+- **THEN** the flags are accepted and only the task loop of `linear:DOT-120` is restarted
 
 #### Scenario: Update check with a loop flag
 
 - **WHEN** the step runner is invoked with `--update-check --parallel 2`
 - **THEN** it prints a usage message and exits with code 1
 
+#### Scenario: Restart keeps the recorded session manager
+
+- **WHEN** the loop recorded `--apply --session-manager aoe` and `--restart-loop` is invoked without `--session-manager`
+- **THEN** the loop starts again with `--session-manager aoe`
+
+#### Scenario: Update check with a session manager
+
+- **WHEN** the step runner is invoked with `--update-check --session-manager rex`
+- **THEN** it prints a usage message and exits with code 1
+
 ### Requirement: The relay answers a restart line
 
-While it relays notices, `/autonomous:loop --apply` and `/autonomous:loop-restart` SHALL, after showing a batch that holds a restart line, run `/autonomous:loop-restart --no-handoff --next <m>` once, with the count that batch printed, instead of waiting again. A held update's line SHALL NOT start a restart.
+While it relays notices, `/autonomous:loop --apply` and `/autonomous:loop-restart` SHALL, after showing a batch that holds a restart line, run `/autonomous:loop-restart --no-handoff --next <m>` once, with the count that batch printed and, when they relay a task loop, `--task <source>:<id>`, instead of waiting again. A held update's line SHALL NOT start a restart.
 
 #### Scenario: Restart line relayed
 
@@ -890,6 +935,11 @@ While it relays notices, `/autonomous:loop --apply` and `/autonomous:loop-restar
 - **WHEN** the wait prints a `⚠ update 2.7.0 → 2.8.0 waits for you:` line and `next: 7`
 - **THEN** the agent shows that line and waits again with `--notices 7`
 
+#### Scenario: Restart line of a task loop
+
+- **WHEN** the agent relays the task loop of `linear:DOT-120` and the wait prints a restart line and `next: 7`
+- **THEN** the agent shows that line and runs `/autonomous:loop-restart --no-handoff --next 7 --task linear:DOT-120`
+
 ### Requirement: A new version that does not start
 
 When the loop's process that `/autonomous:loop` or `/autonomous:loop-restart` started exits at once with code 1 or 3, the command SHALL show its standard error in a code block and end, without starting another version.
@@ -898,3 +948,52 @@ When the loop's process that `/autonomous:loop` or `/autonomous:loop-restart` st
 
 - **WHEN** a restart starts the loop's process of 2.8.0 and it exits at once with code 1
 - **THEN** the command shows its standard error and ends, and no loop is alive
+
+### Requirement: No-loop tasks are named once per loop
+
+The first iteration of a loop whose select step read the tasks SHALL record the no-loop line after its other detail lines: `⏭ no-loop <n>: <names>`, naming the open tasks of every scope that carry `no-loop`, the first five in the order of the report and `…` after them when there are more. No later iteration of that loop SHALL record it, and a new loop SHALL record it again. With no such task, no line SHALL be recorded.
+
+#### Scenario: First iteration
+
+- **WHEN** the first iteration's selection finds `linear:DOT-142` and `beads:X-3` carrying `no-loop`
+- **THEN** a detail line says `⏭ no-loop 2: linear:DOT-142, beads:X-3`
+
+#### Scenario: Later iteration
+
+- **WHEN** the next iteration of the same loop finds the same two tasks carrying `no-loop`
+- **THEN** no detail line names them
+
+#### Scenario: First selection in a later iteration
+
+- **WHEN** the first iteration waits at `capacity` and the second iteration's selection finds `linear:DOT-142` carrying `no-loop`
+- **THEN** the second iteration records `⏭ no-loop 1: linear:DOT-142`
+
+#### Scenario: Selection not evaluable in the first iteration
+
+- **WHEN** the first iteration's select step cannot read the tasks, and the second iteration's reads them and finds `linear:DOT-142` carrying `no-loop`
+- **THEN** the second iteration records `⏭ no-loop 1: linear:DOT-142`
+
+#### Scenario: Other scope
+
+- **WHEN** the machine scope is `personal` and the first iteration's select step finds a `work` task carrying `no-loop`
+- **THEN** the no-loop line names it
+
+#### Scenario: Many tasks that carry no-loop
+
+- **WHEN** the first iteration's selection finds eight tasks carrying `no-loop`
+- **THEN** the detail line says `⏭ no-loop 8:`, names five of them and ends with `…`
+
+#### Scenario: No task carries no-loop
+
+- **WHEN** the first iteration's selection finds no task carrying `no-loop`
+- **THEN** no no-loop line is recorded in that loop
+
+#### Scenario: New loop with no-loop tasks
+
+- **WHEN** the loop is stopped and started again, and `linear:DOT-142` still carries `no-loop`
+- **THEN** the first iteration of the new loop whose selection runs names it again
+
+#### Scenario: Not counted as needing the person
+
+- **WHEN** an iteration's selection excludes three tasks as no-loop and finds no stuck task
+- **THEN** its summary line carries no `need you` count

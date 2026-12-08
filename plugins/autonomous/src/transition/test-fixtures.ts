@@ -6,15 +6,16 @@ import { type AttemptId, attemptId, type AttemptRecord, type TaskRef } from "../
 import { attemptDir, receiptPath, writeJsonAtomic, writeRecord } from "../attempts/state.ts";
 import { record, tempState } from "../attempts/test-fixtures.ts";
 import type { ExecResult } from "../exec.ts";
-import type { CheckRun, PullRequests } from "../pull-request/port.ts";
+import type { CheckRun, PullRequests, ReviewThread } from "../pull-request/port.ts";
 import {
     digestOf,
     FINDINGS_FILE,
     PUBLISH_RECEIPT_SCHEMA,
     writePublishReceipt,
 } from "../publish/receipt.ts";
+import { QA_FILE, QA_RECEIPT_SCHEMA, writeQaReceipt } from "../qa-comment/receipt.ts";
 import type { Result } from "../result.ts";
-import { CONFIG } from "../review-bots/test-fixtures.ts";
+import { CONFIG, prState } from "../review-bots/test-fixtures.ts";
 import type { GuardTools } from "./guards.ts";
 
 export const BRANCH = "feature/DOT-110-implement-stage";
@@ -39,6 +40,8 @@ export const PULL_REQUEST = 7;
 export interface Work {
     completed?: number;
     total?: number;
+    unchecked?: string[]; // the text of each unchecked task of the change's tasks.md, as git shows it
+    added?: string; // the files the branch adds under openspec/changes/, as `git diff --name-only` lists them
     status?: string; // `git status --porcelain --untracked-files=normal`
     remote?: boolean; // whether origin/<branch> exists
     ahead?: number;
@@ -48,7 +51,13 @@ export interface Work {
     readyError?: string; // the failure of marking the pull request ready
     checkRuns?: CheckRun[]; // the head commit's check runs
     checkRunsError?: string;
+    findAnyError?: string; // the failure of looking up the branch's pull request in any state
+    mergeState?: string; // GitHub's merge state, CLEAN by default
+    threads?: ReviewThread[]; // the pull request's review threads
 }
+
+const tasksFile = (unchecked: readonly string[]) =>
+    ["- [x] 1.1 Done", ...unchecked.map((text) => `- [ ] ${text}`)].join("\n");
 
 // Fake git and openspec execs that answer by their arguments and log "<command> <arguments>".
 export function workTools(work: Work = {}, calls: string[] = []): GuardTools {
@@ -59,10 +68,12 @@ export function workTools(work: Work = {}, calls: string[] = []): GuardTools {
         const answers: Record<string, ExecResult> = {
             fetch: work.fetchError === undefined ? { ok: true, stdout: "" } : fail(work.fetchError),
             "merge-base": { ok: true, stdout: "5ca1ab1e\n" },
-            diff: { ok: true, stdout: `openspec/changes/${CHANGE}/proposal.md\n` },
+            diff: { ok: true, stdout: work.added ?? `openspec/changes/${CHANGE}/proposal.md\n` },
             status: { ok: true, stdout: status },
             "rev-parse": remote ? { ok: true, stdout: "0ddba11\n" } : fail("unknown revision"),
             "rev-list": { ok: true, stdout: `${ahead}\n` },
+            "ls-tree": { ok: true, stdout: `openspec/changes/${CHANGE}/tasks.md\n` },
+            show: { ok: true, stdout: tasksFile(work.unchecked ?? []) },
         };
         return Promise.resolve(answers[verb ?? ""] ?? fail(`git ${verb} was not expected`));
     };
@@ -95,13 +106,30 @@ function workPullRequests(work: Work, calls: string[]): PullRequests {
             };
             return answer(undefined, work.pullRequest === false ? null : found);
         },
+        findAny: (branch) => {
+            calls.push(`pr findAny ${branch}`);
+            const found = {
+                number: PULL_REQUEST,
+                url: "https://github.com/o/r/pull/7",
+                title: "t",
+                state: "OPEN" as const,
+            };
+            return answer(work.findAnyError, work.pullRequest === false ? null : found);
+        },
         state: (number) => {
             calls.push(`pr state ${number}`);
-            return answer(undefined, {
-                draft: work.draft ?? false,
-                head: { sha: "0ddba11", committedAt: "2026-01-01T00:00:00Z" },
-                readyAt: null,
-            });
+            return answer(
+                undefined,
+                prState({
+                    draft: work.draft ?? false,
+                    mergeStateStatus: work.mergeState ?? "CLEAN",
+                    head: { sha: "0ddba11", committedAt: "2026-01-01T00:00:00Z" },
+                }),
+            );
+        },
+        threads: (number) => {
+            calls.push(`pr threads ${number}`);
+            return answer(undefined, work.threads ?? []);
         },
         ready: (number) => {
             calls.push(`pr ready ${number}`);
@@ -149,18 +177,73 @@ export async function stateWithWorkspace(
 
 export const FINDINGS = '{"schema":"autonomous.findings.v1","entries":[]}\n';
 
+// A valid record whose one scenario passed on the head.
+export const QA_RECORD = `${JSON.stringify({
+    schema: "autonomous.qa.v1",
+    commit: "0ddba11",
+    base: "0123abc",
+    scenarios: [qaScenario("passed")],
+})}\n`;
+
+// A valid QA skip.
+export const QA_SKIP_RECORD = `${JSON.stringify({
+    schema: "autonomous.qa.v1",
+    commit: "0ddba11",
+    base: "0123abc",
+    scenarios: [],
+    skip: { reason: "not-runnable-here", justification: [], missing: "a mobile simulator" },
+})}\n`;
+
+// A scenario of a QA record with the verdict given, run on the head with its "after"; a flaky one's
+// is the capture of its failing run, beside its repeats and its follow-up task.
+export function qaScenario(verdict: "passed" | "failed" | "flaky", id = "login") {
+    const scenario = {
+        id,
+        title: "Sign in",
+        source: "acceptance criterion 1",
+        steps: ["Sign in"],
+        expected: "The dashboard shows",
+        verdict,
+        ranOn: ["0ddba11"],
+        evidence: [
+            {
+                kind: "image",
+                path: "evidence/login.png",
+                caption: "The dashboard",
+                commit: "0ddba11",
+                role: "after",
+            },
+        ],
+        mocks: [],
+    };
+    if (verdict !== "flaky") {
+        return scenario;
+    }
+    return {
+        ...scenario,
+        evidence: [{ ...scenario.evidence[0], failing: true }],
+        repeats: { runs: 3, failed: 0 },
+        finding: { followUp: "Find why sign-in fails now and then" },
+    };
+}
+
 export interface Reviewed {
     persisted?: boolean; // the persistence receipt
     findings?: string | null; // the bytes of findings.json; null writes none
     published?: string | null; // the digest published.json names; null writes none
-    stage?: "code-review" | "external-review";
+    stage?: "code-review" | "qa" | "external-review" | "wrap-up";
     attempt?: number;
     quiet?: boolean; // whether the publish receipt marks a quiet round
+    // The bytes of qa.json and the digest qa-published.json names: for a qa attempt QA_RECORD and
+    // its digest by default; a wrap-up attempt writes a replay only when `qa` is given, and its
+    // digest by default. null writes none.
+    qa?: string | null;
+    commented?: string | null;
 }
 
 // A state directory with a started attempt of the task at `code-review` (or `stage`), whose
 // workspace is a directory that exists. By default it is persisted, holds a record and has
-// published exactly it.
+// published exactly it, and a qa attempt has published the QA comment of its qa.json too.
 export async function stateInReview(
     task: TaskRef,
     reviewed: Reviewed = {},
@@ -198,5 +281,34 @@ export async function stateInReview(
             ...(quiet ? { quiet: true as const } : {}),
         });
     }
+    await writeComment(dir, attempt, { ...reviewed, stage });
     return { ...made, attempt, dir };
+}
+
+// A wrap-up attempt given no `qa` skipped its replay, so it wrote no qa.json.
+function writeComment(dir: string, attempt: AttemptId, reviewed: Reviewed): Promise<void> {
+    if (reviewed.stage === "qa") {
+        return writeQaComment(dir, attempt, reviewed);
+    }
+    return reviewed.stage === "wrap-up" && typeof reviewed.qa === "string"
+        ? writeQaComment(dir, attempt, { commented: digestOf(reviewed.qa), ...reviewed })
+        : Promise.resolve();
+}
+
+async function writeQaComment(dir: string, attempt: AttemptId, reviewed: Reviewed): Promise<void> {
+    const qa = reviewed.qa === undefined ? QA_RECORD : reviewed.qa;
+    const commented = reviewed.commented === undefined ? digestOf(QA_RECORD) : reviewed.commented;
+    if (qa !== null) {
+        writeFileSync(join(dir, QA_FILE), qa);
+    }
+    if (commented !== null) {
+        await writeQaReceipt(dir, {
+            schema: QA_RECEIPT_SCHEMA,
+            attempt,
+            pullRequest: { number: PULL_REQUEST, url: "https://github.com/o/r/pull/7" },
+            comment: "https://github.com/o/r/pull/7#issuecomment-1",
+            recordDigest: commented,
+            publishedAt: "2026-11-01T09:30:00.000Z",
+        });
+    }
 }

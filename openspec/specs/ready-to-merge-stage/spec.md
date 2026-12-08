@@ -216,7 +216,7 @@ The stage's completion check SHALL hold when the task is closed in its tracker. 
 
 ### Requirement: A task asked later waits
 
-A task in `ready-to-merge` whose latest ready-to-merge attempt on this machine recorded the answer `later` SHALL be excluded from selection as **asked later** until `merge.askAgainIterations` times the loop's interval has passed since that answer. The exclusion SHALL apply after the repository exclusions and before no free slot, SHALL NOT make the task stuck, and SHALL NOT apply to a task supplied with `--task`. The report SHALL give the time the wait ends.
+A task in `ready-to-merge` whose latest ready-to-merge attempt on this machine recorded the answer `later` SHALL be excluded from selection as **asked later** until `merge.askAgainIterations` times the loop's interval has passed since that answer. The exclusion SHALL apply after the repository exclusions and before no free slot, SHALL NOT make the task stuck, and SHALL NOT apply to a task supplied with `--task`, except in a task loop. The report SHALL give the time the wait ends.
 
 #### Scenario: Within the wait
 
@@ -238,9 +238,14 @@ A task in `ready-to-merge` whose latest ready-to-merge attempt on this machine r
 - **WHEN** the interval is set to 5 minutes and the answer was recorded 50 minutes ago
 - **THEN** the task is a candidate
 
+#### Scenario: Task loop within the wait
+
+- **WHEN** the task loop of the same task runs an iteration 30 minutes after the answer, with an interval of 10 minutes and `merge.askAgainIterations` of 10
+- **THEN** its `launch` waits with the task asked later, and the task loop keeps iterating
+
 ### Requirement: A pull request merged by hand finishes the task
 
-In the `select` step, a task in `ready-to-merge` whose latest attempt's branch has a merged pull request SHALL be excluded as **merged**. With `--apply` the step SHALL remove `ready-to-merge` from it, close it in its tracker and remove its workspace as after a merge; without `--apply` it SHALL only report it. It SHALL launch no session for it. A failure SHALL be reported with its reason and tried again by the next run.
+In the `select` step, and in an iteration of a task loop, a task in `ready-to-merge` whose latest attempt's branch has a merged pull request SHALL be excluded as **merged**. With `--apply` the step SHALL remove `ready-to-merge` from it, close it in its tracker and remove its workspace as after a merge; without `--apply` it SHALL only report it. It SHALL launch no session for it. A failure SHALL be reported with its reason and tried again by the next run.
 
 #### Scenario: Merged by hand
 
@@ -261,6 +266,11 @@ In the `select` step, a task in `ready-to-merge` whose latest attempt's branch h
 
 - **WHEN** this machine holds no attempt record of the task
 - **THEN** its pull request is not looked for by this rule
+
+#### Scenario: Merged by hand while a task loop follows it
+
+- **WHEN** an iteration of the task loop of a task in `ready-to-merge` runs with `--apply` after a person merged its pull request
+- **THEN** the task is closed and carries no `ready-to-merge`, no session is launched, and the task loop ends
 
 ### Requirement: The workspace is removed after a merge
 

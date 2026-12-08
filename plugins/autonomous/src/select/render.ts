@@ -8,15 +8,19 @@ import type { Excluded, Exclusion, SelectData, SelectedUnit } from "./types.ts";
 // The exclusions in the order they are checked (design D3), as the report names them.
 const EXCLUSION_NAMES: Record<Exclusion, string> = {
     classification: "classification",
+    "task-loop": "task loop",
     "open-attempt": "open attempt",
     taken: "taken",
     "triage-me": "triage-me",
+    "no-loop": "no-loop",
     "labelled-this-run": "labelled this run",
     "unsupported-stage": "unsupported stage",
     blocked: "blocked",
     split: "split",
     repository: "repository",
     "repository-prerequisites": "repository prerequisites",
+    "waiting-for-replies": "waiting for your replies",
+    "waiting-for-review": "waiting for a review",
     "waiting-for-review-bots": "waiting for review bots",
     merged: "merged",
     "asked-later": "asked later",
@@ -36,8 +40,16 @@ export function byReason(excluded: readonly Excluded[]): { name: string; tasks: 
 }
 
 export function renderSelect(result: StepResult<SelectData>): string {
-    const { machineScope, selected, candidates, setAside, excluded, readyToClose, comparison } =
-        result.data;
+    const {
+        machineScope,
+        selected,
+        candidates,
+        setAside,
+        excluded,
+        readyToClose,
+        comparison,
+        taskLoopsUnreadable = [],
+    } = result.data;
     const lines = [`[${result.step}] ${result.outcome} (${result.tier})`];
 
     if (machineScope !== null) {
@@ -56,6 +68,7 @@ export function renderSelect(result: StepResult<SelectData>): string {
             ...readyToClose.map((t) => `    ${t.source} → ${t.id} → ${t.title}`),
         );
     }
+    lines.push(...taskLoopsUnreadable.map((entry) => `  unreadable task loop: ${entry}`));
     if (comparison !== null) {
         lines.push(`  comparison: ${comparison.model} (${comparison.effort})`);
     }
@@ -89,13 +102,23 @@ function renderExcluded(excluded: readonly Excluded[]): string[] {
     ];
 }
 
-// What follows a task's title: the wait of external review, when an asked-later wait ends, or how a
-// merged task was or was not finished.
+// The exclusions whose detail follows the task's title in the report.
+const NAMED_DETAIL: readonly Exclusion[] = [
+    "merged",
+    "task-loop",
+    "waiting-for-replies",
+    "waiting-for-review",
+];
+
+// What follows a task's title: the wait of external review, when an asked-later wait ends, how a
+// merged task was or was not finished, or the task loop that follows it.
 function explanation(task: Excluded): string {
     if (task.until !== undefined) {
         return ` → waits until ${timeFormatter()(new Date(task.until))}`;
     }
-    return task.reason === "merged" && task.detail !== null ? ` → ${task.detail}` : waitLine(task);
+    return NAMED_DETAIL.includes(task.reason) && task.detail !== null
+        ? ` → ${task.detail}`
+        : waitLine(task);
 }
 
 // The settled check's reasons name the bots still reviewing or waiting, with the minutes left, and

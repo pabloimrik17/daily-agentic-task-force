@@ -1,5 +1,62 @@
 # Changelog
 
+## [3.1.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.0.0...autonomous--v3.1.0) (2026-12-07)
+
+
+### Features
+
+* **autonomous:** add Rex as session manager (DOT-214) ([#154](https://github.com/pabloimrik17/daily-agentic-task-force/issues/154)) ([8cbe77a](https://github.com/pabloimrik17/daily-agentic-task-force/commit/8cbe77a4561cf5f77980d84d0e665fa14098ee58))
+
+## [3.0.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.12.0...autonomous--v3.0.0) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* **autonomous:** the plugin reads linear-cli 4.0.0 or later only. A host must upgrade linear before it takes this release; with 2.6.0 every Linear read fails.
+
+### Bug Fixes
+
+* **autonomous:** read linear-cli 4.0 output (agentic-task-u1j6) ([#155](https://github.com/pabloimrik17/daily-agentic-task-force/issues/155)) ([9f09a79](https://github.com/pabloimrik17/daily-agentic-task-force/commit/9f09a790c0a88acdb45c3e0d9d606291857910eb))
+
+## [2.12.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.11.0...autonomous--v2.12.0) (2026-12-05)
+
+
+### Features
+
+* **autonomous:** add the wrap-up stage (DOT-147) ([#147](https://github.com/pabloimrik17/daily-agentic-task-force/issues/147)) ([529a915](https://github.com/pabloimrik17/daily-agentic-task-force/commit/529a915b35b3a729ebb59d1af186af1ffd1e9eed))
+
+## [2.11.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.10.0...autonomous--v2.11.0) (2026-12-05)
+
+
+### Features
+
+* **autonomous:** add the no-loop label (DOT-142) ([#146](https://github.com/pabloimrik17/daily-agentic-task-force/issues/146)) ([ce957b0](https://github.com/pabloimrik17/daily-agentic-task-force/commit/ce957b0da277f92668325de09b60b3e79aaf4c7b))
+
+## [2.10.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.9.0...autonomous--v2.10.0) (2026-12-03)
+
+
+### Features
+
+* **autonomous:** add the QA stage (DOT-187) ([#131](https://github.com/pabloimrik17/daily-agentic-task-force/issues/131)) ([89287d5](https://github.com/pabloimrik17/daily-agentic-task-force/commit/89287d59539bda538bcf932e812cc574a718b931))
+* **autonomous:** add the task loop (DOT-128) ([#143](https://github.com/pabloimrik17/daily-agentic-task-force/issues/143)) ([06d2133](https://github.com/pabloimrik17/daily-agentic-task-force/commit/06d21331a7a00adea3ec10208fc79876d97aca92))
+
+## [2.9.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.8.0...autonomous--v2.9.0) (2026-12-01)
+
+
+### Features
+
+* **autonomous:** add the ready-to-merge stage (DOT-186) ([#133](https://github.com/pabloimrik17/daily-agentic-task-force/issues/133)) ([d61d1fe](https://github.com/pabloimrik17/daily-agentic-task-force/commit/d61d1fe683a14d43bc274e0bac31dfe0983510a9))
+
+
+### Bug Fixes
+
+* **autonomous:** stop aoe add hanging on the repo-trust prompt (agentic-task-clgo) ([#124](https://github.com/pabloimrik17/daily-agentic-task-force/issues/124)) ([0334961](https://github.com/pabloimrik17/daily-agentic-task-force/commit/0334961456c48d7147c5c2bf25af2076c4743184))
+
+
+### Documentation
+
+* **openspec:** fit every requirement in 500 characters ([9a2902f](https://github.com/pabloimrik17/daily-agentic-task-force/commit/9a2902f1dd10cad2bc034013b055e15be35abaea))
+
 ## [2.8.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v2.7.0...autonomous--v2.8.0) (2026-11-29)
 
 

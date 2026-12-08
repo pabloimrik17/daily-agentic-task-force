@@ -1,0 +1,1505 @@
+{
+  "schema": "adversarial-review-record (manual)",
+  "reviewDir": "<review-dir>",
+  "subject": {
+    "repo": "feature-add-single-full-run-command",
+    "branch": "feature/add-single-full-run-command",
+    "base": "main",
+    "baseSource": "default-branch",
+    "mergeBase": "afc3511ebf5c94cd494b71eed94e5fd4ce7ca485",
+    "head": "930c13c85e53706ba305f5989b6d2e120f28936a",
+    "dirty": false
+  },
+  "references": [
+    "openspec/changes/add-task-loop/proposal.md",
+    "openspec/changes/add-task-loop/design.md",
+    "openspec/changes/add-task-loop/specs/",
+    "AGENTS.md"
+  ],
+  "floor": "CRITICAL",
+  "laterReviews": [
+    "QA"
+  ],
+  "humanFollows": true,
+  "triage": [
+    {
+      "id": "A1",
+      "sev": "CRITICAL",
+      "from": [
+        "code-review-3 (CRITICAL)",
+        "coderabbit-8 (WARNING)",
+        "tests-lens-1 (WARNING)"
+      ],
+      "title": "One unreadable task-loop lock makes liveTaskLoops throw, so every run fails and the main loop stops",
+      "loc": "plugins/autonomous/src/loop/task-loops.ts:71-106",
+      "dest": "fix",
+      "reason": "At the floor. Three reviewers report the same root cause: look() does not catch readLoopLock errors other than ENOENT.",
+      "refutation": {
+        "verdict": "holds",
+        "reproduction": {
+          "kind": "test",
+          "path": "plugins/autonomous/src/loop/repro-a1.test.ts",
+          "command": "bunx vitest run plugins/autonomous/src/loop/repro-a1.test.ts",
+          "failure": "AssertionError: expected { Object (threw) } to not have property \"threw\"\n+ Received:\n\"EISDIR: illegal operation on a directory, read '.../task-loops/linear-DOT-120/loop.lock'\"\n(second case) + Received:\n\"EACCES: permission denied, open '.../task-loops/linear-DOT-120/loop.lock'\"",
+          "text": "import { chmodSync, mkdirSync, rmSync, writeFileSync } from \"node:fs\";\nimport { join } from \"node:path\";\n\nimport { afterAll, describe, expect, it } from \"vitest\";\n\nimport { tempState } from \"../attempts/test-fixtures.ts\";\nimport { writeLoopArgs } from \"./files.ts\";\nimport { NOW } from \"./test-fixtures.ts\";\nimport { liveTaskLoops, taskLoopDir } from \"./task-loops.ts\";\n\nconst STATES: string[] = [];\nafterAll(() => {\n    for (const dir of STATES) {\n        rmSync(dir, { recursive: true, force: true });\n    }\n});\n\nconst DOT = { source: \"linear\", id: \"DOT-120\" } as const;\nconst X12 = { source: \"beads\", id: \"X-12\" } as const;\n\nasync function liveLoop(state: string): Promise<string> {\n    const at = taskLoopDir(state, X12);\n    mkdirSync(at, { recursive: true });\n    writeFileSync(\n        join(at, \"loop.lock\"),\n        JSON.stringify({ pid: process.pid, startedAt: NOW.toISOString() }),\n    );\n    await writeLoopArgs(at, [\"--loop\", \"--apply\", \"--task\", \"beads:X-12\"]);\n    return at;\n}\n\n// A loop.lock that exists but cannot be read: a directory (EISDIR) or a file without\n// permissions (EACCES).\nconst BROKEN: [string, (lock: string) => void][] = [\n    [\"a directory\", (lock) => mkdirSync(lock)],\n    [\n        \"a file that cannot be read\",\n        (lock) => {\n            writeFileSync(lock, JSON.stringify({ pid: process.pid, startedAt: NOW.toISOString() }));\n            chmodSync(lock, 0o000);\n        },\n    ],\n];\n\ndescribe(\"liveTaskLoops with a loop lock that cannot be read\", () => {\n    it.each(BROKEN)(\"lists the directory whose loop.lock is %s as unreadable\", async (_n, make) => {\n        const state = tempState();\n        STATES.push(state);\n        const healthy = await liveLoop(state);\n        const broken = taskLoopDir(state, DOT);\n        mkdirSync(broken, { recursive: true });\n        await writeLoopArgs(broken, [\"--loop\", \"--apply\", \"--task\", \"linear:DOT-120\"]);\n        make(join(broken, \"loop.lock\"));\n        const found = await liveTaskLoops(state).catch((error: unknown) => ({\n            threw: error instanceof Error ? error.message : String(error),\n        }));\n        expect(found).not.toHaveProperty(\"threw\");\n        expect(found).toMatchObject({\n            live: [{ task: \"beads:X-12\", dir: healthy, pid: process.pid }],\n            unreadable: [expect.stringContaining(broken)],\n        });\n    });\n});\n"
+        },
+        "reason": "design.md:91 says \"An unreadable lock or arguments file excludes nothing either, and is logged in the report's selection data\", and task-loops.ts:86-87 promises \"Nothing here throws for one directory\". But lock.ts look() (lines 61-65) rethrows every error except ENOENT, readLoopLock (lock.ts:193) calls it, and task-loops.ts look() (line 72) and the loop at line 98 have no catch; only listDirs is wrapped (lines 91-96). So a loop.lock that is a directory (EISDIR) or unreadable (EACCES) makes liveTaskLoops reject instead of listing the directory in `unreadable` beside the live one. Callers are unguarded: reconcile.ts:174 is outside the try that wraps only listRecords (reconcile.ts:132-136), and select/step.ts:231 is in no try; runner.ts has no try/catch at all (grep), so the step's rejection propagates out of runSteps. Note: the EACCES case reproduces only as a non-root user; the EISDIR case is deterministic everywhere."
+      },
+      "fix": {
+        "commit": "0aafb8a fix(autonomous): list an unreadable task-loop lock instead of throwing",
+        "checks": [
+          {
+            "id": "A1",
+            "verdict": "accept",
+            "reasons": [
+              "repro-a1.test.ts passes after the fix and its sha256 is unchanged (47efe1f9...d756)",
+              "The fix only adds lookSafely, which wraps look(dir) and returns the directory as unreadable with the error message. liveTaskLoops now calls it, so one EISDIR or EACCES lock no longer rejects discovery, as design.md:91 and the function's comment require",
+              "Scope is minimal: one 9-line helper and a one-call change in task-loops.ts. No other files changed and nothing unrelated was touched"
+            ],
+            "checks": [
+              {
+                "command": "shasum -a 256 plugins/autonomous/src/loop/repro-a1.test.ts",
+                "result": "pass",
+                "note": "47efe1f9a49516473b036f248b66c81f92064bcc980dc6336db9f2cfd167d756, unchanged"
+              },
+              {
+                "command": "bunx vitest run plugins/autonomous/src/loop/repro-a1.test.ts plugins/autonomous/src/loop/",
+                "result": "pass",
+                "note": "28 files, 306 tests passed"
+              },
+              {
+                "command": "bun run typecheck",
+                "result": "pass",
+                "note": "exit 0"
+              },
+              {
+                "command": "bunx eslint plugins/autonomous/src/loop/task-loops.ts plugins/autonomous/src/loop/repro-a1.test.ts",
+                "result": "pass",
+                "note": "no output, exit 0"
+              },
+              {
+                "command": "bunx oxfmt --check --no-error-on-unmatched-pattern plugins/autonomous/src/loop/task-loops.ts plugins/autonomous/src/loop/repro-a1.test.ts",
+                "result": "pass",
+                "note": "all files formatted"
+              },
+              {
+                "command": "bunx fallow audit",
+                "result": "pass",
+                "note": "no issues in 2 changed files"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "A2",
+      "sev": "CRITICAL",
+      "from": [
+        "code-review-1 (CRITICAL)",
+        "coderabbit-7 (WARNING)"
+      ],
+      "title": "A task-loop restart reads accepted holds from the task loop's directory, not the state directory",
+      "loc": "plugins/autonomous/src/loop/restart.ts:33,177",
+      "dest": "fix",
+      "reason": "At the floor. Both reports describe one root cause: io.state is the task-loop directory in startPrevious.",
+      "refutation": {
+        "verdict": "holds",
+        "reproduction": {
+          "kind": "test",
+          "path": "plugins/autonomous/src/loop/repro-a2.test.ts",
+          "command": "bunx vitest run plugins/autonomous/src/loop/repro-a2.test.ts",
+          "failure": "AssertionError: expected [ 'update check off', …(2) ] to not include 'loop restart: waiting for you; the lo…'\n ❯ src/loop/repro-a2.test.ts:109:25\n    109|         expect(out).not.toContain(\n    110|             \"loop restart: waiting for you; the loop stopped and nothi…",
+          "text": "// Repro of A2: a task loop's restart that starts it again on its recorded copy must read the\n// holds this machine accepted from the state directory, where accepting a hold writes them,\n// not from the task loop's directory (design D2 of add-task-loop; spec autonomous-loop,\n// \"A restart whose check read no install\").\n\nimport { mkdirSync, mkdtempSync, rmSync, writeFileSync } from \"node:fs\";\nimport { tmpdir } from \"node:os\";\nimport { join } from \"node:path\";\n\nimport { afterAll, describe, expect, it } from \"vitest\";\n\nimport { config } from \"../label-triage/test-fixtures.ts\";\nimport { main, type MainDeps } from \"../run.ts\";\nimport { fakeClaude, writeCopy } from \"../update/fixtures/fake-cache.ts\";\nimport { ACCEPTED_FILE, HOLDS_FILE } from \"../update/holds.ts\";\nimport { taskLoopDir } from \"./task-loops.ts\";\nimport { NOW } from \"./test-fixtures.ts\";\n\nconst DIRS: string[] = [];\nafterAll(() => {\n    for (const dir of DIRS) {\n        rmSync(dir, { recursive: true, force: true });\n    }\n});\n\nfunction temp(): string {\n    const dir = mkdtempSync(join(tmpdir(), \"autonomous-repro-a2-\"));\n    DIRS.push(dir);\n    return dir;\n}\n\nconst unused = (): never => {\n    throw new Error(\"unused\");\n};\nconst refused = () => Promise.resolve({ ok: false as const, error: \"unused\" });\n\nfunction restartDeps(overrides: Pick<MainDeps, \"claude\" | \"copyDir\" | \"env\" | \"signalLoop\">) {\n    const out: string[] = [];\n    const err: string[] = [];\n    const d: MainDeps = {\n        now: () => NOW,\n        quota: { read: refused },\n        login: refused,\n        trackers: unused,\n        judgement: refused,\n        chezmoi: refused,\n        work: unused,\n        selection: refused,\n        sessions: unused,\n        workspace: unused,\n        naming: refused,\n        pullRequests: () => unused(),\n        context: unused,\n        openspec: refused,\n        openspecIn: () => refused,\n        git: refused,\n        plannotatorIn: () => refused,\n        stdout: (t) => out.push(t),\n        stderr: (t) => err.push(t),\n        wait: () => Promise.resolve(),\n        stopSignal: () => new AbortController().signal,\n        ...overrides,\n    };\n    return { d, out, err };\n}\n\ndescribe(\"--restart-loop --task on a copy whose hold this machine accepted\", () => {\n    it(\"reads the acceptance from the state directory and prints the start line\", async () => {\n        const home = temp();\n        const session = await writeCopy(home, \"2.7.0\");\n        const loopCopy = await writeCopy(home, \"2.8.0\");\n        writeFileSync(\n            join(loopCopy, HOLDS_FILE),\n            JSON.stringify({ holds: [{ id: \"foo\", reason: \"foo needs a person\" }] }),\n        );\n\n        const stateDir = temp();\n        writeFileSync(join(stateDir, ACCEPTED_FILE), JSON.stringify({ accepted: [\"foo\"] }));\n        const dir = taskLoopDir(stateDir, { source: \"linear\", id: \"DOT-120\" });\n        mkdirSync(dir, { recursive: true });\n        const lock = join(dir, \"loop.lock\");\n        writeFileSync(lock, JSON.stringify({ pid: process.pid, startedAt: NOW.toISOString() }));\n        writeFileSync(\n            join(dir, \"loop.args.json\"),\n            `${JSON.stringify({ args: [\"--apply\", \"--task\", \"linear:DOT-120\"], root: loopCopy })}\\n`,\n        );\n        const configFile = join(temp(), \"config.json\");\n        const base = config();\n        writeFileSync(\n            configFile,\n            JSON.stringify({ ...base, runner: { ...base.runner, updateCheckMinutes: 0 } }),\n        );\n        const { d, out } = restartDeps({\n            claude: fakeClaude({}).exec,\n            copyDir: session,\n            env: {\n                AUTONOMOUS_CONFIG: configFile,\n                AUTONOMOUS_STATE: stateDir,\n                HOME: join(temp(), \"absent-home\"),\n            },\n            signalLoop: () => {\n                rmSync(lock, { force: true });\n            },\n        });\n\n        const code = await main([\"--restart-loop\", \"--task\", \"linear:DOT-120\"], d);\n\n        expect(out).toContain(\"loop stopped\");\n        expect(out).not.toContain(\n            \"loop restart: waiting for you; the loop stopped and nothing started\",\n        );\n        expect(out.find((line) => line.startsWith(\"start: \"))).toMatch(/--task/);\n        expect(code).toBe(0);\n    });\n});\n"
+        },
+        "reason": "The writer of acceptances is the state directory: updateCheck in run.ts passes state = resolveStateDir(deps.env) to checkForUpdate, and acceptHolds (update/holds.ts:110-127) writes join(state, ACCEPTED_FILE). runRestartLoopMode (run.ts:489-500) passes state: loopDir(resolveStateDir(deps.env), task), the task loop's directory, as io.state, and startPrevious calls declaresPendingHold(io.state, root) (restart.ts:177), whose readAcceptedHolds(state) (restart.ts:169) then reads <state>/task-loops/<key>/update-holds.accepted.json, a file nothing writes. Design D2 lists the task loop directory's files (loop.lock, loop.log, loop.notices, loop.stuck, loop.args.json); acceptances are not among them. The test drives main(['--restart-loop','--task','linear:DOT-120']) with update checks off, an acceptance of 'foo' in the state directory and a recorded copy that declares 'foo'. The first check (which reads acceptances from the state directory via withRootHolds) shows no hold and the task loop is signalled. Then the start-previous path reports the accepted hold as pending: it prints 'loop stopped', then 'loop restart: waiting for you; the loop stopped and nothing started', and starts nothing."
+      },
+      "fix": {
+        "commit": "125d494 fix(autonomous): read accepted holds from the state directory on a task-loop restart",
+        "checks": [
+          {
+            "id": "A2",
+            "verdict": "accept",
+            "reasons": [
+              "The reproduction passes after the fix, and repro-a2.test.ts is unchanged (sha256 a2adc41b... matches).",
+              "The fix stays within the finding. RestartIo gets an optional stateDir. runRestartLoopMode passes resolveStateDir(env) as stateDir and the task loop's directory as state. declaresPendingHold reads accepted holds from io.stateDir ?? io.state. The whole-loop restart (no stateDir) behaves as before.",
+              "Nothing else broke: the loop and run tests pass (34 files, 492 tests), and typecheck, eslint, oxfmt and fallow audit are clean."
+            ],
+            "checks": [
+              {
+                "command": "bunx vitest run plugins/autonomous/src/loop/repro-a2.test.ts",
+                "result": "pass",
+                "note": "1/1"
+              },
+              {
+                "command": "shasum -a 256 plugins/autonomous/src/loop/repro-a2.test.ts",
+                "result": "pass",
+                "note": "a2adc41b59efe6dff5547d4e94b6dce87779df2214f971271fb198033b68d6e8, unchanged"
+              },
+              {
+                "command": "bunx vitest run plugins/autonomous/src/loop/ plugins/autonomous/src/run",
+                "result": "pass",
+                "note": "34 files, 492 tests"
+              },
+              {
+                "command": "bun run typecheck",
+                "result": "pass",
+                "note": ""
+              },
+              {
+                "command": "bunx eslint plugins/autonomous/src/loop/restart.ts plugins/autonomous/src/run.ts",
+                "result": "pass",
+                "note": ""
+              },
+              {
+                "command": "bunx oxfmt --check --no-error-on-unmatched-pattern restart.ts run.ts repro-a2.test.ts",
+                "result": "pass",
+                "note": ""
+              },
+              {
+                "command": "bunx fallow audit",
+                "result": "pass",
+                "note": "No issues in 11 changed files"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "A3",
+      "sev": "CRITICAL",
+      "from": [
+        "code-review-2 (CRITICAL)"
+      ],
+      "title": "A task loop ends with \"needs you: stage\" while its own session is changing the stage label",
+      "loc": "plugins/autonomous/src/loop/task-loop-end.ts:85",
+      "dest": "fix",
+      "reason": "At the floor.",
+      "refutation": {
+        "verdict": "holds",
+        "reproduction": {
+          "kind": "test",
+          "path": "plugins/autonomous/src/loop/repro-a3.test.ts",
+          "command": "bunx vitest run plugins/autonomous/src/loop/repro-a3.test.ts",
+          "failure": "AssertionError: expected 'linear:DOT-120 needs you: stage' to be null\n- Expected:\nnull\n+ Received:\n\"linear:DOT-120 needs you: stage\"\n ❯ src/loop/repro-a3.test.ts:43",
+          "text": "import { describe, expect, it } from \"vitest\";\n\nimport type { AttemptId } from \"../attempts/record.ts\";\nimport { config } from \"../label-triage/test-fixtures.ts\";\nimport { selectCandidates } from \"../select/candidates.ts\";\nimport { workTask } from \"../select/test-fixtures.ts\";\nimport { taskLoopEnd } from \"./task-loop-end.ts\";\nimport { attempt, launchWaited, reconciled, report } from \"./test-fixtures.ts\";\n\nconst TASK = { source: \"linear\" as const, id: \"DOT-120\" };\nconst REF = \"linear:DOT-120\";\nconst IMPLEMENT = \"linear:DOT-120:implement:1\" as AttemptId;\n\n// Spec task-loop, \"Stage still running\" and \"A task loop keeps waiting\": an open attempt of the\n// task that is not retained is a wait. Transition mode takes no run lock and adds the next stage\n// before it removes the one left, so an iteration can read the task in both stages while the\n// task's own implement session moves it on.\ndescribe(\"taskLoopEnd: a stage label conflict while the task's own attempt runs\", () => {\n    it(\"waits while the implement attempt is started and the task carries implement and verify\", async () => {\n        const moving = workTask(\"linear\", \"DOT-120\", [\n            \"personal\",\n            \"AFK\",\n            \"implement\",\n            \"verify\",\n            \"taken\",\n        ]);\n        const checked = await selectCandidates([moving], {\n            config: config(),\n            labelledThisRun: new Set(),\n            detail: (task) => Promise.resolve({ ok: true, value: task }),\n        });\n        if (!checked.ok) {\n            throw new Error(checked.error);\n        }\n        const [excluded] = checked.value.excluded;\n        expect(excluded).toMatchObject({ reason: \"classification\", detail: \"stage\" });\n        const launch = launchWaited(`${REF} is excluded: classification`, {\n            waited: \"excluded\",\n            excluded: excluded ?? null,\n        });\n        const running = attempt({ id: IMPLEMENT, before: \"started\", state: \"started\" });\n        const iteration = report(\"wait\", [reconciled([running]), launch]);\n        expect(taskLoopEnd(iteration, TASK, { unreadable: false })).toBeNull();\n    });\n});\n"
+        },
+        "reason": "The test runs the real selectCandidates on a task that carries both implement and verify, as transition mode leaves it between addPhase and removePhase (transition/apply.ts runs add before remove; run.ts:633 says transition mode takes no run lock). classification is first in BEFORE_DETAIL (candidates.ts:162-163), ahead of taken, and launch passes `records` only for a closed task (launch.ts:289), so the open-attempt check does not run. The exclusion is classification with detail \"stage\". The task's own implement attempt is started. Even so, taskLoopEnd ends with 'needs you: stage', because the unclassified row (task-loop-end.ts:85-88) has no `reconciled && !holdsOpen` guard, unlike notOpen and taken. The spec task-loop says an open attempt that is not retained is a wait (\"Such reasons include ... an open attempt of the task that is not retained\", spec.md:164) and gives the scenario \"Stage still running\" (spec.md:32-35: it launches nothing and the task loop waits the interval)."
+      },
+      "fix": {
+        "commit": "a8276c4 fix(autonomous): wait on a missing label group while the task's attempt is open",
+        "checks": [
+          {
+            "id": "A3",
+            "verdict": "accept",
+            "reasons": [
+              "The unclassified row in task-loop-end.ts now carries the same `pass.reconciled && !holdsOpen(pass)` guard as the notOpen and taken rows. This is the fix the finding suggests, so the classification exclusion counts as a wait while an attempt of the task is open.",
+              "The reproduction test passes, and its sha256 still matches the pre-fix value 0421f8e0afdf0fceed413aa2e3b176260004680c19b104a38d8e14633b40ec04.",
+              "The fix stays in scope. Besides the guard and a one-line comment, the only edits are the matching end-condition rows in design.md and README.md and the end requirement in spec.md, which now names the open-attempt condition for a missing label group. There is no unrelated refactor.",
+              "All checks pass: the loop module tests (32 files, 310 tests), typecheck, eslint, oxfmt and fallow audit."
+            ],
+            "checks": [
+              {
+                "command": "bunx vitest run plugins/autonomous/src/loop/repro-a3.test.ts",
+                "result": "pass",
+                "note": "1/1 passed"
+              },
+              {
+                "command": "shasum -a 256 plugins/autonomous/src/loop/repro-a3.test.ts",
+                "result": "pass",
+                "note": "0421f8e0...ec04, unchanged"
+              },
+              {
+                "command": "bunx vitest run plugins/autonomous/src/loop/",
+                "result": "pass",
+                "note": "32 files, 310 tests"
+              },
+              {
+                "command": "bun run typecheck",
+                "result": "pass",
+                "note": "exit 0"
+              },
+              {
+                "command": "bunx eslint plugins/autonomous/src/loop/task-loop-end.ts",
+                "result": "pass",
+                "note": "no output"
+              },
+              {
+                "command": "bunx oxfmt --check --no-error-on-unmatched-pattern <changed files>",
+                "result": "pass",
+                "note": "openspec files are excluded by config; the other files are formatted"
+              },
+              {
+                "command": "bunx fallow audit",
+                "result": "pass",
+                "note": "No issues in 17 changed files"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "A4",
+      "sev": "CRITICAL",
+      "from": [
+        "code-review-4 (CRITICAL)"
+      ],
+      "title": "A task loop ends for good on a transient prerequisite failure (CI still running, merge state not settled)",
+      "loc": "plugins/autonomous/src/loop/task-loop-end.ts:111",
+      "dest": "fix",
+      "reason": "At the floor.",
+      "refutation": {
+        "verdict": "refuted",
+        "reproduction": null,
+        "reason": "HEAD does what the references specify. The merge guards treat a check still running as a failed guard (the guard holds only when 'no check of its head commit has failed or is still running'), and launch reports a failed, readable prerequisite as waited: 'prerequisites'. Design D3's table maps exactly that to an end: '`launch`: excluded as repository or repository prerequisites, or prerequisites that failed | `needs you: <reason>`' (design.md:72). The spec task-loop ends the loop when the task 'is stuck' (spec.md:115). D4 grants a retry only to prerequisites that cannot be read ('The second such iteration in a row ends it', design.md:87), not to readable ones that fail. No reference text treats a running check or a merge state other than CLEAN as a wait. The GitHub port also settles the merge state before the guard reads it (pull-request/github.ts:727, `settleMergeState === true ? { wait } : null`), which covers part of the 'not settled' half. Ending on a transient guard may be a design weakness. Any change belongs in design D3 or D4, as a new decision, not as a defect of the code against its design."
+      }
+    },
+    {
+      "id": "A5",
+      "sev": "CRITICAL",
+      "from": [
+        "code-review-5 (CRITICAL)"
+      ],
+      "title": "A crashed task loop's lock excludes its task indefinitely once its pid is reused",
+      "loc": "plugins/autonomous/src/loop/task-loops.ts:75",
+      "dest": "fix",
+      "reason": "At the floor. The pid-only check is older than this change, but the change gives it the new effect of excluding the task from the main loop. The scenario is unlikely, and the refutation decides whether it holds.",
+      "refutation": {
+        "verdict": "holds",
+        "reproduction": {
+          "kind": "test",
+          "path": "plugins/autonomous/src/loop/repro-a5.test.ts",
+          "command": "bunx vitest run plugins/autonomous/src/loop/repro-a5.test.ts",
+          "failure": "AssertionError: expected [ { task: 'linear:DOT-120', …(2) } ] to deeply equal []\n- []\n+ [ { \"dir\": \".../task-loops/linear-DOT-120\", \"pid\": 3329, \"task\": \"linear:DOT-120\" } ]",
+          "text": "import { mkdirSync, rmSync, writeFileSync } from \"node:fs\";\nimport { join } from \"node:path\";\n\nimport { afterAll, describe, expect, it } from \"vitest\";\n\nimport { tempState } from \"../attempts/test-fixtures.ts\";\nimport { writeLoopArgs } from \"./files.ts\";\nimport { liveTaskLoops, taskLoopDir } from \"./task-loops.ts\";\n\nconst STATES: string[] = [];\nafterAll(() => {\n    for (const dir of STATES) {\n        rmSync(dir, { recursive: true, force: true });\n    }\n});\n\n// Spec work-selection \"A task a task loop follows is excluded\" and stage-sessions \"Which\n// attempts reconcile takes\": a task loop whose process no longer exists excludes nothing. The\n// lock below was taken in 2020, so the process that took it started no later than that; the\n// process that holds its pid now started after it and cannot be that task loop.\nconst TAKEN_LONG_AGO = \"2020-01-01T00:00:00.000Z\";\n\ndescribe(\"liveTaskLoops after the task loop's pid is reused\", () => {\n    it(\"lists nothing live for a lock whose pid now belongs to a later process\", async () => {\n        const state = tempState();\n        STATES.push(state);\n        const at = taskLoopDir(state, { source: \"linear\", id: \"DOT-120\" });\n        mkdirSync(at, { recursive: true });\n        writeFileSync(\n            join(at, \"loop.lock\"),\n            JSON.stringify({ pid: process.pid, startedAt: TAKEN_LONG_AGO }),\n        );\n        await writeLoopArgs(at, [\"--loop\", \"--apply\", \"--task\", \"linear:DOT-120\"]);\n        expect((await liveTaskLoops(state)).live).toEqual([]);\n    });\n});\n"
+        },
+        "reason": "work-selection spec.md:7 says \"A task loop whose process no longer exists SHALL exclude nothing\" and stage-sessions spec.md:7 says \"When the task loop's process no longer exists, its task's attempts SHALL be taken by the next run like any other.\" task-loops.ts:72-83 judges liveness by readLoopLock, which is pid-only (lock.ts:200-201, isAlive at lock.ts:35-42 also counts EPERM as alive) and ignores the lock's startedAt. The test writes a lock taken in 2020 naming the pid of the current test process, which started after that and so cannot be the task loop that took it; liveTaskLoops still lists it live, so select would exclude the task and reconcile would leave its attempts. Tension: design.md:91 prescribes \"the check `loopIsAlive` already makes\", which is pid-only, so the code follows the design's chosen mechanism; the spec's SHALL governs the outcome. 'Indefinitely' overstates it: the exclusion lasts as long as the unrelated process holding the pid lives. A fix comparing startedAt with the process's start time (or boot time) would pass the test; note that existing task-loops tests write startedAt = NOW (2026-11-14) with process.pid, which such a fix would need to update."
+      },
+      "fix": {
+        "commit": "bb210cc fix(autonomous): treat a task-loop lock held by a reused pid as gone",
+        "checks": [
+          {
+            "id": "A5",
+            "verdict": "accept",
+            "reasons": [
+              "The reproduction now passes and its sha256 is unchanged (adea650a...dcc1).",
+              "The fix is confined to the finding: readLoopLock's alive result now carries the lock's startedAt, and task-loops.ts look() treats a lock as gone when ps etime shows the pid's process started more than 60 s after the lock was taken; any doubt (ps fails, unparsable etime) keeps the lock live, so a live task loop is never judged gone.",
+              "Both consumers of liveTaskLoops (select/step.ts and attempts/reconcile.ts) get the fix through the shared function, which is what both specs require.",
+              "The other edits are needed by the change itself: test fixtures that wrote startedAt = NOW (2026-11-14, before the test process started) with process.pid now write the current time or expect startedAt (lock.test.ts, task-loops.test.ts, repro-a1.test.ts, run-task-loop.test.ts), and design.md D5, which prescribed the pid-only check, now describes the new check. No unrelated refactor.",
+              "All required checks pass."
+            ],
+            "checks": [
+              {
+                "command": "bunx vitest run plugins/autonomous/src/loop/repro-a5.test.ts",
+                "result": "pass",
+                "note": "1/1"
+              },
+              {
+                "command": "shasum -a 256 plugins/autonomous/src/loop/repro-a5.test.ts",
+                "result": "pass",
+                "note": "adea650ac246f76c621259f7f77ea102d7a2abae27c9405e4d6dc1e7f168dcc1, unchanged"
+              },
+              {
+                "command": "bunx vitest run plugins/autonomous/src/attempts plugins/autonomous/src/loop plugins/autonomous/src/run-task-loop.test.ts plugins/autonomous/src/select",
+                "result": "pass",
+                "note": "54 files, 980 tests"
+              },
+              {
+                "command": "bun run typecheck",
+                "result": "pass",
+                "note": ""
+              },
+              {
+                "command": "bunx eslint <7 changed .ts files>",
+                "result": "pass",
+                "note": ""
+              },
+              {
+                "command": "bunx oxfmt --check --no-error-on-unmatched-pattern <changed files + design.md>",
+                "result": "pass",
+                "note": ""
+              },
+              {
+                "command": "bunx fallow audit",
+                "result": "pass",
+                "note": "No issues in 8 changed files"
+              }
+            ]
+          }
+        ],
+        "note": "Fixer: starting, stopping and restarting a task loop still judge its lock by pid alone (proposed follow-up)."
+      }
+    },
+    {
+      "id": "A6",
+      "sev": "CRITICAL",
+      "from": [
+        "code-review-6 (CRITICAL)",
+        "coderabbit-2 (WARNING)",
+        "coderabbit-3 (WARNING)"
+      ],
+      "title": "A task loop ends with \"merged by hand\" even when finishing the merged task (closing it, removing ready-to-merge) failed",
+      "loc": "plugins/autonomous/src/loop/task-loop-end.ts:65",
+      "dest": "fix",
+      "reason": "At the floor. All three reports describe one root cause: the end rule reads the merged verdict without whether the finish succeeded.",
+      "refutation": {
+        "verdict": "holds",
+        "reproduction": {
+          "kind": "test",
+          "path": "plugins/autonomous/src/loop/repro-a6.test.ts",
+          "command": "bunx vitest run plugins/autonomous/src/loop/repro-a6.test.ts",
+          "failure": "closing the task fails: the task loop keeps iterating, so the next iteration tries again\nAssertionError: expected 'linear:DOT-109 merged by hand' to be null\n\nremoving ready-to-merge after the close fails: the task loop keeps iterating\nAssertionError: expected 'linear:DOT-109 merged by hand' to be null",
+          "text": "import { rm } from \"node:fs/promises\";\n\nimport { afterEach, describe, expect, it } from \"vitest\";\n\nimport { launchStep } from \"../attempts/launch.ts\";\nimport type { Trackers } from \"../label-triage/trackers/tracker.ts\";\nimport {\n    closingTrackers,\n    fakePullRequests,\n    fakeReader,\n    readyToMergeState,\n    selectContext,\n    workTask,\n} from \"../select/test-fixtures.ts\";\nimport { taskLoopEnd } from \"./task-loop-end.ts\";\nimport { reconciled, report } from \"./test-fixtures.ts\";\n\n// A6: a task loop's iteration finds the task's pull request merged by hand, but finishing the task\n// fails. Spec ready-to-merge-stage: \"A failure SHALL be reported with its reason and tried again by\n// the next run\"; spec task-loop, \"A task loop keeps waiting\": an unreachable tracker does not end it.\n// The task loop must keep iterating so its next iteration tries the finish again.\n\nconst REF = { source: \"linear\" as const, id: \"DOT-109\" };\nconst MERGING = [\"personal\", \"AFK\", \"ready-to-merge\"];\nconst MERGED = {\n    number: 12,\n    url: \"https://example.test/pull/12\",\n    title: \"Build\",\n    state: \"MERGED\",\n} as const;\n\nconst kept: string[] = [];\nafterEach(async () => {\n    await Promise.all(kept.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));\n});\n\nconst offline = () => Promise.resolve({ ok: false as const, error: \"linear: offline\" });\n\n// One task loop iteration's launch over a state holding the task's completed ready-to-merge\n// attempt, whose branch has a merged pull request; `broken` makes one tracker write fail.\nasync function iteration(broken: (trackers: Trackers) => Trackers): Promise<string | null> {\n    const state = await readyToMergeState(REF);\n    kept.push(state);\n    const calls: string[] = [];\n    const tracked = broken(closingTrackers(calls, REF.id, MERGING));\n    const ctx = selectContext({\n        calls,\n        readers: [fakeReader(\"linear\", [workTask(\"linear\", REF.id, MERGING)], calls)],\n        args: { loop: true, apply: true, task: REF, stage: undefined },\n        pullRequests: fakePullRequests(calls, { any: MERGED }),\n        trackers: tracked,\n        state,\n    });\n    const launch = await launchStep.run(ctx);\n    return taskLoopEnd(report(launch.outcome, [reconciled([]), launch]), REF, {\n        unreadable: false,\n    });\n}\n\ndescribe(\"A6: a merge by hand whose finish failed does not end the task loop\", () => {\n    it(\"closing the task fails: the task loop keeps iterating, so the next iteration tries again\", async () => {\n        const ended = await iteration((trackers) => ({\n            ...trackers,\n            linear: { ...trackers.linear, closeTask: offline },\n        }));\n\n        expect(ended).toBeNull();\n    });\n\n    it(\"removing ready-to-merge after the close fails: the task loop keeps iterating\", async () => {\n        const ended = await iteration((trackers) => ({\n            ...trackers,\n            linear: { ...trackers.linear, removeLabel: offline },\n        }));\n\n        expect(ended).toBeNull();\n    });\n});\n"
+        },
+        "reason": "mergedByHand (merge/wait.ts:81-84) returns {kind: \"merged\"} whether or not finish() succeeded; a failed finish only changes the detail to \"cannot finish the task: ...; the next run tries again\" (wait.ts:99). mergeVerdict maps it to the `merged` exclusion, launch waits with waited: \"excluded\", and the `merged` row of taskLoopEnd (task-loop-end.ts:65) ends the task loop with \"merged by hand\". The test runs the real launchStep in a task loop (--loop --apply --task) over a merged pull request with closeTask (and, separately, removeLabel after a successful close: coderabbit-2/3) failing, then feeds the report to taskLoopEnd: both end the loop. This contradicts spec ready-to-merge-stage:36 \"A failure SHALL be reported with its reason and tried again by the next run\" (the task loop's next iteration never runs; a manual run --task does no merge check at all, launch.ts:285-287), its scenario at :58-61 which ends the task loop only once \"the task is closed and carries no `ready-to-merge`\", and spec task-loop \"A task loop keeps waiting\" (:164), which lists an unreachable tracker as a reason that does not end the loop. The test asserts only that the iteration does not end the loop, so it passes whether the fix lands in wait.ts/launch or in taskLoopEnd."
+      },
+      "fix": {
+        "commit": "66e008e fix(autonomous): end a task loop on a manual merge only once finishing worked",
+        "checks": [
+          {
+            "id": "A6",
+            "verdict": "accept",
+            "reasons": [
+              "mergedByHand now marks a failed finish (closing the task, reading it, removing ready-to-merge or its read-back) with retry: true; it is carried through mergeVerdict and excludedTask into the Excluded report, and the merged row of taskLoopEnd ends the task loop only when retry is not set, so a failed finish waits and the next iteration tries again (spec ready-to-merge-stage :36, task-loop 'keeps waiting').",
+              "A close that succeeded followed by a failed removal leaves a closed task with the label, which select still lists through leftToFinish (merge/finish.ts), so the next iteration of the task loop reaches the merged-by-hand rule again instead of ending as 'not an open task'.",
+              "The scope is narrow: an optional retry field on MergeVerdict, ExclusionVerdict and Excluded, the condition in the merged row, and matching one-line updates to the task-loop spec requirement, the design D3 table and surrounding text, and the README end-of-loop text. No unrelated refactors or rewording.",
+              "The reproduction test is unchanged (sha256 af24495f...fa80b) and now passes; the module tests, typecheck, eslint, oxfmt, markdownlint and fallow audit all pass."
+            ],
+            "checks": [
+              {
+                "command": "shasum -a 256 plugins/autonomous/src/loop/repro-a6.test.ts",
+                "result": "pass",
+                "note": "af24495f7e7abaf19d2ddbd908ae4f9784e22b27c04828a6693ef2e2710fa80b, unchanged"
+              },
+              {
+                "command": "bunx vitest run plugins/autonomous/src/loop/repro-a6.test.ts",
+                "result": "pass",
+                "note": "2/2 tests"
+              },
+              {
+                "command": "bunx vitest run plugins/autonomous/src/loop/task-loop-end.test.ts plugins/autonomous/src/merge/wait.test.ts plugins/autonomous/src/select/candidates.test.ts plugins/autonomous/src/select/excluded.test.ts plugins/autonomous/src/select plugins/autonomous/src/merge plugins/autonomous/src/loop",
+                "result": "pass",
+                "note": "52 files, 715 tests"
+              },
+              {
+                "command": "bun run typecheck",
+                "result": "pass",
+                "note": "exit 0"
+              },
+              {
+                "command": "bunx eslint <5 changed .ts files>",
+                "result": "pass",
+                "note": "no output"
+              },
+              {
+                "command": "bunx oxfmt --check --no-error-on-unmatched-pattern <8 changed files>",
+                "result": "pass",
+                "note": "6 matched files formatted, openspec skipped by ignore list"
+              },
+              {
+                "command": "bunx markdownlint-cli2 plugins/autonomous/README.md",
+                "result": "pass",
+                "note": "0 issues"
+              },
+              {
+                "command": "bunx fallow audit",
+                "result": "pass",
+                "note": "no issues in 22 changed files"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "A7",
+      "sev": "WARNING",
+      "from": [
+        "walkthrough-1 (WARNING)"
+      ],
+      "title": "The comment on the retained row says launch reports a retained attempt as taken, which contradicts retainedFirst and D3",
+      "loc": "plugins/autonomous/src/loop/task-loop-end.ts:47-48",
+      "dest": "fix",
+      "reason": "A one-line comment fix that design D3 settles.",
+      "refutation": {
+        "verdict": "holds",
+        "reproduction": {
+          "kind": "text",
+          "contradicts": {
+            "file": "openspec/changes/add-task-loop/design.md",
+            "line": 79,
+            "text": "`launch` reports a retained attempt of a supplied task before every exclusion, so `run --task` names the attempt, as the task loop's stop line does, instead of `excluded: taken`. A running attempt still gives `taken`."
+          },
+          "place": {
+            "file": "plugins/autonomous/src/loop/task-loop-end.ts",
+            "line": 47,
+            "text": "// A retained attempt keeps `taken`, so launch reports it as taken: the row reads the attempt"
+          }
+        },
+        "reason": "A task loop always gives launch a supplied unit, and launch.ts:249 calls retainedFirst before selectCandidates; retainedFirst (launch.ts:271-273) returns wait(holdingReason(open), \"open-attempt\") for a retained attempt. So launch never reports a retained attempt of the loop's task as taken; it reports `attempt <id> is retained` with waited open-attempt, as D3's first row (design.md:64) and the end-to-end test in run-task-loop.test.ts (expects waited: \"open-attempt\") say. The comment gives a reason that is false at HEAD. The unit tests in task-loop-end.test.ts also pair retained attempts with a TAKEN launch, which mirrors the stale comment, though the row's result does not depend on launch."
+      },
+      "fix": {
+        "commit": "d872a31 docs(autonomous): correct the comment on the task loop's retained row",
+        "checks": [
+          {
+            "id": "A7",
+            "verdict": "accept",
+            "reasons": [
+              "The stale sentence at task-loop-end.ts:47 ('A retained attempt keeps `taken`, so launch reports it as taken') is gone; the new comment says launch reports a supplied task's retained attempt as an `open-attempt` wait before the `taken` exclusion, matching launch.ts:249/271 (retainedFirst) and design.md:79.",
+              "The comment now gives the suggested reason the row reads reconcile's attempts: it also catches an attempt retained during this iteration.",
+              "The diff touches only that comment (3 lines replacing 2) in task-loop-end.ts; no code, test or unrelated text changed.",
+              "All required checks pass."
+            ],
+            "checks": [
+              {
+                "command": "bunx vitest run plugins/autonomous/src/loop/task-loop-end.test.ts",
+                "result": "pass",
+                "note": "38 tests passed"
+              },
+              {
+                "command": "bun run typecheck",
+                "result": "pass",
+                "note": "exit 0"
+              },
+              {
+                "command": "bunx eslint plugins/autonomous/src/loop/task-loop-end.ts",
+                "result": "pass",
+                "note": "no output"
+              },
+              {
+                "command": "bunx oxfmt --check --no-error-on-unmatched-pattern plugins/autonomous/src/loop/task-loop-end.ts",
+                "result": "pass",
+                "note": "correct format"
+              },
+              {
+                "command": "bunx fallow audit",
+                "result": "pass",
+                "note": "No issues in 28 changed files"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "A8",
+      "sev": "WARNING",
+      "from": [
+        "coderabbit-5 (WARNING)"
+      ],
+      "title": "An open ready-to-merge task may be closed while a pending attempt without `taken` still holds it",
+      "loc": "plugins/autonomous/src/attempts/launch.ts:289",
+      "dest": "fix",
+      "reason": "A correctness question about code this change adds. The refutation checks whether the state can happen.",
+      "refutation": {
+        "verdict": "refuted",
+        "reproduction": null,
+        "reason": "The state never reaches launch's merge check with --apply. A task loop iteration runs SUPPLIED_TASK_STEPS (run.ts:123-128) through runSteps, reconcile first, over the task's own records (reconcile.ts takenBy). When addTaken fails, takeTask (launch.ts:554-559) returns before saving, so the record is pending with taken.added === null; reconcilePending (reconcile.ts:254-259) sends exactly that record to abort(), which removes taken and saves it as `aborted`. So when launch lists records in the same iteration, no attempt holds the task and finishing the merge is correct. If the abort's removeTaken fails, reconcile returns not-evaluable (reconcile.ts:731-732) and runSteps stops at the first step that does not advance (runner.ts:110-111), so launch never runs and nothing is closed. Without --apply, reconcile only reports and mergedByHand only reports (wait.ts:81-83: \"run with --apply to finish the task\"), so nothing is written. Another writer creating a pending record between reconcile and launch is ruled out by the run lock the iteration holds. The select step (main loop) passes `records`, so its openAttempt check (candidates.ts:141-147, BEFORE_DETAIL) excludes the task before the merge check."
+      }
+    },
+    {
+      "id": "A9",
+      "sev": "WARNING",
+      "from": [
+        "coderabbit-9 (WARNING)"
+      ],
+      "title": "The classification check may reject the deferred autonomy group at grill-me",
+      "loc": "plugins/autonomous/src/select/candidates.ts:113-116",
+      "dest": "fix",
+      "reason": "A correctness question about code this change touches, quick to settle with a test.",
+      "refutation": {
+        "verdict": "refuted",
+        "reproduction": null,
+        "reason": "For labels personal + grill-me with no AFK/HITL, detect() (plugins/autonomous/src/label-contract/detect.ts:44-46) sets autonomy to { status: \"deferred\" } because isDeferred() holds (no autonomy label, sole stage label grill-me, lines 68-73). isComplete() accepts it: `return state.status === \"present\" || state.status === \"deferred\";` (detect.ts:64-66). So the new classification check (candidates.ts:111-117) yields no lacking group and returns null, exactly as the previous predicate `Object.values(groups).every(isComplete)` did. The existing tests confirm it at HEAD: candidates.test.ts 'keeps a grill task without autonomy as a candidate with a null autonomy' (work + grill-me -> candidate, autonomy null, stage grill-me) and 'keeps an unblocking task and the tasks it blocks' (default labels personal + grill-me -> candidate); `bunx vitest run plugins/autonomous/src/select/candidates.test.ts` passes 100/100."
+      }
+    },
+    {
+      "id": "A10",
+      "sev": "WARNING",
+      "from": [
+        "coderabbit-6 (WARNING)",
+        "coderabbit-10 (WARNING)"
+      ],
+      "title": "Task-loop ownership is read as a snapshot that is not serialised with a task loop's start or end, in reconcile and in select",
+      "loc": "plugins/autonomous/src/attempts/reconcile.ts:137; plugins/autonomous/src/select/step.ts:231",
+      "dest": "defer",
+      "reason": "Races between processes. Closing them needs a design for a shared lock or an atomic hand-over, which is more than a fix in this round.",
+      "humanDecision": "defer (confirmed)",
+      "refutation": {
+        "verdict": "refuted",
+        "reproduction": null,
+        "reason": "Both scenarios need an attempt record or a launch to change while the reading run is between its reads, and the run lock rules that out. Every step of a run or loop iteration runs inside withLock on the state directory's run.lock: pipelineReport wraps runSteps in withLock (plugins/autonomous/src/run.ts:372-384), and a loop or task loop iteration is `iterate: () => pipelineReport(iterationArgs, steps, deps)` (run.ts runLoopMode). Attempt records are written only by reconcile (writeRecord, reconcile.ts:244), launch (launch.ts:544) and discard (discard.ts:274, run under withLock at run.ts:768); `completed` is written only by reconcile (reconcile.ts:606, 613).\n\ncoderabbit-6: while the loop's reconcile holds the run lock, no task loop iteration can run. So a `started` record read by listRecords (reconcile.ts:133) cannot become `completed` before liveTaskLoops (reconcile.ts:174) or before reconcileStarted saves it (reconcile.ts:507), and the record saved is the current one. A task loop that only releases its loop lock in that window hands its attempts back, which design.md intends ('Once it is stopped, its lock no longer counts and the loop takes the attempts back').\n\ncoderabbit-10: a task loop that starts after select's snapshot (step.ts:231) cannot run its first iteration until the loop's iteration, launch included, releases the run lock. No conflicting launch is possible: each launch reads the records itself under the lock (launch.ts:245) and waits on `taken` or an open attempt (launch.ts:378-382). The task loop does not stop either. Its first iteration's launch waits with `carries taken` (waited \"taken\", launch.ts:378), and the `taken` row of taskLoopEnd ends the task loop only when `pass.reconciled && !holdsOpen(pass)` (task-loop-end.ts:102-107). The task loop's own reconcile takes that task's `started` attempt (reconcile.ts:170-171), and holdsOpen counts it as open through OPEN_STATES (task-loop-end.ts:98-100). If that reconcile does not run through, `reconciled` is false. The retained, stuck and other rows do not apply to a started attempt or a taken wait. So it is a wait, as specs/task-loop/spec.md:164 requires, which matches the loop launching just before the task loop started. From then on select and reconcile leave the task to the task loop. The only window in which a live task loop's lock is held but not counted is the one between acquireLoopLock and writeLoopArgs, which A26 covers."
+      }
+    },
+    {
+      "id": "A11",
+      "sev": "SUGGESTION",
+      "from": [
+        "walkthrough-2 (SUGGESTION)",
+        "tests-lens-3, first part (SUGGESTION)"
+      ],
+      "title": "The stuck row's exclusion branch is misnamed (`repository` also covers prerequisites) and is unreachable in a task loop",
+      "loc": "plugins/autonomous/src/loop/task-loop-end.ts:109-117",
+      "dest": "fix",
+      "reason": "Both reports concern the same predicate. Removing or renaming it settles both.",
+      "refutation": {
+        "verdict": "holds",
+        "reproduction": {
+          "kind": "text",
+          "contradicts": {
+            "file": "openspec/changes/add-task-loop/design.md",
+            "line": 72,
+            "text": "| `launch`: excluded as repository or repository prerequisites, or prerequisites that failed | `needs you: <reason>` |"
+          },
+          "place": {
+            "file": "plugins/autonomous/src/loop/task-loop-end.ts",
+            "line": 112,
+            "text": "const repository = excludedAs(pass, \"repository\", \"repository-prerequisites\", \"prerequisites\");"
+          }
+        },
+        "reason": "The excluded part of the stuck row can never hold in a task loop. launch's readUnit calls selectCandidates with config, labelledThisRun, detail, stage, slots(ctx) and the StageWaits (wait, merge, records) but no `workspace` (launch.ts:254-261, StageWaits = Pick<..., \"wait\" | \"merge\" | \"records\">, launch.ts:228). With no workspace, repositoryExclusion returns null at once (candidates.ts:228-230: `if (workspace === undefined) { return { ok: true, value: null }; }`), so 'repository' and 'repository-prerequisites' are never produced. The only source of a 'prerequisites' exclusion is select/prerequisites.ts:101 (`excludedTask(task, { reason: \"prerequisites\", detail })`), and select is not one of the supplied-task steps. In a task loop, a repository failure and a failed prerequisite reach the row only as `waited: \"repository\"` and `waited: \"prerequisites\"` (launch.ts:421, 396), through STUCK_WAITS. The design row (and design.md:9) speaks of them as exclusions, and the code copies that wording into a predicate that is dead in a task loop, and no test reaches it. The naming concern is a nit with no reference text against it: `repository` is also true for the 'prerequisites' exclusion."
+      },
+      "fix": {
+        "commit": "3f01a36 refactor(autonomous): drop the task loop's unreachable stuck exclusion",
+        "checks": [
+          {
+            "id": "A11",
+            "verdict": "accept",
+            "reasons": [
+              "The reproduction no longer holds: task-loop-end.ts no longer has the `repository` local or the dead excludedAs(pass, 'repository', 'repository-prerequisites', 'prerequisites') predicate; the stuck row now depends only on STUCK_WAITS (launch waited 'repository' or 'prerequisites'), which is how those cases reach a task loop (launch.ts passes no workspace to selectCandidates, and select is not a supplied-task step).",
+              "Removing the unreachable branch is the first option the finding suggests, and it also resolves the naming nit, because the misnamed local is gone. The diff touches only the stuck row (one hunk in one file), with no unrelated changes.",
+              "The row's behavior in a task loop is unchanged: the existing task-loop-end tests for waited 'repository' and 'prerequisites' still pass. taskLoopEnd is used only from run.ts for the task loop.",
+              "Not done, and not grounds to reject: the secondary tests-lens note asking for a taskLoopEnd case with launchWaited(..., {waited: 'taken'}) was not added. That note is about the taken row, outside this finding's stuck-row location, and was a suggestion. design.md:72 still describes the case as an exclusion; it can be left, since the remaining waits cover the same failures."
+            ],
+            "checks": [
+              {
+                "command": "bunx vitest run src/loop/task-loop-end (plugins/autonomous)",
+                "result": "pass",
+                "note": "38 tests passed"
+              },
+              {
+                "command": "bunx vitest run src/loop (plugins/autonomous)",
+                "result": "pass",
+                "note": "36 files, 315 tests passed"
+              },
+              {
+                "command": "bun run typecheck",
+                "result": "pass",
+                "note": "exit 0"
+              },
+              {
+                "command": "bunx eslint plugins/autonomous/src/loop/task-loop-end.ts",
+                "result": "pass",
+                "note": "no output"
+              },
+              {
+                "command": "bunx oxfmt --check --no-error-on-unmatched-pattern plugins/autonomous/src/loop/task-loop-end.ts",
+                "result": "pass",
+                "note": "formatted"
+              },
+              {
+                "command": "bunx fallow audit",
+                "result": "pass",
+                "note": "No issues in 28 changed files"
+              }
+            ]
+          }
+        ],
+        "note": "Checker: design.md:72 still names this case an exclusion; the task loop gets it as a wait."
+      }
+    },
+    {
+      "id": "A12",
+      "sev": "SUGGESTION",
+      "from": [
+        "tests-lens-3, second part (SUGGESTION)"
+      ],
+      "title": "The taken row's `waited: \"taken\"` branch has no test",
+      "loc": "plugins/autonomous/src/loop/task-loop-end.ts:102-108",
+      "dest": "fix",
+      "reason": "One missing test case.",
+      "refutation": {
+        "verdict": "holds",
+        "reproduction": {
+          "kind": "text",
+          "contradicts": {
+            "file": "openspec/changes/add-task-loop/design.md",
+            "line": 75,
+            "text": "The function is pure and is tested with report fixtures, one per row."
+          },
+          "place": {
+            "file": "plugins/autonomous/src/loop/task-loop-end.test.ts",
+            "line": 52,
+            "text": "const TAKEN = excludedAs(\"taken\");"
+          }
+        },
+        "reason": "The taken row is `(excludedAs(pass, \"taken\") || pass.launch.waited === \"taken\") && pass.reconciled && !holdsOpen(pass)` (task-loop-end.ts:102-105). Its second disjunct can be reached: launch's preconditions wait with `carries taken` / waited 'taken' when the task read in detail carries taken (launch.ts:377-379), and launch.test.ts:1263 ('taken: the task read in detail carries taken') shows launch producing `{ waited: \"taken\", excluded: null }`. No taskLoopEnd test, and no task loop test in loop/ or run-task-loop.test.ts, uses `waited: \"taken\"`. Every taken case in task-loop-end.test.ts is built from TAKEN = excludedAs(\"taken\"). The row has one fixture, so the design's 'one per row' is met in the letter. Only this branch has none. The branch behaves correctly (it returns 'taken by someone else' when no attempt is open), so no test can fail at HEAD. This is a coverage gap, shown by text and not by a failing test."
+      },
+      "fix": {
+        "commit": "0dea313 test(autonomous): cover the taken row on launch's own taken check",
+        "checks": [
+          {
+            "id": "A12",
+            "verdict": "accept",
+            "reasons": [
+              "The reproduction no longer holds: task-loop-end.test.ts now has a taskLoopEnd case built from launchWaited(`${REF} carries taken`, { waited: \"taken\" }), with no excluded data and no attempts, which reaches only the second disjunct `pass.launch.waited === \"taken\"` of the taken row (task-loop-end.ts:102-105) and expects 'taken by someone else'. Removing that disjunct would make the case return null, so the test pins the branch.",
+              "The fix does no more than the finding asks: the diff is one added it() block in task-loop-end.test.ts. No source change, and the stuck row's excluded branch was already removed at HEAD (3f01a36).",
+              "All checks pass."
+            ],
+            "checks": [
+              {
+                "command": "bunx vitest run src/loop/task-loop-end.test.ts (in plugins/autonomous)",
+                "result": "pass",
+                "note": "39 tests passed"
+              },
+              {
+                "command": "bun run typecheck",
+                "result": "pass",
+                "note": "exit 0"
+              },
+              {
+                "command": "bunx eslint plugins/autonomous/src/loop/task-loop-end.test.ts",
+                "result": "pass",
+                "note": "no output"
+              },
+              {
+                "command": "bunx oxfmt --check --no-error-on-unmatched-pattern plugins/autonomous/src/loop/task-loop-end.test.ts",
+                "result": "pass",
+                "note": "correct format"
+              },
+              {
+                "command": "bunx fallow audit",
+                "result": "pass",
+                "note": "No issues in 29 changed files"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "A13",
+      "sev": "SUGGESTION",
+      "from": [
+        "walkthrough-3 (SUGGESTION)"
+      ],
+      "title": "The blocked detail lists bare ids, while the split detail adds the source",
+      "loc": "plugins/autonomous/src/select/candidates.ts:159,293",
+      "dest": "defer",
+      "reason": "Small. The fix aligns the two, or explains the difference in a comment. Deferred by the human to keep this round short.",
+      "refutation": {
+        "verdict": "refuted",
+        "reproduction": null,
+        "reason": "The difference follows the references, so it is deliberate. Design D3 (design.md:77) writes the blocked wait reason with a bare id: \"`launch` names them in its wait reason: `linear:DOT-120 is excluded: blocked by DOT-119`\". The task-loop spec's Split scenario (specs/task-loop/spec.md:154-155) names the subtasks with their source: \"two open subtasks, `linear:DOT-121` and `linear:DOT-122` ... a stop line that names both subtasks\", and D3's row is `split into <subtask>, …`. candidates.ts:159 (blockedBy.join) and candidates.ts:293 (`${task.source}:${child}`) do what those texts show. The blocked detail is also not used in a stop line: a blocked task keeps its loop waiting (spec.md:164), so it only appears in the per-iteration wait reason the design spells with bare ids. Leaving the source out there is a wording choice the references made, not a defect."
+      }
+    },
+    {
+      "id": "A14",
+      "sev": "SUGGESTION",
+      "from": [
+        "code-review-7 (SUGGESTION)"
+      ],
+      "title": "The restart's start line and hint print the task ref unquoted (`#` in GitHub ids)",
+      "loc": "plugins/autonomous/src/loop/restart.ts:54,120",
+      "dest": "fix",
+      "reason": "Design D9 requires the quotes.",
+      "refutation": {
+        "verdict": "holds",
+        "reproduction": {
+          "kind": "test",
+          "path": "plugins/autonomous/src/loop/repro-a14.test.ts",
+          "command": "bunx vitest run plugins/autonomous/src/loop/repro-a14.test.ts",
+          "failure": "AssertionError: expected 'start: bun \\'/plugins/2.7.0/src/run.t…' to contain '--task \\'github:o/r#228\\''\nExpected: \"--task 'github:o/r#228'\"\nReceived: \"start: bun '/plugins/2.7.0/src/run.ts' --loop --apply --task github:o/r#228\"",
+          "text": "// Repro of A14: the start line of a task loop's restart is run as printed in a shell (step 4 of\n// commands/loop-restart.md), so a GitHub task, whose id holds `#`, is quoted as the script\n// path is (design D9 of add-task-loop).\n\nimport { mkdirSync, rmSync, writeFileSync } from \"node:fs\";\nimport { join } from \"node:path\";\n\nimport { afterAll, describe, expect, it } from \"vitest\";\n\nimport { tempState } from \"../attempts/test-fixtures.ts\";\nimport { UPDATE_SCHEMA, type UpdateCheck } from \"../update/types.ts\";\nimport { writeLoopArgs } from \"./files.ts\";\nimport { restartLoop, type RestartIo } from \"./restart.ts\";\nimport { taskLoopDir } from \"./task-loops.ts\";\nimport { NOW } from \"./test-fixtures.ts\";\n\nconst STATES: string[] = [];\nafterAll(() => {\n    for (const dir of STATES) {\n        rmSync(dir, { recursive: true, force: true });\n    }\n});\n\nconst TASK = { source: \"github\", id: \"o/r#228\" } as const;\n\nconst current: UpdateCheck = {\n    schema: UPDATE_SCHEMA,\n    outcome: \"current\",\n    running: { version: \"2.7.0\", directory: \"/plugins/2.7.0\" },\n    installed: null,\n    offered: null,\n    holds: [],\n    line: \"autonomous 2.7.0 is current\",\n    root: \"/plugins/2.7.0\",\n};\n\ndescribe(\"restartLoop of a GitHub task's task loop\", () => {\n    it(\"prints the task in single quotes on the start line\", async () => {\n        const state = tempState();\n        STATES.push(state);\n        const at = taskLoopDir(state, TASK);\n        const lock = join(at, \"loop.lock\");\n        mkdirSync(at, { recursive: true });\n        writeFileSync(lock, JSON.stringify({ pid: process.pid, startedAt: NOW.toISOString() }));\n        await writeLoopArgs(at, [\"--apply\", \"--task\", \"github:o/r#228\"]);\n        const out: string[] = [];\n        const io: RestartIo = {\n            state: at,\n            now: () => NOW,\n            wait: () => Promise.resolve(),\n            stdout: (text) => out.push(text),\n            stderr: () => undefined,\n            signal: () => {\n                rmSync(lock, { force: true });\n            },\n            given: {\n                apply: false,\n                force: false,\n                json: false,\n                grills: undefined,\n                parallel: undefined,\n                interval: undefined,\n                task: TASK,\n            },\n            updateCheck: () => Promise.resolve(current),\n        };\n\n        expect(await restartLoop(io)).toBe(0);\n        expect(out.at(-1)).toContain(\"--task 'github:o/r#228'\");\n    });\n});\n"
+        },
+        "reason": "The start: line is a shell command. commands/loop-restart.md step 4 says 'Start the `start:` line's command, as printed, in the background', and startLine (restart.ts:120-123) already passes the script path through shellQuote, but it joins loopFlags(flags) (loop-args.ts, `${args.task.source}:${args.task.id}`) unquoted. Design D9 requires the task in single quotes 'because GitHub ids hold `#`'. In zsh with extendedglob, `r#228` is a glob pattern, and in any shell an id with a `#` after whitespace would start a comment. Only the start: line half of the finding holds. The line-54 hint ('start one with /autonomous:loop --apply --task ...') is the argument of a slash command, not a shell word, and loop.md reads the task 'from $ARGUMENTS as typed' and quotes it itself. The existing test 'carries a GitHub task as given' in restart-task-loop.test.ts asserts the unquoted form, so the fix must update it."
+      },
+      "fix": {
+        "commit": "a0ba79e fix(autonomous): quote a task ref with shell characters in the restart start line",
+        "checks": [
+          {
+            "id": "A14",
+            "verdict": "accept",
+            "reasons": [
+              "The repro passes and its sha256 is unchanged (1f9f3b40...0735).",
+              "The fix is limited to startLine in restart.ts: each loop flag word is passed through the existing shellQuote unless it consists only of shell-safe characters ([\\w.:/=@-]). The GitHub task 'github:o/r#228' is now quoted, and plain words such as linear:DOT-120 stay unquoted, so the other start-line tests are unaffected.",
+              "The line-54 hint was correctly left alone, because the refutation found that half of the finding does not hold (it is a slash-command argument).",
+              "The only other change is the update the refutation called for: the existing 'carries a GitHub task' test in restart-task-loop.test.ts, renamed and now expecting the quoted form. There is one added explanatory comment and no unrelated change.",
+              "All checks pass."
+            ],
+            "checks": [
+              {
+                "command": "bunx vitest run plugins/autonomous/src/loop/repro-a14.test.ts",
+                "result": "pass",
+                "note": "passes; it failed at HEAD"
+              },
+              {
+                "command": "shasum -a 256 plugins/autonomous/src/loop/repro-a14.test.ts",
+                "result": "pass",
+                "note": "1f9f3b403b8a2bcf2bac331c5435b55ddccae678b34fc7eea1acb287df840735 unchanged"
+              },
+              {
+                "command": "bunx vitest run plugins/autonomous/src/loop/",
+                "result": "pass",
+                "note": "31 files, 309 tests"
+              },
+              {
+                "command": "bun run typecheck",
+                "result": "pass",
+                "note": ""
+              },
+              {
+                "command": "bunx eslint plugins/autonomous/src/loop/restart.ts plugins/autonomous/src/loop/restart-task-loop.test.ts",
+                "result": "pass",
+                "note": ""
+              },
+              {
+                "command": "bunx oxfmt --check --no-error-on-unmatched-pattern <changed files>",
+                "result": "pass",
+                "note": ""
+              },
+              {
+                "command": "bunx fallow audit",
+                "result": "pass",
+                "note": "No issues in 13 changed files"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "A15",
+      "sev": "SUGGESTION",
+      "from": [
+        "code-review-8 (SUGGESTION)",
+        "tests-lens-6 (doubt)"
+      ],
+      "title": "The stop line drops the reason of an attempt retained in an earlier iteration",
+      "loc": "plugins/autonomous/src/loop/task-loop-end.ts:49",
+      "dest": "fix",
+      "reason": "Proposed fix: align the code with D3 and the spec. The end-to-end test expects no reason, so this needs your confirmation (see the question).",
+      "humanDecision": "fix: show the recorded reason (confirmed)",
+      "refutation": {
+        "verdict": "holds",
+        "reproduction": {
+          "kind": "test",
+          "path": "plugins/autonomous/src/loop/repro-a15.test.ts",
+          "command": "bunx vitest run plugins/autonomous/src/loop/repro-a15.test.ts",
+          "failure": "AssertionError: expected 'linear:DOT-109 needs you: linear:DOT-…' to be 'linear:DOT-109 needs you: linear:DOT-…' // Object.is equality\nExpected: \"linear:DOT-109 needs you: linear:DOT-109:test:1 retained: session stopped; no result marker\"\nReceived: \"linear:DOT-109 needs you: linear:DOT-109:test:1 retained\"",
+          "text": "import { rmSync } from \"node:fs\";\n\nimport { afterEach, describe, expect, it } from \"vitest\";\n\nimport { reconcileStep } from \"../attempts/reconcile.ts\";\nimport { writeRecord } from \"../attempts/state.ts\";\nimport { fakeSessions, record, tempState } from \"../attempts/test-fixtures.ts\";\nimport { task, trackers, triageContext } from \"../label-triage/test-fixtures.ts\";\nimport type { RunContext } from \"../runner.ts\";\nimport { taskLoopEnd } from \"./task-loop-end.ts\";\nimport { launchWaited, report } from \"./test-fixtures.ts\";\n\nconst TASK = { source: \"linear\" as const, id: \"DOT-109\" };\nconst ID = \"linear:DOT-109:test:1\";\nconst REASON = \"session stopped; no result marker\";\n\nlet state: string | undefined;\n\nafterEach(() => {\n    if (state !== undefined) {\n        rmSync(state, { recursive: true, force: true });\n    }\n});\n\nfunction context(dir: string): RunContext {\n    const base = triageContext({\n        trackers: trackers([], { linear: [task(\"linear\", \"DOT-109\", [\"taken\", \"test\"])] }),\n        args: { apply: true },\n    });\n    return { ...base, io: { ...base.io, sessions: () => fakeSessions({}), state: dir } };\n}\n\ndescribe(\"A15: the stop line of an attempt retained in an earlier iteration\", () => {\n    it(\"names the reason the record keeps (design D3: needs you: <attempt> retained: <reason>)\", async () => {\n        state = tempState();\n        await writeRecord(\n            state,\n            record({\n                state: \"retained\",\n                retained: { at: \"2026-09-22T12:00:00.000Z\", reason: REASON },\n            }),\n        );\n        const reconciled = await reconcileStep.run(context(state));\n        const launch = launchWaited(`attempt ${ID} is retained`, { waited: \"open-attempt\" });\n\n        const line = taskLoopEnd(report(\"wait\", [reconciled, launch]), TASK, { unreadable: false });\n\n        expect(line).toBe(`linear:DOT-109 needs you: ${ID} retained: ${REASON}`);\n    });\n});\n"
+        },
+        "reason": "Design D3 (design.md:64) maps both a newly retained attempt and launch's `attempt <id> is retained` wait to `needs you: <attempt> retained: <reason>`, and D11 (design.md:133) shows the reason in the stop line. The test runs the real reconcileStep on a record already retained with retained.reason set: reconcile reports it with action none and detail null (reported() in reconcile.ts:207-216), launch's holdingReason (open-attempt.ts:24) carries no reason either, and the retained row (task-loop-end.ts:54) reads only found.detail, so the reason the record keeps never reaches the stop line. Every task loop started or restarted on a task whose attempt was retained before hits this. The test builds launch's wait from a fixture with the text launch gives at HEAD, so a fix that puts the reason in reconcile's detail or that has the row read it makes it pass."
+      },
+      "fix": {
+        "commit": "495b18f fix(autonomous): give the recorded reason of an attempt retained earlier",
+        "checks": [
+          {
+            "id": "A15",
+            "verdict": "accept",
+            "reasons": [
+              "The reproduction passes and its sha256 is unchanged (b2813021...44fe).",
+              "The fix is one of the two remedies the finding suggests: reconcile's no-op branch now sets detail to record.retained.reason for a retained record (retainedReason in reconcile.ts), so the task-loop stop line reads 'retained: <reason>' as D3/D11 require.",
+              "The only other change updates the run-task-loop.test.ts expectation that both reports pointed to as encoding the bug; it now expects the reason the record keeps.",
+              "Side effect, judged in scope: the reconcile report line (reconcile-render.ts renderAttempt) for an already-retained attempt now shows 'none: <reason>'. This is consistent with ReconciledAttempt.detail's documented meaning ('the retention reason, ...') and is how the finding's suggested reconcile-side fix works. No test breaks.",
+              "Typecheck, eslint, oxfmt, fallow audit and the whole autonomous plugin suite (182 files, 4446 tests) pass."
+            ],
+            "checks": [
+              {
+                "command": "bunx vitest run plugins/autonomous/src/loop/repro-a15.test.ts",
+                "result": "pass",
+                "note": "1/1"
+              },
+              {
+                "command": "shasum -a 256 plugins/autonomous/src/loop/repro-a15.test.ts",
+                "result": "pass",
+                "note": "b28130214f823fcf4c20930ee77fceb4da2557e94af7c9c34f050bc29d1744fe, unchanged"
+              },
+              {
+                "command": "bunx vitest run plugins/autonomous/src/attempts plugins/autonomous/src/loop plugins/autonomous/src/run-task-loop.test.ts",
+                "result": "pass",
+                "note": "45 files, 643 tests"
+              },
+              {
+                "command": "bunx vitest run plugins/autonomous",
+                "result": "pass",
+                "note": "182 files, 4446 tests"
+              },
+              {
+                "command": "bun run typecheck",
+                "result": "pass",
+                "note": ""
+              },
+              {
+                "command": "bunx eslint plugins/autonomous/src/attempts/reconcile.ts plugins/autonomous/src/run-task-loop.test.ts",
+                "result": "pass",
+                "note": ""
+              },
+              {
+                "command": "bunx oxfmt --check --no-error-on-unmatched-pattern plugins/autonomous/src/attempts/reconcile.ts plugins/autonomous/src/run-task-loop.test.ts",
+                "result": "pass",
+                "note": ""
+              },
+              {
+                "command": "bunx fallow audit",
+                "result": "pass",
+                "note": "no issues in 24 changed files"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "A16",
+      "sev": "SUGGESTION",
+      "from": [
+        "code-review-10 (SUGGESTION)"
+      ],
+      "title": "The pending-hold advice for a task loop leaves out --task",
+      "loc": "plugins/autonomous/src/run.ts:420",
+      "dest": "fix",
+      "reason": "Following the advice starts the wrong loop.",
+      "refutation": {
+        "verdict": "refuted",
+        "reproduction": null,
+        "reason": "The message is the exact text that the spec in force requires, and the change does not modify that requirement. openspec/specs/autonomous-loop/spec.md:554 ('A hold at the start') says that `--loop --apply` 'SHALL print `autonomous <version> waits for you: <reasons>` and `loop not started: run /autonomous:loop --apply to answer its hold` to standard error'. A task loop is `--loop --apply --task`, and none of the deltas under openspec/changes/add-task-loop/specs/ touches this requirement or its wording (grep for 'answer its hold' and 'loop not started' finds nothing there). Design D9 says of commands/loop.md 'Every other step is unchanged', and D8 asks for `--task` only in the restart's 'nothing to restart' lines. run.ts:420 prints exactly that text. The advice also does what it says: accepting a hold is machine-wide (acceptHolds writes the state directory's update-holds.accepted.json), so `/autonomous:loop --apply` does answer the hold. Naming `--task` there would be a spec change (a MODIFIED delta of 'A hold at the start'), not a code fix."
+      }
+    },
+    {
+      "id": "A17",
+      "sev": "SUGGESTION",
+      "from": [
+        "code-review-11 (SUGGESTION)"
+      ],
+      "title": "A stop request during the ending iteration hides the task's end reason",
+      "loc": "plugins/autonomous/src/loop/loop.ts:283",
+      "dest": "defer",
+      "reason": "Small. A retained attempt's \"needs you\" would otherwise go untold. Deferred by the human to keep this round short.",
+      "refutation": {
+        "verdict": "refuted",
+        "reproduction": null,
+        "reason": "The task's end reason is not hidden. The iteration's lines are recorded before the stop line. For a retained attempt, notices.ts:39-43 records the detail line `⚠ retained <id>: <reason>` in the iteration that retains it (iterationNotices, notices.ts:139). For the other end cases, the summary line already carries launch's wait reason, because the reason to end comes from the pass (spec task-loop, 'The reason to end comes from the pass'). The stop line then names the signal the person actually sent. Design D1 (design.md:44) says 'A reason ends the loop as a stop request does', and gives no precedence between the two. The spec's own-reason stop line applies 'When a task loop ends by itself' (task-loop spec, 'The stop line of a task loop that ends'), which is not the case once a stop was requested. The behaviour is deliberate and pinned by loop-task-end.test.ts:120 ('keeps a stop asked during the ending iteration as the stop line's reason'). So the evidence's 'the retained attempt's needs-you reason is never told' does not hold."
+      }
+    },
+    {
+      "id": "A18",
+      "sev": "SUGGESTION",
+      "from": [
+        "code-review-12 (SUGGESTION)"
+      ],
+      "title": "The ending iteration still announces a next iteration time",
+      "loc": "plugins/autonomous/src/loop/loop.ts:222",
+      "dest": "fix",
+      "reason": "Small.",
+      "refutation": {
+        "verdict": "refuted",
+        "reproduction": null,
+        "reason": "The references require '· next' on every summary line, including the line of an iteration after which the loop stops. openspec/specs/autonomous-loop/spec.md:383: 'Every iteration SHALL record exactly one summary line, whatever its outcome, in the form `<time> <symbol> <what happened> · next <time>`.' The change's delta does not modify that requirement, and the task-loop spec's examples keep the form (task-loop spec.md:106 '· next 10:50'). The existing stop before removal is a direct precedent. spec.md:682: 'the iteration's summary line names the moment 13 days after the mark as its next time, ... and the loop stops after that iteration'. Design D1 (design.md:44) says a task loop's reason ends the loop 'as a stop request does: the iteration's lines are recorded, then the stop line'. So loop.ts:222 follows the specified form, and dropping '· next' from the ending iteration would break spec.md:383. The UX point needs a spec change first, not a code fix."
+      }
+    },
+    {
+      "id": "A19",
+      "sev": "SUGGESTION",
+      "from": [
+        "code-review-13 (SUGGESTION)"
+      ],
+      "title": "A split parent whose subtasks are all closed ends with \"split into its subtasks\"",
+      "loc": "plugins/autonomous/src/loop/task-loop-end.ts:93",
+      "dest": "fix",
+      "reason": "Small.",
+      "refutation": {
+        "verdict": "holds",
+        "reproduction": {
+          "kind": "test",
+          "path": "plugins/autonomous/src/loop/repro-a19.test.ts",
+          "command": "bunx vitest run plugins/autonomous/src/loop/repro-a19.test.ts",
+          "failure": "AssertionError: expected 'linear:DOT-120 split into its subtasks' not to be 'linear:DOT-120 split into its subtasks' // Object.is equality\n ❯ src/loop/repro-a19.test.ts:32:26",
+          "text": "import { describe, expect, it } from \"vitest\";\n\nimport type { Excluded } from \"../select/types.ts\";\nimport { taskLoopEnd } from \"./task-loop-end.ts\";\nimport { launchWaited, reconciled, report } from \"./test-fixtures.ts\";\n\nconst TASK = { source: \"linear\" as const, id: \"DOT-120\" };\n\n// What launch reports for a split parent whose subtasks are all closed: candidates.ts gives the\n// split exclusion no detail when no child is open (readyToClose).\nconst ALL_CLOSED: Excluded = {\n    source: \"linear\",\n    id: \"DOT-120\",\n    title: \"Task DOT-120\",\n    reason: \"split\",\n    detail: null,\n    stuck: false,\n    scope: \"personal\",\n};\n\ndescribe(\"A19: a split parent whose subtasks are all closed\", () => {\n    it(\"does not end with a line that sends the person to its subtasks\", () => {\n        const launch = launchWaited(\"linear:DOT-120 is excluded: split\", {\n            waited: \"excluded\",\n            excluded: ALL_CLOSED,\n        });\n\n        const line = taskLoopEnd(report(\"wait\", [reconciled([]), launch]), TASK, {\n            unreadable: false,\n        });\n\n        expect(line).not.toBe(\"linear:DOT-120 split into its subtasks\");\n        expect(line).toMatch(/^linear:DOT-120 /);\n    });\n});\n"
+        },
+        "reason": "candidates.ts:290-291 gives a split parent with no open child `{ reason: \"split\", readyToClose: true }` and no detail. isSplit (candidates.ts:191-194) still makes a proposal-stage parent with childCount > 0 split, so a task loop can reach this case. The split row (task-loop-end.ts:94) then falls back to \"split into its subtasks\". The task-loop spec (spec.md:207) asks the why to \"name what a person must look at: ... the subtasks\". There are no open subtasks here, and the work-selection spec (openspec/specs/work-selection/spec.md:370) calls such a parent ready to close. The line sends the person to subtasks that are all closed. The references fix no wording, so the test only asserts that the line no longer reads \"split into its subtasks\" and still starts with the task ref."
+      },
+      "fix": {
+        "commit": "f9f3a76 fix(autonomous): say a split parent is ready to close when every subtask closed",
+        "checks": [
+          {
+            "id": "A19",
+            "verdict": "accept",
+            "reasons": [
+              "The split row in task-loop-end.ts now returns 'split; every subtask closed, ready to close' when the split exclusion has no detail. candidates.ts:289-291 leaves the detail out only when no child is open (readyToClose), so the new wording is accurate. With open children the line still reads 'split into <refs>'.",
+              "The reproduction passes, and the test file is unchanged (sha256 e2ef3383...706c8 matches).",
+              "The scope is limited to the finding: the code change plus matching updates to the README why table and the add-task-loop design.md stop-line table, which documented the old 'split into its subtasks' fallback. The README diff touches the whole table only because oxfmt realigns the column width. No other text changed.",
+              "No other test asserted the old wording. The test in task-loop-end.test.ts for the named split still passes."
+            ],
+            "checks": [
+              {
+                "command": "shasum -a 256 plugins/autonomous/src/loop/repro-a19.test.ts",
+                "result": "pass",
+                "note": "e2ef33832078bba6a4e494166785e14cd047fafd8c310f91185c538401a706c8, unchanged"
+              },
+              {
+                "command": "bunx vitest run plugins/autonomous/src/loop/repro-a19.test.ts",
+                "result": "pass",
+                "note": "1/1"
+              },
+              {
+                "command": "bunx vitest run plugins/autonomous/src/loop/",
+                "result": "pass",
+                "note": "35 files, 314 tests"
+              },
+              {
+                "command": "bun run typecheck",
+                "result": "pass",
+                "note": "exit 0"
+              },
+              {
+                "command": "bunx eslint plugins/autonomous/src/loop/task-loop-end.ts plugins/autonomous/src/loop/repro-a19.test.ts",
+                "result": "pass",
+                "note": "no output"
+              },
+              {
+                "command": "bunx oxfmt --check --no-error-on-unmatched-pattern <changed files>",
+                "result": "pass",
+                "note": "all formatted"
+              },
+              {
+                "command": "bunx fallow audit",
+                "result": "pass",
+                "note": "No issues in 25 changed files"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "A20",
+      "sev": "SUGGESTION",
+      "from": [
+        "code-review-14 (SUGGESTION)"
+      ],
+      "title": "retainedFirst can miss a retained attempt shadowed by another holding record",
+      "loc": "plugins/autonomous/src/attempts/launch.ts:272",
+      "dest": "defer",
+      "reason": "The refutation checks whether the state can happen beyond legacy data. Deferred by the human to keep this round short.",
+      "refutation": {
+        "verdict": "holds",
+        "reproduction": {
+          "kind": "test",
+          "path": "plugins/autonomous/src/attempts/repro-a20.test.ts",
+          "command": "bunx vitest run plugins/autonomous/src/attempts/repro-a20.test.ts",
+          "failure": "AssertionError: expected { step: 'launch', tier: 'code', …(3) } to match object { outcome: 'wait', …(2) }\n-     \"waited\": \"open-attempt\",\n+     \"waited\": \"excluded\",\n-     \"attempt linear:DOT-109:verify:1 is retained\",\n+     \"linear:DOT-109 is excluded: taken\",",
+          "text": "import { rm } from \"node:fs/promises\";\n\nimport { afterEach, describe, expect, it } from \"vitest\";\n\nimport { trackers } from \"../label-triage/test-fixtures.ts\";\nimport { fakeReader, selectContext, workTask } from \"../select/test-fixtures.ts\";\nimport { launchStep } from \"./launch.ts\";\nimport { writeRecord } from \"./state.ts\";\nimport { record, tempState } from \"./test-fixtures.ts\";\n\n// A20: design D3 of add-task-loop, \"`launch` reports a retained attempt of a supplied task before\n// every exclusion, so `run --task` names the attempt, as the task loop's stop line does, instead\n// of `excluded: taken`\". A record of the task that sorts first and holds it too (completed with a\n// pending cleanup; legacy or hand-made data) must not hide the retained attempt.\n\nconst REF = { source: \"linear\" as const, id: \"DOT-109\" };\nconst RETAINED = \"linear:DOT-109:verify:1\" as const;\n\nconst kept: string[] = [];\nafterEach(async () => {\n    await Promise.all(kept.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));\n});\n\ndescribe(\"A20: a retained attempt shadowed by another holding record\", () => {\n    it(\"Supplied task: names the retained attempt, not excluded: taken\", async () => {\n        const state = tempState();\n        kept.push(state);\n        await writeRecord(\n            state,\n            record({\n                id: \"linear:DOT-109:code-review:1\",\n                stage: \"code-review\",\n                state: \"completed\",\n                cleanup: { pending: true, error: \"aoe: session still running\" },\n            }),\n        );\n        await writeRecord(\n            state,\n            record({\n                id: RETAINED,\n                stage: \"verify\",\n                state: \"retained\",\n                retained: {\n                    at: \"2026-10-17T12:30:00.000Z\",\n                    reason: \"session exited; stage not completed\",\n                },\n            }),\n        );\n        const calls: string[] = [];\n        const labels = [\"personal\", \"AFK\", \"verify\", \"taken\"];\n        const listed = workTask(\"linear\", REF.id, labels);\n        const ctx = selectContext({\n            calls,\n            readers: [fakeReader(\"linear\", [listed], calls)],\n            args: { apply: true, task: REF, stage: undefined },\n            trackers: trackers(calls, { linear: [listed] }),\n            state,\n        });\n\n        const result = await launchStep.run(ctx);\n\n        expect(result).toMatchObject({\n            outcome: \"wait\",\n            reasons: [`attempt ${RETAINED} is retained`],\n            data: { waited: \"open-attempt\" },\n        });\n    });\n});\n"
+        },
+        "reason": "listRecords sorts by id (attempts/state.ts:343), so linear:DOT-109:code-review:1 comes before :verify:1, and holdingAttempt returns the first holding record (open-attempt.ts:14). With code-review:1 completed and a pending cleanup, retainedFirst (launch.ts:271-274) sees state `completed` and returns null. A manual run --task passes no `records` to selectCandidates, so the `taken` exclusion wins and run --task reports \"excluded: taken\". This contradicts design.md D3: \"`launch` reports a retained attempt of a supplied task before every exclusion, so `run --task` names the attempt, as the task loop's stop line does, instead of `excluded: taken`\", and spec task-loop \"The reason to end comes from the pass\" (a run given the same task reports the same reason). With the cleanup-pending record made non-holding (cleanup: null), the same test passes, so the shadowing is the cause. Two corrections to the finding: (1) the task loop does not wait; its `retained` row reads reconcile's attempts directly (task-loop-end.ts:50-56) and still ends naming verify:1, so the defect is the mismatch between the task loop's stop line and a manual run's reason. (2) The state is reachable only through legacy or hand-made data: launch refuses to start any attempt while another holds the task (launch.ts:380-383, also at the base afc3511), so the code never produces two holding records for one task. This matches the deferred SUGGESTION triage."
+      },
+      "reproductionAtHead": {
+        "head": "8e730fa",
+        "exit": 1,
+        "tail": "\n RUN  v5.1.0 ~/WebstormProjects/daily-agentic-task-force-worktrees/feature-add-single-full-run-command\n\n ❯ |@daily-agentic-task-force/plugin-autonomous| src/attempts/repro-a20.test.ts (1 test | 1 failed) 30ms\n   ❯ A20: a retained attempt shadowed by another holding record (1)\n     × Supplied task: names the retained attempt, not excluded: taken 28ms\n\n⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯\n\n FAIL  |@daily-agentic-task-force/plugin-autonomous| src/attempts/repro-a20.test.ts > A20: a retained attempt shadowed by another holding record > Supplied task: names the retained attempt, not excluded: taken\nAssertionError: expected { step: 'launch', tier: 'code', …(3) } to match object { outcome: 'wait', …(2) }\n(22 matching properties omitted from actual)\n\n- Expected\n+ Received\n\n  {\n    \"data\": {\n-     \"waited\": \"open-attempt\",\n+     \"waited\": \"excluded\",\n    },\n    \"outcome\": \"wait\",\n    \"reasons\": [\n-     \"attempt linear:DOT-109:verify:1 is retained\",\n+     \"linear:DOT-109 is excluded: taken\",\n    ],\n  }\n\n ❯ src/attempts/repro-a20.test.ts:62:24\n     60|         const result = await launchStep.run(ctx);\n     61|\n     62|         expect(result).toMatchObject({\n       |                        ^\n     63|             outcome: \"wait\",\n     64|             reasons: [`attempt ${RETAINED} is retained`],\n\n⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯\n\n\n Test Files  1 failed (1)\n      Tests  1 failed (1)\n   Start at  15:47:11\n   Duration  497ms (transform 54%, import 34%, tests 10%, worker 2%)\n[exit 1]"
+      }
+    },
+    {
+      "id": "A21",
+      "sev": "SUGGESTION",
+      "from": [
+        "code-review-15 (SUGGESTION)",
+        "coderabbit-4 (SUGGESTION)"
+      ],
+      "title": "The README and the task-loop spec say a dry iteration takes no lock, but it takes the run lock",
+      "loc": "plugins/autonomous/README.md:951; openspec/changes/add-task-loop/specs/task-loop/spec.md:11",
+      "dest": "fix",
+      "reason": "One wording fix in two places.",
+      "refutation": {
+        "verdict": "holds",
+        "reproduction": {
+          "kind": "text",
+          "contradicts": {
+            "file": "plugins/autonomous/README.md",
+            "line": 4448,
+            "text": "A run holds `<state>/run.lock` for its whole duration. The file holds the\nprocess id and the start time. It is held even without `--apply`, because\n`reconcile` reads records that `--apply` runs rewrite"
+          },
+          "place": {
+            "file": "plugins/autonomous/README.md",
+            "line": 951,
+            "text": "as `/autonomous:run --task` would without `--apply`: it writes nothing, takes no\nlock and no notice, and exits with the code of its outcome."
+          }
+        },
+        "reason": "The dry task-loop iteration does take the run lock. In plugins/autonomous/src/run.ts, `looping = args.loop && args.apply` is false without --apply, so dispatchLoop calls runPipeline -> pipelineReport, which wraps the steps in withLock(state, ...) (acquireLock) and returns a not-evaluable report carrying `lock: { error }` when the lock is held. The README's run-lock section (line 4448-4450) also says a run holds it even without --apply, so README line 951-952 ('takes no lock') contradicts both the code and the README itself. The task-loop delta spec carries the same overbroad wording at openspec/changes/add-task-loop/specs/task-loop/spec.md:11 ('Without `--apply` it SHALL run one dry iteration, as the loop's dry iteration does: it writes nothing, takes no lock, writes no notice'), while the loop's own dry-iteration requirement it refers to (openspec/specs/autonomous-loop/spec.md:52) says only 'It SHALL NOT take the loop lock'. The intended behaviour is that the dry iteration takes no loop lock (the run lock guards reconcile's reads, design D12), so the fix is wording ('no loop lock'), not code; a vitest test asserting 'no run lock' would encode the wrong fix, hence a text reproduction. The secondary claim also holds: the dry iteration runs with args.loop and args.task set, so inTaskLoop(args) is true and reconcile.ts:170 filters to the task's attempts and launch.ts:239/285 apply the task-loop waits, which a manual `run --task` does not; 'as `/autonomous:run --task` would' is therefore inexact too."
+      },
+      "fix": {
+        "commit": "5d1598b docs(autonomous): say a dry task-loop iteration takes no loop lock",
+        "checks": [
+          {
+            "id": "A21",
+            "verdict": "accept",
+            "reasons": [
+              "README:951-954 now says the dry task-loop iteration takes no loop lock but does take the run lock, consistent with README:4448-4450 (run lock held even without --apply) and run.ts (dispatchLoop -> runPipeline -> pipelineReport withLock).",
+              "README no longer claims the dry iteration behaves as a manual `/autonomous:run --task`; it names the task-loop-only differences (reconcile's one-task filter, review-bots and merge waits), as code-review-15 suggested.",
+              "Task-loop delta spec line 11 changes only 'takes no lock' to 'takes no loop lock', matching openspec/specs/autonomous-loop/spec.md:52 ('It SHALL NOT take the loop lock').",
+              "Diff is limited to those two sentences; no code, test or unrelated text changed. Only Markdown changed, so there are no module tests to run."
+            ],
+            "checks": [
+              {
+                "command": "bun run typecheck",
+                "result": "pass",
+                "note": "exit 0"
+              },
+              {
+                "command": "bunx eslint <changed .ts>",
+                "result": "pass",
+                "note": "no .ts files changed; not applicable"
+              },
+              {
+                "command": "bunx oxfmt --check --no-error-on-unmatched-pattern plugins/autonomous/README.md openspec/changes/add-task-loop/specs/task-loop/spec.md",
+                "result": "pass",
+                "note": "README formatted correctly; spec under openspec/ is ignored"
+              },
+              {
+                "command": "bunx markdownlint-cli2 plugins/autonomous/README.md",
+                "result": "pass",
+                "note": "0 issues"
+              },
+              {
+                "command": "bunx fallow audit",
+                "result": "pass",
+                "note": "no issues in 30 changed files"
+              },
+              {
+                "command": "bunx openspec validate add-task-loop --strict",
+                "result": "pass",
+                "note": "change is valid"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "A22",
+      "sev": "SUGGESTION",
+      "from": [
+        "coderabbit-1 (SUGGESTION)"
+      ],
+      "title": "The autonomous-run spec's success condition (every enabled source read) conflicts with --task reading only its own source",
+      "loc": "openspec/changes/add-task-loop/specs/autonomous-run/spec.md:23",
+      "dest": "fix",
+      "reason": "A spec wording fix, if the refutation finds the conflict real.",
+      "refutation": {
+        "verdict": "holds",
+        "reproduction": {
+          "kind": "text",
+          "contradicts": {
+            "file": "openspec/changes/add-task-loop/specs/autonomous-run/spec.md",
+            "line": 7,
+            "text": "With `--task <source>:<id>`, `--triage-questions` SHALL read only that task's source and list only that task's questions"
+          },
+          "place": {
+            "file": "openspec/changes/add-task-loop/specs/autonomous-run/spec.md",
+            "line": 23,
+            "text": "The exit code SHALL be 0 when every enabled source was read, and 3 when a source or the configuration could not be read"
+          }
+        },
+        "reason": "Both requirements are in the same delta spec and line 23 is the MODIFIED requirement that now admits `--task`. With `--triage-questions --task linear:DOT-120` and Beads also enabled, line 7 forbids reading Beads, so 'every enabled source was read' can never be true and the spec gives no condition for exit 0 (the 'Task not marked' scenario at line 15-16 nevertheless expects exit 0). The exit-code condition needs to say that with `--task` only the task's source must have been read, keeping the all-enabled-sources condition without `--task`."
+      },
+      "fix": {
+        "commit": "8e730fa docs(openspec): scope the triage questions exit code to the task's source",
+        "checks": [
+          {
+            "id": "A22",
+            "verdict": "accept",
+            "reasons": [
+              "Line 23 now reads 'The exit code SHALL be 0 when every enabled source was read (with `--task`, when that task's source was read)', so with --task linear:DOT-120 and Beads enabled the exit-0 condition is satisfiable and agrees with line 7 and the 'Task not marked' scenario; the all-enabled-sources condition without --task is unchanged.",
+              "The diff is one parenthetical on the cited line; no other text, file or behaviour changed.",
+              "All checks pass; no .ts file changed, so there are no module tests or eslint targets."
+            ],
+            "checks": [
+              {
+                "command": "git diff",
+                "result": "pass",
+                "note": "one-line change in openspec/changes/add-task-loop/specs/autonomous-run/spec.md:23"
+              },
+              {
+                "command": "bunx oxfmt --check --no-error-on-unmatched-pattern openspec/changes/add-task-loop/specs/autonomous-run/spec.md",
+                "result": "pass",
+                "note": "file is under openspec/, which oxfmt ignores (0 files checked)"
+              },
+              {
+                "command": "bun run typecheck",
+                "result": "pass",
+                "note": "exit 0"
+              },
+              {
+                "command": "bunx eslint (changed .ts files)",
+                "result": "pass",
+                "note": "no .ts files changed; not applicable"
+              },
+              {
+                "command": "tests of changed modules",
+                "result": "pass",
+                "note": "no code module changed; not applicable"
+              },
+              {
+                "command": "bunx fallow audit",
+                "result": "pass",
+                "note": "no issues in 31 changed files"
+              },
+              {
+                "command": "bunx openspec validate add-task-loop --strict",
+                "result": "pass",
+                "note": "change is valid"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "A23",
+      "sev": "SUGGESTION",
+      "from": [
+        "tests-lens-2 (SUGGESTION)"
+      ],
+      "title": "reconcile drops unreadable task loops without telling anyone, although its comment says they are \"listed apart\"",
+      "loc": "plugins/autonomous/src/attempts/reconcile.ts:173-174",
+      "dest": "fix",
+      "reason": "The comment and the code disagree.",
+      "refutation": {
+        "verdict": "refuted",
+        "reproduction": null,
+        "reason": "No reference requires reconcile, or a run given --task, to report unreadable task loops. The only reporting requirement is design.md:91: \"An unreadable lock or arguments file excludes nothing either, and is logged in the report's selection data\" (also tasks.md 6.1, select-only), and select does that (select/step.ts:219-222 adds taskLoopsUnreadable; render.ts:70 prints it). Design D10 (design.md:127) and stage-sessions spec.md:7 only say reconcile drops the attempts of live task loops, \"the same set D5 reads\", which reconcile.ts:174 does. The comment at reconcile.ts:173, \"An unreadable task loop directory is listed apart and follows nothing\", describes liveTaskLoops' own contract (task-loops.ts:86-87 \"an unreadable one is listed and excludes nothing\"; TaskLoops.unreadable at task-loops.ts:41, a list apart from .live), so it is accurate. Code at HEAD is not a reference, so the comment contradicts nothing in the references. No test written."
+      }
+    },
+    {
+      "id": "A24",
+      "sev": "SUGGESTION",
+      "from": [
+        "tests-lens-4 (SUGGESTION)"
+      ],
+      "title": "The task-loop slot test runs with --stage test, which a task loop cannot have, and has no contrast case",
+      "loc": "plugins/autonomous/src/attempts/launch.test.ts:1328-1342",
+      "dest": "fix",
+      "reason": "A test-only fix.",
+      "refutation": {
+        "verdict": "holds",
+        "reproduction": {
+          "kind": "text",
+          "contradicts": {
+            "file": "openspec/changes/add-task-loop/design.md",
+            "line": 113,
+            "text": "`--grills` and `--parallel` with `--task`, and `--stage` with `--loop` or `--restart-loop`, are usage errors."
+          },
+          "place": {
+            "file": "plugins/autonomous/src/attempts/launch.test.ts",
+            "line": 1332,
+            "text": "            args: { loop: true },"
+          }
+        },
+        "reason": "'Task loop over the limit: launches although every kind is full' (launch.test.ts:1328) merges `args: { loop: true }` over setup()'s defaults. Those defaults are `task: { source: \"linear\", id: \"DOT-109\" }` and `stage: \"test\"` (launch.test.ts:192). The test therefore runs `--loop --task --stage test`, which design D6/D8 make a usage error and args.test.ts:1077 ('rejects --stage with --loop') rejects. It also launches stage `test` instead of the `proposal` the task's labels carry. A task loop reads its stage from its labels, which is what TASK_LOOP (launch.test.ts:1323, `{ loop: true, stage: undefined }`) is for, and every other task-loop test in the file uses it. The second half of the finding does not hold. A contrast case exists in the same file: 'launch: the slots of the loop' (launch.test.ts:355-368) runs `{ task: undefined, stage: undefined, loop: true }` with the work kind full on the same MOVED task, and expects `excluded: { reason: \"no-free-slot\" }`. No failing test is possible here: the defect is in the test's arguments, and the code under test (slots(), select/step.ts:108) is correct."
+      },
+      "fix": {
+        "commit": "8b35b7e test(autonomous): run the task-loop slot test with a task loop's arguments",
+        "checks": [
+          {
+            "id": "A24",
+            "verdict": "accept",
+            "reasons": [
+              "Reproduction no longer holds: launch.test.ts:1338 now passes `args: TASK_LOOP` ({ loop: true, stage: undefined }), so the test runs `--loop --task` with the stage read from labels, not the usage-error combination `--loop --stage test` (design.md:113).",
+              "Scope is minimal: the only other changes enable that switch. With stage undefined the stage comes from the task's labels, so the label moves to grill-me and grillMeStage.prerequisites/prompt are mocked (with vi.restoreAllMocks in afterEach), the same pattern the file already uses at lines 1053-1059; the attempt id read back follows (linear:DOT-109:grill-me:1). Both kinds remain full (capacityResult grill+work), so the test still asserts the same behaviour.",
+              "No contrast case was added, which is correct: the refutation showed one already exists ('launch: the slots of the loop', launch.test.ts:355-368).",
+              "All checks pass."
+            ],
+            "checks": [
+              {
+                "command": "bunx vitest run src/attempts/launch.test.ts (in plugins/autonomous)",
+                "result": "pass",
+                "note": "90 tests passed"
+              },
+              {
+                "command": "bun run typecheck",
+                "result": "pass",
+                "note": "exit 0"
+              },
+              {
+                "command": "bunx eslint plugins/autonomous/src/attempts/launch.test.ts",
+                "result": "pass",
+                "note": "no output"
+              },
+              {
+                "command": "bunx oxfmt --check --no-error-on-unmatched-pattern plugins/autonomous/src/attempts/launch.test.ts",
+                "result": "pass",
+                "note": "formatted"
+              },
+              {
+                "command": "bunx fallow audit",
+                "result": "pass",
+                "note": "No issues in 30 changed files"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "A25",
+      "sev": "SUGGESTION",
+      "from": [
+        "tests-lens-5 (SUGGESTION)"
+      ],
+      "title": "No test checks that D4's memory lasts the whole task-loop process",
+      "loc": "plugins/autonomous/src/run.ts:450-455",
+      "dest": "fix",
+      "reason": "A test-only fix.",
+      "refutation": {
+        "verdict": "holds",
+        "reproduction": {
+          "kind": "text",
+          "contradicts": {
+            "file": "openspec/changes/add-task-loop/design.md",
+            "line": 87,
+            "text": "The task loop keeps one flag in its process: whether the last iteration's `launch` waited on unreadable prerequisites. The second such iteration in a row ends it."
+          },
+          "place": {
+            "file": "plugins/autonomous/src/run.ts",
+            "line": 451,
+            "text": "    const memory: TaskLoopMemory = { unreadable: false };"
+          }
+        },
+        "reason": "HEAD is correct: run.ts:451 creates the memory once in taskLoopIo, and line 455 (`ended: (report) => taskLoopEnd(report, task, memory)`) captures it. But no test pins that. task-loop-end.test.ts:212-242 passes a memory object by hand, and run-task-loop.test.ts never produces an `unreadable-prerequisites` wait. Mutation check: in a scratch copy of the tree (outside the repo, since deleted), line 451 was removed and line 455 changed to `taskLoopEnd(report, task, { unreadable: false } as TaskLoopMemory)`, so the memory is new on each call. Then `bunx vitest run plugins/autonomous` was run. 4437 tests passed. The only 5 failures were other refuters' repro-a1/a5/a15/a19 tests, which also fail at HEAD. So a regression that keeps a task loop on unreadable prerequisites forever, against design D4, passes the whole suite. No test can fail at HEAD, because the code is right and only the coverage is missing."
+      },
+      "fix": {
+        "commit": "b245ba6 test(autonomous): check that a task loop keeps its memory across iterations",
+        "checks": [
+          {
+            "id": "A25",
+            "verdict": "accept",
+            "reasons": [
+              "The reproduction no longer holds: the new test in plugins/autonomous/src/run-task-loop.test.ts runs main --loop --apply --task with a launch step that waits with waited: \"unreadable-prerequisites\" on every iteration, and expects two summary lines, one wait, then the stop line after the second iteration (design.md:87, D4).",
+              "Mutation check in a scratch copy outside the repository (since deleted): with the memory line removed from taskLoopIo in run.ts and ended changed to taskLoopEnd(report, task, { unreadable: false }), the new test fails and the other 22 tests in the file pass. The test therefore pins one memory per process.",
+              "Scope: the diff adds only that one test. It reuses the file's existing helpers (state, looped, deps, fixed, reconciled, launchWaited, notices, clock) and changes no production code or unrelated text."
+            ],
+            "checks": [
+              {
+                "command": "bunx vitest run plugins/autonomous/src/run-task-loop.test.ts",
+                "result": "pass",
+                "note": "23 passed"
+              },
+              {
+                "command": "mutation: per-call memory in run.ts taskLoopIo (scratch copy)",
+                "result": "pass",
+                "note": "new test fails as expected; 22 others pass"
+              },
+              {
+                "command": "bun run typecheck",
+                "result": "pass",
+                "note": "exit 0"
+              },
+              {
+                "command": "bunx eslint plugins/autonomous/src/run-task-loop.test.ts",
+                "result": "pass",
+                "note": "no output, exit 0"
+              },
+              {
+                "command": "bunx oxfmt --check --no-error-on-unmatched-pattern plugins/autonomous/src/run-task-loop.test.ts",
+                "result": "pass",
+                "note": "formatted"
+              },
+              {
+                "command": "bunx fallow audit",
+                "result": "pass",
+                "note": "No issues in 30 changed files"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "A26",
+      "sev": "SUGGESTION",
+      "from": [
+        "code-review-9 (SUGGESTION)"
+      ],
+      "title": "A new task loop reads as unreadable between taking its lock and writing loop.args.json",
+      "loc": "plugins/autonomous/src/loop/loop.ts:289",
+      "dest": "fix",
+      "reason": "Split from A10 because it has a local fix: write the arguments before taking the lock, or into the lock.",
+      "refutation": {
+        "verdict": "holds",
+        "reproduction": {
+          "kind": "test",
+          "path": "plugins/autonomous/src/loop/repro-a26.test.ts",
+          "command": "bunx vitest run plugins/autonomous/src/loop/repro-a26.test.ts",
+          "failure": "AssertionError: expected [ { live: [], …(1) } ] to deeply equal [ { live: [ { …(3) } ], …(1) } ]\n+ \"unreadable\": [\".../task-loops/linear-DOT-120: the recorded arguments name no task\"]",
+          "text": "import { rmSync } from \"node:fs\";\n\nimport { afterAll, describe, expect, it, vi } from \"vitest\";\n\nimport { tempState } from \"../attempts/test-fixtures.ts\";\nimport { type LoopIo, runLoop } from \"./loop.ts\";\nimport { type TaskLoops, taskLoopDir } from \"./task-loops.ts\";\nimport { NOW, report, RUNNING } from \"./test-fixtures.ts\";\n\n// What `liveTaskLoops` reads of the state directory right after a task loop takes its lock. The\n// lock records the real time it is taken, so `ps` never reads its pid as reused.\nconst probe = vi.hoisted(() => ({ root: \"\", seen: [] as TaskLoops[] }));\n\nvi.mock(\"../attempts/lock.ts\", async (importOriginal) => {\n    const actual = await importOriginal<typeof import(\"../attempts/lock.ts\")>();\n    return {\n        ...actual,\n        acquireLoopLock: async (...args: Parameters<typeof actual.acquireLoopLock>) => {\n            const [state, pid, , holder] = args;\n            const lock = await actual.acquireLoopLock(state, pid, new Date(), holder);\n            if (lock.ok) {\n                const { liveTaskLoops } = await import(\"./task-loops.ts\");\n                probe.seen.push(await liveTaskLoops(probe.root));\n            }\n            return lock;\n        },\n    };\n});\n\nconst STATES: string[] = [];\nafterAll(() => {\n    for (const dir of STATES) {\n        rmSync(dir, { recursive: true, force: true });\n    }\n});\n\nconst TASK = { source: \"linear\" as const, id: \"DOT-120\" };\n\nfunction taskLoopIo(dir: string): LoopIo {\n    const controller = new AbortController();\n    return {\n        state: dir,\n        json: false,\n        now: () => NOW,\n        wait: () => {\n            controller.abort(\"received SIGTERM\");\n            return Promise.resolve();\n        },\n        stopSignal: () => controller.signal,\n        iterate: () => Promise.resolve(report(\"wait\")),\n        render: (done) => `outcome: ${done.outcome}`,\n        intervalMs: () => 600_000,\n        formatTime: (date) => date.toISOString().slice(11, 16),\n        stderr: () => undefined,\n        args: [\"--apply\", \"--task\", \"linear:DOT-120\"],\n        version: RUNNING,\n        updateMinutes: () => 0,\n        updateCheck: () => Promise.reject(new Error(\"no update check is expected\")),\n        orphanedAt: () => Promise.resolve(null),\n        holder: \"task loop of linear:DOT-120\",\n    };\n}\n\ndescribe(\"a task loop that has just taken its lock (A26)\", () => {\n    it(\"is read as live and following its task, not as unreadable\", async () => {\n        const root = tempState();\n        STATES.push(root);\n        probe.root = root;\n        const dir = taskLoopDir(root, TASK);\n\n        expect(await runLoop(taskLoopIo(dir))).toBe(0);\n\n        expect(probe.seen).toEqual([\n            { live: [{ task: \"linear:DOT-120\", dir, pid: process.pid }], unreadable: [] },\n        ]);\n    });\n});\n",
+          "repaired": "The original took the lock at the fixture NOW, which the A5 fix (bb210cc) reads as a reused pid wherever ps works. A fresh refuter made the lock record the real time; assertions unchanged."
+        },
+        "reason": "runLoop takes the loop lock (loop.ts:304) and only then, after startFiles, writes loop.args.json (loop.ts:288-289); neither step takes the run lock, so the loop's select or reconcile can run inside that window. For a first-time task loop, liveTaskLoops' look() (task-loops.ts:79-81) finds the live lock but no recorded arguments, and reports the directory as unreadable ('the recorded arguments name no task') instead of live. The task is not excluded as task loop, and its attempts are not left to it. That contradicts specs/work-selection/spec.md:7 ('The `select` step SHALL exclude a task that a live task loop follows as **task loop**') given specs/task-loop/spec.md:68 ('A task loop SHALL hold a lock of its own, named after its task, from its start to its end'), and the select report gains a spurious unreadable line. The test wraps acquireLoopLock (vi.mock with importOriginal) to read liveTaskLoops right after a task loop of linear:DOT-120 takes its lock. At HEAD it finds the directory unreadable and live empty. It passes once the task is known while the lock is held, for example when the arguments are written before the lock is taken or the task is read from the directory name. The real-world effect is small (one launch at the moment the task loop starts, which the task loop then waits on), as the SUGGESTION severity says.",
+        "reproductionOriginal": {
+          "kind": "test",
+          "path": "plugins/autonomous/src/loop/repro-a26.test.ts",
+          "command": "bunx vitest run plugins/autonomous/src/loop/repro-a26.test.ts",
+          "failure": "AssertionError: expected [ { live: [], …(1) } ] to deeply equal [ { live: [ { …(3) } ], …(1) } ]\n-     \"live\": [ { \"dir\": \".../task-loops/linear-DOT-120\", \"pid\": 51684, \"task\": \"linear:DOT-120\" } ],\n+     \"live\": [],\n+     \"unreadable\": [ \".../task-loops/linear-DOT-120: the recorded arguments name no task\" ],\n-     \"unreadable\": []",
+          "text": "import { rmSync } from \"node:fs\";\n\nimport { afterAll, describe, expect, it, vi } from \"vitest\";\n\nimport { tempState } from \"../attempts/test-fixtures.ts\";\nimport { type LoopIo, runLoop } from \"./loop.ts\";\nimport { type TaskLoops, taskLoopDir } from \"./task-loops.ts\";\nimport { NOW, report, RUNNING } from \"./test-fixtures.ts\";\n\n// What `liveTaskLoops` reads of the state directory right after a task loop takes its lock.\nconst probe = vi.hoisted(() => ({ root: \"\", seen: [] as TaskLoops[] }));\n\nvi.mock(\"../attempts/lock.ts\", async (importOriginal) => {\n    const actual = await importOriginal<typeof import(\"../attempts/lock.ts\")>();\n    return {\n        ...actual,\n        acquireLoopLock: async (...args: Parameters<typeof actual.acquireLoopLock>) => {\n            const lock = await actual.acquireLoopLock(...args);\n            if (lock.ok) {\n                const { liveTaskLoops } = await import(\"./task-loops.ts\");\n                probe.seen.push(await liveTaskLoops(probe.root));\n            }\n            return lock;\n        },\n    };\n});\n\nconst STATES: string[] = [];\nafterAll(() => {\n    for (const dir of STATES) {\n        rmSync(dir, { recursive: true, force: true });\n    }\n});\n\nconst TASK = { source: \"linear\" as const, id: \"DOT-120\" };\n\nfunction taskLoopIo(dir: string): LoopIo {\n    const controller = new AbortController();\n    return {\n        state: dir,\n        json: false,\n        now: () => NOW,\n        wait: () => {\n            controller.abort(\"received SIGTERM\");\n            return Promise.resolve();\n        },\n        stopSignal: () => controller.signal,\n        iterate: () => Promise.resolve(report(\"wait\")),\n        render: (done) => `outcome: ${done.outcome}`,\n        intervalMs: () => 600_000,\n        formatTime: (date) => date.toISOString().slice(11, 16),\n        stderr: () => undefined,\n        args: [\"--apply\", \"--task\", \"linear:DOT-120\"],\n        version: RUNNING,\n        updateMinutes: () => 0,\n        updateCheck: () => Promise.reject(new Error(\"no update check is expected\")),\n        orphanedAt: () => Promise.resolve(null),\n        holder: \"task loop of linear:DOT-120\",\n    };\n}\n\ndescribe(\"a task loop that has just taken its lock (A26)\", () => {\n    it(\"is read as live and following its task, not as unreadable\", async () => {\n        const root = tempState();\n        STATES.push(root);\n        probe.root = root;\n        const dir = taskLoopDir(root, TASK);\n\n        expect(await runLoop(taskLoopIo(dir))).toBe(0);\n\n        expect(probe.seen).toEqual([\n            { live: [{ task: \"linear:DOT-120\", dir, pid: process.pid }], unreadable: [] },\n        ]);\n    });\n});\n"
+        }
+      },
+      "fix": {
+        "commit": "6205115 fix(autonomous): follow a new task loop's task before its arguments are written",
+        "checks": [
+          {
+            "id": "A26",
+            "verdict": "accept",
+            "reasons": [
+              "CONFLICT WITH CRITERION 1: in this environment the repro fails, and it fails identically at HEAD, so its precondition (a `ps` that fails) does not hold here. I accept on the substitute evidence (the fake-`ps` A/B check). The orchestrator should decide whether that satisfies the gate.",
+              "The fix removes the A26 symptom. While loop.args.json does not exist, followedTask in task-loops.ts reads the task from the directory name, which is the inverse of taskLoopKey. It checks whether the file is missing before it reads it, so arguments written in between still count. Damaged arguments are still reported as unreadable. This is the second remedy the finding suggests.",
+              "The repro has an environment problem that has nothing to do with the fix. Its io.now is the fixture NOW (2026-11-14), so the lock's startedAt is 19 days in the past. Where `ps` works, reusedPid judges the vitest worker's pid reused, and look() returns null before it reads any arguments. In this shell, the repro therefore fails at HEAD and with the fix in the same way ({live: [], unreadable: []}). I confirmed this with a git-archive copy of HEAD in the scratchpad. The orchestrator's pre-fix failure (an unreadable line) can only happen where `ps` fails. With a `ps` that exits 1 put first on PATH, HEAD fails exactly as reported and the fixed tree passes. So the reproduction no longer holds, and the remaining failure belongs to the test, not to the fix.",
+              "The fix stays within the finding. The changes are a loopArgsMissing helper in files.ts, followedTask and namedTask in task-loops.ts, and one sentence added to design D5 describing the fallback. Two existing tests are adjusted: the 'no recorded arguments' case is now listed as live under its directory's task, and the reconcile 'arguments are unreadable' test now writes a damaged args file. Both adjustments follow from the behaviour the finding asks for. There are no unrelated refactors.",
+              "The repro file is unchanged (sha256 f3381a22...cd28)."
+            ],
+            "checks": [
+              {
+                "command": "shasum -a 256 plugins/autonomous/src/loop/repro-a26.test.ts",
+                "result": "pass",
+                "note": "f3381a2279a047c5baf7279f5fdc3c3199e99b5d11500971a2bac6090bbbcd28, unchanged"
+              },
+              {
+                "command": "bunx vitest run plugins/autonomous/src/loop/repro-a26.test.ts",
+                "result": "fail",
+                "note": "Fails with live [] and unreadable [] because a working `ps` makes reusedPid treat the fixture-dated lock as a reused pid. HEAD fails the same way in this environment (scratchpad git-archive copy). The A26 unreadable line is gone."
+              },
+              {
+                "command": "PATH=<dir with ps that exits 1>:$PATH bunx vitest run repro-a26.test.ts (HEAD copy vs fixed copy)",
+                "result": "pass",
+                "note": "SUBSTITUTE EVIDENCE for criterion 1. HEAD copy fails with the reported unreadable line. The fixed copy passes, together with task-loops.test.ts and reconcile-task-loops.test.ts (29/29)."
+              },
+              {
+                "command": "bunx vitest run plugins/autonomous/src/loop/ plugins/autonomous/src/attempts/",
+                "result": "pass",
+                "note": "622 passed. The only failure is repro-a26, for the environment reason above."
+              },
+              {
+                "command": "bun run typecheck",
+                "result": "pass",
+                "note": "exit 0"
+              },
+              {
+                "command": "bunx eslint files.ts task-loops.ts task-loops.test.ts reconcile-task-loops.test.ts",
+                "result": "pass",
+                "note": "exit 0"
+              },
+              {
+                "command": "bunx oxfmt --check --no-error-on-unmatched-pattern <changed files incl. design.md>",
+                "result": "pass",
+                "note": "all formatted"
+              },
+              {
+                "command": "bunx fallow audit",
+                "result": "pass",
+                "note": "No issues in 28 changed files"
+              }
+            ]
+          },
+          {
+            "id": "A26",
+            "verdict": "accept",
+            "reasons": [
+              "The reproduction passes and its sha256 is unchanged (de5816eb...d99d279).",
+              "The fix is scoped to the finding. liveTaskLoops (task-loops.ts look -> followedTask) now takes the task from the directory name (namedTask, the inverse of taskLoopKey) only while loop.args.json does not exist. It checks whether the file is missing before reading it, so arguments written in between still count. A damaged file or arguments without --task are still reported as unreadable.",
+              "The supporting edits follow from the changed behaviour. files.ts gains loopArgsMissing. In task-loops.test.ts, the 'no recorded arguments' unreadable case becomes a live case. reconcile-task-loops.test.ts now writes a damaged loop.args.json so it still covers the unreadable path. design.md D5 gains one clause for the new rule. Nothing unrelated changed.",
+              "A directory name that is not a task ref, or a malformed percent-encoding, gives null and is still reported as unreadable; parseTaskRef and decodeURIComponent errors are caught."
+            ],
+            "checks": [
+              {
+                "command": "bunx vitest run plugins/autonomous/src/loop/repro-a26.test.ts",
+                "result": "pass",
+                "note": "1/1"
+              },
+              {
+                "command": "shasum -a 256 plugins/autonomous/src/loop/repro-a26.test.ts",
+                "result": "pass",
+                "note": "de5816eb747186f8003158e479ff79dc70c246bd08d654b909b715737a99d279, unchanged"
+              },
+              {
+                "command": "bunx vitest run plugins/autonomous/src/loop/ plugins/autonomous/src/attempts/",
+                "result": "pass",
+                "note": "46 files, 623 tests"
+              },
+              {
+                "command": "bun run typecheck",
+                "result": "pass",
+                "note": ""
+              },
+              {
+                "command": "bunx eslint <changed .ts files>",
+                "result": "pass",
+                "note": "no output"
+              },
+              {
+                "command": "bunx oxfmt --check --no-error-on-unmatched-pattern <changed files>",
+                "result": "pass",
+                "note": "4 files checked; design.md is outside oxfmt's scope"
+              },
+              {
+                "command": "bunx fallow audit",
+                "result": "pass",
+                "note": "no issues in 28 changed files"
+              }
+            ]
+          }
+        ],
+        "note": "Check 1 accepted on substitute evidence because the reproduction no longer reproduced after the A5 fix; a refuter repaired the reproduction (real-time lock), and check 2 accepted with it."
+      }
+    }
+  ],
+  "doubts": [
+    {
+      "id": "D1",
+      "from": "walkthrough-4",
+      "q": "select's --json data now carries a non-null `detail`, although D3 says \"the selection report stays as it is\"",
+      "reading": "D3 itself says, in the sentence before, that \"the step adds their ids to its data\", so the data change is designed and \"report\" means the text. I would close this doubt with no change.",
+      "outcome": "closed by the human: the data change is designed"
+    },
+    {
+      "id": "D2",
+      "from": "walkthrough-5",
+      "q": "capacity now sorts the open attempt ids (3b0d909)",
+      "reading": "This is probably for a stable order once leftOpen is appended, and no reference says either way. I would close it with no change.",
+      "outcome": "closed by the human: keep the sort"
+    }
+  ],
+  "humanTriageReply": "msg_01M8Y1RV08DBH99C2SD6G0110N",
+  "followUps": [
+    {
+      "title": "retainedFirst names the retained attempt even when another record also holds the task",
+      "from": "A20 (code-review-14)",
+      "reason": "Holds, but only with old or hand-edited data, where a record completed with a pending cleanup hides a retained one. A manual run --task then reports \"excluded: taken\" instead of naming the retained attempt. Deferred by the human.",
+      "reproduction": {
+        "kind": "test",
+        "path": "plugins/autonomous/src/attempts/repro-a20.test.ts",
+        "command": "bunx vitest run plugins/autonomous/src/attempts/repro-a20.test.ts",
+        "failure": "AssertionError: expected { step: 'launch', tier: 'code', …(3) } to match object { outcome: 'wait', …(2) }\n-     \"waited\": \"open-attempt\",\n+     \"waited\": \"excluded\",\n-     \"attempt linear:DOT-109:verify:1 is retained\",\n+     \"linear:DOT-109 is excluded: taken\",",
+        "text": "import { rm } from \"node:fs/promises\";\n\nimport { afterEach, describe, expect, it } from \"vitest\";\n\nimport { trackers } from \"../label-triage/test-fixtures.ts\";\nimport { fakeReader, selectContext, workTask } from \"../select/test-fixtures.ts\";\nimport { launchStep } from \"./launch.ts\";\nimport { writeRecord } from \"./state.ts\";\nimport { record, tempState } from \"./test-fixtures.ts\";\n\n// A20: design D3 of add-task-loop, \"`launch` reports a retained attempt of a supplied task before\n// every exclusion, so `run --task` names the attempt, as the task loop's stop line does, instead\n// of `excluded: taken`\". A record of the task that sorts first and holds it too (completed with a\n// pending cleanup; legacy or hand-made data) must not hide the retained attempt.\n\nconst REF = { source: \"linear\" as const, id: \"DOT-109\" };\nconst RETAINED = \"linear:DOT-109:verify:1\" as const;\n\nconst kept: string[] = [];\nafterEach(async () => {\n    await Promise.all(kept.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));\n});\n\ndescribe(\"A20: a retained attempt shadowed by another holding record\", () => {\n    it(\"Supplied task: names the retained attempt, not excluded: taken\", async () => {\n        const state = tempState();\n        kept.push(state);\n        await writeRecord(\n            state,\n            record({\n                id: \"linear:DOT-109:code-review:1\",\n                stage: \"code-review\",\n                state: \"completed\",\n                cleanup: { pending: true, error: \"aoe: session still running\" },\n            }),\n        );\n        await writeRecord(\n            state,\n            record({\n                id: RETAINED,\n                stage: \"verify\",\n                state: \"retained\",\n                retained: {\n                    at: \"2026-10-17T12:30:00.000Z\",\n                    reason: \"session exited; stage not completed\",\n                },\n            }),\n        );\n        const calls: string[] = [];\n        const labels = [\"personal\", \"AFK\", \"verify\", \"taken\"];\n        const listed = workTask(\"linear\", REF.id, labels);\n        const ctx = selectContext({\n            calls,\n            readers: [fakeReader(\"linear\", [listed], calls)],\n            args: { apply: true, task: REF, stage: undefined },\n            trackers: trackers(calls, { linear: [listed] }),\n            state,\n        });\n\n        const result = await launchStep.run(ctx);\n\n        expect(result).toMatchObject({\n            outcome: \"wait\",\n            reasons: [`attempt ${RETAINED} is retained`],\n            data: { waited: \"open-attempt\" },\n        });\n    });\n});\n"
+      },
+      "created": "https://linear.app/monolab/issue/DOT-197 (labels personal, grill-me; related to DOT-128)"
+    },
+    {
+      "title": "Judge a task loop's lock by its process start time when starting, stopping and restarting it",
+      "from": "the A5 fixer's note (not a review finding)",
+      "created": "https://linear.app/monolab/issue/DOT-198 (labels personal, grill-me; related to DOT-128)"
+    }
+  ],
+  "notes": [
+    "A5 fixer: starting, stopping and restarting a task loop still judge its lock by pid alone. While an unrelated process holds a reused pid, a new task loop of that task is refused, and --stop-loop/--restart-loop --task would signal that process. This is not a review finding.",
+    "A11 checker: design.md:72 still names the repository and prerequisites cases exclusions; a task loop gets them as waits.",
+    "A26: the reproduction was repaired after A5 changed lock liveness (real-time lock); check 1 accepted on substitute evidence and check 2 with the repaired test."
+  ],
+  "gates": "After the last commit: bun run test, typecheck, lint:eslint, lint:oxfmt, lint:knip, lint:markdownlint, lint:fallow and openspec validate --strict all pass.",
+  "closedTasks": [
+    {
+      "id": "DOT-195",
+      "reason": "Same defect as A15, fixed by 495b18f; closed as Done with a comment naming the commit."
+    }
+  ]
+}

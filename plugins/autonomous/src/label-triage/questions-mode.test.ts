@@ -261,3 +261,98 @@ describe("renderers", () => {
         ]);
     });
 });
+
+// Spec autonomous-run, "Triage questions of one task".
+describe("runTriageQuestions of one task", () => {
+    const DOT = { source: "linear", id: "DOT-120" } as const;
+
+    async function runTask(
+        listings: Parameters<typeof trackers>[1],
+        task: { source: Source; id: string } = DOT,
+        cfg = config(),
+    ) {
+        const calls: string[] = [];
+        const writes: string[] = [];
+        const report = await runTriageQuestions(
+            { config: cfg, trackers: readOnly(trackers(calls, listings), writes), task },
+            NOW,
+        );
+        return { report, calls, writes };
+    }
+
+    it("One marked task among several: lists one question, for the task, reading only its source", async () => {
+        const { report, calls, writes } = await runTask({
+            ...sixMarked,
+            linear: [
+                task("linear", "DOT-120", ["triage-me", "work", "proposal"]),
+                task("linear", "DOT-121", ["triage-me", "work", "proposal"]),
+            ],
+        });
+        expect(report.outcome).toBe("advance");
+        expect(report.marked).toBe(1);
+        expect(headers(report.questions)).toEqual(["DOT-120"]);
+        expect(report.handoff?.questions).toEqual(report.questions);
+        expect(calls).not.toContain("beads:listTasks");
+        expect(calls).not.toContain("github:listTasks");
+        expect(calls.filter((call) => call.endsWith(":listTasks"))).toEqual(["linear:listTasks"]);
+        expect(writes).toEqual([]);
+    });
+
+    it("Task not marked: lists no question, carries no handoff and is advance", async () => {
+        const { report } = await runTask({
+            linear: [
+                task("linear", "DOT-120", ["work", "AFK", "proposal"]),
+                task("linear", "DOT-121", ["triage-me", "work", "proposal"]),
+            ],
+        });
+        expect(report).toMatchObject({ outcome: "advance", marked: 0, questions: [], reasons: [] });
+        expect(report.handoff).toBeUndefined();
+    });
+
+    it("Task not open: lists no question when its source does not list it", async () => {
+        const { report } = await runTask({
+            linear: [task("linear", "DOT-121", ["triage-me", "work", "proposal"])],
+        });
+        expect(report).toMatchObject({ outcome: "advance", marked: 0, questions: [] });
+        expect(report.handoff).toBeUndefined();
+    });
+
+    it("Task of a disabled source: lists no question and reads no source", async () => {
+        const base = config();
+        const cfg = {
+            ...base,
+            sources: { ...base.sources, linear: { enabled: false, scope: "personal" as const } },
+        };
+        const { report, calls } = await runTask(
+            { linear: [task("linear", "DOT-120", ["triage-me", "work", "proposal"])] },
+            DOT,
+            cfg,
+        );
+        expect(report).toMatchObject({ outcome: "advance", marked: 0, questions: [] });
+        expect(calls.filter((call) => call.endsWith(":listTasks"))).toEqual([]);
+    });
+
+    it("Source unreachable: is not evaluable and names the task's source", async () => {
+        const { report } = await runTask({ linear: "boom" });
+        expect(report.outcome).toBe("not-evaluable");
+        expect(report.questions).toEqual([]);
+        expect(report.reasons[0]).toContain("linear");
+    });
+
+    it("Source of another task unreachable: does not matter", async () => {
+        const { report } = await runTask({
+            linear: [task("linear", "DOT-120", ["triage-me", "work", "proposal"])],
+            github: "boom",
+        });
+        expect(report.outcome).toBe("advance");
+        expect(headers(report.questions)).toEqual(["DOT-120"]);
+    });
+
+    it("Combined with a task: the JSON report is one document", async () => {
+        const { report } = await runTask({
+            linear: [task("linear", "DOT-120", ["triage-me", "work", "proposal"])],
+        });
+        const json = renderTriageQuestionsJson(report);
+        expect(JSON.parse(json)).toMatchObject({ schema: TRIAGE_QUESTIONS_SCHEMA, marked: 1 });
+    });
+});

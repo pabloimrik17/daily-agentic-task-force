@@ -5,6 +5,7 @@
 
 import type { Source } from "../config.ts";
 import type { SessionState, SessionTool } from "../sessions/manager.ts";
+import type { SessionManagerName } from "../sessions/names.ts";
 import { isStageId, type StageId } from "../stages/stage.ts";
 
 export const ATTEMPT_SCHEMA = "autonomous.attempt.v1";
@@ -49,7 +50,7 @@ export interface AttemptWorkspace {
 }
 
 export interface AttemptSession {
-    manager: "aoe";
+    manager: SessionManagerName; // the manager that launched the attempt keeps it
     profile: string | null;
     id: string | null; // null until the creation command's output was parsed
     group: string;

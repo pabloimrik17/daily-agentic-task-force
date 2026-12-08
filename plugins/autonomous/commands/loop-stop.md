@@ -1,17 +1,26 @@
 ---
-description: Stop the autonomous loop of the state directory with one termination signal, and say whether it has ended or is finishing its iteration
+description: Stop the autonomous loop of the state directory, or with --task the task loop of that task, with one termination signal, and say whether it has ended or is finishing its iteration
+argument-hint: "[--task <source>:<id>]"
 allowed-tools: Bash(bun:*)
 ---
 
 # autonomous-loop-stop
 
-Stops the live loop. Every decision is made by the script. This command takes no
-arguments and asks nothing.
+Stops the live loop, or with `--task` the live task loop of that task. Every
+decision is made by the script. This command takes no argument other than an
+optional `--task <source>:<id>` and asks nothing.
 
 Run exactly this, once, in the foreground:
 
 ```bash
 bun "${CLAUDE_PLUGIN_ROOT}/src/run.ts" --stop-loop
+```
+
+With `--task` in `$ARGUMENTS`, pass it on instead, with the task as typed, in
+single quotes, because GitHub ids contain `#`:
+
+```bash
+bun "${CLAUDE_PLUGIN_ROOT}/src/run.ts" --stop-loop --task '<task>'
 ```
 
 Relay the script's stdout and stderr verbatim, in a code block, followed by its

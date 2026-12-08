@@ -58,9 +58,16 @@ const TRANSITIONS = {
         guarded: true,
     },
     "code-review": {
-        to: "external-review",
+        to: "qa",
         asks: "approval",
         ready: "the code review is ready",
+        persisted: "stage summary",
+        guarded: true,
+    },
+    qa: {
+        to: "external-review",
+        asks: "approval",
+        ready: "the QA is ready",
         persisted: "stage summary",
         guarded: true,
     },
@@ -68,6 +75,13 @@ const TRANSITIONS = {
         to: "wrap-up",
         asks: "approval",
         ready: "the external review is ready",
+        persisted: "stage summary",
+        guarded: true,
+    },
+    "wrap-up": {
+        to: "ready-to-merge",
+        asks: "approval",
+        ready: "the wrap-up is ready",
         persisted: "stage summary",
         guarded: true,
     },
@@ -124,7 +138,7 @@ export const APPROVAL_VALUES: readonly StageLabel[] = TRANSITION_STAGES.flatMap(
 });
 
 // The autonomy that decides how a task leaves a stage left on approval, `proposal`, `implement`, `verify`,
-// `code-review` or `external-review` (spec label-contract, "The autonomy decides whether leaving ... needs an answer"): exactly one,
+// `code-review`, `qa`, `external-review` or `wrap-up`: exactly one,
 // or the reason there is none.
 export function stageAutonomy(
     ref: TaskRef,

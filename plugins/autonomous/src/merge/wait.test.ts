@@ -296,21 +296,19 @@ describe("mergeCheck: a pull request merged by hand finishes the task", () => {
 
 // The task as linear lists it on the next run: closed (state type completed), still labelled.
 function listingOf(labels: readonly string[]) {
-    return {
-        nodes: [
-            {
-                id: "synthetic-DOT-7",
-                identifier: TASK.id,
-                title: "Task",
-                priority: 2,
-                priorityLabel: "High",
-                updatedAt: "2026-01-01T00:00:00Z",
-                state: { name: "Done", type: "completed", color: "#000000" },
-                labels: { nodes: labels.map((name) => ({ name })) },
-                inverseRelations: { nodes: [] },
-            },
-        ],
-    };
+    return [
+        {
+            id: "synthetic-DOT-7",
+            identifier: TASK.id,
+            title: "Task",
+            priority: 2,
+            priorityLabel: "High",
+            updatedAt: "2026-01-01T00:00:00Z",
+            state: { name: "Done", type: "completed", color: "#000000" },
+            labels: labels.map((name) => ({ name })),
+            inverseRelations: [],
+        },
+    ];
 }
 
 describe("a label removal that fails after the close", () => {

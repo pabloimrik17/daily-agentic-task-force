@@ -26,7 +26,7 @@ import {
     recordPath,
     writeRecord,
 } from "./state.ts";
-import { fakeSessions, fakeWorkspace, record, tempState } from "./test-fixtures.ts";
+import { fakeSessions, fakeWorkspace, record, resolverOf, tempState } from "./test-fixtures.ts";
 
 const STARTED = new Date("2026-10-17T13:00:00.000Z");
 const LATER = new Date("2026-10-17T13:00:07.000Z");
@@ -74,6 +74,7 @@ function args(discard: string, releaseWorkspace = false): RunArgs {
         title: undefined,
         log: undefined,
         publish: undefined,
+        qaComment: undefined,
         releaseWorkspace,
         force: false,
         json: false,
@@ -138,6 +139,10 @@ function fakePullRequests(script: Partial<PullRequests>, calls: string[]): PullR
             calls.push(`comments ${number}`);
             return script.comments?.(number) ?? Promise.resolve({ ok: true, value: [] });
         },
+        commentAttached: unexpected("commentAttached"),
+        checkAttach: unexpected("checkAttach"),
+        commentRecords: unexpected("commentRecords"),
+        ownerPlan: unexpected("ownerPlan"),
         threads: unexpected("threads"),
         pendingReview: unexpected("pendingReview"),
         review: unexpected("review"),
@@ -182,7 +187,7 @@ async function setup(options: Setup = {}) {
     const directories: string[] = [];
     const deps = {
         state,
-        sessions,
+        sessions: resolverOf(sessions),
         workspace,
         trackers: trackers(calls, { linear: tasks }),
         pullRequests: (directory: string) => {
@@ -191,7 +196,7 @@ async function setup(options: Setup = {}) {
         },
         now: () => LATER,
     };
-    return { state, calls, deps, workspace, pullRequestCalls, directories };
+    return { state, calls, deps, sessions, workspace, pullRequestCalls, directories };
 }
 
 const read = (state: string, id: AttemptId = "linear:DOT-109:test:1") =>
@@ -396,6 +401,57 @@ describe("discardAttempt by attempt id", () => {
             calls.filter((call) => call.startsWith("observe") || call.startsWith("remove")),
         ).toEqual([]);
         expect((await read(state)).state).toBe("discarded");
+    });
+
+    // Which manager the configuration selects is the run's to pass on (run.ts): the discard
+    // never asks for it.
+    it("Discard with the other manager selected: captures and removes through the record's", async () => {
+        const { calls, deps, sessions } = await setup();
+        const rex = fakeSessions({});
+        deps.sessions = resolverOf({ aoe: sessions, rex });
+
+        const report = await discardAttempt(args("linear:DOT-109:test:1"), deps, STARTED);
+
+        expect(report.outcome).toBe("advance");
+        expect(report.removed.session).toBe(true);
+        expect(calls.slice(0, 3)).toEqual([
+            "observe ef3fde3ca69c4b8b",
+            "capture ef3fde3ca69c4b8b 200",
+            "remove ef3fde3ca69c4b8b",
+        ]);
+        expect(rex.calls).toEqual([]);
+    });
+
+    it("observes, captures and removes an attempt recorded in Rex through Rex", async () => {
+        const block = "01900000-0000-7000-8000-000000000109";
+        const original = record();
+        const session = original.session && {
+            ...original.session,
+            manager: "rex" as const,
+            id: block,
+        };
+        const { state, calls, deps } = await setup({ records: [{ ...original, session }] });
+        const aoe = fakeSessions({});
+        const rex = fakeSessions({
+            calls,
+            observe: () => Promise.resolve({ ok: true, value: OPEN }),
+            capture: () => Promise.resolve({ ok: true, value: "the tab" }),
+            remove: () => Promise.resolve({ ok: true, value: undefined }),
+        });
+        deps.sessions = resolverOf({ aoe, rex });
+
+        const report = await discardAttempt(args("linear:DOT-109:test:1"), deps, STARTED);
+
+        expect(report.reasons[0]).toBe(`session ${block} removed`);
+        expect(calls.slice(0, 3)).toEqual([
+            `observe ${block}`,
+            `capture ${block} 200`,
+            `remove ${block}`,
+        ]);
+        expect(aoe.calls).toEqual([]);
+        const file = capturePath(attemptDir(state, "linear:DOT-109:test:1"));
+        expect(readFileSync(file, "utf8")).toBe("the tab");
+        expect((await read(state)).session).toMatchObject({ manager: "rex", id: block });
     });
 
     it("stops at a taken that stays, naming the labels found and the removed session", async () => {

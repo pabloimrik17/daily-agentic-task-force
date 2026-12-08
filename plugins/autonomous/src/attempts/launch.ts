@@ -3,20 +3,30 @@
 // depends on it, so a crash at any point leaves a record `reconcile` resolves.
 
 import { mkdir, writeFile } from "node:fs/promises";
+import { basename } from "node:path";
 
 import type { AutonomousConfig, Source } from "../config.ts";
 import type { Tracker } from "../label-triage/trackers/tracker.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
+import { inTaskLoop } from "../loop/task-loops.ts";
 import { labelledThisRun, selectCandidates } from "../select/candidates.ts";
-import { slots } from "../select/step.ts";
-import type { Excluded, SelectData, WorkReader, WorkTask } from "../select/types.ts";
+import { slots, stageWaitChecks } from "../select/step.ts";
+import type { Excluded, Exclusion, SelectData, WorkReader, WorkTask } from "../select/types.ts";
 import type { SessionManager } from "../sessions/manager.ts";
+import type { SessionManagerName } from "../sessions/names.ts";
 import { type Naming, nameSession } from "../sessions/naming.ts";
+import { selectedManager } from "../sessions/registry.ts";
 import type { StageLabel } from "../label-contract/contract.ts";
 import { STAGES } from "../stages/registry.ts";
-import { isStageId, type Stage, type StageContext, type StageId } from "../stages/stage.ts";
-import { groupFor, inferRepository, listRepositories } from "../workspace/infer.ts";
+import {
+    isStageId,
+    type Stage,
+    type StageContext,
+    type StageId,
+    type StagePrerequisites,
+} from "../stages/stage.ts";
+import { inferRepository, listRepositories } from "../workspace/infer.ts";
 import { exclusionName, renderLaunch } from "./launch-render.ts";
 import { holdingAttempt, holdingReason } from "./open-attempt.ts";
 import {
@@ -39,6 +49,8 @@ import { addTaken, TAKEN } from "./taken.ts";
 
 const LAUNCH = "launch";
 
+const READY_TO_MERGE: StageLabel = "ready-to-merge";
+
 // A unit's stage may be a stage label that is not a stage id (`ready-to-merge`).
 type LaunchStage = StageId | StageLabel;
 
@@ -49,11 +61,24 @@ export interface LaunchData {
     excluded: Excluded | null;
     repository: { path: string; inferredFrom: string } | null;
     branch: string | null;
-    group: string | null;
+    manager: SessionManagerName | null;
+    group: string | null; // where the manager places the session; once created, where it landed
     title: { value: string; source: "llm" | "fallback"; error: string | null } | null;
     workspace: { path: string; created: boolean } | null; // --apply only
     attempt: { id: AttemptId; state: AttemptState; session: string | null } | null; // --apply only; the record's last state
+    waited?: LaunchWait; // set when a check below stopped the step with `wait`
 }
+
+// Design D3 of add-task-loop: which check stopped `launch` with `wait`, read by a task loop's end.
+type LaunchWait =
+    | "not-open" // closed, not listed by its source, or its source disabled
+    | "excluded" // `excluded` names the exclusion
+    | "no-implementation" // `stage` has no implementation
+    | "repository" // no repository inferred; the step's reason says why
+    | "prerequisites" // the stage's prerequisites failed; the step's reason says why
+    | "unreadable-prerequisites" // they could not be read
+    | "taken" // the task carries taken
+    | "open-attempt"; // an attempt of the task holds it
 
 const EMPTY: LaunchData = {
     task: null,
@@ -62,21 +87,27 @@ const EMPTY: LaunchData = {
     excluded: null,
     repository: null,
     branch: null,
+    manager: null,
     group: null,
     title: null,
     workspace: null,
     attempt: null,
 };
 
-// A failed precondition stops with `wait`, a failed read or write with
+// A failed precondition stops with `wait`, naming which one, a failed read or write with
 // `not-evaluable`.
-type Gate<T> =
-    | { ok: true; value: T }
-    | { ok: false; outcome: "wait" | "not-evaluable"; reason: string };
+type Stop =
+    | { ok: false; outcome: "wait"; reason: string; waited: LaunchWait }
+    | { ok: false; outcome: "not-evaluable"; reason: string };
 
-type Stop = Extract<Gate<never>, { ok: false }>;
+type Gate<T> = { ok: true; value: T } | Stop;
 
-const wait = (reason: string): Stop => ({ ok: false, outcome: "wait", reason });
+const wait = (reason: string, waited: LaunchWait): Stop => ({
+    ok: false,
+    outcome: "wait",
+    reason,
+    waited,
+});
 
 const broken = (reason: string): Stop => ({ ok: false, outcome: "not-evaluable", reason });
 
@@ -99,8 +130,9 @@ interface Plan {
     records: AttemptRecord[];
     repository: { path: string; inferredFrom: string };
     branch: string;
-    group: string;
     naming: Naming;
+    manager: SessionManagerName;
+    group: string;
     sessions: SessionManager;
 }
 
@@ -117,7 +149,8 @@ function result(
 }
 
 function stopped(stop: Stop, data: LaunchData): StepResult<LaunchData> {
-    return result(stop.outcome, [stop.reason], data);
+    const waited = stop.outcome === "wait" ? { waited: stop.waited } : {};
+    return result(stop.outcome, [stop.reason], { ...data, ...waited });
 }
 
 export const launchStep: Step<LaunchData> = {
@@ -171,22 +204,54 @@ async function plan(
         return checked;
     }
     data.repository = checked.value.repository;
-    const sessions = ctx.io.sessions(config);
-    const groups = await sessions.listGroups();
-    if (!groups.ok) {
-        return broken(groups.error);
+    const placed = await place(ctx, config, checked.value.repository.path, data);
+    if (!placed.ok) {
+        return placed;
     }
-    const { task, stage, records, repository } = checked.value;
+    const { task, stage, records } = checked.value;
     const naming = await nameSession(ctx.io.naming, config.naming, task, stage);
     const branch = branchOf(records, task);
-    const group = groupFor(repository.path, groups.value);
-    Object.assign(data, { branch, group, title: titleOf(naming) });
-    return pass({ ...checked.value, branch, group, naming, sessions });
+    Object.assign(data, { branch, title: titleOf(naming) });
+    return pass({ ...checked.value, ...placed.value, branch, naming });
+}
+
+// The selected manager places the session from the repository directory's name and creates
+// nothing. One it cannot reach stops the launch, and the other manager is never asked.
+async function place(
+    ctx: RunContext,
+    config: AutonomousConfig,
+    repository: string,
+    data: LaunchData,
+): Promise<Gate<Pick<Plan, "manager" | "group" | "sessions">>> {
+    const manager = selectedManager(ctx.args, config);
+    data.manager = manager;
+    const sessions = ctx.io.sessions(config)(manager);
+    const group = await sessions.placement(basename(repository));
+    if (!group.ok) {
+        return broken(group.error);
+    }
+    data.group = group.value;
+    return pass({ manager, group: group.value, sessions });
 }
 
 function titleOf(naming: Naming): LaunchData["title"] {
     return { value: naming.title, source: naming.source, error: naming.error };
 }
+
+type Selection = Extract<Awaited<ReturnType<typeof selectCandidates>>, { ok: true }>["value"];
+
+// What readUnit hands on: the records are read once, for the retained check, the stage's waits and
+// the preconditions.
+interface Read {
+    task: WorkTask;
+    stage: LaunchStage;
+    records: AttemptRecord[];
+}
+
+type StageWaits = Pick<
+    Parameters<typeof selectCandidates>[1],
+    "wait" | "wrapUp" | "merge" | "records"
+>;
 
 // The task read again from its tracker and passed through select's exclusions,
 // so a task taken since selection, or a supplied task select would exclude,
@@ -196,49 +261,126 @@ async function readUnit(
     config: AutonomousConfig,
     unit: Unit,
     data: LaunchData,
-): Promise<Gate<{ task: WorkTask; stage: LaunchStage }>> {
-    const read = await readTask(ctx.io.work(config), unit);
+): Promise<Gate<Read>> {
+    const read = await readTask(ctx.io.work(config), unit, inTaskLoop(ctx.args));
     if (!read.ok) {
         return read;
     }
     const { task, reader } = read.value;
     data.task = { source: task.source, id: task.id, title: task.title };
+    const records = await readRecords(ctx.io.state);
+    if (!records.ok) {
+        return records;
+    }
+    const retained = retainedFirst(unit, task, records.value);
+    if (retained !== null) {
+        return retained;
+    }
+    const waits = stageWaits(ctx, config, task, records.value);
     const checked = await selectCandidates([task], {
         config,
         labelledThisRun: labelledThisRun(ctx.results),
         detail: (listed) => reader.detail(listed),
         stage: ctx.args.stage,
+        named: ctx.args.task !== undefined,
         ...slots(ctx),
+        ...waits,
     });
     if (!checked.ok) {
         return broken(`${unit.source}: ${checked.error}`);
     }
-    const [excluded] = checked.value.excluded;
+    return admitted(ctx, unit, checked.value, records.value, data);
+}
+
+// A retained attempt keeps `taken`, which would exclude a supplied task first; the attempt is the
+// reason (spec task-loop, "The reason to end comes from the pass"), so a run given the task and a
+// task loop report the same. A running attempt keeps `taken` as the exclusion.
+function retainedFirst(unit: Unit, task: WorkTask, records: readonly AttemptRecord[]): Stop | null {
+    const open = unit.input === "supplied" ? holdingAttempt(records, task) : null;
+    return open?.state === "retained" ? wait(holdingReason(open), "open-attempt") : null;
+}
+
+// A task loop's launch waits for the review bots, for replies in decision threads and for a person's
+// new review, and on a merge asked later as select does, and finishes a merge by hand; a manual run
+// --task keeps none of it. A closed task is also given the records, so an attempt that still holds it is not finished under it.
+function stageWaits(
+    ctx: RunContext,
+    config: AutonomousConfig,
+    task: WorkTask,
+    records: AttemptRecord[],
+): StageWaits {
+    if (!inTaskLoop(ctx.args)) {
+        return {};
+    }
+    const checks = stageWaitChecks(ctx, config, records);
+    return task.closed ? { ...checks, records } : checks;
+}
+
+// A closed task that is not finished as merged leaves no candidate and no exclusion.
+function admitted(
+    ctx: RunContext,
+    unit: Unit,
+    selection: Selection,
+    records: AttemptRecord[],
+    data: LaunchData,
+): Gate<Read> {
+    const [excluded] = selection.excluded;
     if (excluded !== undefined) {
         data.excluded = excluded;
-        return wait(`${unit.source}:${unit.id} is excluded: ${exclusionName(excluded)}`);
+        return wait(
+            `${unit.source}:${unit.id} is excluded: ${exclusionText(excluded)}`,
+            "excluded",
+        );
     }
-    const candidate = checked.value.candidates[0]!; // one task in, not excluded
+    const [candidate] = selection.candidates;
+    if (candidate === undefined) {
+        return wait(`${unit.source}:${unit.id} is not an open task`, "not-open");
+    }
     data.stage = ctx.args.stage ?? candidate.stage;
-    return pass({ task: candidate.task, stage: data.stage });
+    return pass({ task: candidate.task, stage: data.stage, records });
+}
+
+const PERSON_WAITS: readonly Exclusion[] = ["waiting-for-replies", "waiting-for-review"];
+
+// A blocked task names its open blockers; a task waiting for a person gives its wait detail as the
+// whole reason.
+function exclusionText(excluded: Excluded): string {
+    const name = exclusionName(excluded);
+    if (excluded.detail === null) {
+        return name;
+    }
+    if (excluded.reason === "blocked") {
+        return `${name} by ${excluded.detail}`;
+    }
+    return PERSON_WAITS.includes(excluded.reason) ? excluded.detail : name;
+}
+
+// In a task loop a closed task that still carries ready-to-merge goes on to the merged-by-hand
+// rule, so a merge by hand is finished (design D7 of add-task-loop); any other is not open.
+function isOpenFor(task: WorkTask, unit: Unit, taskLoop: boolean): boolean {
+    if (task.id !== unit.id) {
+        return false;
+    }
+    return !task.closed || (taskLoop && task.labels.includes(READY_TO_MERGE));
 }
 
 // A source with no reader is not enabled, so it has no open task.
 async function readTask(
     readers: readonly WorkReader[],
     unit: Unit,
+    taskLoop: boolean,
 ): Promise<Gate<{ task: WorkTask; reader: WorkReader }>> {
     const reader = readers.find((candidate) => candidate.source === unit.source);
     if (reader === undefined) {
-        return wait(`${unit.source}:${unit.id} is not an open task`);
+        return wait(`${unit.source}:${unit.id} is not an open task`, "not-open");
     }
     const listed = await reader.list();
     if (!listed.ok) {
         return broken(`${unit.source}: ${listed.error}`);
     }
-    const task = listed.value.find((candidate) => candidate.id === unit.id && !candidate.closed);
+    const task = listed.value.find((candidate) => isOpenFor(candidate, unit, taskLoop));
     return task === undefined
-        ? wait(`${unit.source}:${unit.id} is not an open task`)
+        ? wait(`${unit.source}:${unit.id} is not an open task`, "not-open")
         : pass({ task, reader });
 }
 
@@ -248,41 +390,45 @@ async function readTask(
 async function preconditions(
     ctx: RunContext,
     config: AutonomousConfig,
-    read: { task: WorkTask; stage: LaunchStage },
+    read: Read,
 ): Promise<Gate<Pick<Plan, "task" | "stage" | "context" | "records" | "repository">>> {
     const { task } = read;
     const stage = isStageId(read.stage) ? STAGES.get(read.stage) : undefined;
     if (stage === undefined) {
-        return wait(`stage ${read.stage} has no implementation`);
+        return wait(`stage ${read.stage} has no implementation`, "no-implementation");
     }
     const repository = await inferFor(config.workspace.root, task);
     if (!repository.ok) {
         return repository;
     }
-    const records = await readRecords(ctx.io.state);
-    if (!records.ok) {
-        return records;
-    }
-    const env = stageEnv(ctx, config, task, repository.value.path, records.value);
+    const { records } = read;
+    const env = stageEnv(ctx, config, task, repository.value.path, records);
     const ready = await stage.prerequisites(env);
     if (!ready.ok) {
-        return wait(ready.reason);
+        return unmet(ready);
     }
     // Already an exclusion of readUnit; kept so the order of D2 reads here.
     if (task.labels.includes(TAKEN)) {
-        return wait(`${task.source}:${task.id} carries taken`);
+        return wait(`${task.source}:${task.id} carries taken`, "taken");
     }
-    const open = holdingAttempt(records.value, task);
+    const open = holdingAttempt(records, task);
     if (open !== null) {
-        return wait(holdingReason(open));
+        return wait(holdingReason(open), "open-attempt");
     }
     return pass({
         task,
         stage,
         context: ready.context,
-        records: records.value,
+        records,
         repository: repository.value,
     });
+}
+
+function unmet(failed: Extract<StagePrerequisites, { ok: false }>): Stop {
+    return wait(
+        failed.reason,
+        failed.unreadable === true ? "unreadable-prerequisites" : "prerequisites",
+    );
 }
 
 async function readRecords(state: string): Promise<Gate<AttemptRecord[]>> {
@@ -306,7 +452,7 @@ async function inferFor(
     const inferred = inferRepository(task, repositories);
     return inferred.ok
         ? pass({ path: inferred.repository, inferredFrom: inferred.inferredFrom })
-        : wait(inferred.reason);
+        : wait(inferred.reason, "repository");
 }
 
 function dryRun({ task, stage, repository, branch, naming }: Plan): string[] {
@@ -355,7 +501,7 @@ async function launch(
     const launching = begin(ctx, config, plan, prepared.value.path);
     for (const [name, action] of SEQUENCE) {
         const done = await perform(name, action, launching);
-        data.attempt = summary(launching.written);
+        progress(data, launching.written);
         if (!done.ok) {
             return broken(done.error);
         }
@@ -373,6 +519,12 @@ async function perform(name: string, action: Action, launching: Launching): Prom
     }
 }
 
+// The report follows the record on disk: its state, and the group the session landed in.
+function progress(data: LaunchData, written: AttemptRecord | null): void {
+    data.attempt = summary(written);
+    data.group = written?.session?.group ?? data.group;
+}
+
 function summary(record: AttemptRecord | null): LaunchData["attempt"] {
     return record === null
         ? null
@@ -380,7 +532,7 @@ function summary(record: AttemptRecord | null): LaunchData["attempt"] {
 }
 
 function begin(ctx: RunContext, config: AutonomousConfig, plan: Plan, path: string): Launching {
-    const { task, stage, records, repository, branch, group, naming } = plan;
+    const { task, stage, records, repository, branch, manager, group, naming } = plan;
     const n = nextAttempt(records, task, stage.id);
     const id = attemptId(task, stage.id, n);
     const at = ctx.now.toISOString();
@@ -401,7 +553,7 @@ function begin(ctx: RunContext, config: AutonomousConfig, plan: Plan, path: stri
             path,
         },
         session: {
-            manager: "aoe",
+            manager,
             profile: config.sessions.profile,
             id: null,
             group,
@@ -462,13 +614,15 @@ async function writePrompt(launching: Launching): Promise<Result<void>> {
     return { ok: true, value: undefined };
 }
 
+// The manager places the session itself; the record keeps the group it landed in.
 async function createSession(launching: Launching): Promise<Result<void>> {
     const { plan, dir, record, at, binary } = launching;
     const session = record.session!; // set by begin()
     const created = await plan.sessions.create({
         path: record.workspace.path,
         title: session.title,
-        group: session.group,
+        project: basename(plan.repository.path),
+        attempt: record.id,
         tool: session.tool,
         binary,
         args: plan.stage.agentArgs(session.tool),
@@ -479,7 +633,7 @@ async function createSession(launching: Launching): Promise<Result<void>> {
     }
     return save(launching, {
         ...moved(record, "created", at),
-        session: { ...session, id: created.value.id },
+        session: { ...session, id: created.value.id, group: created.value.group },
     });
 }
 

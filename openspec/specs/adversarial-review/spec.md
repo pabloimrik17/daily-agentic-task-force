@@ -21,7 +21,7 @@ The autonomous plugin SHALL ship a skill named `adversarial-review` whose body d
 
 ### Requirement: What the caller supplies
 
-The skill SHALL take from its caller: the subject of the review, the references it is checked against, the procedure of the report, the scale of severities and its floor, the later reviews a finding can be passed on to, where the record of the findings is kept, and whether a human follows the review. A caller MAY also add human rounds and name the reporters whose findings the refutation only advises on. It SHALL hold no fact about a particular stage.
+The skill SHALL take from its caller: the subject of the review, the references it is checked against, the procedure of the report, the scale of severities and its floor, the later reviews a finding can be passed on to, where the record of the findings is kept, and whether a human follows the review. A caller MAY also add human rounds, name the reporters whose findings the refutation only advises on, and supply the report instead of its procedure. It SHALL hold no fact about a particular stage.
 
 #### Scenario: Verification as caller
 
@@ -32,6 +32,11 @@ The skill SHALL take from its caller: the subject of the review, the references 
 
 - **WHEN** the code review stage inlines the skill for an `HITL` task
 - **THEN** its own prompt supplies the pull request's diff as subject, the definition and the proposal as references, the review team as the report's procedure, `CRITICAL` as the floor, QA as the only later review, `findings.json` for the record, and human rounds whose reporter, `human`, the refutation only advises on
+
+#### Scenario: QA as caller
+
+- **WHEN** the QA stage inlines the skill
+- **THEN** its own prompt supplies the scenarios that failed as the report, with no reporter of its own, the definition and the proposal as references, no later review, `findings.json` for the record, and whether a human follows the review from the autonomy
 
 ### Requirement: The phases
 
@@ -105,21 +110,36 @@ A finding at or above the caller's severity floor SHALL be sent only to fix, and
 
 ### Requirement: A human changes the finding triage
 
-When a human follows the review, the orchestrator SHALL show them the finding triage, each finding with its destination and reason, before the refutation, and SHALL apply their changes. When none does, it SHALL record each decision and its reason as an assumption.
+When a human follows the review, the orchestrator SHALL show them the finding triage, each finding with its destination and reason, before the refutation, and SHALL apply their changes. When none does, it SHALL record each decision and its reason as an assumption, except a decision the caller leaves to a person.
 
 #### Scenario: Human present
 
 - **WHEN** the caller says a human follows the review
 - **THEN** the human sees the finding triage before any refutation starts
 
+#### Scenario: No human follows
+
+- **WHEN** no human follows the review and the caller leaves no decision to a person
+- **THEN** each decision of the finding triage is recorded with its reason as an assumption
+
 ### Requirement: The refutation
 
-Teammates SHALL try to refute each finding sent to fix or to defer; findings passed on or dismissed SHALL NOT be refuted. Except as "A refutation that only advises" defines, a finding SHALL survive only with its reproduction: a test that fails because of it, when a test can show it, or else the exact text it contradicts or misses beside the place that does so.
+Teammates SHALL try to refute each finding sent to fix or to defer; findings passed on or dismissed SHALL NOT be refuted. Except as "A refutation that only advises" defines, a finding SHALL survive only with its reproduction: a test that fails because of it, when a test can show it; the steps and QA evidence of a QA scenario that someone else can repeat, when the finding comes from running what the subject delivers; or else the exact text it contradicts or misses beside the place that does so.
 
 #### Scenario: Behaviour a test can show
 
 - **WHEN** a finding says a scenario's behaviour is missing and a test can show it
 - **THEN** it survives only with a test that fails because of it
+
+#### Scenario: Failure of a QA scenario
+
+- **WHEN** a finding says a QA scenario failed, and a teammate who did not run it repeats its steps and captures the same failure
+- **THEN** it survives, and its reproduction is those steps and that QA evidence
+
+#### Scenario: Steps that do not fail again
+
+- **WHEN** a teammate repeats the steps of a failed QA scenario and the expected result shows
+- **THEN** the finding does not survive, and the record says what the repeat showed
 
 #### Scenario: Refuted
 
@@ -170,12 +190,17 @@ A teammate SHALL fix each surviving finding sent to fix, and SHALL NOT change it
 
 ### Requirement: The fix check
 
-Teammates SHALL judge each fix: its reproduction no longer holds, a reproduction test fails without the fix and passes with it, and the fix does no more than its finding asks. A fix SHALL get at most two fix checks: a fix rejected by its first SHALL go back to the fix with the reasons; a fix rejected by its second SHALL block the review when no human follows it, and go to the human otherwise.
+Teammates SHALL judge each fix: its reproduction no longer holds, a reproduction test fails without the fix and passes with it, a reproduction made of steps no longer shows the failure when the steps are repeated with the fix, and the fix does no more than its finding asks. A fix SHALL get at most two fix checks: a fix rejected by its first SHALL go back to the fix with the reasons; a fix rejected by its second SHALL block the review when no human follows it, and go to the human otherwise.
 
 #### Scenario: Accepted fix
 
 - **WHEN** the reproduction test fails without the fix and passes with it, and the fix touches only what the finding needs
 - **THEN** the fix is accepted and the orchestrator commits it
+
+#### Scenario: Fix of a failed QA scenario
+
+- **WHEN** a finding's reproduction is the steps and QA evidence of a QA scenario, and the checker repeats the steps with the fix
+- **THEN** the fix is accepted only when the expected result shows and the fix touches only what the finding needs
 
 #### Scenario: Rejected twice
 
@@ -199,3 +224,31 @@ The orchestrator SHALL keep a record, where the caller says, of every reported f
 
 - **WHEN** a round ends
 - **THEN** every reported finding appears in the record with its destination, and every fixed one with its commit
+
+### Requirement: A caller with no later review
+
+When the caller names no later review, the finding triage SHALL pass no finding on: it SHALL send each finding to fix, defer it to a follow-up or dismiss it, with its reason. Such a caller MAY supply as its report what is still open on a pull request: its unresolved threads, its failed checks, the requests for changes on it and a conflict with its base.
+
+#### Scenario: Wrap-up as caller
+
+- **WHEN** the wrap-up stage inlines the skill
+- **THEN** its own prompt supplies as the report the pull request's open threads of trusted authors, its failed checks, the review bots' requests for changes and a conflict with the default branch, with no reporter of its own; the pull request's diff as subject; the definition and the proposal as references; `CRITICAL` as the floor; no later review; `findings.json` for the record; the reporter `human` as advised only; and whether a human follows the review from the autonomy
+
+#### Scenario: Nothing to pass on to
+
+- **WHEN** a caller with no later review reports a `WARNING` that a code review would have passed on to QA
+- **THEN** the finding triage sends it to fix, defers it or dismisses it, with its reason, and passes nothing on
+
+### Requirement: Decisions a caller leaves to a person
+
+A caller MAY name the decisions that only a person makes. When no human follows the review, the orchestrator SHALL NOT settle such a decision as an assumption: it SHALL leave it to the person with its options and its recommendation, and the finding SHALL stay unsettled until a later round brings the person's decision, which that round applies as a human's change to the finding triage, whatever the finding's severity.
+
+#### Scenario: Contested finding left to the person
+
+- **WHEN** no human follows a wrap-up review, and the refutation refutes for the second time a finding a review bot contests
+- **THEN** the record leaves the finding to the person with the options `fix`, `defer` and `dismiss`, recommends `dismiss` with the counter-evidence, and records no assumption for it
+
+#### Scenario: Decision applied
+
+- **WHEN** a later round brings the person's decision `fix` on that finding
+- **THEN** that round sends it to fix, and its fix check judges the fix against the finding's statement

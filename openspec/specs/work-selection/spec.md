@@ -107,7 +107,7 @@ For GitHub, the step SHALL read each task's sub-issues as its children, open unl
 
 ### Requirement: Next stage of a task
 
-The next stage of a task SHALL be the stage label it carries: `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up` or `ready-to-merge`. A task without a stage label has no next stage and is excluded under classification. The supported stages SHALL be `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `external-review` and `ready-to-merge`; a task whose next stage is any other is excluded as an unsupported stage.
+The next stage of a task SHALL be the stage label it carries: `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up` or `ready-to-merge`. A task without a stage label has no next stage and is excluded under classification. The supported stages SHALL be `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up` and `ready-to-merge`; a task whose next stage is any other is excluded as an unsupported stage.
 
 #### Scenario: grill-me task
 
@@ -134,6 +134,11 @@ The next stage of a task SHALL be the stage label it carries: `grill-me`, `propo
 - **WHEN** a task carries `personal`, `AFK` and `code-review`
 - **THEN** its next stage is `code-review`, which is supported
 
+#### Scenario: Task ready for QA
+
+- **WHEN** a task carries `personal`, `HITL` and `qa`
+- **THEN** its next stage is `qa`, which is supported
+
 #### Scenario: Task waiting for external review
 
 - **WHEN** a task carries `personal`, `HITL` and `external-review`
@@ -141,8 +146,13 @@ The next stage of a task SHALL be the stage label it carries: `grill-me`, `propo
 
 #### Scenario: Task in a stage declared later
 
-- **WHEN** a task carries `personal`, `AFK` and one of `qa` or `wrap-up`
-- **THEN** its next stage is that label, which is not supported
+- **WHEN** a task carries `personal`, `AFK` and the label of a stage the label contract declares that is not among the supported stages
+- **THEN** its next stage is that stage, which is not supported
+
+#### Scenario: Task ready for wrap-up
+
+- **WHEN** a task carries `personal`, `AFK` and `wrap-up`
+- **THEN** its next stage is `wrap-up`, which is supported
 
 #### Scenario: Task ready to merge
 
@@ -238,7 +248,7 @@ A task SHALL be excluded as taken when it carries `taken`; as labelled this run 
 
 ### Requirement: Waiting for review bots
 
-A task SHALL be excluded as waiting for review bots when its next stage is `external-review` and its pull request is not settled, or cannot be read, as the review bots define. This exclusion SHALL apply after the repository and repository prerequisites exclusions and before no free slot, and SHALL NOT apply to a task supplied with `--task`.
+A task SHALL be excluded as waiting for review bots when its next stage is `external-review` or `wrap-up` and its pull request is not settled, or cannot be read, as the review bots define. This exclusion SHALL apply after the repository and repository prerequisites exclusions and before no free slot, and SHALL NOT apply to a task supplied with `--task`, except in a task loop.
 
 #### Scenario: Review bot still reviewing
 
@@ -259,6 +269,16 @@ A task SHALL be excluded as waiting for review bots when its next stage is `exte
 
 - **WHEN** a task carries `personal`, `AFK` and `external-review`, and repository inference finds no repository for it
 - **THEN** it is excluded as repository, and its pull request is not read
+
+#### Scenario: Task loop in external-review
+
+- **WHEN** an iteration of the task loop of the same task runs while a review bot is reviewing its pull request's head commit
+- **THEN** its `launch` waits with the task waiting for review bots, and the task loop keeps iterating
+
+#### Scenario: Wrap-up after the archive push
+
+- **WHEN** a task carries `personal`, `AFK` and `wrap-up`, nothing earlier excludes it, and CodeRabbit is reviewing the head commit its last wrap-up round pushed
+- **THEN** it is excluded as waiting for review bots
 
 ### Requirement: Tracker status does not make a task taken
 
@@ -432,7 +452,7 @@ In an iteration of the loop, a candidate whose slot kind is full SHALL be exclud
 
 ### Requirement: Most advanced stage first
 
-Before the choice, the step SHALL keep only the candidates whose next stage is the most advanced among the candidates, in the order of the stage labels of the label contract: `grill-me`, then `proposal`, then `implement`, then `verify`, then `code-review`, then `external-review`, then `ready-to-merge`. The other candidates SHALL be set aside for this run and reported as such. The rule SHALL apply whatever the scope of the candidates, in a run and in an iteration.
+Before the choice, the step SHALL keep only the candidates whose next stage is the most advanced among the candidates, in the order of the stage labels of the label contract: `grill-me`, then `proposal`, then `implement`, then `verify`, then `code-review`, then `qa`, then `external-review`, then `wrap-up`, then `ready-to-merge`. The other candidates SHALL be set aside for this run and reported as such. The rule SHALL apply whatever the scope of the candidates, in a run and in an iteration.
 
 #### Scenario: Proposal over grill
 
@@ -469,6 +489,16 @@ Before the choice, the step SHALL keep only the candidates whose next stage is t
 - **WHEN** one candidate is in `code-review` and one in `external-review`
 - **THEN** only the `external-review` candidate is kept, and the `code-review` candidate is set aside
 
+#### Scenario: QA before code review
+
+- **WHEN** one candidate is in `code-review` and one in `qa`
+- **THEN** only the `qa` candidate is kept, and the `code-review` candidate is set aside
+
+#### Scenario: External review before QA
+
+- **WHEN** one candidate is in `qa` and one in `external-review`
+- **THEN** only the `external-review` candidate is kept, and the `qa` candidate is set aside
+
 #### Scenario: Waiting task does not hold the others back
 
 - **WHEN** a task in `external-review` is excluded as waiting for its review bots and a candidate is in `implement`
@@ -482,6 +512,21 @@ Before the choice, the step SHALL keep only the candidates whose next stage is t
 #### Scenario: Task asked later does not hold the others back
 
 - **WHEN** a task in `ready-to-merge` is excluded as asked later and a candidate is in `implement`
+- **THEN** the `implement` candidate is kept
+
+#### Scenario: Wrap-up before external review
+
+- **WHEN** one candidate is in `external-review` and one in `wrap-up`
+- **THEN** only the `wrap-up` candidate is kept, and the `external-review` candidate is set aside
+
+#### Scenario: Ready to merge before wrap-up
+
+- **WHEN** one candidate is in `wrap-up` and one in `ready-to-merge`
+- **THEN** only the `ready-to-merge` candidate is kept, and the `wrap-up` candidate is set aside
+
+#### Scenario: Task waiting for replies does not hold the others back
+
+- **WHEN** a task in `wrap-up` is excluded as waiting for your replies and a candidate is in `implement`
 - **THEN** the `implement` candidate is kept
 
 ### Requirement: A marked task is excluded
@@ -718,3 +763,191 @@ The text report SHALL list the stuck tasks apart from the other excluded tasks, 
 
 - **WHEN** the run is invoked with `--json` and a task is excluded as prerequisites
 - **THEN** its entry carries the exclusion, the prerequisite's reason and that it is stuck
+
+### Requirement: A task a task loop follows is excluded
+
+The `select` step SHALL exclude a task that a live task loop follows as **task loop**, naming that task loop, after classification and before every other exclusion. A task loop whose process no longer exists SHALL exclude nothing. A supplied task SHALL NOT be excluded for it. A task excluded as task loop SHALL NOT be stuck.
+
+#### Scenario: Task followed between two stages
+
+- **WHEN** the task loop of `linear:DOT-120` is alive and has finalised `linear:DOT-120:proposal:1`, the task now carries `implement`, and an iteration of the loop then runs
+- **THEN** `select` excludes `linear:DOT-120` as task loop and the iteration does not launch it
+
+#### Scenario: Task loop that died
+
+- **WHEN** the lock of the task loop of `linear:DOT-120` names a process that no longer exists
+- **THEN** `linear:DOT-120` is not excluded as task loop and may be selected
+
+#### Scenario: Supplied task
+
+- **WHEN** a task loop of `linear:DOT-120` is alive and `/autonomous:run --task linear:DOT-120` runs
+- **THEN** the task is not excluded as task loop
+
+#### Scenario: Not counted as stuck
+
+- **WHEN** an iteration of the loop excludes `linear:DOT-120` as task loop
+- **THEN** no stuck notice names it and the summary line's count of tasks that need the person does not include it
+
+### Requirement: A task left out by no-loop is excluded
+
+A task that carries `no-loop` SHALL be excluded as **no-loop**, after the classification, task loop, open attempt, taken and triage-me exclusions and before every other, so that no detail or repository of it is read. A task excluded as no-loop SHALL NOT be stuck. The exclusion SHALL apply only to the task that carries the label, never to its subtasks.
+
+#### Scenario: Task left out by no-loop
+
+- **WHEN** a task carries `personal`, `AFK`, `implement` and `no-loop`, and nothing earlier excludes it
+- **THEN** it is excluded as no-loop, no repository is inferred for it, and it is not stuck
+
+#### Scenario: Taken task that carries no-loop
+
+- **WHEN** a task carries `personal`, `AFK`, `implement`, `taken` and `no-loop`
+- **THEN** it is excluded as taken
+
+#### Scenario: Incomplete task that carries no-loop
+
+- **WHEN** a task carries `grill-me` and `no-loop` and no scope label
+- **THEN** it is excluded under classification
+
+#### Scenario: No-loop task in external-review
+
+- **WHEN** a task carries `personal`, `AFK`, `external-review` and `no-loop`, and nothing earlier excludes it
+- **THEN** it is excluded as no-loop, and its pull request is not read
+
+#### Scenario: Subtask of a no-loop task
+
+- **WHEN** a task carries `personal`, `AFK` and `implement`, not `no-loop`, and its parent carries `no-loop`
+- **THEN** it is not excluded as no-loop
+
+#### Scenario: No-loop parent whose children are closed
+
+- **WHEN** a task carrying `personal`, `AFK`, `proposal` and `no-loop` has two children, both closed
+- **THEN** it is excluded as no-loop and the report does not list it as ready to close
+
+#### Scenario: No-loop task in the report
+
+- **WHEN** Linear `DOT-142` is excluded as no-loop
+- **THEN** the text report lists it among the excluded tasks under no-loop, with its source, id and title, and not among the stuck tasks
+
+### Requirement: A named launch ignores no-loop
+
+The no-loop exclusion SHALL NOT apply to a task supplied with `--task`. Every other exclusion that applies to a supplied task SHALL still apply to it. A task that the select step chose, and that carries `no-loop` when `launch` reads it again, SHALL still be excluded as no-loop.
+
+#### Scenario: Supplied task that carries no-loop
+
+- **WHEN** the run is invoked with `--task linear:DOT-142 --apply`, the task carries `personal`, `HITL`, `proposal` and `no-loop`, and nothing else excludes it
+- **THEN** `launch` launches its `proposal` stage
+
+#### Scenario: Supplied task that carries no-loop and taken
+
+- **WHEN** the run is invoked with `--task linear:DOT-142 --apply` and the task carries `personal`, `HITL`, `proposal`, `no-loop` and `taken`
+- **THEN** `launch` waits, naming the exclusion taken
+
+#### Scenario: Supplied task that carries no-loop and triage-me
+
+- **WHEN** the run is invoked with `--task linear:DOT-142 --apply` and the task carries `personal`, `grill-me`, `no-loop` and `triage-me`
+- **THEN** `launch` waits, naming the exclusion triage-me
+
+#### Scenario: Label added after selection
+
+- **WHEN** a run without `--task` selects `linear:DOT-142`, and the task carries `no-loop` when `launch` reads it again
+- **THEN** `launch` waits, naming the exclusion no-loop
+
+### Requirement: A merged no-loop task is finished
+
+With `--apply`, the select step SHALL finish a task in `ready-to-merge` that carries `no-loop` and whose pull request a person merged, as it finishes any task in `ready-to-merge` merged by hand. A task in `ready-to-merge` that carries `no-loop` and whose pull request is not merged SHALL be excluded as no-loop.
+
+#### Scenario: Merged by hand while it carries no-loop
+
+- **WHEN** the run is invoked with `--apply`, and a task carrying `personal`, `HITL`, `ready-to-merge` and `no-loop` has a pull request that a person merged
+- **THEN** the select step removes `ready-to-merge`, closes the task and leaves `no-loop` on it
+
+#### Scenario: Merged by hand, run without apply
+
+- **WHEN** the run is invoked without `--apply`, and a task carrying `personal`, `HITL`, `ready-to-merge` and `no-loop` has a pull request that a person merged
+- **THEN** the task is excluded as merged, only reported, and nothing is written to it
+
+#### Scenario: Merged by hand while blocked
+
+- **WHEN** the run is invoked with `--apply`, and a task carrying `personal`, `HITL`, `ready-to-merge` and `no-loop`, with an open blocker, has a pull request that a person merged
+- **THEN** it is excluded as no-loop and is not finished, as a blocked task without `no-loop` would not be
+
+#### Scenario: Not merged while it carries no-loop
+
+- **WHEN** a task carrying `personal`, `HITL`, `ready-to-merge` and `no-loop` has an open pull request
+- **THEN** it is excluded as no-loop and the merge question is never asked for it
+
+### Requirement: Tasks that carry no-loop in the step's data
+
+The step's data SHALL list every open task it read that carries `no-loop`, with its source, id and title, whatever exclusion applies to it.
+
+#### Scenario: Two tasks that carry no-loop
+
+- **WHEN** two open tasks carry `no-loop`, one excluded as no-loop and the other as taken
+- **THEN** the step's data lists both, each with its source, id and title
+
+### Requirement: A task waiting for replies in its decision threads is excluded
+
+A task in `wrap-up` SHALL be excluded as **waiting for your replies** while a decision thread of its latest wrap-up round has no reply from a trusted person or cannot be read. The reason SHALL give the count, as in `waiting for your replies in 2 decision threads`, or the read error. It SHALL apply after the repository prerequisites exclusion and before waiting for review bots, SHALL NOT make the task stuck, and SHALL NOT apply to a task supplied with `--task`, except in a task loop.
+
+#### Scenario: Decision threads without a reply
+
+- **WHEN** a task carries `personal`, `AFK` and `wrap-up`, nothing earlier excludes it, and its latest wrap-up round opened two decision threads, neither with a reply
+- **THEN** it is excluded as waiting for your replies with the reason `waiting for your replies in 2 decision threads`, it is not stuck, and no slot is held for it
+
+#### Scenario: Reply from a trusted person
+
+- **WHEN** each of those decision threads holds a later comment that carries no hidden marker of the runner, whose author's association with the repository is `OWNER`, `MEMBER` or `COLLABORATOR`, and whose author is no configured review bot
+- **THEN** each comment is a reply, and the task is not excluded as waiting for your replies
+
+#### Scenario: Comment of the runner
+
+- **WHEN** the only later comment in a decision thread carries the runner's hidden marker, though it was posted with the person's own account
+- **THEN** it is not a reply, and the task stays excluded as waiting for your replies
+
+#### Scenario: Comment of a review bot or of an untrusted author
+
+- **WHEN** the only later comment in a decision thread is CodeRabbit's, or is by an author whose association is `CONTRIBUTOR` or `NONE`
+- **THEN** it is not a reply, and the task stays excluded as waiting for your replies
+
+#### Scenario: Reply that starts with no option's word
+
+- **WHEN** a trusted person's reply in a decision thread starts with none of the reply words the thread lists
+- **THEN** it counts as a reply for this exclusion, so the next round can put the decision to the person again in that thread
+
+#### Scenario: Supplied task
+
+- **WHEN** the same task is supplied with `--task` while one decision thread has no reply
+- **THEN** it is not excluded as waiting for your replies
+
+#### Scenario: Task loop waiting for replies
+
+- **WHEN** an iteration of the task loop of the same task runs while one decision thread has no reply
+- **THEN** its `launch` waits with the task waiting for your replies, and the task loop keeps iterating
+
+### Requirement: A task waiting for a person's review is excluded
+
+A task in `wrap-up` SHALL be excluded as **waiting for a review** while its wrap-up report holds nothing open but standing requests for changes of persons, as the review bots define them; their threads a wrap-up round answered are not open. The reason SHALL name each person awaited. It SHALL apply after waiting for your replies and before waiting for review bots, SHALL NOT make the task stuck, and SHALL NOT apply to a task supplied with `--task`, except in a task loop.
+
+#### Scenario: Threads answered, request standing
+
+- **WHEN** a task carries `personal`, `AFK` and `wrap-up`, nothing earlier excludes it, its last wrap-up round answered every thread of `octocat`, and `octocat`'s latest review is still `CHANGES_REQUESTED`
+- **THEN** it is excluded with the reason `waiting for a new review from octocat`, it is not stuck, and no slot is held for it
+
+#### Scenario: New review
+
+- **WHEN** `octocat` then submits a review that comments and opens one more thread
+- **THEN** the task is not excluded as waiting for a review, and its next round takes the new thread
+
+#### Scenario: Something else open
+
+- **WHEN** `octocat`'s request stands and a check of the head commit failed
+- **THEN** the task is not excluded as waiting for a review
+
+#### Scenario: Supplied task
+
+- **WHEN** the same task is supplied with `--task` while `octocat`'s request stands alone
+- **THEN** it is not excluded as waiting for a review
+
+#### Scenario: Task loop waiting for a review
+
+- **WHEN** an iteration of the task loop of the same task runs while `octocat`'s request stands alone
+- **THEN** its `launch` waits with the task waiting for a new review from `octocat`, and the task loop keeps iterating

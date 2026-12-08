@@ -48,10 +48,12 @@ import { cliTrackers } from "./label-triage/trackers/cli.ts";
 import type { TrackerFactory } from "./label-triage/trackers/tracker.ts";
 import { intervalMs, updateCheckMinutes } from "./loop/interval.ts";
 import { loopFlags } from "./loop/loop-args.ts";
-import { type LoopUpdate, runLoop } from "./loop/loop.ts";
+import { type LoopIo, type LoopUpdate, runLoop } from "./loop/loop.ts";
 import { RESTART_POLL_MS, restartLoop, type RestartIo } from "./loop/restart.ts";
 import { sleep, stopOnSignals, type Wait } from "./loop/signals.ts";
 import { stopLoop } from "./loop/stop.ts";
+import { taskLoopEnd, type TaskLoopMemory, taskLoopWaitMs } from "./loop/task-loop-end.ts";
+import { loopDir, taskLoopDir } from "./loop/task-loops.ts";
 import { localeFromEnv, timeFormatter } from "./loop/time.ts";
 import { waitForNotices } from "./loop/wait-notices.ts";
 import { runPersist } from "./persist/persist.ts";
@@ -59,6 +61,12 @@ import { runPublish } from "./publish/publish.ts";
 import { renderPublishJson, renderPublishText, unconfiguredPublish } from "./publish/report.ts";
 import { updateWalkthrough } from "./publish/walkthrough.ts";
 import { renderPersistJson, renderPersistText, unconfiguredPersist } from "./persist/report.ts";
+import { runQaComment } from "./qa-comment/mode.ts";
+import {
+    renderQaCommentJson,
+    renderQaCommentText,
+    unconfiguredQaComment,
+} from "./qa-comment/report.ts";
 import { ghPullRequests } from "./pull-request/github.ts";
 import { runPullRequest } from "./pull-request/mode.ts";
 import type { PullRequestsFactory } from "./pull-request/port.ts";
@@ -84,9 +92,9 @@ import { claudeSelection } from "./select/compare.ts";
 import { cliWork } from "./select/readers/cli.ts";
 import { selectStep } from "./select/step.ts";
 import type { SelectionExec, WorkReaderFactory } from "./select/types.ts";
-import { aoeSessions } from "./sessions/aoe.ts";
-import type { SessionManagerFactory } from "./sessions/manager.ts";
+import type { SessionResolverFactory } from "./sessions/manager.ts";
 import { NAMING_TIMEOUT_MS } from "./sessions/naming.ts";
+import { sharedSessionResolver } from "./sessions/registry.ts";
 import { transitionHandler } from "./transition/answer.ts";
 import {
     renderTransitionJson,
@@ -135,7 +143,7 @@ export interface MainDeps {
     chezmoi: Exec;
     work: WorkReaderFactory;
     selection: SelectionExec;
-    sessions: SessionManagerFactory;
+    sessions: SessionResolverFactory; // the selected manager for launch, the record's for the rest
     workspace: WorkspaceManagerFactory;
     naming: Exec;
     pullRequests: PullRequestsFactory;
@@ -203,6 +211,9 @@ function dispatch(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promis
 }
 
 function dispatchRest(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
+    if (args.qaComment !== undefined) {
+        return runQaCommentMode(args.qaComment, args, deps);
+    }
     if (args.answers.length > 0) {
         return runAnswers(args, steps, deps);
     }
@@ -217,10 +228,10 @@ function dispatchRest(args: RunArgs, steps: readonly Step[], deps: MainDeps): Pr
 
 function dispatchLoop(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
     if (args.notices !== undefined) {
-        return runNoticesMode(args.notices, deps);
+        return runNoticesMode(args.notices, args.task, deps);
     }
     if (args.stopLoop) {
-        return runStopLoopMode(deps);
+        return runStopLoopMode(args.task, deps);
     }
     if (args.restartLoop) {
         return runRestartLoopMode(args, deps);
@@ -420,7 +431,7 @@ async function runLoopMode(args: RunArgs, steps: readonly Step[], deps: MainDeps
     }
     const iterationArgs = { ...args, noHandoff: true };
     const version = await readRunningVersion(deps.copyDir);
-    return runLoop({
+    const io: LoopIo = {
         state: resolveStateDir(deps.env),
         json: args.json,
         now: deps.now,
@@ -437,13 +448,30 @@ async function runLoopMode(args: RunArgs, steps: readonly Step[], deps: MainDeps
         updateMinutes: () => updateCheckMinutes(loadConfig(deps.env)),
         updateCheck: () => loopUpdateCheck(deps),
         orphanedAt: () => readOrphanedAt(deps.copyDir),
-    });
+    };
+    return runLoop(args.task === undefined ? io : taskLoopIo(io, args.task, deps));
 }
 
-// Design D8: reads only the loop's files, so it needs no configuration and takes no lock.
-function runNoticesMode(seen: number, deps: MainDeps): Promise<number> {
+// Design D1 of add-task-loop: a task loop is the loop's driver with the loop files in its own
+// directory, its iterations against the shared state directory, the reason its task can no longer
+// advance (D3, with D4's memory, one per process), a minute's wait after a held run lock (D6) and
+// a holder named after its task.
+function taskLoopIo(io: LoopIo, task: TaskRef, deps: MainDeps): LoopIo {
+    const memory: TaskLoopMemory = { unreadable: false };
+    return {
+        ...io,
+        state: taskLoopDir(resolveStateDir(deps.env), task),
+        ended: (report) => taskLoopEnd(report, task, memory),
+        waitAfter: (report) => taskLoopWaitMs(report, io.intervalMs()),
+        holder: `task loop of ${task.source}:${task.id}`,
+    };
+}
+
+// Design D8: reads only the loop's files, so it needs no configuration and takes no lock. With a
+// task, the files of that task's task loop (design D2 of add-task-loop).
+function runNoticesMode(seen: number, task: TaskRef | undefined, deps: MainDeps): Promise<number> {
     return waitForNotices(seen, {
-        state: resolveStateDir(deps.env),
+        state: loopDir(resolveStateDir(deps.env), task),
         now: deps.now,
         wait: deps.wait,
         stdout: deps.stdout,
@@ -451,10 +479,11 @@ function runNoticesMode(seen: number, deps: MainDeps): Promise<number> {
 }
 
 // Spec autonomous-loop, "Stopping the loop" (design D7): reads only the loop's files and
-// signals its owner, so it needs no configuration and takes no lock.
-function runStopLoopMode(deps: MainDeps): Promise<number> {
+// signals its owner, so it needs no configuration and takes no lock. With a task, only that
+// task's task loop is signalled (spec task-loop, "Stopping a task loop").
+function runStopLoopMode(task: TaskRef | undefined, deps: MainDeps): Promise<number> {
     return stopLoop({
-        state: resolveStateDir(deps.env),
+        state: loopDir(resolveStateDir(deps.env), task),
         now: deps.now,
         wait: deps.wait,
         stdout: deps.stdout,
@@ -464,17 +493,20 @@ function runStopLoopMode(deps: MainDeps): Promise<number> {
 }
 
 // Spec autonomous-loop, "Restarting the loop" (design D9): like --stop-loop it reads the loop's
-// files and signals the owner; its update check holds the run lock.
+// files and signals the owner; its update check holds the run lock. With a task, it restarts that
+// task's task loop from its own directory and recorded arguments (design D8 of add-task-loop).
 function runRestartLoopMode(args: RunArgs, deps: MainDeps): Promise<number> {
-    const { apply, force, json, grills, parallel, interval } = args;
+    const { apply, force, json, grills, parallel, interval, sessionManager, task } = args;
+    const state = resolveStateDir(deps.env);
     return restartLoop({
-        state: resolveStateDir(deps.env),
+        state: loopDir(state, task),
+        stateDir: state,
         now: deps.now,
         wait: deps.wait,
         stdout: deps.stdout,
         stderr: deps.stderr,
         signal: deps.signalLoop,
-        given: { apply, force, json, grills, parallel, interval },
+        given: { apply, force, json, grills, parallel, interval, sessionManager, task },
         ...restartChecks(deps),
     });
 }
@@ -574,7 +606,10 @@ async function runTriageQuestionsMode(args: RunArgs, deps: MainDeps): Promise<nu
         return exitCodeFor("not-evaluable");
     }
     const { config } = load;
-    const report = await runTriageQuestions({ config, trackers: deps.trackers(config) }, startedAt);
+    const report = await runTriageQuestions(
+        { config, trackers: deps.trackers(config), task: args.task },
+        startedAt,
+    );
     deps.stdout(args.json ? renderTriageQuestionsJson(report) : renderTriageQuestionsText(report));
     return exitCodeFor(report.outcome);
 }
@@ -714,6 +749,7 @@ async function runPublishMode(attempt: AttemptId, args: RunArgs, deps: MainDeps)
     const publishDeps = {
         config: load.config,
         state: resolveStateDir(deps.env),
+        trackers: deps.trackers(load.config),
         pullRequests: deps.pullRequests,
         git: deps.git,
         plannotatorIn: deps.plannotatorIn,
@@ -721,6 +757,32 @@ async function runPublishMode(attempt: AttemptId, args: RunArgs, deps: MainDeps)
     };
     const report = await runPublish(attempt, publishDeps, startedAt);
     deps.stdout(args.json ? renderPublishJson(report) : renderPublishText(report));
+    return exitCodeFor(report.outcome);
+}
+
+// Design D6 of add-qa-stage: no run lock, as publish mode; it writes only the comment's body and
+// its receipt beside the attempt record, never the record.
+async function runQaCommentMode(
+    attempt: AttemptId,
+    args: RunArgs,
+    deps: MainDeps,
+): Promise<number> {
+    const startedAt = deps.now();
+    const load = modeConfig(args, deps, (path, error) =>
+        renderQaCommentJson(unconfiguredQaComment(attempt, path, error, startedAt)),
+    );
+    if (load === null) {
+        return exitCodeFor("not-evaluable");
+    }
+    const qaCommentDeps = {
+        config: load.config,
+        state: resolveStateDir(deps.env),
+        pullRequests: deps.pullRequests,
+        git: deps.git,
+        home: deps.env.HOME ?? homedir(),
+    };
+    const report = await runQaComment(attempt, qaCommentDeps, startedAt);
+    deps.stdout(args.json ? renderQaCommentJson(report) : renderQaCommentText(report));
     return exitCodeFor(report.outcome);
 }
 
@@ -784,7 +846,7 @@ if (import.meta.main) {
         chezmoi: execCommand("chezmoi"),
         work: cliWork,
         selection: claudeSelection(execCommand("claude", PRINT_TIMEOUT_MS)),
-        sessions: aoeSessions,
+        sessions: sharedSessionResolver(),
         workspace: worktrunkWorkspace,
         naming: execCommand("claude", NAMING_TIMEOUT_MS),
         pullRequests: ghPullRequests,

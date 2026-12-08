@@ -1,7 +1,7 @@
 // The loop (spec autonomous-loop; design D5 to D7): holds the loop lock for its whole
 // life and repeats an iteration, the interval apart. Every outcome of an iteration
-// goes on; only a stop request, its own directory about to be removed, or a thrown error
-// ends it. Its standard output stays empty: each report goes to the log, and what the agent
+// goes on; only a stop request, its own directory about to be removed, a task loop's task that
+// cannot advance (spec task-loop), or a thrown error ends it. Its standard output stays empty: each report goes to the log, and what the agent
 // must hear to the notices: one summary line, its detail lines and the update check's lines,
 // written together at the end of the iteration.
 
@@ -20,6 +20,7 @@ import {
 import {
     heldNotice,
     iterationNotices,
+    noLoopNotice,
     replacedReason,
     restartNotice,
     stopNotice,
@@ -49,6 +50,11 @@ export interface LoopIo {
     updateMinutes: () => number; // read after each iteration; 0 = no check
     updateCheck: () => Promise<LoopUpdate>; // one check with --apply, under the run lock
     orphanedAt: () => Promise<Date | null>; // the replacement mark of the loop's own directory
+    // Design D1, D6 of add-task-loop, given only by a task loop: the reason its task can no longer
+    // advance, else null; the wait after an iteration, else the interval; who holds the loop lock.
+    ended?: (report: RunReport) => string | null;
+    waitAfter?: (report: RunReport) => number;
+    holder?: string;
 }
 
 const MINUTE_MS = 60_000;
@@ -58,11 +64,12 @@ const REPLACED_STOP_MS = 13 * DAY_MS;
 type Announcement = { kind: "restart" | "held"; installed: string | null; at: Date };
 
 // Design D6: one per loop, so a restarted loop starts from nothing.
-interface UpdateMemory {
+interface LoopMemory {
     lastCheck: Date | null; // the last check that ran
     announced: Announcement | null;
     failed: boolean; // whether the last check that ran failed
     skippedTold: boolean;
+    noLoopTold: boolean; // whether a select step has read the tasks, so the no-loop line is settled
     firstOther: Date | null; // the first check that found another installed version
 }
 
@@ -70,7 +77,7 @@ function messageOf(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
-function isDue(io: LoopIo, memory: UpdateMemory, now: Date): boolean {
+function isDue(io: LoopIo, memory: LoopMemory, now: Date): boolean {
     const minutes = io.updateMinutes();
     if (minutes <= 0) {
         return false;
@@ -90,7 +97,7 @@ function updateEntry(io: LoopIo, update: LoopUpdate): string {
 
 // A check that did not run (the run lock was held) leaves the last-check time, so the next
 // iteration tries again.
-async function runCheck(io: LoopIo, memory: UpdateMemory): Promise<UpdateCheck | null> {
+async function runCheck(io: LoopIo, memory: LoopMemory): Promise<UpdateCheck | null> {
     const started = io.now();
     if (!isDue(io, memory, started)) {
         return null;
@@ -104,14 +111,14 @@ async function runCheck(io: LoopIo, memory: UpdateMemory): Promise<UpdateCheck |
     return update.check;
 }
 
-function failureLines(check: UpdateCheck, memory: UpdateMemory): string[] {
+function failureLines(check: UpdateCheck, memory: LoopMemory): string[] {
     const failed = check.outcome === "failed";
     const tell = failed && !memory.failed;
     memory.failed = failed;
     return tell ? [updateFailedDetail(check.line)] : [];
 }
 
-function skippedLines(check: UpdateCheck, memory: UpdateMemory): string[] {
+function skippedLines(check: UpdateCheck, memory: LoopMemory): string[] {
     if (check.outcome !== "skipped" || memory.skippedTold) {
         return [];
     }
@@ -119,7 +126,7 @@ function skippedLines(check: UpdateCheck, memory: UpdateMemory): string[] {
     return [updateSkippedDetail(check.line)];
 }
 
-function noteOther(check: UpdateCheck, memory: UpdateMemory, at: Date): void {
+function noteOther(check: UpdateCheck, memory: LoopMemory, at: Date): void {
     if (check.installed === null) {
         return;
     }
@@ -159,7 +166,7 @@ function heldText(check: UpdateCheck): string {
 }
 
 // Told again only for another kind or installed version, or a day after the last time.
-function announcement(check: UpdateCheck, memory: UpdateMemory, at: Date, time: string): string[] {
+function announcement(check: UpdateCheck, memory: LoopMemory, at: Date, time: string): string[] {
     const kind = kindOf(check);
     if (kind === undefined) {
         return [];
@@ -175,35 +182,75 @@ function announcement(check: UpdateCheck, memory: UpdateMemory, at: Date, time: 
     return [restartNotice(time, check.running.version ?? "unknown", next.installed ?? "unknown")];
 }
 
-// The check's detail lines, then its restart or held line.
-function checkNotices(check: UpdateCheck, memory: UpdateMemory, at: Date, time: string): string[] {
-    noteOther(check, memory, at);
-    return [
-        ...failureLines(check, memory),
-        ...skippedLines(check, memory),
-        ...announcement(check, memory, at, time),
-    ];
+interface CheckNotices {
+    details: string[];
+    announced: string[]; // the restart or held line, recorded after every detail line
 }
 
-// Returns the wait that follows, and the stop reason before removal, if any: the summary line's
-// next time is read from the same wait, taken after the update check.
-async function iteration(io: LoopIo, stop: AbortSignal, memory: UpdateMemory): Promise<Removal> {
+const NO_CHECK: CheckNotices = { details: [], announced: [] };
+
+function checkNotices(
+    check: UpdateCheck,
+    memory: LoopMemory,
+    at: Date,
+    time: string,
+): CheckNotices {
+    noteOther(check, memory, at);
+    return {
+        details: [...failureLines(check, memory), ...skippedLines(check, memory)],
+        announced: announcement(check, memory, at, time),
+    };
+}
+
+// Design D1, D6 of add-task-loop: a task loop's reason to end, which goes before the stop before
+// removal, and its wait after the iteration; the loop passes neither.
+async function after(
+    io: LoopIo,
+    memory: LoopMemory,
+    at: Date,
+    report: RunReport,
+    end: string | null,
+): Promise<Removal> {
+    const next = await removal(io, memory, at, io.waitAfter?.(report) ?? io.intervalMs());
+    return end === null ? next : { ...next, reason: end };
+}
+
+// The no-loop line, told once per loop process: once a select step has read the tasks the line is
+// settled, whether or not any task carries the label.
+function noLoopLines(report: RunReport, memory: LoopMemory): string[] {
+    if (memory.noLoopTold) {
+        return [];
+    }
+    const lines = noLoopNotice(report);
+    memory.noLoopTold = lines !== null;
+    return lines ?? [];
+}
+
+// Returns the wait that follows, and the stop reason (a task loop's end, or the stop before
+// removal), if any: the summary line's next time is read from the same wait, taken after the
+// update check. An iteration that ends a task loop runs no check, so no restart line follows it.
+async function iteration(io: LoopIo, stop: AbortSignal, memory: LoopMemory): Promise<Removal> {
     const report = await io.iterate();
     await appendLog(io.state, io.json ? JSON.stringify(report) : `${io.render(report)}\n`);
     const stuck = stuckNotices(report, await readStuck(io.state));
     for (const entry of stuck.entries) {
         await appendStuck(io.state, entry);
     }
-    const check = stop.aborted ? null : await runCheck(io, memory);
+    const end = io.ended?.(report) ?? null;
+    const check = stop.aborted || end !== null ? null : await runCheck(io, memory);
     const ended = io.now();
     const time = io.formatTime(ended);
-    const updates = check === null ? [] : checkNotices(check, memory, ended, time);
-    const next = await removal(io, memory, ended, io.intervalMs());
+    const updates = check === null ? NO_CHECK : checkNotices(check, memory, ended, time);
+    const next = await after(io, memory, ended, report, end);
     const times = { ended: time, next: io.formatTime(new Date(ended.getTime() + next.waitMs)) };
     // A stop asked during the check records none of its lines: a restart line would have the
     // relay start the stopping loop again. The next start checks anew.
-    const told = stop.aborted ? [] : updates;
-    await appendNotices(io.state, [...iterationNotices(report, stuck.notices, times), ...told]);
+    const told = stop.aborted ? NO_CHECK : updates;
+    const last = [...told.details, ...noLoopLines(report, memory)];
+    await appendNotices(io.state, [
+        ...iterationNotices(report, stuck.notices, times, last),
+        ...told.announced,
+    ]);
     return next;
 }
 
@@ -226,7 +273,7 @@ interface Removal {
 // sighting of another version, so the reason is hedged.
 async function removal(
     io: LoopIo,
-    memory: UpdateMemory,
+    memory: LoopMemory,
     at: Date,
     interval: number,
 ): Promise<Removal> {
@@ -243,11 +290,12 @@ async function removal(
 // A stop request ends the wait at once; during an iteration it is seen when the iteration ends.
 // The wait ends early when the stop before removal falls within it, so no interval outlasts it.
 async function repeat(io: LoopIo, stop: AbortSignal): Promise<string> {
-    const memory: UpdateMemory = {
+    const memory: LoopMemory = {
         lastCheck: null,
         announced: null,
         failed: false,
         skippedTold: false,
+        noLoopTold: false,
         firstOther: null,
     };
     while (!stop.aborted) {
@@ -281,7 +329,7 @@ async function run(io: LoopIo): Promise<number> {
 }
 
 export async function runLoop(io: LoopIo): Promise<number> {
-    const lock = await acquireLoopLock(io.state, process.pid, io.now());
+    const lock = await acquireLoopLock(io.state, process.pid, io.now(), io.holder);
     if (!lock.ok) {
         io.stderr(lock.error);
         return exitCodeFor("not-evaluable");

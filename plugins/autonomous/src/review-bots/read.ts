@@ -1,7 +1,13 @@
 // The one read of a pull request that selection's wait, the stage's prerequisites and the
 // transition guards share (design D1, D5, D6, D13, D14): the GitHub reads here, the rest pure.
 
-import type { PullRequests } from "../pull-request/port.ts";
+import type {
+    CheckRun,
+    PullRequests,
+    PullRequestState,
+    Review,
+    ReviewThread,
+} from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
 import {
     type BotStatus,
@@ -12,34 +18,43 @@ import {
 import { buildReport, type ExternalReviewReport } from "./report.ts";
 import { type Settled, settledOf } from "./settled.ts";
 import type { ExternalReviewConfig } from "./types.ts";
+import { buildWrapUpReport, type WrapUpInput, type WrapUpReport } from "./wrap-up-report.ts";
 
-export interface ExternalReviewRead {
+interface RoundRead {
     number: number;
     draft: boolean;
     head: string; // the head commit's id
     bots: BotStatus[]; // one per configured review bot, in the configuration's order
     checks: PullRequestChecks;
     settled: Settled;
+}
+
+export interface ExternalReviewRead extends RoundRead {
     report: ExternalReviewReport;
+}
+
+export interface WrapUpRead extends RoundRead {
+    report: WrapUpReport;
+}
+
+interface Facts {
+    state: PullRequestState;
+    runs: CheckRun[];
+    threads: ReviewThread[];
+    reviews: Review[];
 }
 
 function failed(what: string, number: number, error: string): { ok: false; error: string } {
     return { ok: false, error: `cannot read the ${what} of pull request #${number}: ${error}` };
 }
 
-export async function readExternalReview(
-    pullRequests: PullRequests,
-    number: number,
-    config: ExternalReviewConfig,
-    now: Date,
-): Promise<Result<ExternalReviewRead>> {
+async function readFacts(pullRequests: PullRequests, number: number): Promise<Result<Facts>> {
     const state = await pullRequests.state(number);
     if (!state.ok) {
         return failed("state", number, state.error);
     }
-    const head = state.value.head.sha;
     const [runs, threads, reviews] = await Promise.all([
-        pullRequests.checkRuns(head),
+        pullRequests.checkRuns(state.value.head.sha),
         pullRequests.threads(number),
         pullRequests.reviews(number),
     ]);
@@ -52,25 +67,64 @@ export async function readExternalReview(
     if (!reviews.ok) {
         return failed("reviews", number, reviews.error);
     }
-    const bots = botStates(runs.value, state.value, config, now);
-    const checks = pullRequestChecks(runs.value, config.bots);
+    const facts = { state: state.value, runs: runs.value, threads: threads.value };
+    return { ok: true, value: { ...facts, reviews: reviews.value } };
+}
+
+function roundOf(number: number, facts: Facts, config: ExternalReviewConfig, now: Date): RoundRead {
+    const { state, runs, threads } = facts;
+    const bots = botStates(runs, state, config, now);
+    const checks = pullRequestChecks(runs, config.bots);
     const settled = settledOf({
-        state: state.value,
+        state,
         bots,
         checks,
-        threads: threads.value,
+        threads,
         answerWaitMinutes: config.answerWaitMinutes,
         now,
     });
-    const report = buildReport({
-        head,
-        threads: threads.value,
-        reviews: reviews.value,
-        checks,
+    return { number, draft: state.draft, head: state.head.sha, bots, checks, settled };
+}
+
+// `build` takes the wrap-up input, whose merge state an external review's report does not read.
+async function readRound<T>(
+    pullRequests: PullRequests,
+    number: number,
+    config: ExternalReviewConfig,
+    now: Date,
+    build: (input: WrapUpInput) => T,
+): Promise<Result<RoundRead & { report: T }>> {
+    const facts = await readFacts(pullRequests, number);
+    if (!facts.ok) {
+        return facts;
+    }
+    const round = roundOf(number, facts.value, config, now);
+    const { state, threads, reviews } = facts.value;
+    const report = build({
+        head: round.head,
+        threads,
+        reviews,
+        checks: round.checks,
         bots: config.bots,
+        mergeState: state.mergeStateStatus,
     });
-    return {
-        ok: true,
-        value: { number, draft: state.value.draft, head, bots, checks, settled, report },
-    };
+    return { ok: true, value: { ...round, report } };
+}
+
+export function readExternalReview(
+    pullRequests: PullRequests,
+    number: number,
+    config: ExternalReviewConfig,
+    now: Date,
+): Promise<Result<ExternalReviewRead>> {
+    return readRound(pullRequests, number, config, now, buildReport);
+}
+
+export function readWrapUp(
+    pullRequests: PullRequests,
+    number: number,
+    config: ExternalReviewConfig,
+    now: Date,
+): Promise<Result<WrapUpRead>> {
+    return readRound(pullRequests, number, config, now, buildWrapUpReport);
 }

@@ -25,6 +25,13 @@ a merge block with no machinery of ours.
   verification does today. Rejected as the lasting channel: a heading is
   read once by the next stage, carries no state, and cannot block the merge
   when the stage it names does not exist yet.
+- **End an `AFK` wrap-up blocked when it needs a person**, as the other
+  stages end. Rejected: a blocked attempt keeps its work slot until a person
+  discards it, and wrap-up needs a person often, for any follow-up task to
+  create, so two such tasks would stop the loop. The answer would also have to
+  be given in the retained session on this machine, not in the pull request
+  where the decision lives. Ending blocked in a merge slot was rejected for the
+  same reasons but the first.
 - **Publish every reported finding.** Rejected: an unrefuted finding is noise
   on the pull request and would reach external reviewers before anyone judged
   it.
@@ -33,8 +40,14 @@ a merge block with no machinery of ours.
 
 - Fixed findings are published already resolved, so the pull request shows
   what was found and fixed at its place without asking anyone to close it.
-- A finding passed on to a stage that does not exist yet keeps its thread
-  open, and the merge waits for a person to resolve it.
+- Wrap-up, the last stage before the merge, takes every thread still open as
+  its report and settles it: fixed, dismissed with its reason, or deferred to a
+  follow-up task the human confirms. A thread waits for a person only when
+  only a person can decide it. Wrap-up asks them in the session for an `HITL`
+  task. For an `AFK` task it turns the thread into a decision thread, with the
+  options and the reply word of each, and its next round takes their reply as
+  the decision. While a decision thread waits, selection leaves the task out
+  and it holds no slot.
 - Each comment carries hidden markers (`autonomous:finding`, `doubt`,
   `resolution`, `review`, versioned) so that a re-attempt never publishes a
   thread twice and a later stage finds the threads addressed to it. Changing

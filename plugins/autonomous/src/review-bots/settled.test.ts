@@ -12,6 +12,7 @@ import {
     prState,
     run,
     thread,
+    wrapUpReply,
 } from "./test-fixtures.ts";
 import type { CheckRun, PullRequestState, ReviewThread } from "../pull-request/port.ts";
 
@@ -57,6 +58,18 @@ describe("A settled pull request", () => {
             reasons: [
                 "the review bots have 6 minutes left to answer the last external review reply",
             ],
+        });
+    });
+
+    it("Wrap-up round that only answered: a last wrap-up reply 4 minutes ago, with an answer wait of 10, is not settled", () => {
+        const reply = wrapUpReply(1, "f1", "refuted");
+        const answered = thread([
+            comment("coderabbitai", "Major: a bug"),
+            { ...reply, createdAt: minutesAfter(COMMITTED_AT, 36).toISOString() },
+        ]);
+        expect(settled(ALL_PASSED, LATER, [answered])).toEqual({
+            settled: false,
+            reasons: ["the review bots have 6 minutes left to answer the last wrap-up reply"],
         });
     });
 
