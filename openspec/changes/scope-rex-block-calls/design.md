@@ -64,9 +64,11 @@ The label each error starts with (`rex block inspect <id>`, `rex block call -b <
 Made without a human, as the task is AFK:
 
 - **Error labels unchanged (D4).** The definition does not say whether the label should show `-s`.
-- **`block close -s` on a live block.** Assumed to close it, as `-s` resolves the other three calls; not tried in the grill because closing a live block is destructive. The manual check (task 2.1) confirms it.
+- **`block close -s` on a live block.** Assumed to close it, as `-s` resolves the other three calls; not tried in the grill because closing a live block is destructive. Confirmed by the manual check (task 2.1, `evidence/cross-session.md`): it closed a live tab in another session.
 - **Spec delta.** The behaviour is written into the existing requirement "A managed session in Rex" of `stage-sessions` as one sentence and four scenarios, not as a new requirement, because it is a property of every Rex managed session.
 - **Manual check evidence.** Recorded in `evidence/cross-session.md` of this change and summarised in the pull request.
+- **Manual check setup (implementation).** The check drove `rexManager` with a fake agent binary (a script that renames its process and sleeps), not a real Claude Code session, and used the existing Rex session "Monolab" as the other session. Reusing an attempt label returns the already closed block through Rex's idempotency key; that is expected, and the final run used a fresh label.
+- **Commit types (implementation).** The evidence and pull-request-summary commits are `docs(autonomous)`, so only the `fix(autonomous)` commit drives the patch release.
 
 ## Risks / Trade-offs
 
