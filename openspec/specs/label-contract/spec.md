@@ -473,9 +473,9 @@ A transition SHALL move a task out of its stage. It adds the next stage, if any,
 - **WHEN** adding `proposal` fails after `AFK` was added to a task carrying `work` and `grill-me`
 - **THEN** nothing is removed and the task still carries `grill-me`
 
-### Requirement: The nine transitions
+### Requirement: The nine forward transitions
 
-There SHALL be nine transitions: `grill-me` to `proposal`, on a human's answer that sets the autonomy; `proposal` to `implement`; `implement` to `verify`; `verify` to `code-review`; `code-review` to `qa`; `qa` to `external-review`; `external-review` to `wrap-up`; `wrap-up` to `ready-to-merge`; and out of `ready-to-merge`, which is the merge. The last eight SHALL change no autonomy. The merge SHALL add no label: it removes `ready-to-merge`, only once the task's pull request reads as merged.
+There SHALL be nine forward transitions: `grill-me` to `proposal`, on a human's answer that sets the autonomy; `proposal` to `implement`; `implement` to `verify`; `verify` to `code-review`; `code-review` to `qa`; `qa` to `external-review`; `external-review` to `wrap-up`; `wrap-up` to `ready-to-merge`; and out of `ready-to-merge`, the merge. The last eight SHALL change no autonomy. The merge SHALL add no label: it removes `ready-to-merge`, only once the task's pull request reads as merged.
 
 #### Scenario: Proposal ready
 
