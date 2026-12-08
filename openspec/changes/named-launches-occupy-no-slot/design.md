@@ -77,3 +77,8 @@ The task is AFK, so these gaps were decided without a human:
 - A5. The task-loop spec gets no delta. The definition lists "the related scenarios of `task-loop`", but none of its requirements mentions slots; its behaviour follows from `slot-limits`.
 - A6. The text report marks a named attempt `named, not counted`, and the JSON lists it under the kind's `named` (D3).
 - A7. A dry iteration counts the same way: the launch kind comes from the records, not from `--apply`.
+- A8. Implementation: reconcile builds `named` from every record it read, before it reconciles any, so it can name an attempt it then finalises or aborts. `capacity` lists and leaves out of the count only the open ids, so such an id appears nowhere in the report.
+- A9. Implementation: when `select` waited with a `no-free-slot` exclusion but `capacity`'s data is missing or shows no full kind, the summary line falls back to `select`'s own line, since a "slots full" line naming no kind would be wrong. The spec does not cover this case.
+- A10. Implementation: the README's stage sections that say "an attempt takes a work slot in the loop" stay as they are. They describe an attempt the loop's selection launched, which still occupies its slot.
+
+No task of `tasks.md` needed a deviation from the proposal.
