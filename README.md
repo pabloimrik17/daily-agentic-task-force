@@ -113,14 +113,14 @@ targetRules = ["<the rule the finding names>"]
 regexes = ['''<a regex on the matched text>''']
 ```
 
-- `targetRules` holds the one rule that matched, so the entry cannot hide a match of another rule.
+- `targetRules` holds the one rule that matched, so the entry cannot hide a match of another rule. If the scan then reports the same text under another rule, usually `generic-api-key`, add a second entry for that rule. Do not drop `targetRules`: the entry would then apply to every rule.
 - `regexes` describes the matched text, not a line or a commit, so the entry still holds after the code moves.
 - Add `paths` only to narrow the regex, and then add `condition = "AND"` too. Without it, gitleaks skips every match of that rule in those paths, whatever the regex says.
 
 To handle a real credential:
 
 - Revoke and rotate it at its provider first.
-- Add the fingerprint the finding prints, `<commit>:<file>:<rule>:<line>`, to `.gitleaksignore` under a line `# revoked YYYY-MM-DD: <provider, reason>`. That one commit is skipped, so the same credential added again fails the Secret scan.
+- Add the fingerprint the finding prints, `<commit>:<file>:<rule>:<line>`, to `.gitleaksignore` under a line `# revoked YYYY-MM-DD: <provider, reason>`. Only that one finding in that commit is skipped, so the same credential added again fails the Secret scan.
 - Remove the credential from the files in the same pull request.
 - Merge that pull request as a squash merge, never as a rebase merge. A rebase merge replays the commit under a new id that the fingerprint does not name, and the next Secret scan of `main` fails.
 - Never add a fingerprint without the commit (`<file>:<rule>:<line>`, as the pre-commit hook prints it): it skips that line in every commit.
