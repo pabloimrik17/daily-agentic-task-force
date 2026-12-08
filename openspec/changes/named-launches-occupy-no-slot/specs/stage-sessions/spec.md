@@ -28,3 +28,14 @@ An attempt's record SHALL hold the task, the stage, the attempt number, its stat
 
 - **WHEN** the state holds a record that does not say whether its launch was named
 - **THEN** the record is read, and the run goes on as for any other record
+
+## ADDED Requirements
+
+### Requirement: Records readable by an earlier version
+
+The launch of an attempt SHALL be kept apart from the record's other fields, so that a version that does not record the launch still reads the record of every attempt this version launched, whatever its state.
+
+#### Scenario: Record read by an earlier version
+
+- **WHEN** a version that does not record the launch reads the state after this version launched `linear:DOT-120:implement:1` from a task loop, whether the attempt is open, finished or discarded
+- **THEN** it reads the attempt's record and goes on, counting the attempt as it counts every attempt

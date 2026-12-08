@@ -83,7 +83,8 @@ export interface AttemptRecord {
     retained: { at: string; reason: string } | null;
     agentArgs: string[] | null; // null in records written before the field existed
     // Whether the launch was named (`--task`, or an iteration of a task loop); set once, at launch.
-    // A named attempt occupies no slot. null in records written before the field existed.
+    // A named attempt occupies no slot. Stored in the attempt's launch file, not in record.json;
+    // null when there is none, as for an attempt launched before the launch kind was recorded.
     named: boolean | null;
 }
 

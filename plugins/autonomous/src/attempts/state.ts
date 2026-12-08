@@ -37,6 +37,8 @@ import {
 } from "./record.ts";
 
 const RECORD_FILE = "record.json";
+const LAUNCH_FILE = "launch.json";
+export const LAUNCH_SCHEMA = "autonomous.launch.v1";
 
 export function resolveStateDir(env: Record<string, string | undefined>): string {
     const override = env.AUTONOMOUS_STATE;
@@ -63,6 +65,10 @@ export function attemptDir(state: string, id: AttemptId): string {
 
 export function recordPath(dir: string): string {
     return join(dir, RECORD_FILE);
+}
+
+export function launchPath(dir: string): string {
+    return join(dir, LAUNCH_FILE);
 }
 
 export function promptPath(dir: string): string {
@@ -124,11 +130,16 @@ export async function writeJsonAtomic(file: string, value: unknown): Promise<voi
     }
 }
 
-// A record with no recorded launch kind (null) is written without the key, so a record an older
-// version wrote keeps the shape that version can read back.
+// The launch kind goes to `launch.json` beside the record, never into `record.json`: a build
+// that predates it ignores the file, and its strict parser still reads every record (design D1).
+// The launch file is written first, so a record never exists without the launch kind it was given.
 export async function writeRecord(state: string, record: AttemptRecord): Promise<void> {
+    const dir = attemptDir(state, record.id);
     const { named, ...rest } = record;
-    await writeJsonAtomic(recordPath(attemptDir(state, record.id)), named === null ? rest : record);
+    if (named !== null) {
+        await writeJsonAtomic(launchPath(dir), { schema: LAUNCH_SCHEMA, named });
+    }
+    await writeJsonAtomic(recordPath(dir), rest);
 }
 
 function nullable<T>(
@@ -250,7 +261,6 @@ const RECORD_KEYS = [
     "cleanup",
     "retained",
     "agentArgs",
-    "named",
 ];
 
 // Absent in records written before the field existed; read as not recorded.
@@ -258,11 +268,6 @@ function agentArgs(root: Json, path: string): string[] | null {
     return root.agentArgs === undefined || root.agentArgs === null
         ? null
         : stringArray(root, "agentArgs", path);
-}
-
-// Absent in records written before the field existed; read as not recorded.
-function named(root: Json, path: string): boolean | null {
-    return root.named === undefined || root.named === null ? null : boolean(root, "named", path);
 }
 
 function requireObject(parent: Json, key: string, path: string): Json {
@@ -299,7 +304,7 @@ export function parseRecord(input: unknown): AttemptRecord {
         cleanup: nullable(root, "cleanup", "$", parseCleanup),
         retained: nullable(root, "retained", "$", parseRetained),
         agentArgs: agentArgs(root, "$"),
-        named: named(root, "$"),
+        named: null, // read from the launch file by readRecord
     };
 }
 
@@ -325,12 +330,46 @@ export async function readRecord(file: string): Promise<AttemptRecord> {
             cause: error,
         });
     }
+    let record: AttemptRecord;
     try {
-        return parseRecord(json);
+        record = parseRecord(json);
     } catch (error) {
         throw new Error(
             `attempt record ${file} does not match ${ATTEMPT_SCHEMA}: ${messageOf(error)}`,
             { cause: error },
+        );
+    }
+    return { ...record, named: await readLaunch(launchPath(dirname(file))) };
+}
+
+function parseLaunch(input: unknown): boolean {
+    const root = object(input, "$");
+    rejectUnknownKeys(root, ["schema", "named"], "$");
+    if (string(root, "schema", "$") !== LAUNCH_SCHEMA) {
+        throw new ParseError(`$.schema must be ${LAUNCH_SCHEMA}`);
+    }
+    return boolean(root, "named", "$");
+}
+
+// The launch kind of the record beside it; null when there is no launch file (written before it).
+async function readLaunch(file: string): Promise<boolean | null> {
+    let text: string;
+    try {
+        text = await readFile(file, "utf8");
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return null;
+        }
+        throw new Error(`cannot read launch file ${file}: ${messageOf(error)}`, { cause: error });
+    }
+    try {
+        return parseLaunch(JSON.parse(text));
+    } catch (error) {
+        throw new Error(
+            `launch file ${file} does not match ${LAUNCH_SCHEMA}: ${messageOf(error)}`,
+            {
+                cause: error,
+            },
         );
     }
 }

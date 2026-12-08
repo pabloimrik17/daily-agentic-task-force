@@ -7,6 +7,8 @@ import { attemptId } from "./record.ts";
 import {
     attemptDir,
     capturePath,
+    LAUNCH_SCHEMA,
+    launchPath,
     listRecords,
     nextAttempt,
     parseRecord,
@@ -18,9 +20,17 @@ import {
     writeJsonAtomic,
     writeRecord,
 } from "./state.ts";
+import type { AttemptRecord } from "./record.ts";
 import { record, tempState } from "./test-fixtures.ts";
 
 let state: string;
+
+// A record as its file holds it: the launch kind lives in the launch file, not in record.json.
+const recordFile = (r: AttemptRecord): Record<string, unknown> => {
+    const copy = structuredClone(r) as unknown as Record<string, unknown>;
+    delete copy.named;
+    return copy;
+};
 
 beforeEach(() => {
     state = tempState();
@@ -108,7 +118,7 @@ describe("records", () => {
         await writeFile(file, "{ nope");
         await expect(readRecord(file)).rejects.toThrow(`${file} is not valid JSON`);
 
-        await writeFile(file, JSON.stringify({ ...record(), extra: 1 }));
+        await writeFile(file, JSON.stringify({ ...recordFile(record()), extra: 1 }));
         await expect(readRecord(file)).rejects.toThrow(`${file} does not match`);
 
         await expect(readRecord(join(dir, "missing.json"))).rejects.toThrow(
@@ -136,13 +146,13 @@ describe("records", () => {
 
 describe("parseRecord", () => {
     const parse = (change: (r: Record<string, unknown>) => void): (() => unknown) => {
-        const copy = structuredClone(record()) as unknown as Record<string, unknown>;
+        const copy = recordFile(record());
         change(copy);
         return () => parseRecord(copy);
     };
 
     it("accepts the fixture", () => {
-        expect(parseRecord(record())).toEqual(record());
+        expect(parseRecord(recordFile(record()))).toEqual(record({ named: null }));
     });
 
     it("rejects a wrong schema, an unknown state or stage and an id that disagrees", () => {
@@ -157,7 +167,7 @@ describe("parseRecord", () => {
         "reads a record of the declared stage %s, whether or not it has an implementation",
         (stage) => {
             const declared = record({ id: `linear:DOT-109:${stage}:1`, stage });
-            expect(parseRecord(structuredClone(declared))).toEqual(declared);
+            expect(parseRecord(recordFile(declared))).toEqual({ ...declared, named: null });
         },
     );
 
@@ -177,7 +187,7 @@ describe("parseRecord: agent arguments", () => {
     const ARGS = ["--model", "opus", "--effort", "high"];
 
     const raw = (change: (r: Record<string, unknown>) => void): Record<string, unknown> => {
-        const copy = structuredClone(record()) as unknown as Record<string, unknown>;
+        const copy = recordFile(record());
         change(copy);
         return copy;
     };
@@ -185,14 +195,14 @@ describe("parseRecord: agent arguments", () => {
     it("Older record: a record without the key parses with agentArgs null", () => {
         const older = raw((r) => delete r.agentArgs);
 
-        expect(parseRecord(older)).toEqual(record({ agentArgs: null }));
+        expect(parseRecord(older)).toEqual(record({ agentArgs: null, named: null }));
     });
 
     it("round-trips a record holding the arguments, through the file", async () => {
         const written = record({ agentArgs: ARGS });
         await writeRecord(state, written);
 
-        expect(parseRecord(structuredClone(written))).toEqual(written);
+        expect(parseRecord(recordFile(written))).toEqual({ ...written, named: null });
         expect(await readRecord(recordPath(attemptDir(state, written.id)))).toEqual(written);
     });
 
@@ -205,74 +215,119 @@ describe("parseRecord: agent arguments", () => {
 
 describe("parseRecord: the launch kind", () => {
     const raw = (change: (r: Record<string, unknown>) => void): Record<string, unknown> => {
-        const copy = structuredClone(record()) as unknown as Record<string, unknown>;
+        const copy = recordFile(record());
         change(copy);
         return copy;
     };
 
-    it("Older record: a record without the key parses with named null", () => {
-        const older = raw((r) => delete r.named);
-
-        expect(parseRecord(older)).toEqual(record({ named: null }));
+    it("Older record: a record file parses with named null", () => {
+        expect(parseRecord(raw(() => undefined))).toEqual(record({ named: null }));
     });
 
-    it("reads null as null", () => {
-        expect(parseRecord(raw((r) => (r.named = null)))).toEqual(record({ named: null }));
-    });
+    // The key list stays the one an earlier build accepts, so both read the same record files.
+    it.each([true, false, null])("rejects named %s inside the record file", (value) => {
+        const bad = raw((r) => (r.named = value));
 
-    it.each([true, false])("reads %s", (value) => {
-        expect(parseRecord(raw((r) => (r.named = value)))).toEqual(record({ named: value }));
-    });
-
-    it("rejects a value that is not a boolean, naming the path", () => {
-        const bad = raw((r) => (r.named = "yes"));
-
-        expect(() => parseRecord(bad)).toThrow("$.named must be a boolean");
-    });
-
-    it("round-trips a named record, through the file", async () => {
-        const written = record({ named: true });
-        await writeRecord(state, written);
-
-        expect(await readRecord(recordPath(attemptDir(state, written.id)))).toEqual(written);
+        expect(() => parseRecord(bad)).toThrow("$.named is not a recognised field");
     });
 });
 
-describe("writeRecord: the launch kind", () => {
-    const keysOnDisk = async (written: ReturnType<typeof record>): Promise<string[]> => {
+describe("writeRecord and readRecord: the launch file", () => {
+    const write = async (written: ReturnType<typeof record>): Promise<string> => {
         await writeRecord(state, written);
-        const text = await readFile(recordPath(attemptDir(state, written.id)), "utf8");
-        return Object.keys(JSON.parse(text) as Record<string, unknown>);
+        return attemptDir(state, written.id);
     };
+    const keysOf = async (file: string): Promise<string[]> =>
+        Object.keys(JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>);
+    const exists = async (file: string): Promise<boolean> =>
+        readFile(file).then(
+            () => true,
+            () => false,
+        );
 
-    it("Older record: writes a record with named null without the key", async () => {
-        expect(await keysOnDisk(record({ named: null }))).not.toContain("named");
+    it.each([true, false, null])("never writes named %s into the record file", async (value) => {
+        const dir = await write(record({ named: value }));
+
+        expect(await keysOf(recordPath(dir))).not.toContain("named");
     });
 
-    it.each([true, false])("keeps named %s on disk", async (value) => {
-        expect(await keysOnDisk(record({ named: value }))).toContain("named");
+    it.each([true, false])(
+        "writes named %s to the launch file, and reads it back",
+        async (value) => {
+            const written = record({ named: value });
+            const dir = await write(written);
+
+            expect(JSON.parse(await readFile(launchPath(dir), "utf8"))).toEqual({
+                schema: LAUNCH_SCHEMA,
+                named: value,
+            });
+            expect(await readRecord(recordPath(dir))).toEqual(written);
+            expect(await listRecords(state)).toEqual([written]);
+        },
+    );
+
+    it("Older record: writes no launch file for named null, and reads it back as null", async () => {
+        const written = record({ named: null });
+        const dir = await write(written);
+
+        expect(await exists(launchPath(dir))).toBe(false);
+        expect(await readRecord(recordPath(dir))).toEqual(written);
+    });
+
+    it("keeps the launch kind through a later write, as when the attempt finishes", async () => {
+        const dir = await write(record({ named: true }));
+        const finished = record({ named: true, state: "completed" });
+        await writeRecord(state, finished);
+
+        expect(await readRecord(recordPath(dir))).toEqual(finished);
+        expect(await keysOf(recordPath(dir))).not.toContain("named");
+    });
+
+    it.each([
+        [
+            "a value that is not a boolean",
+            { schema: LAUNCH_SCHEMA, named: "yes" },
+            "$.named must be a boolean",
+        ],
+        [
+            "an unknown key",
+            { schema: LAUNCH_SCHEMA, named: true, by: "x" },
+            "$.by is not a recognised field",
+        ],
+        [
+            "another schema",
+            { schema: "autonomous.launch.v0", named: true },
+            `$.schema must be ${LAUNCH_SCHEMA}`,
+        ],
+    ])("rejects a launch file with %s, naming the file", async (_, content, message) => {
+        const dir = await write(record({ named: null }));
+        await writeFile(launchPath(dir), JSON.stringify(content));
+
+        await expect(readRecord(recordPath(dir))).rejects.toThrow(
+            `launch file ${launchPath(dir)} does not match ${LAUNCH_SCHEMA}: ${message}`,
+        );
     });
 });
 
 describe("parseRecord: session manager", () => {
     const withManager = (manager: string): Record<string, unknown> => {
-        const copy = structuredClone(record()) as unknown as Record<string, unknown>;
+        const copy = recordFile(record());
         (copy.session as { manager: string }).manager = manager;
         return copy;
     };
 
     it("reads an existing record of Agent of Empires unchanged, through the file", async () => {
-        const existing = record();
+        const existing = record({ named: null });
         const dir = attemptDir(state, existing.id);
         await mkdir(dir, { recursive: true });
-        await writeFile(recordPath(dir), JSON.stringify(existing));
+        await writeFile(recordPath(dir), JSON.stringify(recordFile(existing)));
 
         expect(existing.session?.manager).toBe("aoe");
         expect(await readRecord(recordPath(dir))).toEqual(existing);
     });
 
     it("accepts a record of Rex", () => {
-        const rex = record({ session: { ...record().session!, manager: "rex" } });
+        const rex = record({ session: { ...record().session!, manager: "rex" }, named: null });
 
         expect(parseRecord(withManager("rex"))).toEqual(rex);
     });

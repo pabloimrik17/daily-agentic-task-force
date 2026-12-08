@@ -2,7 +2,7 @@
 
 ## 1. The launch kind in the attempt record
 
-- [x] 1.1 Add `named: boolean | null` to `AttemptRecord` in `plugins/autonomous/src/attempts/record.ts`, and accept it in `parseRecord` (`state.ts`): absent or `null` reads as `null`, any non-boolean value is rejected (design D1). Verify with `state.test.ts` cases for a record without the key, with `true`, with `false`, and with a string value.
+- [x] 1.1 Add `named: boolean | null` to `AttemptRecord` in `plugins/autonomous/src/attempts/record.ts`, and accept it in `parseRecord` (`state.ts`): absent or `null` reads as `null`, any non-boolean value is rejected (design D1). Verify with `state.test.ts` cases for a record without the key, with `true`, with `false`, and with a string value. Superseded on disk by 6.1.
 - [x] 1.2 Set `named` in `begin()` of `plugins/autonomous/src/attempts/launch.ts` from `ctx.args.task !== undefined`, and keep it on every later write (stage-sessions "The attempt record"). Verify with `launch.test.ts` cases: a run with `--task` and a task loop iteration write `true`, a run without `--task` and a loop iteration write `false`, and the value survives the move to `started`.
 - [x] 1.3 Update every test fixture that builds an `AttemptRecord` (`attempts/test-fixtures.ts` and the others `bun run typecheck` names) so the type checks. Verify with `bun run typecheck`.
 
@@ -23,8 +23,14 @@
 
 ## 5. Upgrade note and integration
 
-- [x] 5.1 Add an "Upgrading to named launches that occupy no slot" note to the README's upgrade notes: a loop on an older version is not evaluable once this version launches an attempt, until the update check restarts it; attempts launched before the release count until they end; rolling back needs every attempt this version launched finished or discarded (design "Risks", "Migration Plan"). Verify with `bun run lint:markdownlint`.
+- [x] 5.1 Add an "Upgrading to named launches that occupy no slot" note to the README's upgrade notes: a loop on an older version reads every record and counts the named attempts until the update check restarts it; attempts launched before the release count until they end; rolling back is reverting the release (design "Risks", "Migration Plan"). Verify with `bun run lint:markdownlint`.
 - [x] 5.2 Run the repository checks and verify each passes: `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run typecheck`, `bun run test`, and `openspec validate named-launches-occupy-no-slot --strict`.
+
+## 6. The launch kind beside the record (QA finding f1)
+
+- [x] 6.1 Keep the launch kind out of `record.json`: `writeRecord` writes it to `launch.json` in the attempt's directory before the record, and no launch file for `null`; `readRecord` reads it, an absent file as `null`; `parseRecord` keeps the keys an earlier build accepts and rejects `named` (design D1). Verify with `state.test.ts` cases: no `named` key in `record.json` for `true`, `false` and `null`; the launch file round-trips through `readRecord` and `listRecords`; no launch file reads `null`; a later write keeps the kind; a malformed launch file is an error naming the file.
+- [x] 6.2 Check against the previous release (stage-sessions "Records readable by an earlier version"): launch a named and a selected attempt with this version, then run the previous release's `--loop` with the attempts open, discarded, and finished. Verify that its `reconcile` advances each time, and that this version still lists the named attempt as not counted after the previous release has run.
+- [x] 6.3 Rewrite design D1, "Risks" and "Migration Plan", the proposal's compatibility note, the stage-sessions delta, the README's attempt directory listing and its upgrade note. Verify with `openspec validate named-launches-occupy-no-slot --strict` and `bun run lint:markdownlint`.
 
 ## Workflow follow-up
 

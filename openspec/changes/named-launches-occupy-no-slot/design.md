@@ -25,13 +25,15 @@ See proposal.md, "Why", and [ADR 0015](../../../plugins/autonomous/docs/adr/0015
 
 ## Decisions
 
-### D1. The record gains `named: boolean | null`
+### D1. The launch kind lives beside the record, in `launch.json`
 
-`AttemptRecord.named` is `true` for a named launch (`--task` given, once or in a task loop), `false` for a launch whose task selection chose, and `null` for a record written before the field existed. `begin()` in `launch.ts` sets it from `ctx.args.task !== undefined` in the `pending` record; no later write touches it. `parseRecord` accepts the key, reads it absent as `null`, and rejects any value other than a boolean or `null`. The schema id stays `autonomous.attempt.v1`.
+`AttemptRecord.named` is `true` for a named launch (`--task` given, once or in a task loop), `false` for a launch whose task selection chose, and `null` for an attempt launched before the launch kind was recorded. `begin()` in `launch.ts` sets it from `ctx.args.task !== undefined` in the `pending` record; no later write changes it.
 
-An attempt occupies a slot unless `named === true`, so a `null` record counts, as the definition requires.
+On disk the launch kind is not a key of `record.json`. `writeRecord` writes it to `launch.json` in the attempt's directory, `{ "schema": "autonomous.launch.v1", "named": <boolean> }`, before it writes the record, and writes no launch file for `null`. `readRecord`, which every reader goes through (`listRecords`, `open` and `discard` included), reads the launch file beside the record: an absent file reads as `null`, and a file that does not match its schema is an error naming the file, as for a record. `record.json` keeps the keys an earlier build accepts, and `parseRecord` rejects a `named` key in it, as that build does. The schema id stays `autonomous.attempt.v1`.
 
-Alternatives: a string `launch: "named" | "selected"` says the same with more to validate. A separate file beside the record (for example `launch.json`) would let older builds read new records, since they ignore unknown files, but it splits one fact about the attempt across two files, and reconcile would read it for every record. The precedent of `agentArgs` accepted the same cross-version limit; see "Risks".
+An attempt occupies a slot unless `named === true`, so an attempt without a launch file counts, as the definition requires.
+
+Alternatives: a `named` key in `record.json`, the first implementation, keeps the fact in one file, but an earlier build's strict parser rejects the key. A loop on that build is then not evaluable as soon as this version writes any record, and a rollback cannot read the records this version wrote, even once they are finished or discarded, since those keep the key (QA finding f1 on the pull request). A string `launch: "named" | "selected"` says the same as the boolean with more to validate.
 
 ### D2. `ReconcileData` carries the named ids
 
@@ -57,14 +59,15 @@ D1's rule depends only on the record's `named`, whatever the state, so a retaine
 
 ## Risks / Trade-offs
 
-- [An older build rejects the new key] Its `listRecords` throws on the first record it cannot parse, so a loop still on an older version is not evaluable from the moment this version launches an attempt on the machine. → The update check finds the newer installed version and asks for the loop restart; once restarted, the loop reads every record. The README's release note says so.
-- [Rollback] The previous version cannot read the records this version wrote. → Finish or discard every attempt this version launched before rolling back, as for `agentArgs`.
+- [An older build meets this version's attempts] An earlier build ignores `launch.json` and reads every record, so it counts a named attempt as occupying a slot, as before this change. → The update check finds the newer installed version and asks for the loop restart; until then that loop counts the named attempts. The README's release note says so.
+- [Rollback] → Revert the release. Nothing needs cleaning: the previous version ignores the launch files left in the attempt directories, and counts the named attempts again.
+- [A launch file without its record] An interruption between the two writes of the first `pending` record leaves a launch file and no record. → Nothing lists an attempt that has no record, and the next launch of that task and stage takes the same number and writes both files again.
 - [More sessions than the limits] The loop's limits plus one session per named attempt can be open at once. → Accepted in ADR 0015; the quota gate still holds back every launch.
 - [Older records keep counting] An attempt a task loop launched before the change still occupies its slot until it ends. → Accepted by the definition: nothing is guessed from live task loops. A person can finish or discard it.
 
 ## Migration Plan
 
-No configuration change and no data migration. Records without `named` parse as before and count. Loops pick the release up through the update check and the loop restart. Rollback: revert the release, after finishing or discarding every attempt launched by this version.
+No configuration change and no data migration. Attempts without a launch file read `named` as `null` and count. Loops pick the release up through the update check and the loop restart. Rollback: revert the release; the launch files left behind are ignored.
 
 ## Assumptions
 
@@ -73,7 +76,7 @@ The task is AFK, so these gaps were decided without a human:
 - A1. A retained or cleanup-pending attempt of a named launch occupies no slot (D5).
 - A2. The slots-full line appears only when `select` is the step that waited and excluded at least one task as no free slot. An iteration that waits at `capacity`, and a `launch` that waits after `select` chose a task, keep their current lines (D4).
 - A3. The line names only the full kinds, as `grill`, `work` and `merge`, in that order, as in the definition's example.
-- A4. The record field is `named: boolean | null`, and absent or `null` counts (D1).
+- A4. The launch kind is `named: boolean | null` on the record in memory, kept in `launch.json` beside `record.json`; no launch file reads as `null`, and `null` counts (D1).
 - A5. The task-loop spec gets no delta. The definition lists "the related scenarios of `task-loop`", but none of its requirements mentions slots; its behaviour follows from `slot-limits`.
 - A6. The text report marks a named attempt `named, not counted`, and the JSON lists it under the kind's `named` (D3).
 - A7. A dry iteration counts the same way: the launch kind comes from the records, not from `--apply`.
@@ -81,4 +84,4 @@ The task is AFK, so these gaps were decided without a human:
 - A9. Implementation: when `select` waited with a `no-free-slot` exclusion but `capacity`'s data is missing or shows no full kind, the summary line falls back to `select`'s own line, since a "slots full" line naming no kind would be wrong. The spec does not cover this case.
 - A10. Implementation: the README's stage sections that say "an attempt takes a work slot in the loop" stay as they are. They describe an attempt the loop's selection launched, which still occupies its slot.
 
-No task of `tasks.md` needed a deviation from the proposal.
+Task group 6 moved the launch kind out of `record.json` after QA (finding f1); the other tasks needed no deviation from the proposal.

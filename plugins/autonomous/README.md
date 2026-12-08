@@ -4715,6 +4715,7 @@ directory, nested by source, task, stage and attempt number:
 ```text
 <state>/attempts/<source>/<task id>/<stage>/<n>/
     record.json    the attempt record, schema autonomous.attempt.v1
+    launch.json    whether the launch was named, schema autonomous.launch.v1
     prompt.md      what the agent is asked to do
     result.json    the result marker, written by the agent
     capture.txt    the last lines of the session, when one was taken
@@ -7929,14 +7930,14 @@ its record, so before running the reverted release, move each
 
 ### Upgrading to named launches that occupy no slot
 
-The release is a minor one. The attempt record gains `named`, whether its launch
-was named, written once at launch (the schema id stays `autonomous.attempt.v1`).
-An older build's strict parser rejects the key, so a loop still on an older
-version is not evaluable from the moment this version launches an attempt, until
-the update check restarts it. Attempts launched before the release have no
-`named` and count until they end, a task loop's included; finish or discard one
-to free its slot. Before rolling back, finish or discard every attempt this
-version launched, or the previous version cannot read their records.
+The release is a minor one. Each attempt records whether its launch was named,
+written once at launch to `launch.json` in the attempt's directory; `record.json`
+gains no key and its schema id stays `autonomous.attempt.v1`. A loop still on an
+older version reads every record and ignores the launch files, so it counts the
+named attempts, as before, until the update check restarts it. Attempts launched
+before the release have no launch file and count until they end, a task loop's
+included; finish or discard one to free its slot. To roll back, revert the
+release: the previous version ignores the launch files left behind.
 
 ### Upgrading to the no-loop label
 
