@@ -11,7 +11,7 @@ gitleaks runs only in the local git hooks of this public repository, and a hook 
 - **The two exception files exist from now on**, each with a header that says what belongs in it and no exception:
     - `.gitleaks.toml` keeps gitleaks' default rules (`[extend] useDefault = true`) and holds False positives, each as one rule-scoped pattern with a reason.
     - `.gitleaksignore` holds only Revoked secrets, each as a commit fingerprint under its revocation date.
-- **A real credential is revoked and rotated.** It is never recorded as a False positive, and history is never rewritten. The pull request that records a Revoked secret also removes the credential from the files and is squash-merged.
+- **A real credential is revoked and rotated.** It is never recorded as a False positive, and history is never rewritten. The pull request that records a Revoked secret also removes the credential from the files and is merged as a squash merge.
 - **The hooks fail on their first line when mise is missing**, with a one-line hint to install it, before any other check runs.
 - **The Pullfrog workflow installs mise and gitleaks before the agent runs**, so a commit the agent makes passes the pre-commit hook.
 - **README and AGENTS.md** give the by-hand command and say how to record a False positive and a Revoked secret.

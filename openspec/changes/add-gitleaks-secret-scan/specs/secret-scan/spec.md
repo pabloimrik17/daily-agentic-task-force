@@ -49,7 +49,7 @@ The `main` job of the CI workflow SHALL run the Secret scan over the full histor
 
 ### Requirement: Inline allow comments are ignored
 
-Every Secret scan command SHALL pass `--ignore-gitleaks-allow`: the pre-commit hook, the pre-push hook, the CI scan and the by-hand command the README gives. A `gitleaks:allow` comment SHALL have no effect on any of them. An exception SHALL be recorded only in `.gitleaks.toml` or `.gitleaksignore`.
+Every Secret scan command SHALL pass `--ignore-gitleaks-allow`: the pre-commit hook, the pre-push hook, the CI scan and the by-hand command the documentation gives. An exception SHALL exist only as a False positive in `.gitleaks.toml` or as a Revoked secret in `.gitleaksignore`.
 
 #### Scenario: Allow comment in the history
 
@@ -89,7 +89,7 @@ Every Secret scan command SHALL pass `--ignore-gitleaks-allow`: the pre-commit h
 
 ### Requirement: A False positive is recorded as a rule-scoped pattern
 
-A False positive SHALL be recorded in `.gitleaks.toml` as one `[[allowlists]]` entry: `targetRules` naming the one rule that matched, a regex on the matched text, and a `description` stating why it is not a credential. It SHALL NOT be recorded as a fingerprint, as an inline comment, or as an exception keyed on a line, a file path or a commit.
+A False positive SHALL be recorded in `.gitleaks.toml` as one `[[allowlists]]` entry: `targetRules` naming the one rule that matched, a regex on the matched text, and a `description` stating why it is not a credential. A False positive SHALL NOT be recorded as a fingerprint, as an inline comment, or keyed on a line or a commit. An entry MAY name a path to narrow its regex, and SHALL NOT name a path in place of the regex.
 
 #### Scenario: Recorded False positive moves
 
@@ -108,13 +108,13 @@ A False positive SHALL be recorded in `.gitleaks.toml` as one `[[allowlists]]` e
 
 ### Requirement: A real credential is revoked and recorded as a Revoked secret
 
-A credential the Secret scan finds in history SHALL be revoked at its provider and rotated. It SHALL then be recorded as a Revoked secret in `.gitleaksignore`: the fingerprint of that one occurrence (`<commit>:<file>:<rule>:<line>`) under a comment line giving the revocation date, the provider and the reason. A fingerprint without the commit SHALL NOT be recorded. The credential SHALL NOT be recorded as a False positive, and history SHALL NOT be rewritten.
+A real credential found in history SHALL be revoked and rotated at its provider. Its commit fingerprint SHALL be added to `.gitleaksignore` under a comment line giving the revocation date, the provider and the reason. A fingerprint without the commit SHALL NOT be added. History SHALL NOT be rewritten. The credential SHALL NOT be recorded as a False positive.
 
 #### Scenario: Leaked credential
 
 - **WHEN** the Secret scan finds a real credential in a commit already pushed
 - **THEN** the credential is revoked and rotated
-- **AND** its commit fingerprint is added to `.gitleaksignore` under a line `# revoked YYYY-MM-DD: <provider, reason>`
+- **AND** its commit fingerprint, `<commit>:<file>:<rule>:<line>`, is added to `.gitleaksignore` under a line `# revoked YYYY-MM-DD: <provider, reason>`
 
 #### Scenario: Same credential added again
 
@@ -131,18 +131,18 @@ A credential the Secret scan finds in history SHALL be revoked at its provider a
 - **WHEN** a real credential is found while the repository is private
 - **THEN** it is still revoked, rotated and recorded, and history is not rewritten
 
-### Requirement: A Revoked secret is recorded in a squash-merged pull request
+### Requirement: A Revoked secret needs a squash merge
 
-The pull request that records a Revoked secret SHALL also remove the credential from the files, and SHALL be merged with a squash merge.
+The pull request that records a Revoked secret SHALL also remove the credential from the files, and SHALL be merged as a squash merge, never as a rebase merge.
 
 #### Scenario: Squash merge
 
-- **WHEN** a pull request whose commits added a credential records it as a Revoked secret, removes it from the files and is squash-merged
+- **WHEN** a pull request whose commits added a credential records it as a Revoked secret, removes it from the files and is merged as a squash merge
 - **THEN** the commit that reaches `main` adds no credential, and the next Secret scan of `main` passes
 
 #### Scenario: Rebase merge
 
-- **WHEN** such a pull request is merged with a rebase merge
+- **WHEN** such a pull request is merged as a rebase merge
 - **THEN** the commit that added the credential is replayed on `main` under a new id that the fingerprint does not name
 - **AND** the next Secret scan of `main` fails
 

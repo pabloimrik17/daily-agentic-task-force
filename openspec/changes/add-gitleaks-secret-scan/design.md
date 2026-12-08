@@ -110,13 +110,13 @@ useDefault = true
 
 - **Both exist with no exception in them**, as a record for the next person or agent of where an exception goes. Decided by the owner on 2026-12-08.
 - **`.gitleaks.toml` is never empty.** Once the file exists, gitleaks reads its rules from it alone, so `[extend] useDefault = true` is what keeps the default rules.
-- **A False positive is one `[[allowlists]]` entry**: `targetRules` with the one rule that misfired, `regexes` on the matched text (the default regex target), and a `description`. A pattern still matches after the code moves, and it cannot silence another rule. An entry keyed on a line, a path or a commit is not used: it either breaks on the next edit or hides more than the one match.
+- **A False positive is one `[[allowlists]]` entry**: `targetRules` with the one rule that misfired, `regexes` on the matched text (the default regex target), and a `description`. A pattern still matches after the code moves, and it cannot silence another rule. An entry keyed on a line or a commit is not used: it either breaks on the next edit or hides more than the one match. An entry may name a path to narrow its regex, never in place of the regex.
 - **A Revoked secret is the fingerprint gitleaks prints**, copied as printed, under its `# revoked` line. A fingerprint names one commit, so the same credential added in a new commit fails again.
 - gitleaks loads both files from the scanned directory, so no command needs `--config`.
 
-### D6. A Revoked secret is merged with a squash
+### D6. A Revoked secret needs a squash merge
 
-The pull request that records a Revoked secret also removes the credential from the files. Squash-merged, it reaches `main` as one commit that adds no credential. A rebase merge replays the commit that added it under a new id, which the fingerprint does not name, and the next full-history scan fails. A merge commit keeps the id, but the rule is one method for every case: squash.
+The pull request that records a Revoked secret also removes the credential from the files. Merged as a squash merge, it reaches `main` as one commit that adds no credential. A rebase merge replays the commit that added it under a new id, which the fingerprint does not name, and the next full-history scan fails. A merge commit keeps the id, but the rule is one method for every case: a squash merge.
 
 The repository allows all three methods and this change does not restrict them; the rule is in README and AGENTS.md.
 
@@ -167,7 +167,7 @@ The third was not in the owner's list of replaced decisions; it follows from the
 - [A later edit moves the scan below "CVE scan scope", and it silently scans only the pull request's commits] → The comment above the steps, the spec scenario, and the commit count in the scan's log (task 3.3).
 - [`[extend] useDefault = true` is removed and the scan passes on everything] → The header comment says so on the first line, and the spec scenario "Configuration without the default rules" names it. No mechanical check.
 - [A gitleaks bump adds a rule that matches an old commit] → The bump's pull request fails `main`. Record the match as a False positive, or revoke it and record it as a Revoked secret, on that branch. This is the intended behaviour of the full-history scan.
-- [A pull request that records a Revoked secret is merged with a rebase] → The next run on `main` fails and names the new commit; add that fingerprint under the same `# revoked` line.
+- [A pull request that records a Revoked secret is merged as a rebase merge] → The next run on `main` fails and names the new commit; add that fingerprint under the same `# revoked` line.
 - [A finding now stops `main` before lint and tests run] → Intended: the credential is the first thing to deal with.
 - [The full clone grows with the repository] → 15 MB and under a second today. Revisit if the checkout passes a minute.
 - [The Pullfrog template is regenerated and drops the mise steps] → The comment marks them as local; a dropped step shows as a failed agent commit.
