@@ -117,6 +117,12 @@ At implementation time, run `bun install --lockfile-only --ignore-scripts` on th
 5. The sync job is blocking, unlike monolab's `continue-on-error`.
 6. The human's comment refers to an older drift (0aa38ed, PR #42). The drift on main today comes from the 3.1.1 release and is fixed per D4.
 
+## Implementation deviations
+
+Recorded during the implement stage (AFK: decided without asking).
+
+1. **Task 1.1 merges `origin/main` instead of rebasing.** The proposal commit was already pushed to the pull request, and the stage forbids rewriting a pushed commit or force-pushing. Before the merge, main had moved one commit ahead with `156d400 chore: lock`, a hand fix that brought `plugins/autonomous` to 3.1.1 in `bun.lock`. The worktree's post-start install had produced the same one-line change, and `bun install --lockfile-only --ignore-scripts` confirmed it. That change is committed as `chore: sync bun.lock workspace versions`, and the merge then brings in main's identical change without a conflict. The drift itself was fixed on main first. This branch's commit only keeps the worktree's install output, so that no change is discarded.
+
 ## Risks / Trade-offs
 
 - **R1. CI might not run on the sync commit** → required checks `main` and `audit` would be missing on the release PR's head, and the PR could not merge. Evidence says it runs (Context: #171 and `pabloimrik17/monolab#441`). Mitigation: on the first release PR after this change merges, confirm that both checks ran on the sync commit (workflow follow-up below). If they did not, a human decides between a GitHub App token for the push and a `workflow_dispatch` trigger on `ci.yml` and `fallow.yml`.

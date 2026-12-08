@@ -4,7 +4,7 @@ One pull request (beads:agentic-task-jisf). The proposal is its first commit, an
 
 ## 1. Fix the current drift
 
-- [ ] 1.1 Rebase the branch on `origin/main`, run `bun install --lockfile-only --ignore-scripts`, and commit `bun.lock` alone as `chore: sync bun.lock workspace versions` (design D4). Verify that every `workspaces["plugins/<name>"].version` in `bun.lock` equals `plugins/<name>/package.json`'s version, that a following `bun install` leaves `git status --short bun.lock` empty, and that `bun install --frozen-lockfile` exits 0.
+- [x] 1.1 Rebase the branch on `origin/main`, run `bun install --lockfile-only --ignore-scripts`, and commit `bun.lock` alone as `chore: sync bun.lock workspace versions` (design D4). Verify that every `workspaces["plugins/<name>"].version` in `bun.lock` equals `plugins/<name>/package.json`'s version, that a following `bun install` leaves `git status --short bun.lock` empty, and that `bun install --frozen-lockfile` exits 0.
 
 ## 2. Marketplace validation checks the lockfile
 
