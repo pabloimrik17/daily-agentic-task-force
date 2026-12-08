@@ -1023,14 +1023,14 @@ describe("rexManager", () => {
         await manager.remove(BLOCK);
 
         for (const call of exec.calls) {
-            const command = call.slice(3);
+            const command = call.slice(GLOBAL.length);
             const scoped = ["block", "capture"].includes(command[0]!);
             expect(command.includes("-s")).toBe(scoped);
             if (scoped) {
                 expect(command[command.indexOf("-s") + 1]).toBe(BLOCK);
             }
         }
-        expect(exec.calls.filter((call) => call.includes("-s")).length).toBeGreaterThan(4);
+        expect(exec.calls.filter((call) => call.includes("-s"))).toHaveLength(7);
     });
 
     it("passes the global flags to every command and never a profile", async () => {
