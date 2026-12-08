@@ -299,7 +299,7 @@ The configuration file SHALL be validated strictly: a missing file, a missing re
 
 ### Requirement: Optional configuration blocks with shipped defaults
 
-The configuration file MAY omit the `sessions`, `workspace`, `naming`, `runner`, `review` and `merge` blocks or any key inside them. The plugin SHALL ship a defaults file for those blocks, and a key absent from the user's file SHALL take the shipped value, key by key. A key present in the user's file SHALL still be validated strictly, and an unknown key is still an error. Every run SHALL report the keys that took a shipped default.
+The configuration file MAY omit the `sessions`, `workspace`, `naming`, `runner`, `review`, `merge` and `obsolescence` blocks or any key inside them. The plugin SHALL ship a defaults file for those blocks, and a key absent from the user's file SHALL take the shipped value, key by key. A key present in the user's file SHALL still be validated strictly, and an unknown key is still an error. Every run SHALL report the keys that took a shipped default.
 
 #### Scenario: Block omitted
 
@@ -330,6 +330,11 @@ The configuration file MAY omit the `sessions`, `workspace`, `naming`, `runner`,
 
 - **WHEN** the file has no `merge` block
 - **THEN** every `merge` key takes the shipped default and the report lists them
+
+#### Scenario: Obsolescence block omitted
+
+- **WHEN** the file has no `obsolescence` block
+- **THEN** `obsolescence.fullJudgementAfterDays` takes the shipped default of 30 and the report lists it
 
 ### Requirement: Session, workspace and naming settings
 
@@ -781,3 +786,17 @@ The transition from `wrap-up` to `ready-to-merge` SHALL be applied without a hum
 
 - **WHEN** the transition out of `wrap-up` is requested for a task carrying `personal`, `AFK`, `HITL` and `wrap-up`
 - **THEN** nothing is written and the reason names the autonomy conflict
+
+### Requirement: The return to the grill
+
+Besides the transitions that move a task forward, there SHALL be one that moves it back: from `proposal` to `grill-me`, the return to the grill, which return mode applies. It SHALL change no autonomy and need no answer, whatever the autonomy. A task returned to `grill-me` SHALL keep its autonomy label for the grill to confirm.
+
+#### Scenario: HITL task returned
+
+- **WHEN** the return to the grill is applied to a task carrying `personal`, `HITL` and `proposal`
+- **THEN** the task carries `personal`, `HITL` and `grill-me`, `proposal` was removed, and no question was asked
+
+#### Scenario: AFK task returned
+
+- **WHEN** the return to the grill is applied to a task carrying `work`, `AFK` and `proposal`
+- **THEN** the task carries `work`, `AFK` and `grill-me`
