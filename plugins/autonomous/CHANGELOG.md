@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.1](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.1.0...autonomous--v3.1.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **autonomous:** scope Rex block calls to the block's own session (agentic-task-j2fm) ([#168](https://github.com/pabloimrik17/daily-agentic-task-force/issues/168)) ([8adb5cd](https://github.com/pabloimrik17/daily-agentic-task-force/commit/8adb5cdbb967eac1f561e9f4b9f7709e15f5a8f0))
+
 ## [3.1.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.0.0...autonomous--v3.1.0) (2026-12-07)
 
 
