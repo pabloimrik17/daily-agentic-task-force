@@ -351,6 +351,29 @@ describe("iterationNotices slots full in the summary line", () => {
         );
     });
 
+    const waitingForSlot = () => ({
+        ...selected([stuckTask("S-1", { reason: "no-free-slot", detail: null, stuck: false })]),
+        reasons: ["1 no free slot"],
+    });
+
+    it("keeps the step's line when the capacity data is missing (design A9)", () => {
+        const steps = [reconciled([]), waitingForSlot()];
+        expect(summary(report("wait", steps))).toBe(
+            "10:40 ⏸ nothing to launch: select: 1 no free slot · next 10:50",
+        );
+    });
+
+    it("keeps the step's line when the capacity data shows no full kind (design A9)", () => {
+        const none = {
+            ...capacity,
+            data: { grill: kind(0, 1), work: kind(1, 2), merge: kind(0, 2) },
+        };
+        const steps = [reconciled([]), none, waitingForSlot()];
+        expect(summary(report("wait", steps))).toBe(
+            "10:40 ⏸ nothing to launch: select: 1 no free slot · next 10:50",
+        );
+    });
+
     it("lists the merge kind last when it is full as well", () => {
         const all = {
             ...capacity,
