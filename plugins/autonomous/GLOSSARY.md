@@ -52,7 +52,7 @@ whether a task is an obsolete task or a drifted task before any work is spent
 on it. It always takes a quick look, and adds a full judgement when the task's
 last definition is older than a set number of days. It is not a stage: it has
 no label, slot or session of its own
-([ADR 0014](docs/adr/0014-obsolescence-is-checked-in-session-and-closed-only-in-the-grill.md)).
+([ADR 0015](docs/adr/0015-obsolescence-is-checked-in-session-and-closed-only-in-the-grill.md)).
 _Avoid_: relevance check, staleness check, revalidation, cancel stage
 
 **Quick look**:

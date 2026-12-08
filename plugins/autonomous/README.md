@@ -5438,10 +5438,10 @@ does not persist again.
 ### The obsolescence check in the grill
 
 The first section of the prompt is the [obsolescence
-check](GLOSSARY.md). ADR 0014 records why it is a phase of
+check](GLOSSARY.md). ADR 0015 records why it is a phase of
 the session and not a stage: it adds no stage, no label and no slot, and
 launches no session of its own (see
-[ADR 0014](docs/adr/0014-obsolescence-is-checked-in-session-and-closed-only-in-the-grill.md)).
+[ADR 0015](docs/adr/0015-obsolescence-is-checked-in-session-and-closed-only-in-the-grill.md)).
 
 The run reads three things in code at launch and puts them in the prompt:
 
@@ -5768,7 +5768,7 @@ check](GLOSSARY.md) of the grill, with the same last
 definition, age, quick look and full judgement, and the same rule that an
 outcome names its evidence (see
 [The obsolescence check in the grill](#the-obsolescence-check-in-the-grill) and
-[ADR 0014](docs/adr/0014-obsolescence-is-checked-in-session-and-closed-only-in-the-grill.md)).
+[ADR 0015](docs/adr/0015-obsolescence-is-checked-in-session-and-closed-only-in-the-grill.md)).
 Proposal never closes a task, whatever its autonomy.
 
 When the task still holds, the session prepares the proposal as usual. Its stage

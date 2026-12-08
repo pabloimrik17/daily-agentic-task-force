@@ -2,7 +2,7 @@
 
 ## Context
 
-See proposal.md for the motivation. The grill of 2026-12-03 settled the behaviour and ADR 0014 records the two hardest decisions. This document fits that behaviour to the code.
+See proposal.md for the motivation. The grill of 2026-12-03 settled the behaviour and ADR 0015 records the two hardest decisions. This document fits that behaviour to the code.
 
 What exists today:
 
@@ -38,7 +38,7 @@ What exists today:
 
 ### D1. The check is a phase of the two prompts, not a stage
 
-The check is a phase of the grill-me and proposal prompts, before their own work. No stage id, label, slot or selection rule changes. ADR 0014 lists the alternatives (a stage with a label, a session without a label, a tag) and why each was dropped. In grill-me, the check goes in a new first section, ahead of the inlined `grill-with-docs` body. In proposal, it is the first entry of the sections list passed to `openspecPrompt`.
+The check is a phase of the grill-me and proposal prompts, before their own work. No stage id, label, slot or selection rule changes. ADR 0015 lists the alternatives (a stage with a label, a session without a label, a tag) and why each was dropped. In grill-me, the check goes in a new first section, ahead of the inlined `grill-with-docs` body. In proposal, it is the first entry of the sections list passed to `openspecPrompt`.
 
 ### D2. What the run computes at launch
 

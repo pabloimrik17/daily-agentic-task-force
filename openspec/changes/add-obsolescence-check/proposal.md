@@ -4,7 +4,7 @@ Tasks wait in `grill-me` or `proposal` for weeks while the work moves on: on 202
 
 ## What Changes
 
-- Every grill and every proposal preparation opens with an **obsolescence check**, a phase of the same session, not a stage: no new label, slot or session ([ADR 0014](../../../plugins/autonomous/docs/adr/0014-obsolescence-is-checked-in-session-and-closed-only-in-the-grill.md)).
+- Every grill and every proposal preparation opens with an **obsolescence check**, a phase of the same session, not a stage: no new label, slot or session ([ADR 0015](../../../plugins/autonomous/docs/adr/0015-obsolescence-is-checked-in-session-and-closed-only-in-the-grill.md)).
     - A **quick look** on every task: is it already done, or covered by other work? Work before the last definition is ignored only when a grill set it; for a task never grilled, any work counts.
     - A **full judgement** when its last definition is older than `obsolescence.fullJudgementAfterDays` days (default 30): does it still fit where the work is going?
     - The run computes the task's last definition in code at launch: the date of its last grill's stage summary, or its creation date.
@@ -38,7 +38,7 @@ Non-goals: a bulk sweep of the backlog (Linear DOT-196); the check in any other 
     - A new close mode.
     - `label-triage/trackers/*`: the close by cancellation, comments that keep their creation time, and the task's creation time in all three trackers.
     - `args.ts`, `run.ts`, `config.ts` and `config.defaults.json`.
-- **Docs:** `plugins/autonomous/README.md`, `commands/run.md` and `config.example.json`. The glossary and ADR 0014 are already written.
+- **Docs:** `plugins/autonomous/README.md`, `commands/run.md` and `config.example.json`. The glossary and ADR 0015 are already written.
 - **Trackers:** new writes, all applied by a script: closing as cancelled, and moving a task from `proposal` back to `grill-me`.
 - **Archived:** `add-wrap-up-stage` merged to main on 2026-12-05. It renamed "The eight transitions" to "The nine transitions" and modified, among others, "Expected stage", "Persist mode" and "Persist preconditions". This change modifies none of those requirements.
 - **Release:** a minor `feat(autonomous)`. The new configuration is optional and has a shipped default.

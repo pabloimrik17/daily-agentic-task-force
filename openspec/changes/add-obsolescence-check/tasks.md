@@ -2,7 +2,7 @@
 
 ## 1. Baseline
 
-- [x] 1.1 Verify the starting point: `bun run test`, `bun run typecheck`, `bun run lint:fallow` and `bun run lint:markdownlint` pass before any code change. The branch must already hold the grill's documents: the glossary terms Obsolescence check, Quick look, Full judgement, Obsolete task, Drifted task, Cancellation, Last definition, Lagging stage label and Return to the grill, and ADR 0014. Verify by running the four commands and reading the two files.
+- [x] 1.1 Verify the starting point: `bun run test`, `bun run typecheck`, `bun run lint:fallow` and `bun run lint:markdownlint` pass before any code change. The branch must already hold the grill's documents: the glossary terms Obsolescence check, Quick look, Full judgement, Obsolete task, Drifted task, Cancellation, Last definition, Lagging stage label and Return to the grill, and ADR 0015. Verify by running the four commands and reading the two files.
 
 ## 2. Configuration
 
@@ -55,7 +55,7 @@
     - for a holding task, the one sentence on the check in the stage summary and the logbook entry.
 
     Verify with proposal prompt tests, one per scenario of "An obsolete or drifted task in proposal preparation", "A failed return ends blocked", "A holding task in proposal preparation" and "Only the grill closes a task".
-- [x] 8.3 Document the check in the README's grill-me and proposal stage sections, linking the glossary terms and ADR 0014. Verify that every README link resolves and that `bun run lint:markdownlint` passes.
+- [x] 8.3 Document the check in the README's grill-me and proposal stage sections, linking the glossary terms and ADR 0015. Verify that every README link resolves and that `bun run lint:markdownlint` passes.
 
 ## 9. Integration
 
