@@ -109,6 +109,12 @@ function argv(...args: string[]): string[] {
     return ["--autostart=false", "--color", "never", ...args];
 }
 
+// A call on a block carries `-s <id>`: Rex resolves a block id to the session that holds it, so
+// the call reaches the block whatever `REX_BLOCK` and `REX_SESSION` the runner inherited.
+function blockArgv(words: readonly string[], id: string, ...rest: string[]): string[] {
+    return argv(...words, "-s", id, ...rest);
+}
+
 function isGone(result: Result<unknown>): boolean {
     return !result.ok && NOT_FOUND.test(result.error);
 }
@@ -249,7 +255,7 @@ function newSession(exec: Exec, label: string, spec: SessionSpec): Promise<Resul
 }
 
 function inspect(exec: Exec, id: string): Promise<Result<void>> {
-    return run(exec, `rex block inspect ${id}`, argv("block", "inspect", id));
+    return run(exec, `rex block inspect ${id}`, blockArgv(["block", "inspect"], id, id));
 }
 
 async function open(exec: Exec, spec: SessionSpec): Promise<Result<{ id: string; group: string }>> {
@@ -345,7 +351,7 @@ function blockCall<T>(
     return runJson(
         exec,
         `rex block call -b ${id} ${method}`,
-        argv("block", "call", "-b", id, method),
+        blockArgv(["block", "call"], id, "-b", id, method),
         parse,
     );
 }
@@ -515,7 +521,7 @@ function lastLines(text: string, lines: number): string {
 }
 
 async function capture(exec: Exec, id: string, lines: number): Promise<Result<string>> {
-    const result = await exec(argv("capture", "-b", id, "--trim"));
+    const result = await exec(blockArgv(["capture"], id, "-b", id, "--trim"));
     return result.ok
         ? { ok: true, value: lastLines(result.stdout, lines) }
         : { ok: false, error: `rex capture -b ${id} --trim: ${result.error}` };
@@ -523,7 +529,7 @@ async function capture(exec: Exec, id: string, lines: number): Promise<Result<st
 
 // The block is alone in its tab, so the tab closes with it; never `rex kill`, never a session.
 async function remove(exec: Exec, id: string): Promise<Result<void>> {
-    const closed = await run(exec, `rex block close ${id}`, argv("block", "close", id));
+    const closed = await run(exec, `rex block close ${id}`, blockArgv(["block", "close"], id, id));
     return isGone(closed) ? { ok: true, value: undefined } : closed;
 }
 
