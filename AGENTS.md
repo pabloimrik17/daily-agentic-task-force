@@ -129,7 +129,8 @@ checked-out commit, on every pull request and every push to `main`.
 A Secret scan finding is cleared only in `.gitleaks.toml` or `.gitleaksignore`;
 an inline `gitleaks:allow` comment has no effect. A False positive goes in
 `.gitleaks.toml` as one `[[allowlists]]` entry: `targetRules` with the one rule
-that matched, a regex on the matched text, and a `description` that says why. A
+that matched, a regex on the captured value (or on the whole match, with
+`regexTarget = "match"`), and a `description` that says why. A
 path only narrows the regex, and needs `condition = "AND"` to do so. If you find
 a real credential, stop and report it to the owner; never record it as a False
 positive. `.gitleaksignore` takes only Revoked secrets: the commit fingerprint

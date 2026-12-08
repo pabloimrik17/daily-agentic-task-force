@@ -110,11 +110,11 @@ To record a False positive, add one `[[allowlists]]` entry to `.gitleaks.toml`:
 [[allowlists]]
 description = "<why the match is not a credential>"
 targetRules = ["<the rule the finding names>"]
-regexes = ['''<a regex on the matched text>''']
+regexes = ['''<a regex on the captured value>''']
 ```
 
 - `targetRules` holds the one rule that matched, so the entry cannot hide a match of another rule. If the scan then reports the same text under another rule, usually `generic-api-key`, add a second entry for that rule. Do not drop `targetRules`: the entry would then apply to every rule.
-- `regexes` describes the matched text, not a line or a commit, so the entry still holds after the code moves.
+- `regexes` is tested against the value the rule captured, not against the whole match, a line or a commit, so the entry still holds after the code moves. To anchor the regex on the text around the value, such as a field name, add `regexTarget = "match"`.
 - Add `paths` only to narrow the regex, and then add `condition = "AND"` too. Without it, gitleaks skips every match of that rule in those paths, whatever the regex says.
 
 A real credential that a hook stopped has not left your machine. If the pre-commit hook stopped it, remove it from the staged files and commit again. If the pre-push hook stopped it, remove it by amending or rebasing the unpushed commit, and push only then. Revoke it anyway if it was exposed anywhere else. Nothing is recorded.

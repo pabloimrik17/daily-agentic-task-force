@@ -94,8 +94,9 @@ All four commands carry `--ignore-gitleaks-allow`: both hooks, the CI step and t
 
 ```toml
 # Secret scan configuration. Keep [extend] useDefault = true: without it gitleaks loads no rules and reports nothing.
-# A False positive goes below as one [[allowlists]] entry: targetRules with the one rule, a regex on the matched text,
+# A False positive goes below as one [[allowlists]] entry: targetRules with the one rule, a regex on the captured value,
 # and a description that says why. A real credential never goes here: revoke it and record it in .gitleaksignore.
+# The regex is tested against the value the rule captured; regexTarget = "match" tests it against the whole match.
 # An entry that also names paths sets condition = "AND": without it the path alone skips every match of the rule.
 [extend]
 useDefault = true
@@ -111,7 +112,7 @@ useDefault = true
 
 - **Both exist with no exception in them**, as a record for the next person or agent of where an exception goes. Decided by the owner on 2026-12-08.
 - **`.gitleaks.toml` is never empty.** Once the file exists, gitleaks reads its rules from it alone, so `[extend] useDefault = true` is what keeps the default rules.
-- **A False positive is one `[[allowlists]]` entry**: `targetRules` with the one rule that misfired, `regexes` on the matched text (the default regex target), and a `description`. A pattern still matches after the code moves, and it cannot silence another rule. An entry keyed on a line or a commit is not used: it either breaks on the next edit or hides more than the one match. An entry may name a path to narrow its regex, never in place of the regex.
+- **A False positive is one `[[allowlists]]` entry**: `targetRules` with the one rule that misfired, `regexes` on the captured value (the default regex target; `regexTarget = "match"` tests the whole match), and a `description`. A pattern still matches after the code moves, and it cannot silence another rule. An entry keyed on a line or a commit is not used: it either breaks on the next edit or hides more than the one match. An entry may name a path to narrow its regex, never in place of the regex.
 - **A Revoked secret is the fingerprint gitleaks prints**, copied as printed, under its `# revoked` line. A fingerprint names one commit, so the same credential added in a new commit fails again.
 - gitleaks loads both files from the scanned directory, so no command needs `--config`.
 

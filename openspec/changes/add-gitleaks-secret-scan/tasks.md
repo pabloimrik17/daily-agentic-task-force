@@ -13,8 +13,9 @@ Two rules hold for every task:
 
     ```toml
     # Secret scan configuration. Keep [extend] useDefault = true: without it gitleaks loads no rules and reports nothing.
-    # A False positive goes below as one [[allowlists]] entry: targetRules with the one rule, a regex on the matched text,
+    # A False positive goes below as one [[allowlists]] entry: targetRules with the one rule, a regex on the captured value,
     # and a description that says why. A real credential never goes here: revoke it and record it in .gitleaksignore.
+    # The regex is tested against the value the rule captured; regexTarget = "match" tests it against the whole match.
     # An entry that also names paths sets condition = "AND": without it the path alone skips every match of the rule.
     [extend]
     useDefault = true
@@ -33,7 +34,7 @@ Two rules hold for every task:
     - after a second commit that adds a `gitleaks:allow` comment to that line, the scan still exits 1;
     - with the scratch clone's `.gitleaks.toml` replaced by a comment-only file, the scan exits 0 with "no leaks found" (this is why `useDefault = true` stays); restore the file and verify the scan exits 1 again;
     - with a `.gitleaksignore` line holding the printed fingerprint of the first commit, that finding is skipped and the second commit's finding remains.
-- [x] 1.4 Add a "Secret scan" part to `README.md`, after the manual osv-scanner scan: the by-hand command (the command of 1.1) with the same note about mise's auto-install; how to tell a False positive from a real credential; how to record a False positive (one `[[allowlists]]` entry in `.gitleaks.toml`: `targetRules`, a regex on the matched text, a `description`, and a path only to narrow the regex); what to do with a real credential (revoke and rotate it, record the printed commit fingerprint in `.gitleaksignore` under `# revoked YYYY-MM-DD: <provider, reason>`, remove it from the files in the same pull request, merge that pull request as a squash merge, never rewrite history); that an inline `gitleaks:allow` comment has no effect; and a link to the three terms in `GLOSSARY.md`. Verify that the documented command runs as written and that `bun run lint:markdownlint` and `bun run lint:oxfmt` pass.
+- [x] 1.4 Add a "Secret scan" part to `README.md`, after the manual osv-scanner scan: the by-hand command (the command of 1.1) with the same note about mise's auto-install; how to tell a False positive from a real credential; how to record a False positive (one `[[allowlists]]` entry in `.gitleaks.toml`: `targetRules`, a regex on the captured value, a `description`, and a path only to narrow the regex); what to do with a real credential (revoke and rotate it, record the printed commit fingerprint in `.gitleaksignore` under `# revoked YYYY-MM-DD: <provider, reason>`, remove it from the files in the same pull request, merge that pull request as a squash merge, never rewrite history); that an inline `gitleaks:allow` comment has no effect; and a link to the three terms in `GLOSSARY.md`. Verify that the documented command runs as written and that `bun run lint:markdownlint` and `bun run lint:oxfmt` pass.
 - [x] 1.5 Add the same rules to `AGENTS.md`, in "Commits", in a few sentences for agents: an inline allow comment has no effect; a False positive goes in `.gitleaks.toml` in the form of 1.4; an agent that finds a real credential stops and reports it to the owner, and never records it as a False positive; `.gitleaksignore` takes only Revoked secrets; a pull request that records one is merged as a squash merge, never as a rebase merge. Verify that `bun run lint:markdownlint` and `bun run lint:oxfmt` pass.
 
 ## 2. Hooks
