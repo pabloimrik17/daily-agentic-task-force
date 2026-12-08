@@ -3425,8 +3425,11 @@ nothing and exits 3, with the reason, when:
 - the attempt is unknown or not open, or its stage is not `grill-me`;
 - its task does not carry `grill-me`;
 - the task already has a close comment of this attempt with the other outcome,
-  so one attempt never records two outcomes;
-- a Linear team has no state of type canceled; the reason names the team.
+  so one attempt never records two outcomes.
+
+A Linear team with no state of type canceled is the exception: the comment is
+already on the task by then, so the mode exits 3 after leaving it, with the
+reason naming the team.
 
 The report names the attempt, the task, the comment (posted or already posted,
 and whether it was found) and the close (closed or already closed, and whether
