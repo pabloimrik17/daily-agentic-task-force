@@ -54,7 +54,7 @@ Agents are refused writes to hook files. For 2.1 and 2.2, the owner applies the 
 ## 4. Integration checks
 
 - [x] 4.1 `bun install --frozen-lockfile`, `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run typecheck`, `bun run test` and `openspec validate add-gitleaks-secret-scan --strict` exit 0 on the final commit, and `git diff --stat origin/main...HEAD` lists only the files of this change.
-- [ ] 4.2 On the pull request, every check is green on the final commit, and the pull request description records the results of 1.3, 2.1, 2.2 and 3.3 in words, with no token in it.
+- [x] 4.2 On the pull request, every check is green on the final commit, and the pull request description records the results of 1.3, 2.1, 2.2 and 3.3 in words, with no token in it.
 
 ## Workflow follow-up
 
