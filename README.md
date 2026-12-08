@@ -90,6 +90,8 @@ are applied. Exit 1 means advisories were found; CI decides whether they block. 
 
 gitleaks runs the Secret scan: over the staged changes in pre-commit, over the commits no remote has yet in pre-push, and in CI, where the `main` check scans the full history of the checked-out commit on every pull request and every push to `main`. A finding blocks the commit, the push or the check.
 
+The Secret scan does not read a merge commit with three or more parents: git prints no added lines for it, so a credential added only in that merge is not found.
+
 To run it by hand as CI runs it, over the full history of `HEAD`, run:
 
 ```bash

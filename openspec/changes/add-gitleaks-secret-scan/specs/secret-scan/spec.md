@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the Secret scan in CI, the check that fails a change when one of its commits adds text matching a credential pattern, and how False positives and Revoked secrets are recorded so the Secret scan skips them. The hook runs of the Secret scan are defined in `change-gates`; how gitleaks is pinned and installed is defined in `security-tooling`.
+Defines the Secret scan in CI, the check that fails a change when the change, or the history it builds on, adds text matching a credential pattern, and how False positives and Revoked secrets are recorded so the Secret scan skips them. The hook runs of the Secret scan are defined in `change-gates`; how gitleaks is pinned and installed is defined in `security-tooling`.
 
 ## ADDED Requirements
 

@@ -45,7 +45,7 @@ Any failing check SHALL abort the commit.
 
 Before a push leaves the machine, the pre-push hook SHALL run these checks in order:
 
-1. gitleaks over the commits on HEAD that no remote-tracking ref has yet, including the diffs of merge commits, ignoring inline `gitleaks:allow` comments.
+1. gitleaks over the commits on HEAD that no remote-tracking ref has yet, including the diffs of two-parent merge commits, ignoring inline `gitleaks:allow` comments.
 2. osv-scanner on the repository's lockfile (`bun.lock` here).
 3. knip.
 4. The repository typecheck.

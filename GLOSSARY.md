@@ -9,7 +9,7 @@ the repository itself.
 ### Secrets
 
 **Secret scan**:
-The check that fails a change when one of its commits adds text matching a credential pattern.
+The check that fails a change when the change, or the history it builds on, adds text matching a credential pattern.
 _Avoid_: leak check, gitleaks.
 
 **False positive**:
