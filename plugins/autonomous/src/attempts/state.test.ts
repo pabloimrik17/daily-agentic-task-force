@@ -1,4 +1,4 @@
-import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -235,6 +235,22 @@ describe("parseRecord: the launch kind", () => {
         await writeRecord(state, written);
 
         expect(await readRecord(recordPath(attemptDir(state, written.id)))).toEqual(written);
+    });
+});
+
+describe("writeRecord: the launch kind", () => {
+    const keysOnDisk = async (written: ReturnType<typeof record>): Promise<string[]> => {
+        await writeRecord(state, written);
+        const text = await readFile(recordPath(attemptDir(state, written.id)), "utf8");
+        return Object.keys(JSON.parse(text) as Record<string, unknown>);
+    };
+
+    it("Older record: writes a record with named null without the key", async () => {
+        expect(await keysOnDisk(record({ named: null }))).not.toContain("named");
+    });
+
+    it.each([true, false])("keeps named %s on disk", async (value) => {
+        expect(await keysOnDisk(record({ named: value }))).toContain("named");
     });
 });
 

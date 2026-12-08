@@ -124,8 +124,11 @@ export async function writeJsonAtomic(file: string, value: unknown): Promise<voi
     }
 }
 
+// A record with no recorded launch kind (null) is written without the key, so a record an older
+// version wrote keeps the shape that version can read back.
 export async function writeRecord(state: string, record: AttemptRecord): Promise<void> {
-    await writeJsonAtomic(recordPath(attemptDir(state, record.id)), record);
+    const { named, ...rest } = record;
+    await writeJsonAtomic(recordPath(attemptDir(state, record.id)), named === null ? rest : record);
 }
 
 function nullable<T>(
