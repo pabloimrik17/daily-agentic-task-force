@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Fails a pull request or a push to `main` when the repository's history contains text that matches a credential pattern, and records false positives and revoked secrets so the scan skips them. The hook runs of the scan are defined in `change-gates`; how gitleaks is pinned and installed is defined in `security-tooling`.
+Defines the Secret scan in CI, the check that fails a change when the change, or the history it builds on, adds text matching a credential pattern, and how False positives and Revoked secrets are recorded so the Secret scan skips them. The hook runs of the Secret scan are defined in `change-gates`; how gitleaks is pinned and installed is defined in `security-tooling`.
 
 ## Requirements
 
