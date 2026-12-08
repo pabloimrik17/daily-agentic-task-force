@@ -4,7 +4,7 @@ Tasks wait in `grill-me` or `proposal` for weeks while the work moves on: on 202
 
 ## What Changes
 
-- Every grill and every proposal preparation opens with an **obsolescence check**, a phase of the same session, not a stage: no new label, slot or session ([ADR 0015](../../../plugins/autonomous/docs/adr/0015-obsolescence-is-checked-in-session-and-closed-only-in-the-grill.md)).
+- Every grill and every proposal preparation opens with an **obsolescence check**, a phase of the same session, not a stage: no new label, slot or session ([ADR 0015](../../../../plugins/autonomous/docs/adr/0015-obsolescence-is-checked-in-session-and-closed-only-in-the-grill.md)).
     - A **quick look** on every task: is it already done, or covered by other work? Work before the last definition is ignored only when a grill set it; for a task never grilled, any work counts.
     - A **full judgement** when its last definition is older than `obsolescence.fullJudgementAfterDays` days (default 30): does it still fit where the work is going?
     - The run computes the task's last definition in code at launch: the date of its last grill's stage summary, or its creation date.
