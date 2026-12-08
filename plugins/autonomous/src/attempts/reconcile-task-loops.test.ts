@@ -200,7 +200,7 @@ describe("reconcile: which attempts it takes", () => {
         expect(data.named).toEqual([FOLLOWED]);
     });
 
-    it("Named attempt taken by an iteration of its task loop: in named, sorted", async () => {
+    it("Named attempt taken by an iteration of its task loop: in named, in record order", async () => {
         await taskLoop("linear:DOT-120");
         await given(
             attemptOf(FOLLOWED, { named: true }),

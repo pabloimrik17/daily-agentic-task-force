@@ -298,7 +298,7 @@ describe("reconcile: the named attempts it hands to capacity", () => {
         expect(result.data.named).toEqual([ID]);
     });
 
-    it("lists the named ids sorted, and leaves out launches that were not named", async () => {
+    it("lists the named ids in record order, and leaves out launches that were not named", async () => {
         await given(
             record({ named: true }),
             other({ named: true }),
@@ -306,7 +306,7 @@ describe("reconcile: the named attempts it hands to capacity", () => {
         );
         const result = await reconcileStep.run(context({ sessions: idle(), trackers: linear([]) }));
 
-        expect(result.data.named).toEqual([ID, OTHER_ID].sort());
+        expect(result.data.named).toEqual([ID, OTHER_ID]);
     });
 
     it("Legacy record taken: named is absent", async () => {

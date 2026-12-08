@@ -94,7 +94,7 @@ export interface ReconcileData {
     // Design D10 of add-task-loop: the open attempts this run left to another runner. `capacity`
     // counts those not in `named` and lists the named ones apart.
     leftOpen?: AttemptId[];
-    // Design D2 of named-launches-occupy-no-slot: the sorted ids of the records, taken or left
+    // Design D2 of named-launches-occupy-no-slot: the ids, in record order, of the records, taken or left
     // open, that hold their task when read and whose launch was named. Absent when there is none.
     named?: AttemptId[];
 }
@@ -201,8 +201,7 @@ function carriedIds(
 ): Pick<ReconcileData, "leftOpen" | "named"> {
     const named = records
         .filter((record) => record.named === true && holdsTask(record))
-        .map(({ id }) => id)
-        .sort();
+        .map(({ id }) => id);
     return {
         ...(leftOpen.length === 0 ? {} : { leftOpen: [...leftOpen] }),
         ...(named.length === 0 ? {} : { named }),
