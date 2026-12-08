@@ -4668,7 +4668,7 @@ A person releases a stuck task by removing what excludes it:
   runs
   `git fetch origin +refs/heads/<default branch>:refs/remotes/origin/<default branch>`,
   which needs the network and updates `origin/<default branch>`. A task with no
-  branch and no workspace does not lag.
+  branch, no workspace and no ready or merged pull request does not lag.
 - **Unreadable prerequisites:** fix the read the reason names (a tracker, `gh`,
   git, a file). The task comes back by itself in the next iteration.
 - **Retained attempt:** discard it with `--apply --discard` (see
