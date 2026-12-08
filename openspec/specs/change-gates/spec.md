@@ -25,6 +25,11 @@ Any failing check SHALL abort the commit.
 - **WHEN** a contributor stages a file containing a token that matches a gitleaks rule and commits
 - **THEN** the commit is aborted, and the report names the file and rule without printing the secret value
 
+#### Scenario: Staged secret with an inline allow comment
+
+- **WHEN** a contributor stages a line that holds a token matching a gitleaks rule and a `gitleaks:allow` comment, and commits
+- **THEN** the commit is aborted, as it is without the comment
+
 #### Scenario: Staged workflow with a finding
 
 - **WHEN** a contributor stages a workflow file that actionlint or zizmor reports a finding for and commits
@@ -67,7 +72,7 @@ The pre-commit hook SHALL validate the current branch name against `validate-bra
 
 Before a push leaves the machine, the pre-push hook SHALL run these checks in order:
 
-1. gitleaks over the commits on HEAD that no remote-tracking ref has yet, including the diffs of merge commits.
+1. gitleaks over the commits on HEAD that no remote-tracking ref has yet, including the diffs of two-parent merge commits.
 2. osv-scanner on the repository's lockfile (`bun.lock` here).
 3. knip.
 4. The repository typecheck.
@@ -79,6 +84,11 @@ The checks look at HEAD and the working tree, not at the refs being pushed; CI c
 
 - **WHEN** a commit being pushed adds a token that matches a gitleaks rule, for example a commit made with `--no-verify`
 - **THEN** the push is aborted, and the report names the commit and rule without printing the secret value
+
+#### Scenario: Pushed secret with an inline allow comment
+
+- **WHEN** a commit being pushed adds a line that holds a token matching a gitleaks rule and a `gitleaks:allow` comment
+- **THEN** the push is aborted, as it is without the comment
 
 #### Scenario: New branch
 

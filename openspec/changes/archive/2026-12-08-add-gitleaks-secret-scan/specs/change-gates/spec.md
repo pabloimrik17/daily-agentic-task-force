@@ -11,7 +11,7 @@ The pre-commit hook SHALL check only what is staged:
 - Run markdownlint on staged Markdown files.
 - Run the Renovate validator when `renovate.json` is staged.
 - Run `fallow audit` when a file fallow analyses is staged.
-- Run gitleaks over the staged changes, ignoring inline `gitleaks:allow` comments.
+- Run gitleaks over the staged changes.
 - Run zizmor and actionlint when a workflow file under `.github/workflows/` is staged.
 
 Any failing check SHALL abort the commit.
@@ -45,7 +45,7 @@ Any failing check SHALL abort the commit.
 
 Before a push leaves the machine, the pre-push hook SHALL run these checks in order:
 
-1. gitleaks over the commits on HEAD that no remote-tracking ref has yet, including the diffs of two-parent merge commits, ignoring inline `gitleaks:allow` comments.
+1. gitleaks over the commits on HEAD that no remote-tracking ref has yet, including the diffs of two-parent merge commits.
 2. osv-scanner on the repository's lockfile (`bun.lock` here).
 3. knip.
 4. The repository typecheck.
