@@ -1697,6 +1697,11 @@ The run SHALL accept `--session-manager <rex|aoe>`, with or without `--task`, wh
 - **WHEN** an earlier return added `grill-me` and failed to remove `proposal`, and return mode runs again for the same attempt
 - **THEN** `proposal` is removed, the task carries `grill-me` only as its stage label, and the process exits with code 0
 
+#### Scenario: Transition record cannot be written
+
+- **WHEN** the run is invoked with `--apply --return linear:DOT-121:proposal:1`, the labels move, and writing the attempt's `transition.json` fails
+- **THEN** DOT-121 carries `grill-me` and no `proposal`, the report lists the failure among its reasons, and the process exits with code 0
+
 #### Scenario: Return with another mode
 
 - **WHEN** the run is invoked with `--apply --return linear:DOT-121:proposal:1 --transition linear:DOT-121`
