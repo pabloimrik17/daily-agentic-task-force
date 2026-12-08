@@ -6,6 +6,9 @@ is full, it launches nothing and waits. A launch a person asks for with
 `/autonomous:run` is never refused for capacity, and it still occupies its
 slot, so the loop waits until that attempt is finalised or discarded.
 
+[ADR 0015](0015-named-launches-occupy-no-slot.md) replaces this in part: an
+attempt of a named launch, given its task with `--task`, occupies no slot.
+
 ## Considered Options
 
 - **Apply the limits to every command.** Rejected: a person who asks for a
