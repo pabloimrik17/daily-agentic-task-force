@@ -32,7 +32,8 @@ None.
 
 ## Impact
 
-- Changed files: `.github/workflows/release-please.yml`, `scripts/validate-marketplace.ts`, `scripts/validate-marketplace.test.ts`, `bun.lock`, `AGENTS.md`.
+- Changed files: `.github/workflows/release-please.yml`, `scripts/validate-marketplace.ts`, `scripts/validate-marketplace.test.ts`, `AGENTS.md`, `README.md`.
+- `bun.lock` is not changed by this branch: the drift fix landed on main first in 156d400 and the branch merged it (design.md, "Implementation deviations" 1).
 - The release workflow gains a job with `contents: write` that pushes to the release PR branch. Its job permissions are narrowed per job.
 - Each update of the release PR shows a failing `main` check on release-please's own commit until the sync commit lands, usually within a minute (design.md R2).
 - No new dependency, no new action beyond `actions/checkout` and `oven-sh/setup-bun`, which the repository already pins.
