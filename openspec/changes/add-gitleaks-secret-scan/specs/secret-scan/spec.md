@@ -89,7 +89,7 @@ Every Secret scan command SHALL pass `--ignore-gitleaks-allow`: the pre-commit h
 
 ### Requirement: A False positive is recorded as a rule-scoped pattern
 
-A False positive SHALL be recorded in `.gitleaks.toml` as one `[[allowlists]]` entry: `targetRules` naming the one rule that matched, a regex on the matched text, and a `description` stating why it is not a credential. A False positive SHALL NOT be recorded as a fingerprint, as an inline comment, or keyed on a line or a commit. An entry MAY name a path to narrow its regex, and SHALL NOT name a path in place of the regex.
+A False positive SHALL be recorded in `.gitleaks.toml` as one `[[allowlists]]` entry: `targetRules` naming the one rule that matched, a regex on the matched text, and a `description` stating why it is not a credential. A False positive SHALL NOT be recorded as a fingerprint, as an inline comment, or keyed on a line or a commit.
 
 #### Scenario: Recorded False positive moves
 
@@ -105,6 +105,15 @@ A False positive SHALL be recorded in `.gitleaks.toml` as one `[[allowlists]]` e
 
 - **WHEN** another rule matches the text a recorded False positive describes
 - **THEN** the Secret scan still finds that match, because the entry names one rule
+
+### Requirement: A path in a False positive entry narrows the regex
+
+An entry MAY name a path to narrow its regex, and SHALL NOT name a path in place of the regex. An entry that names a path SHALL set `condition = "AND"`, because without it gitleaks skips every match of the rule in that path.
+
+#### Scenario: Path narrows the regex
+
+- **WHEN** an entry names a path and a regex with `condition = "AND"`, and the file at that path holds a second match of the same rule that the regex does not match
+- **THEN** the Secret scan still reports the second match
 
 ### Requirement: A real credential is revoked and recorded as a Revoked secret
 
