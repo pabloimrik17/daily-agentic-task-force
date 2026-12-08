@@ -22,7 +22,12 @@ import {
     resultPath,
     stageSummaryPath,
 } from "../../attempts/state.ts";
-import { fakeSessions, fakeWorkspace, tempState } from "../../attempts/test-fixtures.ts";
+import {
+    fakeSessions,
+    fakeWorkspace,
+    resolverOf,
+    tempState,
+} from "../../attempts/test-fixtures.ts";
 import type { ContextReader, TaskContext } from "../../context/types.ts";
 import type { Exec } from "../../exec.ts";
 import { config, task, trackers } from "../../label-triage/test-fixtures.ts";
@@ -405,10 +410,13 @@ describe("launch: a proposal unit", () => {
         const specs: SessionSpec[] = [];
         const sessions = fakeSessions({
             calls,
-            listGroups: () => Promise.resolve({ ok: true, value: ["Dotfiles"] }),
+            placement: () => Promise.resolve({ ok: true, value: "Dotfiles" }),
             create: (spec) => {
                 specs.push(spec);
-                return Promise.resolve({ ok: true, value: { id: "5f0c1d2e3a4b5c6d" } });
+                return Promise.resolve({
+                    ok: true,
+                    value: { id: "5f0c1d2e3a4b5c6d", group: "Dotfiles" },
+                });
             },
             start: () => Promise.resolve({ ok: true, value: undefined }),
         });
@@ -432,7 +440,7 @@ describe("launch: a proposal unit", () => {
             io: {
                 ...base.io,
                 trackers: () => trackers(calls, { linear: [TASK] }),
-                sessions: () => sessions,
+                sessions: () => resolverOf(sessions),
                 workspace: () => workspace,
                 naming,
                 context: () => ({

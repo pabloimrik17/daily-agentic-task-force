@@ -1,5 +1,5 @@
 {
-    "sessions": { "tool": "claude", "profile": null, "binary": null },
+    "sessions": { "tool": "claude", "manager": "rex", "profile": null, "binary": null },
     "workspace": { "root": "~/WebstormProjects" },
     "naming": { "model": "haiku", "effort": "low" },
     "runner": {

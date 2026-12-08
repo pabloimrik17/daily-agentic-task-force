@@ -1,6 +1,6 @@
 ---
 description: Run the autonomous loop's reconcile, gate, label triage, select and launch steps, or launch a supplied task, or discard an attempt, or bootstrap the label contract, or hand off the transition question of a task in grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up or ready-to-merge (for ready-to-merge, the merge question), or move an AFK task in proposal, implement, verify, code-review, qa, external-review or wrap-up, or save a grill-me, proposal, implementation, verification, code review, QA, external review or wrap-up attempt's stage summary, and a grill's definition, to its task, or open the pull request of an attempt's branch, or publish an attempt's logbook entry, or publish a code review, QA, external review or wrap-up attempt's findings as threads on its pull request, or publish a QA or wrap-up attempt's QA comment, with its evidence, on its pull request, or return a proposal attempt's task to grill-me, or close a grill-me attempt's task as done or cancelled, or list the questions of the tasks marked `triage-me`, report the outcome, and ask the user the questions the run hands off
-argument-hint: "[--task <source>:<id> [--stage <stage>]] [--force] [--json] [--apply] [--no-handoff] | --apply --discard <attempt> [--release-workspace] [--json] | --bootstrap-labels [--json] | --triage-questions [--json] | --apply --transition <source>:<task> [--from <stage>] [--json] | --apply --persist <attempt> [--json] | --apply --pull-request <attempt> [--title <title>] [--json] | --apply --log <attempt> [--json] | --apply --publish <attempt> [--json] | --apply --qa-comment <attempt> [--json] | --apply --return <attempt> [--json] | --apply --close <attempt> --as done|cancelled --reason <text> [--link <ref>] [--json]"
+argument-hint: "[--task <source>:<id> [--stage <stage>]] [--force] [--json] [--apply] [--no-handoff] [--session-manager <rex|aoe>] | --apply --discard <attempt> [--release-workspace] [--json] | --bootstrap-labels [--json] | --triage-questions [--json] | --apply --transition <source>:<task> [--from <stage>] [--json] | --apply --persist <attempt> [--json] | --apply --pull-request <attempt> [--title <title>] [--json] | --apply --log <attempt> [--json] | --apply --publish <attempt> [--json] | --apply --qa-comment <attempt> [--json] | --apply --return <attempt> [--json] | --apply --close <attempt> --as done|cancelled --reason <text> [--link <ref>] [--json]"
 allowed-tools: Bash(bun:*)
 ---
 
@@ -9,6 +9,10 @@ allowed-tools: Bash(bun:*)
 The plugin has two commands. `/autonomous:run` does one run and asks the user
 the questions it hands off; `/autonomous:loop` repeats iterations at an
 interval under the slot limits and relays only their notices.
+
+`--session-manager <rex|aoe>` selects the session manager of the sessions this
+run launches, over the user's file; attempts already open keep theirs. It is a
+usage error in every mode that launches nothing, such as `--discard`.
 
 Every decision is made by the script; this
 command only runs it, relays what it prints, and asks the user the questions

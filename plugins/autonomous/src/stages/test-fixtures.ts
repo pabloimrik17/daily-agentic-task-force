@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { expect, onTestFinished } from "vitest";
 
 import { ATTEMPT_SCHEMA, type AttemptId, type AttemptRecord } from "../attempts/record.ts";
-import { fakeSessions, fakeWorkspace } from "../attempts/test-fixtures.ts";
+import { fakeSessions, fakeWorkspace, resolverOf } from "../attempts/test-fixtures.ts";
 import { emptyContext } from "../context/shared.ts";
 import type { ContextReader } from "../context/types.ts";
 import { type Exec, toExecResult } from "../exec.ts";
@@ -367,15 +367,20 @@ export function selectedLaunch(setup: SelectedLaunch): RunContext {
             ...base.io,
             trackers: () => trackers(calls, { linear: [task] }),
             sessions: () =>
-                fakeSessions({
-                    calls,
-                    listGroups: () => Promise.resolve({ ok: true, value: ["Dotfiles"] }),
-                    create: (spec) => {
-                        specs.push(spec);
-                        return Promise.resolve({ ok: true, value: { id: "5f0c1d2e3a4b5c6d" } });
-                    },
-                    start: () => Promise.resolve({ ok: true, value: undefined }),
-                }),
+                resolverOf(
+                    fakeSessions({
+                        calls,
+                        placement: () => Promise.resolve({ ok: true, value: "Dotfiles" }),
+                        create: (spec) => {
+                            specs.push(spec);
+                            return Promise.resolve({
+                                ok: true,
+                                value: { id: "5f0c1d2e3a4b5c6d", group: "Dotfiles" },
+                            });
+                        },
+                        start: () => Promise.resolve({ ok: true, value: undefined }),
+                    }),
+                ),
             workspace: () =>
                 fakeWorkspace({
                     prepare: () =>

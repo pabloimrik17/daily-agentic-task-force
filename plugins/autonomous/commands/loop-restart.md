@@ -1,6 +1,6 @@
 ---
 description: Restart the autonomous loop, or with --task the task loop of that task, on the installed version with its recorded flags, after checking for a new version and, unless --no-handoff, asking the questions of the tasks marked triage-me, then show its notices
-argument-hint: "[--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>] [--task <source>:<id>] [--no-handoff] [--next <m>]"
+argument-hint: "[--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>] [--session-manager <rex|aoe>] [--task <source>:<id>] [--no-handoff] [--next <m>]"
 allowed-tools: Bash(bun:*), Skill(autonomous:loop-restart)
 ---
 
@@ -14,6 +14,10 @@ typed, because GitHub ids contain `#`. Every decision is made by the script. `--
 command and are never passed to the script: `--no-handoff` asks nothing, and
 `--next <m>` is the count of notices the relay that runs it has shown. The
 loop's process never asks.
+
+`--session-manager <rex|aoe>` selects the session manager of the sessions the
+restarted loop launches, over the user's file; attempts already open keep
+theirs. It is a usage error in the other modes.
 
 ## Steps
 

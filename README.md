@@ -83,6 +83,8 @@ To scan the lockfile by hand, run:
 mise x -- osv-scanner scan source -L bun.lock --config osv-scanner.toml
 ```
 
+If you have turned mise's auto-install off, run `mise install` first; otherwise `mise x` runs whichever `osv-scanner` is on your PATH.
+
 Exit 0 means no advisories remain after the acceptances in `osv-scanner.toml`
 are applied. Exit 1 means advisories were found; CI decides whether they block. Any other exit is a scan error.
 

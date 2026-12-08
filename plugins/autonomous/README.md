@@ -168,8 +168,19 @@ records why a task for after the merge stays an ordinary checkbox.
   [Implementation prerequisites](#implementation-prerequisites),
   [Verification prerequisites](#verification-prerequisites) and
   [Code review prerequisites](#code-review-prerequisites)).
-- `aoe` (Agent of Empires) on `PATH`, verified against 1.14.0. It creates,
-  observes and removes the managed sessions.
+- `rex` on `PATH`, verified against Rex 1.0.1 (API revision 31), when the
+  session manager is Rex, the default. It creates, observes and removes the
+  managed sessions. The Rex server must already be running before the runner
+  launches or observes Rex attempts: the runner never starts one. See
+  [Session managers](#session-managers).
+  [The state in Rex](#the-state-in-rex) is read from the program status the agent
+  reports, verified with Claude Code 2.1.337 and Codex 0.173.0; an agent that
+  reports none keeps the attempt busy while its session is open.
+- `aoe` (Agent of Empires) on `PATH`, verified against 1.14.0, only for a user
+  who keeps `"manager": "aoe"`, runs with `--session-manager aoe`, or still has
+  attempts opened in it. It does the same for the sessions of that manager.
+- With Rex, Claude Code must already trust the workspace root: see
+  [Trust of the workspace](#trust-of-the-workspace).
 - `wt` (worktrunk) on `PATH`, verified against 0.77.0. It prepares and releases the workspaces.
 - The QA tools, optional, and checked by the QA session itself once its QA plan
   says which it needs; they never fail the stage's prerequisites (see [QA
@@ -181,9 +192,9 @@ records why a task for after the merge stays an ordinary checkbox.
     declared: ffmpeg, ImageMagick, Hurl, a terminal recorder and agent-device. The
     QA session installs none of them.
 
-`aoe` and `wt` are needed only when a run reaches `reconcile` with attempts to
-observe, or `launch` with something to launch. With no attempt on disk and
-nothing selected, neither is called.
+The session manager and `wt` are needed only when a run reaches `reconcile`
+with attempts to observe, or `launch` with something to launch. With no attempt
+on disk and nothing selected, none of them is called.
 
 Every CLI's output is validated by hand; there are still no runtime
 dependencies. Each call is bounded by a 120 s timeout, except the LLM
@@ -198,8 +209,8 @@ adding the Linear CLI there is tracked as DOT-82 sub-issue 7.
 ## Usage
 
 ```text
-/autonomous:run [--force] [--json] [--apply] [--no-handoff]
-/autonomous:run --task <source>:<id> [--stage <stage>] [--force] [--json] [--apply] [--no-handoff]
+/autonomous:run [--force] [--json] [--apply] [--no-handoff] [--session-manager <rex|aoe>]
+/autonomous:run --task <source>:<id> [--stage <stage>] [--force] [--json] [--apply] [--no-handoff] [--session-manager <rex|aoe>]
 /autonomous:run --bootstrap-labels [--json]
 /autonomous:run --triage-questions [--task <source>:<id>] [--json]
 /autonomous:run --apply --answer <id>=<value>[,<value>]... [--json]
@@ -212,12 +223,12 @@ adding the Linear CLI there is tracked as DOT-82 sub-issue 7.
 /autonomous:run --apply --qa-comment <attempt-id> [--json]
 /autonomous:run --apply --return <attempt-id> [--json]
 /autonomous:run --apply --close <attempt-id> --as done|cancelled --reason <text> [--link <ref>] [--json]
-/autonomous:loop [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>]
-/autonomous:loop --task <source>:<id> [--apply] [--force] [--json] [--interval <minutes>]
+/autonomous:loop [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>] [--session-manager <rex|aoe>]
+/autonomous:loop --task <source>:<id> [--apply] [--force] [--json] [--interval <minutes>] [--session-manager <rex|aoe>]
 /autonomous:loop-stop [--task <source>:<id>]
-/autonomous:loop-restart [--no-handoff] [--next <m>] [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>] [--task <source>:<id>]
+/autonomous:loop-restart [--no-handoff] [--next <m>] [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>] [--session-manager <rex|aoe>] [--task <source>:<id>]
 bun src/run.ts --update-check [--apply] [--accept-hold <id>[,<id>]...] [--json]
-bun src/run.ts --restart-loop [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>] [--task <source>:<id>]
+bun src/run.ts --restart-loop [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>] [--session-manager <rex|aoe>] [--task <source>:<id>]
 bun src/run.ts --stop-loop [--task <source>:<id>]
 bun src/run.ts --notices <n> [--task <source>:<id>]
 ```
@@ -252,15 +263,16 @@ step runner.
 | `--reason <text>`                   | With `--close`, the reason the comment gives. Requires `--close`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `--link <ref>`                      | With `--close`, the pull request, commit or task the comment links. Required for `--as done`, optional for `--as cancelled`. Requires `--close`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `--persist <attempt-id>`            | [Persist mode](#persist-mode): save the definition and the stage summary of that open grill-me attempt, or the stage summary of that open proposal, implementation, verification, code review, QA or external review attempt, to its task and write the receipt, running no step. `<attempt-id>` is `<source>:<task>:<stage>:<n>`. Requires `--apply`. Only combines with `--apply` and `--json`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `--loop`                            | Run an iteration of the loop, where the [slot limits](#slots-and-the-capacity-step) bind. Only combines with `--apply`, `--force`, `--json`, `--grills`, `--parallel`, `--interval` and `--task`. With `--task` it runs an iteration of a [task loop](#the-task-loop), and only `--apply`, `--force`, `--json` and `--interval` combine with it. Not combined with `--no-handoff`, `--bootstrap-labels`, `--answer`, `--stage`, `--discard`, `--release-workspace`, `--transition`, `--persist`, `--pull-request`, `--title`, `--log`, `--notices` or `--stop-loop`                                                                                                                                                                                                                                                                                                  |
+| `--loop`                            | Run an iteration of the loop, where the [slot limits](#slots-and-the-capacity-step) bind. Only combines with `--apply`, `--force`, `--json`, `--grills`, `--parallel`, `--interval`, `--session-manager` and `--task`. With `--task` it runs an iteration of a [task loop](#the-task-loop), and only `--apply`, `--force`, `--json`, `--interval` and `--session-manager` combine with it. Not combined with `--no-handoff`, `--bootstrap-labels`, `--answer`, `--stage`, `--discard`, `--release-workspace`, `--transition`, `--persist`, `--pull-request`, `--title`, `--log`, `--notices` or `--stop-loop`                                                                                                                                                                                                                                                        |
 | `--grills <n>`                      | The limit of grill slots for this loop, an integer of 0 or more. Replaces `runner.grills`. Requires `--loop` or `--restart-loop`. Not combined with `--task`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `--parallel <n>`                    | The limit of work slots for this loop, an integer of 0 or more. Replaces `runner.parallel`. Requires `--loop` or `--restart-loop`. Not combined with `--task`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `--interval <minutes>`              | The time between two iterations, an integer of 1 or more. Replaces `runner.intervalMinutes`. Requires `--loop` or `--restart-loop`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `--session-manager <rex\|aoe>`      | The [session manager](#session-managers) of the session the run launches, over `sessions.manager` of the user's file. Valid only with the run, `--task`, `--loop` and `--restart-loop`; with `--restart-loop` it replaces the recorded one. It changes nothing for the attempts already open: each stays with the manager that launched it. Any other value, and the flag in any other mode, is a usage error (exit 1). Given once                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `--notices <n>`                     | The count of notices already shown, an integer of 0 or more. Only combines with `--task`, which selects the notices of that [task loop](#the-task-loop). Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `--stop-loop`                       | Stop the live loop: send its process one termination signal and wait up to 10 seconds. Only combines with `--task`, which stops only that [task loop](#the-task-loop). Run by `/autonomous:loop-stop`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `--update-check`                    | [The update check](#the-update-check) as a mode of its own: run one check, print its outcome line, then `root:` and a directory, and exit with 0 whatever the outcome. Only combines with `--apply`, `--json` and `--accept-hold`. Run by `/autonomous:loop --apply` and `/autonomous:loop-restart`. Turned off by `runner.updateCheckMinutes: 0`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `--accept-hold <id>[,<id>]...`      | With `--update-check`, accept the [update holds](#update-holds) with those ids that are pending, and record them in the state directory. Requires `--update-check` and `--apply`. Given once, with no empty id. A command passes it only on a person's answer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `--restart-loop`                    | [Restart the live loop](#restarting-it) on the installed version, with the arguments it recorded. Only combines with `--apply`, `--force`, `--json`, `--grills`, `--parallel`, `--interval` and `--task`; each of those given replaces the recorded one, and `--task` restarts only that [task loop](#the-task-loop). Run by `/autonomous:loop-restart`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `--restart-loop`                    | [Restart the live loop](#restarting-it) on the installed version, with the arguments it recorded. Only combines with `--apply`, `--force`, `--json`, `--grills`, `--parallel`, `--interval`, `--session-manager` and `--task`; each of those given replaces the recorded one, and `--task` restarts only that [task loop](#the-task-loop). Run by `/autonomous:loop-restart`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 The script can also be run directly, which is what a shell should branch on:
 
@@ -857,14 +869,14 @@ bun plugins/autonomous/src/run.ts --notices 0
 In the state directory (`$AUTONOMOUS_STATE`, else `$XDG_STATE_HOME/autonomous`,
 else `~/.local/state/autonomous`):
 
-| File             | Content                                                                                                                                                                                                                                                                                                                                                                                       |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `loop.lock`      | The loop's pid and start time, held from start to end                                                                                                                                                                                                                                                                                                                                         |
-| `loop.log`       | The report of every iteration with its start time, as text or, with `--json`, JSON; the only full report                                                                                                                                                                                                                                                                                      |
-| `loop.log.1`     | The log of the previous loop; a new loop renames the log to it, so the log is bounded to two loops                                                                                                                                                                                                                                                                                            |
-| `loop.notices`   | The notices of the current loop, one per line; emptied when a loop starts                                                                                                                                                                                                                                                                                                                     |
-| `loop.args.json` | The arguments the live loop was started with and the plugin directory it runs from, as `{"args": [...], "root": "<directory>"}`: the flags after `--loop`, among `--apply`, `--force`, `--json`, `--grills`, `--parallel` and `--interval`. Written when the loop takes its lock, replacing an earlier loop's; read only by `--restart-loop`. A task loop also records `--task <source>:<id>` |
-| `loop.stuck`     | Every stuck task the loop has met, of any scope, one line per task with its exclusion and reason, and the tasks whose prerequisites could not be read once (`unreadable-once`); only stuck machine-scope ones are told; emptied when a loop starts                                                                                                                                            |
+| File             | Content                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `loop.lock`      | The loop's pid and start time, held from start to end                                                                                                                                                                                                                                                                                                                                                              |
+| `loop.log`       | The report of every iteration with its start time, as text or, with `--json`, JSON; the only full report                                                                                                                                                                                                                                                                                                           |
+| `loop.log.1`     | The log of the previous loop; a new loop renames the log to it, so the log is bounded to two loops                                                                                                                                                                                                                                                                                                                 |
+| `loop.notices`   | The notices of the current loop, one per line; emptied when a loop starts                                                                                                                                                                                                                                                                                                                                          |
+| `loop.args.json` | The arguments the live loop was started with and the plugin directory it runs from, as `{"args": [...], "root": "<directory>"}`: the flags after `--loop`, among `--apply`, `--force`, `--json`, `--grills`, `--parallel`, `--interval` and `--session-manager`. Written when the loop takes its lock, replacing an earlier loop's; read only by `--restart-loop`. A task loop also records `--task <source>:<id>` |
+| `loop.stuck`     | Every stuck task the loop has met, of any scope, one line per task with its exclusion and reason, and the tasks whose prerequisites could not be read once (`unreadable-once`); only stuck machine-scope ones are told; emptied when a loop starts                                                                                                                                                                 |
 
 ### Stopping it
 
@@ -923,7 +935,8 @@ From any session:
 It stops the live loop between two iterations and starts it again from the
 installed version, with the arguments the loop recorded in `loop.args.json`. A
 flag given to the command replaces that flag's recorded value, and a restarted
-loop always runs with `--apply`. It never starts a loop when none is alive. The
+loop always runs with `--apply`. A recorded `--session-manager` is kept unless
+the command is given another. It never starts a loop when none is alive. The
 command does these in order:
 
 1. It runs `--update-check --apply --json` and shows its line. When the check
@@ -1020,8 +1033,8 @@ the task loop's notices with `--notices <n> --task <source>:<id>`, shows them
 and stops after its stop line. It reads the task from the arguments as typed and
 passes it verbatim in single quotes, because GitHub ids contain `#`.
 
-With `--task`, `--loop` combines only with `--apply`, `--force`, `--json` and
-`--interval`. `--grills` and `--parallel` with `--task`, and `--stage` with
+With `--task`, `--loop` combines only with `--apply`, `--force`, `--json`,
+`--interval` and `--session-manager`. `--grills` and `--parallel` with `--task`, and `--stage` with
 `--loop`, are usage errors (exit 1). Without `--apply` it runs one dry iteration
 as the loop's dry iteration does: it writes nothing, takes no loop lock (the
 run lock, yes) and no notice, and exits with the code of its outcome. Unlike a
@@ -1175,9 +1188,10 @@ person must act on before loops move to it. A release that needs nothing
 declares nothing.
 
 A release declares holds in `plugins/autonomous/update-holds.json`. The release
-that adds the [QA stage](#the-qa-stage) declared one, and the one
-that adds the [wrap-up stage](#the-wrap-up-stage) declares another,
-`wrap-up-stage`:
+that adds the [QA stage](#the-qa-stage) declared one, the one
+that adds the [wrap-up stage](#the-wrap-up-stage) declared another,
+`wrap-up-stage`, and the one that makes Rex the default [session
+manager](#session-managers) declares `rex-session-manager`:
 
 ```json
 {
@@ -1189,6 +1203,10 @@ that adds the [wrap-up stage](#the-wrap-up-stage) declares another,
         {
             "id": "wrap-up-stage",
             "reason": "Wrap-up starts on the tasks already labelled wrap-up: it merges the default branch into their branches, archives their changes and resolves their threads"
+        },
+        {
+            "id": "rex-session-manager",
+            "reason": "New sessions open in Rex instead of Agent of Empires: have rex installed with its server running and Claude Code trusting workspace.root, or, to keep Agent of Empires, stop every loop, set sessions.manager to aoe, then start each loop again with its flags and accept"
         }
     ]
 }
@@ -3772,8 +3790,9 @@ blocks have defaults while `selection` stayed required. The shipped defaults:
 | Key                                   | Default              | Meaning                                                                                                                                                                                    |
 | ------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `sessions.tool`                       | `claude`             | The agent each session runs: `claude` or `codex`. Any other value is rejected                                                                                                              |
-| `sessions.profile`                    | `null`               | The `aoe` profile passed to every `aoe` command; `null` leaves `aoe`'s default                                                                                                             |
-| `sessions.binary`                     | `null`               | The agent binary or wrapper, passed as `--cmd-override`; `null` uses the tool's own                                                                                                        |
+| `sessions.manager`                    | `rex`                | The [session manager](#session-managers): `rex` or `aoe`. Optional. The `--session-manager` flag replaces it for a run. Any other value is rejected                                        |
+| `sessions.profile`                    | `null`               | A setting of AoE only: the profile passed to every `aoe` command; `null` leaves `aoe`'s default. Accepted and ignored with Rex                                                             |
+| `sessions.binary`                     | `null`               | The agent binary or wrapper, passed as `--cmd-override` in AoE and run as the terminal's command in Rex (`~` is expanded in both); `null` uses the tool's own                              |
 | `workspace.root`                      | `~/WebstormProjects` | The directory whose git repositories a task is inferred against; `~` uses `HOME`                                                                                                           |
 | `naming.model`                        | `haiku`              | `--model` of the `claude -p` call that names a session                                                                                                                                     |
 | `naming.effort`                       | `low`                | `--effort` of that call                                                                                                                                                                    |
@@ -3791,7 +3810,7 @@ blocks have defaults while `selection` stayed required. The shipped defaults:
 | `obsolescence.fullJudgementAfterDays` | `30`                 | The age in days of a task's [last definition](GLOSSARY.md) above which the [obsolescence check](#the-obsolescence-check-in-the-grill) also makes a full judgement: an integer of 1 or more |
 
 When a run used a default, the text report's header gains a third line,
-`defaults: sessions.tool, naming.model`, listing the dotted keys in the order
+`defaults: sessions.tool, sessions.manager, naming.model`, listing the dotted keys in the order
 of the table; with `--json` the report holds `config.defaulted`, the same list.
 A run whose configuration sets every key shows neither.
 
@@ -4869,8 +4888,9 @@ made by hand is never removed, started, stopped or renamed, even when it shares
 a worktree path with an attempt.
 
 **Observed state.** The session integration reduces what it sees to `open`,
-`exited` or `gone`, and for `open` whether a person is needed. For Agent of
-Empires:
+`exited` or `gone`, and for `open` whether a person is needed. Each attempt is
+observed through the manager recorded in it (see
+[Session managers](#session-managers)). For Agent of Empires:
 
 | AoE status                        | State    | Needs a person | Busy |
 | --------------------------------- | -------- | -------------- | ---- |
@@ -4880,8 +4900,10 @@ Empires:
 | `stopped`, `error`, `deleting`    | `exited` | no             | no   |
 | not found                         | `gone`   | no             | no   |
 
+For Rex, see [the state table](#the-state-in-rex).
+
 An observed state never completes an attempt by itself. An idle agent, an
-exited process or a closed window is not success: a session that is `idle` and
+exited process or a closed session is not success: a session that is `idle` and
 has no valid result marker stays `started` and is reported as idle without a
 result, and a `waiting` one is reported as open and needing a person, with
 nothing changed.
@@ -4956,7 +4978,11 @@ removes the workspace as finalisation does (see
 [The workspace after a merge](#the-workspace-after-a-merge)).
 
 **Recovery of a pending attempt.** A `pending` attempt is resolved before
-anything else, by looking for sessions that have the attempt's worktree path:
+anything else, by looking for the sessions its manager finds for it. In AoE, a
+candidate is a session at the attempt's worktree path whose title equals the
+recorded title. In Rex, it is a terminal labelled with the attempt's id, a label
+the runner sets when it creates the session; a terminal at the same path
+without the label is never adopted:
 
 | Sessions found | Result                                                                                |
 | -------------- | ------------------------------------------------------------------------------------- |
@@ -4977,7 +5003,8 @@ data is what would be done.
 
 The step is `not-evaluable` when the configuration did not load, a record
 cannot be parsed, or a session manager or tracker command fails for an attempt.
-That attempt keeps its state, the error is listed prefixed with the attempt's
+A manager that cannot be reached is an error of the attempts recorded in it
+only: the attempts recorded in the other manager are reconciled. That attempt keeps its state, the error is listed prefixed with the attempt's
 id, and the attempts already written stay written. A failed session removal or
 `taken` removal during finalisation is not one of these: it is a pending
 cleanup and the step stays `advance`.
@@ -4996,21 +5023,24 @@ person, then the reasons:
     - nothing changed
 ```
 
-Each line holds the id, the state before and after, the session's status and
-state with the flags `needs a person` and `busy`, the marker (`marker ok`, or
+Each line holds the id, the state before and after, the session manager of the
+attempt (`rex` or `aoe`), the session's status and state with the flags
+`needs a person` and `busy`, the marker (`marker ok`, or
 the reason it is absent) and the action, with its detail after a colon.
 
 With `--json`, the step's `data` carries the same information:
 
-| Field        | Content                                                                                   |
-| ------------ | ----------------------------------------------------------------------------------------- |
-| `attempts`   | Every record, sorted by id, each `{ id, before, state, session, marker, action, detail }` |
-| `retained`   | The ids in state `retained` after the step                                                |
-| `cleanups`   | The ids `completed` with a cleanup still pending after the step                           |
-| `needsHuman` | The ids whose session is open and needs a person                                          |
-| `errors`     | The failed manager or tracker commands, one per attempt that hit one                      |
+| Field        | Content                                                                                            |
+| ------------ | -------------------------------------------------------------------------------------------------- |
+| `attempts`   | Every record, sorted by id, each `{ id, manager, before, state, session, marker, action, detail }` |
+| `retained`   | The ids in state `retained` after the step                                                         |
+| `cleanups`   | The ids `completed` with a cleanup still pending after the step                                    |
+| `needsHuman` | The ids whose session is open and needs a person                                                   |
+| `errors`     | The failed manager or tracker commands, one per attempt that hit one                               |
 
-In an attempt, `before` is the state read from disk and `state` the state
+In an attempt, `manager` is the session manager recorded in the record, and is
+absent (not `null`) when the record names no session, and
+`before` is the state read from disk and `state` the state
 after the step (the same without `--apply`). `session` is
 `{ state, status, busy, needsHuman }`, or `null` when the session was not
 observed. `marker` is `{ ok: true }`, `{ ok: false, reason }`, or `null` when
@@ -5107,12 +5137,14 @@ failed check makes the step `wait` with that reason:
    `retained`, or `completed` with a pending cleanup.
 
 A task that cannot be read, a workspace root that cannot be listed, a record
-that cannot be parsed, or a failed `aoe group list` makes the step
-`not-evaluable`.
+that cannot be parsed, or a session manager that cannot be reached makes the
+step `not-evaluable`, naming the command that failed. The step then creates no
+session in either manager.
 
-Without `--apply` the step stops there. It also reads the AoE groups and names
-the session, which calls `claude -p`, so the report shows the group and the
-title it would use, and it is `advance`. It writes nothing and creates
+Without `--apply` the step stops there. It also asks the manager for the group and names
+the session, which calls `claude -p`, so the report shows the manager, the group
+and the title it would use, and it is `advance`. With no matching Rex session
+or AoE group, the group is the name it would create. It writes nothing and creates
 nothing.
 
 With `--apply` it then does, in this order:
@@ -5189,6 +5221,7 @@ apply:
   input       supplied
   repository  /home/me/WebstormProjects/dotfiles (from Dotfiles)
   branch      feature/DOT-109-stage-session-manager
+  manager     rex
   group       Dotfiles
   title       auto 🧪 Stage sessions (DOT-109) (llm)
   workspace   /home/me/WebstormProjects/dotfiles-worktrees/feature-DOT-109-stage-session-manager (created)
@@ -5209,7 +5242,8 @@ With `--json`, the step's `data` carries:
 | `excluded`   | The `select` exclusion that stopped the unit, or `null`                                               |
 | `repository` | `{ path, inferredFrom }`, the repository and the signal that matched, or `null`                       |
 | `branch`     | The branch, or `null`                                                                                 |
-| `group`      | The AoE group, or `null`                                                                              |
+| `manager`    | The session manager, `rex` or `aoe`, or `null` when none is selected                                  |
+| `group`      | The group of the session, as its manager places it (a Rex session or an AoE group), or `null`         |
 | `title`      | `{ value, source, error }`: the session title, `llm` or `fallback`, and the fallback's reason         |
 | `workspace`  | `{ path, created }` with `--apply`, otherwise `null`                                                  |
 | `attempt`    | `{ id, state, session }` with `--apply`: the record's last state and the session id, otherwise `null` |
@@ -8518,7 +8552,8 @@ later attempt holds.
 
 It does these, in this order, and stops at the first failure:
 
-1. Removes the attempt's session, when it has one and it still exists.
+1. Removes the attempt's session, when it has one and it still exists, through
+   the manager recorded in the attempt, whichever one the file selects.
 2. Removes `taken` from the task, read back to confirm (see
    [The `taken` label](#the-taken-label)).
 3. Marks the attempt `discarded`, keeping its directory.
@@ -8589,21 +8624,25 @@ The exit code is 0 for `advance` and 3 otherwise.
 
 ## Sessions and workspaces
 
-Sessions and workspaces sit behind two contracts, each with one implementation:
-replacing one touches one module and its tests, not the steps or the stages.
+Sessions and workspaces sit behind two contracts. The workspace contract has one
+implementation; the session contract has two, Rex and Agent of Empires (see
+[Session managers](#session-managers)). Replacing one touches one module and its
+tests, not the steps or the stages.
 
-**`SessionManager`.** It creates a session without starting it, starts it,
-observes it (reduced to `open`, `exited` or `gone`, with whether it needs a
-person and whether it is busy), finds the sessions that have a worktree path
-(only to recover a `pending` attempt), lists the groups, captures the session's
-last lines, and removes it permanently with the worktree kept. Agent of Empires,
-through the `aoe` CLI, is the one implementation. A session is identified by
-the id `aoe add` prints, confirmed by reading the session back; the title never
-identifies one, and the worktree path is only the recovery key. The tool is
-`claude` or `codex`; any other `sessions.tool` is rejected by the configuration.
-`aoe add` runs with `--trust-hooks`: it trusts the workspace's hooks and project
-MCP servers, so it never stops at AoE's trust prompt. The session still runs
-without the permission bypass.
+**`SessionManager`.** It creates a session and starts it, as two separate
+operations: in Rex, `create` already starts the agent, and `start` confirms the
+terminal and waits for it. It also observes a session (reduced to `open`,
+`exited` or `gone`, with whether it needs a person and whether it is busy),
+finds the sessions that are candidates for a `pending` attempt (only to recover
+it), names the group the session goes to, captures the session's last lines,
+and removes it permanently with the worktree kept. A session is identified by
+the id its manager gives it, confirmed by reading the session back; the title
+never identifies one. The tool is `claude` or `codex`; any other
+`sessions.tool` is rejected by the configuration. In AoE, `aoe add` runs with
+`--trust-hooks`: it trusts the workspace's hooks and project MCP servers, so it
+never stops at AoE's trust prompt. Rex has its own arrangement (see [Trust of
+the workspace](#trust-of-the-workspace)). Either way the session runs without
+the permission bypass.
 
 **`WorkspaceManager`.** It prepares a worktree for a repository and a branch,
 and says whether it created it, and it releases one. worktrunk, through `wt`,
@@ -8622,11 +8661,9 @@ the inference fails, times out or returns something invalid, the name is the
 first words of the task title instead, and the report says the fallback was
 used and why.
 
-**The group.** The session gets the project's AoE group, derived from the
-repository directory's name as `ghd-aoe` does: an existing group whose last
-path segment compares equal wins, otherwise the humanised directory name
-(`dotfiles` becomes `Dotfiles`). Names compare case-insensitively with
-`/`, `_` and `-` read as spaces. The groups come from `aoe group list --json`.
+**The group.** The session gets the project's group, as its manager places it
+(see [Placement](#placement)). Names compare case-insensitively with
+`/`, `_` and `-` read as spaces.
 
 **The branch.** `feature/<task id>-<slug>`, where the slug is the task title
 lower-cased, with runs of other characters collapsed to `-` and cut to 40
@@ -8648,16 +8685,119 @@ matches. The report says which signal matched.
 
 **What the runner never does.**
 
-- It never trashes a session: it removes it with `aoe remove --purge`, because
-  AoE's trash keeps a removed session listed as `error`. The agent's
-  conversation id and a capture are saved first, and the conversation itself
-  stays where the agent keeps it.
+- It never trashes a session. In AoE it removes it with `aoe remove --purge`,
+  because AoE's trash keeps a removed session listed as `error`; in Rex it
+  closes the session's tab and never a Rex session. The agent's conversation id
+  and a capture are saved first, and the conversation itself stays where the
+  agent keeps it.
 - It never removes a worktree except on `--discard --release-workspace` and after a
   merge (see [The workspace after a merge](#the-workspace-after-a-merge)), never
-  asks AoE to delete one, and never deletes a branch.
+  asks a session manager to delete one, and never deletes a branch.
 - It never creates a session with a permission bypass: there is no `--yolo`,
   whatever the tool.
 - It never touches a session whose id is not recorded in an attempt.
+
+### Session managers
+
+Rex and Agent of Empires (AoE) sit behind the one `SessionManager` contract.
+Nothing outside the session modules branches on the manager's name.
+
+**Selection.** A launch uses the manager the run selects: the
+`--session-manager` flag, else `sessions.manager` of the user's file, else the
+shipped default, `rex`. Any other value of the setting is rejected by the
+configuration with its path; any other value of the flag is a usage error. A
+run without either reports `sessions.manager` among the keys that took a
+default.
+
+**An attempt stays with its manager.** The record holds the manager that
+launched the attempt, written before the session is created. Recovering,
+starting, observing, capturing and removing that session, in `reconcile` and in
+`--discard`, use the record's manager, whichever one the run selects. A run can
+therefore follow attempts of both. The flag changes nothing for the attempts
+already open.
+
+**No fallback.** When the selected manager cannot be reached, `launch` creates
+no session, in that manager or in the other: the step is `not-evaluable` and
+names the command that failed. In `reconcile`, an unreachable manager is an
+error of the attempts recorded in it only.
+
+#### Placement
+
+Each manager decides the group of a session from the repository directory's
+name. It uses the existing group that matches, or else a new one named with the
+directory's name in sentence case (`daily-agentic-task-force` becomes
+`Daily agentic task force`). Without `--apply` nothing is created, and the
+report shows the group that would be used or created.
+
+- AoE: the one existing group whose last segment matches. With none, or more
+  than one, the sentence-case name, which AoE creates with the session.
+- Rex: the first Rex session whose label matches, in Rex's own order. With
+  none, a Rex session with the sentence-case label is created.
+
+#### A managed session in Rex
+
+A managed session is one tab that holds one terminal, in the Rex session of the
+task's project, titled with the session title and identified by the terminal's
+id. The tab opens without taking the focus. It stays after the agent exits,
+with its screen available for capture, until the runner removes it. Removing it
+closes that tab only and never a Rex session. A tab the person moves to another
+Rex session is still followed by its terminal's id.
+
+The terminal's label is the attempt's id, which is how a `pending` attempt is
+recovered, and the creation carries the attempt id as its idempotency key, so a
+repeated creation after a timeout leaves one tab.
+
+#### The state in Rex
+
+| Rex                                                 | State    | Needs a person               | Busy                                               |
+| --------------------------------------------------- | -------- | ---------------------------- | -------------------------------------------------- |
+| the terminal no longer exists                       | `gone`   | no                           | no                                                 |
+| the agent exited, or the terminal no longer runs it | `exited` | no                           | no                                                 |
+| otherwise                                           | `open`   | when any status is `blocked` | when any status is `working`, or none was reported |
+
+Of the statuses an agent reports, `idle`, `done`, `error` and an unknown one
+leave an open session neither needing a person nor busy. After a Rex server
+restart the agent's tab comes back in the same terminal and conversation, so it
+is `open` under the same id. An agent started through `sessions.binary` resumes
+as the plain tool, and a terminal that comes back as a plain shell reads
+`exited`. Codex reports `blocked` while it waits for an approval.
+
+#### Trust of the workspace
+
+AoE trusts the workspace with `--trust-hooks`. With Rex, for Claude Code the
+runner adds `--settings '{"enableAllProjectMcpServers":true}'` in front of the
+stage's arguments, so the project's MCP servers are not asked about. It is never
+the permission bypass, and the runner never writes `~/.claude.json`.
+
+Claude Code must already trust the workspace root. A new worktree under a
+trusted folder inherits the trust. On a machine where the root is not trusted,
+Claude Code asks about the folder, no argument avoids it, and while it waits it
+reports no status, so the session reads as busy.
+
+#### The Rex hook
+
+Run `rex skill setup` once. Its hook makes Claude Code report its resume record,
+which the runner reads as the agent's conversation id, and lets Rex resume the
+agent after a server restart.
+
+#### Open AoE attempts
+
+Attempts opened in AoE are still followed through AoE after the default
+changes to Rex. Keep `aoe` installed until they are finalised or discarded; with
+it gone, each reconcile reports the failed command for them and leaves them as
+they are. `"manager": "aoe"` under `sessions`, or `--session-manager aoe`, keeps
+the old behaviour for new launches. Attempts opened in Rex stay in Rex.
+
+The change of default ships as a minor release, with the update hold
+`rex-session-manager` (see [Update holds](#update-holds)). Its reason reads:
+"New sessions open in Rex instead of Agent of Empires: have rex installed with its server running and Claude Code trusting workspace.root, or, to keep Agent of Empires, stop every loop, set sessions.manager to aoe, then start each loop again with its flags and accept". The loop
+does not move to the release until a person accepts the hold on that machine. A
+version from before this release does not know `sessions.manager` and rejects a
+configuration that sets it, and a held loop still runs that version: stop every
+loop, task loops included, before setting the key, then start each again with
+`/autonomous:loop --apply`, adding `--task <source>:<id>` for a task loop and the
+flags it was started with (its `loop.args.json` records them); the first start
+asks the hold.
 
 ## The quota gate
 

@@ -34,6 +34,7 @@
     },
     "sessions": {
         "tool": "claude",
+        "manager": "rex",
         "profile": null,
         "binary": null
     },

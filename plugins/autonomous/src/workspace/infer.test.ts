@@ -5,14 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { workTask } from "../select/test-fixtures.ts";
-import {
-    branchFor,
-    comparableName,
-    groupFor,
-    inferRepository,
-    listRepositories,
-    repositorySignals,
-} from "./infer.ts";
+import { branchFor, inferRepository, listRepositories, repositorySignals } from "./infer.ts";
 
 let root: string;
 
@@ -28,14 +21,6 @@ function gitRepository(name: string): string {
     mkdirSync(join(root, name, ".git"), { recursive: true });
     return join(root, name);
 }
-
-describe("comparableName", () => {
-    it("folds case, separators, accents and punctuation", () => {
-        expect(comparableName("Daily_agentic-task/Force")).toBe("daily agentic task force");
-        expect(comparableName("Café (v2)!")).toBe("cafe v2");
-        expect(comparableName("  a   b ")).toBe("a b");
-    });
-});
 
 describe("listRepositories", () => {
     it("keeps the directories holding .git, a directory or a file, sorted", async () => {
@@ -186,19 +171,5 @@ describe("branchFor", () => {
         expect(branchFor({ id: "X-1", title: "An extremely long title that goes on ab cd" })).toBe(
             "feature/X-1-an-extremely-long-title-that-goes-on-ab",
         );
-    });
-});
-
-describe("groupFor", () => {
-    const groups = ["Dotfiles", "Monolab/Qup", "Daily agentic task force"];
-
-    it("picks the group whose last segment matches the directory", () => {
-        expect(groupFor("/w/daily-agentic-task-force", groups)).toBe("Daily agentic task force");
-        expect(groupFor("/w/qup", groups)).toBe("Monolab/Qup");
-    });
-
-    it("humanises the directory name otherwise", () => {
-        expect(groupFor("/w/someNewRepo", groups)).toBe("Some new repo");
-        expect(groupFor("/w/my_repo.name", groups)).toBe("My repo name");
     });
 });

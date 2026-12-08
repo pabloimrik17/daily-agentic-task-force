@@ -31,9 +31,11 @@ function unitFields({ task, stage, input, repository }: LaunchData): Field[] {
     ];
 }
 
-function launchFields({ branch, group, title, workspace, attempt, excluded }: LaunchData): Field[] {
+function launchFields(data: LaunchData): Field[] {
+    const { branch, manager, group, title, workspace, attempt, excluded } = data;
     return [
         ["branch", branch],
+        ["manager", manager],
         ["group", group],
         ["title", title && renderTitle(title)],
         [

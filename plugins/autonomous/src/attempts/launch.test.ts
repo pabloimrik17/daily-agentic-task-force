@@ -26,6 +26,7 @@ import {
 } from "../select/test-fixtures.ts";
 import type { SelectData, SelectedUnit, StageName, WorkTask } from "../select/types.ts";
 import type { SessionManager, SessionSpec } from "../sessions/manager.ts";
+import type { SessionManagerName } from "../sessions/names.ts";
 import type { PullRequests } from "../pull-request/port.ts";
 import type { StageId, StagePrerequisites } from "../stages/stage.ts";
 import { externalReviewStage } from "../stages/external-review/stage.ts";
@@ -51,7 +52,7 @@ import {
     writeRecord,
 } from "./state.ts";
 import { writeTransitioned } from "../transition/transitioned.ts";
-import { fakeSessions, fakeWorkspace, record, tempState } from "./test-fixtures.ts";
+import { fakeSessions, fakeWorkspace, record, resolverOf, tempState } from "./test-fixtures.ts";
 
 // Every declared stage is supported, so a test of a stage this build does not support names it
 // here, for that test alone.
@@ -179,7 +180,8 @@ interface Setup {
     details?: Record<string, Partial<WorkTask>>;
     args?: Partial<RunArgs>;
     results?: StepResult[];
-    sessions?: Partial<SessionManager>;
+    sessions?: Partial<SessionManager>; // Agent of Empires, the configured manager
+    rex?: Partial<SessionManager>;
     prepare?: WorkspaceManager["prepare"];
     naming?: Exec;
     tracker?: Parameters<typeof trackers>[2];
@@ -187,17 +189,21 @@ interface Setup {
 }
 
 // `--apply --task linear:DOT-109 --stage test` by default, over a workspace
-// root holding `dotfiles`. Reader, tracker and session calls share `calls`.
+// root holding `dotfiles`. Reader, tracker and Agent of Empires calls share `calls`;
+// Rex logs its own, and `resolved` the managers the launch asked for.
 function setup(options: Setup = {}) {
     const calls: string[] = [];
     const tasks = options.tasks ?? [TASK];
     const sessions = fakeSessions({
         calls,
-        listGroups: ok(["Dotfiles"]),
-        create: ok({ id: SESSION }),
+        placement: ok("Dotfiles"),
+        create: ok({ id: SESSION, group: "Dotfiles" }),
         start: ok(undefined),
         ...options.sessions,
     });
+    const rex = fakeSessions({ ...options.rex });
+    const resolve = resolverOf({ aoe: sessions, rex });
+    const resolved: SessionManagerName[] = [];
     const workspace = fakeWorkspace({
         prepare: options.prepare ?? ok({ path: worktree, created: true }),
     });
@@ -230,7 +236,10 @@ function setup(options: Setup = {}) {
         io: {
             ...base.io,
             trackers: () => tracked,
-            sessions: () => sessions,
+            sessions: () => (name) => {
+                resolved.push(name);
+                return resolve(name);
+            },
             workspace: () => workspace,
             naming: options.naming ?? answering("Stage manager"),
             context: () => ({
@@ -247,14 +256,14 @@ function setup(options: Setup = {}) {
             state,
         },
     };
-    return { ctx, calls, sessions, workspace, trackers: tracked, readers, bound };
+    return { ctx, calls, sessions, rex, resolved, workspace, trackers: tracked, readers, bound };
 }
 
 const SELECTED_PATH = { args: { task: undefined, stage: undefined } };
 
 // Session manager calls only: readers and trackers log to the same list.
 const sessionCalls = (calls: readonly string[]) =>
-    calls.filter((call) => /^(?:listGroups|create|start)\b/.test(call));
+    calls.filter((call) => /^(?:placement|create|start)\b/.test(call));
 
 const readAttempt = (id: AttemptId = ATTEMPT): Promise<AttemptRecord> =>
     readRecord(recordPath(attemptDir(state, id)));
@@ -471,9 +480,9 @@ describe("launch: preconditions", () => {
         expect(workspace.calls).toEqual([]);
     });
 
-    it("is not evaluable naming the command when the groups cannot be listed", async () => {
+    it("is not evaluable naming the command when the manager cannot place the session", async () => {
         const { ctx, workspace } = setup({
-            sessions: { listGroups: fail("aoe group list --json: exit 1") },
+            sessions: { placement: fail("aoe group list --json: exit 1") },
         });
 
         expect(await launchStep.run(ctx)).toMatchObject({
@@ -667,7 +676,7 @@ describe("launch: stage prerequisites", () => {
                 config: {
                     ...config(),
                     workspace: { root },
-                    sessions: { tool: "codex", profile: null, binary: null },
+                    sessions: { tool: "codex", manager: "aoe", profile: null, binary: null },
                 },
             },
         });
@@ -799,6 +808,7 @@ describe("launch: dry run", () => {
                 excluded: null,
                 repository: { path: join(root, "dotfiles"), inferredFrom: "Dotfiles" },
                 branch: "feature/DOT-109-stage-session-manager",
+                manager: "aoe",
                 group: "Dotfiles",
                 title: { value: "auto 🧪 Stage manager (DOT-109)", source: "llm", error: null },
                 workspace: null,
@@ -1066,14 +1076,127 @@ describe("launch: session title and group", () => {
         );
     });
 
-    it.each([
-        [["Personal/Dotfiles", "Monolab"], "Personal/Dotfiles"],
-        [["Monolab"], "Dotfiles"],
-    ])("derives the group from %j", async (groups, group) => {
-        const { ctx } = setup({ sessions: { listGroups: ok(groups) } });
+    it("takes the group the manager places the repository directory's name in", async () => {
+        const { ctx, sessions } = setup({
+            sessions: {
+                placement: ok("Personal/Dotfiles"),
+                create: ok({ id: SESSION, group: "Personal/Dotfiles" }),
+            },
+        });
 
-        expect((await launchStep.run(ctx)).data.group).toBe(group);
-        expect((await readAttempt()).session?.group).toBe(group);
+        expect((await launchStep.run(ctx)).data.group).toBe("Personal/Dotfiles");
+        expect(sessions.calls).toContain("placement dotfiles");
+        expect((await readAttempt()).session?.group).toBe("Personal/Dotfiles");
+    });
+});
+
+describe("launch: the session manager", () => {
+    const BLOCK = "block:0001";
+
+    const rexLaunching = (overrides: Partial<SessionManager> = {}): Partial<SessionManager> => ({
+        placement: ok("Dotfiles"),
+        create: ok({ id: BLOCK, group: "Dotfiles" }),
+        start: ok(undefined),
+        ...overrides,
+    });
+
+    const configured = (manager: SessionManagerName): ConfigLoad => ({
+        ok: true,
+        path: "/c.json",
+        defaulted: [],
+        config: { ...config(), workspace: { root }, sessions: { ...config().sessions, manager } },
+    });
+
+    it.each([
+        ["aoe", "rex", "aoe"],
+        ["rex", "aoe", "rex"],
+        [undefined, "rex", "rex"],
+        [undefined, "aoe", "aoe"],
+    ] as const)(
+        "with --session-manager %s and the file's %s, launches in %s alone",
+        async (flag, file, expected) => {
+            const { ctx, sessions, rex, resolved } = setup({
+                config: configured(file),
+                args: flag === undefined ? {} : { sessionManager: flag },
+                rex: rexLaunching(),
+            });
+
+            expect(await launchStep.run(ctx)).toMatchObject({
+                outcome: "advance",
+                data: { manager: expected, attempt: { state: "started" } },
+            });
+            expect(resolved).toEqual([expected]);
+            expect((await readAttempt()).session?.manager).toBe(expected);
+            const other = expected === "rex" ? sessions : rex;
+            expect(sessionCalls(other.calls)).toEqual([]);
+        },
+    );
+
+    it("dry run: names Rex and the session it would create, and creates nothing", async () => {
+        const { ctx, rex, resolved, workspace } = setup({
+            args: { apply: false, sessionManager: "rex" },
+            rex: rexLaunching(),
+        });
+
+        const result = await launchStep.run(ctx);
+
+        expect(result).toMatchObject({
+            outcome: "advance",
+            data: { manager: "rex", group: "Dotfiles", workspace: null, attempt: null },
+        });
+        expect(rex.calls).toEqual(["placement dotfiles"]);
+        expect(resolved).toEqual(["rex"]);
+        expect(workspace.calls).toEqual([]);
+        expect(await readdir(state)).toEqual([]);
+        expect(renderLaunch(result)).toContain("  manager     rex\n  group       Dotfiles");
+    });
+
+    it("is not evaluable naming the rex command when Rex is not installed, and writes nothing", async () => {
+        const { ctx, calls, rex, resolved, workspace } = setup({
+            args: { sessionManager: "rex" },
+            rex: { placement: fail("rex CLI not found on PATH") },
+        });
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "not-evaluable",
+            reasons: ["rex CLI not found on PATH"],
+            data: { manager: "rex", group: null, workspace: null, attempt: null },
+        });
+        expect(resolved).toEqual(["rex"]);
+        expect(rex.calls).toEqual(["placement dotfiles"]);
+        expect(sessionCalls(calls)).toEqual([]);
+        expect(calls.some((call) => call.includes("addLabel"))).toBe(false);
+        expect(workspace.calls).toEqual([]);
+        expect(await readdir(state)).toEqual([]);
+    });
+
+    it("writes the manager in the pending record and keeps the group create returned", async () => {
+        const pending: AttemptRecord["session"][] = [];
+        const specs: SessionSpec[] = [];
+        const { ctx } = setup({
+            args: { sessionManager: "rex" },
+            rex: rexLaunching({
+                create: async (spec) => {
+                    specs.push(spec);
+                    pending.push((await readAttempt()).session);
+                    return { ok: true, value: { id: BLOCK, group: "dotfiles" } };
+                },
+            }),
+        });
+
+        const result = await launchStep.run(ctx);
+
+        expect(pending).toMatchObject([{ manager: "rex", group: "Dotfiles", id: null }]);
+        expect(specs).toMatchObject([{ project: "dotfiles", attempt: ATTEMPT }]);
+        expect(await readAttempt()).toMatchObject({
+            state: "started",
+            session: { manager: "rex", group: "dotfiles", id: BLOCK },
+        });
+        expect(result.data).toMatchObject({
+            manager: "rex",
+            group: "dotfiles",
+            attempt: { state: "started", session: BLOCK },
+        });
     });
 });
 
@@ -1093,7 +1216,7 @@ describe("launch: The attempt keeps its agent arguments", () => {
                 // the pending and taken writes are on disk before the session is created
                 create: async () => {
                     written.push((await readAttempt(grill)).agentArgs);
-                    return { ok: true, value: { id: SESSION } };
+                    return { ok: true, value: { id: SESSION, group: "Dotfiles" } };
                 },
             },
         });
@@ -1130,7 +1253,7 @@ describe("launch: session creation arguments", () => {
                     promptBeforeCreate = existsSync(promptPath(dir))
                         ? readFileSync(promptPath(dir), "utf8")
                         : "";
-                    return Promise.resolve({ ok: true, value: { id: SESSION } });
+                    return Promise.resolve({ ok: true, value: { id: SESSION, group: "Dotfiles" } });
                 },
             },
         });
@@ -1143,7 +1266,8 @@ describe("launch: session creation arguments", () => {
             {
                 path: worktree,
                 title: "auto 🧪 Stage manager (DOT-109)",
-                group: "Dotfiles",
+                project: "dotfiles",
+                attempt: ATTEMPT,
                 tool: "claude",
                 binary: null,
                 args: ["--model", "haiku", "--effort", "low"],
@@ -1162,13 +1286,18 @@ describe("launch: session creation arguments", () => {
                 config: {
                     ...config(),
                     workspace: { root },
-                    sessions: { tool: "codex", profile: "work", binary: "/usr/local/bin/cx" },
+                    sessions: {
+                        tool: "codex",
+                        manager: "aoe",
+                        profile: "work",
+                        binary: "/usr/local/bin/cx",
+                    },
                 },
             },
             sessions: {
                 create: (spec) => {
                     specs.push(spec);
-                    return Promise.resolve({ ok: true, value: { id: SESSION } });
+                    return Promise.resolve({ ok: true, value: { id: SESSION, group: "Dotfiles" } });
                 },
             },
         });
@@ -1196,6 +1325,7 @@ describe("renderLaunch", () => {
                 "  input       supplied",
                 `  repository  ${join(root, "dotfiles")} (from Dotfiles)`,
                 "  branch      feature/DOT-109-stage-session-manager",
+                "  manager     aoe",
                 "  group       Dotfiles",
                 "  title       auto 🧪 Stage manager (DOT-109) (llm)",
                 `  workspace   ${worktree} (created)`,

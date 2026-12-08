@@ -1,5 +1,10 @@
 import { parseAttemptId, parseTaskRef, type AttemptId, type TaskRef } from "./attempts/record.ts";
 import type { Source } from "./config.ts";
+import {
+    isSessionManagerName,
+    SESSION_MANAGER_NAMES,
+    type SessionManagerName,
+} from "./sessions/names.ts";
 import { STAGES } from "./stages/registry.ts";
 import { isStageId, type StageId } from "./stages/stage.ts";
 import { isTransitionStage, TRANSITION_STAGES, type TransitionStage } from "./transition/table.ts";
@@ -38,6 +43,7 @@ export interface RunArgs {
     grills: number | undefined; // only with --loop or --restart-loop, never with --task
     parallel: number | undefined; // only with --loop or --restart-loop, never with --task
     interval: number | undefined; // minutes; only with --loop or --restart-loop
+    sessionManager?: SessionManagerName; // only with a run, --task, --loop or --restart-loop
     notices: number | undefined; // the count of notices already shown; combinable with --task only
     triageQuestions: boolean; // combinable with --json and --task only
     stopLoop: boolean; // combinable with --task only
@@ -56,11 +62,11 @@ export interface RunArgs {
 export type ParseArgsResult = { ok: true; args: RunArgs } | { ok: false; error: string };
 
 export const USAGE = [
-    "Usage: /autonomous:run [--force] [--json] [--apply] [--no-handoff]",
+    "Usage: /autonomous:run [--force] [--json] [--apply] [--no-handoff] [--session-manager <rex|aoe>]",
     "       /autonomous:run --bootstrap-labels [--json]",
     "       /autonomous:run --triage-questions [--task <source>:<id>] [--json]",
     "       /autonomous:run --apply --answer <id>=<value>[,<value>]... [--json]",
-    "       /autonomous:run --task <source>:<id> [--stage <stage>] [--force] [--json] [--apply] [--no-handoff]",
+    "       /autonomous:run --task <source>:<id> [--stage <stage>] [--force] [--json] [--apply] [--no-handoff] [--session-manager <rex|aoe>]",
     "       /autonomous:run --apply --discard <attempt-id|source:id> [--release-workspace] [--json]",
     "       /autonomous:run --apply --transition <source>:<task> [--from <stage>] [--json]",
     "       /autonomous:run --apply --persist <attempt-id> [--json]",
@@ -70,12 +76,12 @@ export const USAGE = [
     "       /autonomous:run --apply --qa-comment <attempt-id> [--json]",
     "       /autonomous:run --apply --return <attempt-id> [--json]",
     "       /autonomous:run --apply --close <attempt-id> --as done|cancelled --reason <text> [--link <ref>] [--json]",
-    "       /autonomous:loop [--force] [--json] [--apply] [--grills <n>] [--parallel <n>] [--interval <minutes>]",
-    "       /autonomous:loop --task <source>:<id> [--apply] [--force] [--json] [--interval <minutes>]",
+    "       /autonomous:loop [--force] [--json] [--apply] [--grills <n>] [--parallel <n>] [--interval <minutes>] [--session-manager <rex|aoe>]",
+    "       /autonomous:loop --task <source>:<id> [--apply] [--force] [--json] [--interval <minutes>] [--session-manager <rex|aoe>]",
     "       bun plugins/autonomous/src/run.ts --notices <n> [--task <source>:<id>]",
     "       bun plugins/autonomous/src/run.ts --stop-loop [--task <source>:<id>]",
     "       bun plugins/autonomous/src/run.ts --update-check [--apply [--accept-hold <id>[,<id>]...]] [--json]",
-    "       bun plugins/autonomous/src/run.ts --restart-loop [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>] [--task <source>:<id>]",
+    "       bun plugins/autonomous/src/run.ts --restart-loop [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>] [--session-manager <rex|aoe>] [--task <source>:<id>]",
 ].join("\n");
 
 const ACCOUNT_REMOVED =
@@ -121,6 +127,7 @@ const VALUED = new Map<string, (args: RunArgs, value: string | undefined) => str
     ["--grills", integer("--grills", "grills", 0)],
     ["--parallel", integer("--parallel", "parallel", 0)],
     ["--interval", integer("--interval", "interval", 1)],
+    ["--session-manager", readSessionManager],
     ["--notices", integer("--notices", "notices", 0)],
 ]);
 
@@ -196,6 +203,20 @@ function integer(flag: string, key: IntegerKey, min: number) {
         args[key] = Number(value);
         return null;
     };
+}
+
+function readSessionManager(args: RunArgs, value: string | undefined): string | null {
+    if (value === undefined || value === "" || value.startsWith("--")) {
+        return "--session-manager requires rex or aoe";
+    }
+    if (args.sessionManager !== undefined) {
+        return "--session-manager given more than once";
+    }
+    if (!isSessionManagerName(value)) {
+        return `--session-manager ${value} is not a session manager (${SESSION_MANAGER_NAMES.join(", ")})`;
+    }
+    args.sessionManager = value;
+    return null;
 }
 
 function readAnswer(args: RunArgs, value: string | undefined): string | null {
@@ -493,6 +514,7 @@ const modeFlags = (args: RunArgs) =>
 const otherThanJson = (args: RunArgs) =>
     [
         args.apply,
+        args.sessionManager !== undefined,
         args.loop,
         args.notices !== undefined,
         limited(args),
@@ -506,6 +528,7 @@ const otherThanUpdate = (args: RunArgs) =>
         forcing(args),
         args.loop,
         args.notices !== undefined,
+        args.sessionManager !== undefined,
         limited(args),
         args.restartLoop,
         taskFlags(args),
@@ -519,6 +542,7 @@ const otherThanRestart = (args: RunArgs) =>
 const otherFlags = (args: RunArgs) =>
     [
         forcing(args),
+        args.sessionManager !== undefined,
         args.noHandoff,
         args.bootstrapLabels,
         answering(args),
@@ -558,12 +582,14 @@ const COMBINATIONS: readonly (readonly [(args: RunArgs) => boolean, string])[] =
         "--no-handoff cannot be combined with --bootstrap-labels, --answer or --transition",
     ],
     [
-        (args) => args.bootstrapLabels && (forcing(args) || args.apply || answering(args)),
+        (args) =>
+            args.bootstrapLabels &&
+            (forcing(args) || args.apply || answering(args) || args.sessionManager !== undefined),
         "--bootstrap-labels can only be combined with --json",
     ],
     [(args) => answering(args) && !args.apply, "--answer requires --apply"],
     [
-        (args) => answering(args) && forcing(args),
+        (args) => answering(args) && (forcing(args) || args.sessionManager !== undefined),
         "--answer can only be combined with --apply and --json",
     ],
     [(args) => args.stage !== undefined && args.task === undefined, "--stage requires --task"],
@@ -580,7 +606,11 @@ const COMBINATIONS: readonly (readonly [(args: RunArgs) => boolean, string])[] =
     [
         (args) =>
             args.discard !== undefined &&
-            (forcing(args) || args.noHandoff || args.bootstrapLabels || answering(args)),
+            (forcing(args) ||
+                args.noHandoff ||
+                args.bootstrapLabels ||
+                answering(args) ||
+                args.sessionManager !== undefined),
         "--discard can only be combined with --apply, --json and --release-workspace",
     ],
     [(args) => args.from !== undefined && !transitioning(args), "--from requires --transition"],
@@ -659,7 +689,7 @@ const COMBINATIONS: readonly (readonly [(args: RunArgs) => boolean, string])[] =
     ],
     [
         (args) => args.restartLoop && otherThanRestart(args),
-        "--restart-loop can only be combined with --apply, --force, --json, --grills, --parallel, --interval and --task",
+        "--restart-loop can only be combined with --apply, --force, --json, --grills, --parallel, --interval, --session-manager and --task",
     ],
     [
         (args) => limited(args) && !args.loop && !args.restartLoop,
@@ -672,7 +702,7 @@ const COMBINATIONS: readonly (readonly [(args: RunArgs) => boolean, string])[] =
     ],
     [
         (args) => args.loop && modeFlags(args),
-        "--loop can only be combined with --apply, --force, --json, --grills, --parallel, --interval and --task",
+        "--loop can only be combined with --apply, --force, --json, --grills, --parallel, --interval, --session-manager and --task",
     ],
     [
         (args) =>
@@ -682,6 +712,7 @@ const COMBINATIONS: readonly (readonly [(args: RunArgs) => boolean, string])[] =
                 args.json ||
                 limited(args) ||
                 forcing(args) ||
+                args.sessionManager !== undefined ||
                 modeFlags(args)),
         "--notices can only be combined with --task",
     ],
