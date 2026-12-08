@@ -18,7 +18,7 @@ Every decision is made by the script; this
 command only runs it, relays what it prints, and asks the user the questions
 the report hands off. The steps are `reconcile`, `capacity`, `quota-gate`,
 `label-triage`, `select` and `launch`: `reconcile` brings earlier attempts up
-to date, `capacity` counts them as slots, `select`
+to date, `capacity` counts the ones that occupy slots (a named launch, `--task` or a task loop, occupies none, and the report lists its attempts apart as `named, not counted`), `select`
 chooses the next work unit and writes nothing, except what `--apply` lets it finish (below), and `launch` starts one session
 for it. `--task` supplies a task to `launch` in place of `label-triage` and
 `select`; `--discard` discards an attempt and runs no step. `--apply` lets the
