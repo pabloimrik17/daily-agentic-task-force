@@ -88,6 +88,44 @@ If you have turned mise's auto-install off, run `mise install` first; otherwise 
 Exit 0 means no advisories remain after the acceptances in `osv-scanner.toml`
 are applied. Exit 1 means advisories were found; CI decides whether they block. Any other exit is a scan error.
 
+gitleaks runs the Secret scan. To run it by hand over the full history of `HEAD`, run:
+
+```bash
+mise x -- gitleaks git --redact -v --no-banner --ignore-gitleaks-allow --log-opts="--remerge-diff HEAD"
+```
+
+If you have turned mise's auto-install off, run `mise install` first; otherwise `mise x` runs whichever `gitleaks` is on your PATH.
+
+Exit 0 means no finding remains after the recorded False positives and Revoked secrets. Exit 1 means findings: each names its rule, file, line and commit, and the matched text is redacted.
+
+A finding is cleared only in `.gitleaks.toml` or `.gitleaksignore`. An inline `gitleaks:allow` comment has no effect.
+
+To tell a False positive from a real credential, read the line the finding names. A token or key that works, or ever worked, is a real credential. An identifier, a hash or a test value that only fits the rule's pattern is a False positive. When in doubt, treat it as real.
+
+To record a False positive, add one `[[allowlists]]` entry to `.gitleaks.toml`:
+
+```toml
+[[allowlists]]
+description = "<why the match is not a credential>"
+targetRules = ["<the rule the finding names>"]
+regexes = ['''<a regex on the matched text>''']
+```
+
+- `targetRules` holds the one rule that matched, so the entry cannot hide a match of another rule.
+- `regexes` describes the matched text, not a line or a commit, so the entry still holds after the code moves.
+- Add `paths` only to narrow the regex, and then add `condition = "AND"` too. Without it, gitleaks skips every match of that rule in those paths, whatever the regex says.
+
+To handle a real credential:
+
+- Revoke and rotate it at its provider first.
+- Add the fingerprint the finding prints, `<commit>:<file>:<rule>:<line>`, to `.gitleaksignore` under a line `# revoked YYYY-MM-DD: <provider, reason>`. That one commit is skipped, so the same credential added again fails the Secret scan.
+- Remove the credential from the files in the same pull request.
+- Merge that pull request as a squash merge, never as a rebase merge. A rebase merge replays the commit under a new id that the fingerprint does not name, and the next Secret scan of `main` fails.
+- Never add a fingerprint without the commit (`<file>:<rule>:<line>`, as the pre-commit hook prints it): it skips that line in every commit.
+- Never record a real credential as a False positive, and never rewrite history.
+
+Secret scan, False positive and Revoked secret are defined in the [Repository tooling glossary](GLOSSARY.md).
+
 | Command                     | What it checks                                                     |
 | --------------------------- | ------------------------------------------------------------------ |
 | `bun run lint:oxfmt`        | Formatting (`:fix` to apply)                                       |

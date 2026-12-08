@@ -118,6 +118,17 @@ CVSS 7 and above, and on unscored advisories unless every one is LOW or
 MODERATE. The expiry field is `ignoreUntil` while osv-scanner is 2.7.0 and
 `effectiveUntil` from 2.7.1. An expired suppression counts again.
 
+A Secret scan finding is cleared only in `.gitleaks.toml` or `.gitleaksignore`;
+an inline `gitleaks:allow` comment has no effect. A False positive goes in
+`.gitleaks.toml` as one `[[allowlists]]` entry: `targetRules` with the one rule
+that matched, a regex on the matched text, and a `description` that says why. A
+path only narrows the regex, and needs `condition = "AND"` to do so. If you find
+a real credential, stop and report it to the owner; never record it as a False
+positive. `.gitleaksignore` takes only Revoked secrets: the commit fingerprint
+of a credential that is already revoked, under its `# revoked` line. A pull
+request that records one is merged as a squash merge, never as a rebase merge.
+README has the steps and [`GLOSSARY.md`](GLOSSARY.md) defines the terms.
+
 Scope plugin changes to the plugin (`feat(datf-lab): ...`) so release-please
 attributes them to the right changelog.
 
