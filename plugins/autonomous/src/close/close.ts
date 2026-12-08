@@ -37,7 +37,7 @@ interface Closing {
     dir: string;
     tracker: Tracker;
     task: TrackerTask;
-    commented: boolean;
+    existing: string | undefined;
     report: CloseReport;
 }
 
@@ -91,7 +91,15 @@ async function check(
         return { ok: false, reason: read.error };
     }
     report.task = taskOf(read.value);
-    const closing = { request, record, dir, tracker, task: read.value, commented: false, report };
+    const closing = {
+        request,
+        record,
+        dir,
+        tracker,
+        task: read.value,
+        existing: undefined,
+        report,
+    };
     const refused = refuseTask(closing) ?? (await readCloseComments(closing));
     return refused === null ? { ok: true, closing } : { ok: false, reason: refused };
 }
@@ -112,8 +120,12 @@ function firstLine(body: string): string {
     return body.trimStart().split("\n", 1)[0]?.trimEnd() ?? "";
 }
 
+function withHeader(comments: readonly string[], header: string): string | undefined {
+    return comments.find((body) => firstLine(body) === header);
+}
+
 function hasHeader(comments: readonly string[], header: string): boolean {
-    return comments.some((body) => firstLine(body) === header);
+    return withHeader(comments, header) !== undefined;
 }
 
 // One attempt never records two outcomes; its own outcome already recorded posts nothing.
@@ -127,12 +139,13 @@ async function readCloseComments(closing: Closing): Promise<string | null> {
     if (hasHeader(listed.value, closeHeader(request.attempt, other))) {
         return `${record.task.source} ${record.task.id} already has the comment closing it as ${other} for attempt ${request.attempt}: one attempt records one outcome, not ${request.as} as well`;
     }
-    closing.commented = hasHeader(listed.value, closeHeader(request.attempt, request.as));
+    closing.existing = withHeader(listed.value, closeHeader(request.attempt, request.as));
     return null;
 }
 
 async function saveComment(closing: Closing): Promise<string | null> {
-    if (closing.commented) {
+    if (closing.existing !== undefined) {
+        closing.report.comment.text = closing.existing;
         closing.report.comment.written = "existing";
         closing.report.comment.readBack = true;
         return null;
