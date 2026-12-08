@@ -392,7 +392,6 @@ describe("capacity: named launches occupy no slot", () => {
     });
 
     it("Loop iteration where every kind is full only with named attempts counted: advances", async () => {
-        const named = [GRILL, TEST_2, MERGE_2];
         const result = await capacityStep.run(
             capacityContext({
                 attempts: [
@@ -402,7 +401,7 @@ describe("capacity: named launches occupy no slot", () => {
                     attempt(MERGE),
                     attempt(MERGE_2),
                 ],
-                named,
+                named: [GRILL, TEST_2, MERGE_2],
                 args: { loop: true },
             }),
         );
