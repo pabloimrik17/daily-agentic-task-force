@@ -92,7 +92,7 @@ export interface ReconcileData {
     needsHuman: AttemptId[]; // ids whose session is open and needs a person
     errors: string[]; // manager/tracker command failures, one per attempt that hit one
     // Design D10 of add-task-loop: the open attempts this run left to another runner. `capacity`
-    // counts them; nothing else reports them.
+    // counts those not in `named` and lists the named ones apart.
     leftOpen?: AttemptId[];
     // Design D2 of named-launches-occupy-no-slot: the sorted ids of the records, taken or left
     // open, that hold their task when read and whose launch was named. Absent when there is none.
