@@ -12,6 +12,8 @@ import type { RunContext } from "../runner.ts";
 import type { Observed } from "../sessions/manager.ts";
 import { acquireLoopLock } from "./lock.ts";
 import type { AttemptId, AttemptRecord } from "./record.ts";
+import { capacityStep } from "../capacity/step.ts";
+import { capacityContext } from "../capacity/test-fixtures.ts";
 import { reconcileStep } from "./reconcile.ts";
 import { readRecord, recordPath, attemptDir, writeRecord } from "./state.ts";
 import { fakeSessions, record, resolverOf, tempState } from "./test-fixtures.ts";
@@ -208,6 +210,19 @@ describe("reconcile: which attempts it takes", () => {
         const { data } = await run({ loop: true, task }).result;
         expect(data.attempts.map(({ id }) => id)).toHaveLength(2);
         expect(data.named).toEqual(["linear:DOT-120:implement:1", FOLLOWED]);
+    });
+
+    it("hands named and legacy attempts left open to capacity, which counts only the legacy one", async () => {
+        await taskLoop("linear:DOT-120");
+        await taskLoop("linear:DOT-109");
+        await given(attemptOf(FOLLOWED, { named: true }), attemptOf(OTHER, { named: null }));
+        const reconciled = await run().result;
+        const capacity = await capacityStep.run({ ...capacityContext(), results: [reconciled] });
+        expect(capacity.data?.work).toMatchObject({
+            occupied: 1,
+            attempts: [OTHER],
+            named: [FOLLOWED],
+        });
     });
 
     it("counts a followed attempt with a pending cleanup as left open", async () => {
