@@ -134,8 +134,13 @@ function json(value: unknown): ExecResult {
     return { ok: true, stdout: JSON.stringify(value) };
 }
 
+// What Rex prints for a closed block under `-s`.
+function notFoundText(id: string): string {
+    return `Error: block target "${id}" not found: session scope: no open block has ID "${id}"`;
+}
+
 function notFound(id: string): ExecResult {
-    return { ok: false, error: `rex failed: Error: block target "${id}" not found` };
+    return { ok: false, error: `rex failed: ${notFoundText(id)}` };
 }
 
 function status(...records: Record<string, unknown>[]): { records: Record<string, unknown>[] } {
@@ -332,7 +337,7 @@ describe("rexManager", () => {
                 idempotency_key: SPEC.attempt,
                 layout: layout(CLAUDE_COMMAND),
             });
-            expect(exec.calls[2]).toEqual([...GLOBAL, "block", "inspect", BLOCK]);
+            expect(exec.calls[2]).toEqual([...GLOBAL, "block", "inspect", "-s", BLOCK, BLOCK]);
         });
 
         it("creates the Rex session with the tab as its first window when none matches", async () => {
@@ -354,7 +359,7 @@ describe("rexManager", () => {
                 idempotency_key: SPEC.attempt,
                 initial_windows: [{ window_label: SPEC.title, layout: layout(CLAUDE_COMMAND) }],
             });
-            expect(exec.calls[2]).toEqual([...GLOBAL, "block", "inspect", BLOCK]);
+            expect(exec.calls[2]).toEqual([...GLOBAL, "block", "inspect", "-s", BLOCK, BLOCK]);
         });
 
         it("adds no trust arguments for codex and runs the binary override", async () => {
@@ -445,7 +450,7 @@ describe("rexManager", () => {
 
             expect(await rexManager(exec, AGENT).create(SPEC)).toEqual({
                 ok: false,
-                error: `rex block inspect ${BLOCK}: rex failed: Error: block target "${BLOCK}" not found`,
+                error: `rex block inspect ${BLOCK}: rex failed: ${notFoundText(BLOCK)}`,
             });
         });
 
@@ -461,8 +466,8 @@ describe("rexManager", () => {
     });
 
     describe("start", () => {
-        const inspected = [...GLOBAL, "block", "inspect", BLOCK];
-        const polled = [...GLOBAL, "block", "call", "-b", BLOCK, "process"];
+        const inspected = [...GLOBAL, "block", "inspect", "-s", BLOCK, BLOCK];
+        const polled = [...GLOBAL, "block", "call", "-s", BLOCK, "-b", BLOCK, "process"];
         const started = { ok: true, value: undefined };
 
         it("confirms the terminal and does not wait for an agent already in the foreground", async () => {
@@ -509,7 +514,7 @@ describe("rexManager", () => {
 
             expect(await rexManager(exec, AGENT, fakeClock()).start(BLOCK)).toEqual({
                 ok: false,
-                error: `rex block call -b ${BLOCK} process: rex failed: Error: block target "${BLOCK}" not found`,
+                error: `rex block call -b ${BLOCK} process: rex failed: ${notFoundText(BLOCK)}`,
             });
         });
 
@@ -518,7 +523,7 @@ describe("rexManager", () => {
 
             expect(await rexManager(exec, AGENT).start(BLOCK)).toEqual({
                 ok: false,
-                error: `rex block inspect ${BLOCK}: rex failed: Error: block target "${BLOCK}" not found`,
+                error: `rex block inspect ${BLOCK}: rex failed: ${notFoundText(BLOCK)}`,
             });
             expect(exec.calls).toHaveLength(1);
         });
@@ -541,9 +546,9 @@ describe("rexManager", () => {
             await rexManager(exec, AGENT).observe(BLOCK);
 
             expect(exec.calls).toEqual([
-                [...GLOBAL, "block", "call", "-b", BLOCK, "process"],
-                [...GLOBAL, "block", "call", "-b", BLOCK, "program_status"],
-                [...GLOBAL, "block", "call", "-b", BLOCK, "program_resume_records"],
+                [...GLOBAL, "block", "call", "-s", BLOCK, "-b", BLOCK, "process"],
+                [...GLOBAL, "block", "call", "-s", BLOCK, "-b", BLOCK, "program_status"],
+                [...GLOBAL, "block", "call", "-s", BLOCK, "-b", BLOCK, "program_resume_records"],
             ]);
         });
 
@@ -933,7 +938,9 @@ describe("rexManager", () => {
                 ok: true,
                 value: "\nfour\nfive\n",
             });
-            expect(exec.calls).toEqual([[...GLOBAL, "capture", "-b", BLOCK, "--trim"]]);
+            expect(exec.calls).toEqual([
+                [...GLOBAL, "capture", "-s", BLOCK, "-b", BLOCK, "--trim"],
+            ]);
         });
 
         it("keeps everything when the screen has fewer lines", async () => {
@@ -968,7 +975,7 @@ describe("rexManager", () => {
 
             expect(await rexManager(exec, AGENT).capture(BLOCK, 200)).toEqual({
                 ok: false,
-                error: `rex capture -b ${BLOCK} --trim: rex failed: Error: block target "${BLOCK}" not found`,
+                error: `rex capture -b ${BLOCK} --trim: rex failed: ${notFoundText(BLOCK)}`,
             });
         });
     });
@@ -981,7 +988,7 @@ describe("rexManager", () => {
                 ok: true,
                 value: undefined,
             });
-            expect(exec.calls).toEqual([[...GLOBAL, "block", "close", BLOCK]]);
+            expect(exec.calls).toEqual([[...GLOBAL, "block", "close", "-s", BLOCK, BLOCK]]);
             expect(exec.calls.flat()).not.toContain("kill");
         });
 
@@ -1002,6 +1009,28 @@ describe("rexManager", () => {
                 error: `rex block close ${BLOCK}: ${NOT_INSTALLED}`,
             });
         });
+    });
+
+    it("scopes every block call with -s and the id it targets, and no other call", async () => {
+        const exec = server();
+        const manager = rexManager(exec, AGENT);
+        await manager.placement("repo");
+        await manager.create(SPEC);
+        await manager.start(BLOCK);
+        await manager.observe(BLOCK);
+        await manager.find({ path: SPEC.path, title: SPEC.title, attempt: SPEC.attempt });
+        await manager.capture(BLOCK, 10);
+        await manager.remove(BLOCK);
+
+        for (const call of exec.calls) {
+            const command = call.slice(GLOBAL.length);
+            const scoped = ["block", "capture"].includes(command[0]!);
+            expect(command.includes("-s")).toBe(scoped);
+            if (scoped) {
+                expect(command[command.indexOf("-s") + 1]).toBe(BLOCK);
+            }
+        }
+        expect(exec.calls.filter((call) => call.includes("-s"))).toHaveLength(7);
     });
 
     it("passes the global flags to every command and never a profile", async () => {
