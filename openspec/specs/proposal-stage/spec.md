@@ -268,7 +268,7 @@ Besides the checks of the proposal prerequisites, the stage's prerequisites SHAL
 
 #### Scenario: Implementation already committed
 
-- **WHEN** a task in `proposal` has commits on its branch that change files outside `openspec/`
+- **WHEN** a task in `proposal` has commits on its branch that change a file that is not a glossary, an ADR or an OpenSpec file
 - **THEN** the prerequisites fail with a reason naming `proposal` and those files, and nothing is written
 
 #### Scenario: Earlier proposal attempt
