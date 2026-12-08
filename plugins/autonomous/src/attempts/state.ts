@@ -359,7 +359,11 @@ function parseLaunch(input: unknown): Launch {
     if (string(root, "schema", "$") !== LAUNCH_SCHEMA) {
         throw new ParseError(`$.schema must be ${LAUNCH_SCHEMA}`);
     }
-    return { named: boolean(root, "named", "$"), pendingAt: string(root, "pendingAt", "$") };
+    const pendingAt = string(root, "pendingAt", "$");
+    if (Number.isNaN(Date.parse(pendingAt))) {
+        throw new ParseError("$.pendingAt must be a time");
+    }
+    return { named: boolean(root, "named", "$"), pendingAt };
 }
 
 // The launch file beside a record; null when there is none (an attempt launched before it existed).

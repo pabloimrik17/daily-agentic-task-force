@@ -313,6 +313,11 @@ describe("writeRecord and readRecord: the launch file", () => {
             `$.schema must be ${LAUNCH_SCHEMA}`,
         ],
         ["no record time", { schema: LAUNCH_SCHEMA, named: true }, "$.pendingAt"],
+        [
+            "a record time that is not a time",
+            { schema: LAUNCH_SCHEMA, named: true, pendingAt: "yesterday" },
+            "$.pendingAt",
+        ],
     ])("rejects a launch file with %s, naming the file", async (_, content, message) => {
         const dir = await write(record({ named: null }));
         await writeFile(launchPath(dir), JSON.stringify(content));
