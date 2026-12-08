@@ -11,4 +11,4 @@
 ## 2. Manual check across Rex sessions
 
 - [x] 2.1 From a Rex pane of one Rex session, with `REX_BLOCK` set, drive `rexManager` against a scratch directory placed in another Rex session: `create`, `start`, `observe` (`open`), `capture`, `remove` (the tab closes), then `observe` (`gone`) and `remove` again (counted as removed); record the commands, the Rex version and the results in `evidence/cross-session.md`, with no "block target not found" before the removal
-- [ ] 2.2 Summarise 2.1 in the pull request's description, and note there that the `env -u REX_BLOCK -u REX_SESSION` workaround is no longer needed
+- [x] 2.2 Summarise 2.1 in the pull request's description, and note there that the `env -u REX_BLOCK -u REX_SESSION` workaround is no longer needed
