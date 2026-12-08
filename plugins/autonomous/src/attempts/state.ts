@@ -132,12 +132,14 @@ export async function writeJsonAtomic(file: string, value: unknown): Promise<voi
 
 // The launch kind goes to `launch.json` beside the record, never into `record.json`: a build
 // that predates it ignores the file, and its strict parser still reads every record (design D1).
-// The launch file is written first, so a record never exists without the launch kind it was given.
+// The launch file is written first, so a record never exists without the launch kind it was given,
+// and it names the time of the record's first state, which binds it to that record.
 export async function writeRecord(state: string, record: AttemptRecord): Promise<void> {
     const dir = attemptDir(state, record.id);
     const { named, ...rest } = record;
-    if (named !== null) {
-        await writeJsonAtomic(launchPath(dir), { schema: LAUNCH_SCHEMA, named });
+    const pendingAt = record.history[0]?.at;
+    if (named !== null && pendingAt !== undefined) {
+        await writeJsonAtomic(launchPath(dir), { schema: LAUNCH_SCHEMA, named, pendingAt });
     }
     await writeJsonAtomic(recordPath(dir), rest);
 }
@@ -339,20 +341,29 @@ export async function readRecord(file: string): Promise<AttemptRecord> {
             { cause: error },
         );
     }
-    return { ...record, named: await readLaunch(launchPath(dirname(file))) };
+    const launch = await readLaunch(launchPath(dirname(file)));
+    // A launch file names its record by that record's first state; one left by an interrupted
+    // launch, beside a record another launch wrote later, is not this record's (design D1).
+    const bound = launch !== null && launch.pendingAt === record.history[0]?.at;
+    return { ...record, named: bound ? launch.named : null };
 }
 
-function parseLaunch(input: unknown): boolean {
+interface Launch {
+    named: boolean;
+    pendingAt: string;
+}
+
+function parseLaunch(input: unknown): Launch {
     const root = object(input, "$");
-    rejectUnknownKeys(root, ["schema", "named"], "$");
+    rejectUnknownKeys(root, ["schema", "named", "pendingAt"], "$");
     if (string(root, "schema", "$") !== LAUNCH_SCHEMA) {
         throw new ParseError(`$.schema must be ${LAUNCH_SCHEMA}`);
     }
-    return boolean(root, "named", "$");
+    return { named: boolean(root, "named", "$"), pendingAt: string(root, "pendingAt", "$") };
 }
 
-// The launch kind of the record beside it; null when there is no launch file (written before it).
-async function readLaunch(file: string): Promise<boolean | null> {
+// The launch file beside a record; null when there is none (an attempt launched before it existed).
+async function readLaunch(file: string): Promise<Launch | null> {
     let text: string;
     try {
         text = await readFile(file, "utf8");

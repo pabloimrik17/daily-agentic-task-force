@@ -7937,13 +7937,9 @@ older version reads every record and ignores the launch files, so it counts the
 named attempts, as before, until the update check restarts it. Attempts launched
 before the release have no launch file and count until they end, a task loop's
 included; finish or discard one to free its slot. To roll back, revert the
-release: the previous version ignores the launch files left behind. One case is
-accepted: a `launch.json` that an interrupted launch left with no `record.json`
-beside it survives the rollback. When the previous version launches that task
-and stage, its record lands beside that file, and after rolling forward the
-attempt takes the file's launch kind, so it goes uncounted until it ends when
-the file says named. To avoid it, remove each `launch.json` with no
-`record.json` beside it before rolling back.
+release: the previous version ignores the launch files left behind. A launch
+file names the time of its record's first state, so one left beside a record the
+previous version wrote is not read as that record's after rolling forward.
 
 ### Upgrading to the no-loop label
 

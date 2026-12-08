@@ -260,6 +260,7 @@ describe("writeRecord and readRecord: the launch file", () => {
             expect(JSON.parse(await readFile(launchPath(dir), "utf8"))).toEqual({
                 schema: LAUNCH_SCHEMA,
                 named: value,
+                pendingAt: written.history[0]!.at,
             });
             expect(await readRecord(recordPath(dir))).toEqual(written);
             expect(await listRecords(state)).toEqual([written]);
@@ -283,22 +284,35 @@ describe("writeRecord and readRecord: the launch file", () => {
         expect(await keysOf(recordPath(dir))).not.toContain("named");
     });
 
+    // QA finding x2: a launch file an interrupted launch left, beside the record an earlier build
+    // wrote for the same attempt number after a rollback, is not that record's.
+    it("reads named null when the launch file names another record's first state", async () => {
+        const dir = await write(record({ named: null }));
+        const other = { schema: LAUNCH_SCHEMA, named: true, pendingAt: "2026-10-17T11:00:00.000Z" };
+        await writeFile(launchPath(dir), JSON.stringify(other));
+
+        expect((await readRecord(recordPath(dir))).named).toBeNull();
+    });
+
+    const PENDING_AT = record().history[0]!.at;
+
     it.each([
         [
             "a value that is not a boolean",
-            { schema: LAUNCH_SCHEMA, named: "yes" },
+            { schema: LAUNCH_SCHEMA, named: "yes", pendingAt: PENDING_AT },
             "$.named must be a boolean",
         ],
         [
             "an unknown key",
-            { schema: LAUNCH_SCHEMA, named: true, by: "x" },
+            { schema: LAUNCH_SCHEMA, named: true, pendingAt: PENDING_AT, by: "x" },
             "$.by is not a recognised field",
         ],
         [
             "another schema",
-            { schema: "autonomous.launch.v0", named: true },
+            { schema: "autonomous.launch.v0", named: true, pendingAt: PENDING_AT },
             `$.schema must be ${LAUNCH_SCHEMA}`,
         ],
+        ["no record time", { schema: LAUNCH_SCHEMA, named: true }, "$.pendingAt"],
     ])("rejects a launch file with %s, naming the file", async (_, content, message) => {
         const dir = await write(record({ named: null }));
         await writeFile(launchPath(dir), JSON.stringify(content));
