@@ -99,17 +99,22 @@ requests.
 
 pre-commit checks only what is staged: oxfmt, staged ESLint, markdownlint, the
 Renovate validator when `renovate.json` is staged, `fallow audit`, gitleaks over
-the staged changes (redacted output), and `zizmor --offline` plus `actionlint`
-when a file under `.github/workflows/` is staged.
+the staged changes (redacted output, inline `gitleaks:allow` comments ignored),
+and `zizmor --offline` plus `actionlint` when a file under `.github/workflows/`
+is staged.
 
 pre-push runs, in order: gitleaks over the commits on HEAD that no remote has yet
-(merge-commit diffs included); osv-scanner on `bun.lock` (dev dependencies
+(merge-commit diffs included, inline `gitleaks:allow` comments ignored);
+osv-scanner on `bun.lock` (dev dependencies
 included), only when `bun.lock` changed against `origin/main...HEAD`, and it
 only reports, never blocks; then knip, typecheck and unit tests. Every check
 looks at HEAD and the working tree, and a deletion-only push runs them too. knip
 runs at pre-push and in CI, never at pre-commit. The osv-scanner step needs
 network (the OSV API). Do not use
 `git push --no-verify` except in an emergency; CI is the authority.
+
+pre-commit and pre-push both stop on their first line, before any other check,
+with a one-line hint to install mise when `mise` is not on `PATH`.
 
 Fix an osv-scanner advisory by upgrading first. Suppress it only in
 `osv-scanner.toml`, with an expiry no more than 90 days after adding it, a
