@@ -5793,7 +5793,9 @@ non-zero, the agent runs it once more; if it fails again, it ends without a
 result marker and runs no other mode, and tells the human for an `HITL` task.
 Reconcile then retains the attempt, so the task is a stuck task until a person
 finishes persist mode and then reruns return mode, or discards the attempt.
-Return mode needs the persistence receipt, so rerunning it alone fails when
+A successful rerun does not free the task: the retained attempt stays open, so the
+person then discards it with [discard mode](#discard-mode) (`--discard`) before the
+task can be selected for its grill. Return mode needs the persistence receipt, so rerunning it alone fails when
 both persist calls failed before creating one. When a grill set the last definition,
 the quick look only counts work since then, so a task the grill kept is not
 returned again for the same evidence. For a task never grilled, any work
