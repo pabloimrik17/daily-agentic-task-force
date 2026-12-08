@@ -14,6 +14,7 @@ import type { StepResult } from "../runner.ts";
 import type { Excluded, Exclusion, SelectData } from "../select/types.ts";
 import { stageFor } from "../stages/registry.ts";
 import { isStageId } from "../stages/stage.ts";
+import type { CapacityData } from "../capacity/step.ts";
 import { type StuckEntry, UNREAD_ONCE } from "./files.ts";
 
 const MARKS_NAMED = 5;
@@ -101,7 +102,32 @@ function notLaunched(report: RunReport): string {
     const step =
         report.steps.find((result) => result.outcome !== "advance") ??
         report.steps.find((result) => result.step === "launch");
-    return step === undefined ? withoutStep(report) : stepLine(step);
+    if (step === undefined) {
+        return withoutStep(report);
+    }
+    return slotsFullLine(report, step) ?? stepLine(step);
+}
+
+const KINDS = ["grill", "work", "merge"] as const;
+
+// A select that waited with a task held back by a slot says which kinds are full (spec
+// autonomous-loop, "Full slots in the summary line"; design D4). `null` keeps the step's own line:
+// another step, or no task excluded as no free slot, or no full kind to name.
+function slotsFullLine(report: RunReport, { step, outcome }: StepResult): string | null {
+    if (step !== "select" || outcome !== "wait") {
+        return null;
+    }
+    const waiting = (stepData<SelectData>(report, "select")?.excluded ?? []).filter(
+        ({ reason }) => reason === "no-free-slot",
+    ).length;
+    const capacity = stepData<CapacityData>(report, "capacity");
+    const full = KINDS.flatMap((kind) => {
+        const slots = capacity?.[kind];
+        return slots?.full ? [`${kind} ${slots.occupied}/${slots.limit}`] : [];
+    });
+    return waiting === 0 || full.length === 0
+        ? null
+        : `⏸ nothing to launch: slots full: ${full.join(", ")} · ${waiting} wait for a slot`;
 }
 
 function withoutStep({ outcome }: RunReport): string {

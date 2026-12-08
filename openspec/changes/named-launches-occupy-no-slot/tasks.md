@@ -18,7 +18,7 @@
 
 ## 4. The slots-full summary line
 
-- [ ] 4.1 In `plugins/autonomous/src/loop/notices.ts`, when the step that stopped is `select` with outcome `wait` and it excluded at least one task as `no-free-slot`, render `⏸ nothing to launch: slots full: <full kinds> · <n> wait for a slot` from `capacity`'s data, kinds in the order grill, work, merge (design D4). Verify with `loop/notices.test.ts` cases for the three scenarios of autonomous-loop "Full slots in the summary line", and that the "Slots full" scenario (a `capacity` wait) keeps its line.
+- [x] 4.1 In `plugins/autonomous/src/loop/notices.ts`, when the step that stopped is `select` with outcome `wait` and it excluded at least one task as `no-free-slot`, render `⏸ nothing to launch: slots full: <full kinds> · <n> wait for a slot` from `capacity`'s data, kinds in the order grill, work, merge (design D4). Verify with `loop/notices.test.ts` cases for the three scenarios of autonomous-loop "Full slots in the summary line", and that the "Slots full" scenario (a `capacity` wait) keeps its line.
 - [ ] 4.2 Add the slots-full line to the README's "Notices" section next to the `capacity` example. Verify with `bun run lint:markdownlint`.
 
 ## 5. Upgrade note and integration
