@@ -137,7 +137,7 @@ describe("A lagging stage label", () => {
         await result;
 
         expect(calls).toContain(
-            `git ${REPOSITORY} diff --name-only -z --no-renames origin/main...refs/heads/${BRANCH}`,
+            `git ${REPOSITORY} diff --name-only -z --no-renames --ignore-submodules=none origin/main...refs/heads/${BRANCH}`,
         );
     });
 
@@ -286,7 +286,7 @@ describe("A lagging stage label makes the task stuck", () => {
 
         expect(await result).toEqual({
             ok: false,
-            error: `cannot run \`git diff --name-only -z --no-renames origin/main...refs/heads/${BRANCH}\` in ${REPOSITORY}: git failed: fatal: bad object`,
+            error: `cannot run \`git diff --name-only -z --no-renames --ignore-submodules=none origin/main...refs/heads/${BRANCH}\` in ${REPOSITORY}: git failed: fatal: bad object`,
             unreadable: true,
         });
     });

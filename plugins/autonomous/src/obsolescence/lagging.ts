@@ -78,6 +78,7 @@ async function branchLag({ repository, branch, readers }: StageEnv): Promise<Fou
         "--name-only",
         "-z",
         "--no-renames",
+        "--ignore-submodules=none",
         range,
     ]);
     return diff.ok
