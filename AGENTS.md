@@ -23,17 +23,23 @@ updates with `rangeStrategy: "pin"`.
 
 ## The version-sync invariant
 
-A plugin's version is recorded in three files, and they must always agree:
+A plugin's version is recorded in four files, and they must always agree:
 
 1. `plugins/<name>/.claude-plugin/plugin.json`
 2. `plugins/<name>/package.json`
 3. that plugin's entry in `.claude-plugin/marketplace.json`
+4. `bun.lock`, in the workspace entry `workspaces["plugins/<name>"].version`
 
 A disagreement means consumers are offered a version that differs from the one
-they receive. Release-please updates all three in one release commit; if you
-change a version by hand, change all three.
+they receive. Release-please updates the first three in the release commit. It does not
+touch `bun.lock`; the `sync-lockfile` job in `.github/workflows/release-please.yml`
+regenerates it on the release PR with
+`bun install --lockfile-only --ignore-scripts`. If you change a version by hand,
+change all four and run `bun install --lockfile-only`. `bun install --frozen-lockfile`
+does not catch a stale workspace version.
 
-Run `bun run lint:marketplace` after touching any manifest. It also fails when
+Run `bun run lint:marketplace` after touching any manifest. It checks all four
+anchors, and also fails when
 a plugin directory exists but is unlisted, and when a plugin's manifest name
 disagrees with the name it is listed under.
 
