@@ -117,14 +117,16 @@ regexes = ['''<a regex on the matched text>''']
 - `regexes` describes the matched text, not a line or a commit, so the entry still holds after the code moves.
 - Add `paths` only to narrow the regex, and then add `condition = "AND"` too. Without it, gitleaks skips every match of that rule in those paths, whatever the regex says.
 
-To handle a real credential:
+A real credential that a hook stopped has not left your machine. If the pre-commit hook stopped it, remove it from the staged files and commit again. If the pre-push hook stopped it, remove it by amending or rebasing the unpushed commit, and push only then. Revoke it anyway if it was exposed anywhere else. Nothing is recorded.
+
+To handle a real credential in a commit already pushed:
 
 - Revoke and rotate it at its provider first.
 - Add the fingerprint the finding prints, `<commit>:<file>:<rule>:<line>`, to `.gitleaksignore` under a line `# revoked YYYY-MM-DD: <provider, reason>`. Only that one finding in that commit is skipped, so the same credential added again fails the Secret scan.
 - Remove the credential from the files in the same pull request.
 - Merge that pull request as a squash merge, never as a rebase merge. A rebase merge replays the commit under a new id that the fingerprint does not name, and the next Secret scan of `main` fails.
 - Never add a fingerprint without the commit (`<file>:<rule>:<line>`, as the pre-commit hook prints it): it skips that line in every commit.
-- Never record a real credential as a False positive, and never rewrite history.
+- Never record a real credential as a False positive, and never rewrite pushed history.
 
 Secret scan, False positive and Revoked secret are defined in the [Repository tooling glossary](GLOSSARY.md).
 
