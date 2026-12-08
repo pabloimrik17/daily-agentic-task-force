@@ -391,6 +391,27 @@ describe("capacity: named launches occupy no slot", () => {
         expect(result.data?.grill).toMatchObject({ occupied: 1, limit: 1, named: [GRILL_2] });
     });
 
+    it("Loop iteration where every kind is full only with named attempts counted: advances", async () => {
+        const named = [GRILL, TEST_2, MERGE_2];
+        const result = await capacityStep.run(
+            capacityContext({
+                attempts: [
+                    attempt(GRILL),
+                    attempt(TEST),
+                    attempt(TEST_2),
+                    attempt(MERGE),
+                    attempt(MERGE_2),
+                ],
+                named,
+                args: { loop: true },
+            }),
+        );
+        expect(result.outcome).toBe("advance");
+        expect(result.data?.grill).toMatchObject({ occupied: 0, full: false });
+        expect(result.data?.work).toMatchObject({ occupied: 1, full: false });
+        expect(result.data?.merge).toMatchObject({ occupied: 1, full: false });
+    });
+
     it("Task loop over the limit: advances and the count stays at the limit", async () => {
         const result = await capacityStep.run(
             capacityContext({
