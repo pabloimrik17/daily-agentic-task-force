@@ -2,13 +2,13 @@
 
 ## 1. The launch kind in the attempt record
 
-- [ ] 1.1 Add `named: boolean | null` to `AttemptRecord` in `plugins/autonomous/src/attempts/record.ts`, and accept it in `parseRecord` (`state.ts`): absent or `null` reads as `null`, any non-boolean value is rejected (design D1). Verify with `state.test.ts` cases for a record without the key, with `true`, with `false`, and with a string value.
-- [ ] 1.2 Set `named` in `begin()` of `plugins/autonomous/src/attempts/launch.ts` from `ctx.args.task !== undefined`, and keep it on every later write (stage-sessions "The attempt record"). Verify with `launch.test.ts` cases: a run with `--task` and a task loop iteration write `true`, a run without `--task` and a loop iteration write `false`, and the value survives the move to `started`.
-- [ ] 1.3 Update every test fixture that builds an `AttemptRecord` (`attempts/test-fixtures.ts` and the others `bun run typecheck` names) so the type checks. Verify with `bun run typecheck`.
+- [x] 1.1 Add `named: boolean | null` to `AttemptRecord` in `plugins/autonomous/src/attempts/record.ts`, and accept it in `parseRecord` (`state.ts`): absent or `null` reads as `null`, any non-boolean value is rejected (design D1). Verify with `state.test.ts` cases for a record without the key, with `true`, with `false`, and with a string value.
+- [x] 1.2 Set `named` in `begin()` of `plugins/autonomous/src/attempts/launch.ts` from `ctx.args.task !== undefined`, and keep it on every later write (stage-sessions "The attempt record"). Verify with `launch.test.ts` cases: a run with `--task` and a task loop iteration write `true`, a run without `--task` and a loop iteration write `false`, and the value survives the move to `started`.
+- [x] 1.3 Update every test fixture that builds an `AttemptRecord` (`attempts/test-fixtures.ts` and the others `bun run typecheck` names) so the type checks. Verify with `bun run typecheck`.
 
 ## 2. Reconcile hands the named ids to capacity
 
-- [ ] 2.1 Add `named?: AttemptId[]` to `ReconcileData` in `plugins/autonomous/src/attempts/reconcile.ts`: the sorted ids of the records, taken or left open, that hold their task when read and whose `named` is `true`; absent when empty (design D2). Keep `leftOpen` as it is. Verify with `reconcile.test.ts` and `reconcile-task-loops.test.ts` cases: a named attempt taken, a named attempt left open, a loop-launched attempt left open (in `leftOpen`, not in `named`), and a legacy record (in neither).
+- [x] 2.1 Add `named?: AttemptId[]` to `ReconcileData` in `plugins/autonomous/src/attempts/reconcile.ts`: the sorted ids of the records, taken or left open, that hold their task when read and whose `named` is `true`; absent when empty (design D2). Keep `leftOpen` as it is. Verify with `reconcile.test.ts` and `reconcile-task-loops.test.ts` cases: a named attempt taken, a named attempt left open, a loop-launched attempt left open (in `leftOpen`, not in `named`), and a legacy record (in neither).
 
 ## 3. Capacity counts only the attempts that occupy slots
 

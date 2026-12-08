@@ -280,6 +280,51 @@ describe("reconcile: the step", () => {
     });
 });
 
+describe("reconcile: the named attempts it hands to capacity", () => {
+    const OTHER_ID = "linear:DOT-120:test:1";
+    const other = (overrides: Partial<AttemptRecord> = {}) =>
+        record({
+            id: OTHER_ID,
+            task: { source: "linear", id: "DOT-120", title: "Other" },
+            ...overrides,
+        });
+    const idle = () => fakeSessions({ observe: () => ok(seen("idle")) });
+
+    it("Named attempt taken: its id is in named", async () => {
+        await given(record({ named: true }));
+        const result = await reconcileStep.run(context({ sessions: idle(), trackers: linear([]) }));
+
+        expect(result.data.attempts.map(({ id }) => id)).toEqual([ID]);
+        expect(result.data.named).toEqual([ID]);
+    });
+
+    it("lists the named ids sorted, and leaves out launches that were not named", async () => {
+        await given(
+            record({ named: true }),
+            other({ named: true }),
+            record({ id: "linear:DOT-109:test:2", attempt: 2, named: false }),
+        );
+        const result = await reconcileStep.run(context({ sessions: idle(), trackers: linear([]) }));
+
+        expect(result.data.named).toEqual([ID, OTHER_ID].sort());
+    });
+
+    it("Legacy record taken: named is absent", async () => {
+        await given(record({ named: null }));
+        const result = await reconcileStep.run(context({ sessions: idle(), trackers: linear([]) }));
+
+        expect(result.data.attempts.map(({ id }) => id)).toEqual([ID]);
+        expect(result.data).not.toHaveProperty("named");
+    });
+
+    it("Named attempt that does not hold its task: named is absent", async () => {
+        await given(record({ named: true, state: "completed" }));
+        const result = await reconcileStep.run(context({ sessions: idle(), trackers: linear([]) }));
+
+        expect(result.data).not.toHaveProperty("named");
+    });
+});
+
 describe("reconcile: observed session state", () => {
     it("reports a waiting session as open and needing a person, changing nothing", async () => {
         await given(record());

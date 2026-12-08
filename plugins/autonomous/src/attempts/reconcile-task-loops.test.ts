@@ -154,6 +154,62 @@ describe("reconcile: which attempts it takes", () => {
         expect(sessions.calls).toEqual([]);
     });
 
+    it("Named attempt left open: its id is in leftOpen and in named", async () => {
+        await taskLoop("linear:DOT-120");
+        await given(attemptOf(FOLLOWED, { named: true }), attemptOf(OTHER));
+        const { data } = await run().result;
+        expect(data.leftOpen).toEqual([FOLLOWED]);
+        expect(data.named).toEqual([FOLLOWED]);
+    });
+
+    it("Loop-launched attempt left open: in leftOpen, not in named", async () => {
+        await taskLoop("linear:DOT-120");
+        await given(attemptOf(FOLLOWED, { named: false }), attemptOf(OTHER));
+        const { data } = await run().result;
+        expect(data.leftOpen).toEqual([FOLLOWED]);
+        expect(data).not.toHaveProperty("named");
+    });
+
+    it("Legacy record left open: in leftOpen, in neither named", async () => {
+        await taskLoop("linear:DOT-120");
+        await given(attemptOf(FOLLOWED, { named: null }));
+        const done = await run().result;
+        expect(done.data).toMatchObject({ attempts: [], leftOpen: [FOLLOWED] });
+        expect(done.data).not.toHaveProperty("named");
+    });
+
+    it("Named attempt left open and not holding its task: not in named", async () => {
+        await taskLoop("linear:DOT-120");
+        await given(attemptOf(FOLLOWED, { named: true, state: "completed" }));
+        const { data } = await run().result;
+        expect(data).not.toHaveProperty("named");
+    });
+
+    it("Named attempt with a pending cleanup left open: in named", async () => {
+        await taskLoop("linear:DOT-120");
+        await given(
+            attemptOf(FOLLOWED, {
+                named: true,
+                state: "completed",
+                cleanup: { pending: true, error: "busy" },
+            }),
+        );
+        const { data } = await run().result;
+        expect(data.named).toEqual([FOLLOWED]);
+    });
+
+    it("Named attempt taken by an iteration of its task loop: in named, sorted", async () => {
+        await taskLoop("linear:DOT-120");
+        await given(
+            attemptOf(FOLLOWED, { named: true }),
+            attemptOf("linear:DOT-120:implement:1", { named: true, stage: "implement" }),
+        );
+        const task = { source: "linear" as const, id: "DOT-120" };
+        const { data } = await run({ loop: true, task }).result;
+        expect(data.attempts.map(({ id }) => id)).toHaveLength(2);
+        expect(data.named).toEqual(["linear:DOT-120:implement:1", FOLLOWED]);
+    });
+
     it("counts a followed attempt with a pending cleanup as left open", async () => {
         await taskLoop("linear:DOT-120");
         await given(

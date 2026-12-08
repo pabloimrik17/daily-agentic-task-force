@@ -164,6 +164,7 @@ function capacityResult(full: { grill: boolean; work: boolean }): StepResult<Cap
         limit: 1,
         source: "default" as const,
         attempts: [],
+        named: [],
         full: isFull,
     });
     return {
@@ -1501,6 +1502,73 @@ describe("launch: the slots in a task loop", () => {
 
         expect(result).toMatchObject({ outcome: "advance", data: { excluded: null } });
         expect((await readAttempt("linear:DOT-109:grill-me:1")).state).toBe("started");
+    });
+});
+
+describe("launch: the launch kind in the record", () => {
+    const GRILL: AttemptId = "linear:DOT-109:grill-me:1";
+    const moved = { ...TASK, labels: ["personal", "AFK", "grill-me"] };
+
+    beforeEach(() => {
+        vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+        vi.spyOn(grillMeStage, "prompt").mockReturnValue("THE PROMPT");
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it("Run with --task: writes named true from the first write, and keeps it once started", async () => {
+        const written: (boolean | null)[] = [];
+        const { ctx } = setup({
+            sessions: {
+                create: async () => {
+                    written.push((await readAttempt()).named);
+                    return { ok: true, value: { id: SESSION, group: "Dotfiles" } };
+                },
+            },
+        });
+
+        await launchStep.run(ctx);
+
+        expect(written).toEqual([true]);
+        const final = await readAttempt();
+        expect(final.state).toBe("started");
+        expect(final.named).toBe(true);
+    });
+
+    it("Iteration of a task loop: writes named true", async () => {
+        const { ctx } = setup({ tasks: [moved], args: TASK_LOOP });
+
+        await launchStep.run(ctx);
+
+        expect((await readAttempt(GRILL)).named).toBe(true);
+    });
+
+    it("Run without --task: writes named false, and keeps it once started", async () => {
+        const { ctx } = setup({
+            tasks: [moved],
+            args: { task: undefined, stage: undefined },
+            results: [selectResult()],
+        });
+
+        await launchStep.run(ctx);
+
+        const final = await readAttempt(GRILL);
+        expect(final.state).toBe("started");
+        expect(final.named).toBe(false);
+    });
+
+    it("Iteration of the loop: writes named false", async () => {
+        const { ctx } = setup({
+            tasks: [moved],
+            args: { task: undefined, stage: undefined, loop: true },
+            results: [capacityResult({ grill: false, work: false }), selectResult()],
+        });
+
+        await launchStep.run(ctx);
+
+        expect((await readAttempt(GRILL)).named).toBe(false);
     });
 });
 

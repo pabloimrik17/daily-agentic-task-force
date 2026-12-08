@@ -94,6 +94,9 @@ export interface ReconcileData {
     // Design D10 of add-task-loop: the open attempts this run left to another runner. `capacity`
     // counts them; nothing else reports them.
     leftOpen?: AttemptId[];
+    // Design D2 of named-launches-occupy-no-slot: the sorted ids of the records, taken or left
+    // open, that hold their task when read and whose launch was named. Absent when there is none.
+    named?: AttemptId[];
 }
 
 const EMPTY: ReconcileData = {
@@ -144,9 +147,9 @@ export const reconcileStep: Step<ReconcileData> = {
             return result("not-evaluable", [messageOf(error)], EMPTY);
         }
         const { taken, leftOpen } = await takenBy(ctx, records);
+        const carried = carriedIds(records, leftOpen);
         if (taken.length === 0) {
-            const data = leftOpen.length === 0 ? EMPTY : { ...EMPTY, leftOpen };
-            return result("advance", ["nothing to reconcile"], data);
+            return result("advance", ["nothing to reconcile"], { ...EMPTY, ...carried });
         }
         const { config } = ctx.config;
         const reconciler = {
@@ -161,7 +164,7 @@ export const reconcileStep: Step<ReconcileData> = {
         for (const record of taken) {
             done.push(await announced(reconciler, await reconcile(reconciler, record)));
         }
-        return summarise(done, ctx, leftOpen);
+        return summarise(done, ctx, carried);
     },
     render: renderReconcile,
 };
@@ -188,6 +191,22 @@ async function takenBy(
     const taken = records.filter(keep);
     const left = records.filter((record) => !keep(record));
     return { taken, leftOpen: left.filter(holdsTask).map(({ id }) => id) };
+}
+
+// The ids `capacity` needs besides the attempts reconcile took: the open ones left to another
+// runner, and the named ones among every record read, whichever runner holds them.
+function carriedIds(
+    records: readonly AttemptRecord[],
+    leftOpen: readonly AttemptId[],
+): Pick<ReconcileData, "leftOpen" | "named"> {
+    const named = records
+        .filter((record) => record.named === true && holdsTask(record))
+        .map(({ id }) => id)
+        .sort();
+    return {
+        ...(leftOpen.length === 0 ? {} : { leftOpen: [...leftOpen] }),
+        ...(named.length === 0 ? {} : { named }),
+    };
 }
 
 function reconcile(r: Reconciler, record: AttemptRecord): Promise<Reconciled> {
@@ -753,7 +772,7 @@ async function removeOwedWorkspace(
 function summarise(
     done: readonly Reconciled[],
     ctx: RunContext,
-    leftOpen: readonly AttemptId[],
+    carried: Pick<ReconcileData, "leftOpen" | "named">,
 ): StepResult<ReconcileData> {
     const attempts = done.map((entry) => entry.attempt);
     const ids = (keep: (entry: Reconciled) => boolean) =>
@@ -766,7 +785,7 @@ function summarise(
             ({ attempt }) => attempt.session?.state === "open" && attempt.session.needsHuman,
         ),
         errors: done.flatMap((entry) => (entry.error === null ? [] : [entry.error])),
-        ...(leftOpen.length === 0 ? {} : { leftOpen: [...leftOpen] }),
+        ...carried,
     };
     if (data.errors.length > 0) {
         return result("not-evaluable", data.errors, data);

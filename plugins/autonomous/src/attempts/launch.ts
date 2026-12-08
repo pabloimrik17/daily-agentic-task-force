@@ -566,6 +566,7 @@ function begin(ctx: RunContext, config: AutonomousConfig, plan: Plan, path: stri
         cleanup: null,
         retained: null,
         agentArgs: stage.agentArgs(config.sessions.tool),
+        named: ctx.args.task !== undefined,
     };
     const tracker = ctx.io.trackers(config)[task.source];
     return {

@@ -128,6 +128,7 @@ function attempt(id: AttemptId, ref: { source: "linear" | "github" | "beads"; id
         cleanup: null,
         retained: null,
         agentArgs: null,
+        named: false,
     };
     return record;
 }

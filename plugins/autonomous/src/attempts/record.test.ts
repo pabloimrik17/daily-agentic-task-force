@@ -37,6 +37,7 @@ const RECORD: AttemptRecord = {
     cleanup: null,
     retained: null,
     agentArgs: null,
+    named: false,
 };
 
 it("identifies a record by its task, stage and number", () => {

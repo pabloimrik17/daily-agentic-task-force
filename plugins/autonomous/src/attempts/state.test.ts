@@ -203,6 +203,41 @@ describe("parseRecord: agent arguments", () => {
     });
 });
 
+describe("parseRecord: the launch kind", () => {
+    const raw = (change: (r: Record<string, unknown>) => void): Record<string, unknown> => {
+        const copy = structuredClone(record()) as unknown as Record<string, unknown>;
+        change(copy);
+        return copy;
+    };
+
+    it("Older record: a record without the key parses with named null", () => {
+        const older = raw((r) => delete r.named);
+
+        expect(parseRecord(older)).toEqual(record({ named: null }));
+    });
+
+    it("reads null as null", () => {
+        expect(parseRecord(raw((r) => (r.named = null)))).toEqual(record({ named: null }));
+    });
+
+    it.each([true, false])("reads %s", (value) => {
+        expect(parseRecord(raw((r) => (r.named = value)))).toEqual(record({ named: value }));
+    });
+
+    it("rejects a value that is not a boolean, naming the path", () => {
+        const bad = raw((r) => (r.named = "yes"));
+
+        expect(() => parseRecord(bad)).toThrow("$.named must be a boolean");
+    });
+
+    it("round-trips a named record, through the file", async () => {
+        const written = record({ named: true });
+        await writeRecord(state, written);
+
+        expect(await readRecord(recordPath(attemptDir(state, written.id)))).toEqual(written);
+    });
+});
+
 describe("parseRecord: session manager", () => {
     const withManager = (manager: string): Record<string, unknown> => {
         const copy = structuredClone(record()) as unknown as Record<string, unknown>;

@@ -247,6 +247,7 @@ const RECORD_KEYS = [
     "cleanup",
     "retained",
     "agentArgs",
+    "named",
 ];
 
 // Absent in records written before the field existed; read as not recorded.
@@ -254,6 +255,11 @@ function agentArgs(root: Json, path: string): string[] | null {
     return root.agentArgs === undefined || root.agentArgs === null
         ? null
         : stringArray(root, "agentArgs", path);
+}
+
+// Absent in records written before the field existed; read as not recorded.
+function named(root: Json, path: string): boolean | null {
+    return root.named === undefined || root.named === null ? null : boolean(root, "named", path);
 }
 
 function requireObject(parent: Json, key: string, path: string): Json {
@@ -290,6 +296,7 @@ export function parseRecord(input: unknown): AttemptRecord {
         cleanup: nullable(root, "cleanup", "$", parseCleanup),
         retained: nullable(root, "retained", "$", parseRetained),
         agentArgs: agentArgs(root, "$"),
+        named: named(root, "$"),
     };
 }
 

@@ -429,6 +429,7 @@ export function startedAttempt(
         cleanup: null,
         retained: null,
         agentArgs: null,
+        named: false,
     };
 }
 
