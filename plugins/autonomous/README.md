@@ -3787,8 +3787,8 @@ blocks have defaults while `selection` stayed required. The shipped defaults:
 | `review.security`                     | see below            | The path and line patterns that add the security reviewer, and its model and effort                                                                                                        |
 | `review.external`                     | see below            | The review bots the external review waits for, its wait, its answer wait and its round limit                                                                                               |
 | `merge.method`                        | `squash`             | How the ready to merge stage merges a pull request: `squash`, `merge` or `rebase`                                                                                                          |
-| `obsolescence.fullJudgementAfterDays` | `30`                 | The age in days of a task's [last definition](GLOSSARY.md) above which the [obsolescence check](#the-obsolescence-check-in-the-grill) also makes a full judgement: an integer of 1 or more |
 | `merge.askAgainIterations`            | `10`                 | The iterations of the loop a task waits after the answer `Later` before it is asked again: an integer of 1 or more                                                                         |
+| `obsolescence.fullJudgementAfterDays` | `30`                 | The age in days of a task's [last definition](GLOSSARY.md) above which the [obsolescence check](#the-obsolescence-check-in-the-grill) also makes a full judgement: an integer of 1 or more |
 
 When a run used a default, the text report's header gains a third line,
 `defaults: sessions.tool, naming.model`, listing the dotted keys in the order
