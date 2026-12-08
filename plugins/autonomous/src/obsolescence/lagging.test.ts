@@ -153,7 +153,7 @@ describe("A lagging stage label", () => {
             error: `the stage label proposal lags: the workspace of ${BRANCH} has uncommitted changes to src/index.ts, outside glossaries, ADRs and OpenSpec files`,
         });
         expect(calls).toContain(
-            `git ${WORKSPACE} status --porcelain=v1 -z --no-renames --untracked-files=all`,
+            `git ${WORKSPACE} status --porcelain=v1 -z --no-renames --untracked-files=all --ignore-submodules=none`,
         );
     });
 

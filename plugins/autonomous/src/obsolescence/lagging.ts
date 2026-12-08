@@ -120,6 +120,7 @@ async function workspaceLag({ repository, branch, readers }: StageEnv): Promise<
         "-z",
         "--no-renames",
         "--untracked-files=all",
+        "--ignore-submodules=none",
     ]);
     if (!status.ok) {
         return status;
