@@ -36,7 +36,7 @@ The `main` job of `ci.yml` SHALL run the Workflow lint over every workflow on ev
 - **WHEN** a pull request changes no workflow file
 - **THEN** the `main` job still lints every workflow
 
-### Requirement: The lint config file holds only Accepted findings
+### Requirement: The Workflow lint config file always exists
 
 The repository SHALL keep `.github/actionlint.yaml`. Its header comment SHALL say that actionlint reads the file and that each entry in it is an Accepted finding recorded with its reason. The file SHALL hold nothing else.
 

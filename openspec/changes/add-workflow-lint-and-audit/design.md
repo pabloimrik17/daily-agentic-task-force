@@ -22,7 +22,8 @@
 
 **Non-Goals:**
 
-- Fixing workflow hardening: the baseline has nothing to fix.
+- Fixing workflow hardening: the baseline has nothing to fix. Every checkout already sets `persist-credentials: false`, no job pushes, and no `run:` script expands `${{ }}`, so `workflow-audit` keeps the pilot's requirements on checkouts and step outputs as they stand.
+- "Permissions are granted per job" is not carried over: `fallow.yml` and `release-please.yml` grant write permissions at workflow level, so the requirement would be false. Moving them is a separate change.
 - The pedantic and auditor personas.
 - Pullfrog's own mise step: it keeps installing gitleaks only.
 - Renovate configuration.
@@ -52,9 +53,9 @@ The mise step of `main` installs the three tools too. The two new steps come rig
 ```yaml
 - name: Require mise.lock
   run: |
-      test -f mise.lock || { echo "::error::mise.lock is missing, so the security binaries cannot be installed locked."; exit 1; }
+      test -f mise.lock || { echo "::error::mise.lock is missing, so the pinned tools cannot be installed locked."; exit 1; }
 
-- name: Install mise and the security binaries
+- name: Install mise and the pinned tools
   uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
   with:
       version: 2026.11.8
@@ -64,10 +65,11 @@ The mise step of `main` installs the three tools too. The two new steps come rig
 - name: 🔍 Secret scan
   run: gitleaks git --redact -v --no-banner --ignore-gitleaks-allow --log-opts="--remerge-diff HEAD"
 
-- name: 🔍 Workflow lint
+- name: Lint workflows
+  if: ${{ !cancelled() }}
   run: actionlint -pyflakes= -format '{{range .}}::error file={{.Filepath}},line={{.Line}},col={{.Column}},title=actionlint [{{.Kind}}]::{{.Message}}\n{{end}}'
 
-- name: 🔍 Workflow audit
+- name: Audit workflows
   if: ${{ !cancelled() }}
   env:
       GH_TOKEN: ${{ github.token }}
@@ -75,13 +77,13 @@ The mise step of `main` installs the three tools too. The two new steps come rig
 ```
 
 - **Inside `main`, not a new job:** the ruleset requires one check, `main`, and the repository has a single CI job. A new job would need its own required check, or a `needs` gate this repository does not have.
-- **Right after the Secret scan:** `secret-scan` requires the Secret scan on every pull request and every push to `main`, so no new step may come before it and skip it. The steps still come before "CVE scan scope", "Setup Bun" and `bun install`, so `zizmor .` never walks `node_modules`, and a workflow finding shows within seconds. As with every step of `main`, a failure skips the steps after it until the next run. The audit step has `if: ${{ !cancelled() }}`, so one run reports both the lint and the audit, and it still runs after a Secret scan finding.
+- **Right after the Secret scan:** `secret-scan` requires the Secret scan on every pull request and every push to `main`, so no new step may come before it and skip it. The steps still come before "CVE scan scope", "Setup Bun" and `bun install`, so `zizmor .` never walks `node_modules`, and a workflow finding shows within seconds. Both new steps carry `if: ${{ !cancelled() }}`: a failed Secret scan still lets both workflow checks report, a lint finding still lets the audit run, and a workflow finding never skips the Secret scan. The steps after them keep their own behaviour: a failure skips them until the next run.
 - **Annotations:** actionlint prints plain text by default. The `-format` template turns each finding into an `::error` annotation, so the finding shows on the pull request. zizmor's `--format github` does the same and keeps its exit code.
 - **Shellcheck:** the lint finds shellcheck on the PATH that mise-action set up. `-pyflakes=` stops actionlint from using any pyflakes on the runner: no workflow runs Python.
 - **Online audits:** `GH_TOKEN` turns on `impostor-commit`, `known-vulnerable-actions`, `ref-confusion` and `ref-version-mismatch`. Online audits can fail without a workflow change, when an advisory lands on a pinned action, so every pull request and push re-checks the whole repository. There is no path filter.
 - **Scope:** `zizmor .` covers the workflows and `.github/actions/osv-scan/action.yml`. actionlint reads only `.github/workflows/`.
 - **No SARIF from the gate:** the gate blocks, so `main` stays at zero findings, and annotations show them on the pull request. Its `security-events: write` stays for the CVE gate only.
-- The step and error names change from "gitleaks" to "the security binaries" because the step now installs four tools.
+- The step and error names change from "gitleaks" to "the pinned tools" because the step now installs four tools.
 
 ### Daily report: `workflow-audit.yml`
 
@@ -122,7 +124,7 @@ jobs:
                   install_args: zizmor
                   cache: false
 
-            - name: 🔍 Workflow audit
+            - name: Audit workflows
               env:
                   GH_TOKEN: ${{ github.token }}
               run: zizmor --format sarif --no-exit-codes . > "$RUNNER_TEMP/zizmor.sarif"
@@ -217,8 +219,8 @@ const WORKFLOW_FILES = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 
 - [actionlint is unmaintained, so the `$/` entry and the hook's `-shellcheck=` may stay for a long time] → Each carries a comment saying when to remove it.
 - [A new advisory on a pinned action fails an unrelated pull request] → Intended: bump the action, in that pull request or a separate one.
-- [A Workflow lint or audit finding skips the rest of `main` (CVE gate, formatting, lint, tests) for that run; a Secret scan finding skips the Workflow lint] → The check is red either way, and the next run checks everything. The Workflow audit runs after either failure.
-- [If the mise step fails, the audit step still runs, because of `!cancelled()`, and fails with zizmor missing] → Noise in a run that already failed.
+- [A Secret scan, Workflow lint or Workflow audit finding skips the rest of `main` (CVE gate, formatting, lint, tests) for that run] → The check is red either way, and the next run checks everything. The two workflow checks run after any of these failures.
+- [If the mise step fails, both workflow steps still run, because of `!cancelled()`, and fail with their tool missing] → Noise in a run that already failed.
 - [The composite action is audited only in CI: the hook matches workflow files] → Acceptable. CI is the authority.
 - [An agent commit through Pullfrog that stages a workflow file runs the hook's `mise x -- zizmor`, which mise installs on first use rather than through Pullfrog's locked install step] → Out of scope here; Pullfrog's mise step is unchanged.
 - [`workflow-audit.yml` cannot run from its own pull request] → tasks.md runs its command by hand before the merge and dispatches it once after.

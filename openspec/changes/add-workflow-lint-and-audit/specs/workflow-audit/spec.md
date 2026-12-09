@@ -145,6 +145,29 @@ Every `uses:` reference to an action in the repository's workflows and composite
 - **WHEN** a workflow step uses `$/.github/actions/osv-scan`
 - **THEN** the reference is valid without a SHA, because it resolves to the caller's own commit
 
+### Requirement: Checkouts keep no git credential unless the job pushes
+
+Every `actions/checkout` step SHALL set `persist-credentials: false`, except in a job that runs `git push` with that credential. Such a job SHALL set `persist-credentials: true` explicitly.
+
+#### Scenario: Job that only reads
+
+- **WHEN** a job checks out the repository and never pushes, as every job in this repository does today
+- **THEN** its checkout sets `persist-credentials: false`
+
+#### Scenario: Job that pushes
+
+- **WHEN** a job is added that checks out the repository to push a commit with the checkout's credential
+- **THEN** its checkout sets `persist-credentials: true`
+
+### Requirement: Step outputs reach run scripts through the environment
+
+A `run:` script SHALL NOT expand a step output, a workflow input or an event payload field with `${{ }}`. It SHALL read the value from an `env` entry instead.
+
+#### Scenario: Pull request base commit
+
+- **WHEN** the `main` job's CVE scan scope step uses the pull request's base commit in its script
+- **THEN** the script reads it from the `BASE_SHA` environment variable
+
 ### Requirement: Same-repository references use the self-repository syntax
 
 A `uses:` reference to an action or reusable workflow in this repository SHALL use the `$/` self-repository syntax, not a `./` workspace-relative path.

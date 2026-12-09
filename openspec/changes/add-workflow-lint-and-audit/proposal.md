@@ -27,7 +27,7 @@ On 2026-12-09 the Workflow lint (actionlint 1.7.12 with shellcheck 0.11.0) and t
 ### New Capabilities
 
 - `workflow-lint`: the Workflow lint in CI, its config file, its Accepted findings and its documentation.
-- `workflow-audit`: the Workflow audit in CI, the daily report to the Security tab, its config file, its blocking policy, action pinning, same-repository references, its Accepted findings and its documentation.
+- `workflow-audit`: the Workflow audit in CI, the daily report to the Security tab, its config file, its blocking policy, action pinning, checkouts without a stored credential, step outputs through `env`, same-repository references, its Accepted findings and its documentation.
 
 ### Modified Capabilities
 

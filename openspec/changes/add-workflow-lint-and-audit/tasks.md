@@ -35,7 +35,7 @@ One pull request (agentic-task-6c2p.117). It changes no plugin, so no plugin ver
 
 ## 4. CI gate
 
-- [ ] 4.1 In the `main` job of `ci.yml`, as in design.md: rename the mise step to "Install mise and the security binaries", set its `install_args` to `gitleaks zizmor aqua:rhysd/actionlint shellcheck`, update the "Require mise.lock" error message, and add the "🔍 Workflow lint" and "🔍 Workflow audit" steps right after "🔍 Secret scan", before "🔍 CVE scan scope". Verify:
+- [ ] 4.1 In the `main` job of `ci.yml`, as in design.md: rename the mise step to "Install mise and the pinned tools", set its `install_args` to `gitleaks zizmor aqua:rhysd/actionlint shellcheck`, make the "Require mise.lock" error message say "the pinned tools", and add the "Lint workflows" and "Audit workflows" steps, both with `if: ${{ !cancelled() }}`, right after "🔍 Secret scan", before "🔍 CVE scan scope". Verify:
     - Every `uses:` is pinned to a full SHA with a `# vX.Y.Z` comment.
     - `mise x -- actionlint -shellcheck= -pyflakes=` and `mise x -- zizmor --offline .` report nothing.
     - `bunx oxfmt --no-error-on-unmatched-pattern --check .github/workflows/ci.yml` passes.
@@ -60,7 +60,7 @@ One pull request (agentic-task-6c2p.117). It changes no plugin, so no plugin ver
 - [ ] 7.1 Run `openspec validate add-workflow-lint-and-audit --strict`, `openspec validate change-gates --strict`, `openspec validate security-tooling --strict` and `openspec validate --changes --strict --no-interactive`, and verify they pass.
 - [ ] 7.2 Push and check the pull request's `main` run:
     - The mise step's log shows a locked install of gitleaks, zizmor, actionlint and shellcheck.
-    - "🔍 Workflow lint" (with shellcheck) and "🔍 Workflow audit" (online) are green.
+    - "Lint workflows" (with shellcheck) and "Audit workflows" (online) are green.
     - The CVE gate runs through `$/.github/actions/osv-scan` and is green.
     - Every other step of `main` is green.
 - [ ] 7.3 After the merge, dispatch "Workflow audit report" once (`gh workflow run workflow-audit.yml`). Verify the run is green, the SARIF upload succeeded under the category `zizmor`, and the Security tab lists zizmor as a tool with no open alert. Verify the next `cve-scan.yml` run on `main` is green through `$/`.
