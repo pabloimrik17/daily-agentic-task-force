@@ -73,8 +73,9 @@ brew install mise && mise install
 ```
 
 mise (2026.10.0 or newer) is required. It holds the security binaries the
-git hooks run: gitleaks, osv-scanner, zizmor and actionlint. CI also installs
-gitleaks and osv-scanner from it. Their versions are pinned in `mise.toml`, with checksums in
+git hooks run: gitleaks, osv-scanner, zizmor and actionlint. It also holds
+shellcheck, which only the Workflow lint in CI uses; no git hook runs it. CI
+installs the tools it runs from mise, locked. Their versions are pinned in `mise.toml`, with checksums in
 `mise.lock`, and the hooks call them with `mise x`.
 
 To scan the lockfile by hand, run:
@@ -132,6 +133,40 @@ To handle a real credential in a commit already pushed:
 
 Secret scan, False positive and Revoked secret are defined in the [Repository tooling glossary](GLOSSARY.md).
 
+The Workflow lint fails a change when a workflow would not run as written. The Workflow audit fails a change when a workflow could be abused.
+
+The pre-commit hook runs both on the staged files directly under `.github/workflows/`: actionlint without shellcheck, and zizmor offline. A YAML file in a subdirectory is not a workflow, so the hook skips it.
+
+The `main` check runs both over the whole repository on every pull request and every push to `main`: actionlint with shellcheck, and zizmor online. Each finding shows as an annotation. A daily run, "Workflow audit report", shows the Workflow audit findings in the Security tab. A finding never fails that run.
+
+To run them by hand, from the repository root:
+
+```bash
+mise x -- actionlint -shellcheck= -pyflakes=
+mise x -- zizmor --offline .
+GH_TOKEN=$(gh auth token) mise x -- zizmor .
+```
+
+The first command is the Workflow lint as the hook runs it. The second is the Workflow audit as the hook runs it. The third also runs the online audits, as CI does.
+
+To run the Workflow lint as CI runs it, with shellcheck, run:
+
+```bash
+mise x -- actionlint -pyflakes=
+```
+
+On Apple Silicon this command can hang (rhysd/actionlint#650). Stop it and rely on the `main` check for shellcheck.
+
+Every finding blocks, at every severity, until it is fixed or recorded as an Accepted finding with its reason:
+
+- A zizmor finding: put `# zizmor: ignore[<audit>] <reason>` on the line of the finding.
+- A shellcheck finding: put `# shellcheck disable=SC<code> # <reason>` above the line in the `run:` script.
+- Any other actionlint finding: add an entry to `.github/actionlint.yaml`, scoped by path and message, with a comment that gives the reason. actionlint has no inline form.
+
+Dismissing an alert in the Security tab accepts nothing. The `main` check and the hook read the repository, not the alert, so the finding still fails them.
+
+Workflow lint, Workflow audit and Accepted finding are defined in the [Repository tooling glossary](GLOSSARY.md).
+
 | Command                     | What it checks                                                     |
 | --------------------------- | ------------------------------------------------------------------ |
 | `bun run lint:oxfmt`        | Formatting (`:fix` to apply)                                       |
@@ -151,7 +186,8 @@ Commits and pushes are gated by husky. Branches must match
   only what is staged: `validate-branch-name`, then
   `lint-staged` (oxfmt, ESLint on staged TypeScript and YAML, markdownlint, the Renovate
   validator when `renovate.json` is staged, `fallow audit`, and `zizmor --offline`
-  plus `actionlint` when a file under `.github/workflows/` is staged), then
+  plus `actionlint` without shellcheck when a file directly under
+  `.github/workflows/` is staged), then
   gitleaks over the staged changes, with redacted output and inline
   `gitleaks:allow` comments ignored. The branch-name check is
   skipped on a detached HEAD, for example while amending during an interactive
