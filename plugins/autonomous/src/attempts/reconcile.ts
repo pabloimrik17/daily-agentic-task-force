@@ -91,12 +91,8 @@ export interface ReconcileData {
     cleanups: AttemptId[]; // ids completed with cleanup still pending
     needsHuman: AttemptId[]; // ids whose session is open and needs a person
     errors: string[]; // manager/tracker command failures, one per attempt that hit one
-    // Design D10 of add-task-loop: the open attempts this run left to another runner. `capacity`
-    // counts those not in `named` and lists the named ones apart.
-    leftOpen?: AttemptId[];
-    // Design D2 of named-launches-occupy-no-slot: the ids, in record order, of the records, taken or left
-    // open, that hold their task when read and whose launch was named. Absent when there is none.
-    named?: AttemptId[];
+    leftOpen?: AttemptId[]; // open attempts this run left to another runner
+    named?: AttemptId[]; // named attempts that held their task when read, taken or left open
 }
 
 const EMPTY: ReconcileData = {
@@ -193,8 +189,6 @@ async function takenBy(
     return { taken, leftOpen: left.filter(holdsTask).map(({ id }) => id) };
 }
 
-// The ids `capacity` needs besides the attempts reconcile took: the open ones left to another
-// runner, and the named ones among every record read, whichever runner holds them.
 function carriedIds(
     records: readonly AttemptRecord[],
     leftOpen: readonly AttemptId[],

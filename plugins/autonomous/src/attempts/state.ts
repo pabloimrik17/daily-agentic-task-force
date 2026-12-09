@@ -130,10 +130,8 @@ export async function writeJsonAtomic(file: string, value: unknown): Promise<voi
     }
 }
 
-// The launch kind goes to `launch.json` beside the record, never into `record.json`: a build
-// that predates it ignores the file, and its strict parser still reads every record (design D1).
-// The launch file is written first, so a record never exists without the launch kind it was given,
-// and it names the time of the record's first state, which binds it to that record.
+// Kept out of record.json, whose strict parser in earlier builds rejects unknown keys.
+// Written before the record, so no record lacks its launch kind.
 export async function writeRecord(state: string, record: AttemptRecord): Promise<void> {
     const dir = attemptDir(state, record.id);
     const { named, ...rest } = record;
@@ -342,8 +340,7 @@ export async function readRecord(file: string): Promise<AttemptRecord> {
         );
     }
     const launch = await readLaunch(launchPath(dirname(file)));
-    // A launch file names its record by that record's first state; one left by an interrupted
-    // launch, beside a record another launch wrote later, is not this record's (design D1).
+    // A launch file left by an interrupted launch can sit beside a later record.
     const bound = launch !== null && launch.pendingAt === record.history[0]?.at;
     return { ...record, named: bound ? launch.named : null };
 }
@@ -366,7 +363,6 @@ function parseLaunch(input: unknown): Launch {
     return { named: boolean(root, "named", "$"), pendingAt };
 }
 
-// The launch file beside a record; null when there is none (an attempt launched before it existed).
 async function readLaunch(file: string): Promise<Launch | null> {
     let text: string;
     try {

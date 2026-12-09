@@ -25,7 +25,6 @@ import { record, tempState } from "./test-fixtures.ts";
 
 let state: string;
 
-// A record as its file holds it: the launch kind lives in the launch file, not in record.json.
 const recordFile = (r: AttemptRecord): Record<string, unknown> => {
     const copy = structuredClone(r) as unknown as Record<string, unknown>;
     delete copy.named;
@@ -224,7 +223,7 @@ describe("parseRecord: the launch kind", () => {
         expect(parseRecord(raw(() => undefined))).toEqual(record({ named: null }));
     });
 
-    // The key list stays the one an earlier build accepts, so both read the same record files.
+    // An earlier build rejects the key, so record.json must never carry it.
     it.each([true, false, null])("rejects named %s inside the record file", (value) => {
         const bad = raw((r) => (r.named = value));
 
@@ -284,8 +283,7 @@ describe("writeRecord and readRecord: the launch file", () => {
         expect(await keysOf(recordPath(dir))).not.toContain("named");
     });
 
-    // QA finding x2: a launch file an interrupted launch left, beside the record an earlier build
-    // wrote for the same attempt number after a rollback, is not that record's.
+    // QA finding x2: a leftover launch file beside a record written after a rollback.
     it("reads named null when the launch file names another record's first state", async () => {
         const dir = await write(record({ named: null }));
         const other = { schema: LAUNCH_SCHEMA, named: true, pendingAt: "2026-10-17T11:00:00.000Z" };

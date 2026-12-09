@@ -52,7 +52,7 @@ interface Options {
     attempts?: ReconciledAttempt[];
     cleanups?: AttemptId[];
     leftOpen?: AttemptId[];
-    named?: AttemptId[]; // ids of open attempts whose launch was named
+    named?: AttemptId[];
     args?: Partial<RunArgs>;
     config?: AutonomousConfig;
     defaulted?: string[];

@@ -110,9 +110,6 @@ function notLaunched(report: RunReport): string {
 
 const KINDS = ["grill", "work", "merge"] as const;
 
-// A select that waited with a task held back by a slot says which kinds are full (spec
-// autonomous-loop, "Full slots in the summary line"; design D4). `null` keeps the step's own line:
-// another step, or no task excluded as no free slot, or no full kind to name.
 function slotsFullLine(report: RunReport, { step, outcome }: StepResult): string | null {
     if (step !== "select" || outcome !== "wait") {
         return null;

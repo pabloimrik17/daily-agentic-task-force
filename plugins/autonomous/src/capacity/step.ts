@@ -13,7 +13,7 @@ export interface KindCapacity {
     limit: number;
     source: SettingSource;
     attempts: AttemptId[]; // the open attempts that occupy the slots, in id order
-    named: AttemptId[]; // the open attempts of named launches, which occupy none, in id order
+    named: AttemptId[]; // open attempts of named launches, not counted, in id order
     full: boolean; // occupied >= limit; a limit of 0 is full
 }
 
@@ -54,8 +54,7 @@ function kindOf(
 // attempts the real iteration would no longer find open.
 const LEAVING: ReadonlySet<string> = new Set(["finalised", "aborted"]);
 
-// The open attempts `reconcile` left to another runner are open as they are (design D10 of add-task-loop);
-// `kindOf` then keeps the named ones out of the count (design D3 of named-launches-occupy-no-slot).
+// Attempts `reconcile` left to another runner are taken as open (design D10 of add-task-loop).
 function openIds({ attempts, cleanups, leftOpen = [] }: ReconcileData): AttemptId[] {
     const taken = attempts
         .filter(({ action }) => !LEAVING.has(action))
