@@ -201,6 +201,38 @@ describe("reconcile: the step", () => {
         expect(sessions.calls).toEqual([]);
     });
 
+    it("is not evaluable for several malformed records, naming the first in path order and the count", async () => {
+        const files = ["DOT-3", "DOT-1", "DOT-2"].map((task) => {
+            const dir = attemptDir(state, `linear:${task}:test:1`);
+            return { dir, file: recordPath(dir) };
+        });
+        for (const { dir, file } of files) {
+            await mkdir(dir, { recursive: true });
+            writeFileSync(file, "{ not json");
+        }
+        const sessions = fakeSessions({});
+        const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
+        expect(result.outcome).toBe("not-evaluable");
+        expect(result.reasons).toHaveLength(1);
+        expect(result.reasons[0]).toContain(files[1]?.file);
+        expect(result.reasons[0]).toMatch(/; 2 more attempt records cannot be read$/);
+        expect(sessions.calls).toEqual([]);
+    });
+
+    it("is not blocked by a malformed record only among a session's working files", async () => {
+        const nested = join(attemptDir(state, ID), "scratch", "state", "attempts", "linear");
+        await mkdir(nested, { recursive: true });
+        writeFileSync(join(nested, "record.json"), "{ not json");
+        const dir = join(nested, "DOT-109", "test", "1");
+        await mkdir(dir, { recursive: true });
+        writeFileSync(recordPath(dir), "{ not json");
+        const sessions = fakeSessions({});
+        const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
+        expect(result.outcome).toBe("advance");
+        expect(result.reasons).toEqual(["nothing to reconcile"]);
+        expect(sessions.calls).toEqual([]);
+    });
+
     it("finalises a completed stage, as it runs before the quota gate", async () => {
         await given(record());
         await marker();

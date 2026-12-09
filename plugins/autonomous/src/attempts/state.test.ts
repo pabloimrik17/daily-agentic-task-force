@@ -1,5 +1,5 @@
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -140,6 +140,102 @@ describe("records", () => {
         await writeRecord(state, second);
         await writeRecord(state, first);
         expect((await listRecords(state)).map((r) => r.id)).toEqual([first.id, second.id]);
+    });
+});
+
+describe("the record scan", () => {
+    const put = async (relative: string, content: string): Promise<string> => {
+        const file = join(state, "attempts", relative);
+        await mkdir(dirname(file), { recursive: true });
+        await writeFile(file, content);
+        return file;
+    };
+    const valid = (id: string): string => {
+        const [source = "", task = "", stage = "", n = "1"] = id.split(":");
+        const stored = record({
+            id: id as AttemptRecord["id"],
+            task: { source: source as "beads", id: task, title: "Title" },
+            stage: stage as "qa",
+            attempt: Number(n),
+        });
+        return JSON.stringify(recordFile(stored));
+    };
+    const ids = async (): Promise<string[]> => (await listRecords(state)).map((r) => r.id);
+    const failure = async (): Promise<Error> => {
+        const error = await listRecords(state).then(
+            () => null,
+            (caught: unknown) => caught,
+        );
+        expect(error).toBeInstanceOf(Error);
+        return error as Error;
+    };
+
+    it("ignores a malformed record among a session's working files, in the incident's shape", async () => {
+        await put("beads/x/qa/1/scratch/state/attempts/beads/x/qa/1/record.json", "{ nope");
+        await put("beads/x/qa/1/record.json", valid("beads:x:qa:1"));
+        expect(await ids()).toEqual(["beads:x:qa:1"]);
+    });
+
+    it("does not list a valid record below an attempt's directory", async () => {
+        await put("beads/x/qa/1/record.json", valid("beads:x:qa:1"));
+        await put("beads/x/qa/1/scratch/beads/y/qa/1/record.json", valid("beads:y:qa:1"));
+        expect(await ids()).toEqual(["beads:x:qa:1"]);
+    });
+
+    it("skips a record off the attempt's shape", async () => {
+        await put("beads/x/record.json", "{ nope");
+        await put("beads/x/qa/notes/record.json", "{ nope");
+        await put("beads/x/qa/0/record.json", "{ nope");
+        await put("beads/x/qa/01/record.json", "{ nope");
+        await put("backup/x/qa/1/record.json", "{ nope");
+        expect(await ids()).toEqual([]);
+    });
+
+    it("lists a GitHub record, whose task id takes two levels", async () => {
+        await put("github/owner/name#12/qa/1/record.json", valid("github:owner/name#12:qa:1"));
+        expect(await ids()).toEqual(["github:owner/name#12:qa:1"]);
+    });
+
+    it("reads a record of a stage this version does not declare, and rejects it", async () => {
+        const file = await put("beads/x/review/1/record.json", valid("beads:x:review:1"));
+        await expect(listRecords(state)).rejects.toThrow(file);
+    });
+
+    it("reads a record.json that is a directory, and rejects it naming the file", async () => {
+        const file = join(state, "attempts", "beads", "x", "qa", "1", "record.json");
+        await mkdir(file, { recursive: true });
+        await expect(listRecords(state)).rejects.toThrow(file);
+    });
+
+    it("reads every record, then names the first unreadable in path order and counts the rest", async () => {
+        const second = await put("beads/b/qa/1/record.json", "[]");
+        const first = await put("beads/a/qa/1/record.json", "[]");
+        const third = await put("linear/c/qa/1/record.json", "[]");
+        await put("beads/d/qa/1/record.json", valid("beads:d:qa:1"));
+        const error = await failure();
+        expect(error.message).toContain(first);
+        expect(error.message).not.toContain(second);
+        expect(error.message).not.toContain(third);
+        expect(error.message).toMatch(/; 2 more attempt records cannot be read$/);
+        expect((error.cause as Error).message).toContain(first);
+        expect((await failure()).message).toBe(error.message);
+    });
+
+    it("counts one other unreadable record in the singular", async () => {
+        const first = await put("beads/a/qa/1/record.json", "[]");
+        await put("beads/b/qa/1/record.json", "[]");
+        const error = await failure();
+        expect(error.message).toContain(first);
+        expect(error.message).toMatch(/; 1 more attempt record cannot be read$/);
+    });
+
+    it("gives the message of readRecord itself for one unreadable record", async () => {
+        const file = await put("beads/a/qa/1/record.json", "[]");
+        const own = await readRecord(file).then(
+            () => "",
+            (caught: Error) => caught.message,
+        );
+        expect((await failure()).message).toBe(own);
     });
 });
 
