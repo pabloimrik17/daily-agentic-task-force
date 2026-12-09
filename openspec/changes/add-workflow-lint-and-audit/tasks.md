@@ -43,10 +43,10 @@ One pull request (agentic-task-6c2p.117). It changes no plugin, so no plugin ver
 
 ## 5. Daily report
 
-- [ ] 5.1 Add `.github/workflows/workflow-audit.yml` as in design.md. Verify:
+- [x] 5.1 Add `.github/workflows/workflow-audit.yml` as in design.md. Verify:
     - `mise x -- actionlint -shellcheck= -pyflakes=` and `GH_TOKEN=$(gh auth token) mise x -- zizmor .` report nothing.
     - `bunx oxfmt --no-error-on-unmatched-pattern --check .github/workflows/workflow-audit.yml` passes.
-- [ ] 5.2 The workflow cannot run from this pull request, because it starts only on its schedule or by dispatch. Prove its command by hand from the repository root, writing to a scratch directory outside the repository:
+- [x] 5.2 The workflow cannot run from this pull request, because it starts only on its schedule or by dispatch. Prove its command by hand from the repository root, writing to a scratch directory outside the repository:
     - `GH_TOKEN=$(gh auth token) mise x -- zizmor --format sarif --no-exit-codes . > <scratch>/zizmor.sarif` exits 0, and `jq -e '.version == "2.1.0" and (.runs | length) == 1' <scratch>/zizmor.sarif` passes.
     - On a scratch copy of the repository with a workflow that has a finding, the same command still exits 0 and the SARIF lists the finding.
     - The same command with `--config /nonexistent.yml` exits non-zero.

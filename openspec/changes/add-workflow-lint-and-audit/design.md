@@ -124,7 +124,7 @@ jobs:
                   install_args: zizmor
                   cache: false
 
-            - name: Audit workflows
+            - name: 🔍 Audit workflows
               env:
                   GH_TOKEN: ${{ github.token }}
               run: zizmor --format sarif --no-exit-codes . > "$RUNNER_TEMP/zizmor.sarif"

@@ -1,0 +1,46 @@
+name: Workflow audit report
+
+# Reports only: the main check of ci.yml blocks on Workflow audit findings.
+# This run shows them in the Security tab and fails only when zizmor or the upload fails.
+on:
+    schedule:
+        - cron: "53 6 * * *"
+          timezone: Europe/Madrid
+    workflow_dispatch: {}
+
+permissions:
+    contents: read
+
+jobs:
+    report:
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            security-events: write
+        steps:
+            - name: Checkout code
+              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+
+            - name: Require mise.lock
+              run: |
+                  test -f mise.lock || { echo "::error::mise.lock is missing, so zizmor cannot be installed locked."; exit 1; }
+
+            - name: Install mise and zizmor
+              uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+              with:
+                  version: 2026.11.8
+                  install_args: zizmor
+                  cache: false
+
+            - name: 🔍 Audit workflows
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: zizmor --format sarif --no-exit-codes . > "$RUNNER_TEMP/zizmor.sarif"
+
+            - name: Upload SARIF
+              uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+              with:
+                  sarif_file: ${{ runner.temp }}/zizmor.sarif
+                  category: zizmor
