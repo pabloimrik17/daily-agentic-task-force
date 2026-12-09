@@ -8,7 +8,7 @@ Release-please bumps a plugin's version in its plugin manifest, its package mani
 
 - **The release PR brings `bun.lock` up to date.** A new job in `.github/workflows/release-please.yml` runs after release-please has created or updated the release PR. It checks out the PR branch, regenerates the lockfile with Bun without installing packages or running scripts, and commits and pushes `bun.lock` alone when it changed. This follows the `prettify-pr` job of `pabloimrik17/monolab`.
 - **Marketplace validation checks the lockfile too.** `bun run lint:marketplace` (`scripts/validate-marketplace.ts`) treats each plugin's workspace entry in `bun.lock` as a fourth version anchor. It fails, naming the plugin and the values, when that entry is missing or its version differs from the others. CI already runs this check on every pull request and every push to main. It is the gate that `--frozen-lockfile` does not provide.
-- **The current drift on main is fixed.** `bun.lock` is regenerated from main as it stands when implementation starts, in its own commit, before the stricter check can fail.
+- **The current drift on main is fixed before the stricter check lands.** Main fixed it first, in 156d400, and this branch merges main rather than regenerating `bun.lock` itself (design.md, "Implementation deviations" 1).
 - **AGENTS.md** describes the version-sync invariant with the lockfile as its fourth file, written by the release workflow and not by release-please.
 
 **Non-goals:**
