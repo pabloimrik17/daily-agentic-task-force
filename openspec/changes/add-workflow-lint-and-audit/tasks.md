@@ -4,7 +4,7 @@ One pull request (agentic-task-6c2p.117). It changes no plugin, so no plugin ver
 
 ## 1. Pin the tools
 
-- [ ] 1.1 In `mise.toml` `[tools]`, set `zizmor = "1.32.0"` and add `shellcheck = "0.11.0"`; keep `"aqua:rhysd/actionlint" = "1.7.12"`. Update the header comment so it no longer says the tools are for the git hooks only. Run `mise lock`. Verify:
+- [x] 1.1 In `mise.toml` `[tools]`, set `zizmor = "1.32.0"` and add `shellcheck = "0.11.0"`; keep `"aqua:rhysd/actionlint" = "1.7.12"`. Update the header comment so it no longer says the tools are for the git hooks only. Run `mise lock`. Verify:
     - `mise.lock` holds checksums for `aqua:zizmorcore/zizmor`, `aqua:rhysd/actionlint` and `aqua:koalaman/shellcheck` on linux-x64, macos-arm64 and macos-x64, and the gitleaks and osv-scanner entries are unchanged.
     - `mise x -- zizmor --version`, `mise x -- actionlint -version` and `mise x -- shellcheck --version` print 1.32.0, 1.7.12 and 0.11.0.
     - `mise install --locked` succeeds.
