@@ -64,7 +64,8 @@ One pull request (agentic-task-6c2p.117). It changes no plugin, so no plugin ver
     - "🔍 Lint workflows" (with shellcheck) and "🔍 Audit workflows" (online) are green.
     - The CVE gate runs through `$/.github/actions/osv-scan` and is green.
     - Every other step of `main` is green.
-- [ ] 7.3 After the merge, dispatch "Workflow audit report" once (`gh workflow run workflow-audit.yml`). Verify the run is green, the SARIF upload succeeded under the category `zizmor`, and the Security tab lists zizmor as a tool with no open alert. Verify the next `cve-scan.yml` run on `main` is green through `$/`.
+- [x] 7.3 After the merge, dispatch "Workflow audit report" once (`gh workflow run workflow-audit.yml`). Verify the run is green, the SARIF upload succeeded under the category `zizmor`, and the Security tab lists zizmor as a tool with no open alert. Verify the next `cve-scan.yml` run on `main` is green through `$/`.
+    - Done 2026-12-09: "Workflow audit report" dispatched on `main`, run 48281205809 green; SARIF uploaded under the category `zizmor` with 0 results on eea92c8; 0 open zizmor alerts. "CVE scan" and CI on `main` green on eea92c8 through `$/`.
 
 ## Workflow follow-up
 
