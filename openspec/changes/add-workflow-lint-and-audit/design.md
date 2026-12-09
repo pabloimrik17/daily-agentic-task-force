@@ -65,11 +65,11 @@ The mise step of `main` installs the three tools too. The two new steps come rig
 - name: 🔍 Secret scan
   run: gitleaks git --redact -v --no-banner --ignore-gitleaks-allow --log-opts="--remerge-diff HEAD"
 
-- name: Lint workflows
+- name: 🔍 Lint workflows
   if: ${{ !cancelled() }}
   run: actionlint -pyflakes= -format '{{range .}}::error file={{.Filepath}},line={{.Line}},col={{.Column}},title=actionlint [{{.Kind}}]::{{.Message}}\n{{end}}'
 
-- name: Audit workflows
+- name: 🔍 Audit workflows
   if: ${{ !cancelled() }}
   env:
       GH_TOKEN: ${{ github.token }}
