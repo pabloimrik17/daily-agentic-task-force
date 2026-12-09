@@ -32,5 +32,5 @@ None.
 
 - Code: `plugins/autonomous/src/attempts/record.ts`, `state.ts` (the launch file beside the record), `launch.ts` (write), `reconcile.ts` (carry the launch kind, `leftOpen` included), `capacity/step.ts` and `capacity/render.ts`, `loop/notices.ts`, and their tests.
 - Docs: `plugins/autonomous/README.md`, `plugins/autonomous/commands/run.md`. ADR 0015, the pointers in ADR 0005 and ADR 0011, and the glossary entries **Slot** and **Named launch** are already on the branch.
-- Compatibility: `record.json` keeps the keys an earlier build accepts, and that build ignores the launch file, so a loop still on an earlier version reads every record and counts the named attempts, as before, until the update check restarts it. Rolling back is reverting the release; the launch files left behind are ignored.
+- Compatibility: `record.json` keeps the keys an earlier build accepts, and that build ignores the launch file, so a loop still on an earlier version reads every record and counts the named attempts, as before, until it is restarted. Rolling back is reverting the release; the launch files left behind are ignored.
 - The quota gate, the retained-attempt handling and the slot limits' configuration do not change.

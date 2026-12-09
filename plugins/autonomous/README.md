@@ -7936,7 +7936,7 @@ The release is a minor one. Each attempt records whether its launch was named,
 written once at launch to `launch.json` in the attempt's directory; `record.json`
 gains no key and its schema id stays `autonomous.attempt.v1`. A loop still on an
 older version reads every record and ignores the launch files, so it counts the
-named attempts, as before, until the update check restarts it. Attempts launched
+named attempts, as before, until it is restarted. Attempts launched
 before the release have no launch file and count until they end, a task loop's
 included; finish or discard one to free its slot. To roll back, revert the
 release: the previous version ignores the launch files left behind. A launch

@@ -23,7 +23,7 @@
 
 ## 5. Upgrade note and integration
 
-- [x] 5.1 Add an "Upgrading to named launches that occupy no slot" note to the README's upgrade notes: a loop on an older version reads every record and counts the named attempts until the update check restarts it; attempts launched before the release count until they end; rolling back is reverting the release (design "Risks", "Migration Plan"). Verify with `bun run lint:markdownlint`.
+- [x] 5.1 Add an "Upgrading to named launches that occupy no slot" note to the README's upgrade notes: a loop on an older version reads every record and counts the named attempts until it is restarted; attempts launched before the release count until they end; rolling back is reverting the release (design "Risks", "Migration Plan"). Verify with `bun run lint:markdownlint`.
 - [x] 5.2 Run the repository checks and verify each passes: `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run typecheck`, `bun run test`, and `openspec validate named-launches-occupy-no-slot --strict`.
 
 ## 6. The launch kind beside the record (QA finding f1)
