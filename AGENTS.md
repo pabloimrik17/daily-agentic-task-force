@@ -100,8 +100,8 @@ requests.
 pre-commit checks only what is staged: oxfmt, staged ESLint, markdownlint, the
 Renovate validator when `renovate.json` is staged, `fallow audit`, gitleaks over
 the staged changes (redacted output, inline `gitleaks:allow` comments ignored),
-and `zizmor --offline` plus `actionlint` when a file under `.github/workflows/`
-is staged.
+and `zizmor --offline` plus `actionlint` without shellcheck when a file directly
+under `.github/workflows/` is staged.
 
 pre-push runs, in order: gitleaks over the commits on HEAD that no remote has yet
 (merge-commit diffs included, inline `gitleaks:allow` comments ignored);
@@ -125,6 +125,9 @@ MODERATE. The expiry field is `ignoreUntil` while osv-scanner is 2.7.0 and
 
 In CI, the `main` check runs the Secret scan over the full history of the
 checked-out commit, on every pull request and every push to `main`.
+The `main` check also runs the Workflow lint (with shellcheck) and the Workflow
+audit (online) over the whole repository. A daily Workflow audit report shows
+its findings in the Security tab.
 
 A Secret scan finding is cleared only in `.gitleaks.toml` or `.gitleaksignore`;
 an inline `gitleaks:allow` comment has no effect. A False positive goes in
