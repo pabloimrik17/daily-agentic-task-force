@@ -47,7 +47,7 @@ shellcheck = "0.11.0"
 
 ### CI gate: steps in the job `main`
 
-The mise step of `main` installs the three tools too. The two new steps come right after it:
+The mise step of `main` installs the three tools too. The two new steps come right after the Secret scan:
 
 ```yaml
 - name: Require mise.lock
@@ -61,6 +61,9 @@ The mise step of `main` installs the three tools too. The two new steps come rig
       install_args: gitleaks zizmor aqua:rhysd/actionlint shellcheck
       cache: false
 
+- name: 🔍 Secret scan
+  run: gitleaks git --redact -v --no-banner --ignore-gitleaks-allow --log-opts="--remerge-diff HEAD"
+
 - name: 🔍 Workflow lint
   run: actionlint -pyflakes= -format '{{range .}}::error file={{.Filepath}},line={{.Line}},col={{.Column}},title=actionlint [{{.Kind}}]::{{.Message}}\n{{end}}'
 
@@ -72,7 +75,7 @@ The mise step of `main` installs the three tools too. The two new steps come rig
 ```
 
 - **Inside `main`, not a new job:** the ruleset requires one check, `main`, and the repository has a single CI job. A new job would need its own required check, or a `needs` gate this repository does not have.
-- **Right after the mise step:** before "Setup Bun" and `bun install`, so `zizmor .` never walks `node_modules`, and a workflow finding shows within seconds. As with every step of `main`, a failure skips the steps after it, the Secret scan included, until the next run. The audit step has `if: ${{ !cancelled() }}`, so one run reports both the lint and the audit.
+- **Right after the Secret scan:** `secret-scan` requires the Secret scan on every pull request and every push to `main`, so no new step may come before it and skip it. The steps still come before "CVE scan scope", "Setup Bun" and `bun install`, so `zizmor .` never walks `node_modules`, and a workflow finding shows within seconds. As with every step of `main`, a failure skips the steps after it until the next run. The audit step has `if: ${{ !cancelled() }}`, so one run reports both the lint and the audit, and it still runs after a Secret scan finding.
 - **Annotations:** actionlint prints plain text by default. The `-format` template turns each finding into an `::error` annotation, so the finding shows on the pull request. zizmor's `--format github` does the same and keeps its exit code.
 - **Shellcheck:** the lint finds shellcheck on the PATH that mise-action set up. `-pyflakes=` stops actionlint from using any pyflakes on the runner: no workflow runs Python.
 - **Online audits:** `GH_TOKEN` turns on `impostor-commit`, `known-vulnerable-actions`, `ref-confusion` and `ref-version-mismatch`. Online audits can fail without a workflow change, when an advisory lands on a pinned action, so every pull request and push re-checks the whole repository. There is no path filter.
@@ -214,7 +217,7 @@ const WORKFLOW_FILES = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 
 - [actionlint is unmaintained, so the `$/` entry and the hook's `-shellcheck=` may stay for a long time] → Each carries a comment saying when to remove it.
 - [A new advisory on a pinned action fails an unrelated pull request] → Intended: bump the action, in that pull request or a separate one.
-- [A Workflow lint or audit finding skips the rest of `main`, the Secret scan included, for that run] → The check is red either way, and the next run checks everything.
+- [A Workflow lint or audit finding skips the rest of `main` (CVE gate, formatting, lint, tests) for that run; a Secret scan finding skips the Workflow lint] → The check is red either way, and the next run checks everything. The Workflow audit runs after either failure.
 - [If the mise step fails, the audit step still runs, because of `!cancelled()`, and fails with zizmor missing] → Noise in a run that already failed.
 - [The composite action is audited only in CI: the hook matches workflow files] → Acceptable. CI is the authority.
 - [An agent commit through Pullfrog that stages a workflow file runs the hook's `mise x -- zizmor`, which mise installs on first use rather than through Pullfrog's locked install step] → Out of scope here; Pullfrog's mise step is unchanged.

@@ -28,13 +28,14 @@ One pull request (agentic-task-6c2p.117). It changes no plugin, so no plugin ver
     - Staging only an unquoted variable in a `run:` script lets the commit through.
     - Staging only `.github/workflows/scratch/test.yml` runs neither tool.
     - A commit with no workflow file runs neither tool.
+    - A harmless staged edit to `ci.yml`, which holds a `$/` reference, commits cleanly: the `.github/actionlint.yaml` entry matches the absolute paths the hook passes.
     - With `GH_TOKEN` set, zizmor makes no network call.
 
     Delete the throwaway branch and its commits afterwards.
 
 ## 4. CI gate
 
-- [ ] 4.1 In the `main` job of `ci.yml`, as in design.md: rename the mise step to "Install mise and the security binaries", set its `install_args` to `gitleaks zizmor aqua:rhysd/actionlint shellcheck`, update the "Require mise.lock" error message, and add the "🔍 Workflow lint" and "🔍 Workflow audit" steps right after the mise step. Verify:
+- [ ] 4.1 In the `main` job of `ci.yml`, as in design.md: rename the mise step to "Install mise and the security binaries", set its `install_args` to `gitleaks zizmor aqua:rhysd/actionlint shellcheck`, update the "Require mise.lock" error message, and add the "🔍 Workflow lint" and "🔍 Workflow audit" steps right after "🔍 Secret scan", before "🔍 CVE scan scope". Verify:
     - Every `uses:` is pinned to a full SHA with a `# vX.Y.Z` comment.
     - `mise x -- actionlint -shellcheck= -pyflakes=` and `mise x -- zizmor --offline .` report nothing.
     - `bunx oxfmt --no-error-on-unmatched-pattern --check .github/workflows/ci.yml` passes.

@@ -58,7 +58,7 @@ A CI job that runs a declared security binary SHALL install it through mise at t
 #### Scenario: Stale lock for a workflow tool
 
 - **WHEN** `mise.toml` pins a zizmor, actionlint or shellcheck version that `mise.lock` does not record
-- **THEN** the `main` job fails before the Workflow lint and the Workflow audit run
+- **THEN** the install step of the `main` job fails, and neither the Workflow lint nor the Workflow audit gives a result
 
 #### Scenario: Locked install for the daily Workflow audit
 
