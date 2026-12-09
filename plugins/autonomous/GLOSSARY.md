@@ -229,9 +229,11 @@ _Avoid_: review comment, inline comment
 **Decision thread**:
 A finding thread in which an `AFK` wrap-up puts to the human a decision only
 they can make, with its options, the reply word of each, and its
-recommendation. It stays open until the repository's owner, a member or a
-collaborator replies with one of those words, and the next round takes that
-reply as the decision. While one waits, the task holds no slot.
+recommendation. The same decision reaches the human as a question in their
+Inbox. It stays open until the repository's owner, a member or a collaborator
+replies with one of those words, in the thread or by answering that question,
+whose answer becomes their reply in the thread. The next round takes that reply
+as the decision. While one waits, the task holds no slot.
 _Avoid_: question, block
 
 **Walkthrough**:
