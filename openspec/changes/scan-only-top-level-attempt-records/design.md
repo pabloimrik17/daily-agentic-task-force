@@ -66,6 +66,10 @@ Recorded because this proposal was prepared without a person (AFK).
 - **A4.** The count in the error message appears only when more than one record cannot be read, so the single-record message stays exactly as today.
 - **A5.** The plugin README's attempt directory listing and its paragraph on a record that cannot be parsed are updated, though the definition lists only the glossary, because they would otherwise describe the old scan.
 
+## Implementation notes
+
+- **A6 (implementation).** Three existing tests (`launch.test.ts`, `select/step.test.ts`, `select/step-task-loop.test.ts`) planted their unreadable record at `<state>/attempts/broken/record.json`, which is off an attempt's shape and is now skipped, so those steps advanced instead of being `not-evaluable`. Their fixtures now plant it at `<state>/attempts/beads/broken/implement/1/record.json`; their assertions are unchanged. No source file outside `state.ts` changed, and no caller of `listRecords` changed.
+
 ## Risks / Trade-offs
 
 - [A record written by a future version under a new source is not seen by this version] → Accepted (A1): this version cannot act on that source's tasks anyway.
