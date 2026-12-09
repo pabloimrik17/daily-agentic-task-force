@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -179,6 +179,15 @@ describe("the record scan", () => {
     it("does not list a valid record below an attempt's directory", async () => {
         await put("beads/x/qa/1/record.json", valid("beads:x:qa:1"));
         await put("beads/x/qa/1/scratch/beads/y/qa/1/record.json", valid("beads:y:qa:1"));
+        expect(await ids()).toEqual(["beads:x:qa:1"]);
+    });
+
+    it("does not follow a symbolic link to a directory outside the attempts", async () => {
+        await put("beads/x/qa/1/record.json", valid("beads:x:qa:1"));
+        const outside = join(state, "outside");
+        await mkdir(outside, { recursive: true });
+        await writeFile(join(outside, "record.json"), valid("beads:x:qa:2"));
+        await symlink(outside, join(state, "attempts", "beads", "x", "qa", "2"), "dir");
         expect(await ids()).toEqual(["beads:x:qa:1"]);
     });
 
