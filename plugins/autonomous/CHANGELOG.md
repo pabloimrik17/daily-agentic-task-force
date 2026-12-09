@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.2.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.1.1...autonomous--v3.2.0) (2026-12-09)
+
+
+### Features
+
+* **autonomous:** named launches occupy no slot of the loop (agentic-task-hj9z) ([#169](https://github.com/pabloimrik17/daily-agentic-task-force/issues/169)) ([7af06f1](https://github.com/pabloimrik17/daily-agentic-task-force/commit/7af06f1dbe7cfd2795ccf976fd3691aa7d956d47))
+
 ## [3.1.1](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.1.0...autonomous--v3.1.1) (2026-12-08)
 
 
