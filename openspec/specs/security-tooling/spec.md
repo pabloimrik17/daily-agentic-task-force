@@ -2,18 +2,18 @@
 
 ## Purpose
 
-Declares, pins, installs and upgrades the security binaries that the repository's git hooks run (secret, dependency and workflow scanners), so every contributor and CI run uses the same checksum-verified versions.
+Declares, pins, installs and upgrades the security binaries that the repository's git hooks and CI run (secret, dependency and workflow scanners, and shellcheck, which only CI runs), so every contributor and CI run uses the same checksum-verified versions.
 
 ## Requirements
 
 ### Requirement: Declared security binaries
 
-The repository SHALL declare its security binaries in a root `mise.toml` each at an exact version: osv-scanner, gitleaks, zizmor and actionlint. Renovate moves the versions; the spec does not name them. actionlint SHALL come from the `aqua:rhysd/actionlint` backend. `mise.toml` SHALL declare no language runtime; Bun stays pinned by `.bun-version`.
+The repository SHALL declare its security binaries in a root `mise.toml` each at an exact version: osv-scanner, gitleaks, zizmor, actionlint and shellcheck. Renovate moves the versions; the spec does not name them. actionlint SHALL come from the `aqua:rhysd/actionlint` backend. shellcheck is declared for the Workflow lint in CI; no git hook runs it. `mise.toml` SHALL declare no language runtime; Bun stays pinned by `.bun-version`.
 
 #### Scenario: Tool set
 
 - **WHEN** a contributor lists the tools `mise.toml` declares
-- **THEN** exactly osv-scanner, gitleaks, zizmor and actionlint are listed, each at an exact version
+- **THEN** exactly osv-scanner, gitleaks, zizmor, actionlint and shellcheck are listed, each at an exact version
 
 #### Scenario: actionlint backend
 
@@ -90,7 +90,7 @@ Renovate SHALL detect the tools in `mise.toml` without manager configuration in 
 
 ### Requirement: CI installs the scanner from the lock
 
-A CI job that runs osv-scanner or gitleaks SHALL install it through mise at the version in `mise.toml`, verified against `mise.lock`, using a mise release pinned in the workflow that is at least the repository's minimum. A lock entry that is missing or does not match SHALL fail the job. A workflow whose steps commit through the git hooks SHALL install mise and gitleaks the same way before those steps.
+A CI job that runs a declared security binary SHALL install it through mise at the version in `mise.toml`, verified against `mise.lock`, using a mise release pinned in the workflow that is at least the repository's minimum. A lock entry that is missing or does not match SHALL fail the job. A workflow whose steps commit through the git hooks SHALL install mise and gitleaks the same way before those steps.
 
 #### Scenario: Locked install in CI
 
@@ -116,3 +116,18 @@ A CI job that runs osv-scanner or gitleaks SHALL install it through mise at the 
 
 - **WHEN** the Pullfrog workflow starts
 - **THEN** mise and the locked gitleaks are installed before the agent step, so a commit the agent makes passes the mise check of the pre-commit hook
+
+#### Scenario: Locked install for the Workflow lint and the Workflow audit
+
+- **WHEN** the `main` job of `ci.yml` installs the tools of the Workflow lint and the Workflow audit
+- **THEN** its log shows a locked mise install of the zizmor, actionlint and shellcheck versions pinned in `mise.toml`
+
+#### Scenario: Stale lock for a workflow tool
+
+- **WHEN** `mise.toml` pins a zizmor, actionlint or shellcheck version that `mise.lock` does not record
+- **THEN** the install step of the `main` job fails, and neither the Workflow lint nor the Workflow audit gives a result
+
+#### Scenario: Locked install for the daily Workflow audit
+
+- **WHEN** the Workflow audit report installs zizmor
+- **THEN** its log shows a locked mise install of the zizmor version pinned in `mise.toml`, and a lock entry that is missing or does not match fails the run

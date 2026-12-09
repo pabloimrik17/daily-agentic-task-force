@@ -16,7 +16,7 @@ The pre-commit hook SHALL check only what is staged:
 - Run the Renovate validator when `renovate.json` is staged.
 - Run `fallow audit` when a file fallow analyses is staged.
 - Run gitleaks over the staged changes.
-- Run zizmor and actionlint when a workflow file under `.github/workflows/` is staged.
+- Run the Workflow lint and the Workflow audit when a workflow file directly under `.github/workflows/` is staged.
 
 Any failing check SHALL abort the commit.
 
@@ -32,13 +32,24 @@ Any failing check SHALL abort the commit.
 
 #### Scenario: Staged workflow with a finding
 
-- **WHEN** a contributor stages a workflow file that actionlint or zizmor reports a finding for and commits
+- **WHEN** a contributor stages a workflow file that the Workflow lint or the Workflow audit reports a finding for and commits
 - **THEN** the commit is aborted and the finding is printed
+
+#### Scenario: Shell finding at commit time
+
+- **WHEN** a staged workflow's only problem is an unquoted variable in a `run:` script
+- **THEN** the commit proceeds, because the hook runs the Workflow lint without shellcheck
+- **AND** the `main` check reports the finding
 
 #### Scenario: No workflow staged
 
 - **WHEN** the staged files include no file under `.github/workflows/`
-- **THEN** neither zizmor nor actionlint runs
+- **THEN** neither the Workflow lint nor the Workflow audit runs
+
+#### Scenario: File in a subdirectory of the workflows folder
+
+- **WHEN** the only staged file under `.github/workflows/` is in a subdirectory of it, which GitHub never runs as a workflow
+- **THEN** neither the Workflow lint nor the Workflow audit runs
 
 #### Scenario: Unstaged secret
 
