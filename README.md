@@ -52,13 +52,19 @@ Versions are driven by release-please from conventional commits. Only plugins
 are versioned — the repository itself carries no version and no changelog. Tags
 read `datf-lab--v0.1.0`, so each plugin versions independently.
 
-A release bumps a plugin's version in three places at once:
+A release bumps a plugin's version in four places:
 
 1. `plugins/<name>/.claude-plugin/plugin.json`
 2. `plugins/<name>/package.json`
 3. that plugin's entry in `.claude-plugin/marketplace.json`
+4. `bun.lock`, in the workspace entry `workspaces["plugins/<name>"].version`
 
-**These three must always agree.** A disagreement means consumers are offered a
+Release-please writes the first three; the `sync-lockfile` job in the release
+workflow regenerates `bun.lock`. After a hand change, run
+`bun install --lockfile-only`; `bun install --frozen-lockfile` does not catch a
+stale workspace version.
+
+**These four must always agree.** A disagreement means consumers are offered a
 version that differs from the one they receive. `bun run lint:marketplace`
 enforces it, and CI fails the change if they drift.
 
@@ -224,10 +230,12 @@ pull request for that bump.
    name, `./plugins/<name>` as source, the same version, and a description.
 5. Add matching entries to `release-please-config.json` and
    `.release-please-manifest.json`.
-6. Run `bun run lint:marketplace`.
+6. Run `bun install --lockfile-only` to add the plugin's workspace entry to
+   `bun.lock`.
+7. Run `bun run lint:marketplace`.
 
-Step 6 is not optional: a plugin directory that exists but is unlisted fails
-validation, and so does one whose three versions disagree.
+Step 7 is not optional: a plugin directory that exists but is unlisted fails
+validation, and so does one whose four versions disagree.
 
 ## Stonks OAuth documentation site
 

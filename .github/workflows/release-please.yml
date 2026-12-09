@@ -5,19 +5,56 @@ on:
         branches:
             - main
 
-permissions:
-    contents: write
-    issues: write
-    pull-requests: write
+permissions: {}
+
+concurrency:
+    group: release-please-${{ github.ref }}
+    cancel-in-progress: false
 
 jobs:
     release-please:
         runs-on: ubuntu-latest
+        permissions:
+            contents: write
+            issues: write
+            pull-requests: write
+        outputs:
+            prs_created: ${{ steps.release.outputs.prs_created }}
+            head_branch: ${{ fromJson(steps.release.outputs.pr || '{}').headBranchName }}
         steps:
             # Manifest mode: only plugins are versioned, so
             # release-please-config.json configures no root package.
             - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+              id: release
               with:
                   config-file: release-please-config.json
                   manifest-file: .release-please-manifest.json
                   target-branch: main
+
+    sync-lockfile:
+        needs: release-please
+        if: ${{ needs.release-please.outputs.prs_created == 'true' && needs.release-please.outputs.head_branch != '' }}
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  ref: ${{ needs.release-please.outputs.head_branch }}
+                  persist-credentials: true # the job pushes; it uploads no artifact
+            - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+              with:
+                  bun-version-file: .bun-version
+            - run: bun install --lockfile-only --ignore-scripts
+            - name: Commit bun.lock if it changed
+              env:
+                  HEAD_BRANCH: ${{ needs.release-please.outputs.head_branch }}
+              run: |
+                  if git diff --quiet -- bun.lock; then
+                    echo "bun.lock already agrees with the release"; exit 0
+                  fi
+                  git config user.name "github-actions[bot]"
+                  git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                  git add -- bun.lock
+                  git commit -m "chore: sync bun.lock with the release"
+                  git push origin "HEAD:$HEAD_BRANCH"
