@@ -37,6 +37,8 @@ import {
 } from "./record.ts";
 
 const RECORD_FILE = "record.json";
+const LAUNCH_FILE = "launch.json";
+export const LAUNCH_SCHEMA = "autonomous.launch.v1";
 
 export function resolveStateDir(env: Record<string, string | undefined>): string {
     const override = env.AUTONOMOUS_STATE;
@@ -63,6 +65,10 @@ export function attemptDir(state: string, id: AttemptId): string {
 
 export function recordPath(dir: string): string {
     return join(dir, RECORD_FILE);
+}
+
+export function launchPath(dir: string): string {
+    return join(dir, LAUNCH_FILE);
 }
 
 export function promptPath(dir: string): string {
@@ -124,8 +130,16 @@ export async function writeJsonAtomic(file: string, value: unknown): Promise<voi
     }
 }
 
+// Kept out of record.json, whose strict parser in earlier builds rejects unknown keys.
+// Written before the record, so no record lacks its launch kind.
 export async function writeRecord(state: string, record: AttemptRecord): Promise<void> {
-    await writeJsonAtomic(recordPath(attemptDir(state, record.id)), record);
+    const dir = attemptDir(state, record.id);
+    const { named, ...rest } = record;
+    const pendingAt = record.history[0]?.at;
+    if (named !== null && pendingAt !== undefined) {
+        await writeJsonAtomic(launchPath(dir), { schema: LAUNCH_SCHEMA, named, pendingAt });
+    }
+    await writeJsonAtomic(recordPath(dir), rest);
 }
 
 function nullable<T>(
@@ -290,6 +304,7 @@ export function parseRecord(input: unknown): AttemptRecord {
         cleanup: nullable(root, "cleanup", "$", parseCleanup),
         retained: nullable(root, "retained", "$", parseRetained),
         agentArgs: agentArgs(root, "$"),
+        named: null, // read from the launch file by readRecord
     };
 }
 
@@ -315,12 +330,57 @@ export async function readRecord(file: string): Promise<AttemptRecord> {
             cause: error,
         });
     }
+    let record: AttemptRecord;
     try {
-        return parseRecord(json);
+        record = parseRecord(json);
     } catch (error) {
         throw new Error(
             `attempt record ${file} does not match ${ATTEMPT_SCHEMA}: ${messageOf(error)}`,
             { cause: error },
+        );
+    }
+    const launch = await readLaunch(launchPath(dirname(file)));
+    // A launch file left by an interrupted launch can sit beside a later record.
+    const bound = launch !== null && launch.pendingAt === record.history[0]?.at;
+    return { ...record, named: bound ? launch.named : null };
+}
+
+interface Launch {
+    named: boolean;
+    pendingAt: string;
+}
+
+function parseLaunch(input: unknown): Launch {
+    const root = object(input, "$");
+    rejectUnknownKeys(root, ["schema", "named", "pendingAt"], "$");
+    if (string(root, "schema", "$") !== LAUNCH_SCHEMA) {
+        throw new ParseError(`$.schema must be ${LAUNCH_SCHEMA}`);
+    }
+    const pendingAt = string(root, "pendingAt", "$");
+    if (Number.isNaN(Date.parse(pendingAt))) {
+        throw new ParseError("$.pendingAt must be a time");
+    }
+    return { named: boolean(root, "named", "$"), pendingAt };
+}
+
+async function readLaunch(file: string): Promise<Launch | null> {
+    let text: string;
+    try {
+        text = await readFile(file, "utf8");
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return null;
+        }
+        throw new Error(`cannot read launch file ${file}: ${messageOf(error)}`, { cause: error });
+    }
+    try {
+        return parseLaunch(JSON.parse(text));
+    } catch (error) {
+        throw new Error(
+            `launch file ${file} does not match ${LAUNCH_SCHEMA}: ${messageOf(error)}`,
+            {
+                cause: error,
+            },
         );
     }
 }

@@ -306,7 +306,7 @@ When `--stop-loop` finds no live loop it SHALL print `loop stopped: not running`
 
 ### Requirement: Stopping leaves the launched sessions
 
-`--stop-loop` SHALL NOT stop, discard or change any session or attempt. An attempt that was open when the loop stopped SHALL stay open and keep its slot.
+`--stop-loop` SHALL NOT stop, discard or change any session or attempt. An attempt that was open when the loop stopped SHALL stay open and keep its slot, when it occupies one.
 
 #### Scenario: Open attempts
 
@@ -405,7 +405,7 @@ When an iteration's selection is `not-evaluable` and names a task whose prerequi
 
 ### Requirement: Iteration summary line
 
-Every iteration SHALL record exactly one summary line, whatever its outcome, in the form `<time> <symbol> <what happened> · next <time>`. What happened SHALL be the launch, naming the stage and the task; or that nothing was launched, naming the step that waited and its first reason; or that the iteration was not evaluable, naming the step and its first reason. The loop SHALL record nothing between iterations.
+Every iteration SHALL record exactly one summary line, whatever its outcome, in the form `<time> <symbol> <what happened> · next <time>`. What happened SHALL be the launch, naming the stage and the task; or that slots are full, as the requirement "Full slots in the summary line" says; or that nothing was launched, naming the step that waited and its first reason; or that the iteration was not evaluable, naming the step and its first reason. The loop SHALL record nothing between iterations.
 
 #### Scenario: Launch
 
@@ -997,3 +997,22 @@ The first iteration of a loop whose select step read the tasks SHALL record the 
 
 - **WHEN** an iteration's selection excludes three tasks as no-loop and finds no stuck task
 - **THEN** its summary line carries no `need you` count
+
+### Requirement: Full slots in the summary line
+
+When an iteration's `select` waits and has excluded at least one task as no free slot, what happened in its summary line SHALL be `⏸ nothing to launch: slots full:`, then each full kind as `<kind> <occupied>/<limit>`, in the order grill, work, merge, separated by commas, then `· <n> wait for a slot`, where `<n>` counts the tasks excluded as no free slot. A `select` that waits with no task excluded as no free slot SHALL keep the line of a step that waited.
+
+#### Scenario: Work and grill slots full
+
+- **WHEN** an iteration that ends at 10:40 finds 1 of 1 grill slots, 2 of 2 work slots and 0 of 2 merge slots occupied, its `select` waits having excluded 242 tasks as no free slot and 368 as classification, no stuck task is of the machine scope, and the interval is 10 minutes
+- **THEN** its summary line is `10:40 ⏸ nothing to launch: slots full: grill 1/1, work 2/2 · 242 wait for a slot · next 10:50`
+
+#### Scenario: Stuck tasks as well
+
+- **WHEN** the same iteration's selection also excluded 3 stuck tasks of the machine scope
+- **THEN** its summary line is `10:40 ⏸ nothing to launch: slots full: grill 1/1, work 2/2 · 242 wait for a slot · 3 need you · next 10:50`
+
+#### Scenario: No task held back by a slot
+
+- **WHEN** an iteration's `select` waits having excluded 368 tasks as classification and none as no free slot
+- **THEN** its summary line carries `⏸ nothing to launch: select: 368 classification`

@@ -12,6 +12,8 @@ import type { RunContext } from "../runner.ts";
 import type { Observed } from "../sessions/manager.ts";
 import { acquireLoopLock } from "./lock.ts";
 import type { AttemptId, AttemptRecord } from "./record.ts";
+import { capacityStep } from "../capacity/step.ts";
+import { capacityContext } from "../capacity/test-fixtures.ts";
 import { reconcileStep } from "./reconcile.ts";
 import { readRecord, recordPath, attemptDir, writeRecord } from "./state.ts";
 import { fakeSessions, record, resolverOf, tempState } from "./test-fixtures.ts";
@@ -152,6 +154,75 @@ describe("reconcile: which attempts it takes", () => {
             data: { attempts: [], leftOpen: [FOLLOWED] },
         });
         expect(sessions.calls).toEqual([]);
+    });
+
+    it("Named attempt left open: its id is in leftOpen and in named", async () => {
+        await taskLoop("linear:DOT-120");
+        await given(attemptOf(FOLLOWED, { named: true }), attemptOf(OTHER));
+        const { data } = await run().result;
+        expect(data.leftOpen).toEqual([FOLLOWED]);
+        expect(data.named).toEqual([FOLLOWED]);
+    });
+
+    it("Loop-launched attempt left open: in leftOpen, not in named", async () => {
+        await taskLoop("linear:DOT-120");
+        await given(attemptOf(FOLLOWED, { named: false }), attemptOf(OTHER));
+        const { data } = await run().result;
+        expect(data.leftOpen).toEqual([FOLLOWED]);
+        expect(data).not.toHaveProperty("named");
+    });
+
+    it("Legacy record left open: in leftOpen, in neither named", async () => {
+        await taskLoop("linear:DOT-120");
+        await given(attemptOf(FOLLOWED, { named: null }));
+        const done = await run().result;
+        expect(done.data).toMatchObject({ attempts: [], leftOpen: [FOLLOWED] });
+        expect(done.data).not.toHaveProperty("named");
+    });
+
+    it("Named attempt left open and not holding its task: not in named", async () => {
+        await taskLoop("linear:DOT-120");
+        await given(attemptOf(FOLLOWED, { named: true, state: "completed" }));
+        const { data } = await run().result;
+        expect(data).not.toHaveProperty("named");
+    });
+
+    it("Named attempt with a pending cleanup left open: in named", async () => {
+        await taskLoop("linear:DOT-120");
+        await given(
+            attemptOf(FOLLOWED, {
+                named: true,
+                state: "completed",
+                cleanup: { pending: true, error: "busy" },
+            }),
+        );
+        const { data } = await run().result;
+        expect(data.named).toEqual([FOLLOWED]);
+    });
+
+    it("Named attempt taken by an iteration of its task loop: in named, in record order", async () => {
+        await taskLoop("linear:DOT-120");
+        await given(
+            attemptOf(FOLLOWED, { named: true }),
+            attemptOf("linear:DOT-120:implement:1", { named: true, stage: "implement" }),
+        );
+        const task = { source: "linear" as const, id: "DOT-120" };
+        const { data } = await run({ loop: true, task }).result;
+        expect(data.attempts.map(({ id }) => id)).toHaveLength(2);
+        expect(data.named).toEqual(["linear:DOT-120:implement:1", FOLLOWED]);
+    });
+
+    it("hands named and legacy attempts left open to capacity, which counts only the legacy one", async () => {
+        await taskLoop("linear:DOT-120");
+        await taskLoop("linear:DOT-109");
+        await given(attemptOf(FOLLOWED, { named: true }), attemptOf(OTHER, { named: null }));
+        const reconciled = await run().result;
+        const capacity = await capacityStep.run({ ...capacityContext(), results: [reconciled] });
+        expect(capacity.data?.work).toMatchObject({
+            occupied: 1,
+            attempts: [OTHER],
+            named: [FOLLOWED],
+        });
     });
 
     it("counts a followed attempt with a pending cleanup as left open", async () => {

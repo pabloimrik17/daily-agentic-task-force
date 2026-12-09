@@ -167,6 +167,7 @@ function record(id: AttemptId, attempt: number): AttemptRecord {
         cleanup: null,
         retained: null,
         agentArgs: null,
+        named: false,
     };
 }
 

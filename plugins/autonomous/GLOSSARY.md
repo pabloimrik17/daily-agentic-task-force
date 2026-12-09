@@ -329,8 +329,10 @@ _Avoid_: manual task, held task, excluded task
 
 **Named launch**:
 A launch of a stage for a task a person gives by name, instead of one that
-selection chooses. It ignores the no-loop label, but never the taken label or
-the triage label.
+selection chooses, either once or in an iteration of a task loop. It ignores
+the no-loop label, but never the taken label or the triage label, and its
+attempt occupies no slot
+([ADR 0015](docs/adr/0015-named-launches-occupy-no-slot.md)).
 _Avoid_: manual launch, forced launch
 
 **Candidate**:
@@ -396,12 +398,13 @@ acts only on managed sessions; a session made by hand is never touched, even
 when it shares a workspace path with an attempt.
 
 **Slot**:
-The unit of capacity for managed sessions. Every open attempt occupies one,
-whichever command launched it, until it is finalised or discarded; a session
-made by hand occupies none. Only the loop is bound by the slot limits, never a
-task loop: a launch a person asks for is never refused for capacity, and still
-occupies its slot
-([ADR 0005](docs/adr/0005-slot-limits-bind-only-the-loop.md)).
+The unit of capacity for managed sessions. An open attempt occupies one, until
+it is finalised or discarded, when selection chose its task; an attempt of a
+named launch and a session made by hand occupy none. Only the loop is bound by
+the slot limits: a named launch, a task loop's included, is never refused for
+capacity
+([ADR 0005](docs/adr/0005-slot-limits-bind-only-the-loop.md),
+[ADR 0015](docs/adr/0015-named-launches-occupy-no-slot.md)).
 _Avoid_: runner slot, seat
 
 **Loop**:

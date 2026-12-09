@@ -5,6 +5,7 @@ import { LABEL_TRIAGE } from "../label-triage/question-id.ts";
 import type { LabelTriageData } from "../label-triage/step.ts";
 import type { MarkRecord } from "../label-triage/write.ts";
 import type { RunReport } from "../report.ts";
+import type { Excluded } from "../select/types.ts";
 import type { StepResult } from "../runner.ts";
 import { withoutImplementation } from "../stages/test-fixtures.ts";
 import { type StuckEntry, UNREAD_ONCE } from "./files.ts";
@@ -298,6 +299,98 @@ describe("iterationNotices stuck count in the summary line", () => {
     it("carries no count when selection did not run (quota gate)", () => {
         const steps = [stopStep("quota", "wait", ["quota spent"])];
         expect(summary(report("wait", steps))).not.toContain("need you");
+    });
+});
+
+describe("iterationNotices slots full in the summary line", () => {
+    function kind(occupied: number, limit: number) {
+        return { occupied, limit, full: occupied >= limit };
+    }
+
+    // grill 1/1, work 2/2, merge 0/2: the incident's counts.
+    const capacity: StepResult = {
+        step: "capacity",
+        tier: "code",
+        outcome: "advance",
+        reasons: ["grill slots 1/1, work slots 2/2, merge slots 0/2"],
+        data: { grill: kind(1, 1), work: kind(2, 2), merge: kind(0, 2) },
+    };
+    const manyExcluded = (stuck: Excluded[] = []) => [
+        ...Array.from({ length: 242 }, (_, n) =>
+            stuckTask(`S-${n}`, { reason: "no-free-slot", detail: null, stuck: false }),
+        ),
+        ...Array.from({ length: 368 }, (_, n) =>
+            stuckTask(`C-${n}`, { reason: "classification", detail: null, stuck: false }),
+        ),
+        ...stuck,
+    ];
+
+    it("names the full kinds in order and counts the tasks that wait (scenario Work and grill slots full)", () => {
+        const steps = [reconciled([]), capacity, selected(manyExcluded())];
+        expect(summary(report("wait", steps))).toBe(
+            "10:40 ⏸ nothing to launch: slots full: grill 1/1, work 2/2 · 242 wait for a slot · next 10:50",
+        );
+    });
+
+    it("carries the stuck count after the slots (scenario Stuck tasks as well)", () => {
+        const stuck = [1, 2, 3].map((n) => stuckTask(`X-${n}`));
+        const steps = [reconciled([]), capacity, selected(manyExcluded(stuck))];
+        expect(summary(report("wait", steps))).toBe(
+            "10:40 ⏸ nothing to launch: slots full: grill 1/1, work 2/2 · 242 wait for a slot · 3 need you · next 10:50",
+        );
+    });
+
+    it("keeps the step's line when no task waits for a slot (scenario No task held back by a slot)", () => {
+        const classified = Array.from({ length: 368 }, (_, n) =>
+            stuckTask(`C-${n}`, { reason: "classification", detail: null, stuck: false }),
+        );
+        const waited = selected(classified);
+        const steps = [reconciled([]), capacity, { ...waited, reasons: ["368 classification"] }];
+        expect(summary(report("wait", steps))).toBe(
+            "10:40 ⏸ nothing to launch: select: 368 classification · next 10:50",
+        );
+    });
+
+    const waitingForSlot = () => ({
+        ...selected([stuckTask("S-1", { reason: "no-free-slot", detail: null, stuck: false })]),
+        reasons: ["1 no free slot"],
+    });
+
+    it("keeps the step's line when the capacity data is missing (design A9)", () => {
+        const steps = [reconciled([]), waitingForSlot()];
+        expect(summary(report("wait", steps))).toBe(
+            "10:40 ⏸ nothing to launch: select: 1 no free slot · next 10:50",
+        );
+    });
+
+    it("keeps the step's line when the capacity data shows no full kind (design A9)", () => {
+        const none = {
+            ...capacity,
+            data: { grill: kind(0, 1), work: kind(1, 2), merge: kind(0, 2) },
+        };
+        const steps = [reconciled([]), none, waitingForSlot()];
+        expect(summary(report("wait", steps))).toBe(
+            "10:40 ⏸ nothing to launch: select: 1 no free slot · next 10:50",
+        );
+    });
+
+    it("lists the merge kind last when it is full as well", () => {
+        const all = {
+            ...capacity,
+            data: { grill: kind(1, 1), work: kind(0, 2), merge: kind(2, 2) },
+        };
+        const steps = [all, selected(manyExcluded())];
+        expect(summary(report("wait", steps))).toContain("slots full: grill 1/1, merge 2/2 · ");
+    });
+
+    it("keeps the capacity line when every kind is full (scenario Slots full)", () => {
+        const steps = [
+            reconciled([]),
+            stopStep("capacity", "wait", ["every kind of slot is full: grill 1/1, work 2/2"]),
+        ];
+        expect(summary(report("wait", steps))).toBe(
+            "10:40 ⏸ nothing to launch: capacity: every kind of slot is full: grill 1/1, work 2/2 · next 10:50",
+        );
     });
 });
 

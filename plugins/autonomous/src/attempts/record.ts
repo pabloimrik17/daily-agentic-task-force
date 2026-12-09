@@ -82,6 +82,7 @@ export interface AttemptRecord {
     cleanup: { pending: true; error: string } | null; // completed, session still to remove
     retained: { at: string; reason: string } | null;
     agentArgs: string[] | null; // null in records written before the field existed
+    named: boolean | null; // kept in launch.json, not record.json; null for older attempts
 }
 
 export function isTaskRecord(record: AttemptRecord, ref: TaskRef): boolean {

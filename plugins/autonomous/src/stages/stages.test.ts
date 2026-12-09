@@ -49,6 +49,7 @@ function attempt(): AttemptRecord {
         cleanup: null,
         retained: null,
         agentArgs: null,
+        named: false,
     };
 }
 

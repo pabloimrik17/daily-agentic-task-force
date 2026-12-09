@@ -41,7 +41,9 @@ order it chooses, and never selects a task that a live task loop follows.
 - A task loop is a launch a person asked for, so the slot limits never refuse
   it, although it starts through `/autonomous:loop`. Each of its attempts still
   occupies a slot that the loop counts
-  ([ADR 0005](0005-slot-limits-bind-only-the-loop.md)).
+  ([ADR 0005](0005-slot-limits-bind-only-the-loop.md)). Replaced by
+  [ADR 0015](0015-named-launches-occupy-no-slot.md): a task loop's attempts
+  occupy no slot.
 - The loop and the task loops take turns with the run lock, and a pass of the
   loop can hold it for minutes while it judges tasks. A task loop that finds it
   held tries again a minute later instead of waiting its whole interval.

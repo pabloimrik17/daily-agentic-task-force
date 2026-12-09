@@ -827,8 +827,14 @@ example, with locale `es-ES`:
   ⚠ stuck beads:X-7: repository prerequisites
   ⏭ no-loop 2: linear:DOT-142, beads:X-3
 10:50 ⏸ nothing to launch: capacity: every kind of slot is full: grill slots 1/1, work slots 2/2, merge slots 2/2 · next 11:00
-11:02 ■ loop stopped: received SIGTERM
+11:00 ⏸ nothing to launch: slots full: grill 1/1, work 2/2 · 242 wait for a slot · next 11:10
+11:12 ■ loop stopped: received SIGTERM
 ```
+
+When `select` waits and excluded at least one task as no free slot, the line names
+the full kinds, as `<kind> <occupied>/<limit>` in the order grill, work, merge,
+and how many tasks wait for a slot, as on the `11:00` line. An iteration that
+waits at `capacity` keeps its own line, as on the `10:50` line.
 
 `--notices <n>` prints the notices recorded after the first `n`, then
 `next: <m>` with the new count, and exits with 0. While there is none and a
@@ -883,7 +889,7 @@ loop still writing its lock, or a damaged file. For a loop that is starting, run
 the command again; a damaged lock is reclaimed by the next loop.
 
 Stopping changes no session and no attempt. Launched sessions stay open, and
-open attempts keep their slots until the next `/autonomous:run` or loop.
+open attempts that occupy slots keep them until the next `/autonomous:run` or loop.
 
 Do not repeat the command while the loop is stopping. After
 `loop stopping: …` nothing more is needed: the loop ends when its iteration
@@ -1035,8 +1041,9 @@ session, for the task's next stage. Two things differ from that run:
   answered `Later` again `merge.askAgainIterations` iterations later, and finishes
   a task whose pull request was merged by hand, as `select` does for the loop.
 
-The slot limits never refuse its launch, but each of its attempts occupies a
-slot that the loop counts. The interval, the log, the summary, detail and stop
+The slot limits never refuse its launch, and each of its attempts is a named
+launch, so it occupies no slot (see
+[Slots and the `capacity` step](#slots-and-the-capacity-step)). The interval, the log, the summary, detail and stop
 lines, the symbols and times, the update check before the start and between
 iterations, the restart and held lines, and the stop before its files are
 removed are those of the loop (see [Notices](#notices) and
@@ -4708,6 +4715,7 @@ directory, nested by source, task, stage and attempt number:
 ```text
 <state>/attempts/<source>/<task id>/<stage>/<n>/
     record.json    the attempt record, schema autonomous.attempt.v1
+    launch.json    whether the launch was named, schema autonomous.launch.v1
     prompt.md      what the agent is asked to do
     result.json    the result marker, written by the agent
     capture.txt    the last lines of the session, when one was taken
@@ -4926,12 +4934,21 @@ reason, the cleanup error, the adopted session id, or `null`.
 
 ## Slots and the `capacity` step
 
-A slot is one open attempt. Every open attempt occupies exactly one slot,
-whichever command launched it: the loop, a task loop, `/autonomous:run`, or a
-run with `--task`. A retained attempt occupies its slot until it is discarded, and so
-does a completed attempt whose cleanup is still owed. A session that no attempt
-records, such as one made by hand with the session manager, occupies none. A
-tracker status does not matter.
+A slot is one open attempt whose task selection chose: an iteration of the
+loop, or a run without `--task`. Such an attempt occupies exactly one slot while
+it is open. A retained attempt of that kind occupies its slot until it is
+discarded, and so does a completed one whose cleanup is still owed.
+
+An attempt of a **named launch** occupies no slot, retained or with its cleanup
+owed included. A named launch is a run with `--task` or an iteration of a
+[task loop](#the-task-loop). Each attempt records at launch whether its launch
+was named, and that never changes, so it counts the same while its task loop
+runs and after the task loop stops. An attempt the loop launched for a task
+that a task loop later follows still occupies its slot. An attempt recorded
+before the launch kind was recorded counts as one that selection chose. A
+session that no attempt records, such as one made by hand with the session
+manager, occupies none. A tracker status does not matter. See
+[ADR 0015](docs/adr/0015-named-launches-occupy-no-slot.md).
 
 There are three kinds of slot, counted separately:
 
@@ -4950,14 +4967,15 @@ without `--task`), a launch goes only into a kind that has a free slot, as the
 [`select` step](#the-select-step) applies it and the `launch` step checks again
 on the task as it is then. Outside the loop, an iteration of a
 [task loop](#the-task-loop) included, a launch is
-never refused because a kind is full, and it still occupies its slot, so the
-loop counts it: a run
-with `--apply --task linear:DOT-120` launches the grill even when the grill
-kind is full, and the grill kind then reads over its limit.
+never refused because a kind is full. A named launch, a run with `--task` or an
+iteration of a task loop, also occupies no slot: a run with
+`--apply --task linear:DOT-120` launches the grill even when the grill kind is
+full, and the grill kind still reads the same count. A run without `--task`
+is not refused either, but its attempt occupies its slot.
 
 `capacity` is the second step, after `reconcile`. It counts the open attempts
-from the attempts as `reconcile` left them, so an attempt finalised in the same
-run no longer counts. It writes nothing, with or without `--apply`, and its
+that occupy slots, from the attempts as `reconcile` left them, so an attempt
+finalised in the same run no longer counts. It writes nothing, with or without `--apply`, and its
 tier is `code`. Its outcomes:
 
 | Outcome         | Exit | When                                                                                    |
@@ -4968,9 +4986,11 @@ tier is `code`. Its outcomes:
 
 The text report shows, per kind, the occupied slots over the limit, where the
 limit came from (`flag`, `file` or `default`), the attempts that occupy the
-slots, and `over its limit` when the kind has more slots occupied than its
+slots, then the open attempts of named launches of that kind, each marked as
+not counted, and `over its limit` when the kind has more slots occupied than its
 limit. A kind that is exactly full says `full`. For example, an iteration with
-one grill attempt and one work attempt open, and `--grills 1` given:
+one grill attempt and one work attempt open, `--grills 1` given, and a task loop's
+attempt open:
 
 ```text
 [capacity] advance (code)
@@ -4978,6 +4998,7 @@ one grill attempt and one work attempt open, and `--grills 1` given:
     linear:DOT-120:grill-me:1
   work slots  1/2  limit from file
     linear:DOT-109:test:1
+    linear:DOT-199:qa:1  named, not counted
   merge slots 0/2  limit from default
   reasons:
     - grill slots 1/1
@@ -4986,7 +5007,8 @@ one grill attempt and one work attempt open, and `--grills 1` given:
 ```
 
 With `--json` the step's data carries the same information: per kind (`grill`,
-`work` and `merge`), `occupied`, `limit`, `source`, `attempts` and `full`.
+`work` and `merge`), `occupied`, `limit`, `source`, `attempts` and `full`, and `named`: the open named
+attempts, which `occupied`, `attempts` and `full` leave out.
 
 ## The `launch` step
 
@@ -7907,6 +7929,19 @@ its record, so before running the reverted release, move each
 `attempts/<source>/<task>/ready-to-merge/` directory out of the state directory
 (see
 [Upgrading to the declared stages](#upgrading-to-the-declared-stages)).
+
+### Upgrading to named launches that occupy no slot
+
+The release is a minor one. Each attempt records whether its launch was named,
+written once at launch to `launch.json` in the attempt's directory; `record.json`
+gains no key and its schema id stays `autonomous.attempt.v1`. A loop still on an
+older version reads every record and ignores the launch files, so it counts the
+named attempts, as before, until it is restarted. Attempts launched
+before the release have no launch file and count until they end, a task loop's
+included; finish or discard one to free its slot. To roll back, revert the
+release: the previous version ignores the launch files left behind. A launch
+file names the time of its record's first state, so one left beside a record the
+previous version wrote is not read as that record's after rolling forward.
 
 ### Upgrading to the no-loop label
 
