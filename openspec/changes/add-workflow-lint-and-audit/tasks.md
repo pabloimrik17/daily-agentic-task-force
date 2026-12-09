@@ -58,8 +58,8 @@ One pull request (agentic-task-6c2p.117). It changes no plugin, so no plugin ver
 
 ## 7. Integration
 
-- [ ] 7.1 Run `openspec validate add-workflow-lint-and-audit --strict`, `openspec validate change-gates --strict`, `openspec validate security-tooling --strict` and `openspec validate --changes --strict --no-interactive`, and verify they pass.
-- [ ] 7.2 Push and check the pull request's `main` run:
+- [x] 7.1 Run `openspec validate add-workflow-lint-and-audit --strict`, `openspec validate change-gates --strict`, `openspec validate security-tooling --strict` and `openspec validate --changes --strict --no-interactive`, and verify they pass.
+- [x] 7.2 Push and check the pull request's `main` run:
     - The mise step's log shows a locked install of gitleaks, zizmor, actionlint and shellcheck.
     - "🔍 Lint workflows" (with shellcheck) and "🔍 Audit workflows" (online) are green.
     - The CVE gate runs through `$/.github/actions/osv-scan` and is green.
