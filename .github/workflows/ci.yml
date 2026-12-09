@@ -55,9 +55,8 @@ jobs:
                   BASE_SHA: ${{ github.event.pull_request.base.sha }}
               if: ${{ github.event_name == 'pull_request' }}
 
-            # actionlint 1.7.12 rejects the $/ self-repository form zizmor asks for.
             - name: 🔍 CVE gate
-              uses: ./.github/actions/osv-scan # zizmor: ignore[self-repository]
+              uses: $/.github/actions/osv-scan
               if: ${{ steps.cve-scope.outputs.scan == 'true' }}
 
             - name: Setup Bun

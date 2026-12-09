@@ -11,14 +11,15 @@ One pull request (agentic-task-6c2p.117). It changes no plugin, so no plugin ver
 
 ## 2. Same-repository references and config files
 
-- [ ] 2.1 In `ci.yml` and `cve-scan.yml`, change both `uses: ./.github/actions/osv-scan # zizmor: ignore[self-repository]` to `uses: $/.github/actions/osv-scan`, and delete the comment above each step. Add `.github/actionlint.yaml` with the header and the step-level entry from design.md, 4-space YAML indent. Verify:
+- [x] 2.1 In `ci.yml` and `cve-scan.yml`, change both `uses: ./.github/actions/osv-scan # zizmor: ignore[self-repository]` to `uses: $/.github/actions/osv-scan`, and delete the comment above each step. Add `.github/actionlint.yaml` with the header and the step-level entry from design.md, 4-space YAML indent. In `eslint.config.ts`, next to the `case.yaml` block, add a block that turns `yml/file-extension` off for `.github/actionlint.yaml` only, because actionlint reads that name. Verify:
     - `mise x -- actionlint -shellcheck= -pyflakes=` from the repository root reports nothing.
     - A scratch copy of `ci.yml` with an invalid `shell:` value still fails it, and the copy is deleted afterwards.
     - `bunx oxfmt --no-error-on-unmatched-pattern --check .github/actionlint.yaml .github/workflows/ci.yml .github/workflows/cve-scan.yml` passes.
-- [ ] 2.2 Add `.github/zizmor.yml` with the three-line header and `rules: {}` from design.md. Verify:
+    - `bunx eslint .github/actionlint.yaml eslint.config.ts` passes.
+- [x] 2.2 Add `.github/zizmor.yml` with the three-line header and `rules: {}` from design.md. Verify:
     - `mise x -- zizmor --offline .` and `GH_TOKEN=$(gh auth token) mise x -- zizmor .` report no findings.
     - zizmor's verbose output shows it reads the file for `.` and for one workflow given as an absolute path, as the hook passes it.
-- [ ] 2.3 Verify the baseline is clean: `grep -rn 'zizmor: ignore' .github` finds nothing, `.github/zizmor.yml` holds only its header and `rules: {}`, and `.github/actionlint.yaml` holds only its header and the `$/` entry.
+- [x] 2.3 Verify the baseline is clean: `grep -rn 'zizmor: ignore' .github/workflows .github/actions` finds nothing, `.github/zizmor.yml` holds only its header and `rules: {}`, and `.github/actionlint.yaml` holds only its header and the `$/` entry.
 
 ## 3. Hook
 

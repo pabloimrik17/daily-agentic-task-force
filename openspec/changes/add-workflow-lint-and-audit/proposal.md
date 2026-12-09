@@ -37,7 +37,7 @@ On 2026-12-09 the Workflow lint (actionlint 1.7.12 with shellcheck 0.11.0) and t
 ## Impact
 
 - New files: `.github/actionlint.yaml`, `.github/zizmor.yml`, `.github/workflows/workflow-audit.yml`.
-- Changed files: `mise.toml`, `mise.lock`, `.github/workflows/ci.yml`, `.github/workflows/cve-scan.yml`, `lint-staged.config.ts`, `README.md`, `AGENTS.md`.
+- Changed files: `mise.toml`, `mise.lock`, `.github/workflows/ci.yml`, `.github/workflows/cve-scan.yml`, `lint-staged.config.ts`, `eslint.config.ts` (`yml/file-extension` off for `.github/actionlint.yaml` only), `README.md`, `AGENTS.md`.
 - No new action: the gate and the daily report reuse the `actions/checkout`, `jdx/mise-action` and `github/codeql-action/upload-sarif` pins the repository already has.
 - The daily report starts only on its schedule or by dispatch, so its pull request cannot run it. It is checked by hand before the merge and by one dispatch after.
 - No plugin changes, so no plugin version or release changes.
