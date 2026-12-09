@@ -8,6 +8,7 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promise
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
+import type { Source } from "../config.ts";
 import { SESSION_MANAGER_NAMES } from "../sessions/names.ts";
 import { STAGE_IDS, type StageId } from "../stages/stage.ts";
 import {
@@ -23,6 +24,7 @@ import {
     stringArray,
 } from "../validate.ts";
 import {
+    ATTEMPT_NUMBER,
     ATTEMPT_SCHEMA,
     ATTEMPT_STATES,
     type AttemptId,
@@ -33,6 +35,7 @@ import {
     type AttemptTask,
     type AttemptWorkspace,
     attemptId,
+    isSource,
     parseAttemptId,
     type TaskRef,
 } from "./record.ts";
@@ -388,12 +391,7 @@ async function readLaunch(file: string): Promise<Launch | null> {
 
 // The directory levels a source's task id takes under `<state>/attempts/<source>`; a GitHub id
 // (`owner/name#12`) nests one deeper. A directory of any other name is not scanned.
-const TASK_ID_LEVELS: ReadonlyMap<string, number> = new Map([
-    ["linear", 1],
-    ["beads", 1],
-    ["github", 2],
-]);
-const ATTEMPT_NUMBER = /^[1-9]\d*$/;
+const TASK_ID_LEVELS: Readonly<Record<Source, number>> = { linear: 1, beads: 1, github: 2 };
 
 // A directory that vanishes while the scan lists it (a concurrent discard) is empty.
 async function entriesOf(dir: string): Promise<Dirent[]> {
@@ -427,11 +425,11 @@ async function attemptDirsOf(source: string, idLevels: number): Promise<string[]
 }
 
 async function attemptDirs(root: string): Promise<string[]> {
-    const sources = (await subdirectories(root)).filter((dir) => TASK_ID_LEVELS.has(basename(dir)));
-    const found = await Promise.all(
-        sources.map((source) => attemptDirsOf(source, TASK_ID_LEVELS.get(basename(source)) ?? 1)),
-    );
-    return found.flat();
+    const found = (await subdirectories(root)).map(async (dir) => {
+        const source = basename(dir);
+        return isSource(source) ? attemptDirsOf(dir, TASK_ID_LEVELS[source]) : [];
+    });
+    return (await Promise.all(found)).flat();
 }
 
 // Only the entry at the top of an attempt's directory, whatever its file type; nothing below.
