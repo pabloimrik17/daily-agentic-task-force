@@ -31,8 +31,6 @@ jobs:
                   manifest-file: .release-please-manifest.json
                   target-branch: main
 
-    # release-please updates the three manifests through extra-files but not
-    # the workspace versions in bun.lock (see the change sync-bun-lock-on-release).
     sync-lockfile:
         needs: release-please
         if: ${{ needs.release-please.outputs.prs_created == 'true' && needs.release-please.outputs.head_branch != '' }}

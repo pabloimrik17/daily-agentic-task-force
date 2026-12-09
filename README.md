@@ -59,9 +59,8 @@ A release bumps a plugin's version in four places:
 3. that plugin's entry in `.claude-plugin/marketplace.json`
 4. `bun.lock`, in the workspace entry `workspaces["plugins/<name>"].version`
 
-Release-please writes the first three. The `sync-lockfile` job in the release
-workflow regenerates `bun.lock` on the release PR with
-`bun install --lockfile-only --ignore-scripts`. After a hand change, run
+Release-please writes the first three; the `sync-lockfile` job in the release
+workflow regenerates `bun.lock`. After a hand change, run
 `bun install --lockfile-only`; `bun install --frozen-lockfile` does not catch a
 stale workspace version.
 
