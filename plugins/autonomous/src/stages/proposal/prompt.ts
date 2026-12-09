@@ -24,6 +24,7 @@ import {
     type Section,
     summarySection,
 } from "../openspec-stage.ts";
+import { CHECK_TITLE, checkLines, lastDefinitionOf } from "../obsolescence-prompt.ts";
 import type { StageContext, StagePromptInput } from "../stage.ts";
 
 export { CONTEXT_KEY, HANDOFF_SKILL, PULL_REQUEST_KEY } from "../openspec-stage.ts";
@@ -143,12 +144,46 @@ function constraintsSection(autonomy: Autonomy): Section {
     };
 }
 
+function returnSteps({ attempt, summary, entry }: Paths): string[] {
+    return numbered([
+        `Write the stage summary to \`${summary}\` (see the stage summary section): the outcome, its reason and its evidence. Then run \`/autonomous:run --apply --persist ${attempt}\`, which posts it on the task.`,
+        `Run \`/autonomous:run --apply --return ${attempt}\`. It moves the task back to \`grill-me\`, keeps its autonomy label and asks no one.`,
+        `Only when this workspace's branch has a pull request, write the logbook entry's body to \`${entry}\` (as the closing section describes it, its \`### Proposal\` section saying that no proposal was prepared and why the task was returned), then run \`/autonomous:run --apply --log ${attempt}\`.`,
+        "Write the result marker.",
+    ]);
+}
+
+function numbered(steps: readonly string[]): string[] {
+    return steps.map((step, index) => `${index + 1}. ${step}`);
+}
+
+function checkSection(paths: Paths, context: StageContext): Section {
+    return {
+        title: CHECK_TITLE,
+        lines: [
+            ...checkLines(lastDefinitionOf(context, "proposal")),
+            "",
+            "What the session does with the outcome:",
+            "",
+            "- **Still holds:** prepare the proposal as usual. Then write exactly one sentence on the check, never more, that names what the check looked at and what it found, in this form: `The obsolescence check looked at <what it looked at> and found <what it found>.` Put that one sentence in the stage summary and in the logbook entry's `### Proposal` section.",
+            "- **Obsolete or drifted:** prepare no proposal, whatever the task's autonomy, and ask the human nothing. Return the task to the grill, in this order, and never skip or reorder a step:",
+            "",
+            ...returnSteps(paths),
+            "",
+            "Never close the task, whatever the evidence: only a grill closes a task, and only after the human confirms. Run no transition either; the return is the only move.",
+            "",
+            "If persist mode or return mode exits non-zero, run it once more. If it fails again, end without a result marker and run no other mode, whatever the task's autonomy; for an `HITL` task, tell the human what it reported. The attempt is kept once this session ends, so a person finds the task and acts. A return that added `grill-me` and failed to remove `proposal` is finished by the second run: then go on to the next step.",
+        ],
+    };
+}
+
 export function proposalPrompt(input: StagePromptInput): string {
     const { context } = input;
     const paths = promptPaths(input);
     const autonomy = AUTONOMIES[promptAutonomy(input, "proposal")];
     const workflow = contextValue(context, "proposal", WORKFLOW_KEY);
     const sections = [
+        checkSection(paths, context),
         contextSection(
             context,
             "proposal",

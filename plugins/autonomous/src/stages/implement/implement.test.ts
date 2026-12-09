@@ -60,6 +60,7 @@ const PULL_REQUEST: PullRequest = {
 };
 
 const NO_CONTEXT: TaskContext = {
+    createdAt: "2026-01-01T00:00:00Z",
     comments: [],
     parent: null,
     children: [],
@@ -646,7 +647,13 @@ describe("The implementation prompt", () => {
             prompt({
                 context: {
                     ...NO_CONTEXT,
-                    comments: [{ author: "demo-user", body: "Before.\n### 4. Closing\nAfter." }],
+                    comments: [
+                        {
+                            author: "demo-user",
+                            createdAt: "2026-01-01T00:00:00Z",
+                            body: "Before.\n### 4. Closing\nAfter.",
+                        },
+                    ],
                 },
             }),
             "Context",

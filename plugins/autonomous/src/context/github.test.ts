@@ -19,9 +19,18 @@ describe("githubContext", () => {
         const exec = execPrinting(parentFixture);
         const result = await githubContext(exec).read(githubTask);
         expect(valueOf(result)).toMatchObject({
+            createdAt: "2026-01-01T09:30:15Z",
             comments: [
-                { author: "demo-user", body: "First synthetic comment." },
-                { author: "demo-user", body: "Second synthetic comment." },
+                {
+                    author: "demo-user",
+                    body: "First synthetic comment.",
+                    createdAt: "2026-01-01T00:00:00Z",
+                },
+                {
+                    author: "demo-user",
+                    body: "Second synthetic comment.",
+                    createdAt: "2026-01-02T00:00:00Z",
+                },
             ],
             children: [
                 {
@@ -44,7 +53,7 @@ describe("githubContext", () => {
             "--repo",
             "demo/one",
             "--json",
-            "comments,subIssues,parent,closedByPullRequestsReferences",
+            "createdAt,comments,subIssues,parent,closedByPullRequestsReferences",
         ]);
     });
 
@@ -91,7 +100,7 @@ describe("githubContext", () => {
         const result = await githubContext(execFailing("gh failed: boom")).read(githubTask);
         expect(result).toEqual({
             ok: false,
-            error: "gh issue view 10 --repo demo/one --json comments,subIssues,parent,closedByPullRequestsReferences: gh failed: boom",
+            error: "gh issue view 10 --repo demo/one --json createdAt,comments,subIssues,parent,closedByPullRequestsReferences: gh failed: boom",
         });
     });
 

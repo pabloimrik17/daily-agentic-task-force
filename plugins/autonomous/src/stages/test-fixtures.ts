@@ -79,15 +79,36 @@ export function stageEnv(overrides: Partial<StageEnv> = {}): StageEnv {
         repository: "/unused/repository",
         branch: "feature/DOT-109-stage-sessions",
         readers: {
-            context: { source: "linear", read: unused },
+            // For the obsolescence check: a task never grilled, created before `now` below.
+            context: {
+                source: "linear",
+                read: () =>
+                    Promise.resolve({
+                        ok: true,
+                        value: { ...emptyContext(), createdAt: "2026-11-20T00:00:00Z" },
+                    }),
+            },
             pullRequests: new Proxy({} as StageEnv["readers"]["pullRequests"], {
                 get: () => unused,
             }),
             openspec: unused,
             git: unused,
         },
+        obsolescence: { config: config().obsolescence, now: new Date("2026-12-04T12:00:00Z") },
         ...overrides,
     };
+}
+
+export function unlagged(
+    readers: StageEnv["readers"] = stageEnv().readers,
+    found: Awaited<ReturnType<PullRequests["findAny"]>> = { ok: true, value: null },
+): StageEnv["readers"] {
+    const findAny = () => Promise.resolve(found);
+    const pullRequests = new Proxy(readers.pullRequests, {
+        get: (target, name, receiver) =>
+            name === "findAny" ? findAny : (Reflect.get(target, name, receiver) as unknown),
+    });
+    return { ...readers, git: () => Promise.resolve({ ok: true, stdout: "" }), pullRequests };
 }
 
 // The temporary directories a test makes, all removed by `removeAll` after it.

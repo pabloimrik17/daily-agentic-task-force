@@ -2515,6 +2515,59 @@ describe("main --qa-comment", () => {
     });
 });
 
+describe("main --return and --close", () => {
+    const dir = mkdtempSync(join(tmpdir(), "autonomous-return-close-"));
+    const configPath = join(dir, "config.json");
+    writeFileSync(configPath, JSON.stringify(config()));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+    const ATTEMPT = "linear:DOT-121:implement:1";
+    const CLOSE = ["--close", ATTEMPT, "--as", "cancelled", "--reason", "no longer needed"];
+
+    function modeDeps(env: Record<string, string> = {}) {
+        return deps([fakeStep("advance")], {
+            env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: state(), ...env },
+        });
+    }
+
+    const absent = { AUTONOMOUS_CONFIG: join(dir, "absent.json") };
+
+    it("prints a configuration that cannot be loaded as one autonomous.return.v1 document", async () => {
+        const { d, out } = modeDeps(absent);
+        expect(await main(["--apply", "--return", ATTEMPT, "--json"], d)).toBe(3);
+        expect(out).toHaveLength(1);
+        expect(JSON.parse(out[0] as string)).toMatchObject({
+            schema: "autonomous.return.v1",
+            outcome: "not-evaluable",
+        });
+    });
+
+    it("prints a configuration that cannot be loaded as one autonomous.close.v1 document", async () => {
+        const { d, out } = modeDeps(absent);
+        expect(await main(["--apply", ...CLOSE, "--json"], d)).toBe(3);
+        expect(out).toHaveLength(1);
+        expect(JSON.parse(out[0] as string)).toMatchObject({
+            schema: "autonomous.close.v1",
+            outcome: "not-evaluable",
+        });
+    });
+
+    it("Return mode without apply: usage error, exit 1", async () => {
+        const { d, out, err } = modeDeps();
+        expect(await main(["--return", ATTEMPT], d)).toBe(1);
+        expect(out).toEqual([]);
+        expect(err.join("\n")).toContain("--return requires --apply");
+    });
+
+    it("Close mode without --as: usage error, exit 1", async () => {
+        const { d, out, err } = modeDeps();
+        const argv = ["--apply", "--close", ATTEMPT, "--reason", "no longer needed"];
+        expect(await main(argv, d)).toBe(1);
+        expect(out).toEqual([]);
+        expect(err.join("\n")).toContain("--close requires --as done|cancelled");
+    });
+});
+
 describe("main stage-session wiring", () => {
     it("runs reconcile before the quota gate and keeps its result when the gate waits", async () => {
         const log: string[] = [];

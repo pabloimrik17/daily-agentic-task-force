@@ -1,6 +1,6 @@
 ---
-description: Run the autonomous loop's reconcile, gate, label triage, select and launch steps, or launch a supplied task, or discard an attempt, or bootstrap the label contract, or hand off the transition question of a task in grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up or ready-to-merge (for ready-to-merge, the merge question), or move an AFK task in proposal, implement, verify, code-review, qa, external-review or wrap-up, or save a grill-me, proposal, implementation, verification, code review, QA, external review or wrap-up attempt's stage summary, and a grill's definition, to its task, or open the pull request of an attempt's branch, or publish an attempt's logbook entry, or publish a code review, QA, external review or wrap-up attempt's findings as threads on its pull request, or publish a QA or wrap-up attempt's QA comment, with its evidence, on its pull request, or list the questions of the tasks marked `triage-me`, report the outcome, and ask the user the questions the run hands off
-argument-hint: "[--task <source>:<id> [--stage <stage>]] [--force] [--json] [--apply] [--no-handoff] [--session-manager <rex|aoe>] | --apply --discard <attempt> [--release-workspace] [--json] | --bootstrap-labels [--json] | --triage-questions [--json] | --apply --transition <source>:<task> [--from <stage>] [--json] | --apply --persist <attempt> [--json] | --apply --pull-request <attempt> [--title <title>] [--json] | --apply --log <attempt> [--json] | --apply --publish <attempt> [--json] | --apply --qa-comment <attempt> [--json]"
+description: Run the autonomous loop's reconcile, gate, label triage, select and launch steps, or launch a supplied task, or discard an attempt, or bootstrap the label contract, or hand off the transition question of a task in grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up or ready-to-merge (for ready-to-merge, the merge question), or move an AFK task in proposal, implement, verify, code-review, qa, external-review or wrap-up, or save a grill-me, proposal, implementation, verification, code review, QA, external review or wrap-up attempt's stage summary, and a grill's definition, to its task, or open the pull request of an attempt's branch, or publish an attempt's logbook entry, or publish a code review, QA, external review or wrap-up attempt's findings as threads on its pull request, or publish a QA or wrap-up attempt's QA comment, with its evidence, on its pull request, or return a proposal attempt's task to grill-me, or close a grill-me attempt's task as done or cancelled, or list the questions of the tasks marked `triage-me`, report the outcome, and ask the user the questions the run hands off
+argument-hint: "[--task <source>:<id> [--stage <stage>]] [--force] [--json] [--apply] [--no-handoff] [--session-manager <rex|aoe>] | --apply --discard <attempt> [--release-workspace] [--json] | --bootstrap-labels [--json] | --triage-questions [--json] | --apply --transition <source>:<task> [--from <stage>] [--json] | --apply --persist <attempt> [--json] | --apply --pull-request <attempt> [--title <title>] [--json] | --apply --log <attempt> [--json] | --apply --publish <attempt> [--json] | --apply --qa-comment <attempt> [--json] | --apply --return <attempt> [--json] | --apply --close <attempt> --as done|cancelled --reason <text> [--link <ref>] [--json]"
 allowed-tools: Bash(bun:*)
 ---
 
@@ -89,7 +89,13 @@ its record links to, and resolves threads and dismisses a review bot's request
 for changes only when the record is marked quiet, in the round that ends with
 the transition. For a `wrap-up` attempt it also puts each decision only a person
 can make in a decision thread, which the person answers with a reply that starts
-with an option's word, and carries out the replies it finds. `--triage-questions` reads the tasks that carry `triage-me`
+with an option's word, and carries out the replies it finds.
+`--return` moves the task of an open `proposal` attempt back to `grill-me`, keeping its
+autonomy label and asking nothing, and records the return as the attempt's
+transition, running no step; it needs the attempt's persistence receipt.
+`--close` closes the task of an open `grill-me` attempt as `--as done` (which
+needs `--link`) or `--as cancelled`, after posting a comment with the `--reason`
+and the link, running no step. `--triage-questions` reads the tasks that carry `triage-me`
 and lists their questions, running no step, requesting no judgement and
 writing nothing; it takes no `--apply` and combines only with `--json`, and its
 answers are applied with `--apply --answer`. `--apply` can
@@ -162,7 +168,16 @@ task that is complete.
    read-back failed, the comment already on the pull request shows another
    record, or the configuration could not be loaded. With `--triage-questions`, 0 means
    every enabled source was read, with or without a question, and 3 means a
-   source or the configuration could not be read. Write nothing else around it.
+   source or the configuration could not be read. With `--return`, 0 means the
+   task carries `grill-me` and no `proposal`, and 3 means it does not: the
+   attempt is unknown, not open or not a `proposal` attempt, its task is closed
+   or in another stage, the attempt has no persistence receipt, a write or
+   read-back failed, or the configuration could not be loaded. With `--close`, 0
+   means the comment was found and the task reads as closed, and 3 means it did
+   not: the attempt is unknown, not open or not a `grill-me` attempt, its task
+   does not carry `grill-me`, the attempt already recorded the other outcome, a
+   command or read-back failed (a Linear team with no canceled state included),
+   or the configuration could not be loaded. Write nothing else around it.
 
 3. Find the handoff. With `--json`, it is the `handoff` field of the JSON
    document on stdout. Without `--json`, it is the last line of stdout when
@@ -225,7 +240,7 @@ task that is complete.
   not a retry. If the gate is `not-evaluable` because of the login or its match to
   an OpenUsage account, show the reason and stop. The run evaluates the account
   Claude Code is logged in as; never change the login.
-- Never add `--apply`, `--bootstrap-labels`, `--triage-questions`, `--persist`, `--pull-request`, `--log`, `--publish` or `--qa-comment` on your own. In
+- Never add `--apply`, `--bootstrap-labels`, `--triage-questions`, `--persist`, `--pull-request`, `--log`, `--publish`, `--qa-comment`, `--return` or `--close` on your own. In
   step 1, pass exactly what the user typed, no more and no less. Step 6 is the
   one exception: it passes `--apply` because answer mode requires it. For a run
   the user already typed it, because there is no handoff without it. After

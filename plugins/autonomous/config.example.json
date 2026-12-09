@@ -112,5 +112,8 @@
     "merge": {
         "method": "squash",
         "askAgainIterations": 10
+    },
+    "obsolescence": {
+        "fullJudgementAfterDays": 30
     }
 }

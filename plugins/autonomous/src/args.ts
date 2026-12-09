@@ -16,6 +16,10 @@ export interface Answer {
     values: string[];
 }
 
+export type CloseAs = "done" | "cancelled";
+
+const CLOSE_AS: readonly CloseAs[] = ["done", "cancelled"];
+
 export interface RunArgs {
     task: { source: Source; id: string } | undefined; // also scopes a task loop and its notices, stop and restart
     stage: StageId | undefined; // only with --task, never with --loop or --restart-loop
@@ -46,6 +50,13 @@ export interface RunArgs {
     updateCheck: boolean; // combinable with --apply, --json and --accept-hold
     acceptHold: string[] | undefined; // hold ids; only with --update-check --apply
     restartLoop: boolean; // combinable with --apply, --force, --json, --task and the loop limits
+    // Optional, so the argument sets built before return and close mode existed stay whole.
+    return?: AttemptId | undefined;
+    close?: AttemptId | undefined;
+    // The three below only with --close.
+    as?: CloseAs | undefined;
+    reason?: string | undefined;
+    link?: string | undefined;
 }
 
 export type ParseArgsResult = { ok: true; args: RunArgs } | { ok: false; error: string };
@@ -63,6 +74,8 @@ export const USAGE = [
     "       /autonomous:run --apply --log <attempt-id> [--json]",
     "       /autonomous:run --apply --publish <attempt-id> [--json]",
     "       /autonomous:run --apply --qa-comment <attempt-id> [--json]",
+    "       /autonomous:run --apply --return <attempt-id> [--json]",
+    "       /autonomous:run --apply --close <attempt-id> --as done|cancelled --reason <text> [--link <ref>] [--json]",
     "       /autonomous:loop [--force] [--json] [--apply] [--grills <n>] [--parallel <n>] [--interval <minutes>] [--session-manager <rex|aoe>]",
     "       /autonomous:loop --task <source>:<id> [--apply] [--force] [--json] [--interval <minutes>] [--session-manager <rex|aoe>]",
     "       bun plugins/autonomous/src/run.ts --notices <n> [--task <source>:<id>]",
@@ -105,6 +118,11 @@ const VALUED = new Map<string, (args: RunArgs, value: string | undefined) => str
     ["--log", readLog],
     ["--publish", readPublish],
     ["--qa-comment", readQaComment],
+    ["--return", readReturn],
+    ["--close", readClose],
+    ["--as", readAs],
+    ["--reason", readReason],
+    ["--link", readLink],
     ["--accept-hold", readAcceptHold],
     ["--grills", integer("--grills", "grills", 0)],
     ["--parallel", integer("--parallel", "parallel", 0)],
@@ -143,6 +161,11 @@ export function parseArgs(argv: readonly string[]): ParseArgsResult {
         updateCheck: false,
         acceptHold: undefined,
         restartLoop: false,
+        return: undefined,
+        close: undefined,
+        as: undefined,
+        reason: undefined,
+        link: undefined,
     };
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i] ?? "";
@@ -286,6 +309,70 @@ function readQaComment(args: RunArgs, value: string | undefined): string | null 
     return null;
 }
 
+function readReturn(args: RunArgs, value: string | undefined): string | null {
+    const read = readAttemptFlag("--return", args.return, value);
+    if (!read.ok) {
+        return read.error;
+    }
+    args.return = read.id;
+    return null;
+}
+
+function readClose(args: RunArgs, value: string | undefined): string | null {
+    const read = readAttemptFlag("--close", args.close, value);
+    if (!read.ok) {
+        return read.error;
+    }
+    args.close = read.id;
+    return null;
+}
+
+function readAs(args: RunArgs, value: string | undefined): string | null {
+    if (value === undefined || value.startsWith("--")) {
+        return `--as requires ${CLOSE_AS.join(" or ")}`;
+    }
+    if (args.as !== undefined) {
+        return "--as given more than once";
+    }
+    const as = CLOSE_AS.find((outcome) => outcome === value);
+    if (as === undefined) {
+        return `--as ${value} must be ${CLOSE_AS.join(" or ")}`;
+    }
+    args.as = as;
+    return null;
+}
+
+function readReason(args: RunArgs, value: string | undefined): string | null {
+    const read = readText("--reason", "a text", args.reason, value);
+    if (read.ok) {
+        args.reason = read.text;
+    }
+    return read.ok ? null : read.error;
+}
+
+function readLink(args: RunArgs, value: string | undefined): string | null {
+    const read = readText("--link", "a reference", args.link, value);
+    if (read.ok) {
+        args.link = read.text;
+    }
+    return read.ok ? null : read.error;
+}
+
+function readText(
+    flag: string,
+    what: string,
+    current: string | undefined,
+    value: string | undefined,
+): { ok: true; text: string } | { ok: false; error: string } {
+    if (value === undefined || value.trim() === "" || value.startsWith("--")) {
+        return { ok: false, error: `${flag} requires ${what}` };
+    }
+    if (current !== undefined) {
+        return { ok: false, error: `${flag} given more than once` };
+    }
+    return { ok: true, text: value };
+}
+
 function readAttemptFlag(
     flag: string,
     current: AttemptId | undefined,
@@ -385,6 +472,10 @@ const pullRequesting = (args: RunArgs) => args.pullRequest !== undefined;
 const logging = (args: RunArgs) => args.log !== undefined;
 const publishing = (args: RunArgs) => args.publish !== undefined;
 const qaCommenting = (args: RunArgs) => args.qaComment !== undefined;
+const returning = (args: RunArgs) => args.return !== undefined;
+const closing = (args: RunArgs) => args.close !== undefined;
+const closeFlags = (args: RunArgs) =>
+    [args.as, args.reason, args.link].some((value) => value !== undefined);
 const forcing = (args: RunArgs) => args.force;
 const limited = (args: RunArgs) =>
     [args.grills, args.parallel, args.interval].some((value) => value !== undefined);
@@ -408,6 +499,9 @@ const runFlags = (args: RunArgs) =>
         logging(args),
         publishing(args),
         qaCommenting(args),
+        returning(args),
+        closing(args),
+        closeFlags(args),
     ].some(Boolean);
 
 const taskFlags = (args: RunArgs) => args.task !== undefined || runFlags(args);
@@ -459,7 +553,16 @@ const otherFlags = (args: RunArgs) =>
     ].some(Boolean);
 
 const otherModes = (args: RunArgs, ...modes: ((args: RunArgs) => boolean)[]) =>
-    [transitioning, persisting, pullRequesting, logging, publishing, qaCommenting]
+    [
+        transitioning,
+        persisting,
+        pullRequesting,
+        logging,
+        publishing,
+        qaCommenting,
+        returning,
+        closing,
+    ]
         .filter((mode) => !modes.includes(mode))
         .some((mode) => mode(args));
 
@@ -550,6 +653,27 @@ const COMBINATIONS: readonly (readonly [(args: RunArgs) => boolean, string])[] =
             qaCommenting(args) &&
             (otherFlags(args) || args.title !== undefined || otherModes(args, qaCommenting)),
         "--qa-comment can only be combined with --apply and --json",
+    ],
+    [(args) => closeFlags(args) && !closing(args), "--as, --reason and --link require --close"],
+    [(args) => returning(args) && !args.apply, "--return requires --apply"],
+    [
+        (args) =>
+            returning(args) &&
+            (otherFlags(args) || args.title !== undefined || otherModes(args, returning)),
+        "--return can only be combined with --apply and --json",
+    ],
+    [(args) => closing(args) && !args.apply, "--close requires --apply"],
+    [
+        (args) =>
+            closing(args) &&
+            (otherFlags(args) || args.title !== undefined || otherModes(args, closing)),
+        "--close can only be combined with --apply, --as, --reason, --link and --json",
+    ],
+    [(args) => closing(args) && args.as === undefined, "--close requires --as done|cancelled"],
+    [(args) => closing(args) && args.reason === undefined, "--close requires --reason"],
+    [
+        (args) => args.as === "done" && args.link === undefined,
+        "--as done requires --link: say where the work was done",
     ],
     [
         (args) => args.releaseWorkspace && args.discard === undefined,

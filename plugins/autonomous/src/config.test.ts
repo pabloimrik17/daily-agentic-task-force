@@ -60,6 +60,7 @@ const valid = () => ({
     runner: { grills: 1, parallel: 2, merges: 2, intervalMinutes: 10, updateCheckMinutes: 60 },
     review: structuredClone(REVIEW),
     merge: { method: "squash", askAgainIterations: 10 },
+    obsolescence: { fullJudgementAfterDays: 30 },
 });
 
 const withoutOptional = (): Record<string, unknown> => {
@@ -70,6 +71,7 @@ const withoutOptional = (): Record<string, unknown> => {
     delete input.runner;
     delete input.review;
     delete input.merge;
+    delete input.obsolescence;
     return input;
 };
 
@@ -92,6 +94,7 @@ const ALL_DEFAULTED = [
     "review.external",
     "merge.method",
     "merge.askAgainIterations",
+    "obsolescence.fullJudgementAfterDays",
 ];
 const MISMATCH = "configuration does not match autonomous.config.v1: ";
 
@@ -420,6 +423,7 @@ describe("optional blocks", () => {
                 updateCheckMinutes: 60,
             },
             merge: { method: "squash", askAgainIterations: 10 },
+            obsolescence: { fullJudgementAfterDays: 30 },
             review: {
                 tiers: { S: { maxLines: 150, maxFiles: 5 }, M: { maxLines: 600, maxFiles: 20 } },
                 team: {
@@ -539,6 +543,7 @@ describe("optional blocks", () => {
             },
             review: REVIEW,
             merge: { method: "rebase", askAgainIterations: 3 },
+            obsolescence: { fullJudgementAfterDays: 7 },
         };
         const result = parseConfig(withoutOptional(), defaults);
         expect(result.ok && result.value.sessions).toEqual({
@@ -1011,5 +1016,34 @@ describe("config.example.json", () => {
         const raw = readFileSync(EXAMPLE_PATH, "utf8");
         const result = parseConfig(JSON.parse(raw));
         expect(result.ok && result.defaulted).toEqual([]);
+    });
+});
+
+describe("the obsolescence block", () => {
+    it("Obsolescence block omitted: takes 30 days and lists the key", () => {
+        const result = parseConfig(withoutOptional(), undefined, "/home/me");
+        expect(result.ok && result.value.obsolescence).toEqual({ fullJudgementAfterDays: 30 });
+        expect(
+            result.ok && result.defaulted.filter((key) => key.startsWith("obsolescence.")),
+        ).toEqual(["obsolescence.fullJudgementAfterDays"]);
+    });
+
+    it("Configured: uses 60 days and does not list the key as defaulted", () => {
+        const result = parseConfig({ ...valid(), obsolescence: { fullJudgementAfterDays: 60 } });
+        expect(result.ok && result.value.obsolescence).toEqual({ fullJudgementAfterDays: 60 });
+        expect(result.ok && result.defaulted).toEqual([]);
+    });
+
+    it("Invalid value: rejects obsolescence.fullJudgementAfterDays of 0 with its path", () => {
+        const result = parseConfig({ ...valid(), obsolescence: { fullJudgementAfterDays: 0 } });
+        expect(result).toEqual({
+            ok: false,
+            error: `${MISMATCH}$.obsolescence.fullJudgementAfterDays must be an integer >= 1`,
+        });
+    });
+
+    it("rejects an unknown obsolescence key", () => {
+        const result = parseConfig({ ...valid(), obsolescence: { extra: true } });
+        expect(result.ok === false && result.error).toContain("$.obsolescence");
     });
 });

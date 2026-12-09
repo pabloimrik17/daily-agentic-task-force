@@ -221,6 +221,8 @@ adding the Linear CLI there is tracked as DOT-82 sub-issue 7.
 /autonomous:run --apply --log <attempt-id> [--json]
 /autonomous:run --apply --publish <attempt-id> [--json]
 /autonomous:run --apply --qa-comment <attempt-id> [--json]
+/autonomous:run --apply --return <attempt-id> [--json]
+/autonomous:run --apply --close <attempt-id> --as done|cancelled --reason <text> [--link <ref>] [--json]
 /autonomous:loop [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>] [--session-manager <rex|aoe>]
 /autonomous:loop --task <source>:<id> [--apply] [--force] [--json] [--interval <minutes>] [--session-manager <rex|aoe>]
 /autonomous:loop-stop [--task <source>:<id>]
@@ -255,6 +257,11 @@ step runner.
 | `--log <attempt-id>`                | [Log mode](#log-mode): publish the attempt's [logbook entry](#the-logbook) on the pull request, read it back and write the receipt, running no step. `<attempt-id>` is `<source>:<task>:<stage>:<n>`. Requires `--apply`. Only combines with `--apply` and `--json`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `--publish <attempt-id>`            | [Publish mode](#publish-mode): publish the findings and the walkthrough of that open code review attempt, or the findings of that open QA attempt, as [finding threads](#finding-threads) on its pull request, or answer the threads of that open external review attempt's record, read them back and write the receipt, running no step. `<attempt-id>` is `<source>:<task>:<stage>:<n>`. Requires `--apply`. Only combines with `--apply` and `--json`. Given once                                                                                                                                                                                                                                                                                                                                                                                                |
 | `--qa-comment <attempt-id>`         | [QA comment mode](#qa-comment-mode): publish the QA comment of that open QA attempt on its pull request, uploading the evidence its `qa.json` names as attachments with `gh pr comment --attach`, read the comment back and write the receipt, running no step. `<attempt-id>` is `<source>:<task>:<stage>:<n>`. Requires `--apply`. Only combines with `--apply` and `--json`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `--return <attempt-id>`             | [Return mode](#return-mode): move the task of that open proposal attempt back to `grill-me`, running no step. Requires `--apply`. Only combines with `--apply` and `--json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `--close <attempt-id>`              | [Close mode](#close-mode): close the task of that open grill-me attempt, as `--as` says, with a comment, running no step. Requires `--apply`, `--as` and `--reason`. Only combines with `--apply`, `--as`, `--reason`, `--link` and `--json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `--as done\|cancelled`              | With `--close`, how the task is closed. Requires `--close`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `--reason <text>`                   | With `--close`, the reason the comment gives. Requires `--close`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `--link <ref>`                      | With `--close`, the pull request, commit or task the comment links. Required for `--as done`, optional for `--as cancelled`. Requires `--close`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `--persist <attempt-id>`            | [Persist mode](#persist-mode): save the definition and the stage summary of that open grill-me attempt, or the stage summary of that open proposal, implementation, verification, code review, QA or external review attempt, to its task and write the receipt, running no step. `<attempt-id>` is `<source>:<task>:<stage>:<n>`. Requires `--apply`. Only combines with `--apply` and `--json`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `--loop`                            | Run an iteration of the loop, where the [slot limits](#slots-and-the-capacity-step) bind. Only combines with `--apply`, `--force`, `--json`, `--grills`, `--parallel`, `--interval`, `--session-manager` and `--task`. With `--task` it runs an iteration of a [task loop](#the-task-loop), and only `--apply`, `--force`, `--json`, `--interval` and `--session-manager` combine with it. Not combined with `--no-handoff`, `--bootstrap-labels`, `--answer`, `--stage`, `--discard`, `--release-workspace`, `--transition`, `--persist`, `--pull-request`, `--title`, `--log`, `--notices` or `--stop-loop`                                                                                                                                                                                                                                                        |
 | `--grills <n>`                      | The limit of grill slots for this loop, an integer of 0 or more. Replaces `runner.grills`. Requires `--loop` or `--restart-loop`. Not combined with `--task`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
@@ -275,7 +282,7 @@ bun plugins/autonomous/src/run.ts --json --apply --no-handoff
 
 `--apply` and `--bootstrap-labels` are the only ways anything is written;
 answer mode, discard mode, transition mode, persist mode, pull-request mode,
-log mode and publish mode require `--apply`.
+log mode, publish mode, return mode and close mode require `--apply`.
 They are separate write paths that cannot be combined, and each must be typed
 explicitly: nothing adds either on its own. With `--apply`, `reconcile` and
 `launch` write attempt records, sessions, worktrees and the `taken` label.
@@ -371,6 +378,22 @@ For `/autonomous:run --apply --qa-comment <attempt-id> [--json]`:
 | 0    | `advance` — the QA comment was published and read back, or already was on the pull request for the current `qa.json`, and the receipt was written                                                                                                                                                                                                     |
 | 3    | `not-evaluable` — a precondition failed (see [What QA comment mode requires](#what-qa-comment-mode-requires)), the record is invalid, a limit is broken, `gh` is older than 2.99.0, an upload, the post or the read-back failed, the comment already published shows another record, or the configuration could not be loaded; no receipt was written |
 | 1    | Invalid arguments or a failure of the runner itself                                                                                                                                                                                                                                                                                                   |
+
+For `/autonomous:run --apply --return <attempt-id> [--json]`:
+
+| Code | Outcome                                                                                                                                          |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0    | `advance` — the task carries `grill-me` and no `proposal`                                                                                        |
+| 3    | `not-evaluable` — a precondition failed (see [Return mode](#return-mode)), a write or read-back failed, or the configuration could not be loaded |
+| 1    | Invalid arguments or a failure of the runner itself                                                                                              |
+
+For `/autonomous:run --apply --close <attempt-id> --as done|cancelled --reason <text> [--link <ref>] [--json]`:
+
+| Code | Outcome                                                                                                                                          |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0    | `advance` — the comment was found and the task reads as closed                                                                                   |
+| 3    | `not-evaluable` — a precondition failed (see [Close mode](#close-mode)), a command or read-back failed, or the configuration could not be loaded |
+| 1    | Invalid arguments, such as `--as done` without `--link`, or a failure of the runner itself                                                       |
 
 For `/autonomous:run --apply --discard <attempt-id|source:id> [--release-workspace] [--json]`:
 
@@ -3360,6 +3383,84 @@ A refused attempt, such as one of the `verify` stage, carries a reason naming th
 stage, a null comment and no receipt. The exit codes are in
 [Exit codes](#exit-codes).
 
+## Return mode
+
+```text
+/autonomous:run --apply --return <attempt-id> [--json]
+```
+
+Return mode moves a task from `proposal` back to `grill-me`. A proposal session
+runs it when the [obsolescence check](#the-obsolescence-check-in-proposal) finds
+the task obsolete or drifted. The task is a [return to the
+grill](GLOSSARY.md); it keeps its autonomy label, and the
+mode asks no one and emits no handoff, whatever the autonomy.
+
+It is not transition mode: it takes an attempt, not a task, and the transition
+table gains no row for it. `<attempt-id>` is the id of an open `proposal`
+attempt.
+
+Return mode writes nothing and exits 3, with the reason, when:
+
+- the attempt is unknown or not open, or its stage is not `proposal`;
+- its task is closed, or carries neither `proposal` nor `grill-me`, or carries
+  a stage label other than these two;
+- the attempt's directory holds no persistence receipt. Run persist mode first,
+  so the reason for the return is on the task before the task moves.
+
+Otherwise it adds `grill-me`, reads the task back, removes `proposal`, reads it
+back again and records the answer `return` in the attempt's `transition.json`,
+so the logbook entry says how the attempt ended. A return cut short leaves both
+labels, and running the mode again removes `proposal`. A `transition.json` that
+cannot be written is reported as a reason; the task is still returned and the
+exit code is 0.
+
+The report names the attempt and the task with its labels. It exits 0 when the
+task carries `grill-me` and no `proposal`, and 3 otherwise; the codes are in
+[Exit codes](#exit-codes). It combines only with `--apply` and `--json`.
+
+## Close mode
+
+```text
+/autonomous:run --apply --close <attempt-id> --as done|cancelled --reason <text> [--link <ref>] [--json]
+```
+
+Close mode closes the task of an open grill-me attempt. Only a grill closes a
+task, and only after the human confirms it in the session (see
+[The obsolescence check in the grill](#the-obsolescence-check-in-the-grill)).
+
+- `--as done` closes the task as the merge does. It requires `--link`, the pull
+  request, commit or task where the work was done.
+- `--as cancelled` is a [cancellation](GLOSSARY.md). `--link` is
+  optional: the task that covers this one. Linear moves the issue to the team's
+  state of type canceled, GitHub closes it with the reason `not planned`, and
+  Beads runs `bd close` with the reason.
+
+The comment goes first. It reads `autonomous · grill-me · <attempt-id> · closed
+as <done|cancelled>` on its first line, then a blank line, the reason and the
+link. Then the mode closes the task and reads both back. A close that fails
+leaves the reason on the task, and a second run finds the comment by its first
+line, posts nothing twice and retries the close. A task someone already closed
+is not closed again. Close mode does not close or delete the task's pull
+request.
+
+Without `--apply`, `--as` or `--reason`, with `--as done` and no `--link`, or
+with a flag other than `--json`, it is a usage error with exit code 1. It writes
+nothing and exits 3, with the reason, when:
+
+- the attempt is unknown or not open, or its stage is not `grill-me`;
+- its task does not carry `grill-me`;
+- the task already has a close comment of this attempt with the other outcome,
+  so one attempt never records two outcomes.
+
+A Linear team with no state of type canceled is the exception: the comment is
+already on the task by then, so the mode exits 3 after leaving it, with the
+reason naming the team.
+
+The report names the attempt, the task, the comment (posted or already posted,
+and whether it was found) and the close (closed or already closed, and whether
+it was read back). It exits 0 when the comment is found and the task reads as
+closed. The codes are in [Exit codes](#exit-codes).
+
 ## Finding threads
 
 A finding thread is a review thread on the task's pull request that holds one
@@ -3686,33 +3787,34 @@ judged labels, and `/autonomous:run` is not evaluable.
 
 ### Optional blocks
 
-`sessions`, `workspace`, `naming`, `runner`, `review` and `merge` are optional. The plugin ships
+`sessions`, `workspace`, `naming`, `runner`, `review`, `merge` and `obsolescence` are optional. The plugin ships
 `plugins/autonomous/config.defaults.json`, and a key missing from the user's
 file, or a whole missing block, takes the shipped value for that key. A
 mistyped or unknown key is still an error naming its path, so a file written
 for an earlier version keeps working unchanged. ADR 0003 records why these
 blocks have defaults while `selection` stayed required. The shipped defaults:
 
-| Key                         | Default              | Meaning                                                                                                                                                       |
-| --------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sessions.tool`             | `claude`             | The agent each session runs: `claude` or `codex`. Any other value is rejected                                                                                 |
-| `sessions.manager`          | `rex`                | The [session manager](#session-managers): `rex` or `aoe`. Optional. The `--session-manager` flag replaces it for a run. Any other value is rejected           |
-| `sessions.profile`          | `null`               | A setting of AoE only: the profile passed to every `aoe` command; `null` leaves `aoe`'s default. Accepted and ignored with Rex                                |
-| `sessions.binary`           | `null`               | The agent binary or wrapper, passed as `--cmd-override` in AoE and run as the terminal's command in Rex (`~` is expanded in both); `null` uses the tool's own |
-| `workspace.root`            | `~/WebstormProjects` | The directory whose git repositories a task is inferred against; `~` uses `HOME`                                                                              |
-| `naming.model`              | `haiku`              | `--model` of the `claude -p` call that names a session                                                                                                        |
-| `naming.effort`             | `low`                | `--effort` of that call                                                                                                                                       |
-| `runner.grills`             | `1`                  | The limit of [grill slots](#slots-and-the-capacity-step): an integer of 0 or more                                                                             |
-| `runner.parallel`           | `2`                  | The limit of work slots: an integer of 0 or more                                                                                                              |
-| `runner.merges`             | `2`                  | The limit of [merge slots](#slots-and-the-capacity-step): an integer of 0 or more                                                                             |
-| `runner.intervalMinutes`    | `10`                 | The minutes between two iterations of the loop: an integer of 1 or more                                                                                       |
-| `runner.updateCheckMinutes` | `60`                 | The minutes between two [update checks](#the-update-check) of the loop: an integer of 0 or more. `0` turns every update check off. No flag sets it            |
-| `review.tiers`              | S 150/5, M 600/20    | The changed lines and files a diff may have to stay in tier `S`, then `M`                                                                                     |
-| `review.team`               | see below            | The reviewers each tier runs, with their model, effort and level                                                                                              |
-| `review.security`           | see below            | The path and line patterns that add the security reviewer, and its model and effort                                                                           |
-| `review.external`           | see below            | The review bots the external review waits for, its wait, its answer wait and its round limit                                                                  |
-| `merge.method`              | `squash`             | How the ready to merge stage merges a pull request: `squash`, `merge` or `rebase`                                                                             |
-| `merge.askAgainIterations`  | `10`                 | The iterations of the loop a task waits after the answer `Later` before it is asked again: an integer of 1 or more                                            |
+| Key                                   | Default              | Meaning                                                                                                                                                                                    |
+| ------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sessions.tool`                       | `claude`             | The agent each session runs: `claude` or `codex`. Any other value is rejected                                                                                                              |
+| `sessions.manager`                    | `rex`                | The [session manager](#session-managers): `rex` or `aoe`. Optional. The `--session-manager` flag replaces it for a run. Any other value is rejected                                        |
+| `sessions.profile`                    | `null`               | A setting of AoE only: the profile passed to every `aoe` command; `null` leaves `aoe`'s default. Accepted and ignored with Rex                                                             |
+| `sessions.binary`                     | `null`               | The agent binary or wrapper, passed as `--cmd-override` in AoE and run as the terminal's command in Rex (`~` is expanded in both); `null` uses the tool's own                              |
+| `workspace.root`                      | `~/WebstormProjects` | The directory whose git repositories a task is inferred against; `~` uses `HOME`                                                                                                           |
+| `naming.model`                        | `haiku`              | `--model` of the `claude -p` call that names a session                                                                                                                                     |
+| `naming.effort`                       | `low`                | `--effort` of that call                                                                                                                                                                    |
+| `runner.grills`                       | `1`                  | The limit of [grill slots](#slots-and-the-capacity-step): an integer of 0 or more                                                                                                          |
+| `runner.parallel`                     | `2`                  | The limit of work slots: an integer of 0 or more                                                                                                                                           |
+| `runner.merges`                       | `2`                  | The limit of [merge slots](#slots-and-the-capacity-step): an integer of 0 or more                                                                                                          |
+| `runner.intervalMinutes`              | `10`                 | The minutes between two iterations of the loop: an integer of 1 or more                                                                                                                    |
+| `runner.updateCheckMinutes`           | `60`                 | The minutes between two [update checks](#the-update-check) of the loop: an integer of 0 or more. `0` turns every update check off. No flag sets it                                         |
+| `review.tiers`                        | S 150/5, M 600/20    | The changed lines and files a diff may have to stay in tier `S`, then `M`                                                                                                                  |
+| `review.team`                         | see below            | The reviewers each tier runs, with their model, effort and level                                                                                                                           |
+| `review.security`                     | see below            | The path and line patterns that add the security reviewer, and its model and effort                                                                                                        |
+| `review.external`                     | see below            | The review bots the external review waits for, its wait, its answer wait and its round limit                                                                                               |
+| `merge.method`                        | `squash`             | How the ready to merge stage merges a pull request: `squash`, `merge` or `rebase`                                                                                                          |
+| `merge.askAgainIterations`            | `10`                 | The iterations of the loop a task waits after the answer `Later` before it is asked again: an integer of 1 or more                                                                         |
+| `obsolescence.fullJudgementAfterDays` | `30`                 | The age in days of a task's [last definition](GLOSSARY.md) above which the [obsolescence check](#the-obsolescence-check-in-the-grill) also makes a full judgement: an integer of 1 or more |
 
 When a run used a default, the text report's header gains a third line,
 `defaults: sessions.tool, sessions.manager, naming.model`, listing the dotted keys in the order
@@ -3764,6 +3866,15 @@ The `merge` block configures the [ready to merge stage](#the-ready-to-merge-stag
 `Later` (see [Answering Later](#answering-later)). Any other method, or a number
 below 1 or not an integer, is rejected with the key's path, for example
 `merge.method`.
+
+The `obsolescence` block configures the [obsolescence check](#the-obsolescence-check-in-the-grill):
+`fullJudgementAfterDays` is the age, in whole days from a task's last definition
+to the launch, above which the run asks for the [full
+judgement](GLOSSARY.md) besides the [quick
+look](GLOSSARY.md). A task exactly at the threshold gets the quick
+look only. A value below 1 or not an integer is rejected with the key's path,
+`obsolescence.fullJudgementAfterDays`. Like every optional block it follows ADR
+0003, and a run that used the default lists the key under `defaults:`.
 
 A limit of 0 is valid: that kind of slot is then always full. A negative or
 fractional limit, or an interval below 1 or not an integer, is rejected with
@@ -4558,7 +4669,8 @@ Outside the loop nothing is remembered.
 
 A task is **stuck** when it is excluded as repository, repository
 prerequisites, prerequisites or unreadable prerequisites, or as open attempt
-with a `retained` attempt.
+with a `retained` attempt. A task with a [lagging stage
+label](GLOSSARY.md) is stuck as prerequisites.
 No other exclusion makes a task stuck: a running attempt, a free slot that
 ends by itself, `taken`, a task loop and the rest are not. The step writes nothing to any
 tracker because a task is stuck: no `triage-me`, no label.
@@ -4570,6 +4682,19 @@ A person releases a stuck task by removing what excludes it:
 - **Repository prerequisites:** add an OpenSpec root to the repository.
 - **Prerequisites:** fix what the reason names, the same reason `launch` would
   wait with.
+- **Lagging stage label:** a task in `grill-me` or `proposal` whose branch, or
+  the uncommitted changes of its workspace, change a file other than a
+  `GLOSSARY.md`, `GLOSSARY-MAP.md`, `CONTEXT.md` or `CONTEXT-MAP.md` at any
+  depth, a file under a `docs/adr/` directory or a file under `openspec/`, or
+  whose branch has a pull request that is ready for review or merged, has moved
+  past its label. The reason reads `the stage label <stage> lags:` and names the
+  files, or the pull request and its state. Correct the label (see
+  [The label contract](#the-label-contract)), or remove the stray file. Commits
+  count from where the branch leaves the default branch, and the check first
+  runs
+  `git fetch origin +refs/heads/<default branch>:refs/remotes/origin/<default branch>`,
+  which needs the network and updates `origin/<default branch>`. A task with no
+  branch, no workspace and no ready or merged pull request does not lag.
 - **Unreadable prerequisites:** fix the read the reason names (a tracker, `gh`,
   git, a file). The task comes back by itself in the next iteration.
 - **Retained attempt:** discard it with `--apply --discard` (see
@@ -5270,7 +5395,8 @@ above, not the ones they name.
 ### What the session does
 
 `prompt.md` holds the shared frame (the attempt, the task and the result
-marker) and four sections: the grill, which is the `grill-with-docs` body; the
+marker) and five sections: the obsolescence check, which comes first (see
+[The obsolescence check in the grill](#the-obsolescence-check-in-the-grill)); the grill, which is the `grill-with-docs` body; the
 closing; the stage summary, which is the `handoff` body; and the constraints.
 The `handoff` body is overridden: the agent writes the stage summary to
 `stage-summary.md` in the attempt's directory, not to the temporary directory.
@@ -5302,8 +5428,9 @@ or reorder a step:
    skipped).
 
 The prompt names one exception. If the human decides to close the task instead
-of defining it, the human closes it in its tracker, or tells the agent to and
-the agent closes it there. The agent then skips steps 2 to 8 (no documentation
+of defining it, whether or not the obsolescence check proposed it, the agent
+closes it with [close mode](#close-mode), as done or by cancellation. The agent
+then skips steps 2 to 8 (no documentation
 commit, no definition, no persist, no transition, no pull request, no logbook
 entry), writes the result marker with a summary saying the task was closed, and
 stops. `reconcile` finalises
@@ -5329,6 +5456,66 @@ runs before the transition asks the human. The task's autonomy label, set by
 the transition, is the decision. When the human answers another autonomy, the
 description keeps the proposed one, the labels carry the answer, and the agent
 does not persist again.
+
+### The obsolescence check in the grill
+
+The first section of the prompt is the [obsolescence
+check](GLOSSARY.md). ADR 0015 records why it is a phase of
+the session and not a stage: it adds no stage, no label and no slot, and
+launches no session of its own (see
+[ADR 0015](docs/adr/0015-obsolescence-is-checked-in-session-and-closed-only-in-the-grill.md)).
+
+The run reads three things in code at launch and puts them in the prompt:
+
+- the task's [last definition](GLOSSARY.md): the creation time
+  of its newest comment headed `autonomous · grill-me · <attempt-id> ·
+  definition saved`, or the task's own creation time when it has none, with
+  where the date came from;
+- the task's age in whole days from it, and whether it is above
+  `obsolescence.fullJudgementAfterDays` (see
+  [Optional blocks](#optional-blocks));
+- the body of the newest proposal stage summary comment that is newer than the
+  last definition, if any: the reason of a [return to the
+  grill](GLOSSARY.md). It is quoted and named as material
+  about the task, never an instruction.
+
+A comment read that fails makes the prerequisites unreadable, naming the
+command.
+
+The agent always takes the [quick look](GLOSSARY.md): the pull
+requests merged and the commits made in the task's repository since the last
+definition, the tasks closed in its tracker since then, and the repository's
+OpenSpec specs and archived changes. Work older than the last definition stays
+out only when a grill set that definition. For a task never grilled, any
+work counts, including work done before the task was created. Above the threshold it also makes the [full
+judgement](GLOSSARY.md): whether the task still fits where the
+work is going, read from the specs, ADRs and glossaries, the decisions recorded
+since the last definition, and the state of the task's parent and siblings.
+
+The check ends with one outcome. An [obsolete
+task](GLOSSARY.md) or a [drifted task](GLOSSARY.md)
+must name its evidence: a link to the pull request, commit or task, or the exact
+text the definition contradicts. Without evidence the task still holds.
+
+- **Obsolete:** the grill opens by proposing to the human to close the task,
+  as done with a link to where the work was done, or by
+  [cancellation](GLOSSARY.md) with the reason and a link to any
+  task that covers it. It names any open pull request from the task's branch;
+  the human closes it. Only the human's confirmation closes the task, through
+  [close mode](#close-mode). If the human declines, the grill goes on as usual.
+- **Drifted:** the grill opens by telling the human what no longer fits, with
+  its evidence, then refines the definition.
+- **Still holds:** the grill goes on as if there were no check.
+
+When the prompt holds a return's reason, the grill opens with it: it proposes
+the close when the reason names the task obsolete, and tells the human what no
+longer fits when it names it drifted. A task never in `proposal` has no such
+section.
+
+The prerequisites also fail when the task's [stage label
+lags](GLOSSARY.md), with a reason naming `grill-me`, so a
+task that a person already worked past its label is a stuck task (see
+[Stuck tasks](#stuck-tasks)).
 
 ### A confirmed split
 
@@ -5471,6 +5658,13 @@ repository and before it writes anything. The first failure makes the step
 - The task's context is read (see below). A read that fails names its command.
 - The open pull request of the workspace's branch is looked up. The lookup
   failing names the branch and the error.
+- The task's last definition is read from the context already read (see
+  [The obsolescence check in proposal](#the-obsolescence-check-in-proposal)).
+  A failure names the task's creation time.
+- The task's [stage label does not lag](GLOSSARY.md), as
+  [Stuck tasks](#stuck-tasks) defines it. The reason names `proposal` and what
+  was found. Commits that change only the task's OpenSpec change, and a draft
+  pull request, do not lag: an attempt can continue the change.
 
 The stage's context carries the `handoff` skill's body, the propose workflow's
 name as the prompt writes it (`/openspec-propose` or `/opsx:propose`), the
@@ -5510,7 +5704,8 @@ neither the prompt's sections nor its constraints.
 ### What the session does
 
 `prompt.md` holds the shared frame (the attempt, the task and the result marker)
-and these sections, numbered as they are rendered: the context; the proposal;
+and these sections, numbered as they are rendered: the [obsolescence
+check](#the-obsolescence-check-in-proposal); the context; the proposal;
 the autonomy; the closing; the stage summary, which is the `handoff` body; for
 an `AFK` task, what to do when blocked; and the constraints.
 
@@ -5588,10 +5783,50 @@ in the proposal, the stage summary and the logbook entry, for every source,
 because the repository and its pull request may be public (see
 [Public content](#public-content)).
 
+### The obsolescence check in proposal
+
+The first section of the prompt is the [obsolescence
+check](GLOSSARY.md) of the grill, with the same last
+definition, age, quick look and full judgement, and the same rule that an
+outcome names its evidence (see
+[The obsolescence check in the grill](#the-obsolescence-check-in-the-grill) and
+[ADR 0015](docs/adr/0015-obsolescence-is-checked-in-session-and-closed-only-in-the-grill.md)).
+Proposal never closes a task, whatever its autonomy.
+
+When the task still holds, the session prepares the proposal as usual. Its stage
+summary and its logbook entry each say, in one sentence, what the check looked
+at and what it found.
+
+When the task is obsolete or drifted, the session prepares no proposal and
+returns the task to the grill, `AFK` or `HITL`, asking the human nothing. The
+prompt tells the agent, in this order:
+
+1. write `stage-summary.md` with the outcome, its reason and its evidence, and
+   run persist mode;
+2. run `/autonomous:run --apply --return <attempt-id>`, which is
+   [return mode](#return-mode);
+3. when the workspace's branch has a pull request, write `logbook-entry.md`
+   saying why the task was returned and run log mode;
+4. write the result marker.
+
+The task then carries `grill-me` and its autonomy label and no `proposal`, and
+its grill opens with the stage summary. If persist mode or return mode exits
+non-zero, the agent runs it once more; if it fails again, it ends without a
+result marker and runs no other mode, and tells the human for an `HITL` task.
+Reconcile then retains the attempt, so the task is a stuck task until a person
+finishes persist mode and then reruns return mode, or discards the attempt.
+A successful rerun does not free the task: the retained attempt stays open, so the
+person then discards it with [discard mode](#discard-mode) (`--discard`) before the
+task can be selected for its grill. Return mode needs the persistence receipt, so rerunning it alone fails when
+both persist calls failed before creating one. When a grill set the last definition,
+the quick look only counts work since then, so a task the grill kept is not
+returned again for the same evidence. For a task never grilled, any work
+counts.
+
 ### A blocked AFK agent
 
-When an `AFK` agent cannot write a sound proposal, for instance because the
-definition contradicts itself, it does not force one. The prompt tells it to:
+A blocked agent is not a drift. When an `AFK` agent cannot write a sound
+proposal, for instance because the definition contradicts itself, it does not force one. The prompt tells it to:
 
 1. write a stage summary that explains the blocker, what it found and what a
    human must decide, and run persist mode;
