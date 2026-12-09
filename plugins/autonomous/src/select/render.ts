@@ -47,7 +47,6 @@ export function renderSelect(result: StepResult<SelectData>): string {
         setAside,
         excluded,
         readyToClose,
-        notEvaluated,
         comparison,
         taskLoopsUnreadable = [],
     } = result.data;
@@ -69,7 +68,6 @@ export function renderSelect(result: StepResult<SelectData>): string {
             ...readyToClose.map((t) => `    ${t.source} → ${t.id} → ${t.title}`),
         );
     }
-    lines.push(...notEvaluated.map((part) => `  not evaluated: ${part}`));
     lines.push(...taskLoopsUnreadable.map((entry) => `  unreadable task loop: ${entry}`));
     if (comparison !== null) {
         lines.push(`  comparison: ${comparison.model} (${comparison.effort})`);
