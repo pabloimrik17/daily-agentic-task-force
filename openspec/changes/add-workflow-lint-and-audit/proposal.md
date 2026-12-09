@@ -13,11 +13,11 @@ On 2026-12-09 the Workflow lint (actionlint 1.7.12 with shellcheck 0.11.0) and t
     - the Workflow lint with shellcheck;
     - the Workflow audit online, with the job's GitHub token;
     - findings show as annotations, and the gate uploads no SARIF.
-- Add a daily run of the Workflow audit, `.github/workflows/workflow-audit.yml` ("Workflow audit report"), that reports its findings to the Security tab and fails nothing.
+- Add a daily run of the Workflow audit, `.github/workflows/workflow-audit.yml` ("Workflow audit report"), that reports its findings to the Security tab. Findings never fail it; a tool, install or upload failure does.
 - Same-repository references use `$/`: both `uses: ./.github/actions/osv-scan` become `uses: $/.github/actions/osv-scan`, and their inline `# zizmor: ignore[self-repository]` comments go.
 - Add `.github/actionlint.yaml`, whose one entry is the Accepted finding for actionlint 1.7.12 rejecting `$/`, and `.github/zizmor.yml`, kept at zizmor's defaults.
 - Accepted findings are recorded only in the repository: at their line, or in `.github/actionlint.yaml`. Dismissing an alert in the Security tab accepts nothing.
-- The Workflow audit enforces that every action is pinned to a full commit SHA with a matching version comment.
+- The Workflow audit enforces that every action except a same-repository `$/` reference is pinned to a full commit SHA, and that a version comment, where there is one, matches the pin. A missing version comment is caught in review, as the `workflow-audit` spec says.
 - The hook matches only files directly under `.github/workflows/` and says why it runs actionlint without shellcheck.
 - README and `AGENTS.md` describe both checks, how to run them by hand and how to record an Accepted finding.
 - `GLOSSARY.md` gains a Workflows section with Workflow lint, Workflow audit and Accepted finding.
