@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.3.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.2.0...autonomous--v3.3.0) (2026-12-09)
+
+
+### Features
+
+* **autonomous:** add the obsolescence check (DOT-199) ([#145](https://github.com/pabloimrik17/daily-agentic-task-force/issues/145)) ([11f9071](https://github.com/pabloimrik17/daily-agentic-task-force/commit/11f9071b42d8f86d52214a5ab1eb6f7297749e22))
+
 ## [3.2.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.1.1...autonomous--v3.2.0) (2026-12-09)
 
 
