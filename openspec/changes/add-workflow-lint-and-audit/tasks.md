@@ -23,7 +23,7 @@ One pull request (agentic-task-6c2p.117). It changes no plugin, so no plugin ver
 
 ## 3. Hook
 
-- [ ] 3.1 In `lint-staged.config.ts`, change `WORKFLOW_FILES` to `/^\.github\/workflows\/[^/]+\.ya?ml$/` and add the rhysd/actionlint#650 comment above the actionlint entry, as in design.md. Verify on a throwaway branch:
+- [x] 3.1 In `lint-staged.config.ts`, change `WORKFLOW_FILES` to `/^\.github\/workflows\/[^/]+\.ya?ml$/` and add the rhysd/actionlint#650 comment above the actionlint entry, as in design.md. Verify on a throwaway branch:
     - Staging a workflow edit with an invalid `runs-on` expression blocks the commit with the Workflow lint finding.
     - Staging `uses: actions/checkout@v4` blocks it with an `unpinned-uses` finding.
     - Staging only an unquoted variable in a `run:` script lets the commit through.
