@@ -9,7 +9,7 @@
 
 ## 2. Documentation
 
-- [ ] 2.1 In `plugins/autonomous/README.md`, say under the attempt directory listing that only the `record.json` at the top of an attempt's directory is its record, and that a session's working files there may hold anything, record files included, which the runner ignores. Rewrite the paragraph on a record that cannot be parsed so it names the first unreadable record in path order and the count of the others, and still says `--discard` cannot resolve such a record. Use the glossary term **Attempt's directory**, never "scratch folder". Verify with `bun run lint:markdownlint` and `bunx oxfmt --check --no-error-on-unmatched-pattern plugins/autonomous/README.md`.
+- [x] 2.1 In `plugins/autonomous/README.md`, say under the attempt directory listing that only the `record.json` at the top of an attempt's directory is its record, and that a session's working files there may hold anything, record files included, which the runner ignores. Rewrite the paragraph on a record that cannot be parsed so it names the first unreadable record in path order and the count of the others, and still says `--discard` cannot resolve such a record. Use the glossary term **Attempt's directory**, never "scratch folder". Verify with `bun run lint:markdownlint` and `bunx oxfmt --check --no-error-on-unmatched-pattern plugins/autonomous/README.md`.
 
 ## 3. Integration
 
