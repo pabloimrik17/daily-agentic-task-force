@@ -21,7 +21,7 @@ Only the record file at the top of an attempt's directory, `<state>/attempts/<so
 
 #### Scenario: Record off the attempt's shape
 
-- **WHEN** record files sit at `<state>/attempts/beads/X-1/record.json`, `<state>/attempts/beads/X-1/qa/notes/record.json` `<state>/attempts/beads/X-1/qa/0/record.json` and `<state>/attempts/backup/X-1/qa/1/record.json`
+- **WHEN** record files sit at `<state>/attempts/beads/X-1/record.json`, `<state>/attempts/beads/X-1/qa/notes/record.json`, `<state>/attempts/beads/X-1/qa/0/record.json` and `<state>/attempts/backup/X-1/qa/1/record.json`
 - **THEN** none of them is read
 
 #### Scenario: Record of a stage this version does not declare
