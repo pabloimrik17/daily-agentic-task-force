@@ -3,6 +3,8 @@ name: Validate Renovate config
 on:
     pull_request:
         paths:
+            - .github/workflows/renovate-config-validator.yml
+            - lint-staged.config.ts
             - renovate.json
             - renovate.json5
             - .renovaterc
@@ -29,4 +31,4 @@ jobs:
                   bun-version-file: .bun-version
 
             - name: 🔍 Validate Renovate config
-              run: bunx --minimum-release-age 1d --package renovate@44.101.2 renovate-config-validator --strict renovate.json
+              run: bunx --minimum-release-age 1d --package renovate@44.239.1 renovate-config-validator --strict renovate.json
