@@ -53,7 +53,7 @@ A step "🔍 Check workflow concurrency", after "🔍 Audit workflows" in the `m
 
 ```bash
 zizmor --offline --persona=pedantic --no-exit-codes --format json . > "$RUNNER_TEMP/zizmor-pedantic.json"
-jq -r '.[] | select(.ident == "concurrency-limits") | "::error file=\(.locations[0].symbolic.key.Local.verbatim_path),title=concurrency-limits::Workflow has no concurrency group"' "$RUNNER_TEMP/zizmor-pedantic.json"
+jq -r '.[] | select(.ident == "concurrency-limits") | "::error file=\(.locations[0].symbolic.key.Local.verbatim_path | ltrimstr("./")),title=concurrency-limits::Workflow has no concurrency group"' "$RUNNER_TEMP/zizmor-pedantic.json"
 jq -e '[.[] | select(.ident == "concurrency-limits")] | length == 0' "$RUNNER_TEMP/zizmor-pedantic.json" > /dev/null
 ```
 
