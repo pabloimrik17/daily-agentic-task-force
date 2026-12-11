@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.4.1](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.4.0...autonomous--v3.4.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **autonomous:** read only the record at the top of each attempt's directory (agentic-task-2olz) ([#180](https://github.com/pabloimrik17/daily-agentic-task-force/issues/180)) ([98b55ea](https://github.com/pabloimrik17/daily-agentic-task-force/commit/98b55ea66db7847681cce3aefe87ddfdae51870a))
+
 ## [3.4.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.3.0...autonomous--v3.4.0) (2026-12-09)
 
 
