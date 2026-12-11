@@ -9,6 +9,11 @@ on:
 permissions:
     contents: read
 
+# Pushes to main are keyed per commit, so every commit keeps its own status.
+concurrency:
+    group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
     main:
         runs-on: ubuntu-latest
@@ -47,6 +52,14 @@ jobs:
               env:
                   GH_TOKEN: ${{ github.token }}
               run: zizmor --format github .
+
+            # Persona pedantic reports concurrency-limits; the other pedantic findings are ignored.
+            - name: 🔍 Check workflow concurrency
+              if: ${{ !cancelled() }}
+              run: |
+                  zizmor --offline --persona=pedantic --no-exit-codes --format json . > "$RUNNER_TEMP/zizmor-pedantic.json"
+                  jq -r '.[] | select(.ident == "concurrency-limits") | "::error file=\(.locations[0].symbolic.key.Local.verbatim_path | ltrimstr("./")),title=concurrency-limits::Workflow has no concurrency group"' "$RUNNER_TEMP/zizmor-pedantic.json"
+                  jq -e '[.[] | select(.ident == "concurrency-limits")] | length == 0' "$RUNNER_TEMP/zizmor-pedantic.json" > /dev/null
 
             # Pull requests only; cve-scan.yml scans pushes to main. A path filter
             # on the workflow would leave this required check pending instead.

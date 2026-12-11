@@ -130,8 +130,9 @@ MODERATE. The expiry field is `ignoreUntil` while osv-scanner is 2.7.0 and
 In CI, the `main` check runs the Secret scan over the full history of the
 checked-out commit, on every pull request and every push to `main`.
 The `main` check also runs the Workflow lint (with shellcheck) and the Workflow
-audit (online) over the whole repository. A daily Workflow audit report shows
-its findings in the Security tab.
+audit (online) over the whole repository. It also fails a workflow without a
+`concurrency` group, using zizmor's pedantic `concurrency-limits` audit. A daily
+Workflow audit report shows its findings in the Security tab.
 
 A Secret scan finding is cleared only in `.gitleaks.toml` or `.gitleaksignore`;
 an inline `gitleaks:allow` comment has no effect. A False positive goes in

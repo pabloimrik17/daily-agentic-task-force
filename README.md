@@ -220,6 +220,34 @@ date passes, the advisory counts again. The field is `ignoreUntil` while
 osv-scanner is 2.7.0 and `effectiveUntil` from 2.7.1; rename it in the Renovate
 pull request for that bump.
 
+### Repository settings
+
+The repository is public and carries the MIT licence in `LICENSE`. These settings live on GitHub, not in the tree. Read each one back with `gh api`.
+
+CodeQL default setup scans JavaScript/TypeScript and Actions. It reports alerts to the Security tab only. It is not a required check, so an alert never blocks a merge.
+
+```bash
+gh api repos/{owner}/{repo}/code-scanning/default-setup
+```
+
+GitHub refuses a workflow that references an action by a tag or a branch instead of a full commit SHA (`sha_pinning_required`).
+
+```bash
+gh api repos/{owner}/{repo}/actions/permissions
+```
+
+Every workflow declares a `concurrency` group. The "Check workflow concurrency" step of the `main` check runs `zizmor --persona=pedantic` and fails on a workflow without one.
+
+Two rulesets protect `main`:
+
+- **Protected branches** requires a pull request with 0 approvals, no code-owner review and every review thread resolved. The required checks are `main` and `audit`. The admin role can bypass it.
+- **Branch integrity** forbids deleting `main` and force-pushing to it. Nobody can bypass it.
+
+```bash
+gh api repos/{owner}/{repo}/rulesets/24019887 # Protected branches
+gh api repos/{owner}/{repo}/rulesets/24260799 # Branch integrity
+```
+
 ## Adding a plugin
 
 1. `mkdir -p plugins/<name>/.claude-plugin`

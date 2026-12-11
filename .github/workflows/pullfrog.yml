@@ -14,6 +14,12 @@ on:
 permissions:
     contents: read
 
+# Not part of the generated Pullfrog file: keep this block when the file is regenerated.
+# Keyed per run: each dispatch carries its own prompt, so none may cancel or replace another.
+concurrency:
+    group: ${{ github.workflow }}-${{ github.run_id }}
+    cancel-in-progress: false
+
 jobs:
     pullfrog:
         runs-on: ubuntu-latest
