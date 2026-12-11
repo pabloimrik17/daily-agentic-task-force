@@ -17,8 +17,8 @@ One pull request (agentic-task-6c2p.45). It changes no plugin, so no plugin vers
 
 ## 3. Documentation
 
-- [ ] 3.1 Add the "Repository settings" part to README and name CodeQL in the Security tab sentences, as design.md D5 says. Verify every `gh api` command it gives runs as written, `bun run lint:markdownlint` passes and `bunx oxfmt --no-error-on-unmatched-pattern --check README.md` passes.
-- [ ] 3.2 Add the concurrency check to the `main` check paragraph of `AGENTS.md`. Verify `bun run lint:markdownlint` passes.
+- [x] 3.1 Add the "Repository settings" part to README and name CodeQL in the Security tab sentences, as design.md D5 says. Verify every `gh api` command it gives runs as written, `bun run lint:markdownlint` passes and `bunx oxfmt --no-error-on-unmatched-pattern --check README.md` passes.
+- [x] 3.2 Add the concurrency check to the `main` check paragraph of `AGENTS.md`. Verify `bun run lint:markdownlint` passes.
 
 ## 4. Pull request checks before the settings change
 

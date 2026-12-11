@@ -85,6 +85,11 @@ README gains a "Repository settings" part under "Working on this repository", af
 - Per-run concurrency keys satisfy "every workflow declares a concurrency group": the definition asks for a group and forbids cancelling release and scheduled runs, and does not ask that every group limit runs.
 - The pre-commit hook stays as it is; the concurrency check runs in CI only.
 
+## Deviations during implementation
+
+- The concurrency check strips the leading `./` from zizmor's `verbatim_path` (`| ltrimstr("./")`) before it writes the `::error file=` annotation (agent). Reason: zizmor reports paths as `./.github/workflows/<file>`, and an annotation's `file` is a path from the repository root.
+- README names CodeQL in its new "Repository settings" part only, not in the "Dismissing an alert" sentence (agent). Reason: no existing Security tab sentence lists what reports there, and that sentence says the `main` check still fails on a dismissed finding, which is not true of CodeQL, which only reports.
+
 ## Risks / Trade-offs
 
 - [GitHub's SHA-pinning enforcement may reject the `$/` self-repository reference in `ci.yml` and `cve-scan.yml`] → Step 3 proves it on the pull request before the change merges. If GitHub rejects it, turn the setting back off with the same `PUT` and `sha_pinning_required: false`, record the result in the comment, and stop as blocked.
