@@ -4,7 +4,7 @@ One pull request (agentic-task-6c2p.45). It changes no plugin, so no plugin vers
 
 ## 1. Licence
 
-- [ ] 1.1 Add `LICENSE` at the repository root with the standard MIT text, `Copyright (c) 2026` and the `owner.name` of `.claude-plugin/marketplace.json` as holder (design.md, Assumptions). Verify the year matches `git log --reverse --format=%ad --date=format:%Y | head -1` and the holder matches `jq -r .owner.name .claude-plugin/marketplace.json`.
+- [x] 1.1 Add `LICENSE` at the repository root with the standard MIT text, `Copyright (c) 2026` and the `owner.name` of `.claude-plugin/marketplace.json` as holder (design.md, Assumptions). Verify the year matches `git log --reverse --format=%ad --date=format:%Y | head -1` and the holder matches `jq -r .owner.name .claude-plugin/marketplace.json`.
 
 ## 2. Concurrency groups and their check
 
