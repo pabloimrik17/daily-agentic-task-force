@@ -11,6 +11,11 @@ on:
 permissions:
     contents: read
 
+# Keyed per run: the group exists and never holds two runs, because nothing may cancel the daily report.
+concurrency:
+    group: ${{ github.workflow }}-${{ github.run_id }}
+    cancel-in-progress: false
+
 jobs:
     report:
         runs-on: ubuntu-latest

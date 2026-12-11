@@ -8,9 +8,9 @@ One pull request (agentic-task-6c2p.45). It changes no plugin, so no plugin vers
 
 ## 2. Concurrency groups and their check
 
-- [ ] 2.1 Add the workflow-level `concurrency` block of design.md D1 to `ci.yml`, `fallow.yml`, `renovate-config-validator.yml`, `cve-scan.yml` and `workflow-audit.yml`, after `permissions`, with a one-line comment where the key is per commit or per run saying why. Verify `mise x -- actionlint -shellcheck= -pyflakes=` and `mise x -- zizmor --offline .` report nothing, and `bunx oxfmt --no-error-on-unmatched-pattern --check .github/workflows` passes.
-- [ ] 2.2 Add the per-run `concurrency` block to `pullfrog.yml` with a "Not part of the generated Pullfrog file" comment, as D1 says. Verify with the same commands as 2.1.
-- [ ] 2.3 Add the "🔍 Check workflow concurrency" step of D2 to the `main` job of `ci.yml`, after "🔍 Audit workflows". Verify:
+- [x] 2.1 Add the workflow-level `concurrency` block of design.md D1 to `ci.yml`, `fallow.yml`, `renovate-config-validator.yml`, `cve-scan.yml` and `workflow-audit.yml`, after `permissions`, with a one-line comment where the key is per commit or per run saying why. Verify `mise x -- actionlint -shellcheck= -pyflakes=` and `mise x -- zizmor --offline .` report nothing, and `bunx oxfmt --no-error-on-unmatched-pattern --check .github/workflows` passes.
+- [x] 2.2 Add the per-run `concurrency` block to `pullfrog.yml` with a "Not part of the generated Pullfrog file" comment, as D1 says. Verify with the same commands as 2.1.
+- [x] 2.3 Add the "🔍 Check workflow concurrency" step of D2 to the `main` job of `ci.yml`, after "🔍 Audit workflows". Verify:
     - The step's commands, run by hand from the repository root, exit 0 and print nothing.
     - On a scratch copy of the repository with `concurrency` removed from one workflow, they exit non-zero and print one `::error` line naming that file. Delete the copy afterwards.
     - `mise x -- actionlint` and `mise x -- zizmor --offline .` report nothing.
