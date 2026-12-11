@@ -65,6 +65,20 @@ describe("renderHeader", () => {
         expect(facts).not.toContain("answered");
     });
 
+    it("says the agent returned the task to the grill when the answer is a return", () => {
+        const facts = renderHeader({
+            ...base,
+            stage: "proposal",
+            answer: ["return"],
+            answeredBy: "agent",
+        }).split("\n")[3];
+        expect(facts).toContain(
+            " · returned to the grill (`grill-me`) by the agent, with no answer · ",
+        );
+        expect(facts).not.toContain("moved to");
+        expect(facts).not.toContain("answered");
+    });
+
     it("keeps the answered wording when by is human or absent", () => {
         const human = renderHeader({ ...base, answeredBy: "human" });
         expect(human).toBe(renderHeader(base));

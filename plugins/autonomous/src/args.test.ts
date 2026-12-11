@@ -1092,6 +1092,203 @@ describe("parseArgs the new flags on the other modes", () => {
     });
 });
 
+describe("parseArgs close mode (spec autonomous-run, Close mode and Close preconditions)", () => {
+    const id = "linear:DOT-121:grill-me:1";
+    const link = "https://github.com/o/r/pull/7";
+
+    it("reads --apply --close with --as, --reason and --link, with and without --json", () => {
+        expect(
+            parseArgs([
+                "--apply",
+                "--close",
+                id,
+                "--as",
+                "done",
+                "--reason",
+                "Done",
+                "--link",
+                link,
+            ]),
+        ).toEqual(accepted({ apply: true, close: id, as: "done", reason: "Done", link }));
+        expect(
+            parseArgs(["--close", id, "--json", "--reason", "x", "--as", "cancelled", "--apply"]),
+        ).toEqual(accepted({ apply: true, json: true, close: id, as: "cancelled", reason: "x" }));
+    });
+
+    it("Cancelled: takes --as cancelled without --link", () => {
+        expect(parseArgs(["--apply", "--close", id, "--as", "cancelled", "--reason", "x"])).toEqual(
+            accepted({ apply: true, close: id, as: "cancelled", reason: "x" }),
+        );
+    });
+
+    it("Done without a link: a usage error naming --link", () => {
+        const parsed = parseArgs(["--apply", "--close", id, "--as", "done", "--reason", "x"]);
+        expect(parsed).toEqual({
+            ok: false,
+            error: "--as done requires --link: say where the work was done",
+        });
+    });
+
+    it.each([
+        [["--close", id, "--as", "cancelled", "--reason", "x"], "--close requires --apply"],
+        [["--apply", "--close", id, "--reason", "x"], "--close requires --as done|cancelled"],
+        [["--apply", "--close", id, "--as", "cancelled"], "--close requires --reason"],
+        [
+            ["--apply", "--close", id, "--as", "closed", "--reason", "x"],
+            "--as closed must be done or cancelled",
+        ],
+        [["--apply", "--close", id, "--as"], "--as requires done or cancelled"],
+        [["--apply", "--close", id, "--as", "done", "--reason"], "--reason requires a text"],
+        [
+            ["--apply", "--close", id, "--as", "cancelled", "--reason", " "],
+            "--reason requires a text",
+        ],
+        [
+            ["--apply", "--close", id, "--as", "done", "--reason", "x", "--link", "--json"],
+            "--link requires a reference",
+        ],
+        [
+            ["--apply", "--close", id, "--as", "done", "--as", "cancelled", "--reason", "x"],
+            "--as given more than once",
+        ],
+        [
+            ["--apply", "--close", id, "--as", "cancelled", "--reason", "x", "--reason", "y"],
+            "--reason given more than once",
+        ],
+        [["--apply", "--close"], "--close requires an attempt id <source>:<task>:<stage>:<n>"],
+        [
+            ["--apply", "--close", "DOT-121", "--as", "cancelled", "--reason", "x"],
+            "--close DOT-121 must be an attempt id <source>:<task>:<stage>:<n>",
+        ],
+        [
+            ["--apply", "--as", "cancelled", "--reason", "x"],
+            "--as, --reason and --link require --close",
+        ],
+        [["--apply", "--link", link], "--as, --reason and --link require --close"],
+        [
+            ["--apply", "--close", id, "--as", "cancelled", "--reason", "x", "--force"],
+            "--close can only be combined with --apply, --as, --reason, --link and --json",
+        ],
+        [
+            [
+                "--apply",
+                "--close",
+                id,
+                "--as",
+                "cancelled",
+                "--reason",
+                "x",
+                "--task",
+                "linear:DOT-121",
+            ],
+            "--close can only be combined with --apply, --as, --reason, --link and --json",
+        ],
+    ])("rejects %j", (argv, error) => {
+        expect(parseArgs(argv)).toEqual({ ok: false, error });
+    });
+
+    it.each([
+        [
+            [
+                "--apply",
+                "--close",
+                id,
+                "--as",
+                "cancelled",
+                "--reason",
+                "x",
+                "--transition",
+                "linear:DOT-121",
+            ],
+        ],
+        [["--apply", "--close", id, "--as", "cancelled", "--reason", "x", "--persist", id]],
+        [
+            [
+                "--apply",
+                "--close",
+                id,
+                "--as",
+                "cancelled",
+                "--reason",
+                "x",
+                "--return",
+                "linear:DOT-121:proposal:1",
+            ],
+        ],
+        [["--loop", "--apply", "--close", id, "--as", "cancelled", "--reason", "x"]],
+        [["--update-check", "--close", id, "--as", "cancelled", "--reason", "x"]],
+    ])("rejects close mode with another mode: %j", (argv) => {
+        expect(parseArgs(argv).ok).toBe(false);
+    });
+
+    it("names close mode in the usage text", () => {
+        expect(USAGE).toContain(
+            "/autonomous:run --apply --close <attempt-id> --as done|cancelled --reason <text> [--link <ref>] [--json]",
+        );
+    });
+});
+
+describe("parseArgs return mode (spec autonomous-run, Return mode)", () => {
+    const id = "linear:DOT-121:proposal:1";
+
+    it("reads --apply --return with and without --json", () => {
+        expect(parseArgs(["--apply", "--return", id])).toEqual(
+            accepted({ apply: true, return: id }),
+        );
+        expect(parseArgs(["--return", id, "--json", "--apply"])).toEqual(
+            accepted({ apply: true, json: true, return: id }),
+        );
+    });
+
+    it("Return with another mode: --transition is a usage error", () => {
+        const parsed = parseArgs(["--apply", "--return", id, "--transition", "linear:DOT-121"]);
+        expect(parsed.ok).toBe(false);
+    });
+
+    it.each([
+        [["--return", id], "--return requires --apply"],
+        [["--return", id, "--json"], "--return requires --apply"],
+        [["--apply", "--return"], "--return requires an attempt id <source>:<task>:<stage>:<n>"],
+        [
+            ["--apply", "--return", "DOT-121"],
+            "--return DOT-121 must be an attempt id <source>:<task>:<stage>:<n>",
+        ],
+        [["--apply", "--return", id, "--return", id], "--return given more than once"],
+        [
+            ["--apply", "--return", id, "--force"],
+            "--return can only be combined with --apply and --json",
+        ],
+        [
+            ["--apply", "--return", id, "--task", "linear:DOT-121"],
+            "--return can only be combined with --apply and --json",
+        ],
+        [
+            ["--apply", "--return", id, "--discard", "beads:X-1"],
+            "--return can only be combined with --apply and --json",
+        ],
+        [["--apply", "--return", id, "--reason", "x"], "--as, --reason and --link require --close"],
+        [["--loop", "--apply", "--return", id], LOOP_ONLY],
+        [["--apply", "--notices", "0", "--return", id], NOTICES_ALONE],
+    ])("rejects %j", (argv, error) => {
+        expect(parseArgs(argv)).toEqual({ ok: false, error });
+    });
+
+    it.each([
+        [["--apply", "--return", id, "--persist", id]],
+        [["--apply", "--return", id, "--log", id]],
+        [["--apply", "--return", id, "--publish", id]],
+        [["--apply", "--return", id, "--qa-comment", id]],
+        [["--apply", "--return", id, "--pull-request", "linear:DOT-121"]],
+        [["--apply", "--return", id, "--answer", "a:b=HITL"]],
+    ])("rejects return mode with another mode: %j", (argv) => {
+        expect(parseArgs(argv).ok).toBe(false);
+    });
+
+    it("names return mode in the usage text", () => {
+        expect(USAGE).toContain("/autonomous:run --apply --return <attempt-id> [--json]");
+    });
+});
+
 describe("parseArgs task loop flags", () => {
     const TASK = { source: "linear", id: "DOT-120" } as const;
     const NO_LIMITS = "--grills and --parallel cannot be combined with --task";
@@ -1316,6 +1513,18 @@ describe("parseArgs --session-manager", () => {
         [["--apply", "--log", "linear:DOT-121:grill-me:1"]],
         [["--apply", "--publish", "linear:DOT-121:code-review:1"]],
         [["--apply", "--qa-comment", "linear:DOT-121:qa:1"]],
+        [["--apply", "--return", "linear:DOT-121:proposal:1"]],
+        [
+            [
+                "--apply",
+                "--close",
+                "linear:DOT-121:grill-me:1",
+                "--as",
+                "cancelled",
+                "--reason",
+                "stale",
+            ],
+        ],
     ])("rejects the flag with %j", (argv) => {
         expect(parseArgs([...argv, "--session-manager", "rex"])).toMatchObject({ ok: false });
         expect(parseArgs(["--session-manager", "rex", ...argv])).toMatchObject({ ok: false });
@@ -1326,7 +1535,7 @@ describe("parseArgs --session-manager", () => {
         const accepting = lines.filter(
             (line) =>
                 /\/autonomous:(?:run|loop)/.test(line) &&
-                !/--(?:bootstrap-labels|triage-questions|answer|discard|transition|persist|pull-request|log|publish|qa-comment)/.test(
+                !/--(?:bootstrap-labels|triage-questions|answer|discard|transition|persist|pull-request|log|publish|qa-comment|return|close)/.test(
                     line,
                 ),
         );

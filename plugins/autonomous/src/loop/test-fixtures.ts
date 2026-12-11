@@ -96,7 +96,6 @@ export function selected(
             excluded,
             readyToClose: [],
             noLoop,
-            notEvaluated: [],
             comparison: null,
             unreadable,
         },

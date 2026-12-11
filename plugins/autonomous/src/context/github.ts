@@ -12,7 +12,7 @@ import { ISSUE_URL, splitId } from "../select/readers/github.ts";
 import { absent, emptyContext } from "./shared.ts";
 import type { ContextLink, ContextReader, RelatedTask, TaskContext } from "./types.ts";
 
-const FIELDS = "comments,subIssues,parent,closedByPullRequestsReferences";
+const FIELDS = "createdAt,comments,subIssues,parent,closedByPullRequestsReferences";
 
 function relatedTask(value: unknown, path: string, repository: string): RelatedTask {
     const entry = object(value, path);
@@ -76,6 +76,7 @@ function parseContext(repository: string): (value: unknown) => TaskContext {
         const notes = ["github: dependencies were not read"];
         return {
             ...emptyContext(),
+            createdAt: string(root, "createdAt", "$"),
             comments: comments(root),
             parent: parent(root, repository),
             children: children(root, repository, notes),

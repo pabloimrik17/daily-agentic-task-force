@@ -37,5 +37,6 @@ export function stageEnv(
             git: io.git,
         },
         externalReview: { config: config.review.external, now },
+        obsolescence: { config: config.obsolescence, now },
     };
 }

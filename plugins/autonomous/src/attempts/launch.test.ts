@@ -149,7 +149,6 @@ function selectResult(overrides: Partial<SelectedUnit> = {}): StepResult<SelectD
             candidates: [],
             setAside: [],
             excluded: [],
-            notEvaluated: [],
             comparison: null,
             unreadable: null,
             readyToClose: [],
@@ -708,6 +707,7 @@ describe("launch: stage prerequisites", () => {
             branch: result.data.branch,
             readers,
             externalReview: { config: config().review.external, now: NOW },
+            obsolescence: { config: config().obsolescence, now: NOW },
         });
         expect(bound).toEqual([join(root, "dotfiles")]);
     });

@@ -3,6 +3,7 @@
 // every candidate; `prerequisites` checks it too.
 
 import type { AttemptRecord } from "../attempts/record.ts";
+import type { AutonomousConfig } from "../config.ts";
 import type { ContextReader } from "../context/types.ts";
 import type { Exec } from "../exec.ts";
 import type { TrackerTask } from "../label-triage/trackers/tracker.ts";
@@ -49,6 +50,7 @@ export interface StageEnv {
     // add-external-review-stage): `review.external` and the run's clock. Launch always gives it;
     // optional so that a stage reading neither is tested without it.
     externalReview?: { config: ExternalReviewConfig; now: Date };
+    obsolescence?: { config: AutonomousConfig["obsolescence"]; now: Date };
 }
 
 export type StageContext = Readonly<Record<string, string>>;

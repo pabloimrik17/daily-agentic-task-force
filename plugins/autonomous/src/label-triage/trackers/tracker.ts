@@ -35,6 +35,9 @@ export interface Tracker {
     removeLabel(id: string, label: string): Promise<TrackerResult<void>>;
     // Closes the task as done; a task that is already closed succeeds.
     closeTask(id: string): Promise<TrackerResult<void>>;
+    // Closes the task as cancelled, with the reason where the tracker keeps one (beads); a task
+    // that is already closed succeeds. Linear moves it to the team's canceled state.
+    cancelTask(id: string, reason: string): Promise<TrackerResult<void>>;
     updateDescription(id: string, file: string): Promise<TrackerResult<void>>; // file: path of the new description
     addComment(id: string, file: string): Promise<TrackerResult<void>>; // file: path of the comment body
     readComments(id: string): Promise<TrackerResult<string[]>>; // comment bodies, oldest first

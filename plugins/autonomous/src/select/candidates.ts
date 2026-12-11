@@ -158,9 +158,7 @@ const followed: Check = (task, deps) => {
 
 // The open blockers name what the task waits for (design D3 of add-task-loop).
 const blocked: Check = (task) =>
-    task.blockedBy !== null && task.blockedBy.length > 0
-        ? { reason: "blocked", detail: task.blockedBy.join(", ") }
-        : null;
+    task.blockedBy.length > 0 ? { reason: "blocked", detail: task.blockedBy.join(", ") } : null;
 
 const BEFORE_DETAIL: readonly Check[] = [
     classification,

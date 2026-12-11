@@ -2,8 +2,13 @@
 // order and stop at the first failure, so each reason names the one thing missing; together they
 // read everything the prompt needs.
 
+import type { TaskContext } from "../../context/types.ts";
+import type { TrackerTask } from "../../label-triage/trackers/tracker.ts";
+import { obsolescenceContext } from "../../obsolescence/definition.ts";
+import { laggingLabel } from "../../obsolescence/lagging.ts";
 import {
     type Check,
+    CONTEXT_KEY,
     checkAll,
     leftStage,
     openspecChecks,
@@ -12,12 +17,34 @@ import {
 import { opusHighArgs, type Stage } from "../stage.ts";
 import { proposalPrompt, WORKFLOW_KEY } from "./prompt.ts";
 
-// No open pull request is fine: the first attempt opens it.
-const CHECKS: readonly Check[] = openspecChecks({
-    stage: "proposal",
-    workflows: { [WORKFLOW_KEY]: "propose" },
-    pullRequest: "optional",
-});
+const lastDefinition: Check = (env, read) =>
+    Promise.resolve(
+        obsolescenceContext(
+            env,
+            JSON.parse(read[CONTEXT_KEY] ?? "null") as TaskContext,
+            "proposal",
+        ),
+    );
+
+// No open pull request is fine: the first attempt opens it. The last definition and then the
+// lagging stage label come last.
+const CHECKS: readonly Check[] = [
+    ...openspecChecks({
+        stage: "proposal",
+        workflows: { [WORKFLOW_KEY]: "propose" },
+        pullRequest: "optional",
+    }),
+    lastDefinition,
+    (env) => laggingLabel(env, "proposal"),
+];
+
+const left = leftStage("proposal");
+
+// A task returned to the grill keeps its autonomy for the grill to confirm, so none is required.
+function completed(task: TrackerTask): boolean {
+    const { labels } = task;
+    return left(task) || (labels.includes("grill-me") && !labels.includes("proposal"));
+}
 
 export const proposalStage: Stage = {
     id: "proposal",
@@ -26,5 +53,5 @@ export const proposalStage: Stage = {
     repositoryPrerequisites: openspecRepository,
     agentArgs: opusHighArgs,
     prompt: proposalPrompt,
-    completed: leftStage("proposal"),
+    completed,
 };

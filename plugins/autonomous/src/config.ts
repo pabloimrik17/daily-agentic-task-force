@@ -3,7 +3,7 @@
 // the plugin, validated strictly. A missing file, a missing required field, a
 // mistyped field or an unknown field is an error naming the path, never a
 // default. The one exception is the optional `sessions`, `workspace`,
-// `naming`, `runner`, `review` and `merge` blocks: a key absent from the file takes the shipped
+// `naming`, `runner`, `review`, `merge` and `obsolescence` blocks: a key absent from the file takes the shipped
 // default, and the load records which keys did (design D13; review-team design D12).
 
 import { readFileSync } from "node:fs";
@@ -109,6 +109,10 @@ interface MergeConfig {
     askAgainIterations: number; // iterations of the loop a task asked later waits
 }
 
+interface ObsolescenceConfig {
+    fullJudgementAfterDays: number;
+}
+
 export interface RunnerConfig {
     grills: number; // grill slots: open attempts at the grill-me stage
     parallel: number; // work slots: open attempts at any stage other than grill-me and ready-to-merge
@@ -128,6 +132,7 @@ export interface AutonomousConfig {
     runner: RunnerConfig;
     review: ReviewConfig;
     merge: MergeConfig;
+    obsolescence: ObsolescenceConfig;
 }
 
 // The shipped values of the optional blocks, as the JSON file holds them.
@@ -138,6 +143,7 @@ interface ConfigDefaults {
     runner: Json;
     review: Json;
     merge: Json;
+    obsolescence: Json;
 }
 
 // `missing` marks the failure of a file that does not exist, for the one consumer that
@@ -225,6 +231,7 @@ function config(
             "runner",
             "review",
             "merge",
+            "obsolescence",
         ],
         "$",
     );
@@ -262,6 +269,7 @@ const WORKSPACE_KEYS = ["root"];
 const NAMING_KEYS = ["model", "effort"];
 const RUNNER_KEYS = ["grills", "parallel", "merges", "intervalMinutes", "updateCheckMinutes"];
 const MERGE_KEYS = ["method", "askAgainIterations"];
+const OBSOLESCENCE_KEYS = ["fullJudgementAfterDays"];
 const MERGE_METHODS: readonly string[] = ["merge", "squash", "rebase"];
 const REVIEW_KEYS = ["tiers", "team", "security", "external"];
 const EXTERNAL_KEYS = ["waitMinutes", "answerWaitMinutes", "rounds", "bots"];
@@ -323,7 +331,10 @@ function optionalConfig(
     root: Json,
     defaults: ConfigDefaults,
     home: string,
-): Pick<AutonomousConfig, "sessions" | "workspace" | "naming" | "runner" | "review" | "merge"> & {
+): Pick<
+    AutonomousConfig,
+    "sessions" | "workspace" | "naming" | "runner" | "review" | "merge" | "obsolescence"
+> & {
     defaulted: string[];
 } {
     const defaulted: string[] = [];
@@ -334,6 +345,7 @@ function optionalConfig(
     const review = overlay(root, "review", REVIEW_KEYS, defaults, defaulted);
     const external = "review" in root ? overlayExternal(root, review, defaults, defaulted) : review;
     const merge = overlay(root, "merge", MERGE_KEYS, defaults, defaulted);
+    const obsolescence = overlay(root, "obsolescence", OBSOLESCENCE_KEYS, defaults, defaulted);
     return {
         sessions: sessionsConfig(sessions, "$.sessions"),
         workspace: workspaceConfig(workspace, "$.workspace", home),
@@ -341,6 +353,7 @@ function optionalConfig(
         runner: runnerConfig(runner, "$.runner"),
         review: reviewConfig(external, "$.review"),
         merge: mergeConfig(merge, "$.merge"),
+        obsolescence: obsolescenceConfig(obsolescence, "$.obsolescence"),
         defaulted,
     };
 }
@@ -416,6 +429,10 @@ function mergeConfig(entry: Json, path: string): MergeConfig {
     };
 }
 
+function obsolescenceConfig(entry: Json, path: string): ObsolescenceConfig {
+    return { fullJudgementAfterDays: integerAtLeast(entry, "fullJudgementAfterDays", path, 1) };
+}
+
 export function expandHome(value: string, home: string): string {
     if (value === "~") {
         return home;
@@ -430,7 +447,7 @@ function readDefaults(): ConfigDefaults {
         const root = object(JSON.parse(readFileSync(DEFAULTS_PATH, "utf8")), "$");
         rejectUnknownKeys(
             root,
-            ["sessions", "workspace", "naming", "runner", "review", "merge"],
+            ["sessions", "workspace", "naming", "runner", "review", "merge", "obsolescence"],
             "$",
         );
         const defaults = {
@@ -440,6 +457,7 @@ function readDefaults(): ConfigDefaults {
             runner: object(root.runner, "$.runner"),
             review: object(root.review, "$.review"),
             merge: object(root.merge, "$.merge"),
+            obsolescence: object(root.obsolescence, "$.obsolescence"),
         };
         optionalConfig({}, defaults, "/");
         return defaults;
