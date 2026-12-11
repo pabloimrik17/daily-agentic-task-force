@@ -244,8 +244,8 @@ Two rulesets protect `main`:
 - **Branch integrity** forbids deleting `main` and force-pushing to it. Nobody can bypass it.
 
 ```bash
-gh api repos/{owner}/{repo}/rulesets/24019887
-gh api repos/{owner}/{repo}/rulesets/24260799
+gh api repos/{owner}/{repo}/rulesets/24019887 # Protected branches
+gh api repos/{owner}/{repo}/rulesets/24260799 # Branch integrity
 ```
 
 ## Adding a plugin
