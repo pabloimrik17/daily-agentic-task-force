@@ -3,10 +3,12 @@
 // live, with atomic writes and a strict parser for the records.
 
 import { randomUUID } from "node:crypto";
+import type { Dirent } from "node:fs";
 import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
+import type { Source } from "../config.ts";
 import { SESSION_MANAGER_NAMES } from "../sessions/names.ts";
 import { STAGE_IDS, type StageId } from "../stages/stage.ts";
 import {
@@ -22,6 +24,7 @@ import {
     stringArray,
 } from "../validate.ts";
 import {
+    ATTEMPT_NUMBER,
     ATTEMPT_SCHEMA,
     ATTEMPT_STATES,
     type AttemptId,
@@ -32,6 +35,7 @@ import {
     type AttemptTask,
     type AttemptWorkspace,
     attemptId,
+    isSource,
     parseAttemptId,
     type TaskRef,
 } from "./record.ts";
@@ -385,10 +389,14 @@ async function readLaunch(file: string): Promise<Launch | null> {
     }
 }
 
-async function recordFiles(root: string): Promise<string[]> {
+// The directory levels a source's task id takes under `<state>/attempts/<source>`; a GitHub id
+// (`owner/name#12`) nests one deeper. A directory of any other name is not scanned.
+const TASK_ID_LEVELS: Readonly<Record<Source, number>> = { linear: 1, beads: 1, github: 2 };
+
+// A directory that vanishes while the scan lists it (a concurrent discard) is empty.
+async function entriesOf(dir: string): Promise<Dirent[]> {
     try {
-        const entries = await readdir(root, { recursive: true });
-        return entries.filter((entry) => basename(entry) === RECORD_FILE).map((e) => join(root, e));
+        return await readdir(dir, { withFileTypes: true });
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") {
             return [];
@@ -397,10 +405,71 @@ async function recordFiles(root: string): Promise<string[]> {
     }
 }
 
-// Every record under `<state>/attempts`, sorted by id; a malformed one propagates.
+// Real directories only: a symbolic link is not followed.
+async function subdirectories(dir: string): Promise<string[]> {
+    const entries = await entriesOf(dir);
+    return entries.filter((entry) => entry.isDirectory()).map((entry) => join(dir, entry.name));
+}
+
+async function below(dirs: readonly string[]): Promise<string[]> {
+    return (await Promise.all(dirs.map(subdirectories))).flat();
+}
+
+// `<source>/<task id>/<stage>/<n>` of one source, with the stage named anything.
+async function attemptDirsOf(source: string, idLevels: number): Promise<string[]> {
+    let dirs = [source];
+    for (let level = 0; level < idLevels + 1; level++) {
+        dirs = await below(dirs);
+    }
+    return (await below(dirs)).filter((dir) => ATTEMPT_NUMBER.test(basename(dir)));
+}
+
+async function attemptDirs(root: string): Promise<string[]> {
+    const found = (await subdirectories(root)).map(async (dir) => {
+        const source = basename(dir);
+        return isSource(source) ? attemptDirsOf(dir, TASK_ID_LEVELS[source]) : [];
+    });
+    return (await Promise.all(found)).flat();
+}
+
+// Only the entry at the top of an attempt's directory, whatever its file type; nothing below.
+async function recordFiles(root: string): Promise<string[]> {
+    const dirs = await attemptDirs(root);
+    const listed = await Promise.all(
+        dirs.map(async (dir) =>
+            (await entriesOf(dir)).some(isRecordEntry) ? [recordPath(dir)] : [],
+        ),
+    );
+    return listed.flat();
+}
+
+function isRecordEntry(entry: Dirent): boolean {
+    return entry.name === RECORD_FILE;
+}
+
+// The first failure's message in path order, and how many others failed, so the notice does
+// not change from one run to the next.
+function unreadable(failures: readonly PromiseRejectedResult[]): Error {
+    const [first, ...others] = failures;
+    const more =
+        others.length === 0
+            ? ""
+            : `; ${others.length} more attempt record${others.length === 1 ? "" : "s"} cannot be read`;
+    return new Error(`${messageOf(first?.reason)}${more}`, { cause: first?.reason });
+}
+
+// Every record at the top of an attempt's directory under `<state>/attempts`, sorted by id.
+// Every one is read before the scan fails; see unreadable.
 export async function listRecords(state: string): Promise<AttemptRecord[]> {
-    const files = await recordFiles(join(state, "attempts"));
-    const records = await Promise.all(files.map(readRecord));
+    const files = (await recordFiles(join(state, "attempts"))).sort();
+    const settled = await Promise.allSettled(files.map(readRecord));
+    const failures = settled.filter((result) => result.status === "rejected");
+    if (failures.length > 0) {
+        throw unreadable(failures);
+    }
+    const records = settled.flatMap((result) =>
+        result.status === "fulfilled" ? [result.value] : [],
+    );
     return records.sort((a, b) => Number(a.id > b.id) - Number(a.id < b.id));
 }
 

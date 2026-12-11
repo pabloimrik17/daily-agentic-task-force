@@ -232,8 +232,9 @@ describe("select: a task a task loop follows", () => {
         const dir = taskLoopDir(workspace.state, DOT_120);
         mkdirSync(dir, { recursive: true });
         writeFileSync(join(dir, "loop.lock"), "not json");
-        mkdirSync(join(workspace.state, "attempts", "broken"), { recursive: true });
-        writeFileSync(join(workspace.state, "attempts", "broken", "record.json"), "{");
+        const brokenDir = join(workspace.state, "attempts", "beads", "broken", "implement", "1");
+        mkdirSync(brokenDir, { recursive: true });
+        writeFileSync(join(brokenDir, "record.json"), "{");
 
         const result = await run([workTask("linear", "DOT-120", IMPLEMENT)]);
 

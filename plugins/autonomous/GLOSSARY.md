@@ -438,6 +438,15 @@ stage from 1. Its record lives in the local state directory, outside every
 tracker and every workspace.
 _Avoid_: session
 
+**Attempt's directory**:
+The directory of one attempt in the local state directory, nested by source,
+task, stage and attempt number. It holds what the runner writes for the
+attempt, such as its record, its prompt and its result marker, and any working
+files its session keeps there. Only the record at the directory's own top
+level is the attempt's record; a record file anywhere deeper belongs to the
+session's working files.
+_Avoid_: scratch folder, attempt folder
+
 **Session manager**:
 The tool the runner asks to open, observe and remove the terminals that agents
 run in. Rex and Agent of Empires are the two the runner supports; one is

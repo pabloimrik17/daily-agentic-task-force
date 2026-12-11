@@ -4855,6 +4855,10 @@ directory, nested by source, task, stage and attempt number:
     capture.txt    the last lines of the session, when one was taken
 ```
 
+Only the `record.json` at the top of an attempt's directory is its record. A
+session's working files there may hold anything, record files included, and the
+runner ignores them.
+
 The record holds the `agentArgs` the attempt's stage declared when it was
 launched, for instance `["--model", "opus", "--effort", "high"]`, so a later
 change to the stage does not change what the attempt reports. A record written
@@ -4883,9 +4887,11 @@ A GitHub id contains a `/`, so its directory nests one level deeper:
 `<state>/attempts/github/owner/name#12/test/1/`. Writes go through a temporary
 file and a rename, so a reader never sees a partial record. A record that
 cannot be parsed, because a key is unknown or its state or stage is outside the
-schema, makes `reconcile` `not-evaluable`, naming the file; `--discard` cannot
-resolve such a record either, so its directory is removed by hand. The run lock
-lives in the same directory (see [The run lock](#the-run-lock)).
+schema, makes `reconcile` `not-evaluable`. The run reads every record first.
+Its reason names the first unreadable record in path order and, when others fail
+too, how many, as `; <k> more attempt record(s) cannot be read`. `--discard`
+cannot resolve such a record either, so its directory is removed by hand. The
+run lock lives in the same directory (see [The run lock](#the-run-lock)).
 
 ### What it does to each attempt
 

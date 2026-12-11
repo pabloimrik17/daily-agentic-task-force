@@ -1981,8 +1981,9 @@ describe("launch: the waits of a task loop", () => {
 
     it("is not evaluable in a task loop when the attempt records cannot be read", async () => {
         const broken = tempState();
-        mkdirSync(join(broken, "attempts", "broken"), { recursive: true });
-        writeFileSync(join(broken, "attempts", "broken", "record.json"), "{");
+        const brokenDir = join(broken, "attempts", "beads", "broken", "implement", "1");
+        mkdirSync(brokenDir, { recursive: true });
+        writeFileSync(join(brokenDir, "record.json"), "{");
         const { ctx, calls } = waiting({
             state: broken,
             tasks: [workTask("linear", "DOT-109", MERGING)],

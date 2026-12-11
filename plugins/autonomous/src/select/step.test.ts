@@ -742,8 +742,9 @@ const prerequisitesExcluded = (source: "beads" | "linear", id: string) => ({
 
 describe("select: what launch would refuse", () => {
     it("Attempt records cannot be read: not evaluable with the read error, and no comparison", async () => {
-        mkdirSync(join(workspace.state, "attempts", "broken"), { recursive: true });
-        writeFileSync(join(workspace.state, "attempts", "broken", "record.json"), "{");
+        const brokenDir = join(workspace.state, "attempts", "beads", "broken", "implement", "1");
+        mkdirSync(brokenDir, { recursive: true });
+        writeFileSync(join(brokenDir, "record.json"), "{");
         const calls: string[] = [];
         const selection = pickDot120();
         const result = await selectStep.run(

@@ -31,6 +31,8 @@ export const OPEN_STATES: readonly AttemptState[] = ["pending", "created", "star
 
 const SOURCES: readonly Source[] = ["linear", "beads", "github"];
 
+export const ATTEMPT_NUMBER = /^[1-9]\d*$/;
+
 export function isSource(value: string): value is Source {
     return (SOURCES as readonly string[]).includes(value);
 }
@@ -134,7 +136,7 @@ export function parseAttemptId(
         return null;
     }
     const [source = "", id = "", stage = "", n = ""] = parts;
-    if (!isSource(source) || id === "" || !isStageId(stage) || !/^[1-9]\d*$/.test(n)) {
+    if (!isSource(source) || id === "" || !isStageId(stage) || !ATTEMPT_NUMBER.test(n)) {
         return null;
     }
     const task = { source, id };
