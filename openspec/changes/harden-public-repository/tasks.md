@@ -27,14 +27,14 @@ One pull request (agentic-task-6c2p.45). It changes no plugin, so no plugin vers
 ## 5. Live settings
 
 - [x] 5.1 Read the before state with `gh api` of `actions/permissions`, `actions/permissions/workflow`, `code-scanning/default-setup`, `rulesets/24019887` and `rulesets/24260799`, and save it to a scratch file outside the repository. Verify all five reads succeed.
-- [ ] 5.2 Turn on `sha_pinning_required` as design.md D3 step 3 says. Verify `actions/permissions` reports `sha_pinning_required: true`, the re-run `main` and `audit` checks pass, and the `cve-scan.yml` and `workflow-audit.yml` runs dispatched on the branch with `gh workflow run <file> --ref <branch>` pass. If any run fails because of the setting, roll it back (Migration Plan) and stop as blocked.
-- [ ] 5.3 Turn on CodeQL default setup as D3 step 4 says. Verify `code-scanning/default-setup` reports `state: configured` with `javascript-typescript` and `actions`, `gh api repos/{owner}/{repo}/code-scanning/analyses --jq '[.[] | select(.tool.name == "CodeQL")] | length'` is at least 1, and the default setup's first run completed. Count the open CodeQL alerts by severity, and file one follow-up task if any is high or critical.
-- [ ] 5.4 Read the after state of the five endpoints. Verify `actions/permissions/workflow` still reports `default_workflow_permissions: read` and `can_approve_pull_request_reviews: true`, both rulesets are unchanged from 5.1 and match the `repository-settings` spec, and neither ruleset requires a CodeQL check.
-- [ ] 5.5 Post the "Repository settings: before and after" comment of D4 on the pull request. Verify it holds the before and after JSON of all five endpoints and the CodeQL alert counts.
+- [x] 5.2 Turn on `sha_pinning_required` as design.md D3 step 3 says. Verify `actions/permissions` reports `sha_pinning_required: true`, the re-run `main` and `audit` checks pass, and the `cve-scan.yml` and `workflow-audit.yml` runs dispatched on the branch with `gh workflow run <file> --ref <branch>` pass. If any run fails because of the setting, roll it back (Migration Plan) and stop as blocked.
+- [x] 5.3 Turn on CodeQL default setup as D3 step 4 says. Verify `code-scanning/default-setup` reports `state: configured` with `javascript-typescript` and `actions`, `gh api repos/{owner}/{repo}/code-scanning/analyses --jq '[.[] | select(.tool.name == "CodeQL")] | length'` is at least 1, and the default setup's first run completed. Count the open CodeQL alerts by severity, and file one follow-up task if any is high or critical.
+- [x] 5.4 Read the after state of the five endpoints. Verify `actions/permissions/workflow` still reports `default_workflow_permissions: read` and `can_approve_pull_request_reviews: true`, both rulesets are unchanged from 5.1 and match the `repository-settings` spec, and neither ruleset requires a CodeQL check.
+- [x] 5.5 Post the "Repository settings: before and after" comment of D4 on the pull request. Verify it holds the before and after JSON of all five endpoints and the CodeQL alert counts.
 
 ## 6. Integration
 
-- [ ] 6.1 Run `bun run lint:oxfmt`, `lint:eslint`, `lint:markdownlint`, `lint:knip`, `lint:fallow`, `lint:marketplace`, `typecheck` and `test`, and `bunx --minimum-release-age 1d @fission-ai/openspec@1.14.3 validate --changes --strict --no-interactive`. Verify all pass, and the pull request's checks are green with both settings on.
+- [x] 6.1 Run `bun run lint:oxfmt`, `lint:eslint`, `lint:markdownlint`, `lint:knip`, `lint:fallow`, `lint:marketplace`, `typecheck` and `test`, and `bunx --minimum-release-age 1d @fission-ai/openspec@1.14.3 validate --changes --strict --no-interactive`. Verify all pass, and the pull request's checks are green with both settings on.
 
 ## Workflow follow-up
 

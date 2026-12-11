@@ -84,6 +84,7 @@ README gains a "Repository settings" part under "Working on this repository", af
 - CodeQL's first alerts are recorded in the comment, not fixed here. If any is high or critical, the implementer files one follow-up task for them.
 - Per-run concurrency keys satisfy "every workflow declares a concurrency group": the definition asks for a group and forbids cancelling release and scheduled runs, and does not ask that every group limit runs.
 - The pre-commit hook stays as it is; the concurrency check runs in CI only.
+- CodeQL's first analysis found two high `js/incomplete-sanitization` alerts; the follow-up task is agentic-task-hrzl. It carries `personal` and no autonomy label: the labelling helper asked for the autonomy, and no human answers in an AFK attempt, so `/autonomous:run --apply` triage decides it (agent).
 
 ## Deviations during implementation
 
