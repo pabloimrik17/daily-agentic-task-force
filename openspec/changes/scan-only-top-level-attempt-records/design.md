@@ -7,7 +7,7 @@ See proposal.md, "Why". The current state that shapes the approach:
 - `recordFiles` in `plugins/autonomous/src/attempts/state.ts` lists `<state>/attempts` with `readdir(..., { recursive: true })` and keeps every entry whose base name is `record.json`. `listRecords` reads them with `Promise.all`, so the first rejection to settle wins, and sorts the records by id.
 - `attemptDir` writes an attempt's files under `<state>/attempts/<source>/<task id>/<stage>/<n>/`. A task id holds a `/` only for `github` (`owner/name#12`), so its directory nests one level deeper. `parseAttemptId` accepts the sources `linear`, `beads` and `github`, and an attempt number matching `^[1-9]\d*$`.
 - `readRecord` throws an `Error` whose message names the file, for a file that cannot be read, is not JSON or does not match `autonomous.attempt.v1`. Tests rely on that: `state.test.ts` expects the rejection to contain the record's path, and `reconcile.test.ts` expects exactly one reason that contains it.
-- Seven production callers use `listRecords` (reconcile, select, launch, discard, the transition guards and receipt, the merge entry). Each turns a rejection into its own `not-evaluable` or error.
+- Eight production callers use `listRecords` (reconcile, select, launch, discard, the transition guards, receipt and record (`transition/transitioned.ts`), the merge entry). Each turns a rejection into its own `not-evaluable` or error.
 - The glossary entry **Attempt's directory** (`plugins/autonomous/GLOSSARY.md`) already says that only the record at the directory's own top level is the attempt's record.
 
 ## Goals / Non-Goals

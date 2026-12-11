@@ -28,7 +28,7 @@ None.
 
 ## Impact
 
-- Code: `plugins/autonomous/src/attempts/state.ts` (`recordFiles` and `listRecords`), with tests in `state.test.ts` and `reconcile.test.ts`. None of the seven callers of `listRecords` changes (reconcile, select, launch, discard, the transition guards and receipt, the merge entry).
+- Code: `plugins/autonomous/src/attempts/state.ts` (`recordFiles` and `listRecords`), with tests in `state.test.ts` and `reconcile.test.ts`. None of the eight callers of `listRecords` changes (reconcile, select, launch, discard, the transition guards, receipt and record (`transition/transitioned.ts`), the merge entry).
 - Docs: `plugins/autonomous/README.md` (the attempt directory listing and the paragraph on a record that cannot be parsed). `plugins/autonomous/GLOSSARY.md` already defines **Attempt's directory** (commit 7e61d42).
 - Stray records already on disk inside attempts' directories are ignored from this version on, and are left where they are.
 - Out of scope: stopping only the unreadable record's task instead of every run (agentic-task-18kh); moving sessions' working files out of `attempts/`; any stage prompt, the qa skill or QA evidence paths.
