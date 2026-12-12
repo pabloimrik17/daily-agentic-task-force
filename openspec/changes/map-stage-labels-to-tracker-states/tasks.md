@@ -15,9 +15,9 @@
 
 ## 4. The state follows the stage
 
-- [ ] 4.1 Implement the shared state write (design D2 to D5): the mapping lookup (team key from the identifier's prefix), the unmapped no-op, the finished-or-missing refusal, the write, and the notice naming task, team or directory, state and error. Verify with unit tests, one per scenario of "Unmapped stages leave the state untouched", "Finished states are never written", "A failed state write keeps the stage change" and "The task's state is never read".
-- [ ] 4.2 Call it at the end of a successful `applyTransition` and of the return, and carry its note in `Settlement.notes` and the return report. Verify with transition and return tests for "Transition with a mapping", "Return to the grill", "Label write fails" and "Linear refuses the state", and with the existing transition tests unchanged.
-- [ ] 4.3 Call it in label triage after the read-back of a task whose write included a stage label (rule, judgement and answer), carrying its note in the task's report entry. Verify with triage tests for "Stage set by label triage" and a failed state write, and with a test showing that launch, `taken`, the merge and the close write no mapped state ("Stage changes outside the mapping").
+- [x] 4.1 Implement the shared state write (design D2 to D5): the mapping lookup (team key from the identifier's prefix), the unmapped no-op, the finished-or-missing refusal, the write, and the notice naming task, team or directory, state and error. Verify with unit tests, one per scenario of "Unmapped stages leave the state untouched", "Finished states are never written", "A failed state write keeps the stage change" and "The task's state is never read".
+- [x] 4.2 Call it at the end of a successful `applyTransition` and of the return, and carry its note in `Settlement.notes` and the return report. Verify with transition and return tests for "Transition with a mapping", "Return to the grill", "Label write fails" and "Linear refuses the state", and with the existing transition tests unchanged.
+- [x] 4.3 Call it in label triage after the read-back of a task whose write included a stage label (rule, judgement and answer), carrying its note in the task's report entry. Verify with triage tests for "Stage set by label triage" and a failed state write, and with a test showing that launch, `taken`, the merge and the close write no mapped state ("Stage changes outside the mapping").
 
 ## 5. The bootstrap
 

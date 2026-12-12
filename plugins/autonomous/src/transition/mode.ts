@@ -222,6 +222,7 @@ async function leaveStage(
         wait: deps.wait,
         state: deps.state,
         tools: deps,
+        config: deps.config,
     });
     if (settled.status !== "applied") {
         return { ...report, reasons: [settled.detail] };

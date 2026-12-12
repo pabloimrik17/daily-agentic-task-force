@@ -7,10 +7,11 @@
 // that fails stops nothing.
 
 import { type TaskKey, taskKey } from "../attempts/record.ts";
-import type { Source } from "../config.ts";
+import type { AutonomousConfig, Source } from "../config.ts";
 import { type Group, TRIAGE_LABEL } from "../label-contract/contract.ts";
 import { isCompleteLabelSet, isMarked } from "../label-contract/detect.ts";
 import { READ_BACK_TRIES, readUntil } from "../read-back.ts";
+import { followStage } from "../state-mapping/follow.ts";
 import type { Derivation } from "./rules.ts";
 import type { Tracker, TrackerResult, TrackerTask, Trackers } from "./trackers/tracker.ts";
 
@@ -18,7 +19,9 @@ type RecordStatus = "applied" | "proposed" | "asked" | "failed";
 
 export interface TriageRecord extends Derivation {
     status: RecordStatus;
-    detail: string | null; // decide reason for asked; write failure text for failed; missing label for proposed
+    // decide reason for asked; write failure text for failed; missing label for proposed; for an
+    // applied stage, the notice of a state left unwritten
+    detail: string | null;
 }
 
 export interface WriteFailure {
@@ -123,6 +126,30 @@ export async function applyDerivations(
         }
     }
     return written;
+}
+
+// The state each applied stage write maps to (spec state-mapping, "The state follows a stage
+// change"): a record is applied only once its labels were read back, and a notice becomes its detail.
+export async function followStages(
+    config: AutonomousConfig,
+    trackers: Trackers,
+    records: readonly TriageRecord[],
+): Promise<TriageRecord[]> {
+    const followed: TriageRecord[] = [];
+    for (const record of records) {
+        const [stage] = record.labels;
+        const notice =
+            record.status === "applied" && record.group === "stage" && stage !== undefined
+                ? await followStage(
+                      config,
+                      trackers[record.source],
+                      { source: record.source, id: record.taskId },
+                      stage,
+                  )
+                : null;
+        followed.push(notice === null ? record : { ...record, detail: notice });
+    }
+    return followed;
 }
 
 // One source's share of the call. Without --apply the records list what would be written,
