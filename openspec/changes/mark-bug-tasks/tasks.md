@@ -16,16 +16,16 @@
 ## 4. The pull request
 
 - [x] 4.1 Add `addLabels` to the `PullRequests` port and its `gh pr edit --add-label` implementation, call it after `openDraft` for a bug task only, and add `labels` to the pull-request report, JSON and text (design D4). Verify with `pull-request.test.ts` and `github.test.ts` on fakes: one test per scenario of the stage-logbook requirement "The pull request of a bug task carries bug" and of the MODIFIED "Pull-request report".
-- [ ] 4.2 Document it in the README's pull-request mode section and its report. Verify with `bun run lint:markdownlint` and a read against the specs.
+- [x] 4.2 Document it in the README's pull-request mode section and its report. Verify with `bun run lint:markdownlint` and a read against the specs.
 
 ## 5. Creation
 
 - [x] 5.1 Add `--type` and the `bug` judged key to the helper's CLI, the `bug` entry to `prepare`, and the `bug` and `ask bug` lines to `decide` (design D5). Verify with `check.test.ts` and `cli.test.ts`: one test per scenario of the label-at-creation requirements "Helper reports whether the task is a bug", "Helper returns the tracker's bug mark" and "An unsure bug judgement is asked about", and the existing helper tests unchanged.
-- [ ] 5.2 Update `skills/labelling-new-tasks/SKILL.md`: the `--type` input, the bug judgement, the mark in the create call, the `ask bug` path, the creation table's bug column and the retry without a rejected type (design D6). Verify with a read against the label-at-creation delta, `bun run lint:markdownlint`, and one dry run of `prepare` and `decide` per tracker with this worktree's helper.
+- [x] 5.2 Update `skills/labelling-new-tasks/SKILL.md`: the `--type` input, the bug judgement, the mark in the create call, the `ask bug` path, the creation table's bug column and the retry without a rejected type (design D6). Verify with a read against the label-at-creation delta, `bun run lint:markdownlint`, and one dry run of `prepare` and `decide` per tracker with this worktree's helper.
 
 ## 6. Documentation
 
-- [ ] 6.1 Update the README: the label contract (the `bug` label, the bug task per tracker, triage and selection ignoring it), the colour table, the bootstrap (`bug` and the case-variant guard), the helper's usage, and upgrade notes (rename Linear's `Bug` to `bug` first, then run `/autonomous:run --bootstrap-labels`; `bug` may no longer be an alias value). Verify with `bun run lint:markdownlint`, `bun run lint:oxfmt` and a read against the specs and `GLOSSARY.md`.
+- [x] 6.1 Update the README: the label contract (the `bug` label, the bug task per tracker, triage and selection ignoring it), the colour table, the bootstrap (`bug` and the case-variant guard), the helper's usage, and upgrade notes (rename Linear's `Bug` to `bug` first, then run `/autonomous:run --bootstrap-labels`; `bug` may no longer be an alias value). Verify with `bun run lint:markdownlint`, `bun run lint:oxfmt` and a read against the specs and `GLOSSARY.md`.
 
 ## 7. Integration
 

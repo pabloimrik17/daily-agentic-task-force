@@ -2464,7 +2464,15 @@ or skips a hook. In this order:
    exits 3.
 4. **Open.** A **draft** pull request against the default branch, with the
    title and the cover.
-5. **Cover.** The description is written again on every run, whether the pull
+5. **Bug label.** When the task is a bug task (see
+   [The label contract](#the-label-contract)), `gh pr edit <n> --add-label bug`
+   adds `bug` to the pull request it just opened. A pull request of any other
+   task gets no label, and a pull request that is reused is never relabelled.
+   A failure to add the label is a reason in the report: the pull request stays
+   open and reported, and the exit code is unchanged. The label is added after
+   the pull request exists, not by `gh pr create`, so a repository without
+   `bug` still gets its pull request.
+6. **Cover.** The description is written again on every run, whether the pull
    request was opened or reused.
 
 ### The title
@@ -2516,6 +2524,7 @@ instead: that is where the cover comes from.
 Without `--json`, the report is text: the header lines (`outcome`, `attempt`),
 then `task`, `branch`, `base`, the pull request (`#<n> opened` or `reused`, its
 URL and its title, or `none`, or `not needed`), `empty commit: added` or `none`,
+`labels added: none` or the labels (`labels added: bug`),
 and a `reasons:` block when there are reasons.
 
 With `--json` it is one document identified by
@@ -2538,6 +2547,7 @@ With `--json` it is one document identified by
         "action": "opened"
     },
     "emptyCommit": true,
+    "labels": [],
     "reasons": []
 }
 ```
@@ -2554,8 +2564,13 @@ With `--json` it is one document identified by
 | `needed`      | `false` only for the parent of a split with no commit ahead of the base                          |
 | `pullRequest` | `{ number, url, title, action }`, with `action` `opened` or `reused`, or `null` when none exists |
 | `emptyCommit` | Whether the mode added the empty commit                                                          |
+| `labels`      | The labels added to a pull request this run opened: `["bug"]` for a bug task, otherwise `[]`     |
 | `reasons`     | Why it stopped or opened nothing, in order                                                       |
 | `config`      | `{ path, error }`, only when the configuration could not be loaded                               |
+
+`labels` stays `[]` when the pull request is reused. A failed addition shows
+under `reasons` as `gh pr edit <n> --add-label bug: …`, with the pull request
+still reported.
 
 When the configuration cannot be loaded, the error is printed on stderr and,
 with `--json`, the document holds `config`, as in answer mode. The report never
@@ -3925,6 +3940,28 @@ chooses the task while it carries the label (see
 [The `select` step](#the-select-step)). Only a person adds or removes it; the
 runner never does.
 
+`bug` belongs to no group either, with the same standing: never required,
+never missing, never in conflict, and label triage and selection neither derive
+it, ask about it nor act on whether a task is a bug. It means the pull request
+of a bug task, and on Linear the bug task itself. A task that carries it keeps
+every other contract label.
+
+A task is a **bug task** when its tracker marks it as one, by its own means:
+
+| Tracker | A bug task is                         |
+| ------- | ------------------------------------- |
+| Beads   | a task of type `bug`                  |
+| GitHub  | an issue of issue type `Bug`          |
+| Linear  | an issue that carries the label `bug` |
+
+Linear has no issue types, so it uses the label. Nothing else makes a task a bug
+task: a Beads task labelled `bug` with another type is not one, nor is a GitHub
+issue labelled `bug` with no issue type. Triage and selection never read the
+mark, and stage sessions advance a bug task like any other. The runner adds
+`bug` only to the pull request it opens for a bug task (see
+[Pull-request mode](#pull-request-mode)); it never adds or removes it on a task
+or changes a task's type.
+
 `triage-me` belongs to no group either, with the same standing: never required,
 never missing, never in conflict. It marks a task whose scope or autonomy could
 not be decided without the human. The label names no group: the group in doubt
@@ -3961,7 +3998,7 @@ Add `no-loop` to a task you work on by hand, so that no selection chooses it.
 A tracker status such as Beads `in_progress` does not count as either, so work
 done by hand without `no-loop` can still be selected. Add `taken` by hand only
 to block every launch, your own named launches included. A configuration that
-declares aliases for `taken`, `triage-me` or `no-loop` is rejected. The runner adds and removes `taken`
+declares aliases for `taken`, `triage-me`, `no-loop` or `bug` is rejected. The runner adds and removes `taken`
 only for the attempts it launches (see [The `taken` label](#the-taken-label));
 `label-triage` never does, and a `taken` you added by hand stays until you
 remove it. The runner never adds or removes `no-loop`.
@@ -3974,7 +4011,7 @@ or any other label outside the contract.
 
 Spelling is exact and case-sensitive: `Grill Me` is not `grill-me`, and
 `Proposal` is not `proposal`, `Code Review` is not `code-review`, and
-`External Review` is not `external-review`. Colours, applied where the tracker supports them:
+`External Review` is not `external-review`, and Linear's `Bug` is not `bug`. Colours, applied where the tracker supports them:
 
 | Label             | Colour    |
 | ----------------- | --------- |
@@ -3994,12 +4031,21 @@ Spelling is exact and case-sensitive: `Grill Me` is not `grill-me`, and
 | `taken`           | `#95a2b3` |
 | `triage-me`       | `#f2c94c` |
 | `no-loop`         | `#374151` |
+| `bug`             | `#d73a4a` |
 
 The loop never creates labels on its own. `--bootstrap-labels` does, `proposal`,
 `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up`,
-`ready-to-merge`, `taken`, `triage-me` and `no-loop` included: at
+`ready-to-merge`, `taken`, `triage-me`, `no-loop` and `bug` included: at
 workspace level on Linear (a same-name label in any team counts as present), per repo on GitHub, and not at all on Beads, where
-labels exist only by use.
+labels exist only by use. It reads, creates and changes no GitHub issue type.
+
+When a contract label is missing but a label whose name differs from it only in
+case exists in the scope where the bootstrap looks for it, the bootstrap creates
+nothing for it and reports it as `failed`, with the note `a label <variant>
+differs only in case: rename it to <label> by hand`. It leaves the variant
+untouched, and the bootstrap exits 3. Linear's workspace label `Bug` is the case
+today: without the guard, the bootstrap would create a second label `bug` beside
+it, and on GitHub it would meet an opaque "already exists" error.
 
 The bootstrap also recolours. It changes every same-name contract label whose
 colour differs from the table, in each scope where it appears. On Linear that
@@ -4053,8 +4099,8 @@ already supplied, and asks about the other scope and autonomy groups without
 applying a judgement; the stage follows the autonomy and is not asked about.
 
 ```text
-bun plugins/autonomous/src/label-at-creation/cli.ts prepare --source <linear|beads|github> [--repo <owner/name>] [--label <name>]...
-bun plugins/autonomous/src/label-at-creation/cli.ts decide  --source <linear|beads|github> [--repo <owner/name>] [--label <name>]... [--judged <scope|autonomy>=<label>[,<label>]@<confidence>]...
+bun plugins/autonomous/src/label-at-creation/cli.ts prepare --source <linear|beads|github> [--repo <owner/name>] [--label <name>]... [--type <name>]
+bun plugins/autonomous/src/label-at-creation/cli.ts decide  --source <linear|beads|github> [--repo <owner/name>] [--label <name>]... [--judged <scope|autonomy>=<label>[,<label>]@<confidence>]... [--judged bug=bug@<confidence>] [--type <name>]
 ```
 
 `--source` is required. `--repo` is required for GitHub and rejected for the
@@ -4063,6 +4109,14 @@ including user-named and inherited labels. In `decide`, repeat `--judged` for
 each group the creating agent judges, `scope` or `autonomy`: the stage is never
 judged, because it follows the autonomy. The confidence must be from 0 to 1.
 `prepare` rejects `--judged`.
+
+`--type <name>` gives the type the user named for the task. It is accepted for
+Beads and GitHub, given once, and rejected for Linear, which has no issue types.
+It is matched ignoring case against `bug`. `--judged bug=bug@<confidence>` is
+the creating agent's judgement that the task is a bug, in the same form as the
+groups with `bug` as the only label; the agent passes it only when it thinks the
+task may be a bug, and no judgement means not a bug. Any other form, such as
+`bug=AFK@0.9`, a confidence over 1 or a second bug judgement, is a usage error.
 
 `prepare` prints the criteria verbatim, then `scope:`, `autonomy:` and `stage:`
 lines. The scope and autonomy lines read `present <labels>`,
@@ -4079,11 +4133,27 @@ a task with no stage label, and the autonomy of a task that will carry
   autonomy;
 - `follows autonomy`, when the autonomy is still to be judged.
 
+After the stage line, `prepare` prints a `bug:` line: `bug: named (type bug)`,
+`bug: named (label bug)` or `bug: named (type <type>)` when the user named a
+type or a `bug` label, or `bug: judge (bug)` when nothing was named.
+
 `decide` prints `apply: <labels>` (or `apply: none`) and an
 `ask <group>: <reason>; options <labels>` line for each unresolved group. An
 applied `AFK` or `HITL` brings `proposal` with it when the task carries no stage
 label, and a `grill-me` judgement applies `grill-me` alone, with no autonomy
-label. `grill-me` judged for a task that will carry a stage label is invalid, so
+label. After the `ask` lines, `decide` prints a `bug:` line with the tracker's
+mark for the create call: `bug: --type bug` for Beads, `bug: --type Bug` for
+GitHub and `bug: --label bug` for Linear, or `bug: none`. The mark is set when
+the user named a bug type or a `bug` label, which wins over any judgement, or
+when the judgement is at or above `judgement.threshold`. It is `none` when no
+bug judgement was given, or when the user named another type, which is kept. On
+Beads and GitHub a `bug` label the user names becomes the type and is left out
+of `apply:`, so a new task there carries the type and never the label. A
+judgement below the threshold, or a judgement with no loadable configuration,
+adds `ask bug: <reason>; options bug, not a bug`. The session then runs `decide`
+again with the answer: `--type bug` or `--type Bug` (`--label bug` on Linear) for
+`bug`, and no bug judgement for `not a bug`. A session that cannot ask creates
+the task without the mark and says so. `grill-me` judged for a task that will carry a stage label is invalid, so
 the autonomy is asked about. Both modes name a missing configuration. An
 unconfigured GitHub repository is noted because the contract labels may not
 exist there. A printed decision exits 0; invalid usage prints the usage text and
@@ -8207,6 +8277,26 @@ as `grill-me`, which loaded before this release.
 A task you kept out of the loop by marking it `taken` is unaffected, and `taken`
 still refuses your own named launches. Replace it with `no-loop` to launch the
 task by name.
+
+### Upgrading to the bug label
+
+The release is a minor one, with no update hold: nothing the loop does changes,
+and nothing changes until a bug task's pull request is opened. `bug` is a new
+label of the contract. In this order:
+
+1. On Linear, rename the workspace label `Bug` to `bug` by hand. Until then the
+   bootstrap creates nothing for `bug` and reports it as `failed`, naming `Bug`,
+   and exits 3.
+2. Run `/autonomous:run --bootstrap-labels`. It recolours the renamed label to
+   `#d73a4a` and creates `bug` with that colour on each configured GitHub
+   repository that lacks it. Beads needs no bootstrap. A repository outside
+   `github.repos` is never bootstrapped, so its bug pull requests stay
+   unlabelled and the report names the failed command.
+
+A configuration that declares aliases for `bug` is rejected. So is one that
+lists `bug` as an alias value of another label, which loaded before this
+release; remove it. On Beads, `bug` stops counting as a signal of the
+repository once it is a contract label.
 
 ## The adversarial review
 
