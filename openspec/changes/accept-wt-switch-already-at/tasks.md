@@ -7,7 +7,7 @@
 
 ## 2. Integration
 
-- [ ] 2.1 Run the repository checks and verify each passes: `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run typecheck`, `bun run test`, and `openspec validate accept-wt-switch-already-at --strict`.
+- [x] 2.1 Run the repository checks and verify each passes: `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run typecheck`, `bun run test`, and `openspec validate accept-wt-switch-already-at --strict`.
 
 ## Workflow follow-up
 
