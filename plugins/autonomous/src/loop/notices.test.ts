@@ -7,6 +7,7 @@ import type { MarkRecord } from "../label-triage/write.ts";
 import type { RunReport } from "../report.ts";
 import type { Excluded } from "../select/types.ts";
 import type { StepResult } from "../runner.ts";
+import { timeFormatter } from "./time.ts";
 import { withoutImplementation } from "../stages/test-fixtures.ts";
 import { type StuckEntry, UNREAD_ONCE } from "./files.ts";
 import {
@@ -14,6 +15,11 @@ import {
     iterationNotices,
     replacedReason,
     restartNotice,
+    startLogLine,
+    startNotice,
+    stepEndedLogLine,
+    stepNotice,
+    stepStartedLogLine,
     stopNotice,
     stuckNotices,
     updateFailedDetail,
@@ -731,5 +737,66 @@ describe("update notices", () => {
         expect(replacedReason("2.7.0", false)).toBe(
             "autonomous 2.7.0 may have been replaced 13 days ago, so its files may be removed soon; run /autonomous:loop --apply",
         );
+    });
+});
+
+describe("step notices and log lines", () => {
+    const at = new Date("2026-12-12T09:05:07.891Z");
+    const madrid = timeFormatter("es-ES", "Europe/Madrid")(at);
+    const fact = { text: "4 open attempts", separator: " · " } as const;
+    const launch = { text: "🔥 grill-me linear:DOT-227", separator: " " } as const;
+
+    it("tells the start with the time in the user's locale and zone", () => {
+        expect(startNotice(madrid)).toBe("10:05 ▷ loop started · first iteration running");
+    });
+
+    it("tells a step with and without its fact", () => {
+        expect(stepNotice(madrid, "reconcile")).toBe("10:05 ⋯ reconcile");
+        expect(stepNotice(madrid, "reconcile", fact)).toBe("10:05 ⋯ reconcile · 4 open attempts");
+        expect(stepNotice(madrid, "launch", launch)).toBe(
+            "10:05 ⋯ launch 🔥 grill-me linear:DOT-227",
+        );
+    });
+
+    it("logs the text forms in UTC to the second", () => {
+        expect(startLogLine(at, false)).toBe("2026-12-12T09:05:07Z ▷ loop started");
+        expect(stepStartedLogLine(at, "launch", launch, false)).toBe(
+            "2026-12-12T09:05:07Z ⋯ launch started 🔥 grill-me linear:DOT-227",
+        );
+        expect(stepStartedLogLine(at, "select", undefined, false)).toBe(
+            "2026-12-12T09:05:07Z ⋯ select started",
+        );
+        expect(stepEndedLogLine(at, "select", "advance", 1234, false)).toBe(
+            "2026-12-12T09:05:07Z ⋯ select ended: advance in 1.2s",
+        );
+        expect(stepEndedLogLine(at, "select", "error", 40, false)).toBe(
+            "2026-12-12T09:05:07Z ⋯ select ended: error in 0.0s",
+        );
+    });
+
+    it("logs the JSON forms, one object per line", () => {
+        expect(startLogLine(at, true)).toBe('{"at":"2026-12-12T09:05:07Z","event":"loop-started"}');
+        expect(stepStartedLogLine(at, "reconcile", fact, true)).toBe(
+            '{"at":"2026-12-12T09:05:07Z","event":"step-started","step":"reconcile","fact":"4 open attempts"}',
+        );
+        expect(stepStartedLogLine(at, "select", undefined, true)).toBe(
+            '{"at":"2026-12-12T09:05:07Z","event":"step-started","step":"select"}',
+        );
+        expect(stepEndedLogLine(at, "select", "wait", 1234, true)).toBe(
+            '{"at":"2026-12-12T09:05:07Z","event":"step-ended","step":"select","outcome":"wait","ms":1234}',
+        );
+    });
+
+    it("holds no escape character or line break in a step line", () => {
+        const dirty = { text: "a\x1b[31mb\nc", separator: " · " } as const;
+        const lines = [
+            startNotice("10:05\x1b"),
+            stepNotice("10:05", "st\x1bep\n", dirty),
+            stepStartedLogLine(at, "st\x1bep", dirty, false),
+            stepEndedLogLine(at, "st\x1bep\n", "advance", 5, false),
+        ];
+        for (const line of lines) {
+            expect(line).not.toMatch(/\p{Cc}/u);
+        }
     });
 });
