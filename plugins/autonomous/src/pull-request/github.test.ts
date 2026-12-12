@@ -796,6 +796,19 @@ it("reads an empty list of check suites", async () => {
     expect(gh).toHaveBeenCalledTimes(1);
 });
 
+it("reads a check suite with a null creation time", async () => {
+    const { port } = scripted(
+        ok({
+            total_count: 2,
+            check_suites: [
+                { app: { slug: "coderabbitai" }, created_at: null },
+                { app: { slug: "github-actions" }, created_at: "2026-11-25T20:36:08Z" },
+            ],
+        }),
+    );
+    expect(await port.checkSuites(SHA)).toMatchObject({ ok: true });
+});
+
 it("rejects a malformed check suite with its path", async () => {
     const { port } = scripted(
         ok({ total_count: 1, check_suites: [{ app: { slug: "x" }, created_at: 5 }] }),

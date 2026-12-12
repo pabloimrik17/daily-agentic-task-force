@@ -709,23 +709,26 @@ function listCheckRuns(gh: Exec, sha: string): Promise<Result<CheckRun[]>> {
     }, null);
 }
 
-function readCheckSuite(value: unknown, path: string): CheckSuite {
+// A suite without a creation time carries no push time, so it reads as null and is left out.
+function readCheckSuite(value: unknown, path: string): CheckSuite | null {
     const json = object(value, path);
     const app = json.app === null ? null : object(json.app, `${path}.app`);
-    return {
-        app: app === null ? "" : string(app, "slug", `${path}.app`),
-        createdAt: string(json, "created_at", path),
-    };
+    const createdAt = nullableString(json, "created_at", path);
+    return createdAt === null
+        ? null
+        : { app: app === null ? "" : string(app, "slug", `${path}.app`), createdAt };
 }
 
 function readCheckSuitePage(page: number): (json: unknown) => Page<CheckSuite> {
     return (json) => {
         const listing = object(json, "output");
         const total = number(listing, "total_count", "output");
-        const suites = array(listing.check_suites, "output.check_suites").map((suite, index) =>
-            readCheckSuite(suite, `output.check_suites[${index}]`),
-        );
-        const more = suites.length > 0 && page * CHECK_RUNS_PER_PAGE < total;
+        const listed = array(listing.check_suites, "output.check_suites");
+        const suites = listed.flatMap((suite, index) => {
+            const read = readCheckSuite(suite, `output.check_suites[${index}]`);
+            return read === null ? [] : [read];
+        });
+        const more = listed.length > 0 && page * CHECK_RUNS_PER_PAGE < total;
         return { nodes: suites, next: more ? String(page + 1) : null };
     };
 }
