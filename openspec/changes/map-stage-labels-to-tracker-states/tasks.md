@@ -46,4 +46,4 @@ The person could not understand the free-text mapping question when running task
 
 ## 8. QA on real trackers (needs a human on Linear)
 
-- [ ] 8.1 With the person present, run the bootstrap, answer the mapping question for one Linear team and the Beads directory, and move one test task through two stage changes; check the Linear state and the Beads status follow, an unmapped stage leaves them, and the Git automation warning shows. Verify with the QA evidence.
+- [x] 8.1 With the person present, run the bootstrap, answer the mapping question for one Linear team and the Beads directory, and move one test task through two stage changes; check the Linear state and the Beads status follow, an unmapped stage leaves them, and the Git automation warning shows. Verify with the QA evidence.
