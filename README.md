@@ -78,7 +78,7 @@ bun install
 brew install mise && mise install
 ```
 
-mise (2026.10.0 or newer) is required. It holds the security binaries the
+mise (2026.11.15 or newer) is required. It holds the security binaries the
 git hooks run: gitleaks, osv-scanner, zizmor and actionlint. It also holds
 shellcheck, which only the Workflow lint in CI uses; no git hook runs it. CI
 installs the tools it runs from mise, locked, and the `main` check runs
