@@ -29,7 +29,7 @@
 
 ## 7. Integration
 
-- [ ] 7.1 Run the full toolchain (`bun run test`, `bun run typecheck`, `bun run lint:eslint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run lint:oxfmt`, `bun run lint:markdownlint`, `bun run lint:marketplace`) and `openspec validate mark-bug-tasks --strict`. Verify that all pass.
+- [x] 7.1 Run the full toolchain (`bun run test`, `bun run typecheck`, `bun run lint:eslint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run lint:oxfmt`, `bun run lint:markdownlint`, `bun run lint:marketplace`) and `openspec validate mark-bug-tasks --strict`. Verify that all pass.
 
 ## 8. The sweep
 
