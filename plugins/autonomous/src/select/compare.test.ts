@@ -107,6 +107,23 @@ describe("buildSelectionPrompt", () => {
             },
         ]);
     });
+
+    it("keeps the bug mark of a Linear task out of the labels it shows the model", () => {
+        const prompt = buildSelectionPrompt({
+            ...SETTINGS,
+            machineScope: "personal",
+            candidates: [
+                candidate({
+                    task: workTask("linear", "TEST-5", ["personal", "grill-me", "bug"], {
+                        bug: true,
+                    }),
+                }),
+            ],
+        });
+        const shown = JSON.parse(prompt.split("Candidates:\n\n")[1]!) as { labels: string[] }[];
+
+        expect(shown.flatMap((entry) => entry.labels)).not.toContain("bug");
+    });
 });
 
 describe("claudeSelection", () => {

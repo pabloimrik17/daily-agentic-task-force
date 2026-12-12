@@ -326,6 +326,24 @@ describe("label triage: judgement degrades", () => {
         ]);
     });
 
+    it("keeps the bug mark of a Linear task out of the judgement request", async () => {
+        const calls: string[] = [];
+        const judgement = judgeAll(0.97, calls);
+        await labelTriageStep.run(
+            triageContext({
+                trackers: trackers(
+                    calls,
+                    { linear: [task("linear", "DOT-3", ["personal", "bug"])] },
+                    { linear: { descriptions: { "DOT-3": "Refine the plan with me" } } },
+                ),
+                judgement,
+            }),
+        );
+
+        expect(judgement.requests).toHaveLength(1);
+        expect(judgement.requests[0]?.tasks.flatMap((t) => t.labels)).not.toContain("bug");
+    });
+
     it("leaves a task not judged when its description cannot be read", async () => {
         const judgement = judgeAll();
         const error = "linear issue view DOT-2 --json: linear timed out after 120 s";

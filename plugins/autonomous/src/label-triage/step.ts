@@ -10,6 +10,7 @@
 import { type TaskKey, taskKey } from "../attempts/record.ts";
 import type { AutonomousConfig, Source } from "../config.ts";
 import {
+    BUG_LABEL,
     DECIDED_GROUPS,
     type DecidedGroup,
     GROUPS,
@@ -364,7 +365,8 @@ async function readForJudgement(
             source: task.source,
             title: task.title,
             description,
-            labels: task.labels,
+            // Triage does not read the bug mark.
+            labels: task.labels.filter((label) => label !== BUG_LABEL),
             groups: candidates.get(detection) ?? [],
         });
     }
