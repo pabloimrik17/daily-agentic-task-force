@@ -3842,8 +3842,8 @@ sets `review.tiers` replaces both thresholds:
   adds `tests-lens` (`opus` at `high`), `code-review` at `xhigh` and `codex` at
   `high`. `fallow-review` is in no shipped tier: it runs only in a table that
   lists it.
-- `external` — the settings of the external review: `waitMinutes` (30),
-  `answerWaitMinutes` (10), `rounds` (3) and `bots`. They are described in
+- `external` — the settings of the external review: `waitMinutes` (10),
+  `runMinutes` (30), `answerWaitMinutes` (10), `rounds` (3) and `bots`. They are described in
   [The review bots](#the-review-bots).
 - `security` — `pathPatterns`, matched case-insensitively against a changed
   path, and `linePatterns`, matched against an added line. Each is a JavaScript
@@ -7268,7 +7268,8 @@ are:
 
 ```json
 "external": {
-    "waitMinutes": 30,
+    "waitMinutes": 10,
+    "runMinutes": 30,
     "answerWaitMinutes": 10,
     "rounds": 3,
     "bots": [
@@ -7279,12 +7280,13 @@ are:
 }
 ```
 
-| Key                 | Meaning                                                                                                                                    |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `waitMinutes`       | The minutes a bot with no check run on the head commit is waited for, from the later of the head commit and the last ready-for-review mark |
-| `answerWaitMinutes` | The minutes to wait, after a round that pushed nothing, for the bots to answer its replies; `0` skips it                                   |
-| `rounds`            | The most rounds that push fixes, 1 or more                                                                                                 |
-| `bots`              | The expected bots, each with an `id`, a `login`, the name of its `check` run and a `mention`                                               |
+| Key                 | Meaning                                                                                                                                            |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `waitMinutes`       | The minutes a bot's check run on the head commit is waited for to appear, from the push time or the last ready-for-review mark, whichever is later |
+| `runMinutes`        | The minutes a queued or in-progress check run may run, from its start, or from the push time when it has none                                      |
+| `answerWaitMinutes` | The minutes to wait, after a round that pushed nothing, for the bots to answer its replies; `0` skips it                                           |
+| `rounds`            | The most rounds that push fixes, 1 or more                                                                                                         |
+| `bots`              | The expected bots, each with an `id`, a `login`, the name of its `check` run and a `mention`                                                       |
 
 `mention` is the text a reply to that bot's thread starts with, or `null` for
 none. Pullfrog is mentioned by default, with `@pullfrog`, because it answers a
@@ -7294,22 +7296,28 @@ does not review the pull request again. What that run does when it disagrees
 with a reply, such as pushing commits to the branch, is not measured. Only a
 thread's first answer is mentioned: the second answer is final and asks the bot
 for nothing. CodeRabbit and Greptile have no mention by default. Set `mention` to `null` to turn the mention off. A `bots` list in the user's file replaces the shipped list whole, so a file
-that lists CodeRabbit only expects CodeRabbit only. A negative `waitMinutes`, a
+that lists CodeRabbit only expects CodeRabbit only. A negative `waitMinutes` or `runMinutes`, a
 `rounds` below 1, an unknown key or a duplicate bot `id` is an error naming its
 path. A bot that leaves no trace when its quota is spent, as Greptile does, is
-told apart only by its wait running out, so every round waits that long while it
-stays in `bots`; removing it from the list removes the wait.
+told apart only by its wait running out, so every round waits `waitMinutes`
+(10 by default) after the push while it stays in `bots`; removing it from the
+list removes the wait.
 
 **A bot's state.** For the pull request's head commit, each bot is in one state,
 read from its latest check run on that commit; reviews, comments and check runs
-on any other commit do not count:
+on any other commit do not count. A new check run of the same bot on that
+commit, such as the one started by `@coderabbitai review`, is the one read: the
+bot is reviewing again, with its own cap. The push time is the earliest creation
+time of the head commit's check suites, or the commit's committer time when it
+has no check suite. A check suite list that cannot be read makes the pull
+request unreadable:
 
-| State           | When                                                                                                                                                                |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `reported`      | The check run completed with the conclusion `success`                                                                                                               |
-| `reviewing`     | The check run is queued or in progress                                                                                                                              |
-| `not reviewing` | The check run completed with any other conclusion (its title is the reason), or the bot has no check run and its wait ran out (the reason names the minutes waited) |
-| `waiting`       | The bot has no check run and `waitMinutes` have not passed since the later of the head commit's time and the time the pull request was last marked ready            |
+| State           | When                                                                                                                                                                                                                                                                                                                                             |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `reported`      | The check run completed with the conclusion `success`                                                                                                                                                                                                                                                                                            |
+| `reviewing`     | The check run is queued or in progress and within `runMinutes` of its start, or of the push time when it has no start; the report shows the minutes left                                                                                                                                                                                         |
+| `not reviewing` | The check run completed with any other conclusion (its title is the reason), or the bot has no check run and its wait ran out (the reason is `no check run in N minutes`, N being `waitMinutes`), or the check run is still queued or in progress after `runMinutes` (the reason is `check run in progress for N minutes`, N being `runMinutes`) |
+| `waiting`       | The bot has no check run and `waitMinutes` have not passed since the later of the push time and the time the pull request was last marked ready                                                                                                                                                                                                  |
 
 **The checks of the pull request.** Every check run on the head commit that is
 no configured bot's is a check of the pull request. It has ended when it is
@@ -7346,7 +7354,8 @@ pull request's head commit, and the task loop keeps iterating.
 
 For each task that waits, the text report shows the pull request, the state of
 each review bot with its reason, the checks that have not ended and the minutes
-left of a wait, and the JSON report holds the same.
+left of a wait, and the JSON report holds the same. A reviewing bot shows as
+`<bot> is reviewing, N minutes left`.
 
 ### The reported findings
 
@@ -7544,8 +7553,10 @@ configuration file needs no change (see
    loop takes it once the bots report. To keep one out, mark it `no-loop` first.
 3. A task whose earlier stages ran on another machine waits on this one, with its
    reason in every report; `--task` launches it by hand.
-4. Greptile with no quota adds the full `waitMinutes` to every round. Remove it
-   from `review.external.bots` to remove the wait.
+4. Greptile with no quota adds `waitMinutes` (10 by default), counted from the
+   push, to every round; it was 30 before `runMinutes` existed. A file that sets
+   `waitMinutes` keeps its value, and one without `runMinutes` takes 30. Remove
+   Greptile from `review.external.bots` to remove the wait.
 
 To roll back, revert the release. An older build reads `external-review` as a
 declared stage with no implementation and only observes its attempts, so finish

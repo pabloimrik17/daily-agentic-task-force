@@ -17,7 +17,7 @@
 
 ## 4. Documentation
 
-- [ ] 4.1 In `plugins/autonomous/README.md`, update "The review bots" (the defaults block, the key table with `waitMinutes` counted from the push time and the new `runMinutes`, the state table with `reviewing` capped and the new reason, the push time read from the check suites, the Greptile paragraph), "The wait" (a reviewing bot shows its minutes left), the `external` line of the optional blocks summary, and item 4 of "Upgrading to the external review stage". Verify with `bun run lint:markdownlint` and `bunx oxfmt --check --no-error-on-unmatched-pattern plugins/autonomous/README.md`, and check that the README names no default of 30 for `waitMinutes` any more.
+- [x] 4.1 In `plugins/autonomous/README.md`, update "The review bots" (the defaults block, the key table with `waitMinutes` counted from the push time and the new `runMinutes`, the state table with `reviewing` capped and the new reason, the push time read from the check suites, the Greptile paragraph), "The wait" (a reviewing bot shows its minutes left), the `external` line of the optional blocks summary, and item 4 of "Upgrading to the external review stage". Verify with `bun run lint:markdownlint` and `bunx oxfmt --check --no-error-on-unmatched-pattern plugins/autonomous/README.md`, and check that the README names no default of 30 for `waitMinutes` any more.
 
 ## 5. Integration
 
