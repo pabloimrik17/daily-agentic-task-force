@@ -486,7 +486,7 @@ describe("renderSelect: waiting for review bots", () => {
         }
     });
 
-    // Greptile has no check run 18 minutes after the head commit, and main is running.
+    // Greptile has no check run 8 minutes after the head commit, and main is running.
     async function waiting() {
         const calls: string[] = [];
         const { state, workspace: path } = await stateWithWorkspace({
@@ -523,7 +523,7 @@ describe("renderSelect: waiting for review bots", () => {
                 "  machine scope  personal",
                 "  excluded: 1 task",
                 "    waiting for review bots: 1",
-                "      linear → DOT-7 → Task DOT-7 → pull request #12: checks still running: main; greptile is waiting, 12 minutes left; coderabbit: reported; pullfrog: not reviewing: Review was cancelled",
+                "      linear → DOT-7 → Task DOT-7 → pull request #12: checks still running: main; greptile is waiting, 2 minutes left; coderabbit: reported; pullfrog: not reviewing: Review was cancelled",
                 "  reasons:",
                 "    - 1 waiting for review bots",
             ].join("\n"),
@@ -547,14 +547,14 @@ describe("renderSelect: waiting for review bots", () => {
             draft: null,
             bots: [
                 { bot: "coderabbit", state: { kind: "reported" } },
-                { bot: "greptile", state: { kind: "waiting", minutesLeft: 12 } },
+                { bot: "greptile", state: { kind: "waiting", minutesLeft: 2 } },
                 {
                     bot: "pullfrog",
                     state: { kind: "not-reviewing", reason: "Review was cancelled" },
                 },
             ],
             running: ["main"],
-            reasons: ["checks still running: main", "greptile is waiting, 12 minutes left"],
+            reasons: ["checks still running: main", "greptile is waiting, 2 minutes left"],
         });
     });
 

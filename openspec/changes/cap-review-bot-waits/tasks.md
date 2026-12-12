@@ -13,7 +13,7 @@
 
 ## 3. Configuration
 
-- [ ] 3.1 Add `runMinutes` to `EXTERNAL_KEYS` and to `externalConfig` in `plugins/autonomous/src/config.ts` as an integer of 0 or more (design D5). Set `waitMinutes` to 10 and add `runMinutes` 30 in `config.defaults.json` and `config.example.json`. Verify with config test cases: Block omitted gives 10 and 30; File written before runMinutes loads with `waitMinutes` 30 and `runMinutes` 30 and lists `review.external.runMinutes` as defaulted; a negative `runMinutes` is rejected with `$.review.external.runMinutes`.
+- [x] 3.1 Add `runMinutes` to `EXTERNAL_KEYS` and to `externalConfig` in `plugins/autonomous/src/config.ts` as an integer of 0 or more (design D5). Set `waitMinutes` to 10 and add `runMinutes` 30 in `config.defaults.json` and `config.example.json`. Verify with config test cases: Block omitted gives 10 and 30; File written before runMinutes loads with `waitMinutes` 30 and `runMinutes` 30 and lists `review.external.runMinutes` as defaulted; a negative `runMinutes` is rejected with `$.review.external.runMinutes`.
 
 ## 4. Documentation
 

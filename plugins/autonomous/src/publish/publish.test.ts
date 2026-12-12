@@ -280,7 +280,13 @@ const BOTS: readonly ReviewBot[] = [
 
 function configWith(bots: readonly ReviewBot[]): PublishDeps["config"] {
     const base = config();
-    const external = { waitMinutes: 30, answerWaitMinutes: 10, rounds: 3, bots: [...bots] };
+    const external = {
+        waitMinutes: 30,
+        runMinutes: 30,
+        answerWaitMinutes: 10,
+        rounds: 3,
+        bots: [...bots],
+    };
     return { ...base, review: { ...base.review, external } };
 }
 
