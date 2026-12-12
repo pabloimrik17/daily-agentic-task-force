@@ -4,6 +4,7 @@ import type { BeadsConfig } from "../../config.ts";
 import type { Exec, ExecResult } from "../../exec.ts";
 import { beadsTracker } from "./beads.ts";
 import comments from "./fixtures/beads-comments.json";
+import statuses from "./fixtures/beads-statuses.json";
 
 const CONFIG: BeadsConfig = { enabled: true, directory: "/repo/.beads" };
 
@@ -509,6 +510,98 @@ describe("beadsTracker", () => {
 
             expect(exec.calls).toEqual([]);
             expect(result).toEqual({ ok: false, error: "Beads has no label colours" });
+        });
+    });
+
+    describe("state mapping", () => {
+        it("lists the one scope, beads, without running anything", async () => {
+            const exec = fakeExec(() => ({ ok: true, stdout: "" }));
+            const result = await beadsTracker(exec, CONFIG).listStateScopes();
+
+            expect(exec.calls).toEqual([]);
+            expect(result).toEqual({ ok: true, value: ["beads"] });
+        });
+
+        it("Beads statuses: reads bd statuses, closed being the only finished built-in", async () => {
+            const exec = fakeExec(() => ({ ok: true, stdout: JSON.stringify(statuses) }));
+            const result = await beadsTracker(exec, CONFIG).readStates("beads");
+
+            expect(exec.calls).toEqual([["-C", "/repo/.beads", "statuses", "--json"]]);
+            expect(result).toEqual({
+                ok: true,
+                value: [
+                    { name: "open", finished: false },
+                    { name: "in_progress", finished: false },
+                    { name: "blocked", finished: false },
+                    { name: "deferred", finished: false },
+                    { name: "closed", finished: true },
+                    { name: "pinned", finished: false },
+                    { name: "hooked", finished: false },
+                ],
+            });
+        });
+
+        it("Custom done status: reads custom statuses, finished when their category is done", async () => {
+            const custom = [
+                { name: "in_review", category: "active" },
+                { name: "shipped", category: "done" },
+                { name: "legacy" },
+            ];
+            const exec = fakeExec(() => ({
+                ok: true,
+                stdout: JSON.stringify({ ...statuses, custom_statuses: custom }),
+            }));
+            const result = await beadsTracker(exec, CONFIG).readStates("beads");
+
+            expect(result.ok && result.value.slice(-3)).toEqual([
+                { name: "in_review", finished: false },
+                { name: "shipped", finished: true },
+                { name: "legacy", finished: false },
+            ]);
+        });
+
+        it("reports a failed read naming its command", async () => {
+            const exec = fakeExec(() => ({ ok: false, error: "bd failed: boom" }));
+            const result = await beadsTracker(exec, CONFIG).readStates("beads");
+
+            expect(result).toEqual({ ok: false, error: "bd statuses --json: bd failed: boom" });
+        });
+
+        it("rejects an output without the built-in statuses", async () => {
+            const exec = fakeExec(() => ({ ok: true, stdout: "{}" }));
+            const result = await beadsTracker(exec, CONFIG).readStates("beads");
+
+            expect(!result.ok && result.error).toContain(
+                "bd statuses --json: output does not match",
+            );
+        });
+
+        it("writes the status with bd update --status", async () => {
+            const exec = fakeExec(() => ({ ok: true, stdout: "" }));
+            const result = await beadsTracker(exec, CONFIG).writeState("agentic-task-1", "blocked");
+
+            expect(exec.calls).toEqual([
+                ["-C", "/repo/.beads", "update", "agentic-task-1", "--status", "blocked"],
+            ]);
+            expect(result).toEqual({ ok: true, value: undefined });
+        });
+
+        it("reports a failed write naming its command", async () => {
+            const exec = fakeExec(() => ({ ok: false, error: "bd failed: invalid status" }));
+            const result = await beadsTracker(exec, CONFIG).writeState("agentic-task-1", "nope");
+
+            expect(result).toEqual({
+                ok: false,
+                error: "bd update agentic-task-1 --status nope: bd failed: invalid status",
+            });
+        });
+
+        it("has no Git automation", async () => {
+            const exec = fakeExec(() => ({ ok: true, stdout: "" }));
+            const result = await beadsTracker(exec, CONFIG).readGitAutomation("beads");
+
+            expect(exec.calls).toEqual([]);
+            expect(result).toEqual({ ok: true, value: [] });
         });
     });
 

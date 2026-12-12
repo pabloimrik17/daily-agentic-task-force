@@ -10,7 +10,7 @@
 
 ## 3. Trackers
 
-- [ ] 3.1 Add to the tracker port a read of the states a task's scope can take (name and whether finished) and a state write, implemented for Linear (team states by team key without reading `issue.state`; `linear issue update <id> --state <name>`) and Beads (`bd statuses --json`, built-in and custom, `done` category finished; `bd update <id> --status <s>`); GitHub refuses both (design D3, D4). Verify with each adapter's test on a fake `Exec` and fixtures taken from real responses with every account detail removed: the commands, a finished state, a missing state, and a failed call naming its command.
+- [x] 3.1 Add to the tracker port a read of the states a task's scope can take (name and whether finished) and a state write, implemented for Linear (team states by team key without reading `issue.state`; `linear issue update <id> --state <name>`) and Beads (`bd statuses --json`, built-in and custom, `done` category finished; `bd update <id> --status <s>`); GitHub refuses both (design D3, D4). Verify with each adapter's test on a fake `Exec` and fixtures taken from real responses with every account detail removed: the commands, a finished state, a missing state, and a failed call naming its command.
 - [ ] 3.2 Widen the Beads listings of label triage and of the selection reader to the statuses `sources.beads.states` names (design D10). Verify with tests for both scenarios of "Tasks in a mapped Beads status stay listed" and the label-triage delta.
 
 ## 4. The state follows the stage

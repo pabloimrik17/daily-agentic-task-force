@@ -670,6 +670,22 @@ describe("githubTracker", () => {
         });
     });
 
+    describe("state mapping", () => {
+        it("GitHub task: has no state scopes, refuses to read or write a state, runs nothing", async () => {
+            const exec = fakeExec(() => ({ ok: true, stdout: "" }));
+            const tracker = githubTracker(exec, CONFIG);
+
+            expect(await tracker.listStateScopes()).toEqual({ ok: true, value: [] });
+            expect((await tracker.readStates("pabloimrik17/monolab")).ok).toBe(false);
+            expect((await tracker.writeState("pabloimrik17/monolab#1", "Done")).ok).toBe(false);
+            expect(await tracker.readGitAutomation("pabloimrik17/monolab")).toEqual({
+                ok: true,
+                value: [],
+            });
+            expect(exec.calls).toEqual([]);
+        });
+    });
+
     describe("tracker shape", () => {
         it("declares its configured repos as label scopes and label creation", () => {
             const tracker = githubTracker(

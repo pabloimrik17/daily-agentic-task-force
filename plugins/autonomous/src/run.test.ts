@@ -39,6 +39,7 @@ import {
     config,
     fakeJudgement,
     inertDocumentMethods,
+    inertStateMethods,
     task,
     trackers,
 } from "./label-triage/test-fixtures.ts";
@@ -429,6 +430,7 @@ describe("main --bootstrap-labels", () => {
             addLabel: unused,
             removeLabel: unused,
             ...inertDocumentMethods,
+            ...inertStateMethods,
             listLabels: () =>
                 Promise.resolve(
                     typeof labels === "string"
@@ -798,6 +800,7 @@ describe("main with the real steps", () => {
             addLabel: unused,
             removeLabel: unused,
             ...inertDocumentMethods,
+            ...inertStateMethods,
             listLabels: unused,
             createLabel: unused,
             recolourLabel: unused,

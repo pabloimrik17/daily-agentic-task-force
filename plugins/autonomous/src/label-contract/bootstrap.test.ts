@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { type AutonomousConfig, CONFIG_SCHEMA, shippedReview, type Source } from "../config.ts";
-import { inertDocumentMethods } from "../label-triage/test-fixtures.ts";
+import { inertDocumentMethods, inertStateMethods } from "../label-triage/test-fixtures.ts";
 import type {
     Tracker,
     TrackerLabel,
@@ -46,6 +46,7 @@ function fake(
             addLabel: unused,
             removeLabel: unused,
             ...inertDocumentMethods,
+            ...inertStateMethods,
             listLabels: () => {
                 result.listed++;
                 return Promise.resolve(options.labels ?? { ok: true, value: [] });

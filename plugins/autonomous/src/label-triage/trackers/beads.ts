@@ -15,7 +15,7 @@ import {
     stringArray,
 } from "../../validate.ts";
 import { commentBodies, run, runJson } from "./cli-json.ts";
-import type { Tracker, TrackerLabel, TrackerResult, TrackerTask } from "./tracker.ts";
+import type { Tracker, TrackerLabel, TrackerResult, TrackerState, TrackerTask } from "./tracker.ts";
 
 const OPEN_STATUSES = new Set(["open", "in_progress"]);
 
@@ -58,6 +58,24 @@ function parseLabels(value: unknown): TrackerLabel[] {
 
 function parseComments(value: unknown): string[] {
     return commentBodies(array(value, "$"), "$", { body: "text", createdAt: "created_at" });
+}
+
+// Built-in and custom statuses come as separate lists of {name, category}; a legacy custom status
+// has no category. Only closed and the done category are finished.
+function parseStatuses(value: unknown): TrackerState[] {
+    const root = object(value, "$");
+    array(root.built_in_statuses, "$.built_in_statuses");
+    return Object.entries(root)
+        .filter(([, list]) => Array.isArray(list))
+        .flatMap(([key, list]) =>
+            (list as unknown[]).map((item, index) => {
+                const path = `$.${key}[${index}]`;
+                const entry = object(item, path);
+                const name = string(entry, "name", path);
+                const category = optional(entry, "category", path, string);
+                return { name, finished: name === "closed" || category === "done" };
+            }),
+        );
 }
 
 // `bd close` may refuse a task that is already closed: that failure is a success once the
@@ -182,6 +200,34 @@ export function beadsTracker(exec: Exec, config: BeadsConfig): Tracker {
 
         recolourLabel(): Promise<TrackerResult<void>> {
             return Promise.resolve({ ok: false, error: "Beads has no label colours" });
+        },
+
+        listStateScopes(): Promise<TrackerResult<string[]>> {
+            return Promise.resolve({ ok: true, value: ["beads"] });
+        },
+
+        readStates(): Promise<TrackerResult<TrackerState[]>> {
+            return runJson(
+                exec,
+                "bd statuses --json",
+                ["-C", dir, "statuses", "--json"],
+                parseStatuses,
+            );
+        },
+
+        writeState(id: string, state: string): Promise<TrackerResult<void>> {
+            return run(exec, `bd update ${id} --status ${state}`, [
+                "-C",
+                dir,
+                "update",
+                id,
+                "--status",
+                state,
+            ]);
+        },
+
+        readGitAutomation(): Promise<TrackerResult<string[]>> {
+            return Promise.resolve({ ok: true, value: [] });
         },
     };
 }

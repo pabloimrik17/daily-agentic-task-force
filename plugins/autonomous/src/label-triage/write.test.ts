@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type TaskKey, taskKey } from "../attempts/record.ts";
 import type { Derivation } from "./rules.ts";
-import { inertDocumentMethods } from "./test-fixtures.ts";
+import { inertDocumentMethods, inertStateMethods } from "./test-fixtures.ts";
 import type {
     Tracker,
     TrackerLabel,
@@ -82,6 +82,7 @@ function fakeTracker(
         createLabel: () => Promise.reject(new Error("triage never creates a label")),
         recolourLabel: () => Promise.resolve({ ok: false, error: "Beads has no label colours" }),
         ...inertDocumentMethods,
+        ...inertStateMethods,
     };
 }
 
