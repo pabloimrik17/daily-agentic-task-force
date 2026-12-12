@@ -34,6 +34,16 @@
 - [x] 7.1 Document in the README the state mapping (configuration, what writes it, notices, finished states, the Beads listings), the bootstrap's mapping questions and the state mapping mode with its exit codes, the recommendation to turn off Linear's Git automation, and that a configuration kept in a dotfiles manager must be added back after a mapping is saved. Verify the documented commands against the usage message and run `bun run lint:markdownlint`.
 - [x] 7.2 Run `bun run test`, `bun run typecheck`, `bun run lint:eslint`, `bun run lint:knip`, `bun run lint:fallow` and `openspec validate map-stage-labels-to-tracker-states --strict`. Verify that all pass.
 
+## 9. Rework of the mapping question (QA finding)
+
+The person could not understand the free-text mapping question when running task 8.1. The human decided on 2026-12-12 (Plannotator Inbox) for a proposed mapping, a Customize choice and one question per stage (design D11, D12).
+
+- [x] 9.1 Add `phase` to `TrackerState` (Linear type, Beads category) and compute the proposal from the offered states (design D11). Verify with tests for "Proposal for DOT", "Proposal for Beads" and "Team with no started state", and the existing tracker tests unchanged.
+- [x] 9.2 Replace the scope question with the proposed table, numbered inventory and four options, and parse `proposed`, `none`, `customize` and edits through Other (design D6, D7). Verify with tests for "Question for DOT", "Use this mapping", "Edit through Other", "Valid answer" and "Unknown number".
+- [x] 9.3 Make `customize` save nothing and return the nine stage questions; save a customized scope from its stage answers, unanswered stages taking the proposal (design D12). Verify with tests for "Customize", "Customize leads to questions", "Stage question options", "Stage answers saved" and "Stage question after a state change".
+- [ ] 9.4 Rewrite the mapping round in `commands/run.md` and the README: rounds of four, stage questions, one run with all answers. Verify by reading both against "The mapping round" and "The command does not reinterpret the report", and run `bun run lint:markdownlint`.
+- [ ] 9.5 Run `bun run test`, `bun run typecheck`, `bun run lint:eslint`, `bun run lint:knip`, `bun run lint:fallow` and `openspec validate map-stage-labels-to-tracker-states --strict`. Verify that all pass.
+
 ## 8. QA on real trackers (needs a human on Linear)
 
 - [ ] 8.1 With the person present, run the bootstrap, answer the mapping question for one Linear team and the Beads directory, and move one test task through two stage changes; check the Linear state and the Beads status follow, an unmapped stage leaves them, and the Git automation warning shows. Verify with the QA evidence.

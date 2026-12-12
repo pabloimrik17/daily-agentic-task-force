@@ -165,46 +165,104 @@ For each scope with no saved mapping (a Linear team without a key under `sources
 - **WHEN** the bootstrap runs and `sources.linear.states` has `DOT` but not `MON`
 - **THEN** the report carries a mapping question for `MON` and none for `DOT`
 
+### Requirement: The bootstrap proposes a mapping
+
+Each offered state SHALL carry a phase from the tracker's own data (Linear type unstarted or started; Beads category active is unstarted, wip is started; otherwise none). The bootstrap SHALL propose, from the offered states in tracker order: `grill-me` and `proposal` the first unstarted state; `implement` the first started state; the other six stages the last started state. A stage whose phase has no state SHALL be left out. The proposal SHALL use only phase and order, never names.
+
+#### Scenario: Proposal for DOT
+
+- **WHEN** team `DOT` offers Backlog, Todo (unstarted), In Progress (started) and In Review (started)
+- **THEN** the proposal maps `grill-me` and `proposal` to Todo, `implement` to In Progress, and the other six stages to In Review
+
+#### Scenario: Proposal for Beads
+
+- **WHEN** the Beads directory offers `open` (active) and `in_progress` (wip)
+- **THEN** the proposal maps `grill-me` and `proposal` to `open`, and `implement` and the other six stages to `in_progress`
+
+#### Scenario: Team with no started state
+
+- **WHEN** a team offers only Backlog (no phase) and Todo (unstarted)
+- **THEN** the proposal maps `grill-me` and `proposal` to Todo and leaves the other seven stages out
+
 ### Requirement: What a mapping question holds
 
-A mapping question SHALL carry an `id` naming the source, the scope and a digest of the offered states; a `header` of at most 12 characters; a question text that names the scope, lists every stage and numbers every offered state; and two options: "Leave unchanged", whose value saves an empty mapping, and one whose value is null. The answer typed through "Other" SHALL be kept as text.
+A mapping question SHALL carry an `id` (source, scope, digest of the offered states), a `header` of at most 12 characters, and four options in order: "Use this mapping" (`proposed`), "Customize" (`customize`), "Leave unchanged" (`none`, saves an empty mapping), "Later" (null). Its text SHALL show the nine stages with their proposed state or "unchanged", number every offered state, and explain the edit through "Other", whose text SHALL be kept.
 
 #### Scenario: Question for DOT
 
 - **WHEN** the bootstrap asks about team `DOT`
-- **THEN** the question numbers Backlog 1, Todo 2, In Progress 3 and In Review 4, names the nine stages, and explains that an answer reads `<stage>=<number>` pairs separated by spaces
+- **THEN** the question shows the proposed table, numbers Backlog 1, Todo 2, In Progress 3 and In Review 4, explains that an answer reads `<stage>=<number or state name>` pairs separated by spaces and `<stage>=none`, and offers the four options in order
 
 ### Requirement: How a mapping answer reads
 
-A typed mapping answer SHALL be one or more `<stage>=<number>` pairs separated by spaces, each stage a stage label at most once and each number one of the question's numbered states. A stage left out stays unmapped. An answer that breaks any of these rules SHALL be rejected whole and nothing SHALL be saved for that scope.
+An answer SHALL be `proposed` (saves the proposal), `none` (saves an empty mapping), `customize` (saves nothing) or `<stage>=<value>` pairs separated by spaces, an edit on top of the proposal. A value SHALL be a listed number, a state name (case-insensitive) or `none` (stage left unchanged); a stage appears at most once; stages not named keep the proposed state. An answer breaking a rule SHALL be rejected whole and nothing saved for that scope.
 
 #### Scenario: Valid answer
 
 - **WHEN** the answer for `DOT` is `implement=3 code-review=4`
-- **THEN** `DOT` maps `implement` to In Progress and `code-review` to In Review, and no other stage
+- **THEN** `DOT` maps `implement` to In Progress and `code-review` to In Review, and every other stage as proposed
 
 #### Scenario: Unknown number
 
 - **WHEN** the answer for `DOT` is `implement=9`
 - **THEN** the answer is rejected and nothing is saved for `DOT`
 
+#### Scenario: Use this mapping
+
+- **WHEN** the answer for `DOT` is `proposed`
+- **THEN** `sources.linear.states.DOT` is saved with the proposal
+
+#### Scenario: Edit through Other
+
+- **WHEN** the answer for `DOT` is `qa=none verify=in review`
+- **THEN** `qa` is left out of the saved mapping, `verify` is In Review, and the other stages are as proposed
+
+#### Scenario: Customize
+
+- **WHEN** the answer for `DOT` is `customize`
+- **THEN** nothing is saved for `DOT` and the report carries the nine stage questions for `DOT`
+
+### Requirement: Customize asks one question per stage
+
+For a scope answered `customize`, the mode's report SHALL carry `mappingQuestions`: nine stage questions in pipeline order, id `state-mapping:<source>:<scope>:<digest>:<stage>`, asking which state a task entering that stage moves to, naming the proposed state and numbering every offered state. Options, at most four and none null: the proposed state, its neighbours in tracker order, "Leave unchanged" (`none`) last; a state option's value is the state name.
+
+#### Scenario: Stage question options
+
+- **WHEN** the stage question for `implement` of `DOT` is composed with In Progress proposed
+- **THEN** its options are In Progress, Todo, In Review and Leave unchanged, in that order, and the text names In Progress and numbers the four states
+
+#### Scenario: Stage answers saved
+
+- **WHEN** the mode receives answers to the nine stage questions of `DOT`
+- **THEN** the mapping of `DOT` is saved from those answers, and a stage question left unanswered takes the proposed state and is stated in the report
+
+#### Scenario: Stage question after a state change
+
+- **WHEN** team `DOT` gained a state after the stage questions were asked
+- **THEN** the scope is rejected as stale and nothing is saved for it
+
 ### Requirement: State mapping mode
 
-With `--apply` and one or more `--state-mapping <id>=<answer>`, the run SHALL apply those answers and exit, running no step. It reads the scope's states again and SHALL reject an answer whose digest no longer matches them. It MAY be combined with `--json` only. It SHALL exit 0 when every answer was saved, 3 when any was rejected or failed, and 1 for a usage error.
+With `--apply` and one or more `--state-mapping <id>=<answer>`, the run SHALL apply those answers and exit, running no step, and SHALL reject an answer whose digest no longer matches the scope's states. It MAY be combined with `--json` only. Its report SHALL carry `mappingQuestions` when an answer led to stage questions. It SHALL exit 0 when every answer was saved or led to stage questions, 3 when any was rejected or failed, and 1 for a usage error.
 
 #### Scenario: Answer saved
 
-- **WHEN** the run is invoked with `--apply --state-mapping <id of DOT>=implement=3`
-- **THEN** `sources.linear.states.DOT` is `{ "implement": "In Progress" }` in the file and the process exits 0
+- **WHEN** the run is invoked with `--apply --state-mapping <id of DOT>=proposed`
+- **THEN** `sources.linear.states.DOT` holds the proposal in the file and the process exits 0
 
 #### Scenario: States changed since the question
 
 - **WHEN** team `DOT` gained a state after the bootstrap asked
 - **THEN** the answer is rejected as stale, nothing is saved, and the process exits 3
 
+#### Scenario: Customize leads to questions
+
+- **WHEN** the run is invoked with `--apply --state-mapping <id of DOT>=customize`
+- **THEN** nothing is saved, the report carries the stage questions of `DOT`, and the process exits 0
+
 #### Scenario: Without apply
 
-- **WHEN** the run is invoked with `--state-mapping <id>=implement=3` and without `--apply`
+- **WHEN** the run is invoked with `--state-mapping <id>=proposed` and without `--apply`
 - **THEN** the run prints a usage message and exits with code 1
 
 ### Requirement: Saving a mapping keeps the rest of the file

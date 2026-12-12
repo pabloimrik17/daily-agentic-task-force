@@ -90,31 +90,31 @@ the state and the error: `Settlement.notes` for the transition, the return repor
 for the return, and the task's entry in the triage report. The stage change stays `applied`
 and its exit code is unchanged. Nothing is retried; the next stage change writes again.
 
-### D6. The bootstrap asks one free-text question per unmapped scope
+### D6. The bootstrap asks one question per unmapped scope
 
-The handoff's two-to-four options cannot offer DOT's four states plus "leave unchanged" plus
-the null option, let alone MON's seven, and one question per stage would mean nine questions
-per team over many rounds. So the bootstrap carries a separate list of mapping questions, one
-per Linear team or Beads directory without a saved mapping, shaped like handoff questions so
-the command asks them with the same tool. Each has two options, "Leave unchanged" (saves an
-empty mapping) and the null option, and its text numbers the offered states and names the nine
-stages; the answer is typed through "Other" as `<stage>=<number>` pairs separated by spaces.
-Code parses and validates it; the agent passes the text verbatim. At most four questions are
-asked per round, as the asking tool allows; the bootstrap is run again for the rest.
-_Alternatives_: one question per stage paged across rounds (many rounds, still cannot list
-seven states); asking the agent to interpret a free reply (moves parsing to the LLM tier); a
+One question per Linear team or Beads directory without a saved mapping, kept in a separate
+list shaped like handoff questions so the command asks them with the same tool. Its text
+says the mapping is proposed from the order of the scope's own states, shows a stage-to-state
+table of the nine stages (D11), numbers every offered state, and explains the edit through
+"Other". Its options are "Use this mapping" (`proposed`), "Customize" (`customize`), "Leave
+unchanged" (`none`, saves an empty mapping) and "Later" (null). Code parses and validates the
+answer; the agent passes it verbatim. The command asks at most four questions per round.
+_Alternatives_: asking the agent to interpret a free reply (moves parsing to the LLM tier); a
 skeleton written into the file for the person to edit (the definition asks for a question).
 
 ### D7. State mapping mode saves the answer
 
 `--apply --state-mapping <id>=<answer>` (repeatable, with `--json`) runs nothing else. The id
-is `state-mapping:<source>:<scope>:<digest>`, the digest a short hash of the offered state
-names in order; the mode reads the states again and rejects a stale answer, so a number always
-means the state the person saw. It reads the configuration file as raw JSON, sets only that
-scope's entry, validates the result with the strict loader, and replaces the file atomically
-(temporary file and rename), writing JSON with four-space indentation and keeping key order.
+is `state-mapping:<source>:<scope>:<digest>` (plus `:<stage>` for a stage question), the digest
+a short hash of the offered state names in order; the mode reads the states again, recomputes
+the proposal and rejects a stale answer, so a number always means the state the person saw.
+An answer is `proposed`, `none`, `customize` (saves nothing, adds the stage questions to the
+report) or `<stage>=<number|state name|none>` pairs applied on top of the proposal. It reads
+the configuration file as raw JSON, sets only that scope's entry, validates the result with
+the strict loader, and replaces the file atomically (temporary file and rename), writing JSON
+with four-space indentation and keeping key order.
 _Alternative_: route it through answer mode. Rejected: answer values are comma-separated
-labels, and a mapping answer is text with its own syntax.
+labels, and a mapping answer has its own syntax.
 
 ### D8. Scopes the bootstrap asks about
 
@@ -135,14 +135,47 @@ add every status named in `sources.beads.states`. Without it, a task mapped to `
 custom status would vanish from the plugin, which would then be deciding by state. Linear needs
 nothing: its listings drop only finished states, which a mapping cannot name.
 
+### D11. The proposed mapping
+
+`TrackerState` gains `phase`: `unstarted`, `started` or null (Linear type unstarted or started,
+otherwise null; Beads category active is unstarted, wip is started, otherwise null). Over the
+offered states in tracker order: `grill-me` and `proposal` take the first unstarted state;
+`implement` the first started state; `verify`, `code-review`, `qa`, `external-review`,
+`wrap-up` and `ready-to-merge` the last started state. A stage whose phase has no state is
+left out. DOT gives Todo, Todo, In Progress and In Review six times. The proposal is code,
+deterministic, uses only phase and order, and is recomputed from fresh states, never stored in
+an id.
+
+### D12. Customize
+
+Answering `customize` saves nothing and makes the mode's report carry nine stage questions for
+the scope, in pipeline order, with id `state-mapping:<source>:<scope>:<digest>:<stage>`. Each
+asks `"When a <scope label> task enters <stage>, move it to which state?"`, names the proposed
+state and numbers every offered state. Options (at most four, none null): the proposed state,
+its neighbours in tracker order as many as fit, then "Leave unchanged" (`none`); with no
+proposed state, the first offered states. The command asks them in rounds of four, then runs
+the mode once with all answers. The mode saves a customized scope only when it receives
+answers for its stage questions; an unanswered stage takes the proposed state and the report
+says so. A stale digest rejects the scope.
+
+## Deviations
+
+Task 8.1 (QA on real trackers) found the free-text question of the first design (D6, D7, A2)
+unintelligible: the person answered "No entiendo". The human decided on 2026-12-12 in the
+Plannotator Inbox for a proposed mapping accepted with one click, a Customize choice leading to
+one question per stage, and the states and stages shown in every question. D6 and D7 are
+revised, D11 and D12 added, tasks group 9 added. The one-round rule now has an exception for
+the mapping round (rounds of four, one run with all answers).
+
 ## Assumptions
 
 Made without a human (AFK proposal preparation); each is open to review.
 
 - A1. The bootstrap is `--bootstrap-labels`: the definition's `--bootstrap` names the
   existing flag.
-- A2. The mapping questions use a free-text answer with a fixed syntax (D6), an exception to
-  "free text is dropped" that applies only to them.
+- A2. (Revised, see Deviations.) The mapping questions accept free text through "Other" only
+  as an edit of the proposal (D6), an exception to "free text is dropped" that applies only to
+  them; the main answer is a choice.
 - A3. Saving the mapping is a separate mode that needs `--apply` (D7); `--bootstrap-labels`
   itself still saves nothing and still rejects `--apply`.
 - A4. Only scopes without a saved mapping are asked; an empty mapping marks a scope as asked.
@@ -170,6 +203,20 @@ Made without a human (AFK proposal preparation); each is open to review.
 - A24. State mapping mode: saved stages are written in pipeline order and a new team key goes last.
 - A25. State mapping mode: a malformed or foreign question id is rejected in the report (exit 3), while a malformed `--state-mapping` value or a repeated id is a usage error (exit 1); one rejected answer does not stop the others; the mode takes no run lock.
 
+- A26. A stage question left unanswered takes the proposed state, and the report says so.
+- A27. State names in an answer are matched case-insensitively against the offered states.
+- A28. Stage questions use the stage name as header (at most 12 characters, as the scope question's header rule).
+- A29. The proposal uses only phase and order, never state names.
+- A30. Among the built-in Beads statuses only `open` is unstarted and `in_progress` started;
+  blocked, hooked, deferred and pinned have no phase. Custom statuses follow their category.
+- A31. The digest covers each offered state's name and phase, so a phase change makes an answer
+  stale.
+- A32. A scope that offers no state is not asked; a `customize` answer for one is rejected.
+- A33. Stage answers given in the same run as an answer to their scope's own question are
+  rejected; the scope's answer is applied.
+- A34. A `customize` answer is recorded with the status `asked`; one bad stage answer rejects
+  its whole scope; stage question headers are the stage label, shortened to fit 12 characters.
+
 ## Risks / Trade-offs
 
 - [The plugin rewrites `config.json`] → A file kept in a dotfiles manager drifts from its
@@ -179,8 +226,8 @@ Made without a human (AFK proposal preparation); each is open to review.
   changes; the bootstrap warns and the README recommends turning it off.
 - [A state renamed in Linear] → Every write for that stage becomes a notice until the person
   updates the mapping.
-- [The free-text exception] → A mistyped answer saves nothing and is reported rejected; the
-  person runs the bootstrap again.
+- [The free-text exception] → Free text is only an edit of the proposal; a mistyped one saves
+  nothing and is reported rejected, and the person runs the bootstrap again.
 - [Size] → The change touches the trackers, the transition, the return, triage, selection,
   the bootstrap, a new mode and the command. The bootstrap and its mode (D6 to D9) could ship
   separately after the writes (D1 to D5, D10), with mappings written by hand meanwhile.
