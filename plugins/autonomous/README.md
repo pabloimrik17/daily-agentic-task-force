@@ -322,7 +322,7 @@ For `/autonomous:run --apply --state-mapping <id>=<answer>... [--json]`:
 
 | Code | Outcome                                                                                                               |
 | ---- | --------------------------------------------------------------------------------------------------------------------- |
-| 0    | Every answer was saved                                                                                                |
+| 0    | Every answer was saved or led to follow-up stage questions                                                            |
 | 3    | An answer was rejected or failed to save, or the configuration could not be loaded; the other answers are still saved |
 | 1    | Invalid arguments (a malformed `--state-mapping` value or a repeated id included) or a failure of the runner itself   |
 
@@ -3979,10 +3979,22 @@ text report ends with a `mapping questions: <JSON>` line.
 - A scope with a saved mapping, an empty one included, is not asked.
 - At most four questions are asked per bootstrap; the rest are asked at a later
   bootstrap.
-- The question numbers the states. The answer is `<stage>=<number>` pairs
-  separated by spaces, for example `implement=1 code-review=2`, typed through
-  Other. A stage left out is left unchanged. The option "Leave unchanged"
-  saves `{}` and `Later` saves nothing.
+- The question proposes a mapping, computed from the order of the scope's own
+  states and recomputed when the answer arrives: the first not-started state for
+  `grill-me` and `proposal`, the first started state for `implement`, and the
+  last started state for the other stages. A stage whose phase has no state is
+  left unchanged. The question shows a table of the nine stages with their
+  proposed states and a numbered list of every state the scope offers.
+- Its options are `Use this mapping` (saves the proposal), `Customize` (see
+  below), `Leave unchanged` (saves `{}`) and `Later` (saves nothing). Typed
+  through Other, the answer edits the proposal: `<stage>=<number or state name>`
+  pairs separated by spaces, or `<stage>=none` to leave a stage unchanged, for
+  example `implement=3 qa=none`. A stage not named keeps the proposed state.
+- `Customize` saves nothing. The state mapping mode then reports one question
+  per stage for that scope, nine in pipeline order. Each shows the proposed
+  state and the numbered list, and offers up to four options: the proposed
+  state, its neighbours in tracker order, and `Leave unchanged`. Other takes a
+  number, a state name or `none`.
 - A team whose states cannot be read makes Linear not evaluable, naming the
   command (exit 3); Beads and GitHub are still processed. A failed read of Git
   automation does the same.
@@ -3998,14 +4010,20 @@ when they changed since the question was asked, and rewrites the one entry of
 the configuration file, validating before it replaces the file. Saved stages are
 written in pipeline order, and a new team key goes last.
 
-`<id>` is the question's id, and the answer is the typed text or `none`. A
-malformed or foreign id is rejected in the report (exit 3), while a malformed
+`<id>` is the question's id, and the answer is `proposed`, `customize`,
+`none` or the typed text. The answers to the stage questions of a scope come in
+the same run, each under its stage question's id (the scope's id and `:<stage>`),
+and the scope is saved only when it receives them: a stage left unanswered takes
+the proposed state, which the report states. A malformed or foreign id is rejected in the report (exit 3), while a malformed
 `--state-mapping` value or a repeated id is a usage error (exit 1). One
 rejected answer does not stop the others. The exit codes are in
 [Exit codes](#exit-codes).
 
-The command asks the questions in one round and passes only the answers the
-user gave; see [`commands/run.md`](commands/run.md).
+When an answer is `customize`, the report carries `mappingQuestions` (a
+`mapping questions: <JSON>` line in the text report) and exits 0. The command
+asks the bootstrap's questions in one round and the stage questions in rounds of
+four, then runs the mode once with every stage answer. It passes only the answers
+the user gave; see [`commands/run.md`](commands/run.md).
 
 ### Linear's Git automation
 
