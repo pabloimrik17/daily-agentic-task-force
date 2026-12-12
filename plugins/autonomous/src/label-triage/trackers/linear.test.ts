@@ -917,13 +917,13 @@ describe("linearTracker", () => {
             expect(result).toEqual({
                 ok: true,
                 value: [
-                    { name: "Backlog", finished: false },
-                    { name: "Todo", finished: false },
-                    { name: "In Progress", finished: false },
-                    { name: "Done", finished: true },
-                    { name: "Canceled", finished: true },
-                    { name: "Duplicate", finished: true },
-                    { name: "In Review", finished: false },
+                    { name: "Backlog", finished: false, phase: null },
+                    { name: "Todo", finished: false, phase: "unstarted" },
+                    { name: "In Progress", finished: false, phase: "started" },
+                    { name: "Done", finished: true, phase: null },
+                    { name: "Canceled", finished: true, phase: null },
+                    { name: "Duplicate", finished: true, phase: null },
+                    { name: "In Review", finished: false, phase: "started" },
                 ],
             });
         });
@@ -938,7 +938,10 @@ describe("linearTracker", () => {
             }));
             const result = await linearTracker(exec, CONFIG).readStates("DOT");
 
-            expect(result).toEqual({ ok: true, value: [{ name: "Duplicate", finished: true }] });
+            expect(result).toEqual({
+                ok: true,
+                value: [{ name: "Duplicate", finished: true, phase: "unstarted" }],
+            });
         });
 
         it("State the team lacks: refuses a key no team has, naming the command", async () => {

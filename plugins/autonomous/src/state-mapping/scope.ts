@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto";
 
 import type { AutonomousConfig, Source, StageMapping } from "../config.ts";
+import { isStageLabel, type StageLabel } from "../label-contract/contract.ts";
 import type { TrackerState } from "../label-triage/trackers/tracker.ts";
 
 export type MappedSource = Extract<Source, "linear" | "beads">;
@@ -16,6 +17,7 @@ export interface MappingId {
     source: MappedSource;
     scope: string;
     digest: string;
+    stage: StageLabel | null; // set on a stage question's id
 }
 
 export function isMappedSource(source: string): source is MappedSource {
@@ -27,26 +29,38 @@ export function offeredStates(states: readonly TrackerState[]): string[] {
     return states.filter((state) => !state.finished).map((state) => state.name);
 }
 
-// Any change to the offered names or their order changes it, so a number in an answer
-// always means the state the person saw.
-export function stateDigest(offered: readonly string[]): string {
+// Any change to the offered names, their phases or their order changes it, so a number in an
+// answer always means the state the person saw, and `proposed` saves the table they saw.
+export function stateDigest(states: readonly TrackerState[]): string {
+    const offered = states
+        .filter((state) => !state.finished)
+        .map((state) => `${state.name}\t${state.phase ?? ""}`);
     return createHash("sha256").update(offered.join("\n")).digest("hex").slice(0, DIGEST_LENGTH);
 }
 
-export function mappingId(source: MappedSource, scope: string, offered: readonly string[]): string {
-    return [STATE_MAPPING, source, scope, stateDigest(offered)].join(":");
+export function mappingId(source: MappedSource, scope: string, digest: string): string {
+    return [STATE_MAPPING, source, scope, digest].join(":");
+}
+
+export function stageQuestionId(
+    source: MappedSource,
+    scope: string,
+    digest: string,
+    stage: StageLabel,
+): string {
+    return `${mappingId(source, scope, digest)}:${stage}`;
 }
 
 export function parseMappingId(id: string): MappingId | null {
     const parts = id.split(":");
-    if (parts.length !== 4 || parts[0] !== STATE_MAPPING) {
+    const [prefix, source = "", scope = "", digest = "", stage = null] = parts;
+    if (parts.length > 5 || prefix !== STATE_MAPPING || !isMappedSource(source)) {
         return null;
     }
-    const [, source = "", scope = "", digest = ""] = parts;
-    if (!isMappedSource(source) || scope === "" || digest === "") {
+    if (scope === "" || digest === "" || (stage !== null && !isStageLabel(stage))) {
         return null;
     }
-    return { source, scope, digest };
+    return { source, scope, digest, stage };
 }
 
 export function savedMapping(
@@ -63,6 +77,11 @@ export function savedMapping(
 export function describeMapping(mapping: StageMapping): string {
     const pairs = Object.entries(mapping).map(([stage, state]) => `${stage} → ${state}`);
     return pairs.length === 0 ? "maps no stage" : `maps ${pairs.join(", ")}`;
+}
+
+// How a question's text and header name the scope: the team key, or Beads.
+export function scopeLabel(source: MappedSource, scope: string): string {
+    return source === "beads" ? "Beads" : scope;
 }
 
 // How a report and a question name the scope to the person.

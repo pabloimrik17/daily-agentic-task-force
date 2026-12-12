@@ -242,7 +242,11 @@ function parseTeamStates(key: string): (value: unknown) => TrackerState[] {
         const nodes = array(object(teamNode(value, key).states, path).nodes, `${path}.nodes`);
         return teamStates(nodes, `${path}.nodes`)
             .sort((a, b) => a.position - b.position)
-            .map(({ name, type }) => ({ name, finished: isFinishedState(type, name) }));
+            .map(({ name, type }) => ({
+                name,
+                finished: isFinishedState(type, name),
+                phase: type === "unstarted" || type === "started" ? type : null,
+            }));
     };
 }
 

@@ -18,9 +18,14 @@ export interface TrackerLabel {
     id?: string; // linear: the label's id, which a recolour needs; absent on github and beads
 }
 
+// Where a state stands in the work, read from the tracker's own data: what the proposed mapping
+// is made from (spec state-mapping, "The bootstrap proposes a mapping").
+export type StatePhase = "unstarted" | "started";
+
 export interface TrackerState {
     name: string; // as the tracker spells it: what a state write takes
     finished: boolean; // linear completed, canceled or Duplicate; beads closed or category done
+    phase: StatePhase | null; // linear type unstarted or started; beads category active or wip
 }
 
 export type TrackerResult<T> = { ok: true; value: T } | { ok: false; error: string };

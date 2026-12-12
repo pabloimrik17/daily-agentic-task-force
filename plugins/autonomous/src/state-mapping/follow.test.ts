@@ -16,21 +16,21 @@ import type { Tracker, TrackerResult, TrackerState } from "../label-triage/track
 import { followStage } from "./follow.ts";
 
 const DOT_STATES: TrackerState[] = [
-    { name: "Backlog", finished: false },
-    { name: "Todo", finished: false },
-    { name: "In Progress", finished: false },
-    { name: "In Review", finished: false },
-    { name: "Done", finished: true },
-    { name: "Canceled", finished: true },
-    { name: "Duplicate", finished: true },
+    { name: "Backlog", finished: false, phase: null },
+    { name: "Todo", finished: false, phase: "unstarted" },
+    { name: "In Progress", finished: false, phase: "started" },
+    { name: "In Review", finished: false, phase: "started" },
+    { name: "Done", finished: true, phase: null },
+    { name: "Canceled", finished: true, phase: null },
+    { name: "Duplicate", finished: true, phase: null },
 ];
 
 const BEADS_STATUSES: TrackerState[] = [
-    { name: "open", finished: false },
-    { name: "in_progress", finished: false },
-    { name: "blocked", finished: false },
-    { name: "closed", finished: true },
-    { name: "shipped", finished: true },
+    { name: "open", finished: false, phase: "unstarted" },
+    { name: "in_progress", finished: false, phase: "started" },
+    { name: "blocked", finished: false, phase: null },
+    { name: "closed", finished: true, phase: null },
+    { name: "shipped", finished: true, phase: null },
 ];
 
 function mapped(): AutonomousConfig {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { BeadsConfig } from "../../config.ts";
 import type { Exec, ExecResult } from "../../exec.ts";
+import { proposeMapping } from "../../state-mapping/propose.ts";
 import { beadsTracker } from "./beads.ts";
 import comments from "./fixtures/beads-comments.json";
 import statuses from "./fixtures/beads-statuses.json";
@@ -566,13 +567,13 @@ describe("beadsTracker", () => {
             expect(result).toEqual({
                 ok: true,
                 value: [
-                    { name: "open", finished: false },
-                    { name: "in_progress", finished: false },
-                    { name: "blocked", finished: false },
-                    { name: "deferred", finished: false },
-                    { name: "closed", finished: true },
-                    { name: "pinned", finished: false },
-                    { name: "hooked", finished: false },
+                    { name: "open", finished: false, phase: "unstarted" },
+                    { name: "in_progress", finished: false, phase: "started" },
+                    { name: "blocked", finished: false, phase: null },
+                    { name: "deferred", finished: false, phase: null },
+                    { name: "closed", finished: true, phase: null },
+                    { name: "pinned", finished: false, phase: null },
+                    { name: "hooked", finished: false, phase: null },
                 ],
             });
         });
@@ -580,6 +581,7 @@ describe("beadsTracker", () => {
         it("Custom done status: reads custom statuses, finished when their category is done", async () => {
             const custom = [
                 { name: "in_review", category: "active" },
+                { name: "reviewing", category: "wip" },
                 { name: "shipped", category: "done" },
                 { name: "legacy" },
             ];
@@ -589,11 +591,29 @@ describe("beadsTracker", () => {
             }));
             const result = await beadsTracker(exec, CONFIG).readStates("beads");
 
-            expect(result.ok && result.value.slice(-3)).toEqual([
-                { name: "in_review", finished: false },
-                { name: "shipped", finished: true },
-                { name: "legacy", finished: false },
+            expect(result.ok && result.value.slice(-4)).toEqual([
+                { name: "in_review", finished: false, phase: "unstarted" },
+                { name: "reviewing", finished: false, phase: "started" },
+                { name: "shipped", finished: true, phase: null },
+                { name: "legacy", finished: false, phase: null },
             ]);
+        });
+
+        it("Proposal for Beads: the real statuses propose open, open and in_progress for the rest", async () => {
+            const exec = fakeExec(() => ({ ok: true, stdout: JSON.stringify(statuses) }));
+            const result = await beadsTracker(exec, CONFIG).readStates("beads");
+
+            expect(result.ok && proposeMapping(result.value)).toEqual({
+                "grill-me": "open",
+                proposal: "open",
+                implement: "in_progress",
+                verify: "in_progress",
+                "code-review": "in_progress",
+                qa: "in_progress",
+                "external-review": "in_progress",
+                "wrap-up": "in_progress",
+                "ready-to-merge": "in_progress",
+            });
         });
 
         it("reports a failed read naming its command", async () => {

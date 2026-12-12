@@ -626,7 +626,10 @@ describe("answers to triage questions: the state follows the stage an answer wri
         beads: {
             ...given.beads,
             readStates: () =>
-                Promise.resolve({ ok: true as const, value: [{ name: "open", finished: false }] }),
+                Promise.resolve({
+                    ok: true as const,
+                    value: [{ name: "open", finished: false, phase: "unstarted" as const }],
+                }),
             writeState: (id: string, state: string) => {
                 calls.push(`beads:writeState:${id}:${state}`);
                 return Promise.resolve(

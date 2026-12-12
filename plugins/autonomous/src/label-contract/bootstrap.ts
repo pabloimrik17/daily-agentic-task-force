@@ -4,8 +4,8 @@
 import type { AutonomousConfig, ContractLabel, Source } from "../config.ts";
 import type { Tracker, TrackerLabel, Trackers } from "../label-triage/trackers/tracker.ts";
 import type { HandoffQuestion } from "../runner.ts";
-import { withQuestions } from "../state-mapping/question.ts";
-import { type MappingEntry, readMappings } from "../state-mapping/read.ts";
+import { renderQuestionsLine, withQuestions } from "../state-mapping/question.ts";
+import { type MappingEntry, type ReadScope, readMappings } from "../state-mapping/read.ts";
 import { describeMapping } from "../state-mapping/scope.ts";
 import { COLOURS, LABELS } from "./contract.ts";
 
@@ -50,13 +50,13 @@ export async function bootstrapLabels(
     startedAt: Date,
 ): Promise<BootstrapReport> {
     const sources: BootstrapSource[] = [];
-    const read: MappingEntry[] = [];
+    const read: ReadScope[] = [];
     for (const source of SOURCES) {
         if (config.sources[source].enabled) {
             const labels = await bootstrapSource(trackers[source]);
             const mappings = await readMappings(trackers[source], config);
             sources.push(withStateError(labels, mappings.error));
-            read.push(...mappings.entries);
+            read.push(...mappings.scopes);
         }
     }
     const { entries, questions } = withQuestions(read);
@@ -281,13 +281,10 @@ function renderSaved(entry: MappingEntry): string {
     if (entry.saved !== null) {
         return describeMapping(entry.saved);
     }
+    if (entry.offered.length === 0) {
+        return "no mapping, not asked: no state to offer";
+    }
     return entry.question === null
         ? "no mapping, asked at a later bootstrap"
         : `no mapping, asked as ${entry.question}`;
-}
-
-// Like a run's handoff, the questions travel as the last line, one JSON document the command
-// reads back.
-function renderQuestionsLine(questions: readonly HandoffQuestion[]): string[] {
-    return questions.length === 0 ? [] : [`mapping questions: ${JSON.stringify(questions)}`];
 }

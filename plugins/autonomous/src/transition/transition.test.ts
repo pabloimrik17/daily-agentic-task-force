@@ -4671,9 +4671,9 @@ describe("transition receipt: The transition waits for the persistence receipt, 
 
 // Spec state-mapping: the state follows a forward transition once its labels are read back.
 const DOT_STATES = [
-    { name: "In Progress", finished: false },
-    { name: "In Review", finished: false },
-    { name: "Done", finished: true },
+    { name: "In Progress", finished: false, phase: "started" as const },
+    { name: "In Review", finished: false, phase: "started" as const },
+    { name: "Done", finished: true, phase: null },
 ];
 
 function mappingDot(): AutonomousConfig {

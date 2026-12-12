@@ -1547,7 +1547,10 @@ describe("label triage: the state follows a stage it writes", () => {
             linear: {
                 ...given.linear,
                 readStates: () =>
-                    Promise.resolve({ ok: true, value: [{ name: "Todo", finished: false }] }),
+                    Promise.resolve({
+                        ok: true,
+                        value: [{ name: "Todo", finished: false, phase: "unstarted" }],
+                    }),
                 writeState: (id: string, state: string) => {
                     calls.push(`linear:writeState:${id}:${state}`);
                     return Promise.resolve(

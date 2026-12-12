@@ -4,12 +4,14 @@
 
 import type { AutonomousConfig, StageMapping } from "../config.ts";
 import type { Tracker, TrackerResult } from "../label-triage/trackers/tracker.ts";
+import { proposeMapping } from "./propose.ts";
 import {
     isMappedSource,
     type MappedSource,
     offeredStates,
     savedMapping,
     scopeName,
+    stateDigest,
 } from "./scope.ts";
 
 export interface MappingEntry {
@@ -22,9 +24,17 @@ export interface MappingEntry {
     question: string | null; // the id of its mapping question
 }
 
+// The proposal and digest go into the scope's question only, never into the report (both are
+// computed again when the answer comes).
+export interface ReadScope {
+    entry: MappingEntry;
+    proposal: StageMapping;
+    digest: string;
+}
+
 // `error` names every failed read; it makes the source not evaluable (assumption A8).
 export interface MappingRead {
-    entries: MappingEntry[];
+    scopes: ReadScope[];
     error: string | null;
 }
 
@@ -34,20 +44,20 @@ export async function readMappings(
 ): Promise<MappingRead> {
     const source = tracker.source;
     if (!isMappedSource(source)) {
-        return { entries: [], error: null };
+        return { scopes: [], error: null };
     }
-    const scopes = await tracker.listStateScopes();
-    if (!scopes.ok) {
-        return { entries: [], error: scopes.error };
+    const listed = await tracker.listStateScopes();
+    if (!listed.ok) {
+        return { scopes: [], error: listed.error };
     }
-    const entries: MappingEntry[] = [];
+    const scopes: ReadScope[] = [];
     const errors: string[] = [];
-    for (const scope of scopes.value) {
+    for (const scope of listed.value) {
         const read = await readEntry(tracker, config, source, scope);
-        entries.push(...(read.entry === null ? [] : [read.entry]));
+        scopes.push(...(read.scope === null ? [] : [read.scope]));
         errors.push(...(read.error === null ? [] : [read.error]));
     }
-    return { entries, error: errors.length === 0 ? null : errors.join("; ") };
+    return { scopes, error: errors.length === 0 ? null : errors.join("; ") };
 }
 
 // A team whose Git automation cannot be read still shows its states and saved mapping.
@@ -56,10 +66,10 @@ async function readEntry(
     config: AutonomousConfig,
     source: MappedSource,
     scope: string,
-): Promise<{ entry: MappingEntry | null; error: string | null }> {
+): Promise<{ scope: ReadScope | null; error: string | null }> {
     const states = await tracker.readStates(scope);
     if (!states.ok) {
-        return { entry: null, error: states.error };
+        return { scope: null, error: states.error };
     }
     const name = scopeName(config, source, scope);
     const saved = savedMapping(config, source, scope);
@@ -74,7 +84,10 @@ async function readEntry(
         warning: warning.ok ? warning.value : null,
         question: null,
     };
-    return { entry, error: warning.ok ? null : warning.error };
+    return {
+        scope: { entry, proposal: proposeMapping(states.value), digest: stateDigest(states.value) },
+        error: warning.ok ? null : warning.error,
+    };
 }
 
 // Beads has no Git automation, so its read is always empty.

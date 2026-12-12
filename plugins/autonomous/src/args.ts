@@ -16,7 +16,8 @@ export interface Answer {
     values: string[];
 }
 
-// One answer to a mapping question of the label bootstrap: its id and the text kept, verbatim.
+// One answer to a mapping question of the label bootstrap, or to one of its stage questions: its
+// id and the text kept, verbatim.
 export interface MappingAnswer {
     id: string;
     answer: string;
@@ -242,7 +243,7 @@ function readAnswer(args: RunArgs, value: string | undefined): string | null {
     return null;
 }
 
-// Split at the first `=`: the answer itself holds `<stage>=<number>` pairs.
+// Split at the first `=`: the answer itself holds `<stage>=<value>` pairs.
 function readStateMapping(args: RunArgs, value: string | undefined): string | null {
     if (value === undefined || value.startsWith("--")) {
         return MAPPING_SHAPE;

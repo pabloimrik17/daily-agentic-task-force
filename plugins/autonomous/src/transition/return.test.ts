@@ -445,8 +445,8 @@ describe("Return mode: the state follows the return", () => {
                     Promise.resolve({
                         ok: true,
                         value: [
-                            { name: "open", finished: false },
-                            { name: "closed", finished: true },
+                            { name: "open", finished: false, phase: "unstarted" },
+                            { name: "closed", finished: true, phase: null },
                         ],
                     }),
                 writeState: (id: string, state: string) => {

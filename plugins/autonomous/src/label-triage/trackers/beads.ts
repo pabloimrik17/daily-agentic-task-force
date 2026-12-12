@@ -15,7 +15,14 @@ import {
     stringArray,
 } from "../../validate.ts";
 import { commentBodies, run, runJson } from "./cli-json.ts";
-import type { Tracker, TrackerLabel, TrackerResult, TrackerState, TrackerTask } from "./tracker.ts";
+import type {
+    StatePhase,
+    Tracker,
+    TrackerLabel,
+    TrackerResult,
+    TrackerState,
+    TrackerTask,
+} from "./tracker.ts";
 
 // A status the mapping names keeps its tasks visible: dropping them would make the state decide.
 export function listedStatuses(config: BeadsConfig, base: string[] = []): string[] {
@@ -63,6 +70,24 @@ function parseComments(value: unknown): string[] {
     return commentBodies(array(value, "$"), "$", { body: "text", createdAt: "created_at" });
 }
 
+// Among the built-in statuses only open and in_progress carry a phase: blocked and hooked share
+// in_progress's category, yet a stage is never meant to move a task to them. A custom status takes
+// its category's.
+const BUILT_IN_PHASES: Readonly<Record<string, StatePhase>> = {
+    open: "unstarted",
+    in_progress: "started",
+};
+const CATEGORY_PHASES: Readonly<Record<string, StatePhase>> = {
+    active: "unstarted",
+    wip: "started",
+};
+
+function phaseOf(key: string, name: string, category: string | undefined): StatePhase | null {
+    const phase =
+        key === "built_in_statuses" ? BUILT_IN_PHASES[name] : CATEGORY_PHASES[category ?? ""];
+    return phase ?? null;
+}
+
 // Built-in and custom statuses come as separate lists of {name, category}; a legacy custom status
 // has no category. Only closed and the done category are finished.
 function parseStatuses(value: unknown): TrackerState[] {
@@ -76,7 +101,11 @@ function parseStatuses(value: unknown): TrackerState[] {
                 const entry = object(item, path);
                 const name = string(entry, "name", path);
                 const category = optional(entry, "category", path, string);
-                return { name, finished: name === "closed" || category === "done" };
+                return {
+                    name,
+                    finished: name === "closed" || category === "done",
+                    phase: phaseOf(key, name, category),
+                };
             }),
         );
 }

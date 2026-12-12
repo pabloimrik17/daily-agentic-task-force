@@ -15,7 +15,7 @@ import type {
     Trackers,
     TrackerState,
 } from "../label-triage/trackers/tracker.ts";
-import { mappingId } from "../state-mapping/scope.ts";
+import { mappingId, stateDigest } from "../state-mapping/scope.ts";
 import { bootstrapLabels, renderBootstrapJson, renderBootstrapText } from "./bootstrap.ts";
 
 const STARTED = new Date("2026-09-26T10:00:00.000Z");
@@ -988,10 +988,19 @@ describe("renderBootstrapJson", () => {
     });
 });
 
+// The phases the trackers read for these names; any other name has none.
+const PHASES: Readonly<Record<string, TrackerState["phase"]>> = {
+    Todo: "unstarted",
+    "In Progress": "started",
+    "In Review": "started",
+    Doing: "started",
+    open: "unstarted",
+    in_progress: "started",
+};
 const open = (...names: string[]): TrackerState[] =>
-    names.map((name) => ({ name, finished: false }));
+    names.map((name) => ({ name, finished: false, phase: PHASES[name] ?? null }));
 const finished = (...names: string[]): TrackerState[] =>
-    names.map((name) => ({ name, finished: true }));
+    names.map((name) => ({ name, finished: true, phase: null }));
 
 const DOT_STATES: TrackerState[] = [
     ...open("Backlog", "Todo", "In Progress", "In Review"),
@@ -1132,12 +1141,29 @@ describe("The bootstrap asks for a missing mapping", () => {
             STARTED,
         );
         expect(report.mappingQuestions?.map((question) => question.id)).toEqual([
-            mappingId("linear", "MON", ["Triage", "Todo", "Doing"]),
+            mappingId("linear", "MON", stateDigest(MON_STATES)),
         ]);
         expect(report.mappings?.find((entry) => entry.scope === "DOT")).toMatchObject({
             saved: DOT_MAPPING,
             question: null,
         });
+    });
+
+    it("asks nothing about a scope that offers no state", async () => {
+        const linear = fake("linear", {
+            stateScopes: { ok: true, value: ["OPS"] },
+            states: { OPS: { ok: true, value: finished("Done") } },
+        });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear }),
+            config({ beads: false, github: false }),
+            STARTED,
+        );
+        expect(report.mappingQuestions).toEqual([]);
+        expect(report.mappings).toMatchObject([{ scope: "OPS", offered: [], question: null }]);
+        expect(renderBootstrapText(report)).toContain(
+            "  Linear team OPS: offers no state; no mapping, not asked: no state to offer",
+        );
     });
 
     it("asks nothing about a scope whose saved mapping is empty", async () => {
@@ -1179,25 +1205,55 @@ describe("What a mapping question holds", () => {
         );
         const [question] = report.mappingQuestions ?? [];
         expect(question).toMatchObject({
-            id: mappingId("linear", "DOT", DOT_OFFERED),
+            id: mappingId("linear", "DOT", stateDigest(DOT_STATES)),
             step: "state-mapping",
             header: "DOT states",
             options: [
+                { label: "Use this mapping", value: "proposed" },
+                { label: "Customize", value: "customize" },
                 { label: "Leave unchanged", value: "none" },
                 { label: "Later", value: null },
             ],
             multiSelect: false,
         });
         expect(question?.id).toMatch(/^state-mapping:linear:DOT:[0-9a-f]{10}$/);
-        const text = question?.question ?? "";
-        for (const part of [
-            "Linear team DOT",
-            "1 Backlog, 2 Todo, 3 In Progress, 4 In Review.",
-            "grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge",
-            "<stage>=<number> pairs separated by spaces",
-        ]) {
-            expect(text).toContain(part);
-        }
+        expect(question?.question.split("\n")).toEqual([
+            "Proposed from the order of Linear team DOT's own states:",
+            "",
+            "Stage            →  State",
+            "grill-me         →  Todo",
+            "proposal         →  Todo",
+            "implement        →  In Progress",
+            "verify           →  In Review",
+            "code-review      →  In Review",
+            "qa               →  In Review",
+            "external-review  →  In Review",
+            "wrap-up          →  In Review",
+            "ready-to-merge   →  In Review",
+            "",
+            "DOT states: 1 Backlog · 2 Todo · 3 In Progress · 4 In Review",
+            "",
+            "To edit it, type through Other <stage>=<number or state name> pairs separated by spaces, or <stage>=none to leave a stage unchanged, for example implement=3 qa=none; a stage not named keeps the proposed state.",
+        ]);
+    });
+
+    it("shows a stage with no state of its phase as unchanged", async () => {
+        const linear = fake("linear", {
+            stateScopes: { ok: true, value: ["OPS"] },
+            states: { OPS: { ok: true, value: open("Triage", "Doing") } },
+        });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear }),
+            config({ beads: false, github: false }),
+            STARTED,
+        );
+        const lines = report.mappingQuestions?.[0]?.question.split("\n") ?? [];
+        expect(lines.slice(3, 6)).toEqual([
+            "grill-me         →  unchanged",
+            "proposal         →  unchanged",
+            "implement        →  Doing",
+        ]);
+        expect(lines).toContain("OPS states: 1 Triage · 2 Doing");
     });
 
     it("keeps the header within 12 characters", async () => {
@@ -1267,7 +1323,7 @@ describe("Mapping section", () => {
             STARTED,
         );
         const document = JSON.parse(renderBootstrapJson(report)) as typeof report;
-        const monId = mappingId("linear", "MON", ["Triage", "Todo", "Doing"]);
+        const monId = mappingId("linear", "MON", stateDigest(MON_STATES));
         expect(document.mappings).toEqual([
             {
                 source: "linear",
@@ -1299,7 +1355,7 @@ describe("Mapping section", () => {
             STARTED,
         );
         const lines = renderBootstrapText(report).split("\n");
-        const monId = mappingId("linear", "MON", ["Triage", "Todo", "Doing"]);
+        const monId = mappingId("linear", "MON", stateDigest(MON_STATES));
         expect(lines.slice(3)).toEqual([
             "  Linear team DOT: offers Backlog, Todo, In Progress, In Review; maps implement → In Progress, code-review → In Review",
             `  warning: ${report.mappings?.[0]?.warning ?? ""}`,
