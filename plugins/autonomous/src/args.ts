@@ -16,6 +16,12 @@ export interface Answer {
     values: string[];
 }
 
+// One answer to a mapping question of the label bootstrap: its id and the text kept, verbatim.
+export interface MappingAnswer {
+    id: string;
+    answer: string;
+}
+
 export type CloseAs = "done" | "cancelled";
 
 const CLOSE_AS: readonly CloseAs[] = ["done", "cancelled"];
@@ -50,6 +56,7 @@ export interface RunArgs {
     updateCheck: boolean; // combinable with --apply, --json and --accept-hold
     acceptHold: string[] | undefined; // hold ids; only with --update-check --apply
     restartLoop: boolean; // combinable with --apply, --force, --json, --task and the loop limits
+    stateMappings?: MappingAnswer[] | undefined; // only with --apply and --json
     // Optional, so the argument sets built before return and close mode existed stay whole.
     return?: AttemptId | undefined;
     close?: AttemptId | undefined;
@@ -66,6 +73,7 @@ export const USAGE = [
     "       /autonomous:run --bootstrap-labels [--json]",
     "       /autonomous:run --triage-questions [--task <source>:<id>] [--json]",
     "       /autonomous:run --apply --answer <id>=<value>[,<value>]... [--json]",
+    "       /autonomous:run --apply --state-mapping <id>=<answer> [--state-mapping <id>=<answer>]... [--json]",
     "       /autonomous:run --task <source>:<id> [--stage <stage>] [--force] [--json] [--apply] [--no-handoff] [--session-manager <rex|aoe>]",
     "       /autonomous:run --apply --discard <attempt-id|source:id> [--release-workspace] [--json]",
     "       /autonomous:run --apply --transition <source>:<task> [--from <stage>] [--json]",
@@ -87,6 +95,7 @@ export const USAGE = [
 const ACCOUNT_REMOVED =
     "--account is no longer accepted: the run evaluates the account Claude Code is logged in as";
 const ANSWER_SHAPE = "--answer requires <id>=<value>[,<value>]";
+const MAPPING_SHAPE = "--state-mapping requires <id>=<answer>";
 const ATTEMPT_ID_SHAPE = "<source>:<task>:<stage>:<n>";
 
 const SWITCHES = new Map<string, (args: RunArgs) => void>([
@@ -107,6 +116,7 @@ const SWITCHES = new Map<string, (args: RunArgs) => void>([
 const VALUED = new Map<string, (args: RunArgs, value: string | undefined) => string | null>([
     ["--account", () => ACCOUNT_REMOVED],
     ["--answer", readAnswer],
+    ["--state-mapping", readStateMapping],
     ["--task", readTask],
     ["--stage", readStage],
     ["--discard", readDiscard],
@@ -161,6 +171,7 @@ export function parseArgs(argv: readonly string[]): ParseArgsResult {
         updateCheck: false,
         acceptHold: undefined,
         restartLoop: false,
+        stateMappings: undefined,
         return: undefined,
         close: undefined,
         as: undefined,
@@ -228,6 +239,24 @@ function readAnswer(args: RunArgs, value: string | undefined): string | null {
         return `--answer given more than once for ${parsed.answer.id}`;
     }
     args.answers.push(parsed.answer);
+    return null;
+}
+
+// Split at the first `=`: the answer itself holds `<stage>=<number>` pairs.
+function readStateMapping(args: RunArgs, value: string | undefined): string | null {
+    if (value === undefined || value.startsWith("--")) {
+        return MAPPING_SHAPE;
+    }
+    const equals = value.indexOf("=");
+    if (equals < 1 || equals === value.length - 1) {
+        return MAPPING_SHAPE;
+    }
+    const id = value.slice(0, equals);
+    const given = args.stateMappings ?? [];
+    if (given.some((mapping) => mapping.id === id)) {
+        return `--state-mapping given more than once for ${id}`;
+    }
+    args.stateMappings = [...given, { id, answer: value.slice(equals + 1) }];
     return null;
 }
 
@@ -466,6 +495,7 @@ function readDiscard(args: RunArgs, value: string | undefined): string | null {
 }
 
 const answering = (args: RunArgs) => args.answers.length > 0;
+const mapping = (args: RunArgs) => args.stateMappings !== undefined;
 const transitioning = (args: RunArgs) => args.transition !== undefined;
 const persisting = (args: RunArgs) => args.persist !== undefined;
 const pullRequesting = (args: RunArgs) => args.pullRequest !== undefined;
@@ -488,6 +518,7 @@ const runFlags = (args: RunArgs) =>
         args.noHandoff,
         args.bootstrapLabels,
         answering(args),
+        mapping(args),
         args.stage !== undefined,
         args.discard !== undefined,
         args.releaseWorkspace,
@@ -562,9 +593,25 @@ const otherModes = (args: RunArgs, ...modes: ((args: RunArgs) => boolean)[]) =>
         qaCommenting,
         returning,
         closing,
+        mapping,
     ]
         .filter((mode) => !modes.includes(mode))
         .some((mode) => mode(args));
+
+// Every flag other than --apply and --json, for state mapping mode.
+const otherThanMapping = (args: RunArgs) =>
+    [
+        otherFlags(args),
+        otherModes(args, mapping),
+        args.title !== undefined,
+        args.loop,
+        args.notices !== undefined,
+        limited(args),
+        updating(args),
+        args.restartLoop,
+        args.triageQuestions,
+        args.stopLoop,
+    ].some(Boolean);
 
 // Flag combinations that are usage errors, checked in order.
 const COMBINATIONS: readonly (readonly [(args: RunArgs) => boolean, string])[] = [
@@ -591,6 +638,11 @@ const COMBINATIONS: readonly (readonly [(args: RunArgs) => boolean, string])[] =
     [
         (args) => answering(args) && (forcing(args) || args.sessionManager !== undefined),
         "--answer can only be combined with --apply and --json",
+    ],
+    [(args) => mapping(args) && !args.apply, "--state-mapping requires --apply"],
+    [
+        (args) => mapping(args) && otherThanMapping(args),
+        "--state-mapping can only be combined with --apply and --json",
     ],
     [(args) => args.stage !== undefined && args.task === undefined, "--stage requires --task"],
     [

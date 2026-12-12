@@ -1,0 +1,92 @@
+// The bootstrap's read of every mapping scope (spec state-mapping, "The bootstrap reads the
+// states of each scope"): its offered states, its saved mapping and, for a Linear team with
+// one, its Git automation (design D8, D9).
+
+import type { AutonomousConfig, StageMapping } from "../config.ts";
+import type { Tracker, TrackerResult } from "../label-triage/trackers/tracker.ts";
+import {
+    isMappedSource,
+    type MappedSource,
+    offeredStates,
+    savedMapping,
+    scopeName,
+} from "./scope.ts";
+
+export interface MappingEntry {
+    source: MappedSource;
+    scope: string; // linear the team key, beads "beads"
+    name: string; // how the report names the scope
+    offered: string[];
+    saved: StageMapping | null; // null: never asked; {} maps no stage
+    warning: string | null;
+    question: string | null; // the id of its mapping question
+}
+
+// `error` names every failed read; it makes the source not evaluable (assumption A8).
+export interface MappingRead {
+    entries: MappingEntry[];
+    error: string | null;
+}
+
+export async function readMappings(
+    tracker: Tracker,
+    config: AutonomousConfig,
+): Promise<MappingRead> {
+    const source = tracker.source;
+    if (!isMappedSource(source)) {
+        return { entries: [], error: null };
+    }
+    const scopes = await tracker.listStateScopes();
+    if (!scopes.ok) {
+        return { entries: [], error: scopes.error };
+    }
+    const entries: MappingEntry[] = [];
+    const errors: string[] = [];
+    for (const scope of scopes.value) {
+        const read = await readEntry(tracker, config, source, scope);
+        entries.push(...(read.entry === null ? [] : [read.entry]));
+        errors.push(...(read.error === null ? [] : [read.error]));
+    }
+    return { entries, error: errors.length === 0 ? null : errors.join("; ") };
+}
+
+// A team whose Git automation cannot be read still shows its states and saved mapping.
+async function readEntry(
+    tracker: Tracker,
+    config: AutonomousConfig,
+    source: MappedSource,
+    scope: string,
+): Promise<{ entry: MappingEntry | null; error: string | null }> {
+    const states = await tracker.readStates(scope);
+    if (!states.ok) {
+        return { entry: null, error: states.error };
+    }
+    const name = scopeName(config, source, scope);
+    const saved = savedMapping(config, source, scope);
+    const warning: TrackerResult<string | null> =
+        saved === null ? { ok: true, value: null } : await automationWarning(tracker, scope, name);
+    const entry = {
+        source,
+        scope,
+        name,
+        offered: offeredStates(states.value),
+        saved,
+        warning: warning.ok ? warning.value : null,
+        question: null,
+    };
+    return { entry, error: warning.ok ? null : warning.error };
+}
+
+// Beads has no Git automation, so its read is always empty.
+async function automationWarning(
+    tracker: Tracker,
+    scope: string,
+    name: string,
+): Promise<TrackerResult<string | null>> {
+    const moved = await tracker.readGitAutomation(scope);
+    if (!moved.ok || moved.value.length === 0) {
+        return moved.ok ? { ok: true, value: null } : moved;
+    }
+    const warning = `${name}'s Git automation also moves its issues (to ${moved.value.join(", ")}), so the state can disagree with the stage label until the next stage change; turn it off in Linear`;
+    return { ok: true, value: warning };
+}

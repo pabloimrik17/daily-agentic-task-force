@@ -47,9 +47,11 @@ import type {
     Tracker,
     TrackerLabel,
     TrackerResult,
+    TrackerState,
     TrackerTask,
     Trackers,
 } from "./label-triage/trackers/tracker.ts";
+import { mappingId } from "./state-mapping/scope.ts";
 import {
     type AttemptOptions,
     type DocumentScript,
@@ -503,6 +505,19 @@ describe("main --bootstrap-labels", () => {
         expect(await main(["--bootstrap-labels"], d)).toBe(3);
         expect(calls.steps).toBe(0);
         expect(out[0]).toContain("outcome: not-evaluable");
+    });
+
+    it("States unreadable: exits 3 naming the command", async () => {
+        const error = "linear api teams --variable key=MON: Linear CLI is not authenticated";
+        const tracker: Tracker = {
+            ...linear(everyLabel()),
+            listStateScopes: () => Promise.resolve({ ok: true, value: ["MON"] }),
+            readStates: () => Promise.resolve({ ok: false, error }),
+        };
+        const { d, out, calls } = bootstrapDeps(tracker);
+        expect(await main(["--bootstrap-labels"], d)).toBe(3);
+        expect(calls.steps).toBe(0);
+        expect(out[0]).toContain(`  linear    not evaluable — ${error}`);
     });
 
     it("exits 3 and reports the label as failed when a label cannot be created", async () => {
@@ -3561,6 +3576,211 @@ describe("main update check", () => {
             const lines = readFileSync(join(stateDir, "loop.log"), "utf8").split("\n");
             expect(lines).toContain(JSON.stringify({ ran: false, reason: error }));
             expect(claude.calls).toEqual([]);
+        });
+    });
+});
+
+describe("main --state-mapping", () => {
+    const dir = mkdtempSync(join(tmpdir(), "autonomous-state-mapping-"));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+    const DOT_STATES: TrackerState[] = [
+        { name: "Backlog", finished: false },
+        { name: "Todo", finished: false },
+        { name: "In Progress", finished: false },
+        { name: "In Review", finished: false },
+        { name: "Done", finished: true },
+    ];
+    const MON_STATES: TrackerState[] = [
+        { name: "Todo", finished: false },
+        { name: "Doing", finished: false },
+    ];
+    const offered = (states: TrackerState[]) =>
+        states.filter((state) => !state.finished).map((state) => state.name);
+    const DOT_ID = mappingId("linear", "DOT", offered(DOT_STATES));
+    const MON_ID = mappingId("linear", "MON", offered(MON_STATES));
+
+    let file = 0;
+    function configFile(extra: { runner?: object; states?: object } = {}): string {
+        const path = join(dir, `config-${++file}.json`);
+        const content = {
+            schema: CONFIG_SCHEMA,
+            sources: {
+                linear: { enabled: true, ...(extra.states ? { states: extra.states } : {}) },
+                beads: { enabled: false, directory: "~/repo" },
+                github: { enabled: false, repos: [] },
+            },
+            judgement: {
+                model: "claude-sonnet-5",
+                effort: "medium",
+                threshold: 0.95,
+                cap: 25,
+                batch: 20,
+            },
+            selection: { model: "sonnet", effort: "high" },
+            ...(extra.runner ? { runner: extra.runner } : {}),
+        };
+        writeFileSync(path, `${JSON.stringify(content, null, 4)}\n`);
+        return path;
+    }
+
+    function mappingDeps(path: string, states: Record<string, TrackerState[]>) {
+        const unused = () => Promise.reject(new Error("unused"));
+        const linear: Tracker = {
+            source: "linear",
+            labelScopes: ["workspace"],
+            createsLabels: true,
+            listTasks: unused,
+            readTask: unused,
+            addLabel: unused,
+            removeLabel: unused,
+            listLabels: unused,
+            createLabel: unused,
+            recolourLabel: unused,
+            ...inertDocumentMethods,
+            ...inertStateMethods,
+            readStates: (scope) => Promise.resolve({ ok: true, value: states[scope] ?? [] }),
+        };
+        return deps([], {
+            env: { AUTONOMOUS_CONFIG: path, HOME: dir },
+            trackers: (): Trackers => ({ beads: linear, github: linear, linear }),
+        });
+    }
+
+    const saved = (path: string) =>
+        JSON.parse(readFileSync(path, "utf8")) as {
+            sources: { linear: { states?: Record<string, object> } };
+            runner?: object;
+        };
+
+    it("Answer saved", async () => {
+        const path = configFile();
+        const { d, out } = mappingDeps(path, { DOT: DOT_STATES });
+        expect(await main(["--apply", "--state-mapping", `${DOT_ID}=implement=3`], d)).toBe(0);
+        expect(saved(path).sources.linear.states).toEqual({ DOT: { implement: "In Progress" } });
+        expect(out).toEqual([
+            [
+                `state mapping — started ${NOW.toISOString()}`,
+                "outcome: advance",
+                `  configuration file: ${path}`,
+                "  saved     Linear team DOT: maps implement → In Progress",
+            ].join("\n"),
+        ]);
+    });
+
+    it("States changed since the question", async () => {
+        const path = configFile();
+        const before = readFileSync(path, "utf8");
+        const gained = [...DOT_STATES, { name: "Testing", finished: false }];
+        const { d, out } = mappingDeps(path, { DOT: gained });
+        expect(await main(["--apply", "--state-mapping", `${DOT_ID}=implement=3`], d)).toBe(3);
+        expect(readFileSync(path, "utf8")).toBe(before);
+        expect(out[0]).toContain("rejected  Linear team DOT: stale");
+    });
+
+    it("Without apply", async () => {
+        const path = configFile();
+        const { d, err } = mappingDeps(path, { DOT: DOT_STATES });
+        expect(await main(["--state-mapping", `${DOT_ID}=implement=3`], d)).toBe(1);
+        expect(err[0]).toContain("--state-mapping requires --apply");
+        expect(err[0]).toContain("Usage:");
+    });
+
+    it("Unknown number", async () => {
+        const path = configFile();
+        const before = readFileSync(path, "utf8");
+        const { d } = mappingDeps(path, { DOT: DOT_STATES });
+        expect(await main(["--apply", "--state-mapping", `${DOT_ID}=implement=9`], d)).toBe(3);
+        expect(readFileSync(path, "utf8")).toBe(before);
+    });
+
+    it("Other settings kept", async () => {
+        const dot = { implement: "In Progress", "code-review": "In Review" };
+        const path = configFile({
+            runner: { parallel: 3 },
+            states: { DOT: dot },
+        });
+        const { d } = mappingDeps(path, { MON: MON_STATES });
+        expect(await main(["--apply", "--state-mapping", `${MON_ID}=implement=2`], d)).toBe(0);
+        const after = saved(path);
+        expect(after.runner).toEqual({ parallel: 3 });
+        expect(after.sources.linear.states).toEqual({ DOT: dot, MON: { implement: "Doing" } });
+        const text = readFileSync(path, "utf8");
+        expect(Object.keys(JSON.parse(text) as object)).toEqual([
+            "schema",
+            "sources",
+            "judgement",
+            "selection",
+            "runner",
+        ]);
+        expect(text).toContain('"directory": "~/repo"');
+        expect(text).toMatch(/^ {4}"schema"/m);
+        expect(readdirSync(dir).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+    });
+
+    it("saves the Leave unchanged value as a mapping of no stage", async () => {
+        const path = configFile();
+        const { d } = mappingDeps(path, { DOT: DOT_STATES });
+        expect(await main(["--apply", "--state-mapping", `${DOT_ID}=none`], d)).toBe(0);
+        expect(saved(path).sources.linear.states).toEqual({ DOT: {} });
+    });
+
+    it("saves every answer it can and exits 3 when one is rejected", async () => {
+        const path = configFile();
+        const { d, out } = mappingDeps(path, { DOT: DOT_STATES, MON: MON_STATES });
+        const argv = [
+            "--apply",
+            "--json",
+            "--state-mapping",
+            `${DOT_ID}=implement=3`,
+            "--state-mapping",
+            `${MON_ID}=reviewing=1`,
+        ];
+        expect(await main(argv, d)).toBe(3);
+        expect(saved(path).sources.linear.states).toEqual({ DOT: { implement: "In Progress" } });
+        expect(JSON.parse(out[0] as string)).toEqual({
+            schema: "autonomous.state-mapping.v1",
+            startedAt: NOW.toISOString(),
+            outcome: "not-evaluable",
+            file: path,
+            answers: [
+                {
+                    id: DOT_ID,
+                    scope: "Linear team DOT",
+                    status: "saved",
+                    mapping: { implement: "In Progress" },
+                    reason: null,
+                },
+                {
+                    id: MON_ID,
+                    scope: "Linear team MON",
+                    status: "rejected",
+                    mapping: null,
+                    reason: "reviewing is not a stage label",
+                },
+            ],
+        });
+    });
+
+    it("rejects an id that names no mapping scope", async () => {
+        const path = configFile();
+        const { d, out } = mappingDeps(path, { DOT: DOT_STATES });
+        const argv = ["--apply", "--state-mapping", "label-triage:linear:DOT-1:scope=work"];
+        expect(await main(argv, d)).toBe(3);
+        expect(out[0]).toContain(
+            "rejected  label-triage:linear:DOT-1:scope: not a state mapping id",
+        );
+    });
+
+    it("prints the configuration error as one JSON document with --json", async () => {
+        const { d, out } = mappingDeps(join(dir, "absent.json"), {});
+        const argv = ["--apply", "--json", "--state-mapping", `${DOT_ID}=implement=3`];
+        expect(await main(argv, d)).toBe(3);
+        expect(JSON.parse(out[0] as string)).toMatchObject({
+            schema: "autonomous.state-mapping.v1",
+            outcome: "not-evaluable",
+            answers: [],
+            config: { path: join(dir, "absent.json") },
         });
     });
 });

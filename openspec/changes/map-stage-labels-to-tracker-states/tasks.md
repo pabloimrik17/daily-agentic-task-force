@@ -21,12 +21,12 @@
 
 ## 5. The bootstrap
 
-- [ ] 5.1 Read, in the label bootstrap, every Linear team from `linear team list --json` and the Beads directory: offered states, saved mapping, and for each Linear team with a mapping its `gitAutomationStates` (design D8, D9); a failed read makes the source not evaluable. Verify with bootstrap tests for "The bootstrap reads the states of each scope", "Warning about Linear Git automation" and "States unreadable".
-- [ ] 5.2 Compose a mapping question for each scope without a saved mapping, with its id and digest, header, numbered states, the nine stages and the two options; add the mapping section and questions to the JSON and text reports (design D6). Verify with tests for "The bootstrap asks for a missing mapping", "What a mapping question holds", "Mapping section" and the existing bootstrap report tests unchanged.
+- [x] 5.1 Read, in the label bootstrap, every Linear team from `linear team list --json` and the Beads directory: offered states, saved mapping, and for each Linear team with a mapping its `gitAutomationStates` (design D8, D9); a failed read makes the source not evaluable. Verify with bootstrap tests for "The bootstrap reads the states of each scope", "Warning about Linear Git automation" and "States unreadable".
+- [x] 5.2 Compose a mapping question for each scope without a saved mapping, with its id and digest, header, numbered states, the nine stages and the two options; add the mapping section and questions to the JSON and text reports (design D6). Verify with tests for "The bootstrap asks for a missing mapping", "What a mapping question holds", "Mapping section" and the existing bootstrap report tests unchanged.
 
 ## 6. State mapping mode
 
-- [ ] 6.1 Add `--apply --state-mapping <id>=<answer>` to `args.ts` and `run.ts` with its usage errors, parse the answer, read the states again, check the digest, and save the scope's entry with an atomic, validated rewrite of the configuration file (design D7). Verify with tests, one per scenario of "How a mapping answer reads", "State mapping mode" and "Saving a mapping keeps the rest of the file", the file written in a temporary directory through `AUTONOMOUS_CONFIG`.
+- [x] 6.1 Add `--apply --state-mapping <id>=<answer>` to `args.ts` and `run.ts` with its usage errors, parse the answer, read the states again, check the digest, and save the scope's entry with an atomic, validated rewrite of the configuration file (design D7). Verify with tests, one per scenario of "How a mapping answer reads", "State mapping mode" and "Saving a mapping keeps the rest of the file", the file written in a temporary directory through `AUTONOMOUS_CONFIG`.
 - [ ] 6.2 Add the mapping round to `commands/run.md`: ask every mapping question in one round, keep a non-null option or the typed text verbatim, run the mode once. Verify by reading it against "The mapping round" and the modified "The command does not reinterpret the report".
 
 ## 7. Documentation
