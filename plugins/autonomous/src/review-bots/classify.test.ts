@@ -103,6 +103,17 @@ describe("A review bot with no check run waits, then is not reviewing", () => {
         });
     });
 
+    it("Push after the ready mark: pushed 3 minutes ago, marked ready 90 minutes before that, with a wait of 10, Greptile is waiting with 7 minutes left", () => {
+        const pushedAt = minutesAfter(COMMITTED_AT, 30).toISOString();
+        const readyAt = minutesAfter(COMMITTED_AT, -60).toISOString();
+        const now = minutesAfter(pushedAt, 3);
+        const state = prState({ readyAt });
+        expect(stateOf("greptile", withoutGreptile, state, now, pushedAt, WAIT_10)).toEqual({
+            kind: "waiting",
+            minutesLeft: 7,
+        });
+    });
+
     it("Commit older than its push: committed 40 minutes ago, its earliest check suite created 5 minutes ago, with a wait of 10, Greptile is waiting with 5 minutes left", () => {
         const now = minutesAfter(COMMITTED_AT, 40);
         const suites = [
