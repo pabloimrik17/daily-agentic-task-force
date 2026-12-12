@@ -10,8 +10,8 @@
 
 ## 2. Lock format 5 and the new minimum
 
-- [ ] 2.1 Only after group 1 is in the branch: run `mise lock --upgrade` with mise 2026.12.5. Verify: `git diff mise.lock` shows only `lockfile_version = 3` → `5`, and `mise lock --check` passes.
-- [ ] 2.2 Set `min_version = "2026.11.15"` in `mise.toml`, and change `README.md:81` to "mise (2026.11.15 or newer) is required". Verify: `mise install` and `mise x -- gitleaks version` work locally, and the repository sweep for `2026.10.0` outside `openspec/` finds nothing.
+- [x] 2.1 Only after group 1 is in the branch: run `mise lock --upgrade` with mise 2026.12.5. Verify: `git diff mise.lock` shows only `lockfile_version = 3` → `5`, and `mise lock --check` passes.
+- [x] 2.2 Set `min_version = "2026.11.15"` in `mise.toml`, and change `README.md:81` to "mise (2026.11.15 or newer) is required". Verify: `mise install` and `mise x -- gitleaks version` work locally, and the repository sweep for `2026.10.0` outside `openspec/` finds nothing.
 
 ## 3. Integration
 
