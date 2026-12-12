@@ -48,7 +48,7 @@ None.
 
 ## Impact
 
-- Code: `plugins/autonomous/src/runner.ts` (a step observer in `runSteps`), `plugins/autonomous/src/run.ts` (wiring the observer and standard output into the loop only), `plugins/autonomous/src/loop/loop.ts`, `plugins/autonomous/src/loop/notices.ts` and `plugins/autonomous/src/loop/files.ts`, with their tests.
+- Code: `plugins/autonomous/src/run.ts` (wiring the observer and standard output into the loop only), `plugins/autonomous/src/loop/loop.ts`, `plugins/autonomous/src/loop/notices.ts` and `plugins/autonomous/src/loop/step-observer.ts` (the loop-only step wrapper and the facts of the step lines), with their tests.
 - Command files: `plugins/autonomous/commands/loop.md`, `plugins/autonomous/commands/loop-restart.md`.
 - Docs: `plugins/autonomous/README.md` (notices, symbols, files).
 - Relaying agents: about 7 more turns per loop start or restart, one per step line of the first iteration; none afterwards.
