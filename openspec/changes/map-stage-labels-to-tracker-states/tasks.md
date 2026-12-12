@@ -27,12 +27,12 @@
 ## 6. State mapping mode
 
 - [x] 6.1 Add `--apply --state-mapping <id>=<answer>` to `args.ts` and `run.ts` with its usage errors, parse the answer, read the states again, check the digest, and save the scope's entry with an atomic, validated rewrite of the configuration file (design D7). Verify with tests, one per scenario of "How a mapping answer reads", "State mapping mode" and "Saving a mapping keeps the rest of the file", the file written in a temporary directory through `AUTONOMOUS_CONFIG`.
-- [ ] 6.2 Add the mapping round to `commands/run.md`: ask every mapping question in one round, keep a non-null option or the typed text verbatim, run the mode once. Verify by reading it against "The mapping round" and the modified "The command does not reinterpret the report".
+- [x] 6.2 Add the mapping round to `commands/run.md`: ask every mapping question in one round, keep a non-null option or the typed text verbatim, run the mode once. Verify by reading it against "The mapping round" and the modified "The command does not reinterpret the report".
 
 ## 7. Documentation
 
-- [ ] 7.1 Document in the README the state mapping (configuration, what writes it, notices, finished states, the Beads listings), the bootstrap's mapping questions and the state mapping mode with its exit codes, the recommendation to turn off Linear's Git automation, and that a configuration kept in a dotfiles manager must be added back after a mapping is saved. Verify the documented commands against the usage message and run `bun run lint:markdownlint`.
-- [ ] 7.2 Run `bun run test`, `bun run typecheck`, `bun run lint:eslint`, `bun run lint:knip`, `bun run lint:fallow` and `openspec validate map-stage-labels-to-tracker-states --strict`. Verify that all pass.
+- [x] 7.1 Document in the README the state mapping (configuration, what writes it, notices, finished states, the Beads listings), the bootstrap's mapping questions and the state mapping mode with its exit codes, the recommendation to turn off Linear's Git automation, and that a configuration kept in a dotfiles manager must be added back after a mapping is saved. Verify the documented commands against the usage message and run `bun run lint:markdownlint`.
+- [x] 7.2 Run `bun run test`, `bun run typecheck`, `bun run lint:eslint`, `bun run lint:knip`, `bun run lint:fallow` and `openspec validate map-stage-labels-to-tracker-states --strict`. Verify that all pass.
 
 ## 8. QA on real trackers (needs a human on Linear)
 

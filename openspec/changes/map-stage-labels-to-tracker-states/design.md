@@ -153,6 +153,22 @@ Made without a human (AFK proposal preparation); each is open to review.
   plugin.
 - A8. A failed bootstrap read of a scope's states makes its source not evaluable (exit 3).
 - A9. Beads listings widen to the mapped statuses (D10).
+- A10. Config: team keys under `sources.linear.states` are not validated beyond being keys; Linear finished state names are not checked at load (only at write time, A5); Beads `closed` is matched exactly.
+- A11. Trackers: Linear team states are returned in Linear's position order; Linear "finished" includes state type duplicate as well as the name Duplicate; an unknown team key makes the states read fail, naming the command.
+- A12. Trackers: the `bd statuses` parser treats custom statuses like built-in ones (name, optional category); the shape of custom statuses was not seen in a real directory.
+- A13. Trackers: Git automation entries with no target state are skipped.
+- A14. Listings: the selection reader keeps requesting `blocked,deferred` as before; only its visibility filter widens to the mapped statuses.
+- A15. State write: it runs only when the flow has the configuration (the transition's config is optional and every real caller passes it).
+- A16. State write: the return's notice goes in its reasons, because the return report has no detail field.
+- A17. State write: label triage writes states after all of a run's label writes.
+- A18. State write: when the scope's states cannot be read nothing is written and a notice is given.
+- A19. State write: the notice reads `<source> <id>: state <S> of <team K | Beads directory D> not written: <reason>`; the Linear team key is the text before the first `-`.
+- A20. Bootstrap: the "Leave unchanged" answer value is `none` and saves `{}`.
+- A21. Bootstrap: the report carries top-level `mappings` and `mappingQuestions` (step `state-mapping`), and the text report ends with a `mapping questions: <JSON>` line.
+- A22. Bootstrap: at most four mapping questions per bootstrap; the rest are asked at a later run.
+- A23. Bootstrap: a failed Git automation read also makes Linear not evaluable; the warning is read for every team with a saved mapping, an empty one included.
+- A24. State mapping mode: saved stages are written in pipeline order and a new team key goes last.
+- A25. State mapping mode: a malformed or foreign question id is rejected in the report (exit 3), while a malformed `--state-mapping` value or a repeated id is a usage error (exit 1); one rejected answer does not stop the others; the mode takes no run lock.
 
 ## Risks / Trade-offs
 
