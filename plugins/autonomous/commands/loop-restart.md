@@ -95,7 +95,10 @@ theirs. It is a usage error in the other modes.
     ```
 
 6. When that command ends, show its notice lines verbatim in a code block, not
-   the `next: <m>` line, keeping every line's indentation.
+   the `next: <m>` line, keeping every line's indentation. The first batches
+   after the restart hold the start line (`▷`) and then one step line (`⋯`) per
+   step as it starts. Show them like every notice, then wait again from the new
+   count, with no text of your own. Later iterations bring no step lines.
     - A line is a restart line when its text after the time starts with
       `↻ update` and holds `: restarting the loop`. After showing a batch that
       holds one, do not wait again: run
@@ -120,7 +123,7 @@ theirs. It is a usage error in the other modes.
 - Never run `--restart-loop` twice in one run of this command, whatever it
   prints. Never pass
   `--no-handoff` or `--next` to the script.
-- Never poll. Say nothing while no notice arrives.
+- Never poll. Say nothing while no notice arrives, and add no comment on the start line or the step lines.
 - The update check, the accept call and the answer invocations always pass
   `--apply`, because a restart always applies. Add nothing else to `<flags>`,
   which keeps what the user typed.

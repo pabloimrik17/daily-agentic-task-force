@@ -13,8 +13,8 @@
 
 ## 3. Relay and documentation
 
-- [ ] 3.1 Update `plugins/autonomous/commands/loop.md` (step 5 and the Rules) and `plugins/autonomous/commands/loop-restart.md` (step 6) so the relay knows the first batches are a start line (`▷`) and step lines (`⋯`), shown verbatim in a code block with no text of its own (design D7). Verify by reading both files against "The command relays only notices", and with `bun run lint:markdownlint`.
-- [ ] 3.2 Update `plugins/autonomous/README.md`: the notice symbols table (`▷`, `⋯`), the notices example with a first iteration's start and step lines, the loop's standard output, and the `loop.log` row of the files table (start line, step start and end lines). Verify with `bun run lint:markdownlint` and `bunx oxfmt --check --no-error-on-unmatched-pattern plugins/autonomous/README.md plugins/autonomous/commands/loop.md plugins/autonomous/commands/loop-restart.md`.
+- [x] 3.1 Update `plugins/autonomous/commands/loop.md` (step 5 and the Rules) and `plugins/autonomous/commands/loop-restart.md` (step 6) so the relay knows the first batches are a start line (`▷`) and step lines (`⋯`), shown verbatim in a code block with no text of its own (design D7). Verify by reading both files against "The command relays only notices", and with `bun run lint:markdownlint`.
+- [x] 3.2 Update `plugins/autonomous/README.md`: the notice symbols table (`▷`, `⋯`), the notices example with a first iteration's start and step lines, the loop's standard output, and the `loop.log` row of the files table (start line, step start and end lines). Verify with `bun run lint:markdownlint` and `bunx oxfmt --check --no-error-on-unmatched-pattern plugins/autonomous/README.md plugins/autonomous/commands/loop.md plugins/autonomous/commands/loop-restart.md`.
 
 ## 4. Integration
 
