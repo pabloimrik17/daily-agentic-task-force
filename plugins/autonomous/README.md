@@ -7300,8 +7300,8 @@ that lists CodeRabbit only expects CodeRabbit only. A negative `waitMinutes` or 
 `rounds` below 1, an unknown key or a duplicate bot `id` is an error naming its
 path. A bot that leaves no trace when its quota is spent, as Greptile does, is
 told apart only by its wait running out, so every round waits `waitMinutes`
-(10 by default) after the push while it stays in `bots`; removing it from the
-list removes the wait.
+(10 by default) after the push or the last ready-for-review mark, whichever is
+later, while it stays in `bots`; removing it from the list removes the wait.
 
 **A bot's state.** For the pull request's head commit, each bot is in one state,
 read from its latest check run on that commit; reviews, comments and check runs
@@ -7554,7 +7554,7 @@ configuration file needs no change (see
 3. A task whose earlier stages ran on another machine waits on this one, with its
    reason in every report; `--task` launches it by hand.
 4. Greptile with no quota adds `waitMinutes` (10 by default), counted from the
-   push, to every round; it was 30 before `runMinutes` existed. A file that sets
+   push or the last ready-for-review mark, whichever is later, to every round; it was 30 before `runMinutes` existed. A file that sets
    `waitMinutes` keeps its value, and one without `runMinutes` takes 30. Remove
    Greptile from `review.external.bots` to remove the wait.
 
