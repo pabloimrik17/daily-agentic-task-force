@@ -15,9 +15,10 @@
 
 ## 3. Integration
 
-- [ ] 3.1 Commit through the hooks, without `--no-verify`, and open the pull request. Verify: the `main` check is green, and its log shows mise 2026.12.5, a locked install, and a passing "Check mise.lock against mise.toml". The CVE gate scan runs on this PR, as expected. The Pullfrog and Workflow audit report workflows install 2026.12.5 the next time they run.
-- [ ] 3.2 Close Renovate PR #136 as superseded by this change, unless Renovate has already closed it. Verify: #136 is closed, and the dependency dashboard no longer offers a `jdx/mise` update.
+- [ ] 3.1 Commit through the hooks, without `--no-verify`, and push to the task's draft pull request #193. Verify: the `main` check is green, and its log shows mise 2026.12.5, a locked install, and a passing "Check mise.lock against mise.toml". The CVE gate scan runs on this PR, as expected.
 
 ## Workflow follow-up
 
+- After merge, confirm Renovate closes PR #136 as superseded by this change; the maintainer closes it if Renovate does not. Confirm the dependency dashboard shows `jdx/mise` as disabled. The rule acts only from `main`.
+- After merge, the Pullfrog and Workflow audit report workflows install 2026.12.5 the next time they run.
 - Archive `move-ci-to-frozen-mise` after merge. The `security-tooling` spec then states the 2026.11.15 floor, the single CI mise version and the lock check.
