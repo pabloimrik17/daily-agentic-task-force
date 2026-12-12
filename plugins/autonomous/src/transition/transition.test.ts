@@ -481,6 +481,30 @@ describe("transition mode: Transition mode", () => {
         ]);
     });
 
+    // Spec label-contract, "Who sets the bug label", "Transition of a Linear bug task".
+    it("Transition of a Linear bug task: moving work, HITL, implement and bug to verify keeps bug", async () => {
+        const calls: string[] = [];
+        const given = linear(calls, ["work", "HITL", "implement", "bug"]);
+
+        const { state, tools } = await guarded("linear", "DOT-110");
+        const [record] = await transitionHandler(state, tools).answer(
+            [answer("transition:linear:DOT-110", "verify")],
+            context(given),
+        );
+
+        expect(record).toMatchObject({ status: "applied" });
+        expect(writes(calls)).toEqual([
+            "linear:addLabel:DOT-110:verify",
+            "linear:removeLabel:DOT-110:implement",
+        ]);
+        expect(await labelsOf(given, "linear", "DOT-110")).toEqual([
+            "work",
+            "HITL",
+            "bug",
+            "verify",
+        ]);
+    });
+
     it("HITL task in implement: the approval question, nothing written and exit 0", async () => {
         const calls: string[] = [];
         const given = linear(calls, ["personal", "HITL", "implement"]);

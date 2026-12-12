@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { readOpenAttempt } from "../attempts/open.ts";
 import type { AttemptId, AttemptRecord } from "../attempts/record.ts";
 import type { AutonomousConfig } from "../config.ts";
+import { BUG_LABEL } from "../label-contract/contract.ts";
 import type { Result } from "../result.ts";
 import type { WorkReader, WorkTask } from "../select/types.ts";
 import { cover } from "./cover.ts";
@@ -58,6 +59,7 @@ const OPEN: readonly OpeningStep[] = [
     pushBranch,
     writeCover,
     openDraft,
+    labelBug,
 ];
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -255,5 +257,20 @@ async function openDraft(opening: Opening): Promise<string | null> {
     }
     const { number, url, title } = opened.value;
     opening.report.pullRequest = { number, url, title, action: "opened" };
+    return null;
+}
+
+// Only a pull request this run opened is labelled: a reused one is never relabelled. A failure is a
+// reason; the pull request stays open and reported.
+async function labelBug(opening: Opening): Promise<string | null> {
+    if (!opening.task.bug) {
+        return null;
+    }
+    const { number } = opening.report.pullRequest!; // OPEN runs openDraft first
+    const added = await opening.pullRequests.addLabels(number, [BUG_LABEL]);
+    if (!added.ok) {
+        return added.error;
+    }
+    opening.report.labels = [BUG_LABEL];
     return null;
 }

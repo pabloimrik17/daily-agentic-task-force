@@ -19,7 +19,10 @@ const READER_FIELDS = `${LIST_FIELDS},blockedBy,blocking`;
 // sub-issue names its own.
 export const ISSUE_URL = /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/issues\/\d+$/;
 
-const FIELDS = "subIssues,url,parent";
+// issueType is read here and not in the listing: only pull-request mode needs it, after detail.
+const FIELDS = "subIssues,url,parent,issueType";
+
+const BUG_TYPE = "Bug";
 
 export function splitId(id: string): { repository: string; number: string } {
     const hash = id.lastIndexOf("#");
@@ -64,11 +67,19 @@ function taskUrl(root: Json, repository: string, issue: string): string {
     return typeof url === "string" ? url : `https://github.com/${repository}/issues/${issue}`;
 }
 
+// gh gives null for an issue without a type.
+function isBugType(root: Json): boolean {
+    const value = root.issueType;
+    if (value === undefined || value === null) return false;
+    return string(object(value, "$.issueType"), "name", "$.issueType") === BUG_TYPE;
+}
+
 function parseDetail(value: unknown, task: WorkTask, repository: string, issue: string): WorkTask {
     const root = object(value, "$");
     const nodes = subIssueNodes(root);
     return {
         ...task,
+        bug: isBugType(root),
         children: openChildren(nodes, repository),
         childCount: nodes.length,
         url: taskUrl(root, repository, issue),
@@ -113,6 +124,7 @@ function parseListing(repo: string, items: unknown[]): WorkTask[] {
             priority: null,
             project: null,
             repository: repo,
+            bug: false,
             blockedBy: openIds(entry, "blockedBy", path, task.id),
             children: null,
             childCount: null,
@@ -129,6 +141,7 @@ function unfinishedTask(task: TrackerTask): WorkTask {
         priority: null,
         project: null,
         repository: splitId(task.id).repository,
+        bug: false,
         blockedBy: [],
         children: null,
         childCount: null,

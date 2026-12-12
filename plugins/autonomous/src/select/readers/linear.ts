@@ -7,6 +7,7 @@ import {
     mapExecError,
     nullableDescription,
 } from "../../label-triage/trackers/linear.ts";
+import { BUG_LABEL } from "../../label-contract/contract.ts";
 import { leftToFinish } from "../../merge/finish.ts";
 import { array, type Json, number, object, ParseError, string } from "../../validate.ts";
 import type { TaskLink, WorkReader, WorkTask } from "../types.ts";
@@ -146,6 +147,7 @@ export function linearWorkReader(exec: Exec, _config: LinearConfig): WorkReader 
                     project: null,
                     repository: null,
                     blocks: [],
+                    bug: task.labels.includes(BUG_LABEL),
                 }));
             for (const task of tasks) {
                 task.blocks = tasks

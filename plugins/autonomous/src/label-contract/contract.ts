@@ -19,9 +19,10 @@ const STAGE_LABELS = [
 export const TAKEN_LABEL = "taken";
 export const TRIAGE_LABEL = "triage-me";
 export const NO_LOOP_LABEL = "no-loop";
+export const BUG_LABEL = "bug";
 // The labels outside every group: never required, never missing, never in conflict,
 // and never given an alias.
-const UNGROUPED_LABELS = [TAKEN_LABEL, TRIAGE_LABEL, NO_LOOP_LABEL] as const;
+const UNGROUPED_LABELS = [TAKEN_LABEL, TRIAGE_LABEL, NO_LOOP_LABEL, BUG_LABEL] as const;
 
 export type Scope = (typeof SCOPE_LABELS)[number];
 export type AutonomyLabel = (typeof AUTONOMY_LABELS)[number];
@@ -70,6 +71,7 @@ export const COLOURS: Record<ContractLabel, string> = {
     taken: "#95a2b3",
     "triage-me": "#f2c94c",
     "no-loop": "#374151",
+    bug: "#d73a4a",
 };
 
 export const MEANINGS: Record<ContractLabel, string> = {
@@ -92,6 +94,7 @@ export const MEANINGS: Record<ContractLabel, string> = {
         "The task's scope or autonomy could not be decided without the human; it is neither judged again nor selected until the label is removed.",
     "no-loop":
         "A person chose that only a named launch starts the task's stages; selection never chooses it while the label is on.",
+    bug: "The pull request, or on Linear the task, belongs to a bug task; no stage, triage or selection rule reads it.",
 };
 
 export function isContractLabel(name: string): name is ContractLabel {

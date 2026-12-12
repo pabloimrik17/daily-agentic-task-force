@@ -2,20 +2,20 @@
 
 ## 1. Before any code
 
-- [ ] 1.1 Rebase on `main`, copy every MODIFIED block of this change again from the main specs as they then stand, and renumber ADR 0016 and its `GLOSSARY.md` links if another branch merged an ADR with that number first. Verify with `openspec validate mark-bug-tasks --strict`, and `bun run test`, `bun run typecheck` and `bun run lint:fallow` passing before any code change.
+- [x] 1.1 Rebase on `main`, copy every MODIFIED block of this change again from the main specs as they then stand, and renumber ADR 0016 and its `GLOSSARY.md` links if another branch merged an ADR with that number first. Verify with `openspec validate mark-bug-tasks --strict`, and `bun run test`, `bun run typecheck` and `bun run lint:fallow` passing before any code change.
 
 ## 2. The label
 
-- [ ] 2.1 Add `bug` to the contract: the constant, `UNGROUPED_LABELS`, `COLOURS` (`#d73a4a`) and `MEANINGS` (design D1). Verify with the contract, configuration and detection tests: one test per scenario of the label-contract requirements "The bug label", "The bug label has no aliases and is bootstrapped" and "One spelling per label" (`Near-miss bug`), `criteria.test.ts` unchanged and passing, and a Beads repository-inference test where `bug` is not a signal.
-- [ ] 2.2 Add the case-variant guard to the bootstrap (design D2) and change the "Label outside the contract" test's example to `enhancement`. Verify with `bootstrap.test.ts`: one test per scenario of the MODIFIED "Label bootstrap" and "Colour of each label" and of the ADDED "The bootstrap never duplicates a case variant", a GitHub case variant reported as failed, and the existing bootstrap tests unchanged.
+- [x] 2.1 Add `bug` to the contract: the constant, `UNGROUPED_LABELS`, `COLOURS` (`#d73a4a`) and `MEANINGS` (design D1). Verify with the contract, configuration and detection tests: one test per scenario of the label-contract requirements "The bug label", "The bug label has no aliases and is bootstrapped" and "One spelling per label" (`Near-miss bug`), `criteria.test.ts` unchanged and passing, and a Beads repository-inference test where `bug` is not a signal.
+- [x] 2.2 Add the case-variant guard to the bootstrap (design D2) and change the "Label outside the contract" test's example to `enhancement`. Verify with `bootstrap.test.ts`: one test per scenario of the MODIFIED "Label bootstrap" and "Colour of each label" and of the ADDED "The bootstrap never duplicates a case variant", a GitHub case variant reported as failed, and the existing bootstrap tests unchanged.
 
 ## 3. Reading a bug task
 
-- [ ] 3.1 Add `bug` to `WorkTask` and fill it in the three readers: Beads from `issue_type`, Linear from the exact label `bug`, GitHub from `issueType` read by `detail` (design D3). Verify with the reader tests and fixtures, one test per scenario of "Each tracker marks a bug task by its own means", and a selection test where two tasks that differ only in `bug` are judged and ordered alike ("Triage and selection ignore whether a task is a bug").
+- [x] 3.1 Add `bug` to `WorkTask` and fill it in the three readers: Beads from `issue_type`, Linear from the exact label `bug`, GitHub from `issueType` read by `detail` (design D3). Verify with the reader tests and fixtures, one test per scenario of "Each tracker marks a bug task by its own means", and a selection test where two tasks that differ only in `bug` are judged and ordered alike ("Triage and selection ignore whether a task is a bug").
 
 ## 4. The pull request
 
-- [ ] 4.1 Add `addLabels` to the `PullRequests` port and its `gh pr edit --add-label` implementation, call it after `openDraft` for a bug task only, and add `labels` to the pull-request report, JSON and text (design D4). Verify with `pull-request.test.ts` and `github.test.ts` on fakes: one test per scenario of the stage-logbook requirement "The pull request of a bug task carries bug" and of the MODIFIED "Pull-request report".
+- [x] 4.1 Add `addLabels` to the `PullRequests` port and its `gh pr edit --add-label` implementation, call it after `openDraft` for a bug task only, and add `labels` to the pull-request report, JSON and text (design D4). Verify with `pull-request.test.ts` and `github.test.ts` on fakes: one test per scenario of the stage-logbook requirement "The pull request of a bug task carries bug" and of the MODIFIED "Pull-request report".
 - [ ] 4.2 Document it in the README's pull-request mode section and its report. Verify with `bun run lint:markdownlint` and a read against the specs.
 
 ## 5. Creation

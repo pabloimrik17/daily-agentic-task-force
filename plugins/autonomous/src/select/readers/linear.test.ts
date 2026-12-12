@@ -202,6 +202,38 @@ describe("linearWorkReader", () => {
             [undefined, undefined],
         ]);
     });
+    it("Linear issue labelled bug: an issue carrying bug is a bug task", async () => {
+        const labelled = listing.map((node) =>
+            node.identifier === "DEMO-108"
+                ? { ...node, labels: [...node.labels, { name: "bug" }] }
+                : node,
+        );
+        const result = await readerWith(labelled).list();
+        expect(result.ok && result.value.map(({ id, bug }) => ({ id, bug }))).toEqual([
+            { id: "DEMO-108", bug: true },
+            { id: "DEMO-111", bug: false },
+            { id: "DEMO-82", bug: false },
+        ]);
+    });
+    it("reads an issue carrying Bug and not bug as no bug task", async () => {
+        const variant = listing.map((node) =>
+            node.identifier === "DEMO-108"
+                ? { ...node, labels: [...node.labels, { name: "Bug" }] }
+                : node,
+        );
+        const result = await readerWith(variant).list();
+        expect(result.ok && result.value[0]?.bug).toBe(false);
+    });
+    it("keeps whether the issue is a bug through detail", async () => {
+        const labelled = listing.map((node) =>
+            node.identifier === "DEMO-82" ? { ...node, labels: [{ name: "bug" }] } : node,
+        );
+        const work = readerWith(labelled);
+        const listed = await work.list();
+        if (!listed.ok) throw new Error(listed.error);
+        const result = await work.detail(listed.value[2]!);
+        expect(result.ok && result.value.bug).toBe(true);
+    });
     it("names linear auth login for an unauthenticated CLI", async () => {
         const { exec, work } = reader();
         const listed = await work.list();

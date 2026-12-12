@@ -872,6 +872,46 @@ describe("label triage: the stage follows the autonomy", () => {
     });
 });
 
+// Spec label-contract, "Triage and selection ignore whether a task is a bug".
+describe("label triage: the bug label", () => {
+    const run = (labels: string[], judgement: ReturnType<typeof fakeJudgement>) =>
+        labelTriageStep.run(
+            triageContext({
+                trackers: trackers([], { linear: [task("linear", "DOT-1", labels)] }),
+                judgement,
+            }),
+        );
+
+    it("Triage of a Linear bug task: judges autonomy and stage as for any task and never proposes or asks about bug", async () => {
+        const withoutBug = judgeAll();
+        const withBug = judgeAll();
+        const plain = await run(["personal"], withoutBug);
+        const bug = await run(["personal", "bug"], withBug);
+
+        expect(withBug.requests.map((r) => r.tasks.map((t) => [t.id, t.groups]))).toEqual(
+            withoutBug.requests.map((r) => r.tasks.map((t) => [t.id, t.groups])),
+        );
+        expect(bug.data.records.map((r) => [r.group, r.labels, r.status])).toEqual([
+            ["autonomy", ["AFK"], "proposed"],
+            ["stage", ["proposal"], "proposed"],
+        ]);
+        expect(bug.data).toEqual(plain.data);
+        expect(bug.reasons).toEqual(plain.reasons);
+        expect(JSON.stringify(bug.data.records)).not.toContain("bug");
+    });
+
+    it("asks an unsure Linear bug task the same question as without bug, none about bug", async () => {
+        const plain = await run(["personal"], judgeWith(UNSURE_HITL));
+        const bug = await run(["personal", "bug"], judgeWith(UNSURE_HITL));
+
+        const asked = (result: typeof bug) =>
+            result.questions?.map(({ id, options }) => ({ id, options }));
+        expect(asked(bug)).toEqual(asked(plain));
+        expect(asked(bug)?.map(({ id }) => id)).toEqual(["label-triage:linear:DOT-1:autonomy"]);
+        expect(bug.data).toEqual(plain.data);
+    });
+});
+
 describe("label triage: the autonomy decision depends on the stage", () => {
     it("Task with neither: its autonomy decision may be AFK, HITL or grill-me", async () => {
         const judgement = judgeWith(UNSURE_HITL);

@@ -124,6 +124,7 @@ function fakePullRequests(script: Partial<PullRequests>, calls: string[]): PullR
         ahead: unexpected("ahead"),
         commitsSince: unexpected("commitsSince"),
         emptyCommit: unexpected("emptyCommit"),
+        addLabels: unexpected("addLabels"),
         push: unexpected("push"),
         open: unexpected("open"),
         edit: unexpected("edit"),

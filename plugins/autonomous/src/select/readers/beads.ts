@@ -14,6 +14,7 @@ function parseListing(value: unknown) {
             task: beadsTask(entry, path),
             priority: `P${number(entry, "priority", path)}`,
             parent: optional(entry, "parent", path, string),
+            bug: optional(entry, "issue_type", path, string) === "bug",
         };
     });
 }
@@ -81,9 +82,10 @@ export function beadsWorkReader(exec: Exec, config: BeadsConfig): WorkReader {
                         task.status === "in_progress" ||
                         leftToFinish(task),
                 )
-                .map(({ task, priority, parent }) => ({
+                .map(({ task, priority, parent, bug }) => ({
                     ...task,
                     priority,
+                    bug,
                     url: null,
                     parent: parent === undefined ? null : { id: parent, url: null },
                     project: null,
