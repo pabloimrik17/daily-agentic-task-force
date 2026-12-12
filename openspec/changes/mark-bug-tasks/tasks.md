@@ -34,7 +34,7 @@
 ## 8. The sweep
 
 - [x] 8.1 List the open tasks on Beads, GitHub (every configured repository) and Linear that should be marked as bugs, read-only (design D7): the mechanical candidates, then the judged ones with a reason and a confidence. Save the list as `openspec/changes/mark-bug-tasks/evidence/bug-sweep.md`, with no absolute path or machine detail, and send it to the person's Inbox with one decision per group of entries. Verify that the file lists every mechanical candidate the read-only queries return.
-- [ ] 8.2 Write only the entries the person approved, with their tracker's mark (`bd update --type bug`, `gh issue edit --type Bug`, `linear issue update --add-label bug` once Linear's `bug` exists), removing no label, and record in the evidence file which entries were written. Verify by reading each written task back and comparing it with the approved list.
+- [x] 8.2 Write only the entries the person approved, with their tracker's mark (`bd update --type bug`, `gh issue edit --type Bug`, `linear issue update --add-label bug` once Linear's `bug` exists), removing no label, and record in the evidence file which entries were written. Verify by reading each written task back and comparing it with the approved list.
 
 ## Workflow follow-up
 

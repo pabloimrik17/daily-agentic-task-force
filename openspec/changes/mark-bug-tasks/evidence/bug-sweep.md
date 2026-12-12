@@ -377,4 +377,24 @@ Linear has no `bug` label other than on DOT-247 (already marked), so every entry
 
 ## Written
 
-(Task 8.2 fills this in.)
+Date: 2026-12-12. The person approved the list in the Inbox thread "DOT-226 implement"; only the approved entries were written, each with its tracker's bug mark. No label was removed and nothing else was changed (state, title, other labels, assignee).
+
+Commands, one per entry, exit code checked each time:
+
+- Beads: `bd update <id> --type bug`
+- GitHub: `gh issue edit <n> -R <owner/repo> --type Bug`
+- Linear: `linear issue update <DOT-n> --add-label bug` (never `--label`, which replaces the labels). The workspace label `bug` (lowercase) existed before the first Linear write.
+
+Read-back: `bd show <id> --json` (issue type, status, labels), `gh issue view <n> -R <owner/repo> --json issueType,labels`, `linear issue view <DOT-n> --json` (labels, state). Each entry was compared with its state before the write: the mark is present and no label was lost.
+
+| Tracker | Approved | Written | Verified | Failed or skipped |
+| ------- | -------- | ------- | -------- | ----------------- |
+| GitHub  | 9        | 9       | 9        | none              |
+| Beads   | 39       | 39      | 39       | none              |
+| Linear  | 27       | 27      | 27       | none              |
+
+GitHub: `pabloimrik17/monolab#477`, `pabloimrik17/monolab#476`, `pabloimrik17/monolab#296`, `pabloimrik17/daily-agentic-task-force#152`, `pabloimrik17/daily-agentic-task-force#151`, `pabloimrik17/daily-agentic-task-force#150`, `pabloimrik17/daily-agentic-task-force#70`, `pabloimrik17/daily-agentic-task-force#69`, `pabloimrik17/monolab#494`
+
+Beads: `agentic-task-18kh`, `agentic-task-o8cb`, `agentic-task-ahyd`, `agentic-task-nm1t.19`, `agentic-task-tv43.13`, `agentic-task-tv43.16`, `WebstormProjects-ndi`, `WebstormProjects-ukzu`, `agentic-task-wujn`, `agentic-task-z0pl`, `agentic-task-wicm`, `agentic-task-onit.8`, `agentic-task-tv43.14`, `agentic-task-6jii`, `agentic-task-tu1l`, `agentic-task-v9ls`, `agentic-task-fxof`, `agentic-task-h08z`, `WebstormProjects-curt.6`, `agentic-task-84c9`, `agentic-task-7oga`, `WebstormProjects-9d3`, `agentic-task-tv43.19`, `agentic-task-tv43.21`, `agentic-task-uv6i`, `agentic-task-wmqd.26`, `agentic-task-f9y`, `agentic-task-b1ig`, `agentic-task-fbw.8`, `WebstormProjects-vxtk`, `agentic-task-b1ou`, `agentic-task-bgol`, `agentic-task-xcx.7`, `agentic-task-21is`, `agentic-task-1mvq`, `agentic-task-4oh9`, `agentic-task-6drs.15`, `agentic-task-kc2.24`, `agentic-task-tv43.12`
+
+Linear: `DOT-184`, `DOT-201`, `DOT-131`, `DOT-130`, `DOT-229`, `DOT-232`, `DOT-231`, `DOT-114`, `DOT-178`, `DOT-183`, `DOT-223`, `DOT-177`, `DOT-203`, `DOT-230`, `DOT-135`, `DOT-146`, `DOT-170`, `DOT-190`, `DOT-211`, `DOT-237`, `DOT-228`, `DOT-133`, `DOT-198`, `DOT-194`, `DOT-210`, `DOT-144`, `DOT-224`
