@@ -66,4 +66,9 @@ The sweep is an implementation task, not code. It lists open tasks only: mechani
 
 ## Migration Plan
 
-After the release: a person renames Linear's workspace label `Bug` to `bug`, then runs `/autonomous:run --bootstrap-labels`, which recolours it and reports `bug` present on the GitHub repositories. Nothing else changes until a bug task's pull request is opened. Rollback is a revert; the label left on trackers is harmless.
+A person renamed Linear's workspace label `Bug` to `bug` during the implementation (2026-12-12). After the release, a person runs `/autonomous:run --bootstrap-labels`, which recolours Linear's `bug` to `#d73a4a` and reports `bug` present on the GitHub repositories. Nothing else changes until a bug task's pull request is opened. Rollback is a revert; the label left on trackers is harmless.
+
+## Deviations during the implementation
+
+- **Linear sweep entries written before the bootstrap.** D7 writes Linear entries only after the rename and the bootstrap. The person renamed `Bug` to `bug` during the implementation and chose to have the approved Linear entries labelled then, before the bootstrap, which only runs after the release. Adding an existing label to an issue needs no bootstrap; until it runs, Linear's `bug` keeps its old colour.
+- **Existing test expectations changed.** Tasks 2.2 and 5.1 keep the existing bootstrap and helper tests unchanged. Their expectations had to change where `bug` now appears in the output: the bootstrap's label counts and created or present lists (in `bootstrap.test.ts` and the `--bootstrap-labels` tests of `run.test.ts`), and the `bug` line that every `prepare` and `decide` now prints (`check.test.ts`, `cli.test.ts`). No expectation changed for another reason.

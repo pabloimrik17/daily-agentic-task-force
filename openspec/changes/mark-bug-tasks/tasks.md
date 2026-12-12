@@ -38,5 +38,5 @@
 
 ## Workflow follow-up
 
-- After the merge and the release, a person renames Linear's workspace label `Bug` to `bug` and runs the label bootstrap.
+- After the merge and the release, a person runs the label bootstrap (`/autonomous:run --bootstrap-labels`). Linear's `Bug` was already renamed to `bug` during the implementation.
 - Archive the change with `openspec archive mark-bug-tasks`.
