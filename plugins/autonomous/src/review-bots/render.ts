@@ -14,7 +14,7 @@ import type {
 
 const BOT_STATES: { [K in BotState["kind"]]: (state: Extract<BotState, { kind: K }>) => string } = {
     reported: () => "reported",
-    reviewing: () => "reviewing",
+    reviewing: ({ minutesLeft }) => `reviewing, ${minutesLeft} minutes left`,
     waiting: ({ minutesLeft }) => `waiting, ${minutesLeft} minutes left`,
     "not-reviewing": ({ reason }) => `not reviewing: ${reason}`,
 };

@@ -14,6 +14,7 @@ import {
     botStates,
     type PullRequestChecks,
     pullRequestChecks,
+    pushTime,
 } from "./classify.ts";
 import { buildReport, type ExternalReviewReport } from "./report.ts";
 import { type Settled, settledOf } from "./settled.ts";
@@ -39,6 +40,7 @@ export interface WrapUpRead extends RoundRead {
 
 interface Facts {
     state: PullRequestState;
+    pushedAt: string; // the head commit's push time
     runs: CheckRun[];
     threads: ReviewThread[];
     reviews: Review[];
@@ -53,13 +55,18 @@ async function readFacts(pullRequests: PullRequests, number: number): Promise<Re
     if (!state.ok) {
         return failed("state", number, state.error);
     }
-    const [runs, threads, reviews] = await Promise.all([
-        pullRequests.checkRuns(state.value.head.sha),
+    const { sha, committedAt } = state.value.head;
+    const [runs, suites, threads, reviews] = await Promise.all([
+        pullRequests.checkRuns(sha),
+        pullRequests.checkSuites(sha),
         pullRequests.threads(number),
         pullRequests.reviews(number),
     ]);
     if (!runs.ok) {
         return failed("check runs", number, runs.error);
+    }
+    if (!suites.ok) {
+        return failed("check suites", number, suites.error);
     }
     if (!threads.ok) {
         return failed("review threads", number, threads.error);
@@ -67,13 +74,16 @@ async function readFacts(pullRequests: PullRequests, number: number): Promise<Re
     if (!reviews.ok) {
         return failed("reviews", number, reviews.error);
     }
-    const facts = { state: state.value, runs: runs.value, threads: threads.value };
-    return { ok: true, value: { ...facts, reviews: reviews.value } };
+    const facts = { state: state.value, pushedAt: pushTime(suites.value, committedAt) };
+    return {
+        ok: true,
+        value: { ...facts, runs: runs.value, threads: threads.value, reviews: reviews.value },
+    };
 }
 
 function roundOf(number: number, facts: Facts, config: ExternalReviewConfig, now: Date): RoundRead {
-    const { state, runs, threads } = facts;
-    const bots = botStates(runs, state, config, now);
+    const { state, pushedAt, runs, threads } = facts;
+    const bots = botStates(runs, state, pushedAt, config, now);
     const checks = pullRequestChecks(runs, config.bots);
     const settled = settledOf({
         state,

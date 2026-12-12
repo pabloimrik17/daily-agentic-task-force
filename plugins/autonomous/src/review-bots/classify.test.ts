@@ -1,13 +1,38 @@
 import { describe, expect, it } from "vitest";
 
-import { botStates, pullRequestChecks } from "./classify.ts";
+import { botStates, pullRequestChecks, pushTime } from "./classify.ts";
 import { ALL_PASSED, COMMITTED_AT, CONFIG, minutesAfter, prState, run } from "./test-fixtures.ts";
 
 const NOW = minutesAfter(COMMITTED_AT, 5);
 
-function stateOf(bot: string, runs = ALL_PASSED, state = prState(), now = NOW) {
-    return botStates(runs, state, CONFIG, now).find((status) => status.bot === bot)?.state;
+function stateOf(
+    bot: string,
+    runs = ALL_PASSED,
+    state = prState(),
+    now = NOW,
+    pushedAt = COMMITTED_AT,
+    config = CONFIG,
+) {
+    return botStates(runs, state, pushedAt, config, now).find((status) => status.bot === bot)
+        ?.state;
 }
+
+const ago = (now: Date, minutes: number) => minutesAfter(now.toISOString(), -minutes).toISOString();
+
+describe("The push time of a head commit", () => {
+    it("is the earliest creation time of the commit's check suites", () => {
+        const suites = [
+            { app: "coderabbitai", createdAt: "2026-11-28T10:02:00Z" },
+            { app: "greptile-apps", createdAt: "2026-11-28T10:01:30Z" },
+            { app: "github-actions", createdAt: "2026-11-28T10:01:31Z" },
+        ];
+        expect(pushTime(suites, COMMITTED_AT)).toBe("2026-11-28T10:01:30Z");
+    });
+
+    it("is the committer time for a commit with no check suite", () => {
+        expect(pushTime([], COMMITTED_AT)).toBe(COMMITTED_AT);
+    });
+});
 
 describe("A review bot's state for a head commit", () => {
     it("Reported: a completed CodeRabbit run with success is reported", () => {
@@ -33,28 +58,29 @@ describe("A review bot's state for a head commit", () => {
             run("pullfrog", { status: "queued", conclusion: null, startedAt: null }),
             run("CodeRabbit", { status: "in_progress", conclusion: null }),
         ];
-        expect(stateOf("pullfrog", runs)).toEqual({ kind: "reviewing" });
-        expect(stateOf("coderabbit", runs)).toEqual({ kind: "reviewing" });
+        expect(stateOf("pullfrog", runs)).toEqual({ kind: "reviewing", minutesLeft: 25 });
+        expect(stateOf("coderabbit", runs)).toEqual({ kind: "reviewing", minutesLeft: 26 });
     });
 
     it("gives one state per configured bot, in the configuration's order", () => {
-        expect(botStates(ALL_PASSED, prState(), CONFIG, NOW).map(({ bot }) => bot)).toEqual([
-            "coderabbit",
-            "greptile",
-            "pullfrog",
-        ]);
+        expect(
+            botStates(ALL_PASSED, prState(), COMMITTED_AT, CONFIG, NOW).map(({ bot }) => bot),
+        ).toEqual(["coderabbit", "greptile", "pullfrog"]);
     });
 });
 
-describe("A review bot with no check run waits, then is not reviewing", () => {
-    const withoutGreptile = ALL_PASSED.filter(({ name }) => name !== "Greptile Review");
+const withoutGreptile = ALL_PASSED.filter(({ name }) => name !== "Greptile Review");
+const WAIT_10 = { ...CONFIG, waitMinutes: 10 };
 
-    it("Within the wait: marked ready 12 minutes ago, with a wait of 30, Greptile is waiting", () => {
-        const readyAt = minutesAfter(COMMITTED_AT, 60).toISOString();
-        const now = minutesAfter(readyAt, 12);
-        expect(stateOf("greptile", withoutGreptile, prState({ readyAt }), now)).toEqual({
+describe("A review bot with no check run waits, then is not reviewing", () => {
+    it("Within the wait: marked ready 6 minutes ago, after the push, with a wait of 10, Greptile is waiting with 4 minutes left", () => {
+        const pushedAt = minutesAfter(COMMITTED_AT, 2).toISOString();
+        const readyAt = minutesAfter(COMMITTED_AT, 20).toISOString();
+        const now = minutesAfter(readyAt, 6);
+        const state = prState({ readyAt });
+        expect(stateOf("greptile", withoutGreptile, state, now, pushedAt, WAIT_10)).toEqual({
             kind: "waiting",
-            minutesLeft: 18,
+            minutesLeft: 4,
         });
     });
 
@@ -66,12 +92,95 @@ describe("A review bot with no check run waits, then is not reviewing", () => {
         });
     });
 
-    it("Wait run out: 31 minutes after a head commit later than the ready mark, Greptile is not reviewing for 30 minutes", () => {
+    it("Wait run out: 11 minutes after a push later than the ready mark, with a wait of 10, Greptile is not reviewing for 10 minutes", () => {
+        const pushedAt = minutesAfter(COMMITTED_AT, 30).toISOString();
         const readyAt = minutesAfter(COMMITTED_AT, -60).toISOString();
-        const now = minutesAfter(COMMITTED_AT, 31);
-        expect(stateOf("greptile", withoutGreptile, prState({ readyAt }), now)).toEqual({
+        const now = minutesAfter(pushedAt, 11);
+        const state = prState({ readyAt });
+        expect(stateOf("greptile", withoutGreptile, state, now, pushedAt, WAIT_10)).toEqual({
             kind: "not-reviewing",
-            reason: "no check run in 30 minutes",
+            reason: "no check run in 10 minutes",
+        });
+    });
+
+    it("Commit older than its push: committed 40 minutes ago, its earliest check suite created 5 minutes ago, with a wait of 10, Greptile is waiting with 5 minutes left", () => {
+        const now = minutesAfter(COMMITTED_AT, 40);
+        const suites = [
+            { app: "github-actions", createdAt: ago(now, 4) },
+            { app: "greptile-apps", createdAt: ago(now, 5) },
+        ];
+        const pushedAt = pushTime(suites, COMMITTED_AT);
+        expect(stateOf("greptile", withoutGreptile, prState(), now, pushedAt, WAIT_10)).toEqual({
+            kind: "waiting",
+            minutesLeft: 5,
+        });
+    });
+
+    it("No check suite: committed 11 minutes ago, with a wait of 10, Greptile is not reviewing for 10 minutes", () => {
+        const now = minutesAfter(COMMITTED_AT, 11);
+        const pushedAt = pushTime([], COMMITTED_AT);
+        expect(stateOf("greptile", withoutGreptile, prState(), now, pushedAt, WAIT_10)).toEqual({
+            kind: "not-reviewing",
+            reason: "no check run in 10 minutes",
+        });
+    });
+});
+
+describe("A running check run is capped", () => {
+    const NOW_CAP = minutesAfter(COMMITTED_AT, 90);
+    const withCodeRabbit = (...runs: ReturnType<typeof run>[]) => [
+        ...ALL_PASSED.filter(({ name }) => name !== "CodeRabbit"),
+        ...runs,
+    ];
+    const inProgress = (startedAt: string | null) =>
+        run("CodeRabbit", {
+            status: "in_progress",
+            conclusion: null,
+            startedAt,
+            completedAt: null,
+        });
+    const capped = { kind: "not-reviewing", reason: "check run in progress for 30 minutes" };
+
+    it("Within the cap: started 12 minutes ago, with a cap of 30, CodeRabbit is reviewing with 18 minutes left", () => {
+        const runs = withCodeRabbit(inProgress(ago(NOW_CAP, 12)));
+        expect(stateOf("coderabbit", runs, prState(), NOW_CAP)).toEqual({
+            kind: "reviewing",
+            minutesLeft: 18,
+        });
+    });
+
+    it("Past the cap: started 31 minutes ago, with a cap of 30, CodeRabbit is not reviewing", () => {
+        const runs = withCodeRabbit(inProgress(ago(NOW_CAP, 31)));
+        expect(stateOf("coderabbit", runs, prState(), NOW_CAP)).toEqual(capped);
+    });
+
+    it("Queued with no start time: 31 minutes after the push, with a cap of 30, CodeRabbit is not reviewing, though marked ready later", () => {
+        const queued = run("CodeRabbit", {
+            status: "queued",
+            conclusion: null,
+            startedAt: null,
+            completedAt: null,
+        });
+        const pushedAt = ago(NOW_CAP, 31);
+        const state = prState({ readyAt: ago(NOW_CAP, 20) });
+        expect(stateOf("coderabbit", withCodeRabbit(queued), state, NOW_CAP, pushedAt)).toEqual(
+            capped,
+        );
+    });
+
+    it("New run after the cap: a run in progress for 70 minutes and a second one started 2 minutes ago, CodeRabbit is reviewing with 28 minutes left", () => {
+        const runs = withCodeRabbit(inProgress(ago(NOW_CAP, 70)), inProgress(ago(NOW_CAP, 2)));
+        expect(stateOf("coderabbit", runs, prState(), NOW_CAP)).toEqual({
+            kind: "reviewing",
+            minutesLeft: 28,
+        });
+    });
+
+    it("a start time ahead of the clock shows no more than the cap", () => {
+        const runs = withCodeRabbit(inProgress(ago(NOW_CAP, -5)));
+        expect(stateOf("coderabbit", runs, prState(), NOW_CAP)).toEqual({
+            kind: "reviewing",
+            minutesLeft: 30,
         });
     });
 });

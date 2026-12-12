@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { CheckRun, Review, ReviewThread } from "../pull-request/port.ts";
 import { renderMarker } from "../publish/markers.ts";
 import { pullRequestChecks } from "./classify.ts";
-import { MATERIAL_NOTICE, reportLines } from "./render.ts";
+import { MATERIAL_NOTICE, botStateText, reportLines } from "./render.ts";
 import { buildReport, fixedRounds } from "./report.ts";
 import {
     ALL_PASSED,
@@ -426,5 +426,20 @@ describe("A quiet report", () => {
             "outdated-and-resolved",
             "answered",
         ]);
+    });
+});
+
+describe("A review bot's state as a report line names it", () => {
+    it("Reviewing bot in the text report: a reviewing bot shows its minutes left", () => {
+        expect(botStateText({ kind: "reviewing", minutesLeft: 18 })).toBe(
+            "reviewing, 18 minutes left",
+        );
+    });
+
+    it("a waiting bot shows its minutes left, a bot not reviewing its reason", () => {
+        expect(botStateText({ kind: "waiting", minutesLeft: 4 })).toBe("waiting, 4 minutes left");
+        expect(
+            botStateText({ kind: "not-reviewing", reason: "check run in progress for 30 minutes" }),
+        ).toBe("not reviewing: check run in progress for 30 minutes");
     });
 });

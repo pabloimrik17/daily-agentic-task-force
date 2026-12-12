@@ -480,7 +480,11 @@ describe("selectCandidates: a task in wrap-up waiting for review bots", () => {
         return { result, calls };
     }
 
-    const reviewing = [...ALL_PASSED.slice(1), run("CodeRabbit", { status: "in_progress" })];
+    const startedAt = new Date(NOW.getTime() - 12 * 60_000).toISOString();
+    const reviewing = [
+        ...ALL_PASSED.slice(1),
+        run("CodeRabbit", { status: "in_progress", startedAt }),
+    ];
 
     it("Task in wrap-up: the pull request of its wrap-up attempt's branch is read, and a reviewing bot keeps it waiting", async () => {
         const { result, calls } = await evaluate({ checkRuns: reviewing });
@@ -494,7 +498,10 @@ describe("selectCandidates: a task in wrap-up waiting for review bots", () => {
                         id: "DOT-7",
                         reason: "waiting-for-review-bots",
                         stuck: false,
-                        wait: { draft: null, reasons: ["coderabbit is reviewing"] },
+                        wait: {
+                            draft: null,
+                            reasons: ["coderabbit is reviewing, 18 minutes left"],
+                        },
                     },
                 ],
             },

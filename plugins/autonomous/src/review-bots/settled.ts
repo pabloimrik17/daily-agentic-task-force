@@ -21,7 +21,7 @@ interface SettledInput {
 
 function botReason({ bot, state }: BotStatus): string[] {
     if (state.kind === "reviewing") {
-        return [`${bot} is reviewing`];
+        return [`${bot} is reviewing, ${state.minutesLeft} minutes left`];
     }
     return state.kind === "waiting" ? [`${bot} is waiting, ${state.minutesLeft} minutes left`] : [];
 }
