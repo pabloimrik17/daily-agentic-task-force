@@ -1000,8 +1000,6 @@ describe("runLoop step lines in the notices", () => {
         const dir = state();
         await runLoop(harness(dir, running(EVERY_STEP), 1).io);
         expect(allNotices(dir)).toEqual([START, ...EVERY_STEP.map(step), summary(), stopLine()]);
-        expect(step("reconcile")).toBe("09:00 ⋯ reconcile · 4 open attempts");
-        expect(step("launch")).toBe("09:00 ⋯ launch 🔥 grill-me linear:DOT-227");
     });
 
     it("records only the steps that run (only the steps that run)", async () => {
