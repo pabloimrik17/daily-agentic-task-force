@@ -86,7 +86,8 @@ export function observeSteps(
             try {
                 result = await step.run(ctx);
             } catch (error) {
-                await observer.ended(step.id, "error", elapsed());
+                // A failed end record must not replace the step's own error.
+                await observer.ended(step.id, "error", elapsed()).catch(() => undefined);
                 throw error;
             }
             await observer.ended(step.id, result.outcome, elapsed());
