@@ -42,7 +42,7 @@ The person could not understand the free-text mapping question when running task
 - [x] 9.2 Replace the scope question with the proposed table, numbered inventory and four options, and parse `proposed`, `none`, `customize` and edits through Other (design D6, D7). Verify with tests for "Question for DOT", "Use this mapping", "Edit through Other", "Valid answer" and "Unknown number".
 - [x] 9.3 Make `customize` save nothing and return the nine stage questions; save a customized scope from its stage answers, unanswered stages taking the proposal (design D12). Verify with tests for "Customize", "Customize leads to questions", "Stage question options", "Stage answers saved" and "Stage question after a state change".
 - [x] 9.4 Rewrite the mapping round in `commands/run.md` and the README: rounds of four, stage questions, one run with all answers. Verify by reading both against "The mapping round" and "The command does not reinterpret the report", and run `bun run lint:markdownlint`.
-- [ ] 9.5 Run `bun run test`, `bun run typecheck`, `bun run lint:eslint`, `bun run lint:knip`, `bun run lint:fallow` and `openspec validate map-stage-labels-to-tracker-states --strict`. Verify that all pass.
+- [x] 9.5 Run `bun run test`, `bun run typecheck`, `bun run lint:eslint`, `bun run lint:knip`, `bun run lint:fallow` and `openspec validate map-stage-labels-to-tracker-states --strict`. Verify that all pass.
 
 ## 8. QA on real trackers (needs a human on Linear)
 
