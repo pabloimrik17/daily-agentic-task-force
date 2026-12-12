@@ -8697,12 +8697,13 @@ the workspace](#trust-of-the-workspace)). Either way the session runs without
 the permission bypass.
 
 **`WorkspaceManager`.** It prepares a worktree for a repository and a branch,
-and says whether it created it, and it releases one. worktrunk, through `wt`,
-is the one implementation. When the branch already has a worktree, it is
-reused; otherwise the branch is created from the repository's default branch.
-Releasing removes the worktree and keeps the branch. The runner does not wait
-for the background hooks of `wt`, such as a dependency install, so a stage that
-needs dependencies says so in its prompt.
+and says whether it created it, and it releases one. worktrunk, through `wt`, is
+the one implementation. When the branch already has a worktree, it is reused;
+otherwise the branch is created from the repository's default branch. The
+worktree is reused whatever directory the run starts from, the task's own
+worktree included. Releasing removes the worktree and keeps the branch. The
+runner does not wait for the background hooks of `wt`, such as a dependency
+install, so a stage that needs dependencies says so in its prompt.
 
 **The title.** A managed session is titled `auto <emoji> <name> (<task id>)`,
 where the emoji is the stage's and the name is at most four English words that
