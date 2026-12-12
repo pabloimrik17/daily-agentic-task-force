@@ -1,0 +1,57 @@
+# Design
+
+## Context
+
+See proposal.md for the motivation. State read on 2026-12-12; nothing has changed yet:
+
+- Four `jdx/mise-action` steps install mise, each at `d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8` with `version: 2026.11.8` and `cache: false`: `ci.yml` (`main` job), `pullfrog.yml`, `workflow-audit.yml` (`report` job) and `.github/actions/osv-scan/action.yml`. The task names three of them; `workflow-audit.yml` arrived after the task was written (PR #175).
+- `mise.toml` sets `min_version = "2026.10.0"`. `mise.lock` is `lockfile_version = 3`, with five tools on `linux-x64`, `macos-arm64` and `macos-x64`. `README.md:81` and the `security-tooling` spec state the 2026.10.0 floor. No test or script holds any of these pins (repository sweep for `2026.11.8`, `v5.2.8`, `d5574b52`, `2026.10.0` and `lockfile_version`).
+- The host freeze is still `mise|2026.12.5` (dotfiles `.chezmoitemplates/brew-versions` on `main`), and both Macs run it (beads:agentic-task-3x6d.23, closed). mise 2026.12.7 is out but is not frozen.
+- dotfiles made the same move in pabloimrik17/dotfiles#314, with the reasoning in its archived change `brew-update-2026-12-runtimes` (decisions 4–6). This change follows it.
+- Renovate's `github-actions` manager reads the action's `version` input as the dependency `jdx/mise` (dep type `uses-with`). Open PR #136 moves all four steps to 2026.11.16 and lists 2026.12.7 as pending. dotfiles assumed Renovate does not see this input; in this repository it does.
+- Trial with mise 2026.12.5 on a copy of `mise.toml` and `mise.lock`: `mise lock --check` passes on the format 3 lock. `mise lock --upgrade` rewrites only the line `lockfile_version = 3` → `5`; every URL and checksum stays byte for byte. `mise lock --check` passes on the result.
+- Lock formats by reader: 2026.10.x reads up to 3, 2026.11.1–11.14 up to 4, 2026.11.15 and later up to 5. `mise lock --check` exists from 2026.11.10. jdx/mise-action `v5.6.0` is commit `138657d3802327733c2c415677eb495ff96a46ca` (verified through the GitHub API).
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- CI reads `mise.lock` with the same mise the hosts run, and moves only with the host freeze.
+- A pin in `mise.toml` without a complete lock entry fails the required `main` check.
+- `mise.lock` leaves format 3 before mise starts warning about it.
+
+**Non-Goals:**
+
+- Following mise past the freeze (2026.12.7). That belongs to the next brew cycle.
+- The same move in monolab, agentic-task, knowledge and agent-plugins (beads:agentic-task-wkzv, -5u5t, -e8mj, -u7v4).
+- A `mise lock --check` in the git hooks, or the action's `min_version` input (v5.5.0).
+- A test that holds the four `version` inputs equal. dotfiles has one because it can compare the inputs with its `BREW_VERSIONS` row; this repository has no such row.
+
+## Decisions
+
+1. **One mise version, 2026.12.5, in all four steps, and mise-action v5.6.0 by SHA** (`138657d3802327733c2c415677eb495ff96a46ca # v5.6.0`). From v5.4.0 the action runs the mise it verified by absolute path. `install_args` and `cache: false` stay as they are. The Pullfrog step keeps its "not part of the generated file" comment. *Alternative:* move only the three files the task names. Rejected: `workflow-audit.yml` would keep installing 2026.11.8, which cannot read format 5 (decision 4).
+2. **Renovate stops moving the CI mise version.** A `packageRules` entry with `matchManagers: ["github-actions"]`, `matchDepNames: ["jdx/mise"]` and `enabled: false`, whose `description` points to the host freeze. Renovate keeps updating the `jdx/mise-action` digest and the tools in `mise.toml`. PR #136 is closed as superseded: Renovate closes it once the rule lands, or the maintainer closes it. *Alternative:* leave Renovate on. Rejected: it would run CI ahead of the hosts and undo the freeze one PR at a time. (Agent's decision; not in the task text.)
+3. **`mise lock --check` runs once, in the `main` job of `ci.yml`,** as a step right after "Install mise and the pinned tools". It is offline, and it is the only place that fails on a missing macOS entry: the `--locked` install only looks at linux-x64. `main` is the required check and runs on every pull request and every push to `main`, so a second copy elsewhere adds nothing. *Alternative:* one copy per workflow. Rejected: those workflows are not required checks.
+4. **`mise.lock` goes to format 5 with `mise lock --upgrade`, and `min_version` to 2026.11.15**, the first release that reads format 5. That is the format floor, not the freeze version, so it does not move each cycle. The CI pins move in the same pull request, before the upgrade, because CI on 2026.11.8 refuses format 5. *Alternative:* keep format 3. Rejected: it starts warning around 2027-05-03, and the hosts already read format 5.
+5. **Docs.** `README.md:81` states 2026.11.15. The README paragraph on CI installs and the CI paragraph of `AGENTS.md` each gain one sentence on `mise lock --check`. `GLOSSARY.md` needs no new term.
+
+## Assumptions
+
+Made without a human (AFK) and open to review:
+
+- The freeze is still 2026.12.5, read from dotfiles `main` on 2026-12-12. If the freeze moves before this is implemented, the implementer uses the new version in all four steps and never a version past the freeze.
+- Disabling `jdx/mise` in Renovate is in scope. The task's goal is CI on the frozen version, and an open Renovate PR already works against that goal.
+- `workflow-audit.yml` is in scope although the task names three files, since the task asks for "every mise-action version input".
+- The `matchManagers`/`matchDepNames` pair matches what PR #136 reports (dependency `jdx/mise`, type `uses-with`). The Renovate validator in pre-commit, and the closing of #136, confirm it.
+
+## Risks / Trade-offs
+
+- [A contributor runs a mise older than 2026.11.15] → mise stops at `min_version` and names the version. The README states it. Both maintainer Macs run 2026.12.5.
+- [A hook regenerates `mise.lock` under 2026.12.5 in "generate" mode] → dotfiles checked this repository on 2026-12-09 and the lock stayed unchanged. mise writes the lock only when its bytes differ, and the upgraded lock is complete (`mise lock --check` passes).
+- [The Renovate rule matches nothing] → #136 stays open and Renovate keeps proposing bumps. The implementer checks the rule with the validator, and the dependency dashboard shows `jdx/mise` as disabled after the merge.
+- [The four `version` inputs drift apart in a later hand edit] → no test holds them equal (non-goal). The spec scenario "One mise version across CI" is checked by a sweep in tasks.md and in review.
+- [This pull request triggers the CVE gate scan] → expected, since it changes `ci.yml`, `mise.toml` and `mise.lock`. The scan installs osv-scanner from the format 5 lock, which also exercises the new pins.
+
+## Migration Plan
+
+One pull request: the pins and the action SHA, the Renovate rule, the lock check, then the lock upgrade with `min_version`, and the docs. It merges once `main` is green. Rollback: revert the pull request. mise 2026.12.5 reads format 3 too, so the hosts keep working on the reverted lock.
