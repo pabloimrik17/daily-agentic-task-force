@@ -81,8 +81,10 @@ brew install mise && mise install
 mise (2026.10.0 or newer) is required. It holds the security binaries the
 git hooks run: gitleaks, osv-scanner, zizmor and actionlint. It also holds
 shellcheck, which only the Workflow lint in CI uses; no git hook runs it. CI
-installs the tools it runs from mise, locked. Their versions are pinned in `mise.toml`, with checksums in
-`mise.lock`, and the hooks call them with `mise x`.
+installs the tools it runs from mise, locked, and the `main` check runs
+`mise lock --check`, which fails on a pin without a complete lock entry. Their
+versions are pinned in `mise.toml`, with checksums in `mise.lock`, and the hooks
+call them with `mise x`.
 
 To scan the lockfile by hand, run:
 
