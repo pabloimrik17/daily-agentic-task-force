@@ -1047,3 +1047,70 @@ describe("the obsolescence block", () => {
         expect(result.ok === false && result.error).toContain("$.obsolescence");
     });
 });
+
+describe("state mappings", () => {
+    const withStates = (linear?: unknown, beads?: unknown) => {
+        const input = valid();
+        if (linear !== undefined) {
+            Object.assign(input.sources.linear, { states: linear });
+        }
+        if (beads !== undefined) {
+            Object.assign(input.sources.beads, { states: beads });
+        }
+        return parseConfig(input);
+    };
+
+    it("Linear team mapping", () => {
+        const result = withStates({
+            DOT: { implement: "In Progress", "code-review": "In Review" },
+        });
+        expect(result.ok && result.value.sources.linear.states).toEqual({
+            DOT: { implement: "In Progress", "code-review": "In Review" },
+        });
+    });
+
+    it("Unknown stage", () => {
+        const result = withStates(undefined, { reviewing: "in_progress" });
+        expect(result.ok === false && result.error).toContain("$.sources.beads.states.reviewing");
+    });
+
+    it("Beads closed", () => {
+        const result = withStates(undefined, { "wrap-up": "closed" });
+        expect(result.ok === false && result.error).toContain("$.sources.beads.states.wrap-up");
+        expect(result.ok === false && result.error).toContain("closed");
+    });
+
+    it("No mapping", () => {
+        const result = parseConfig(valid());
+        expect(result.ok && "states" in result.value.sources.linear).toBe(false);
+        expect(result.ok && "states" in result.value.sources.beads).toBe(false);
+    });
+
+    it("keeps an empty mapping as a scope that was asked", () => {
+        const result = withStates({ MON: {} }, {});
+        expect(result.ok && result.value.sources.linear.states).toEqual({ MON: {} });
+        expect(result.ok && result.value.sources.beads.states).toEqual({});
+    });
+
+    it("rejects an empty state name with its path", () => {
+        const result = withStates({ DOT: { qa: "" } });
+        expect(result.ok === false && result.error).toContain("$.sources.linear.states.DOT.qa");
+    });
+
+    it("rejects a Linear mapping not keyed by team", () => {
+        const result = withStates({ DOT: "In Progress" });
+        expect(result.ok === false && result.error).toContain("$.sources.linear.states.DOT");
+    });
+
+    it("ships the example with both mappings", () => {
+        const parsed = parseConfig(JSON.parse(readFileSync(EXAMPLE_PATH, "utf8")));
+        expect(parsed.ok && parsed.value.sources.linear.states?.DOT).toBeDefined();
+        expect(parsed.ok && parsed.value.sources.beads.states).toBeDefined();
+    });
+
+    it("Settings read from the file: the state mappings sit beside the other settings", () => {
+        const result = withStates({ DOT: { qa: "Todo" } });
+        expect(result.ok && result.value.judgement.threshold).toBe(0.95);
+        expect(result.ok && result.value.sources.linear.states?.DOT?.qa).toBe("Todo");
+    });
+});

@@ -2,11 +2,11 @@
 
 ## 1. Baseline
 
-- [ ] 1.1 Verify the starting point: `bun run test`, `bun run typecheck`, `bun run lint:fallow` and `bun run lint:markdownlint` pass before any code change, and the branch holds the glossary term State mapping and ADR 0016. Verify by running the four commands and reading the two files.
+- [x] 1.1 Verify the starting point: `bun run test`, `bun run typecheck`, `bun run lint:fallow` and `bun run lint:markdownlint` pass before any code change, and the branch holds the glossary term State mapping and ADR 0016. Verify by running the four commands and reading the two files.
 
 ## 2. Configuration
 
-- [ ] 2.1 Add the optional `states` key to the Linear and Beads source blocks in `config.ts` (design D1): Linear keyed by team key, both mapping stage labels to non-empty strings, unknown stages rejected, Beads `closed` rejected, no shipped default; add an example to `config.example.json`. Verify with `config.test.ts`, one test per scenario of "State mappings in the configuration file" and of the label-contract delta, every existing test unchanged.
+- [x] 2.1 Add the optional `states` key to the Linear and Beads source blocks in `config.ts` (design D1): Linear keyed by team key, both mapping stage labels to non-empty strings, unknown stages rejected, Beads `closed` rejected, no shipped default; add an example to `config.example.json`. Verify with `config.test.ts`, one test per scenario of "State mappings in the configuration file" and of the label-contract delta, every existing test unchanged.
 
 ## 3. Trackers
 

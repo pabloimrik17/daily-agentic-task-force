@@ -4,11 +4,15 @@
         "linear": {
             "enabled": true,
             "scope": "personal",
-            "aliases": { "grill-me": ["Grill Me"] }
+            "aliases": { "grill-me": ["Grill Me"] },
+            "states": {
+                "DOT": { "implement": "In Progress", "code-review": "In Review" }
+            }
         },
         "beads": {
             "enabled": true,
             "directory": "/path/to/beads/repo",
+            "states": { "implement": "in_progress", "grill-me": "open" },
             "aliases": {
                 "work": ["project:example"],
                 "personal": ["project:personal"],
