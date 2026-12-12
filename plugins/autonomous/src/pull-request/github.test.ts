@@ -821,6 +821,15 @@ it("rejects a malformed check suite with its path", async () => {
     );
 });
 
+it("rejects a check suite whose creation time is not a date", async () => {
+    const { port } = scripted(
+        ok({ total_count: 1, check_suites: [{ app: { slug: "x" }, created_at: "not a date" }] }),
+    );
+    expect(errorOf(await port.checkSuites(SHA))).toContain(
+        `gh api commits/${SHA}/check-suites: unparseable output: output.check_suites[0].created_at`,
+    );
+});
+
 it("reads a comment and a review without an association as having none", async () => {
     const [review = {}] = reviewsFixture.data.repository.pullRequest.reviews.nodes;
     const { authorAssociation: _dropped, ...bare } = review as Record<string, unknown>;

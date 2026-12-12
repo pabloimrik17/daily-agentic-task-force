@@ -714,6 +714,9 @@ function readCheckSuite(value: unknown, path: string): CheckSuite | null {
     const json = object(value, path);
     const app = json.app === null ? null : object(json.app, `${path}.app`);
     const createdAt = nullableString(json, "created_at", path);
+    if (createdAt !== null && Number.isNaN(Date.parse(createdAt))) {
+        throw new ParseError(`${path}.created_at must be a date`);
+    }
     return createdAt === null
         ? null
         : { app: app === null ? "" : string(app, "slug", `${path}.app`), createdAt };
