@@ -858,7 +858,7 @@ example, with locale `es-ES`:
 10:37 ⋯ quota-gate
 10:37 ⋯ label-triage
 10:37 ⋯ select
-10:37 ⋯ launch 🔥 grill-me linear:DOT-227
+10:37 ⋯ launch 📝 proposal beads:X-12
 10:40 ▶ launched 📝 proposal beads:X-12 · 1 need you · next 10:50
   ✔ linear:DOT-98 grill-me → proposal
   ⚠ stuck beads:X-7: repository prerequisites
