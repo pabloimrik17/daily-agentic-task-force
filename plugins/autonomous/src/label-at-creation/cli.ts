@@ -2,16 +2,18 @@ import { readFileSync } from "node:fs";
 
 import { loadConfig, type Source } from "../config.ts";
 import { DECIDED_GROUPS, type DecidedGroup } from "../label-contract/contract.ts";
+import type { JudgedBug } from "./bug.ts";
 import { check, prepare, type CheckInput, type JudgedGroup } from "./check.ts";
 
 export const USAGE = `Usage:
-  cli.ts prepare --source <linear|beads|github> [--repo <owner/name>] [--label <name>]...
-  cli.ts decide  --source <linear|beads|github> [--repo <owner/name>] [--label <name>]... [--judged <scope|autonomy>=<label>[,<label>]@<confidence>]...`;
+  cli.ts prepare --source <linear|beads|github> [--repo <owner/name>] [--label <name>]... [--type <name>]
+  cli.ts decide  --source <linear|beads|github> [--repo <owner/name>] [--label <name>]... [--type <name>] [--judged <scope|autonomy>=<label>[,<label>]@<confidence>]... [--judged bug=bug@<confidence>]`;
 
 interface Parsed {
     mode: "prepare" | "decide";
     input: CheckInput;
     judged: JudgedGroup[];
+    bug?: JudgedBug;
 }
 
 type ParseResult = { ok: true; value: Parsed } | { ok: false; error: string };
@@ -21,7 +23,9 @@ interface Draft {
     source?: Source;
     repo?: string;
     labels: string[];
+    type?: string;
     judged: JudgedGroup[];
+    bug?: JudgedBug;
 }
 
 // Each handler records one flag's value and returns an error, if any.
@@ -31,6 +35,19 @@ const SOURCES: readonly string[] = ["linear", "beads", "github"];
 
 // The stage is never judged: it follows the autonomy.
 const JUDGED = new RegExp(`^(${DECIDED_GROUPS.join("|")})=(.*)@(\\d+(?:\\.\\d+)?)$`);
+
+// The bug is not a group: its only label is `bug`, so only its confidence is given.
+const JUDGED_BUG = /^bug=bug@(\d+(?:\.\d+)?)$/;
+
+function parseBug(value: string, draft: Draft): string | undefined {
+    const match = JUDGED_BUG.exec(value);
+    if (!match) return `invalid --judged: ${value}`;
+    const confidence = Number(match[1]);
+    if (confidence > 1) return `--judged confidence must be in [0, 1]: ${value}`;
+    if (draft.bug !== undefined) return "--judged group given twice: bug";
+    draft.bug = { confidence };
+    return undefined;
+}
 
 function parseJudged(value: string, judged: readonly JudgedGroup[]): JudgedGroup | string {
     const match = JUDGED.exec(value);
@@ -73,9 +90,18 @@ const FLAGS = new Map<string, FlagHandler>([
         },
     ],
     [
+        "--type",
+        (draft, value) => {
+            if (draft.type !== undefined) return "--type given twice";
+            draft.type = value;
+            return undefined;
+        },
+    ],
+    [
         "--judged",
         (draft, value) => {
             if (draft.mode !== "decide") return "--judged is only accepted by decide";
+            if (value.startsWith("bug=")) return parseBug(value, draft);
             const judged = parseJudged(value, draft.judged);
             if (typeof judged === "string") return judged;
             draft.judged.push(judged);
@@ -84,17 +110,34 @@ const FLAGS = new Map<string, FlagHandler>([
     ],
 ]);
 
-function finish({ mode, source, repo, labels, judged }: Draft): ParseResult {
-    if (!source) return { ok: false, error: "--source is required" };
-    if (source === "github" && !repo) {
-        return { ok: false, error: "--repo is required for github" };
+function invalidFlags({ source, repo, type }: Draft): string | undefined {
+    if (!source) return "--source is required";
+    if (source === "github" && !repo) return "--repo is required for github";
+    if (source !== "github" && repo) return "--repo is only accepted for github";
+    if (source === "linear" && type !== undefined) {
+        return "--type is not accepted for linear: it has no issue types";
     }
-    if (source !== "github" && repo) {
-        return { ok: false, error: "--repo is only accepted for github" };
-    }
+    return undefined;
+}
+
+function finish(draft: Draft): ParseResult {
+    const { mode, source, repo, labels, type, judged, bug } = draft;
+    const error = invalidFlags(draft);
+    if (error !== undefined || !source)
+        return { ok: false, error: error ?? "--source is required" };
     return {
         ok: true,
-        value: { mode, input: { source, labels, ...(repo ? { repo } : {}) }, judged },
+        value: {
+            mode,
+            input: {
+                source,
+                labels,
+                ...(repo ? { repo } : {}),
+                ...(type === undefined ? {} : { type }),
+            },
+            judged,
+            ...(bug ? { bug } : {}),
+        },
     };
 }
 
@@ -147,7 +190,9 @@ export function main(argv: readonly string[], deps: MainDeps): number {
         deps.stdout(prepare(parsed.value.input, load).join("\n"));
     } else {
         if (!load.ok) deps.stdout(criteria);
-        deps.stdout(check(parsed.value.input, load, parsed.value.judged).join("\n"));
+        deps.stdout(
+            check(parsed.value.input, load, parsed.value.judged, parsed.value.bug).join("\n"),
+        );
     }
     return 0;
 }

@@ -39,6 +39,7 @@ describe("label-at-creation CLI", () => {
                 "scope: derived personal (every linear task is personal)",
                 "autonomy: present HITL",
                 "stage: derived proposal (autonomy HITL)",
+                "bug: judge (bug)",
             ].join("\n"),
         );
     });
@@ -46,7 +47,7 @@ describe("label-at-creation CLI", () => {
     it("decides using the configured threshold, accepting --judged autonomy", () => {
         const result = invoke(["decide", "--source", "linear", "--judged", "autonomy=AFK@0.97"]);
         expect(result.code).toBe(0);
-        expect(result.stdout).toEqual(["apply: personal, AFK, proposal"]);
+        expect(result.stdout).toEqual(["apply: personal, AFK, proposal\nbug: none"]);
     });
 
     it("prints the labels to apply and the group to ask about for a decide", () => {
@@ -56,6 +57,7 @@ describe("label-at-creation CLI", () => {
             [
                 "apply: personal",
                 "ask autonomy: below threshold 0.95: 0.80; options AFK, HITL, grill-me",
+                "bug: none",
             ].join("\n"),
         ]);
     });
@@ -69,7 +71,49 @@ describe("label-at-creation CLI", () => {
             "autonomy=grill-me@0.97",
         ]);
         expect(result.code).toBe(0);
-        expect(result.stdout).toEqual(["apply: personal, grill-me"]);
+        expect(result.stdout).toEqual(["apply: personal, grill-me\nbug: none"]);
+    });
+
+    it("accepts --type for prepare on Beads and reports the bug as named", () => {
+        const result = invoke(["prepare", "--source", "beads", "--type", "bug"]);
+        expect(result.code).toBe(0);
+        expect(result.stdout[1]).toContain("bug: named (type bug)");
+    });
+
+    it("accepts --type and --judged bug for decide on GitHub", () => {
+        const confident = invoke([
+            "decide",
+            "--source",
+            "github",
+            "--repo",
+            "owner/repo",
+            "--judged",
+            "bug=bug@0.97",
+        ]);
+        expect(confident.code).toBe(0);
+        expect(confident.stdout[0]).toContain("bug: --type Bug");
+        const named = invoke([
+            "decide",
+            "--source",
+            "github",
+            "--repo",
+            "owner/repo",
+            "--type",
+            "Bug",
+        ]);
+        expect(named.stdout[0]).toContain("bug: --type Bug");
+        const unsure = invoke([
+            "decide",
+            "--source",
+            "github",
+            "--repo",
+            "owner/repo",
+            "--judged",
+            "bug=bug@0.7",
+        ]);
+        expect(unsure.stdout[0]).toContain(
+            "bug: none\nask bug: below threshold 0.95: 0.70; options bug, not a bug",
+        );
     });
 
     it.each([
@@ -77,6 +121,15 @@ describe("label-at-creation CLI", () => {
         [["prepare", "--source", "github"], "--repo is required"],
         [["prepare", "--source", "linear", "--repo", "owner/repo"], "--repo is only"],
         [["prepare", "--source", "linear", "--judged", "autonomy=AFK@0.97"], "--judged is only"],
+        [["prepare", "--source", "linear", "--type", "bug"], "--type is not accepted for linear"],
+        [["decide", "--source", "linear", "--type", "Bug"], "--type is not accepted for linear"],
+        [["prepare", "--source", "beads", "--type", "bug", "--type", "task"], "--type given twice"],
+        [["decide", "--source", "beads", "--judged", "bug=AFK@0.9"], "invalid --judged"],
+        [["decide", "--source", "beads", "--judged", "bug=bug@1.2"], "confidence"],
+        [
+            ["decide", "--source", "beads", "--judged", "bug=bug@0.9", "--judged", "bug=bug@0.8"],
+            "group given twice: bug",
+        ],
         [["decide", "--source", "linear", "--judged", "entry=AFK@0.97"], "invalid --judged"],
         [["decide", "--source", "linear", "--judged", "stage=proposal@0.97"], "invalid --judged"],
         [["decide", "--source", "linear", "--judged", "autonomy=AFK@1.2"], "confidence"],

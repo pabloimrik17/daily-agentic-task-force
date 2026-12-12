@@ -20,7 +20,7 @@
 
 ## 5. Creation
 
-- [ ] 5.1 Add `--type` and the `bug` judged key to the helper's CLI, the `bug` entry to `prepare`, and the `bug` and `ask bug` lines to `decide` (design D5). Verify with `check.test.ts` and `cli.test.ts`: one test per scenario of the label-at-creation requirements "Helper reports whether the task is a bug", "Helper returns the tracker's bug mark" and "An unsure bug judgement is asked about", and the existing helper tests unchanged.
+- [x] 5.1 Add `--type` and the `bug` judged key to the helper's CLI, the `bug` entry to `prepare`, and the `bug` and `ask bug` lines to `decide` (design D5). Verify with `check.test.ts` and `cli.test.ts`: one test per scenario of the label-at-creation requirements "Helper reports whether the task is a bug", "Helper returns the tracker's bug mark" and "An unsure bug judgement is asked about", and the existing helper tests unchanged.
 - [ ] 5.2 Update `skills/labelling-new-tasks/SKILL.md`: the `--type` input, the bug judgement, the mark in the create call, the `ask bug` path, the creation table's bug column and the retry without a rejected type (design D6). Verify with a read against the label-at-creation delta, `bun run lint:markdownlint`, and one dry run of `prepare` and `decide` per tracker with this worktree's helper.
 
 ## 6. Documentation
