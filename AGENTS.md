@@ -131,8 +131,9 @@ In CI, the `main` check runs the Secret scan over the full history of the
 checked-out commit, on every pull request and every push to `main`.
 The `main` check also runs the Workflow lint (with shellcheck) and the Workflow
 audit (online) over the whole repository. It also fails a workflow without a
-`concurrency` group, using zizmor's pedantic `concurrency-limits` audit. A daily
-Workflow audit report shows its findings in the Security tab.
+`concurrency` group, using zizmor's pedantic `concurrency-limits` audit. It runs
+`mise lock --check` too, which fails on a pin without a complete lock entry. A
+daily Workflow audit report shows its findings in the Security tab.
 
 A Secret scan finding is cleared only in `.gitleaks.toml` or `.gitleaksignore`;
 an inline `gitleaks:allow` comment has no effect. A False positive goes in
