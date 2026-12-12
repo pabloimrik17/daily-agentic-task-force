@@ -626,7 +626,8 @@ From a shell:
 bun plugins/autonomous/src/run.ts --loop --apply
 ```
 
-The loop prints nothing to standard output. It exits with 0 when stopped, 1 on
+The loop prints every notice to standard output, and a step line as each step
+of every iteration starts (see [Start and step lines](#start-and-step-lines)). It exits with 0 when stopped, 1 on
 a runner error, and 3 when another loop is alive or the copy it runs from
 declares a pending update hold; the message on standard error names that loop
 or the hold. Only one loop runs per state directory; [task loops](#the-task-loop) run beside it. A manual
