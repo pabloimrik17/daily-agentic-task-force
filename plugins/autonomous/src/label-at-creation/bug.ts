@@ -1,4 +1,5 @@
 import type { ConfigLoad, Source } from "../config.ts";
+import { BUG_LABEL } from "../label-contract/contract.ts";
 import { decide } from "../label-triage/decide.ts";
 
 export interface CheckBug {
@@ -22,8 +23,6 @@ const MARKS: Record<Source, string> = {
     github: "--type Bug",
     linear: "--label bug",
 };
-
-const BUG_LABEL = "bug";
 
 function naming({ type, labels }: CheckBug): Naming {
     if (type !== undefined) {
