@@ -2,8 +2,8 @@
 
 ## 1. Observed steps and their facts
 
-- [ ] 1.1 Add an observed-step wrapper for the loop (design D1): same `id` and `render`, its `run(ctx)` reports the start with the step's fact, times the step with an injected clock, and reports the end with the outcome, or `error` when the step throws, before rethrowing. Verify with unit tests: start before the step runs, end after it with its outcome and duration, `error` and the original error for a throwing step, `runSteps` order unchanged.
-- [ ] 1.2 Add the step fact function (design D2): `reconcile` counts the records in `OPEN_STATES`, only the task's with `ctx.args.task`, singular for one, no count when the records cannot be read; `launch` gives the emoji, stage and `<source>:<id>` of `select`'s `selected` unit, or the task alone with `ctx.args.task`; other steps none. Verify with unit tests for each scenario of autonomous-loop "Facts on the step lines" and task-loop "Facts on a task loop's step lines".
+- [x] 1.1 Add an observed-step wrapper for the loop (design D1): same `id` and `render`, its `run(ctx)` reports the start with the step's fact, times the step with an injected clock, and reports the end with the outcome, or `error` when the step throws, before rethrowing. Verify with unit tests: start before the step runs, end after it with its outcome and duration, `error` and the original error for a throwing step, `runSteps` order unchanged.
+- [x] 1.2 Add the step fact function (design D2): `reconcile` counts the records in `OPEN_STATES`, only the task's with `ctx.args.task`, singular for one, no count when the records cannot be read; `launch` gives the emoji, stage and `<source>:<id>` of `select`'s `selected` unit, or the task alone with `ctx.args.task`; other steps none. Verify with unit tests for each scenario of autonomous-loop "Facts on the step lines" and task-loop "Facts on a task loop's step lines".
 
 ## 2. The loop writes the new lines
 
