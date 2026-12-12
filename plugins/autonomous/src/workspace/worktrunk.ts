@@ -15,8 +15,13 @@ interface Prepared {
     created: boolean;
 }
 
-// The one JSON object `wt switch --format=json` prints: `path`, and `action`
-// ("created" for a new branch, "existing" otherwise).
+// The one JSON object `wt switch --format=json` prints: `path`, and `action`:
+// "created" for a new branch, "existing" for a branch whose worktree is elsewhere, and
+// "already_at" when it is the worktree wt itself runs in. wt picks between the last two from
+// the process's working directory, not from -C, so a caller inside the branch's worktree gets
+// "already_at" with the same path. Any other action is an error.
+const REUSED_ACTIONS: readonly unknown[] = ["existing", "already_at"];
+
 function parseSwitch(stdout: string): Result<Prepared> {
     let parsed: unknown;
     try {
@@ -31,7 +36,7 @@ function parseSwitch(stdout: string): Result<Prepared> {
     if (typeof path !== "string" || path === "") {
         return { ok: false, error: "wt switch: output has no path" };
     }
-    if (action !== "created" && action !== "existing") {
+    if (action !== "created" && !REUSED_ACTIONS.includes(action)) {
         return { ok: false, error: `wt switch: unexpected action ${JSON.stringify(action)}` };
     }
     return { ok: true, value: { path, created: action === "created" } };
