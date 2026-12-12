@@ -17,7 +17,10 @@ import {
 import { commentBodies, run, runJson } from "./cli-json.ts";
 import type { Tracker, TrackerLabel, TrackerResult, TrackerState, TrackerTask } from "./tracker.ts";
 
-const OPEN_STATUSES = new Set(["open", "in_progress"]);
+// A status the mapping names keeps its tasks visible: dropping them would make the state decide.
+export function listedStatuses(config: BeadsConfig, base: string[] = []): string[] {
+    return [...new Set(["open", "in_progress", ...base, ...Object.values(config.states ?? {})])];
+}
 
 export function task(entry: Json, path: string): TrackerTask {
     const status = string(entry, "status", path);
@@ -33,10 +36,10 @@ export function task(entry: Json, path: string): TrackerTask {
     };
 }
 
-function parseTasks(value: unknown): TrackerTask[] {
+function parseTasks(value: unknown, statuses: string[]): TrackerTask[] {
     const items = array(value, "$");
     const tasks = items.map((item, index) => task(object(item, `$[${index}]`), `$[${index}]`));
-    return tasks.filter((item) => OPEN_STATUSES.has(item.status));
+    return tasks.filter((item) => statuses.includes(item.status));
 }
 
 function parseTask(value: unknown): TrackerTask {
@@ -103,6 +106,7 @@ async function closeAs(
 
 export function beadsTracker(exec: Exec, config: BeadsConfig): Tracker {
     const dir = config.directory;
+    const statuses = listedStatuses(config);
 
     return {
         source: "beads",
@@ -113,8 +117,8 @@ export function beadsTracker(exec: Exec, config: BeadsConfig): Tracker {
             return runJson(
                 exec,
                 "bd list --json",
-                ["-C", dir, "list", "--json", "--limit", "0", "--status", "open,in_progress"],
-                parseTasks,
+                ["-C", dir, "list", "--json", "--limit", "0", "--status", statuses.join(",")],
+                (value) => parseTasks(value, statuses),
             );
         },
 

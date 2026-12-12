@@ -100,6 +100,42 @@ describe("beadsTracker", () => {
             ]);
         });
 
+        it("Mapped to blocked", async () => {
+            const exec = fakeExec(() => ({
+                ok: true,
+                stdout: JSON.stringify([
+                    ...LIST_FIXTURE,
+                    { id: "b", title: "mapped", status: "blocked", updated_at: "" },
+                    { id: "d", title: "unmapped", status: "deferred", updated_at: "" },
+                ]),
+            }));
+            const config = {
+                ...CONFIG,
+                states: { "external-review": "blocked", "code-review": "in_progress" },
+            } as BeadsConfig;
+            const result = await beadsTracker(exec, config).listTasks();
+
+            expect(exec.calls[0]?.at(-1)).toBe("open,in_progress,blocked");
+            expect(result.ok && result.value.map((task) => task.id)).toEqual([
+                "agentic-task-kc2.29",
+                "agentic-task-kc2.30",
+                "b",
+            ]);
+        });
+
+        it("Unmapped status", async () => {
+            const exec = fakeExec(() => ({
+                ok: true,
+                stdout: JSON.stringify([
+                    { id: "d", title: "unmapped", status: "deferred", updated_at: "" },
+                ]),
+            }));
+            const config = { ...CONFIG, states: { "code-review": "blocked" } } as BeadsConfig;
+            const result = await beadsTracker(exec, config).listTasks();
+
+            expect(result).toEqual({ ok: true, value: [] });
+        });
+
         it("reports a missing CLI naming the command", async () => {
             const exec = fakeExec(() => ({ ok: false, error: "bd CLI not found on PATH" }));
             const tracker = beadsTracker(exec, CONFIG);

@@ -1,6 +1,6 @@
 import type { BeadsConfig } from "../../config.ts";
 import type { Exec } from "../../exec.ts";
-import { task as beadsTask } from "../../label-triage/trackers/beads.ts";
+import { listedStatuses, task as beadsTask } from "../../label-triage/trackers/beads.ts";
 import { runJson } from "../../label-triage/trackers/cli-json.ts";
 import { leftToFinish, MERGE_LABEL } from "../../merge/finish.ts";
 import { array, number, object, optional, string, stringArray } from "../../validate.ts";
@@ -29,6 +29,9 @@ function parseBlocked(value: unknown): Map<string, string[]> {
 }
 
 export function beadsWorkReader(exec: Exec, config: BeadsConfig): WorkReader {
+    const visible = listedStatuses(config);
+    // Blocked and deferred stay in the listing for the dependency and child graph only.
+    const listing = listedStatuses(config, ["blocked", "deferred"]);
     return {
         source: "beads",
         async list() {
@@ -43,7 +46,7 @@ export function beadsWorkReader(exec: Exec, config: BeadsConfig): WorkReader {
                     "--limit",
                     "0",
                     "--status",
-                    "open,in_progress,blocked,deferred",
+                    listing.join(","),
                 ],
                 parseListing,
             );
@@ -75,12 +78,7 @@ export function beadsWorkReader(exec: Exec, config: BeadsConfig): WorkReader {
             );
             if (!unfinished.ok) return unfinished;
             const tasks: WorkTask[] = [...listed.value, ...unfinished.value]
-                .filter(
-                    ({ task }) =>
-                        task.status === "open" ||
-                        task.status === "in_progress" ||
-                        leftToFinish(task),
-                )
+                .filter(({ task }) => visible.includes(task.status) || leftToFinish(task))
                 .map(({ task, priority, parent }) => ({
                     ...task,
                     priority,
