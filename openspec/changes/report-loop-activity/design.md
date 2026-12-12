@@ -83,6 +83,17 @@ A restart (`--restart-loop`) ends the loop's process and starts a new one, and `
 6. A step that throws gets an end line with outcome `error` in the log before the error goes on as today (D1, D4).
 7. Step lines and the start line are not in the dry iteration's output, and a manual run prints nothing new (D1).
 
+## Assumptions (AFK, decided in the implementation stage)
+
+No deviation from the decisions above; these fill gaps they left open.
+
+1. With `--json`, the standard output still gets the text form of the start and step lines; only the log is JSON (D4).
+2. A step's log end line carries the time it ends, not the start time plus the duration (D4).
+3. The first-iteration flag is cleared as soon as the iteration's steps return, before its report is logged, which also covers a held run lock (D6).
+4. The standard output gets no guard against a closed pipe: the loop is started only as a background task, whose output is a file, and nothing reads that output as data (D3).
+5. The integration check (task 4.1) ran with every task source disabled, so no step could write to a tracker or launch a session; the iteration ended at `select`, and the `launch` step line is covered by unit tests only.
+6. The README sentence that the loop records nothing between iterations now points to the start and step lines, which are written during an iteration.
+
 ## Risks / Trade-offs
 
 - [About 8 more relay turns per start or restart: the start line and one per step.] → Accepted in the definition; later iterations add none.

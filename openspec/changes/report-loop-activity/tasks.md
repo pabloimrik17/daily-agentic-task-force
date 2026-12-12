@@ -18,8 +18,8 @@
 
 ## 4. Integration
 
-- [ ] 4.1 Run a real `--loop --apply` iteration against a scratch state directory (or the live one with no free slot) and check that the console shows the start line and each step line as it starts, `loop.notices` holds them only for the first iteration, and `loop.log` holds the start and end lines with durations.
-- [ ] 4.2 Run the repository checks and verify each passes: `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run typecheck`, `bun run test`, and `openspec validate report-loop-activity --strict`.
+- [x] 4.1 Run a real `--loop --apply` iteration against a scratch state directory (or the live one with no free slot) and check that the console shows the start line and each step line as it starts, `loop.notices` holds them only for the first iteration, and `loop.log` holds the start and end lines with durations.
+- [x] 4.2 Run the repository checks and verify each passes: `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run typecheck`, `bun run test`, and `openspec validate report-loop-activity --strict`.
 
 ## Workflow follow-up
 
