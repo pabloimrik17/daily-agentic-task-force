@@ -15,7 +15,7 @@
 
 ## 3. Integration
 
-- [ ] 3.1 Commit through the hooks, without `--no-verify`, and push to the task's draft pull request #193. Verify: the `main` check is green, and its log shows mise 2026.12.5, a locked install, and a passing "Check mise.lock against mise.toml". The CVE gate scan runs on this PR, as expected.
+- [x] 3.1 Commit through the hooks, without `--no-verify`, and push to the task's draft pull request #193. Verify: the `main` check is green, and its log shows mise 2026.12.5, a locked install, and a passing "Check mise.lock against mise.toml". The CVE gate scan runs on this PR, as expected.
 
 ## Workflow follow-up
 
