@@ -1921,6 +1921,7 @@ function fakePullRequests(log: string[]): PullRequests {
         ready: () => ok("ready", undefined),
         merge: () => ok("merge", undefined),
         checkRuns: () => ok("checkRuns", []),
+        checkSuites: () => ok("checkSuites", []),
         reviews: () => ok("reviews", []),
         dismiss: () => ok("dismiss", undefined),
     };

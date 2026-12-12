@@ -208,6 +208,7 @@ function fakePort(options: PortOptions = {}): FakePort {
         ready: unexpected("ready"),
         merge: unexpected("merge"),
         checkRuns: unexpected("checkRuns"),
+        checkSuites: unexpected("checkSuites"),
         reviews: () => call("reviews", "", () => structuredClone(fake.prReviews)),
         dismiss: (_number, review, message) =>
             call("dismiss", review, () => {

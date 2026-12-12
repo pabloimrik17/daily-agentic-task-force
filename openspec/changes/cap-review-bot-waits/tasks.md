@@ -2,7 +2,7 @@
 
 ## 1. Read the push time
 
-- [ ] 1.1 Add `CheckSuite` (`{ app: string; createdAt: string }`) and `checkSuites(sha)` to the `PullRequests` port (`plugins/autonomous/src/pull-request/port.ts`), and implement it in `github.ts` as design D1 says: `GET repos/{owner}/{repo}/commits/{sha}/check-suites`, 100 a page, every page, read from `{ total_count, check_suites }`. Add a `check-suites.json` fixture and `github.test.ts` cases: one page, two pages, an empty list, and a malformed entry rejected with its path. Give every test fake of the port a `checkSuites` (`grep -rln "checkRuns:" plugins/autonomous/src`). Verify with `bun run typecheck` and `bunx vitest run plugins/autonomous/src/pull-request`.
+- [x] 1.1 Add `CheckSuite` (`{ app: string; createdAt: string }`) and `checkSuites(sha)` to the `PullRequests` port (`plugins/autonomous/src/pull-request/port.ts`), and implement it in `github.ts` as design D1 says: `GET repos/{owner}/{repo}/commits/{sha}/check-suites`, 100 a page, every page, read from `{ total_count, check_suites }`. Add a `check-suites.json` fixture and `github.test.ts` cases: one page, two pages, an empty list, and a malformed entry rejected with its path. Give every test fake of the port a `checkSuites` (`grep -rln "checkRuns:" plugins/autonomous/src`). Verify with `bun run typecheck` and `bunx vitest run plugins/autonomous/src/pull-request`.
 - [ ] 1.2 Add a pure helper in `plugins/autonomous/src/review-bots/classify.ts` that returns the earliest `createdAt` of the suites, or the committer time when there is none (design D1). Verify with `classify.test.ts` cases: the earliest of several suites, and the committer time for an empty list.
 
 ## 2. Classify with the push time and the cap

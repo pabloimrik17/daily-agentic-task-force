@@ -14,7 +14,7 @@ import {
     thread,
 } from "./test-fixtures.ts";
 
-type Reads = Pick<PullRequests, "state" | "checkRuns" | "threads" | "reviews">;
+type Reads = Pick<PullRequests, "state" | "checkRuns" | "checkSuites" | "threads" | "reviews">;
 
 function fakePullRequests(reads: Partial<Reads>, calls: string[]): PullRequests {
     const port: Reads = {
@@ -26,6 +26,7 @@ function fakePullRequests(reads: Partial<Reads>, calls: string[]): PullRequests 
             calls.push(`checkRuns ${sha}`);
             return reads.checkRuns?.(sha) ?? Promise.resolve({ ok: true, value: ALL_PASSED });
         },
+        checkSuites: (sha) => reads.checkSuites?.(sha) ?? Promise.resolve({ ok: true, value: [] }),
         threads: (number) => {
             calls.push(`threads ${number}`);
             return reads.threads?.(number) ?? Promise.resolve({ ok: true, value: [] });

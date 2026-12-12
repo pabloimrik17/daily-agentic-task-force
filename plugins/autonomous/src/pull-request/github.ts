@@ -16,6 +16,7 @@ import {
 } from "../validate.ts";
 import {
     type CheckRun,
+    type CheckSuite,
     MINIMUM_GH_VERSION,
     type OwnerPlan,
     type PullRequestComment,
@@ -708,9 +709,43 @@ function listCheckRuns(gh: Exec, sha: string): Promise<Result<CheckRun[]>> {
     }, null);
 }
 
+function readCheckSuite(value: unknown, path: string): CheckSuite {
+    const json = object(value, path);
+    const app = json.app === null ? null : object(json.app, `${path}.app`);
+    return {
+        app: app === null ? "" : string(app, "slug", `${path}.app`),
+        createdAt: string(json, "created_at", path),
+    };
+}
+
+function readCheckSuitePage(page: number): (json: unknown) => Page<CheckSuite> {
+    return (json) => {
+        const listing = object(json, "output");
+        const total = number(listing, "total_count", "output");
+        const suites = array(listing.check_suites, "output.check_suites").map((suite, index) =>
+            readCheckSuite(suite, `output.check_suites[${index}]`),
+        );
+        const more = suites.length > 0 && page * CHECK_RUNS_PER_PAGE < total;
+        return { nodes: suites, next: more ? String(page + 1) : null };
+    };
+}
+
+function listCheckSuites(gh: Exec, sha: string): Promise<Result<CheckSuite[]>> {
+    const label = `gh api commits/${sha}/check-suites`;
+    return collect(async (after) => {
+        const page = after === null ? 1 : Number(after);
+        const endpoint = `repos/{owner}/{repo}/commits/${sha}/check-suites`;
+        const out = await run(gh, label, [
+            "api",
+            `${endpoint}?per_page=${CHECK_RUNS_PER_PAGE}&page=${page}`,
+        ]);
+        return out.ok ? parseJson(label, out.value, readCheckSuitePage(page)) : out;
+    }, null);
+}
+
 type ExternalReviewMethods = Pick<
     PullRequests,
-    "state" | "ready" | "merge" | "checkRuns" | "reviews" | "dismiss"
+    "state" | "ready" | "merge" | "checkRuns" | "checkSuites" | "reviews" | "dismiss"
 >;
 
 // GitHub computes the merge state lazily, so an open pull request may answer UNKNOWN for a while.
@@ -761,6 +796,7 @@ function externalReview(gh: Exec, wait: Wait | undefined): ExternalReviewMethods
                 head,
             ]),
         checkRuns: (sha) => listCheckRuns(gh, sha),
+        checkSuites: (sha) => listCheckSuites(gh, sha),
         reviews: (pullNumber) => listReviews(gh, pullNumber),
         // The review is named by its node id alone, so the pull request number is not sent.
         dismiss: (_pullNumber, review, message) =>
