@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.5.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.4.1...autonomous--v3.5.0) (2026-12-13)
+
+
+### Features
+
+* **autonomous:** stop waiting for review bots whose check run never appears (DOT-233) ([#192](https://github.com/pabloimrik17/daily-agentic-task-force/issues/192)) ([ae76902](https://github.com/pabloimrik17/daily-agentic-task-force/commit/ae76902a7bd065d25a520041a7ef2b0a0dbc80b9))
+
+
+### Bug Fixes
+
+* **autonomous:** accept wt switch's already_at action when preparing the workspace (DOT-200) ([#190](https://github.com/pabloimrik17/daily-agentic-task-force/issues/190)) ([a4b7727](https://github.com/pabloimrik17/daily-agentic-task-force/commit/a4b772793cfd2d076688c26560ae511466795268))
+
 ## [3.4.1](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.4.0...autonomous--v3.4.1) (2026-12-11)
 
 
