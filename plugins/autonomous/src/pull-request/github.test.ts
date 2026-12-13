@@ -761,15 +761,15 @@ function checkSuitesEndpoint(page: number): string[] {
     return ["api", `repos/{owner}/{repo}/commits/${SHA}/check-suites?per_page=100&page=${page}`];
 }
 
-it("lists the check suites of a commit with their app and creation time", async () => {
+it("lists the check suites of a commit with their creation time", async () => {
     const { gh, port } = scripted(ok(checkSuitesFixture));
     expect(await port.checkSuites(SHA)).toEqual({
         ok: true,
         value: [
-            { app: "coderabbitai", createdAt: "2026-11-25T20:36:10Z" },
-            { app: "github-actions", createdAt: "2026-11-25T20:36:08Z" },
-            // A suite without an app reads as an empty slug.
-            { app: "", createdAt: "2026-11-25T20:36:12Z" },
+            { createdAt: "2026-11-25T20:36:10Z" },
+            { createdAt: "2026-11-25T20:36:08Z" },
+            // A suite without an app is read too.
+            { createdAt: "2026-11-25T20:36:12Z" },
         ],
     });
     expect(gh).toHaveBeenCalledTimes(1);

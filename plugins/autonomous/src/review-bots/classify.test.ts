@@ -30,9 +30,9 @@ const ago = (now: Date, minutes: number) => minutesAfter(now.toISOString(), -min
 describe("The push time of a head commit", () => {
     it("is the earliest creation time of the commit's check suites", () => {
         const suites = [
-            { app: "coderabbitai", createdAt: "2026-11-28T10:02:00Z" },
-            { app: "greptile-apps", createdAt: "2026-11-28T10:01:30Z" },
-            { app: "github-actions", createdAt: "2026-11-28T10:01:31Z" },
+            { createdAt: "2026-11-28T10:02:00Z" },
+            { createdAt: "2026-11-28T10:01:30Z" },
+            { createdAt: "2026-11-28T10:01:31Z" },
         ];
         expect(pushTime(suites, COMMITTED_AT)).toBe("2026-11-28T10:01:30Z");
     });
@@ -124,10 +124,7 @@ describe("A review bot with no check run waits, then is not reviewing", () => {
 
     it("Commit older than its push: committed 40 minutes ago, its earliest check suite created 5 minutes ago, with a wait of 10, Greptile is waiting with 5 minutes left", () => {
         const now = minutesAfter(COMMITTED_AT, 40);
-        const suites = [
-            { app: "github-actions", createdAt: ago(now, 4) },
-            { app: "greptile-apps", createdAt: ago(now, 5) },
-        ];
+        const suites = [{ createdAt: ago(now, 4) }, { createdAt: ago(now, 5) }];
         const pushedAt = pushTime(suites, COMMITTED_AT);
         expect(stateOf("greptile", withoutGreptile, prState(), now, pushedAt, WAIT_10)).toEqual({
             kind: "waiting",

@@ -163,7 +163,6 @@ export interface CheckRun {
 // A check suite is created when a commit is pushed, one per app that listens to it, so the earliest
 // `createdAt` is the push time (design D1 of cap-review-bot-waits).
 export interface CheckSuite {
-    app: string; // the app's slug; empty when the suite has none
     createdAt: string; // ISO 8601
 }
 

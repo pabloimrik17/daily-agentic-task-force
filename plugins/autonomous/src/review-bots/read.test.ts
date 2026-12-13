@@ -136,8 +136,8 @@ describe("readExternalReview", () => {
 
     it("passes the push time read from the check suites to the bot states", async () => {
         const suites = [
-            { app: "github-actions", createdAt: minutesAfter(COMMITTED_AT, 36).toISOString() },
-            { app: "coderabbitai", createdAt: minutesAfter(COMMITTED_AT, 35).toISOString() },
+            { createdAt: minutesAfter(COMMITTED_AT, 36).toISOString() },
+            { createdAt: minutesAfter(COMMITTED_AT, 35).toISOString() },
         ];
         expect(await greptileWith(() => Promise.resolve({ ok: true, value: suites }))).toEqual({
             kind: "waiting",

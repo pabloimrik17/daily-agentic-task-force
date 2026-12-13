@@ -712,15 +712,11 @@ function listCheckRuns(gh: Exec, sha: string): Promise<Result<CheckRun[]>> {
 
 // A suite without a creation time carries no push time, so it reads as null and is left out.
 function readCheckSuite(value: unknown, path: string): CheckSuite | null {
-    const json = object(value, path);
-    const app = json.app === null ? null : object(json.app, `${path}.app`);
-    const createdAt = nullableString(json, "created_at", path);
+    const createdAt = nullableString(object(value, path), "created_at", path);
     if (createdAt !== null && Number.isNaN(Date.parse(createdAt))) {
         throw new ParseError(`${path}.created_at must be a date`);
     }
-    return createdAt === null
-        ? null
-        : { app: app === null ? "" : string(app, "slug", `${path}.app`), createdAt };
+    return createdAt === null ? null : { createdAt };
 }
 
 function readCheckSuitePage(page: number): (json: unknown) => Page<CheckSuite> {
