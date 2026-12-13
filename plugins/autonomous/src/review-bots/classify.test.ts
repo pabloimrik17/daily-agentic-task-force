@@ -146,6 +146,7 @@ describe("A review bot with no check run waits, then is not reviewing", () => {
 });
 
 describe("A running check run is capped", () => {
+    const CAP_30 = { ...CONFIG, waitMinutes: 10, runMinutes: 30 };
     const NOW_CAP = minutesAfter(COMMITTED_AT, 90);
     const withCodeRabbit = (...runs: ReturnType<typeof run>[]) => [
         ...ALL_PASSED.filter(({ name }) => name !== "CodeRabbit"),
@@ -162,7 +163,7 @@ describe("A running check run is capped", () => {
 
     it("Within the cap: started 12 minutes ago, with a cap of 30, CodeRabbit is reviewing with 18 minutes left", () => {
         const runs = withCodeRabbit(inProgress(ago(NOW_CAP, 12)));
-        expect(stateOf("coderabbit", runs, prState(), NOW_CAP)).toEqual({
+        expect(stateOf("coderabbit", runs, prState(), NOW_CAP, COMMITTED_AT, CAP_30)).toEqual({
             kind: "reviewing",
             minutesLeft: 18,
         });
@@ -170,7 +171,9 @@ describe("A running check run is capped", () => {
 
     it("Past the cap: started 31 minutes ago, with a cap of 30, CodeRabbit is not reviewing", () => {
         const runs = withCodeRabbit(inProgress(ago(NOW_CAP, 31)));
-        expect(stateOf("coderabbit", runs, prState(), NOW_CAP)).toEqual(capped);
+        expect(stateOf("coderabbit", runs, prState(), NOW_CAP, COMMITTED_AT, CAP_30)).toEqual(
+            capped,
+        );
     });
 
     it("Queued with no start time: 31 minutes after the push, with a cap of 30, CodeRabbit is not reviewing, though marked ready later", () => {
@@ -182,9 +185,9 @@ describe("A running check run is capped", () => {
         });
         const pushedAt = ago(NOW_CAP, 31);
         const state = prState({ readyAt: ago(NOW_CAP, 20) });
-        expect(stateOf("coderabbit", withCodeRabbit(queued), state, NOW_CAP, pushedAt)).toEqual(
-            capped,
-        );
+        expect(
+            stateOf("coderabbit", withCodeRabbit(queued), state, NOW_CAP, pushedAt, CAP_30),
+        ).toEqual(capped);
     });
 
     it("Queued with no start time: committed 90 minutes ago and pushed 5 minutes ago, with a cap of 30, CodeRabbit is reviewing with 25 minutes left", () => {
@@ -196,7 +199,9 @@ describe("A running check run is capped", () => {
         });
         const pushedAt = ago(NOW_CAP, 5);
         const state = prState({ head: { sha: HEAD, committedAt: ago(NOW_CAP, 90) } });
-        expect(stateOf("coderabbit", withCodeRabbit(queued), state, NOW_CAP, pushedAt)).toEqual({
+        expect(
+            stateOf("coderabbit", withCodeRabbit(queued), state, NOW_CAP, pushedAt, CAP_30),
+        ).toEqual({
             kind: "reviewing",
             minutesLeft: 25,
         });
@@ -204,7 +209,7 @@ describe("A running check run is capped", () => {
 
     it("New run after the cap: a run in progress for 70 minutes and a second one started 2 minutes ago, CodeRabbit is reviewing with 28 minutes left", () => {
         const runs = withCodeRabbit(inProgress(ago(NOW_CAP, 70)), inProgress(ago(NOW_CAP, 2)));
-        expect(stateOf("coderabbit", runs, prState(), NOW_CAP)).toEqual({
+        expect(stateOf("coderabbit", runs, prState(), NOW_CAP, COMMITTED_AT, CAP_30)).toEqual({
             kind: "reviewing",
             minutesLeft: 28,
         });
@@ -212,7 +217,7 @@ describe("A running check run is capped", () => {
 
     it("a start time ahead of the clock shows no more than the cap", () => {
         const runs = withCodeRabbit(inProgress(ago(NOW_CAP, -5)));
-        expect(stateOf("coderabbit", runs, prState(), NOW_CAP)).toEqual({
+        expect(stateOf("coderabbit", runs, prState(), NOW_CAP, COMMITTED_AT, CAP_30)).toEqual({
             kind: "reviewing",
             minutesLeft: 30,
         });
