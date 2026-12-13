@@ -71,7 +71,7 @@ A restart (`--restart-loop`) ends the loop's process and starts a new one, and `
 
 ### D7. The relay
 
-`plugins/autonomous/commands/loop.md` (step 5 and the Rules) and `plugins/autonomous/commands/loop-restart.md` (step 6) say that the first batches after a start hold the start line (`▷`) and one step line (`⋯`) each, which are shown verbatim, in a code block, like every notice, followed by a wait from the new count, with no text of the relay's own. The restart-line test is unchanged: neither new line starts with `↻ update`.
+`plugins/autonomous/commands/loop.md` (step 5 and the Rules) and `plugins/autonomous/commands/loop-restart.md` (step 6) say that the first batches after a start hold the start line (`▷`) and the step lines (`⋯`), one or more per batch, which are shown verbatim, in a code block, like every notice, followed by a wait from the new count, with no text of the relay's own. The restart-line test is unchanged: neither new line starts with `↻ update`.
 
 ## Assumptions (AFK, decided in the proposal stage)
 
