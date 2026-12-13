@@ -261,7 +261,8 @@ text typed through "Other" edits the proposal.
     bun "${CLAUDE_PLUGIN_ROOT}/src/run.ts" --apply --state-mapping '<id>=<answer>' …
     ```
 
-    Pass one `--state-mapping` per kept answer, each in single quotes.
+    Pass one `--state-mapping` per kept answer, each in single quotes, with
+    every apostrophe in the answer written as `'\''`.
     `<id>` is the question's `id`, verbatim. Add `--json` when the user gave
     it, and nothing else. Relay the script's stdout and stderr verbatim, in a
     code block, followed by its exit code: 0 every answer saved or led to
