@@ -34,7 +34,7 @@ GitHub issue of type Bug, or a Linear issue with the bug label, since Linear has
 no issue types. It carries the same scope, autonomy and stage labels as any
 other task, and the loop advances it like any other; only its pull request
 tells it apart, by the bug label
-([ADR 0016](docs/adr/0016-bugs-use-each-trackers-own-kind.md)).
+([ADR 0017](docs/adr/0017-bugs-use-each-trackers-own-kind.md)).
 _Avoid_: bug-labelled task, task kind
 
 **Stage**:
