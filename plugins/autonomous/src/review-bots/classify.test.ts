@@ -160,6 +160,12 @@ describe("A running check run is capped", () => {
             completedAt: null,
         });
     const capped = { kind: "not-reviewing", reason: "check run in progress for 30 minutes" };
+    const queued = run("CodeRabbit", {
+        status: "queued",
+        conclusion: null,
+        startedAt: null,
+        completedAt: null,
+    });
 
     it("Within the cap: started 12 minutes ago, with a cap of 30, CodeRabbit is reviewing with 18 minutes left", () => {
         const runs = withCodeRabbit(inProgress(ago(NOW_CAP, 12)));
@@ -176,27 +182,22 @@ describe("A running check run is capped", () => {
         );
     });
 
-    it("Queued with no start time: 31 minutes after the push, with a cap of 30, CodeRabbit is not reviewing, though marked ready later", () => {
-        const queued = run("CodeRabbit", {
-            status: "queued",
-            conclusion: null,
-            startedAt: null,
-            completedAt: null,
-        });
+    it("Queued with no start time: 31 minutes after the push, with no later ready mark and a cap of 30, CodeRabbit is not reviewing", () => {
+        const pushedAt = ago(NOW_CAP, 31);
+        expect(
+            stateOf("coderabbit", withCodeRabbit(queued), prState(), NOW_CAP, pushedAt, CAP_30),
+        ).toEqual(capped);
+    });
+
+    it("Queued after the ready mark: pushed 31 minutes ago and marked ready 20 minutes ago, with a cap of 30, CodeRabbit is reviewing with 10 minutes left", () => {
         const pushedAt = ago(NOW_CAP, 31);
         const state = prState({ readyAt: ago(NOW_CAP, 20) });
         expect(
             stateOf("coderabbit", withCodeRabbit(queued), state, NOW_CAP, pushedAt, CAP_30),
-        ).toEqual(capped);
+        ).toEqual({ kind: "reviewing", minutesLeft: 10 });
     });
 
     it("Queued with no start time: committed 90 minutes ago and pushed 5 minutes ago, with a cap of 30, CodeRabbit is reviewing with 25 minutes left", () => {
-        const queued = run("CodeRabbit", {
-            status: "queued",
-            conclusion: null,
-            startedAt: null,
-            completedAt: null,
-        });
         const pushedAt = ago(NOW_CAP, 5);
         const state = prState({ head: { sha: HEAD, committedAt: ago(NOW_CAP, 90) } });
         expect(

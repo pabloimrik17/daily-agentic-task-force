@@ -480,7 +480,7 @@ The push time of a pull request's head commit SHALL be the earliest creation tim
 
 ### Requirement: A running check run is capped
 
-A review bot whose latest check run on the head commit is queued or in progress SHALL be reviewing until `runMinutes` have passed since the run's start time, or since the push time for a run with no start time, and not reviewing afterwards, with the reason `check run in progress for N minutes`, N being `runMinutes`. A newer check run of the same bot on the head commit SHALL be read instead, with its own cap.
+A review bot whose latest check run on the head commit is queued or in progress SHALL be reviewing until `runMinutes` have passed since the run's start time, or, for a run with no start time, since the later of the push time and the time the pull request was last marked ready for review, and not reviewing afterwards, with the reason `check run in progress for N minutes`, N being `runMinutes`. A newer check run of the same bot on the head commit SHALL be read instead, with its own cap.
 
 #### Scenario: Within the cap
 
@@ -494,8 +494,13 @@ A review bot whose latest check run on the head commit is queued or in progress 
 
 #### Scenario: Queued with no start time
 
-- **WHEN** CodeRabbit's only check run on the head commit is queued with no start time, 31 minutes after the push, with a cap of 30
+- **WHEN** CodeRabbit's only check run on the head commit is queued with no start time, 31 minutes after the push, with no later ready mark and a cap of 30
 - **THEN** CodeRabbit is not reviewing, with the reason `check run in progress for 30 minutes`
+
+#### Scenario: Queued after the ready mark
+
+- **WHEN** CodeRabbit's only check run on the head commit is queued with no start time, 31 minutes after the push and 20 minutes after the pull request was marked ready, with a cap of 30
+- **THEN** CodeRabbit is reviewing, with 10 minutes left
 
 #### Scenario: New run after the cap
 

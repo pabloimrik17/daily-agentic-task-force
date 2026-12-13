@@ -7280,13 +7280,13 @@ are:
 }
 ```
 
-| Key                 | Meaning                                                                                                                                            |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `waitMinutes`       | The minutes a bot's check run on the head commit is waited for to appear, from the push time or the last ready-for-review mark, whichever is later |
-| `runMinutes`        | The minutes a queued or in-progress check run may run, from its start, or from the push time when it has none                                      |
-| `answerWaitMinutes` | The minutes to wait, after a round that pushed nothing, for the bots to answer its replies; `0` skips it                                           |
-| `rounds`            | The most rounds that push fixes, 1 or more                                                                                                         |
-| `bots`              | The expected bots, each with an `id`, a `login`, the name of its `check` run and a `mention`                                                       |
+| Key                 | Meaning                                                                                                                                                               |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `waitMinutes`       | The minutes a bot's check run on the head commit is waited for to appear, from the push time or the last ready-for-review mark, whichever is later                    |
+| `runMinutes`        | The minutes a queued or in-progress check run may run, from its start, or, when it has none, from the push time or the last ready-for-review mark, whichever is later |
+| `answerWaitMinutes` | The minutes to wait, after a round that pushed nothing, for the bots to answer its replies; `0` skips it                                                              |
+| `rounds`            | The most rounds that push fixes, 1 or more                                                                                                                            |
+| `bots`              | The expected bots, each with an `id`, a `login`, the name of its `check` run and a `mention`                                                                          |
 
 `mention` is the text a reply to that bot's thread starts with, or `null` for
 none. Pullfrog is mentioned by default, with `@pullfrog`, because it answers a
@@ -7315,7 +7315,7 @@ request unreadable:
 | State           | When                                                                                                                                                                                                                                                                                                                                             |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `reported`      | The check run completed with the conclusion `success`                                                                                                                                                                                                                                                                                            |
-| `reviewing`     | The check run is queued or in progress and within `runMinutes` of its start, or of the push time when it has no start; the report shows the minutes left                                                                                                                                                                                         |
+| `reviewing`     | The check run is queued or in progress and within `runMinutes` of its start, or, when it has no start, of the push time or the last ready-for-review mark, whichever is later; the report shows the minutes left                                                                                                                                 |
 | `not reviewing` | The check run completed with any other conclusion (its title is the reason), or the bot has no check run and its wait ran out (the reason is `no check run in N minutes`, N being `waitMinutes`), or the check run is still queued or in progress after `runMinutes` (the reason is `check run in progress for N minutes`, N being `runMinutes`) |
 | `waiting`       | The bot has no check run and `waitMinutes` have not passed since the later of the push time and the time the pull request was last marked ready                                                                                                                                                                                                  |
 

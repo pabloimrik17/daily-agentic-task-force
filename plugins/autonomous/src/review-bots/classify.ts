@@ -62,9 +62,9 @@ function minutesLeft(start: number, minutes: number, now: Date): number | null {
     return whole > 0 ? whole : null;
 }
 
-// A queued run with no start time counts from the push time alone.
-function stateOfRunning(run: CheckRun, pushedAt: string, runMinutes: number, now: Date): BotState {
-    const start = Date.parse(run.startedAt ?? pushedAt);
+// A queued run with no start time counts from where the wait for a run to appear starts.
+function stateOfRunning(run: CheckRun, waitFrom: number, runMinutes: number, now: Date): BotState {
+    const start = run.startedAt === null ? waitFrom : Date.parse(run.startedAt);
     const left = minutesLeft(start, runMinutes, now);
     return left === null
         ? { kind: "not-reviewing", reason: `check run in progress for ${runMinutes} minutes` }
@@ -113,7 +113,7 @@ function botState(
     }
     return run.status === "completed"
         ? stateOfRun(run)
-        : stateOfRunning(run, pushedAt, config.runMinutes, now);
+        : stateOfRunning(run, waitStart(state, pushedAt), config.runMinutes, now);
 }
 
 // `runs` are the head commit's: a run on any other commit never counts. `pushedAt` is the head
