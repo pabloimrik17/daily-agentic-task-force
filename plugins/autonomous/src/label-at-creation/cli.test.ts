@@ -128,7 +128,7 @@ describe("label-at-creation CLI", () => {
         [["decide", "--source", "beads", "--judged", "bug=bug@1.2"], "confidence"],
         [
             ["decide", "--source", "beads", "--judged", "bug=bug@0.9", "--judged", "bug=bug@0.8"],
-            "group given twice: bug",
+            "--judged bug given twice",
         ],
         [["decide", "--source", "linear", "--judged", "entry=AFK@0.97"], "invalid --judged"],
         [["decide", "--source", "linear", "--judged", "stage=proposal@0.97"], "invalid --judged"],

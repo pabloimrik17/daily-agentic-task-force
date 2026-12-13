@@ -44,7 +44,7 @@ function parseBug(value: string, draft: Draft): string | undefined {
     if (!match) return `invalid --judged: ${value}`;
     const confidence = Number(match[1]);
     if (confidence > 1) return `--judged confidence must be in [0, 1]: ${value}`;
-    if (draft.bug !== undefined) return "--judged group given twice: bug";
+    if (draft.bug !== undefined) return "--judged bug given twice";
     draft.bug = { confidence };
     return undefined;
 }
