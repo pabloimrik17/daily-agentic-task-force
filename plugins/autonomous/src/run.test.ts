@@ -3691,6 +3691,32 @@ describe("main --state-mapping", () => {
         ]);
     });
 
+    it("saves a Beads mapping under sources.beads", async () => {
+        const states: TrackerState[] = [
+            { name: "open", finished: false, phase: "unstarted" },
+            { name: "in_progress", finished: false, phase: "started" },
+            { name: "closed", finished: true, phase: null },
+        ];
+        const path = configFile();
+        const { d } = mappingDeps(path, { beads: states });
+        const id = mappingId("beads", "beads", stateDigest(states));
+        expect(await main(["--apply", "--state-mapping", `${id}=proposed`], d)).toBe(0);
+        const { sources } = JSON.parse(readFileSync(path, "utf8")) as {
+            sources: { beads: object; linear: object };
+        };
+        expect(sources.beads).toEqual({
+            enabled: false,
+            directory: "~/repo",
+            states: {
+                "grill-me": "open",
+                proposal: "open",
+                implement: "in_progress",
+                ...reviewing("in_progress"),
+            },
+        });
+        expect(sources.linear).toEqual({ enabled: true });
+    });
+
     it("saves an edit of the proposal typed through Other", async () => {
         const path = configFile();
         const { d } = mappingDeps(path, { DOT: DOT_STATES });
