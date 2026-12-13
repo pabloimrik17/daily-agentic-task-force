@@ -26,7 +26,7 @@ function normalise(text: string): string {
 }
 
 describe("LABELS, GROUPS and COLOURS", () => {
-    it("lists exactly the fifteen contract labels", () => {
+    it("lists exactly the seventeen contract labels", () => {
         expect(LABELS).toEqual([
             "work",
             "personal",
@@ -44,6 +44,7 @@ describe("LABELS, GROUPS and COLOURS", () => {
             "taken",
             "triage-me",
             "no-loop",
+            "bug",
         ]);
     });
 
@@ -87,6 +88,7 @@ describe("LABELS, GROUPS and COLOURS", () => {
             taken: "#95a2b3",
             "triage-me": "#f2c94c",
             "no-loop": "#374151",
+            bug: "#d73a4a",
         });
     });
 
@@ -175,6 +177,17 @@ describe("LABELS, GROUPS and COLOURS", () => {
         expect(MEANINGS["no-loop"]).toBeTruthy();
     });
 
+    it("keeps bug in the vocabulary, in no group, with its colour and a meaning", () => {
+        expect(LABELS).toContain("bug");
+        expect(isContractLabel("bug")).toBe(true);
+        expect(isUngroupedLabel("bug")).toBe(true);
+        for (const labels of Object.values(GROUPS)) {
+            expect(labels).not.toContain("bug");
+        }
+        expect(COLOURS.bug).toBe("#d73a4a");
+        expect(MEANINGS.bug).toBeTruthy();
+    });
+
     it("states that taken means someone is advancing the task now", () => {
         expect(MEANINGS.taken).toBe(
             "An agent or a person is advancing the task now; it is not selected until the label is removed.",
@@ -246,6 +259,11 @@ describe("isContractLabel", () => {
     it("accepts no-loop and rejects No-Loop", () => {
         expect(isContractLabel("no-loop")).toBe(true);
         expect(isContractLabel("No-Loop")).toBe(false);
+    });
+
+    it("Near-miss bug: accepts bug and rejects Bug", () => {
+        expect(isContractLabel("bug")).toBe(true);
+        expect(isContractLabel("Bug")).toBe(false);
     });
 });
 

@@ -45,6 +45,7 @@ export function workTask(
         childCount: 0,
         project: null,
         repository: null,
+        bug: false,
         ...overrides,
     };
 }

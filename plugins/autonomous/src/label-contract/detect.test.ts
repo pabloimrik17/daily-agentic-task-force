@@ -414,6 +414,37 @@ describe("detect: the no-loop label", () => {
     });
 });
 
+// Spec label-contract, "The bug label" and "One spelling per label".
+describe("detect: the bug label", () => {
+    it("Bug task with its usual labels: complete for every group and nothing reports bug", () => {
+        const detection = detect(
+            task(["work", "AFK", "proposal", "bug"], { source: "linear", id: "DOT-1" }),
+            rules(),
+        );
+        expect(Object.values(detection.groups).every(isComplete)).toBe(true);
+        expect(JSON.stringify(detection.groups)).not.toContain("bug");
+        expect(isCompleteLabelSet(["work", "AFK", "proposal", "bug"])).toBe(true);
+    });
+
+    it("Task without bug: complete for every group and nothing reports bug missing", () => {
+        const detection = detect(task(["personal", "HITL", "implement"]), rules());
+        expect(Object.values(detection.groups).every(isComplete)).toBe(true);
+        expect(JSON.stringify(detection.groups)).not.toContain("bug");
+    });
+
+    it("Near-miss bug: Bug is no contract label and changes no group", () => {
+        const detection = detect(
+            task(["work", "AFK", "Bug"], { source: "linear", id: "DOT-1" }),
+            rules(),
+        );
+        expect(detection.groups).toEqual({
+            scope: { status: "present", labels: ["work"] },
+            autonomy: { status: "present", labels: ["AFK"] },
+            stage: { status: "missing", evidence: [] },
+        });
+    });
+});
+
 describe("isCompleteLabelSet", () => {
     it("is true with a scope, an autonomy and a stage", () => {
         expect(isCompleteLabelSet(["work", "AFK", "proposal"])).toBe(true);

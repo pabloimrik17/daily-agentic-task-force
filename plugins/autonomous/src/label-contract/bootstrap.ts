@@ -125,7 +125,8 @@ async function bootstrapLabel(
 ): Promise<BootstrapLabel[]> {
     const existing = findExisting(tracker, listed, scope, label);
     if (!existing) {
-        return [await create(tracker, scope, label)];
+        const variant = findCaseVariant(tracker, listed, scope, label);
+        return [variant ? caseVariant(scope, label, variant) : await create(tracker, scope, label)];
     }
     const stale = sameName(tracker, listed, scope, label).filter((entry) =>
         hasOtherColour(entry, label),
@@ -147,9 +148,33 @@ function sameName(
     scope: string,
     label: ContractLabel,
 ): TrackerLabel[] {
-    return listed.filter(
-        (entry) => entry.name === label && (tracker.source === "linear" || entry.scope === scope),
+    return listed.filter((entry) => entry.name === label && looksAt(tracker, entry, scope));
+}
+
+function looksAt(tracker: Tracker, entry: TrackerLabel, scope: string): boolean {
+    return tracker.source === "linear" || entry.scope === scope;
+}
+
+// A label that differs from the contract label only in case, where the bootstrap looks.
+// Creating the contract label beside it would duplicate it on Linear and fail on GitHub,
+// whose label names are case-insensitive.
+function findCaseVariant(
+    tracker: Tracker,
+    listed: TrackerLabel[],
+    scope: string,
+    label: ContractLabel,
+): TrackerLabel | undefined {
+    return listed.find(
+        (entry) =>
+            entry.name !== label &&
+            entry.name.toLowerCase() === label.toLowerCase() &&
+            looksAt(tracker, entry, scope),
     );
+}
+
+function caseVariant(scope: string, label: ContractLabel, variant: TrackerLabel): BootstrapLabel {
+    const note = `a label ${variant.name} differs only in case: rename it to ${label} by hand`;
+    return { scope, label, status: "failed", colour: null, expected: null, note };
 }
 
 function hasOtherColour(

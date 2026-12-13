@@ -15,6 +15,15 @@ function reader() {
     return { exec, work: beadsWorkReader(exec, config) };
 }
 
+function listedFrom(entries: unknown[]) {
+    const exec = vi
+        .fn<Exec>()
+        .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(entries) })
+        .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(blocked) })
+        .mockResolvedValueOnce({ ok: true, stdout: "[]" });
+    return beadsWorkReader(exec, config).list();
+}
+
 describe("beadsWorkReader", () => {
     it("reads Beads blockers, their inverse and priority with exact argv", async () => {
         const { work, exec } = reader();
@@ -211,6 +220,42 @@ describe("beadsWorkReader", () => {
             ok: false,
             error: "bd list --parent demo-a --all --json: bd failed",
         });
+    });
+    it("Beads task typed bug: a task of type bug without the bug label is a bug task", async () => {
+        const typed = listing.map((entry) =>
+            entry.id === "demo-a" ? { ...entry, issue_type: "bug" } : entry,
+        );
+        const result = await listedFrom(typed);
+        expect(result.ok && result.value.map(({ id, bug }) => ({ id, bug }))).toEqual([
+            { id: "demo-a", bug: true },
+            { id: "demo-b", bug: false },
+        ]);
+    });
+    it("Beads task labelled bug: a task of type task carrying bug is not a bug task", async () => {
+        const labelled = listing.map((entry) =>
+            entry.id === "demo-a" ? { ...entry, labels: [...entry.labels, "bug"] } : entry,
+        );
+        const result = await listedFrom(labelled);
+        expect(result.ok && result.value.map(({ id, bug }) => ({ id, bug }))).toEqual([
+            { id: "demo-a", bug: false },
+            { id: "demo-b", bug: false },
+        ]);
+    });
+    it("keeps whether the task is a bug through detail", async () => {
+        const typed = listing.map((entry) =>
+            entry.id === "demo-a" ? { ...entry, issue_type: "bug" } : entry,
+        );
+        const exec = vi
+            .fn<Exec>()
+            .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(typed) })
+            .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(blocked) })
+            .mockResolvedValueOnce({ ok: true, stdout: "[]" })
+            .mockResolvedValueOnce({ ok: true, stdout: "[]" });
+        const work = beadsWorkReader(exec, config);
+        const listed = await work.list();
+        if (!listed.ok) throw new Error(listed.error);
+        const result = await work.detail(listed.value[0]!);
+        expect(result.ok && result.value.bug).toBe(true);
     });
     it("names bd blocked when that command fails", async () => {
         const exec = vi

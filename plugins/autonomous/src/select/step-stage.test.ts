@@ -12,6 +12,7 @@ import { SKILLS_PLUGIN } from "../stages/grill-me/prompt.ts";
 import { installHandoff, unlagged } from "../stages/test-fixtures.ts";
 import { branchFor } from "../workspace/infer.ts";
 import { stateWithWorkspace } from "../transition/test-fixtures.ts";
+import { buildSelectionPrompt } from "./compare.ts";
 import { selectStep } from "./step.ts";
 import {
     fakeChezmoi,
@@ -279,6 +280,55 @@ describe("select: most advanced stage first", () => {
         expect(text).toContain("    linear → G-1 → Task G-1 (personal, grill-me)");
         expect(text.indexOf("set aside")).toBeLessThan(text.indexOf("excluded:"));
         expect(text.slice(text.indexOf("excluded:"))).not.toContain("G-1");
+    });
+});
+
+describe("select: Triage and selection ignore whether a task is a bug", () => {
+    async function compared(tasks: ReturnType<typeof workTask>[]) {
+        const calls: string[] = [];
+        const selection = fakeSelection((request) => ({
+            ok: true,
+            answer: {
+                source: "beads",
+                id: request.candidates[0]!.task.id,
+                explanation: "First.",
+                exception: null,
+            },
+        }));
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: [locatedReader("beads", tasks, calls)],
+                selection,
+            }),
+        );
+        return { result, request: selection.requests[0]! };
+    }
+
+    it("Selection of a Beads bug task: two proposal tasks that differ only in bug are judged and ordered alike", async () => {
+        const plain = (bug: boolean) => [
+            workTask("beads", "B-1", PROPOSAL, { title: "Same task", bug }),
+            workTask("beads", "B-2", PROPOSAL, { title: "Same task", bug: !bug }),
+        ];
+        const first = await compared(plain(true));
+        const second = await compared(plain(false));
+
+        for (const { result, request } of [first, second]) {
+            expect(result.outcome).toBe("advance");
+            expect(result.data.excluded).toEqual([]);
+            expect(result.data.setAside).toEqual([]);
+            expect(result.data.candidates.map((c) => [c.id, c.stage])).toEqual([
+                ["B-1", "proposal"],
+                ["B-2", "proposal"],
+            ]);
+            expect(request.candidates.map((c) => [c.task.id, c.stage, c.autonomy])).toEqual([
+                ["B-1", "proposal", "AFK"],
+                ["B-2", "proposal", "AFK"],
+            ]);
+        }
+        expect(first.request.candidates.map((c) => c.task.bug)).toEqual([true, false]);
+        expect(buildSelectionPrompt(first.request)).toBe(buildSelectionPrompt(second.request));
     });
 });
 

@@ -205,6 +205,19 @@ it("edits the body, and the title only when given", async () => {
     ]);
 });
 
+it("adds labels to a pull request with gh pr edit --add-label", async () => {
+    const { execs, port } = setup();
+    expect(await port.addLabels(7, ["bug"])).toEqual({ ok: true, value: undefined });
+    expect(execs.gh).toHaveBeenCalledExactlyOnceWith(["pr", "edit", "7", "--add-label", "bug"]);
+});
+
+it("names the label command when adding a label fails", async () => {
+    expect(await failing("'bug' not found").addLabels(7, ["bug"])).toEqual({
+        ok: false,
+        error: "gh pr edit 7 --add-label bug: 'bug' not found",
+    });
+});
+
 it("comments from a file", async () => {
     const { execs, port } = setup();
     expect(await port.comment(7, "/c.md")).toEqual({ ok: true, value: undefined });

@@ -55,6 +55,13 @@ describe("repositorySignals", () => {
         expect(repositorySignals(workTask("beads", "bd-2", ["work", "no-loop"]))).toEqual([]);
     });
 
+    it("does not take bug as a repository signal", () => {
+        const task = workTask("beads", "bd-1", ["work", "AFK", "bug", "monolab"]);
+
+        expect(repositorySignals(task)).toEqual(["monolab"]);
+        expect(repositorySignals(workTask("beads", "bd-2", ["work", "bug"]))).toEqual([]);
+    });
+
     it("has none for a Beads task carrying only contract labels", () => {
         const task = workTask("beads", "bd-1", ["work", "AFK", "taken"]);
 

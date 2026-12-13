@@ -176,6 +176,7 @@ function fakePort(options: PortOptions = {}): FakePort {
         ahead: unexpected("ahead"),
         commitsSince: unexpected("commitsSince"),
         emptyCommit: unexpected("emptyCommit"),
+        addLabels: unexpected("addLabels"),
         push: unexpected("push"),
         open: unexpected("open"),
         edit: unexpected("edit"),

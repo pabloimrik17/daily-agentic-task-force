@@ -108,6 +108,7 @@ function fakePort(script: PortScript = {}): FakePort {
             act("edit", [number, change], () => {
                 keepBody(change.bodyFile);
             }),
+        addLabels: (number, labels) => act("addLabels", [number, labels], () => undefined),
         comment: (number, file) => act("comment", [number, file], () => undefined),
         comments: (number) => act("comments", [number], () => []),
         commentAttached: (number, file, attachments) =>
@@ -285,6 +286,74 @@ describe("pull-request: One pull request per workspace branch", () => {
         expect(port.calls).toEqual(["defaultBranch", `find ${BRANCH}`]);
         expect(report.reasons).toEqual([error]);
         expect(report.outcome).toBe("not-evaluable");
+    });
+});
+
+describe("pull-request: The pull request of a bug task carries bug", () => {
+    const ADD_BUG = 'addLabels 7 ["bug"]';
+
+    it("Beads bug task: the draft pull request carries bug, added after it is opened", async () => {
+        const { run, port, dir } = await arrange({ task: { bug: true } });
+        const report = await run();
+        expect(port.calls).toEqual([
+            "defaultBranch",
+            `find ${BRANCH}`,
+            "ahead main",
+            `push ${BRANCH}`,
+            OPEN_REQUEST(dir),
+            ADD_BUG,
+        ]);
+        expect(report.labels).toEqual(["bug"]);
+        expect(report.reasons).toEqual([]);
+        expect(report.outcome).toBe("advance");
+    });
+
+    it("a task the detail reads as a bug gets bug, though the listing said no", async () => {
+        const { run, port } = await arrange({ task: { bug: false }, detail: { bug: true } });
+        const report = await run();
+        expect(port.calls.at(-1)).toBe(ADD_BUG);
+        expect(report.labels).toEqual(["bug"]);
+    });
+
+    it("Task that is not a bug: the pull request carries no label", async () => {
+        const { run, port, dir } = await arrange({ detail: { bug: false } });
+        const report = await run();
+        expect(port.calls.at(-1)).toBe(OPEN_REQUEST(dir));
+        expect(port.calls.some((call) => call.startsWith("addLabels"))).toBe(false);
+        expect(report.labels).toEqual([]);
+    });
+
+    it("Pull request already open: it is reused and no label is added", async () => {
+        const found = { number: 12, url: URL, title: TITLED };
+        const { untitled, port, dir } = await arrange({ task: { bug: true }, port: { found } });
+        const report = await untitled();
+        expect(port.calls).toEqual([
+            "defaultBranch",
+            `find ${BRANCH}`,
+            `edit 12 ${JSON.stringify({ bodyFile: join(dir, "cover.md") })}`,
+        ]);
+        expect(report.pullRequest?.action).toBe("reused");
+        expect(report.labels).toEqual([]);
+    });
+
+    it("Label missing in the repository: the pull request is reported, with the failed command, and the mode exits 0", async () => {
+        const error = "gh pr edit 7 --add-label bug: exit 1: 'bug' not found";
+        const { run, port } = await arrange({
+            task: { bug: true },
+            port: { failures: { addLabels: error } },
+        });
+        const report = await run();
+        expect(port.calls.at(-1)).toBe(ADD_BUG);
+        expect(report.pullRequest).toEqual({
+            number: 7,
+            url: URL,
+            title: TITLED,
+            action: "opened",
+        });
+        expect(report.labels).toEqual([]);
+        expect(report.reasons).toEqual([error]);
+        expect(report.outcome).toBe("advance");
+        expect(exitCodeFor(report.outcome)).toBe(0);
     });
 });
 
@@ -477,9 +546,21 @@ describe("pull-request: Pull-request report", () => {
             needed: true,
             pullRequest: { number: 12, url: URL, title: TITLED, action: "reused" },
             emptyCommit: false,
+            labels: [],
             reasons: [],
         });
         expect(PULL_REQUEST_SCHEMA).toBe("autonomous.pull-request.v1");
+    });
+
+    it("Bug label in the report: the document lists bug among the labels added", async () => {
+        const { run } = await arrange({ task: { bug: true } });
+        const document = JSON.parse(renderPullRequestJson(await run())) as { labels: string[] };
+        expect(document.labels).toEqual(["bug"]);
+    });
+
+    it("the text report names the labels added", async () => {
+        const { run } = await arrange({ task: { bug: true } });
+        expect(renderPullRequestText(await run())).toContain("labels added: bug");
     });
 
     it("the text report gives the task, the branches, the pull request and the empty commit", async () => {
@@ -495,6 +576,7 @@ describe("pull-request: Pull-request report", () => {
                 `pull request: #7 opened, ${URL}`,
                 `title: "${TITLED}"`,
                 "empty commit: added",
+                "labels added: none",
             ].join("\n"),
         );
     });
@@ -511,6 +593,7 @@ describe("pull-request: Pull-request report", () => {
                 "base: main",
                 "pull request: none",
                 "empty commit: none",
+                "labels added: none",
                 "reasons:",
                 `  - ${NO_TITLE}`,
             ].join("\n"),
@@ -540,6 +623,7 @@ describe("pull-request: Pull-request report", () => {
             needed: true,
             pullRequest: null,
             emptyCommit: false,
+            labels: [],
             reasons: [],
             config: { path: "/home/me/config.json", error: "configuration file not found" },
         });

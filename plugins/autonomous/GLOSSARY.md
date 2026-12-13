@@ -28,6 +28,15 @@ A piece of work recorded in its tracker, carrying its current definition and
 the references needed to continue it.
 _Avoid_: ticket, issue
 
+**Bug task**:
+A task its tracker marks as a bug by its own means: a Beads task of type bug, a
+GitHub issue of type Bug, or a Linear issue with the bug label, since Linear has
+no issue types. It carries the same scope, autonomy and stage labels as any
+other task, and the loop advances it like any other; only its pull request
+tells it apart, by the bug label
+([ADR 0017](docs/adr/0017-bugs-use-each-trackers-own-kind.md)).
+_Avoid_: bug-labelled task, task kind
+
 **Stage**:
 One stage of advancing a task, performed by a fresh agent in a single session,
 such as the grill or the question of whether to merge.
@@ -644,6 +653,12 @@ never does. It binds only the task that carries it, never its subtasks. Like
 the taken label, it is neither a property nor a stage
 ([ADR 0013](docs/adr/0013-no-loop-binds-every-selection-never-a-named-launch.md)).
 _Avoid_: manual, exclusion label
+
+**Bug label**:
+`bug`: marks the pull request of a bug task, and on Linear the bug task itself.
+It belongs to no group: it is never required, never missing and never in
+conflict. Like the taken label, it is neither a property nor a stage.
+_Avoid_: Bug
 
 **Stage prompt**:
 The instructions the runner gives the agent session it opens for a task's

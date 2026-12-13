@@ -1018,6 +1018,10 @@ export function gitHubPullRequests(execs: GitHubExecs, directory: string): PullR
             ];
             return runVoid(gh, `gh pr edit ${pullNumber}`, args);
         },
+        addLabels(pullNumber, labels) {
+            const args = ["pr", "edit", String(pullNumber), "--add-label", labels.join(",")];
+            return runVoid(gh, `gh ${args.join(" ")}`, args);
+        },
         comment(pullNumber, file) {
             const args = ["pr", "comment", String(pullNumber), "--body-file", file];
             return runVoid(gh, `gh pr comment ${pullNumber}`, args);

@@ -219,6 +219,16 @@ describe("parseConfig", () => {
         });
     });
 
+    it("Alias for bug: rejects a Linear alias for bug with the alias's path", () => {
+        const input = valid();
+        (input.sources.linear.aliases as Record<string, string[]>).bug = ["Bug"];
+        const result = parseConfig(input);
+        expect(result).toEqual({
+            ok: false,
+            error: "configuration does not match autonomous.config.v1: $.sources.linear.aliases.bug is not a recognised field",
+        });
+    });
+
     it("returns the selection settings", () => {
         const result = parseConfig(valid());
         expect(result.ok && result.value.selection).toEqual({ model: "sonnet", effort: "high" });

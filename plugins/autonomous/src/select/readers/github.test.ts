@@ -9,6 +9,7 @@ import blockerOpen from "./fixtures/github-blocker-open.json";
 import blocking from "./fixtures/github-blocking.json";
 import blockingCut from "./fixtures/github-blocking-cut.json";
 import subIssueView from "./fixtures/github-issue-subissue.json";
+import bugView from "./fixtures/github-issue-bug.json";
 import topLevelView from "./fixtures/github-issue-toplevel.json";
 import listing from "./fixtures/github-list.json";
 import subIssues from "./fixtures/github-subissues.json";
@@ -33,6 +34,7 @@ const PARENT: WorkTask = {
     children: null,
     childCount: null,
     blocks: [],
+    bug: false,
 };
 
 function reading(stdout: unknown) {
@@ -236,7 +238,7 @@ it("asks gh for the sub-issues of the task in its own repository", async () => {
         "--repo",
         "ghrecon-ec0359/sv-issues",
         "--json",
-        "subIssues,url,parent",
+        "subIssues,url,parent,issueType",
     ]);
 });
 
@@ -276,6 +278,37 @@ it("sets a null parent for an issue that is not a sub-issue", async () => {
     });
 });
 
+it("GitHub issue of type Bug: detail reads it as a bug task", async () => {
+    const { work } = reading(bugView);
+    expect(await work.detail(PARENT)).toMatchObject({ ok: true, value: { bug: true } });
+});
+
+it("GitHub issue labelled bug without a type: neither the listing nor detail reads a bug task", async () => {
+    const labelled = listing.map((issue) => ({ ...issue, labels: [{ name: "bug" }] }));
+    const listed = await reading(labelled).work.list();
+    expect(listed.ok && listed.value.map(({ bug }) => bug)).toEqual([false, false]);
+    const { work } = reading({ ...topLevelView, issueType: null });
+    expect(await work.detail({ ...PARENT, labels: ["personal", "bug"] })).toMatchObject({
+        ok: true,
+        value: { bug: false },
+    });
+});
+
+it("reads another issue type as no bug task", async () => {
+    const { work } = reading({ ...bugView, issueType: { ...bugView.issueType, name: "Task" } });
+    expect(await work.detail(PARENT)).toMatchObject({ ok: true, value: { bug: false } });
+});
+
+it("fails naming the path when the issue type has no name", async () => {
+    const { work } = reading({ ...topLevelView, issueType: {} });
+    expect(await work.detail(PARENT)).toEqual({
+        ok: false,
+        error:
+            "gh issue view 9 --repo ghrecon-ec0359/sv-issues --json subIssues,url,parent,issueType: " +
+            "output does not match the expected shape: $.issueType.name must be a string",
+    });
+});
+
 it("names a parent in another repository by that repository", async () => {
     const elsewhere = {
         ...subIssueView,
@@ -308,7 +341,7 @@ it("fails naming the path when the parent has no url", async () => {
     expect(await work.detail(PARENT)).toEqual({
         ok: false,
         error:
-            "gh issue view 9 --repo ghrecon-ec0359/sv-issues --json subIssues,url,parent: " +
+            "gh issue view 9 --repo ghrecon-ec0359/sv-issues --json subIssues,url,parent,issueType: " +
             "output does not match the expected shape: $.parent.url must be a string",
     });
 });
@@ -354,7 +387,7 @@ it("fails naming the command when gh fails", async () => {
     const work = githubWorkReader(exec, CONFIG);
     expect(await work.detail(PARENT)).toEqual({
         ok: false,
-        error: "gh issue view 9 --repo ghrecon-ec0359/sv-issues --json subIssues,url,parent: gh failed: HTTP 502",
+        error: "gh issue view 9 --repo ghrecon-ec0359/sv-issues --json subIssues,url,parent,issueType: gh failed: HTTP 502",
     });
 });
 
@@ -363,7 +396,7 @@ it("fails naming the command and the field when the sub-issues are missing from 
     expect(await work.detail(PARENT)).toEqual({
         ok: false,
         error:
-            "gh issue view 9 --repo ghrecon-ec0359/sv-issues --json subIssues,url,parent: " +
+            "gh issue view 9 --repo ghrecon-ec0359/sv-issues --json subIssues,url,parent,issueType: " +
             "output does not match the expected shape: $.subIssues must be an object",
     });
 });
@@ -373,7 +406,7 @@ it("fails naming the node when a sub-issue has no state", async () => {
     expect(await work.detail(PARENT)).toEqual({
         ok: false,
         error:
-            "gh issue view 9 --repo ghrecon-ec0359/sv-issues --json subIssues,url,parent: " +
+            "gh issue view 9 --repo ghrecon-ec0359/sv-issues --json subIssues,url,parent,issueType: " +
             "output does not match the expected shape: $.subIssues.nodes[0].state must be a string",
     });
 });

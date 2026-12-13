@@ -328,6 +328,24 @@ describe("label triage: judgement degrades", () => {
         ]);
     });
 
+    it("keeps the bug mark of a Linear task out of the judgement request", async () => {
+        const calls: string[] = [];
+        const judgement = judgeAll(0.97, calls);
+        await labelTriageStep.run(
+            triageContext({
+                trackers: trackers(
+                    calls,
+                    { linear: [task("linear", "DOT-3", ["personal", "bug"])] },
+                    { linear: { descriptions: { "DOT-3": "Refine the plan with me" } } },
+                ),
+                judgement,
+            }),
+        );
+
+        expect(judgement.requests).toHaveLength(1);
+        expect(judgement.requests[0]?.tasks.flatMap((t) => t.labels)).not.toContain("bug");
+    });
+
     it("leaves a task not judged when its description cannot be read", async () => {
         const judgement = judgeAll();
         const error = "linear issue view DOT-2 --json: linear timed out after 120 s";
@@ -871,6 +889,46 @@ describe("label triage: the stage follows the autonomy", () => {
             "beads:addLabel:B-1:triage-me",
         ]);
         expect(result.questions?.map((q) => q.id)).toEqual(["label-triage:beads:B-1:autonomy"]);
+    });
+});
+
+// Spec label-contract, "Triage and selection ignore whether a task is a bug".
+describe("label triage: the bug label", () => {
+    const run = (labels: string[], judgement: ReturnType<typeof fakeJudgement>) =>
+        labelTriageStep.run(
+            triageContext({
+                trackers: trackers([], { linear: [task("linear", "DOT-1", labels)] }),
+                judgement,
+            }),
+        );
+
+    it("Triage of a Linear bug task: judges autonomy and stage as for any task and never proposes or asks about bug", async () => {
+        const withoutBug = judgeAll();
+        const withBug = judgeAll();
+        const plain = await run(["personal"], withoutBug);
+        const bug = await run(["personal", "bug"], withBug);
+
+        expect(withBug.requests.map((r) => r.tasks.map((t) => [t.id, t.groups]))).toEqual(
+            withoutBug.requests.map((r) => r.tasks.map((t) => [t.id, t.groups])),
+        );
+        expect(bug.data.records.map((r) => [r.group, r.labels, r.status])).toEqual([
+            ["autonomy", ["AFK"], "proposed"],
+            ["stage", ["proposal"], "proposed"],
+        ]);
+        expect(bug.data).toEqual(plain.data);
+        expect(bug.reasons).toEqual(plain.reasons);
+        expect(JSON.stringify(bug.data.records)).not.toContain("bug");
+    });
+
+    it("asks an unsure Linear bug task the same question as without bug, none about bug", async () => {
+        const plain = await run(["personal"], judgeWith(UNSURE_HITL));
+        const bug = await run(["personal", "bug"], judgeWith(UNSURE_HITL));
+
+        const asked = (result: typeof bug) =>
+            result.questions?.map(({ id, options }) => ({ id, options }));
+        expect(asked(bug)).toEqual(asked(plain));
+        expect(asked(bug)?.map(({ id }) => id)).toEqual(["label-triage:linear:DOT-1:autonomy"]);
+        expect(bug.data).toEqual(plain.data);
     });
 });
 
