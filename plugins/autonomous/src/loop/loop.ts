@@ -1,9 +1,12 @@
 // The loop (spec autonomous-loop; design D5 to D7): holds the loop lock for its whole
 // life and repeats an iteration, the interval apart. Every outcome of an iteration
 // goes on; only a stop request, its own directory about to be removed, a task loop's task that
-// cannot advance (spec task-loop), or a thrown error ends it. Its standard output stays empty: each report goes to the log, and what the agent
-// must hear to the notices: one summary line, its detail lines and the update check's lines,
-// written together at the end of the iteration.
+// cannot advance (spec task-loop), or a thrown error ends it. The log gets the start line, each
+// step's start and end lines as they happen and each full report; the notices get what the agent
+// must hear: the start line, the first iteration's step lines, each one written as its step
+// starts, and per iteration one summary line, its detail lines and the update check's lines,
+// written together at its end. The standard output repeats every notice and gets a step line for
+// every step of every iteration (change report-loop-activity, design D3, D6).
 
 import { acquireLoopLock } from "../attempts/lock.ts";
 import { exitCodeFor, type RunReport } from "../report.ts";
@@ -23,12 +26,18 @@ import {
     noLoopNotice,
     replacedReason,
     restartNotice,
+    startLogLine,
+    startNotice,
+    stepEndedLogLine,
+    stepNotice,
+    stepStartedLogLine,
     stopNotice,
     stuckNotices,
     updateFailedDetail,
     updateSkippedDetail,
 } from "./notices.ts";
 import type { Wait } from "./signals.ts";
+import type { StepObserver } from "./step-observer.ts";
 import type { FormatTime } from "./time.ts";
 
 export type LoopUpdate = { ran: true; check: UpdateCheck } | { ran: false; reason: string }; // ran false: the run lock was held
@@ -39,10 +48,11 @@ export interface LoopIo {
     now: () => Date;
     wait: Wait;
     stopSignal: () => AbortSignal; // called once the loop lock is held
-    iterate: () => Promise<RunReport>; // one pipeline run, with the run lock
+    iterate: (observer: StepObserver) => Promise<RunReport>; // one pipeline run, with the run lock
     render: (report: RunReport) => string; // the text report
     intervalMs: () => number;
     formatTime: FormatTime; // the user's locale and time zone
+    stdout: (text: string) => void; // one line
     stderr: (text: string) => void;
     args: string[]; // loopFlags(...) of the loop, written once the loop lock is held
     root?: string; // the plugin directory of the copy that runs, written with args
@@ -71,6 +81,34 @@ interface LoopMemory {
     skippedTold: boolean;
     noLoopTold: boolean; // whether a select step has read the tasks, so the no-loop line is settled
     firstOther: Date | null; // the first check that found another installed version
+    firstIteration: boolean; // until the process's first iteration ends, even with no step run
+}
+
+// Every notice reaches the standard output once, after it is recorded.
+async function tell(io: LoopIo, lines: readonly string[]): Promise<void> {
+    await appendNotices(io.state, lines);
+    for (const line of lines) {
+        io.stdout(line);
+    }
+}
+
+// Each step line of the first iteration is its own notices write, so the relay shows it while the
+// step runs; later iterations put it on the standard output alone.
+function stepObserver(io: LoopIo, memory: LoopMemory): StepObserver {
+    return {
+        async started(step, fact) {
+            const at = io.now();
+            await appendLog(io.state, stepStartedLogLine(at, step, fact, io.json));
+            const line = stepNotice(io.formatTime(at), step, fact);
+            if (memory.firstIteration) {
+                await tell(io, [line]);
+            } else {
+                io.stdout(line);
+            }
+        },
+        ended: (step, outcome, ms) =>
+            appendLog(io.state, stepEndedLogLine(io.now(), step, outcome, ms, io.json)),
+    };
 }
 
 function messageOf(error: unknown): string {
@@ -230,7 +268,8 @@ function noLoopLines(report: RunReport, memory: LoopMemory): string[] {
 // removal), if any: the summary line's next time is read from the same wait, taken after the
 // update check. An iteration that ends a task loop runs no check, so no restart line follows it.
 async function iteration(io: LoopIo, stop: AbortSignal, memory: LoopMemory): Promise<Removal> {
-    const report = await io.iterate();
+    const report = await io.iterate(stepObserver(io, memory));
+    memory.firstIteration = false;
     await appendLog(io.state, io.json ? JSON.stringify(report) : `${io.render(report)}\n`);
     const stuck = stuckNotices(report, await readStuck(io.state));
     for (const entry of stuck.entries) {
@@ -247,10 +286,7 @@ async function iteration(io: LoopIo, stop: AbortSignal, memory: LoopMemory): Pro
     // relay start the stopping loop again. The next start checks anew.
     const told = stop.aborted ? NO_CHECK : updates;
     const last = [...told.details, ...noLoopLines(report, memory)];
-    await appendNotices(io.state, [
-        ...iterationNotices(report, stuck.notices, times, last),
-        ...told.announced,
-    ]);
+    await tell(io, [...iterationNotices(report, stuck.notices, times, last), ...told.announced]);
     return next;
 }
 
@@ -297,6 +333,7 @@ async function repeat(io: LoopIo, stop: AbortSignal): Promise<string> {
         skippedTold: false,
         noLoopTold: false,
         firstOther: null,
+        firstIteration: true,
     };
     while (!stop.aborted) {
         const next = await iteration(io, stop, memory);
@@ -315,15 +352,17 @@ async function run(io: LoopIo): Promise<number> {
     try {
         await startFiles(io.state);
         await writeLoopArgs(io.state, io.args, io.root);
-        const reason = await repeat(io, io.stopSignal());
-        await appendNotices(io.state, [stopNotice(io.formatTime(io.now()), reason)]);
+        const stop = io.stopSignal();
+        const started = io.now();
+        await tell(io, [startNotice(io.formatTime(started))]);
+        await appendLog(io.state, startLogLine(started, io.json));
+        const reason = await repeat(io, stop);
+        await tell(io, [stopNotice(io.formatTime(io.now()), reason)]);
         return 0;
     } catch (error) {
         const message = messageOf(error);
         io.stderr(`autonomous loop failed: ${message}`);
-        await appendNotices(io.state, [
-            stopNotice(io.formatTime(io.now()), `runner error: ${message}`),
-        ]);
+        await tell(io, [stopNotice(io.formatTime(io.now()), `runner error: ${message}`)]);
         return 1;
     }
 }

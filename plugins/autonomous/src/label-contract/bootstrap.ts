@@ -3,6 +3,10 @@
 
 import type { AutonomousConfig, ContractLabel, Source } from "../config.ts";
 import type { Tracker, TrackerLabel, Trackers } from "../label-triage/trackers/tracker.ts";
+import type { HandoffQuestion } from "../runner.ts";
+import { renderQuestionsLine, withQuestions } from "../state-mapping/question.ts";
+import { type MappingEntry, type ReadScope, readMappings } from "../state-mapping/read.ts";
+import { describeMapping } from "../state-mapping/scope.ts";
 import { COLOURS, LABELS } from "./contract.ts";
 
 interface BootstrapLabel {
@@ -27,6 +31,9 @@ export interface BootstrapReport {
     startedAt: string;
     outcome: "advance" | "not-evaluable";
     sources: BootstrapSource[];
+    // Absent, like the sources, when the configuration failed to load.
+    mappings?: MappingEntry[];
+    mappingQuestions?: HandoffQuestion[];
     // Present only when the configuration failed to load, leaving no sources.
     config?: { path: string; error: string };
 }
@@ -41,11 +48,16 @@ export async function bootstrapLabels(
     startedAt: Date,
 ): Promise<BootstrapReport> {
     const sources: BootstrapSource[] = [];
+    const read: ReadScope[] = [];
     for (const source of SOURCES) {
         if (config.sources[source].enabled) {
-            sources.push(await bootstrapSource(trackers[source]));
+            const labels = await bootstrapSource(trackers[source]);
+            const mappings = await readMappings(trackers[source], config);
+            sources.push(withStateError(labels, mappings.error));
+            read.push(...mappings.scopes);
         }
     }
+    const { entries, questions } = withQuestions(read);
     const complete = sources.every(
         (entry) => entry.evaluable && entry.labels.every((label) => label.status !== "failed"),
     );
@@ -54,7 +66,18 @@ export async function bootstrapLabels(
         startedAt: startedAt.toISOString(),
         outcome: complete ? "advance" : "not-evaluable",
         sources,
+        mappings: entries,
+        mappingQuestions: questions,
     };
+}
+
+// A scope whose states cannot be read makes its source not evaluable.
+function withStateError(entry: BootstrapSource, error: string | null): BootstrapSource {
+    if (error === null) {
+        return entry;
+    }
+    const reason = entry.evaluable ? error : `${entry.reason ?? ""}; ${error}`;
+    return { ...entry, evaluable: false, reason };
 }
 
 // With --json a configuration that fails to load still yields one document,
@@ -221,16 +244,22 @@ export function renderBootstrapJson(report: BootstrapReport): string {
 
 export function renderBootstrapText(report: BootstrapReport): string {
     const header = `label bootstrap — started ${report.startedAt}\noutcome: ${report.outcome}`;
-    return [header, ...report.sources.flatMap(renderSource)].join("\n");
+    return [
+        header,
+        ...report.sources.flatMap(renderSource),
+        ...(report.mappings ?? []).flatMap(renderMapping),
+        ...renderQuestionsLine(report.mappingQuestions ?? []),
+    ].join("\n");
 }
 
+// Not evaluable first: Beads creates no labels, yet its statuses can fail to read.
 function renderSource(entry: BootstrapSource): string[] {
     const prefix = `  ${entry.source.padEnd(10)}`;
-    if (!entry.applicable) {
-        return [`${prefix}not applicable — ${entry.reason ?? ""}`];
-    }
     if (!entry.evaluable) {
         return [`${prefix}not evaluable — ${entry.reason ?? ""}`];
+    }
+    if (!entry.applicable) {
+        return [`${prefix}not applicable — ${entry.reason ?? ""}`];
     }
     const scopes = [...new Set(entry.labels.map((label) => label.scope))];
     if (scopes.length === 0) {
@@ -263,4 +292,22 @@ function renderItem(label: BootstrapLabel): string {
         return `${label.label} (${label.note ?? ""})`;
     }
     return label.label;
+}
+
+function renderMapping(entry: MappingEntry): string[] {
+    const offered = entry.offered.length === 0 ? "no state" : entry.offered.join(", ");
+    const lines = [`  ${entry.name}: offers ${offered}; ${renderSaved(entry)}`];
+    return entry.warning === null ? lines : [...lines, `  warning: ${entry.warning}`];
+}
+
+function renderSaved(entry: MappingEntry): string {
+    if (entry.saved !== null) {
+        return describeMapping(entry.saved);
+    }
+    if (entry.offered.length === 0) {
+        return "no mapping, not asked: no state to offer";
+    }
+    return entry.question === null
+        ? "no mapping, asked at a later bootstrap"
+        : `no mapping, asked as ${entry.question}`;
 }

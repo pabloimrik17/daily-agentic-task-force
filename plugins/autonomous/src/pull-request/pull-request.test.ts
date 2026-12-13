@@ -136,6 +136,7 @@ function fakePort(script: PortScript = {}): FakePort {
         ready: (number) => act("ready", [number], () => undefined),
         merge: (number, request) => act("merge", [number, request], () => undefined),
         checkRuns: (sha) => act("checkRuns", [sha], () => []),
+        checkSuites: (sha) => act("checkSuites", [sha], () => []),
         reviews: (number) => act("reviews", [number], () => []),
         dismiss: (number, review, message) =>
             act("dismiss", [number, review, message], () => undefined),

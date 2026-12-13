@@ -1,13 +1,14 @@
 // A review bot's state for a head commit and the checks of a pull request (spec review-bots,
 // "A review bot's state for a head commit", "A review bot with no check run waits, then is not
-// reviewing" and "The checks of a pull request"; design D4). Pure: the clock is passed in.
+// reviewing", "A running check run is capped", "The push time of a head commit" and "The checks of a
+// pull request"). Pure: the push time and the clock are passed in.
 
-import type { CheckRun, PullRequestState } from "../pull-request/port.ts";
+import type { CheckRun, CheckSuite, PullRequestState } from "../pull-request/port.ts";
 import type { ExternalReviewConfig, ReviewBot } from "./types.ts";
 
 export type BotState =
     | { kind: "reported" }
-    | { kind: "reviewing" }
+    | { kind: "reviewing"; minutesLeft: number }
     | { kind: "waiting"; minutesLeft: number }
     | { kind: "not-reviewing"; reason: string };
 
@@ -41,10 +42,37 @@ function latestRun(runs: readonly CheckRun[], name: string): CheckRun | null {
     return latest;
 }
 
-function stateOfRun(run: CheckRun): BotState {
-    if (run.status !== "completed") {
-        return { kind: "reviewing" };
+// GitHub creates a commit's check suites within seconds of its push, so the earliest stands for the
+// push time; the committer time stands in for a commit with none.
+export function pushTime(suites: readonly CheckSuite[], committedAt: string): string {
+    let earliest: string | null = null;
+    for (const { createdAt } of suites) {
+        if (earliest === null || Date.parse(createdAt) < Date.parse(earliest)) {
+            earliest = createdAt;
+        }
     }
+    return earliest ?? committedAt;
+}
+
+// Whole minutes left of `minutes` from `start`, null once they ran out. A start after the clock has
+// the whole of them left, never more.
+function minutesLeft(start: number, minutes: number, now: Date): number | null {
+    const left = start + minutes * MINUTE_MS - now.getTime();
+    const whole = Math.min(minutes, Math.ceil(left / MINUTE_MS));
+    return whole > 0 ? whole : null;
+}
+
+// A queued run with no start time counts from where the wait for a run to appear starts.
+function stateOfRunning(run: CheckRun, waitFrom: number, runMinutes: number, now: Date): BotState {
+    const start = run.startedAt === null ? waitFrom : Date.parse(run.startedAt);
+    const left = minutesLeft(start, runMinutes, now);
+    return left === null
+        ? { kind: "not-reviewing", reason: `check run in progress for ${runMinutes} minutes` }
+        : { kind: "reviewing", minutesLeft: left };
+}
+
+// A completed run.
+function stateOfRun(run: CheckRun): BotState {
     if (run.conclusion === "success") {
         return { kind: "reported" };
     }
@@ -53,34 +81,54 @@ function stateOfRun(run: CheckRun): BotState {
     return { kind: "not-reviewing", reason };
 }
 
-// The committer time stands in for the push time, which GitHub does not expose (design D4).
-function waitStart(state: PullRequestState): number {
-    const committed = Date.parse(state.head.committedAt);
-    return state.readyAt === null ? committed : Math.max(committed, Date.parse(state.readyAt));
+// The wait for a check run to appear starts at the push or at the last ready mark, the later one.
+function waitStart(state: PullRequestState, pushedAt: string): number {
+    const pushed = Date.parse(pushedAt);
+    return state.readyAt === null ? pushed : Math.max(pushed, Date.parse(state.readyAt));
 }
 
-function stateWithoutRun(state: PullRequestState, waitMinutes: number, now: Date): BotState {
-    const left = waitStart(state) + waitMinutes * MINUTE_MS - now.getTime();
-    // A wait that starts after the clock has the whole wait left, never more.
-    return left > 0
-        ? { kind: "waiting", minutesLeft: Math.min(waitMinutes, Math.ceil(left / MINUTE_MS)) }
-        : { kind: "not-reviewing", reason: `no check run in ${waitMinutes} minutes` };
+function stateWithoutRun(
+    state: PullRequestState,
+    pushedAt: string,
+    waitMinutes: number,
+    now: Date,
+): BotState {
+    const left = minutesLeft(waitStart(state, pushedAt), waitMinutes, now);
+    return left === null
+        ? { kind: "not-reviewing", reason: `no check run in ${waitMinutes} minutes` }
+        : { kind: "waiting", minutesLeft: left };
 }
 
-// `runs` are the head commit's: a run on any other commit never counts.
+type BotConfig = Pick<ExternalReviewConfig, "waitMinutes" | "runMinutes" | "bots">;
+
+function botState(
+    run: CheckRun | null,
+    state: PullRequestState,
+    pushedAt: string,
+    config: BotConfig,
+    now: Date,
+): BotState {
+    if (run === null) {
+        return stateWithoutRun(state, pushedAt, config.waitMinutes, now);
+    }
+    return run.status === "completed"
+        ? stateOfRun(run)
+        : stateOfRunning(run, waitStart(state, pushedAt), config.runMinutes, now);
+}
+
+// `runs` are the head commit's: a run on any other commit never counts. `pushedAt` is the head
+// commit's push time (`pushTime`).
 export function botStates(
     runs: readonly CheckRun[],
     state: PullRequestState,
-    config: Pick<ExternalReviewConfig, "waitMinutes" | "bots">,
+    pushedAt: string,
+    config: BotConfig,
     now: Date,
 ): BotStatus[] {
-    return config.bots.map((bot) => {
-        const run = latestRun(runs, bot.check);
-        return {
-            bot: bot.id,
-            state: run === null ? stateWithoutRun(state, config.waitMinutes, now) : stateOfRun(run),
-        };
-    });
+    return config.bots.map((bot) => ({
+        bot: bot.id,
+        state: botState(latestRun(runs, bot.check), state, pushedAt, config, now),
+    }));
 }
 
 export function pullRequestChecks(

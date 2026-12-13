@@ -2,7 +2,8 @@
 // summary line", "Detail lines", "Notice symbols"; design D3, D4): one summary line, then a detail
 // line for each thing that happened. A session waiting for a person has no detail line. Symbols:
 // ▶ launch, ⏸ nothing to launch, ✖ not evaluable, ✔ finalised, ⚠ needs the person, ■ stopped,
-// ↻ an update check the person need not act on, ⏭ the tasks that carry no-loop.
+// ↻ an update check the person need not act on, ⏭ the tasks that carry no-loop, ▷ the loop
+// started, ⋯ a step of the running iteration (design D4).
 
 import { parseAttemptId } from "../attempts/record.ts";
 import type { LaunchData } from "../attempts/launch.ts";
@@ -16,6 +17,7 @@ import { stageFor } from "../stages/registry.ts";
 import { isStageId } from "../stages/stage.ts";
 import type { CapacityData } from "../capacity/step.ts";
 import { type StuckEntry, UNREAD_ONCE } from "./files.ts";
+import type { ObservedOutcome, StepFact } from "./step-observer.ts";
 
 const MARKS_NAMED = 5;
 const DETAIL = "  ";
@@ -267,6 +269,50 @@ export function stuckNotices(report: RunReport, recorded: readonly StuckEntry[])
 
 export function stopNotice(time: string, reason: string): string {
     return oneLine(`${time} ■ loop stopped: ${reason}`);
+}
+
+export function startNotice(time: string): string {
+    return oneLine(`${time} ▷ loop started · first iteration running`);
+}
+
+export function stepNotice(time: string, step: string, fact?: StepFact): string {
+    const told = fact === undefined ? "" : `${fact.separator}${fact.text}`;
+    return oneLine(`${time} ⋯ ${step}${told}`);
+}
+
+// The log forms: ISO 8601 UTC to the second, as text or one JSON object per line.
+const utc = (at: Date) => at.toISOString().replace(/\.\d{3}Z$/, "Z");
+
+export function startLogLine(at: Date, json: boolean): string {
+    return json
+        ? JSON.stringify({ at: utc(at), event: "loop-started" })
+        : oneLine(`${utc(at)} ▷ loop started`);
+}
+
+export function stepStartedLogLine(
+    at: Date,
+    step: string,
+    fact: StepFact | undefined,
+    json: boolean,
+): string {
+    if (json) {
+        return JSON.stringify({ at: utc(at), event: "step-started", step, fact: fact?.text });
+    }
+    const told = fact === undefined ? "" : `${fact.separator}${fact.text}`;
+    return oneLine(`${utc(at)} ⋯ ${step} started${told}`);
+}
+
+export function stepEndedLogLine(
+    at: Date,
+    step: string,
+    outcome: ObservedOutcome,
+    ms: number,
+    json: boolean,
+): string {
+    if (json) {
+        return JSON.stringify({ at: utc(at), event: "step-ended", step, outcome, ms });
+    }
+    return oneLine(`${utc(at)} ⋯ ${step} ended: ${outcome} in ${(ms / 1000).toFixed(1)}s`);
 }
 
 // The update lines (design D7): the restart and held lines stand on their own after the

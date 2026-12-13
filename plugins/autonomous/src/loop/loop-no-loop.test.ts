@@ -17,7 +17,7 @@ import {
 import type { SelectData } from "../select/types.ts";
 import { type LoopIo, runLoop } from "./loop.ts";
 import { iterationNotices, noLoopNotice } from "./notices.ts";
-import { NOW, report, RUNNING, selected, stuckTask } from "./test-fixtures.ts";
+import { afterStart, NOW, report, RUNNING, selected, stuckTask } from "./test-fixtures.ts";
 
 const STATES: string[] = [];
 let workspace: SelectWorkspace;
@@ -81,6 +81,7 @@ async function notices(...reports: RunReport[]): Promise<string[]> {
         render: () => "",
         intervalMs: () => 600_000,
         formatTime: (date) => date.toISOString().slice(11, 16),
+        stdout: () => undefined,
         stderr: () => undefined,
         args: [],
         version: RUNNING,
@@ -89,7 +90,7 @@ async function notices(...reports: RunReport[]): Promise<string[]> {
         orphanedAt: () => Promise.resolve(null),
     };
     await runLoop(io);
-    return readFileSync(join(dir, "loop.notices"), "utf8").split("\n").filter(Boolean);
+    return afterStart(readFileSync(join(dir, "loop.notices"), "utf8").split("\n").filter(Boolean));
 }
 
 const noLoopLines = (lines: string[]) => lines.filter((line) => line.includes("⏭"));

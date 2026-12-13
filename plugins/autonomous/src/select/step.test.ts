@@ -474,9 +474,9 @@ describe("select: waiting for review bots", () => {
         );
     }
 
-    const waitingThirty = ["coderabbit", "greptile", "pullfrog"].map((bot) => ({
+    const waitingTen = ["coderabbit", "greptile", "pullfrog"].map((bot) => ({
         bot,
-        state: { kind: "waiting", minutesLeft: 30 },
+        state: { kind: "waiting", minutesLeft: 10 },
     }));
 
     it("Task left in external-review by an earlier version: marks the draft ready with --apply, reports it and waits", async () => {
@@ -498,12 +498,12 @@ describe("select: waiting for review bots", () => {
                 wait: {
                     pullRequest: { number: 12, url: "https://example.test/pull/12" },
                     draft: "marked-ready",
-                    bots: waitingThirty,
+                    bots: waitingTen,
                     running: [],
                     reasons: [
-                        "coderabbit is waiting, 30 minutes left",
-                        "greptile is waiting, 30 minutes left",
-                        "pullfrog is waiting, 30 minutes left",
+                        "coderabbit is waiting, 10 minutes left",
+                        "greptile is waiting, 10 minutes left",
+                        "pullfrog is waiting, 10 minutes left",
                     ],
                 },
             },

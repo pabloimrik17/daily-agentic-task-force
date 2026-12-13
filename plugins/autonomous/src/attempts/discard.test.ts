@@ -154,6 +154,7 @@ function fakePullRequests(script: Partial<PullRequests>, calls: string[]): PullR
         ready: unexpected("ready"),
         merge: unexpected("merge"),
         checkRuns: unexpected("checkRuns"),
+        checkSuites: unexpected("checkSuites"),
         reviews: unexpected("reviews"),
         dismiss: unexpected("dismiss"),
     };

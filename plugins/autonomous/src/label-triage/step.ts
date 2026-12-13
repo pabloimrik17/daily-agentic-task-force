@@ -34,6 +34,7 @@ import { type Derivation, deriveByRule, recordsForAutonomy } from "./rules.ts";
 import type { TrackerResult, TrackerTask, Trackers } from "./trackers/tracker.ts";
 import {
     applyDerivations,
+    followStages,
     type MarkRecord,
     type TriageRecord,
     type WriteFailure,
@@ -129,10 +130,11 @@ export const labelTriageStep: Step<LabelTriageData> = {
         const { eligible, asked } = decideAll(derivations, tasks, config.judgement.threshold);
         const toMark = unmarkedAsked(asked, detections);
         const written = await applyDerivations(eligible, tasks, trackers, ctx.args.apply, toMark);
+        const applied = await followStages(config, trackers, written.records);
 
         const data: LabelTriageData = {
             sources,
-            records: [...written.records, ...asked, ...markedRecords(detections)],
+            records: [...applied, ...asked, ...markedRecords(detections)],
             conflicts,
             notJudged: judged.notJudged,
             remainder,

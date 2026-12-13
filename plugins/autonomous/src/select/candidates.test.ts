@@ -767,7 +767,11 @@ describe("selectCandidates: waiting for review bots", () => {
 
     it("Review bot still reviewing: excludes the task as waiting for review bots", async () => {
         const calls: string[] = [];
-        const checkRuns = [...ALL_PASSED.slice(1), run("CodeRabbit", { status: "in_progress" })];
+        const startedAt = new Date(NOW.getTime() - 12 * 60_000).toISOString();
+        const checkRuns = [
+            ...ALL_PASSED.slice(1),
+            run("CodeRabbit", { status: "in_progress", startedAt }),
+        ];
         const result = await evaluate([task], await waitDeps(calls, { checkRuns }));
 
         expect(result).toMatchObject({
@@ -782,7 +786,7 @@ describe("selectCandidates: waiting for review bots", () => {
                             pullRequest: { number: 12, url: "https://example.test/pull/12" },
                             draft: null,
                             running: [],
-                            reasons: ["coderabbit is reviewing"],
+                            reasons: ["coderabbit is reviewing, 18 minutes left"],
                         },
                     },
                 ],
@@ -792,6 +796,7 @@ describe("selectCandidates: waiting for review bots", () => {
             `pr find ${BRANCH}`,
             "pr state 12",
             "pr checkRuns a1b2c3d",
+            "pr checkSuites a1b2c3d",
             "pr threads 12",
             "pr reviews 12",
         ]);

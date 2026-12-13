@@ -7,7 +7,7 @@ import { tempState } from "../attempts/test-fixtures.ts";
 import type { RunReport } from "../report.ts";
 import type { SelectData } from "../select/types.ts";
 import { type LoopIo, runLoop } from "./loop.ts";
-import { NOW, report, RUNNING, selected, updateResult } from "./test-fixtures.ts";
+import { afterStart, NOW, report, RUNNING, selected, updateResult } from "./test-fixtures.ts";
 
 const STATES: string[] = [];
 afterAll(() => {
@@ -43,6 +43,7 @@ async function notices(...reports: RunReport[]): Promise<string[]> {
         render: () => "",
         intervalMs: () => 600_000,
         formatTime: (date) => date.toISOString().slice(11, 16),
+        stdout: () => undefined,
         stderr: () => undefined,
         args: [],
         version: RUNNING,
@@ -51,7 +52,7 @@ async function notices(...reports: RunReport[]): Promise<string[]> {
         orphanedAt: () => Promise.resolve(null),
     };
     await runLoop(io);
-    return readFileSync(join(dir, "loop.notices"), "utf8").split("\n").filter(Boolean);
+    return afterStart(readFileSync(join(dir, "loop.notices"), "utf8").split("\n").filter(Boolean));
 }
 
 describe("the no-loop line and the update check", () => {

@@ -102,6 +102,17 @@ export function selected(
     };
 }
 
+// Every loop's notices open with its start line, at whatever time the test's clock gives; the
+// lines after it are what an iteration test reads.
+const STARTED = / ▷ loop started · first iteration running$/;
+
+export function afterStart(lines: readonly string[]): string[] {
+    if (!STARTED.test(lines[0] ?? "")) {
+        throw new Error(`the notices do not open with the start line: ${lines[0]}`);
+    }
+    return lines.slice(1);
+}
+
 export const RUNNING = "2.7.0";
 const COPIES = "/home/user/.claude/plugins/cache/datf/autonomous";
 const QA_HOLD = { id: "qa-stage", reason: "the QA stage needs a person to set it up" };

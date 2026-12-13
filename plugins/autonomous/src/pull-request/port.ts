@@ -129,6 +129,7 @@ export interface PullRequests {
     // Never `--delete-branch`, `--auto` or `--admin`.
     merge(number: number, request: MergeRequest): Promise<Result<void>>;
     checkRuns(sha: string): Promise<Result<CheckRun[]>>; // every check run of the commit, every page
+    checkSuites(sha: string): Promise<Result<CheckSuite[]>>; // every check suite of the commit, every page
     reviews(number: number): Promise<Result<Review[]>>; // oldest first
     dismiss(number: number, review: string, message: string): Promise<Result<void>>; // the node id names the review; the number is not sent
 }
@@ -159,6 +160,12 @@ export interface CheckRun {
     url: string;
     startedAt: string | null; // ISO 8601
     completedAt: string | null;
+}
+
+// A check suite is created when a commit is pushed, one per app that listens to it, so the earliest
+// `createdAt` is the push time (design D1 of cap-review-bot-waits).
+export interface CheckSuite {
+    createdAt: string; // ISO 8601
 }
 
 export interface Review {

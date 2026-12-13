@@ -33,6 +33,27 @@ const MISSING: ExecResult = { ok: false, error: "git failed: " };
 const BRANCH = "feature/X-2-demo";
 
 describe("worktrunk prepare", () => {
+    it("accepts already_at when wt runs inside the branch's worktree", async () => {
+        const path = worktree();
+        const wtCalls: string[][] = [];
+        const manager = worktrunkManager(
+            recorder(
+                {
+                    ok: true,
+                    stdout: JSON.stringify({ action: "already_at", branch: BRANCH, path }),
+                },
+                wtCalls,
+            ),
+            recorder(SHA, []),
+        );
+
+        expect(await manager.prepare("/r/repo", BRANCH)).toEqual({
+            ok: true,
+            value: { path, created: false },
+        });
+        expect(wtCalls).toEqual([["-C", "/r/repo", "switch", BRANCH, "--no-cd", "--format=json"]]);
+    });
+
     it("switches to an existing branch without --create", async () => {
         const path = worktree();
         const wtCalls: string[][] = [];

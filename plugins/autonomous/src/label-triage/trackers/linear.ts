@@ -17,7 +17,7 @@ import {
     string,
 } from "../../validate.ts";
 import { type AuthoredComment, authoredComments, run, runJson } from "./cli-json.ts";
-import type { Tracker, TrackerLabel, TrackerResult, TrackerTask } from "./tracker.ts";
+import type { Tracker, TrackerLabel, TrackerResult, TrackerState, TrackerTask } from "./tracker.ts";
 
 function isUnauthenticated(text: string): boolean {
     return text.includes("linear auth login") || text.includes("No API key configured");
@@ -214,6 +214,67 @@ async function closeAs(
     );
 }
 
+// Reads the team's states by its key, never an issue's state: the plugin does not decide by a
+// task's state. The API returns them unordered; position is the order Linear shows them in.
+const TEAM_STATES_QUERY =
+    "query($key: String!) { teams(filter: { key: { eq: $key } }) { nodes { states { nodes { name type position } } } } }";
+
+const GIT_AUTOMATION_QUERY =
+    "query($key: String!) { teams(filter: { key: { eq: $key } }) { nodes { gitAutomationStates { nodes { state { name } } } } } }";
+
+// Linear's own "Duplicate" state has type duplicate in some workspaces and a plain type in others.
+function isFinishedState(type: string, name: string): boolean {
+    return isExcluded(type, name) || type === "duplicate";
+}
+
+function teamNode(value: unknown, key: string): Json {
+    const teams = object(object(object(value, "$").data, "$.data").teams, "$.data.teams");
+    const found = array(teams.nodes, "$.data.teams.nodes");
+    if (found.length !== 1) {
+        throw new ParseError(`$.data.teams.nodes must hold the team ${key}`);
+    }
+    return object(found[0], "$.data.teams.nodes[0]");
+}
+
+function parseTeamStates(key: string): (value: unknown) => TrackerState[] {
+    return (value) => {
+        const path = "$.data.teams.nodes[0].states";
+        const nodes = array(object(teamNode(value, key).states, path).nodes, `${path}.nodes`);
+        return teamStates(nodes, `${path}.nodes`)
+            .sort((a, b) => a.position - b.position)
+            .map(({ name, type }) => ({
+                name,
+                finished: isFinishedState(type, name),
+                phase: type === "unstarted" || type === "started" ? type : null,
+            }));
+    };
+}
+
+function parseGitAutomation(key: string): (value: unknown) => string[] {
+    return (value) => {
+        const path = "$.data.teams.nodes[0].gitAutomationStates";
+        const nodes = array(
+            object(teamNode(value, key).gitAutomationStates, path).nodes,
+            `${path}.nodes`,
+        );
+        // A rule with no target state moves nothing.
+        const names = nodes.flatMap((node, index) => {
+            const nodePath = `${path}.nodes[${index}]`;
+            const state = object(node, nodePath).state;
+            return state === null
+                ? []
+                : [string(object(state, `${nodePath}.state`), "name", nodePath)];
+        });
+        return [...new Set(names)];
+    };
+}
+
+function parseTeamKeys(value: unknown): string[] {
+    return array(value, "$").map((item, index) =>
+        string(object(item, `$[${index}]`), "key", `$[${index}]`),
+    );
+}
+
 const COMMENT_ACTORS = ["user", "externalUser", "botActor"];
 
 // A comment is written by a user, an external user or a bot; the others are null.
@@ -404,6 +465,45 @@ export function linearTracker(exec: Exec, _config: LinearConfig): Tracker {
 
         recolourLabel(label: TrackerLabel, colour: string): Promise<TrackerResult<void>> {
             return recolour(exec, label, colour);
+        },
+
+        listStateScopes(): Promise<TrackerResult<string[]>> {
+            return runJson(
+                exec,
+                "linear team list",
+                ["team", "list", "--json"],
+                parseTeamKeys,
+                mapExecError,
+            );
+        },
+
+        readStates(scope: string): Promise<TrackerResult<TrackerState[]>> {
+            return runJson(
+                exec,
+                `linear api teams --variable key=${scope}`,
+                ["api", TEAM_STATES_QUERY, "--variable", `key=${scope}`],
+                parseTeamStates(scope),
+                mapExecError,
+            );
+        },
+
+        writeState(id: string, state: string): Promise<TrackerResult<void>> {
+            return run(
+                exec,
+                `linear issue update ${id} --state ${state}`,
+                ["issue", "update", id, "--state", state],
+                mapExecError,
+            );
+        },
+
+        readGitAutomation(scope: string): Promise<TrackerResult<string[]>> {
+            return runJson(
+                exec,
+                `linear api gitAutomationStates --variable key=${scope}`,
+                ["api", GIT_AUTOMATION_QUERY, "--variable", `key=${scope}`],
+                parseGitAutomation(scope),
+                mapExecError,
+            );
         },
     };
 }

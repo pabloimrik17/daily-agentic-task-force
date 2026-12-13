@@ -1,0 +1,24 @@
+{
+    "total_count": 3,
+    "check_suites": [
+        {
+            "id": 2001,
+            "created_at": "2026-11-25T20:36:10Z",
+            "app": {
+                "slug": "coderabbitai"
+            }
+        },
+        {
+            "id": 2002,
+            "created_at": "2026-11-25T20:36:08Z",
+            "app": {
+                "slug": "github-actions"
+            }
+        },
+        {
+            "id": 2003,
+            "created_at": "2026-11-25T20:36:12Z",
+            "app": null
+        }
+    ]
+}

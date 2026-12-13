@@ -281,6 +281,7 @@ export function loggingReaders(
             calls.push(`checkRuns:${sha}`);
             return Promise.resolve(external.checkRuns ?? { ok: true, value: [] });
         },
+        checkSuites: () => Promise.resolve({ ok: true, value: [] }),
         reviews: (number) => {
             calls.push(`reviews:${number}`);
             return Promise.resolve(external.reviews ?? { ok: true, value: [] });

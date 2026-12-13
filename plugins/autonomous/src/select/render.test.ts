@@ -3,6 +3,7 @@ import { rmSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { timeFormatter } from "../loop/time.ts";
+import { NOW } from "../quota-gate/test-fixtures.ts";
 import { buildReport, renderJson } from "../report.ts";
 import { run } from "../review-bots/test-fixtures.ts";
 import { stateWithWorkspace } from "../transition/test-fixtures.ts";
@@ -486,19 +487,20 @@ describe("renderSelect: waiting for review bots", () => {
         }
     });
 
-    // Greptile has no check run 18 minutes after the head commit, and main is running.
-    async function waiting() {
+    // Greptile has no check run 8 minutes after the head commit, and main is running.
+    async function waiting(
+        checkRuns = [
+            run("CodeRabbit"),
+            run("pullfrog", { conclusion: "cancelled", title: "Review was cancelled" }),
+            run("main", { status: "in_progress", conclusion: null, completedAt: null }),
+        ],
+    ) {
         const calls: string[] = [];
         const { state, workspace: path } = await stateWithWorkspace({
             source: "linear",
             id: "DOT-7",
         });
         kept.push(state, path);
-        const checkRuns = [
-            run("CodeRabbit"),
-            run("pullfrog", { conclusion: "cancelled", title: "Review was cancelled" }),
-            run("main", { status: "in_progress", conclusion: null, completedAt: null }),
-        ];
         return selectStep.run(
             selectContext({
                 workspace,
@@ -523,7 +525,7 @@ describe("renderSelect: waiting for review bots", () => {
                 "  machine scope  personal",
                 "  excluded: 1 task",
                 "    waiting for review bots: 1",
-                "      linear → DOT-7 → Task DOT-7 → pull request #12: checks still running: main; greptile is waiting, 12 minutes left; coderabbit: reported; pullfrog: not reviewing: Review was cancelled",
+                "      linear → DOT-7 → Task DOT-7 → pull request #12: checks still running: main; greptile is waiting, 2 minutes left; coderabbit: reported; pullfrog: not reviewing: Review was cancelled",
                 "  reasons:",
                 "    - 1 waiting for review bots",
             ].join("\n"),
@@ -547,14 +549,52 @@ describe("renderSelect: waiting for review bots", () => {
             draft: null,
             bots: [
                 { bot: "coderabbit", state: { kind: "reported" } },
-                { bot: "greptile", state: { kind: "waiting", minutesLeft: 12 } },
+                { bot: "greptile", state: { kind: "waiting", minutesLeft: 2 } },
                 {
                     bot: "pullfrog",
                     state: { kind: "not-reviewing", reason: "Review was cancelled" },
                 },
             ],
             running: ["main"],
-            reasons: ["checks still running: main", "greptile is waiting, 12 minutes left"],
+            reasons: ["checks still running: main", "greptile is waiting, 2 minutes left"],
+        });
+    });
+
+    // CodeRabbit's check run started 12 minutes ago, with the shipped cap of 30.
+    function reviewing() {
+        const startedAt = new Date(NOW.getTime() - 12 * 60_000).toISOString();
+        return waiting([
+            run("CodeRabbit", {
+                status: "in_progress",
+                conclusion: null,
+                startedAt,
+                completedAt: null,
+            }),
+            run("Greptile Review"),
+            run("pullfrog"),
+        ]);
+    }
+
+    it("Reviewing bot in the text report: names CodeRabbit as reviewing with 18 minutes left", async () => {
+        expect(selectStep.render(await reviewing())).toContain(
+            "pull request #12: coderabbit is reviewing, 18 minutes left; greptile: reported; pullfrog: reported",
+        );
+    });
+
+    it("Reviewing bot in the JSON report: holds the same minutes", async () => {
+        const report = JSON.parse(
+            renderJson(
+                buildReport(
+                    new Date(0),
+                    { results: [await reviewing()], questions: [], outcome: "wait" },
+                    { apply: false, noHandoff: false },
+                ),
+            ),
+        ) as { steps: { data: SelectData }[] };
+
+        expect(report.steps[0]?.data.excluded[0]?.wait?.bots[0]).toEqual({
+            bot: "coderabbit",
+            state: { kind: "reviewing", minutesLeft: 18 },
         });
     });
 

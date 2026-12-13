@@ -13,6 +13,7 @@ import { readLoopArgs } from "./files.ts";
 import { loopFlags } from "./loop-args.ts";
 import { type LoopIo, type LoopUpdate, runLoop } from "./loop.ts";
 import {
+    afterStart,
     attempt,
     DEAD,
     launched,
@@ -24,6 +25,7 @@ import {
     stuckTask,
     updateResult,
 } from "./test-fixtures.ts";
+import type { StepFact, StepObserver } from "./step-observer.ts";
 import type { FormatTime } from "./time.ts";
 
 const STATES: string[] = [];
@@ -47,19 +49,22 @@ const formatTime: FormatTime = (date) => date.toISOString().slice(11, 16);
 // The summary line of an iteration that ended at 09:00 with the 10-minute interval, and the stop line.
 const summary = (what = "⏸ nothing to launch") => `09:00 ${what} · next 09:10`;
 const SELECT = "⏸ nothing to launch: select";
+const START = "09:00 ▷ loop started · first iteration running";
+const STARTED_JSON = { at: "2026-11-14T09:00:00Z", event: "loop-started" };
 const stopLine = (reason = "received SIGTERM") => `09:00 ■ loop stopped: ${reason}`;
 
 // Each iteration starts a minute after the one before; the loop stops in the wait
 // after `iterations` iterations, unless `iterate` stops or throws first.
 function harness(
     dir: string,
-    iterate: (n: number, stop: AbortController) => Promise<RunReport>,
+    iterate: (n: number, stop: AbortController, observer: StepObserver) => Promise<RunReport>,
     iterations: number,
     overrides: Partial<LoopIo> = {},
 ) {
     const controller = new AbortController();
     const waits: number[] = [];
     const err: string[] = [];
+    const out: string[] = [];
     let count = 0;
     const io: LoopIo = {
         state: dir,
@@ -76,10 +81,11 @@ function harness(
             return Promise.resolve();
         },
         stopSignal: () => controller.signal,
-        iterate: () => iterate(++count, controller),
+        iterate: (observer) => iterate(++count, controller, observer),
         render: (done) => `autonomous run — started ${done.startedAt}\noutcome: ${done.outcome}`,
         intervalMs: () => INTERVAL_MS,
         formatTime,
+        stdout: (text) => out.push(text),
         stderr: (text) => err.push(text),
         args: [],
         version: RUNNING,
@@ -88,7 +94,7 @@ function harness(
         orphanedAt: () => Promise.resolve(null),
         ...overrides,
     };
-    return { io, waits, err, iterations: () => count };
+    return { io, waits, err, out, iterations: () => count };
 }
 
 const at = (n: number) => new Date(NOW.getTime() + (n - 1) * 60_000);
@@ -99,7 +105,8 @@ const outcomes =
         Promise.resolve(report(each[(n - 1) % each.length] ?? "advance", [], at(n)));
 
 const read = (dir: string, name: string) => readFileSync(join(dir, name), "utf8");
-const notices = (dir: string) => read(dir, "loop.notices").split("\n").filter(Boolean);
+const allNotices = (dir: string) => read(dir, "loop.notices").split("\n").filter(Boolean);
+const notices = (dir: string) => afterStart(allNotices(dir));
 
 describe("runLoop", () => {
     it("goes on through advance, wait and not-evaluable, the interval apart", async () => {
@@ -164,6 +171,7 @@ describe("runLoop", () => {
         ]);
         expect(read(dir, "loop.log")).toBe("the other loop's log\n");
         expect(read(dir, "loop.notices")).toBe("the other loop's notice\n");
+        expect(h.out).toEqual([]);
         expect(existsSync(join(dir, "loop.log.1"))).toBe(false);
         expect(existsSync(join(dir, "loop.lock"))).toBe(true);
     });
@@ -200,6 +208,7 @@ describe("runLoop log", () => {
         await runLoop(h.io);
         expect(read(dir, "loop.log")).toBe(
             [
+                "2026-11-14T09:00:00Z ▷ loop started",
                 `autonomous run — started ${at(1).toISOString()}\noutcome: wait\n`,
                 `autonomous run — started ${at(2).toISOString()}\noutcome: advance\n`,
                 "",
@@ -213,6 +222,7 @@ describe("runLoop log", () => {
         await runLoop(h.io);
         const lines = read(dir, "loop.log").split("\n").filter(Boolean);
         expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([
+            STARTED_JSON,
             report("wait", [], at(1)),
             report("advance", [], at(2)),
         ]);
@@ -347,7 +357,7 @@ describe("runLoop lines of an iteration", () => {
             return wait(ms, signal);
         };
         await runLoop(h.io);
-        expect(before.split("\n").filter(Boolean)).toEqual([
+        expect(afterStart(before.split("\n").filter(Boolean))).toEqual([
             summary("⏸ nothing to launch: select · 1 need you"),
             "  ✔ linear:DOT-98 grill-me → proposal",
             REASON_LINE,
@@ -688,6 +698,7 @@ describe("runLoop update check between iterations", () => {
         const h = checking(dir, updates(ran(check), LOCK_HELD), 2, { json: true });
         await runLoop(h.io);
         expect(logLines(dir).map((line) => JSON.parse(line) as unknown)).toEqual([
+            STARTED_JSON,
             report("wait", [], at(1)),
             check,
             report("wait", [], at(2)),
@@ -920,6 +931,254 @@ describe("runLoop recorded arguments", () => {
         const h = harness(dir, outcomes("wait"), 1, { args: loopFlags(flags) });
         expect(await runLoop(h.io)).toBe(1);
         expect(h.iterations()).toBe(0);
-        expect(notices(dir).at(-1)).toMatch(/^09:00 ■ loop stopped: runner error: /);
+        expect(allNotices(dir)).toHaveLength(1);
+        expect(allNotices(dir).at(-1)).toMatch(/^09:00 ■ loop stopped: runner error: /);
+    });
+});
+
+// Change report-loop-activity: the start line, the step lines and the step log lines.
+const REASONS = { text: "4 open attempts", separator: " · " } as const satisfies StepFact;
+const LAUNCHING = {
+    text: "🔥 grill-me linear:DOT-227",
+    separator: " ",
+} as const satisfies StepFact;
+const FACTS: Partial<Record<string, StepFact>> = { reconcile: REASONS, launch: LAUNCHING };
+const EVERY_STEP = ["reconcile", "capacity", "quota-gate", "label-triage", "select", "launch"];
+const step = (id: string) => {
+    const fact = FACTS[id];
+    return `09:00 ⋯ ${id}${fact === undefined ? "" : `${fact.separator}${fact.text}`}`;
+};
+const isStep = (line: string) => line.includes(" ⋯ ");
+
+// An iteration that runs `steps`, each taking 7.4 seconds, and ends with the last one's outcome;
+// `during` is called once each step has started.
+function running(
+    steps: readonly string[],
+    last: StepOutcome = "advance",
+    during: (id: string) => void = () => undefined,
+) {
+    return async (n: number, _stop: AbortController, observer: StepObserver) => {
+        for (const [i, id] of steps.entries()) {
+            await observer.started(id, FACTS[id]);
+            during(id);
+            await observer.ended(id, i === steps.length - 1 ? last : "advance", 7400);
+        }
+        return report(last, [], at(n));
+    };
+}
+
+describe("runLoop start line", () => {
+    it("opens the notices, before the first step runs (first notice)", async () => {
+        const dir = state();
+        let before: string[] = [];
+        const h = harness(
+            dir,
+            (n, stop, observer) => {
+                before = allNotices(dir);
+                return running(["reconcile"])(n, stop, observer);
+            },
+            1,
+        );
+        await runLoop(h.io);
+        expect(before).toEqual([START]);
+        expect(h.out[0]).toBe(START);
+        expect(logLines(dir)[0]).toBe("2026-11-14T09:00:00Z ▷ loop started");
+    });
+
+    it("carries no escape character, and neither does a step line (start and step lines)", async () => {
+        const dir = state();
+        await runLoop(harness(dir, running(["reconcile"]), 1).io);
+        const [start, reconcile] = allNotices(dir);
+        expect(start).toMatch(/^09:00 ▷ /);
+        expect(reconcile).toMatch(/^09:00 ⋯ /);
+        expect(`${start}${reconcile}`).not.toContain(String.fromCharCode(27));
+    });
+});
+
+describe("runLoop step lines in the notices", () => {
+    it("records each step of the first iteration in order, then the summary line (first iteration that launches)", async () => {
+        const dir = state();
+        await runLoop(harness(dir, running(EVERY_STEP), 1).io);
+        expect(allNotices(dir)).toEqual([START, ...EVERY_STEP.map(step), summary(), stopLine()]);
+    });
+
+    it("records only the steps that run (only the steps that run)", async () => {
+        const dir = state();
+        const ran = ["reconcile", "capacity", "quota-gate"];
+        await runLoop(harness(dir, running(ran, "wait"), 1).io);
+        expect(allNotices(dir).filter(isStep)).toEqual(ran.map(step));
+    });
+
+    it("records no step line in a later iteration (later iteration)", async () => {
+        const dir = state();
+        await runLoop(harness(dir, running(["reconcile", "capacity"], "wait"), 2).io);
+        expect(allNotices(dir)).toEqual([
+            START,
+            step("reconcile"),
+            step("capacity"),
+            summary(),
+            summary(),
+            stopLine(),
+        ]);
+    });
+
+    it("records them again in a new loop's first iteration (after a restart)", async () => {
+        const dir = state();
+        await runLoop(harness(dir, running(["reconcile"]), 2).io);
+        await runLoop(harness(dir, running(["reconcile"]), 1).io);
+        expect(allNotices(dir)).toEqual([START, step("reconcile"), summary(), stopLine()]);
+    });
+
+    it("spends the first iteration on a held run lock: no step line in either (first iteration finds the run lock held)", async () => {
+        const dir = state();
+        const held = { ...report("not-evaluable"), lock: { error: "another run holds the lock" } };
+        const h = harness(
+            dir,
+            (n, stop, observer) =>
+                n === 1 ? Promise.resolve(held) : running(["reconcile"])(n, stop, observer),
+            2,
+        );
+        await runLoop(h.io);
+        expect(allNotices(dir)).toEqual([
+            START,
+            summary("✖ not evaluable: another run holds the lock"),
+            summary(),
+            stopLine(),
+        ]);
+        expect(h.out.filter(isStep)).toEqual([step("reconcile")]);
+    });
+});
+
+describe("runLoop lines of an iteration, as they happen", () => {
+    it("records each step line in its own write, before the summary line (step lines before the summary)", async () => {
+        const dir = state();
+        const seen: string[][] = [];
+        const during = () => {
+            seen.push(allNotices(dir));
+        };
+        await runLoop(harness(dir, running(["reconcile", "capacity"], "wait", during), 1).io);
+        expect(seen).toEqual([
+            [START, step("reconcile")],
+            [START, step("reconcile"), step("capacity")],
+        ]);
+        expect(allNotices(dir)).toEqual([
+            START,
+            step("reconcile"),
+            step("capacity"),
+            summary(),
+            stopLine(),
+        ]);
+    });
+});
+
+describe("runLoop standard output", () => {
+    it("prints every step line of every iteration and every notice, once (later iteration on the console)", async () => {
+        const dir = state();
+        const ran = ["reconcile", "capacity", "quota-gate"];
+        const h = harness(dir, running(ran, "wait"), 3);
+        await runLoop(h.io);
+        const iteration = [...ran.map(step), summary()];
+        expect(h.out).toEqual([START, ...iteration, ...iteration, ...iteration, stopLine()]);
+        expect(allNotices(dir)).toEqual([START, ...iteration, summary(), summary(), stopLine()]);
+    });
+
+    it("prints a step line it also records only once (first iteration on the console)", async () => {
+        const dir = state();
+        const h = harness(dir, running(["reconcile"]), 1);
+        await runLoop(h.io);
+        expect(h.out.filter((line) => line === step("reconcile"))).toHaveLength(1);
+    });
+
+    it("prints no iteration report", async () => {
+        const dir = state();
+        const h = harness(dir, running(["reconcile"]), 1);
+        await runLoop(h.io);
+        expect(h.out.join("\n")).not.toContain("autonomous run");
+    });
+});
+
+describe("runLoop step log lines", () => {
+    it("logs a step's start and end in UTC to the second, with its outcome and duration (step that advances)", async () => {
+        const dir = state();
+        const clock = { now: new Date("2026-12-12T09:37:01.000Z") };
+        const iterate = async (n: number, _stop: AbortController, observer: StepObserver) => {
+            clock.now = new Date("2026-12-12T09:37:05.200Z");
+            await observer.started("reconcile", REASONS);
+            clock.now = new Date("2026-12-12T09:37:12.600Z");
+            await observer.ended("reconcile", "advance", 7400);
+            return report("advance", [], at(n));
+        };
+        await runLoop(harness(dir, iterate, 1, { now: () => clock.now }).io);
+        expect(logLines(dir).slice(0, 3)).toEqual([
+            "2026-12-12T09:37:01Z ▷ loop started",
+            "2026-12-12T09:37:05Z ⋯ reconcile started · 4 open attempts",
+            "2026-12-12T09:37:12Z ⋯ reconcile ended: advance in 7.4s",
+        ]);
+    });
+
+    it("logs the steps of every iteration before its report (every iteration)", async () => {
+        const dir = state();
+        const ran = ["reconcile", "capacity", "quota-gate", "label-triage"];
+        const h = harness(
+            dir,
+            (n, stop, observer) => running(n === 1 ? ["reconcile"] : ran)(n, stop, observer),
+            2,
+        );
+        await runLoop(h.io);
+        const lines = logLines(dir);
+        const second = lines.slice(lines.indexOf("outcome: advance") + 1);
+        const logged = (id: string) => [
+            `2026-11-14T09:00:00Z ⋯ ${id} started${id === "reconcile" ? " · 4 open attempts" : ""}`,
+            `2026-11-14T09:00:00Z ⋯ ${id} ended: advance in 7.4s`,
+        ];
+        expect(second).toEqual([
+            ...ran.flatMap(logged),
+            `autonomous run — started ${at(2).toISOString()}`,
+            "outcome: advance",
+        ]);
+        expect(allNotices(dir).filter(isStep)).toEqual([step("reconcile")]);
+    });
+
+    it("logs error as the outcome of a step that threw", async () => {
+        const dir = state();
+        const iterate = async (n: number, _stop: AbortController, observer: StepObserver) => {
+            await observer.started("capacity", undefined);
+            await observer.ended("capacity", "error", 1200);
+            return report("not-evaluable", [], at(n));
+        };
+        await runLoop(harness(dir, iterate, 1).io);
+        expect(logLines(dir)[2]).toBe("2026-11-14T09:00:00Z ⋯ capacity ended: error in 1.2s");
+    });
+
+    it("logs the step's report after its step lines, and prints only the step and summary lines (iteration recorded)", async () => {
+        const dir = state();
+        const h = harness(dir, running(["reconcile", "capacity"], "wait"), 1);
+        await runLoop(h.io);
+        expect(logLines(dir)).toEqual([
+            "2026-11-14T09:00:00Z ▷ loop started",
+            "2026-11-14T09:00:00Z ⋯ reconcile started · 4 open attempts",
+            "2026-11-14T09:00:00Z ⋯ reconcile ended: advance in 7.4s",
+            "2026-11-14T09:00:00Z ⋯ capacity started",
+            "2026-11-14T09:00:00Z ⋯ capacity ended: wait in 7.4s",
+            `autonomous run — started ${at(1).toISOString()}`,
+            "outcome: wait",
+        ]);
+        expect(h.out).toEqual([START, step("reconcile"), step("capacity"), summary(), stopLine()]);
+    });
+
+    it("logs one JSON object per line with --json", async () => {
+        const dir = state();
+        await runLoop(
+            harness(dir, running(["reconcile", "capacity"], "wait"), 1, { json: true }).io,
+        );
+        const at0 = "2026-11-14T09:00:00Z";
+        expect(logLines(dir).map((line) => JSON.parse(line) as unknown)).toEqual([
+            STARTED_JSON,
+            { at: at0, event: "step-started", step: "reconcile", fact: "4 open attempts" },
+            { at: at0, event: "step-ended", step: "reconcile", outcome: "advance", ms: 7400 },
+            { at: at0, event: "step-started", step: "capacity" },
+            { at: at0, event: "step-ended", step: "capacity", outcome: "wait", ms: 7400 },
+            report("wait", [], at(1)),
+        ]);
     });
 });

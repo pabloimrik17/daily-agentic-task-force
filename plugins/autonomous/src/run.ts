@@ -7,7 +7,7 @@ import {
     renderAnswersText,
     unconfiguredAnswers,
 } from "./answer-mode.ts";
-import { parseArgs, type RunArgs, USAGE } from "./args.ts";
+import { type MappingAnswer, parseArgs, type RunArgs, USAGE } from "./args.ts";
 import {
     DISCARD_SCHEMA,
     discardAttempt,
@@ -58,6 +58,7 @@ import { loopFlags } from "./loop/loop-args.ts";
 import { type LoopIo, type LoopUpdate, runLoop } from "./loop/loop.ts";
 import { RESTART_POLL_MS, restartLoop, type RestartIo } from "./loop/restart.ts";
 import { sleep, stopOnSignals, type Wait } from "./loop/signals.ts";
+import { observeSteps } from "./loop/step-observer.ts";
 import { stopLoop } from "./loop/stop.ts";
 import { taskLoopEnd, type TaskLoopMemory, taskLoopWaitMs } from "./loop/task-loop-end.ts";
 import { loopDir, taskLoopDir } from "./loop/task-loops.ts";
@@ -102,6 +103,12 @@ import type { SelectionExec, WorkReaderFactory } from "./select/types.ts";
 import type { SessionResolverFactory } from "./sessions/manager.ts";
 import { NAMING_TIMEOUT_MS } from "./sessions/naming.ts";
 import { sharedSessionResolver } from "./sessions/registry.ts";
+import {
+    applyStateMappings,
+    renderStateMappingsJson,
+    renderStateMappingsText,
+    unconfiguredStateMappings,
+} from "./state-mapping/mode.ts";
 import { transitionHandler } from "./transition/answer.ts";
 import {
     renderReturnJson,
@@ -224,6 +231,9 @@ function dispatch(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promis
 }
 
 function dispatchRest(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
+    if (args.stateMappings !== undefined) {
+        return runStateMappingMode(args.stateMappings, args, deps);
+    }
     if (args.qaComment !== undefined) {
         return runQaCommentMode(args.qaComment, args, deps);
     }
@@ -457,10 +467,12 @@ async function runLoopMode(args: RunArgs, steps: readonly Step[], deps: MainDeps
         now: deps.now,
         wait: deps.wait,
         stopSignal: deps.stopSignal,
-        iterate: () => pipelineReport(iterationArgs, steps, deps),
+        iterate: (observer) =>
+            pipelineReport(iterationArgs, observeSteps(steps, observer, deps.now), deps),
         render: (report) => renderText(report, steps),
         intervalMs: () => intervalMs(args, loadConfig(deps.env)),
         formatTime: timeFormatter(localeFromEnv(deps.env)),
+        stdout: deps.stdout,
         stderr: deps.stderr,
         args: loopFlags(args),
         root: deps.copyDir,
@@ -658,6 +670,32 @@ async function runAnswers(args: RunArgs, steps: readonly Step[], deps: MainDeps)
     ];
     const report = await applyAnswers(handlers, args.answers, ctx, startedAt);
     deps.stdout(args.json ? renderAnswersJson(report) : renderAnswersText(report));
+    return exitCodeFor(report.outcome);
+}
+
+// Like answer mode it runs no step and rewrites only the configuration file, never an attempt,
+// so it takes no run lock.
+async function runStateMappingMode(
+    answers: readonly MappingAnswer[],
+    args: RunArgs,
+    deps: MainDeps,
+): Promise<number> {
+    const startedAt = deps.now();
+    const load = modeConfig(args, deps, (path, error) =>
+        renderStateMappingsJson(unconfiguredStateMappings(path, error, startedAt)),
+    );
+    if (load === null) {
+        return exitCodeFor("not-evaluable");
+    }
+    const { config, path } = load;
+    const mappingDeps = {
+        config,
+        trackers: deps.trackers(config),
+        path,
+        home: deps.env.HOME ?? homedir(),
+    };
+    const report = await applyStateMappings(answers, mappingDeps, startedAt);
+    deps.stdout(args.json ? renderStateMappingsJson(report) : renderStateMappingsText(report));
     return exitCodeFor(report.outcome);
 }
 
@@ -902,7 +940,23 @@ function lockedDiscard(error: string, startedAt: Date): DiscardReport {
     };
 }
 
+// In a loop, loop.notices is the record and the console a copy, so a closed reader
+// (`--loop --apply | head -1`) must not end it; any other output error still does.
+function ignoreClosedReader(error: NodeJS.ErrnoException): void {
+    if (error.code !== "EPIPE") {
+        throw error;
+    }
+}
+
+function guardLoopOutput(argv: readonly string[]): void {
+    const parsed = parseArgs(argv);
+    if (parsed.ok && looping(parsed.args)) {
+        process.stdout.on("error", ignoreClosedReader);
+    }
+}
+
 if (import.meta.main) {
+    guardLoopOutput(process.argv.slice(2));
     process.exitCode = await main(process.argv.slice(2), {
         now: () => new Date(),
         env: process.env,

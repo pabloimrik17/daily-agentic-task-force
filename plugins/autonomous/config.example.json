@@ -4,11 +4,15 @@
         "linear": {
             "enabled": true,
             "scope": "personal",
-            "aliases": { "grill-me": ["Grill Me"] }
+            "aliases": { "grill-me": ["Grill Me"] },
+            "states": {
+                "DOT": { "implement": "In Progress", "code-review": "In Review" }
+            }
         },
         "beads": {
             "enabled": true,
             "directory": "/path/to/beads/repo",
+            "states": { "implement": "in_progress", "grill-me": "open" },
             "aliases": {
                 "work": ["project:example"],
                 "personal": ["project:personal"],
@@ -84,7 +88,8 @@
             "linePatterns": ["\\b(execFile|spawn)\\s*\\(", "\\beval\\s*\\("]
         },
         "external": {
-            "waitMinutes": 30,
+            "waitMinutes": 10,
+            "runMinutes": 30,
             "answerWaitMinutes": 10,
             "rounds": 3,
             "bots": [

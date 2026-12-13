@@ -16,6 +16,7 @@ import {
 } from "../validate.ts";
 import {
     type CheckRun,
+    type CheckSuite,
     MINIMUM_GH_VERSION,
     type OwnerPlan,
     type PullRequestComment,
@@ -662,9 +663,10 @@ function listReviews(gh: Exec, pullNumber: number): Promise<Result<Review[]>> {
     );
 }
 
-// The listing is wrapped in { total_count, check_runs } and held to 100 a page, so a page is
-// known to be the last one from the count alone, with no cursor.
-const CHECK_RUNS_PER_PAGE = 100;
+// The check runs and check suites listings are wrapped in { total_count, check_runs } and
+// { total_count, check_suites }. Both are held to 100 a page, so a page is known to be the
+// last one from the count alone, with no cursor.
+const CHECKS_PER_PAGE = 100;
 
 function readCheckRun(value: unknown, path: string): CheckRun {
     const json = object(value, path);
@@ -690,7 +692,7 @@ function readCheckRunPage(page: number): (json: unknown) => Page<CheckRun> {
         const runs = array(listing.check_runs, "output.check_runs").map((run, index) =>
             readCheckRun(run, `output.check_runs[${index}]`),
         );
-        const more = runs.length > 0 && page * CHECK_RUNS_PER_PAGE < total;
+        const more = runs.length > 0 && page * CHECKS_PER_PAGE < total;
         return { nodes: runs, next: more ? String(page + 1) : null };
     };
 }
@@ -702,15 +704,51 @@ function listCheckRuns(gh: Exec, sha: string): Promise<Result<CheckRun[]>> {
         const endpoint = `repos/{owner}/{repo}/commits/${sha}/check-runs`;
         const out = await run(gh, label, [
             "api",
-            `${endpoint}?per_page=${CHECK_RUNS_PER_PAGE}&page=${page}`,
+            `${endpoint}?per_page=${CHECKS_PER_PAGE}&page=${page}`,
         ]);
         return out.ok ? parseJson(label, out.value, readCheckRunPage(page)) : out;
     }, null);
 }
 
+// A suite without a creation time carries no push time, so it reads as null and is left out.
+function readCheckSuite(value: unknown, path: string): CheckSuite | null {
+    const createdAt = nullableString(object(value, path), "created_at", path);
+    if (createdAt !== null && Number.isNaN(Date.parse(createdAt))) {
+        throw new ParseError(`${path}.created_at must be a date`);
+    }
+    return createdAt === null ? null : { createdAt };
+}
+
+function readCheckSuitePage(page: number): (json: unknown) => Page<CheckSuite> {
+    return (json) => {
+        const listing = object(json, "output");
+        const total = number(listing, "total_count", "output");
+        const listed = array(listing.check_suites, "output.check_suites");
+        const suites = listed.flatMap((suite, index) => {
+            const read = readCheckSuite(suite, `output.check_suites[${index}]`);
+            return read === null ? [] : [read];
+        });
+        const more = listed.length > 0 && page * CHECKS_PER_PAGE < total;
+        return { nodes: suites, next: more ? String(page + 1) : null };
+    };
+}
+
+function listCheckSuites(gh: Exec, sha: string): Promise<Result<CheckSuite[]>> {
+    const label = `gh api commits/${sha}/check-suites`;
+    return collect(async (after) => {
+        const page = after === null ? 1 : Number(after);
+        const endpoint = `repos/{owner}/{repo}/commits/${sha}/check-suites`;
+        const out = await run(gh, label, [
+            "api",
+            `${endpoint}?per_page=${CHECKS_PER_PAGE}&page=${page}`,
+        ]);
+        return out.ok ? parseJson(label, out.value, readCheckSuitePage(page)) : out;
+    }, null);
+}
+
 type ExternalReviewMethods = Pick<
     PullRequests,
-    "state" | "ready" | "merge" | "checkRuns" | "reviews" | "dismiss"
+    "state" | "ready" | "merge" | "checkRuns" | "checkSuites" | "reviews" | "dismiss"
 >;
 
 // GitHub computes the merge state lazily, so an open pull request may answer UNKNOWN for a while.
@@ -761,6 +799,7 @@ function externalReview(gh: Exec, wait: Wait | undefined): ExternalReviewMethods
                 head,
             ]),
         checkRuns: (sha) => listCheckRuns(gh, sha),
+        checkSuites: (sha) => listCheckSuites(gh, sha),
         reviews: (pullNumber) => listReviews(gh, pullNumber),
         // The review is named by its node id alone, so the pull request number is not sent.
         dismiss: (_pullNumber, review, message) =>

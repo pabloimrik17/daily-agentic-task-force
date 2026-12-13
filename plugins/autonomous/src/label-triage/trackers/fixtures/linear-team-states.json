@@ -1,0 +1,49 @@
+{
+    "data": {
+        "teams": {
+            "nodes": [
+                {
+                    "states": {
+                        "nodes": [
+                            {
+                                "name": "Canceled",
+                                "type": "canceled",
+                                "position": 4
+                            },
+                            {
+                                "name": "Done",
+                                "type": "completed",
+                                "position": 3
+                            },
+                            {
+                                "name": "Duplicate",
+                                "type": "duplicate",
+                                "position": 5
+                            },
+                            {
+                                "name": "Todo",
+                                "type": "unstarted",
+                                "position": 1
+                            },
+                            {
+                                "name": "Backlog",
+                                "type": "backlog",
+                                "position": 0
+                            },
+                            {
+                                "name": "In Progress",
+                                "type": "started",
+                                "position": 2
+                            },
+                            {
+                                "name": "In Review",
+                                "type": "started",
+                                "position": 1002
+                            }
+                        ]
+                    }
+                }
+            ]
+        }
+    }
+}

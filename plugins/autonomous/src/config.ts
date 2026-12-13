@@ -16,7 +16,9 @@ import {
     isContractLabel,
     isUngroupedLabel,
     isScope,
+    isStageLabel,
     type Scope,
+    type StageLabel,
 } from "./label-contract/contract.ts";
 import type { ExternalReviewConfig, ReviewBot } from "./review-bots/types.ts";
 import {
@@ -66,10 +68,16 @@ export interface SourceRules {
     aliases?: Partial<Record<ContractLabel, string[]>>;
 }
 
-export type LinearConfig = SourceRules;
+// A stage left out is unmapped; the values are the tracker's own state names.
+export type StageMapping = Readonly<Partial<Record<StageLabel, string>>>;
+
+export interface LinearConfig extends SourceRules {
+    states?: Readonly<Record<string, StageMapping>>; // keyed by team key
+}
 
 export interface BeadsConfig extends SourceRules {
     directory: string;
+    states?: StageMapping;
 }
 
 export interface GithubConfig extends SourceRules {
@@ -272,7 +280,7 @@ const MERGE_KEYS = ["method", "askAgainIterations"];
 const OBSOLESCENCE_KEYS = ["fullJudgementAfterDays"];
 const MERGE_METHODS: readonly string[] = ["merge", "squash", "rebase"];
 const REVIEW_KEYS = ["tiers", "team", "security", "external"];
-const EXTERNAL_KEYS = ["waitMinutes", "answerWaitMinutes", "rounds", "bots"];
+const EXTERNAL_KEYS = ["waitMinutes", "runMinutes", "answerWaitMinutes", "rounds", "bots"];
 
 // Design D13. The filled values are validated afterwards, by the caller. `label` names the
 // block in the list of defaulted keys.
@@ -512,19 +520,59 @@ function aliasesValue(
     return result;
 }
 
+function stageMapping(value: unknown, path: string): StageMapping {
+    const entry = object(value, path);
+    const result: Partial<Record<StageLabel, string>> = {};
+    for (const key of Object.keys(entry)) {
+        if (!isStageLabel(key)) {
+            throw new ParseError(`${path}.${key} is not a stage label`);
+        }
+        result[key] = nonEmpty(entry, key, path);
+    }
+    return result;
+}
+
+function linearStates(
+    parent: Json,
+    key: string,
+    path: string,
+): Readonly<Record<string, StageMapping>> {
+    const teams = object(parent[key], `${path}.${key}`);
+    return Object.fromEntries(
+        Object.keys(teams).map((team) => [
+            team,
+            stageMapping(teams[team], `${path}.${key}.${team}`),
+        ]),
+    );
+}
+
+function beadsStates(parent: Json, key: string, path: string): StageMapping {
+    const mapping = stageMapping(parent[key], `${path}.${key}`);
+    for (const [stage, status] of Object.entries(mapping)) {
+        if (status === "closed") {
+            throw new ParseError(
+                `${path}.${key}.${stage} is "closed", a finished status; a stage cannot map to it`,
+            );
+        }
+    }
+    return mapping;
+}
+
 function linearConfig(entry: Json, path: string): LinearConfig {
-    rejectUnknownKeys(entry, ["enabled", "scope", "aliases"], path);
-    return sourceRules(entry, path);
+    rejectUnknownKeys(entry, ["enabled", "scope", "aliases", "states"], path);
+    const states = optional(entry, "states", path, linearStates);
+    return { ...sourceRules(entry, path), ...(states === undefined ? {} : { states }) };
 }
 
 function beadsConfig(entry: Json, path: string): BeadsConfig {
-    rejectUnknownKeys(entry, ["enabled", "scope", "aliases", "directory"], path);
+    rejectUnknownKeys(entry, ["enabled", "scope", "aliases", "directory", "states"], path);
     const rules = sourceRules(entry, path);
+    const states = optional(entry, "states", path, beadsStates);
     const directory = string(entry, "directory", path);
     if (directory === "") {
         throw new ParseError(`${path}.directory must not be empty`);
     }
-    return { ...rules, directory };
+    return { ...rules, directory, ...(states === undefined ? {} : { states }) };
 }
 
 const REPO = /^[^/\s]+\/[^/\s]+$/;
@@ -604,6 +652,7 @@ function externalConfig(entry: Json, path: string): ExternalReviewConfig {
     rejectUnknownKeys(entry, EXTERNAL_KEYS, path);
     return {
         waitMinutes: integerAtLeast(entry, "waitMinutes", path, 0),
+        runMinutes: integerAtLeast(entry, "runMinutes", path, 0),
         answerWaitMinutes: integerAtLeast(entry, "answerWaitMinutes", path, 0),
         rounds: integerAtLeast(entry, "rounds", path, 1),
         bots: botsConfig(entry.bots, `${path}.bots`),

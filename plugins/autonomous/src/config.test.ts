@@ -25,7 +25,8 @@ const REVIEW = {
     },
     security: { pathPatterns: ["auth"], linePatterns: ["\\beval\\s*\\("] },
     external: {
-        waitMinutes: 30,
+        waitMinutes: 10,
+        runMinutes: 30,
         answerWaitMinutes: 10,
         rounds: 3,
         bots: [
@@ -736,16 +737,39 @@ describe("review bot settings", () => {
         const external = { bots: [coderabbit] };
         const result = parseConfig({ ...valid(), review: { ...REVIEW, external } });
         expect(result.ok && result.value.review.external).toEqual({
-            waitMinutes: 30,
+            waitMinutes: 10,
+            runMinutes: 30,
             answerWaitMinutes: 10,
             rounds: 3,
             bots: [coderabbit],
         });
         expect(result.ok && result.defaulted).toEqual([
             "review.external.waitMinutes",
+            "review.external.runMinutes",
             "review.external.answerWaitMinutes",
             "review.external.rounds",
         ]);
+    });
+
+    it("Block omitted: the waits take their defaults", () => {
+        const { external: _external, ...others } = REVIEW;
+        const result = parseConfig({ ...valid(), review: others });
+        expect(result.ok && result.value.review.external.waitMinutes).toBe(10);
+        expect(result.ok && result.value.review.external.runMinutes).toBe(30);
+    });
+
+    it("File written before runMinutes: loads with the default and lists it", () => {
+        const { runMinutes: _runMinutes, ...external } = { ...REVIEW.external, waitMinutes: 30 };
+        const result = parseConfig({ ...valid(), review: { ...REVIEW, external } });
+        expect(result.ok && result.value.review.external.waitMinutes).toBe(30);
+        expect(result.ok && result.value.review.external.runMinutes).toBe(30);
+        expect(result.ok && result.defaulted).toContain("review.external.runMinutes");
+    });
+
+    it("Invalid values: a negative runMinutes is rejected with its path", () => {
+        expect(rejected({ ...REVIEW.external, runMinutes: -1 })).toBe(
+            "$.review.external.runMinutes must be an integer >= 0",
+        );
     });
 
     it("Invalid values: a negative waitMinutes is rejected with its path", () => {
@@ -1055,5 +1079,74 @@ describe("the obsolescence block", () => {
     it("rejects an unknown obsolescence key", () => {
         const result = parseConfig({ ...valid(), obsolescence: { extra: true } });
         expect(result.ok === false && result.error).toContain("$.obsolescence");
+    });
+});
+
+describe("state mappings", () => {
+    const withStates = (linear?: unknown, beads?: unknown) => {
+        const input = valid();
+        if (linear !== undefined) {
+            Object.assign(input.sources.linear, { states: linear });
+        }
+        if (beads !== undefined) {
+            Object.assign(input.sources.beads, { states: beads });
+        }
+        return parseConfig(input);
+    };
+
+    it("Linear team mapping", () => {
+        const result = withStates({
+            DOT: { implement: "In Progress", "code-review": "In Review" },
+        });
+        expect(result.ok && result.value.sources.linear.states).toEqual({
+            DOT: { implement: "In Progress", "code-review": "In Review" },
+        });
+    });
+
+    it("Unknown stage", () => {
+        const result = withStates(undefined, { reviewing: "in_progress" });
+        expect(result.ok === false && result.error).toContain("$.sources.beads.states.reviewing");
+    });
+
+    it("Beads closed", () => {
+        const result = withStates(undefined, { "wrap-up": "closed" });
+        expect(result.ok === false && result.error).toContain("$.sources.beads.states.wrap-up");
+        expect(result.ok === false && result.error).toContain("closed");
+    });
+
+    it("No mapping", () => {
+        const result = parseConfig(valid());
+        expect(result.ok).toBe(true);
+        expect(result.ok && "states" in result.value.sources.linear).toBe(false);
+        expect(result.ok && "states" in result.value.sources.beads).toBe(false);
+    });
+
+    it("keeps an empty mapping as a scope that was asked", () => {
+        const result = withStates({ MON: {} }, {});
+        expect(result.ok && result.value.sources.linear.states).toEqual({ MON: {} });
+        expect(result.ok && result.value.sources.beads.states).toEqual({});
+    });
+
+    it("rejects an empty state name with its path", () => {
+        const result = withStates({ DOT: { qa: "" } });
+        expect(result.ok === false && result.error).toContain("$.sources.linear.states.DOT.qa");
+    });
+
+    it("rejects a Linear mapping not keyed by team", () => {
+        const result = withStates({ DOT: "In Progress" });
+        expect(result.ok === false && result.error).toContain("$.sources.linear.states.DOT");
+    });
+
+    it("ships the example with both mappings", () => {
+        const parsed = parseConfig(JSON.parse(readFileSync(EXAMPLE_PATH, "utf8")));
+        expect(parsed.ok).toBe(true);
+        expect(parsed.ok && parsed.value.sources.linear.states?.DOT).toBeDefined();
+        expect(parsed.ok && parsed.value.sources.beads.states).toBeDefined();
+    });
+
+    it("Settings read from the file: the state mappings sit beside the other settings", () => {
+        const result = withStates({ DOT: { qa: "Todo" } });
+        expect(result.ok && result.value.judgement.threshold).toBe(0.95);
+        expect(result.ok && result.value.sources.linear.states?.DOT?.qa).toBe("Todo");
     });
 });

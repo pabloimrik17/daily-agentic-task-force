@@ -6,7 +6,7 @@ import type { Answer } from "../args.ts";
 import type { AnswerHandler } from "../answer-mode.ts";
 import type { TaskRef } from "../attempts/record.ts";
 import { isAutonomyLabel, isStageLabel } from "../label-contract/contract.ts";
-import type { MergeMethod } from "../config.ts";
+import type { AutonomousConfig, MergeMethod } from "../config.ts";
 import type { Tracker } from "../label-triage/trackers/tracker.ts";
 import { answerMerge } from "../merge/apply.ts";
 import { isMergeAnswer, LATER } from "../merge/value.ts";
@@ -50,6 +50,7 @@ interface Routing extends Handling {
     before: string[];
     value: string;
     method: MergeMethod;
+    config: AutonomousConfig;
 }
 
 interface Answering extends Routing {
@@ -94,7 +95,15 @@ async function settle(answer: Answer, ctx: AnswerContext, handling: Handling): P
         return { status: "failed", detail: read.error };
     }
     const before = [...read.value.labels];
-    return route({ tracker, ref, before, value, method: ctx.config.merge.method, ...handling });
+    return route({
+        tracker,
+        ref,
+        before,
+        value,
+        method: ctx.config.merge.method,
+        config: ctx.config,
+        ...handling,
+    });
 }
 
 // A merge value answers only the merge question, and only its values answer a task in ready-to-merge.
@@ -119,7 +128,7 @@ function route(routing: Routing): Promise<Settlement> | Settlement {
 }
 
 async function transition(answering: Answering): Promise<Settlement> {
-    const { tracker, ref, row, before, value, state, wait, tools } = answering;
+    const { tracker, ref, row, before, value, state, wait, tools, config } = answering;
     const awaited = await awaitedDetails(state, ref, row.from);
     if (!awaited.ok) {
         return { status: "failed", detail: awaited.error };
@@ -141,6 +150,7 @@ async function transition(answering: Answering): Promise<Settlement> {
         wait,
         state,
         tools,
+        config,
     });
     return leaveRecord(settled, answering);
 }

@@ -1535,7 +1535,7 @@ describe("parseArgs --session-manager", () => {
         const accepting = lines.filter(
             (line) =>
                 /\/autonomous:(?:run|loop)/.test(line) &&
-                !/--(?:bootstrap-labels|triage-questions|answer|discard|transition|persist|pull-request|log|publish|qa-comment|return|close)/.test(
+                !/--(?:bootstrap-labels|triage-questions|answer|state-mapping|discard|transition|persist|pull-request|log|publish|qa-comment|return|close)/.test(
                     line,
                 ),
         );
@@ -1545,6 +1545,84 @@ describe("parseArgs --session-manager", () => {
         }
         expect(lines.filter((l) => l.includes("--update-check")).join()).not.toContain(
             "--session-manager",
+        );
+    });
+});
+
+describe("parseArgs --state-mapping", () => {
+    const DOT = "state-mapping:linear:DOT:0123456789";
+
+    it("reads repeated --state-mapping with --apply --json, splitting at the first =", () => {
+        expect(
+            parseArgs([
+                "--apply",
+                "--state-mapping",
+                `${DOT}=implement=3 code-review=4`,
+                "--state-mapping",
+                "state-mapping:beads:beads:abcdef0123=none",
+                "--json",
+            ]),
+        ).toEqual(
+            accepted({
+                apply: true,
+                json: true,
+                stateMappings: [
+                    { id: DOT, answer: "implement=3 code-review=4" },
+                    { id: "state-mapping:beads:beads:abcdef0123", answer: "none" },
+                ],
+            }),
+        );
+    });
+
+    it.each([
+        [["--state-mapping", `${DOT}=implement=3`], "--state-mapping requires --apply"],
+        [["--json", "--state-mapping", `${DOT}=implement=3`], "--state-mapping requires --apply"],
+        [
+            ["--apply", "--force", "--state-mapping", `${DOT}=implement=3`],
+            "--state-mapping can only be combined with --apply and --json",
+        ],
+        [
+            ["--apply", "--state-mapping", `${DOT}=implement=3`, "--answer", "a:b=HITL"],
+            "--state-mapping can only be combined with --apply and --json",
+        ],
+        [
+            ["--apply", "--state-mapping", `${DOT}=implement=3`, "--task", "linear:DOT-1"],
+            "--state-mapping can only be combined with --apply and --json",
+        ],
+        [
+            [
+                "--apply",
+                "--state-mapping",
+                `${DOT}=implement=3`,
+                "--persist",
+                "linear:DOT-1:implement:1",
+            ],
+            "--state-mapping can only be combined with --apply and --json",
+        ],
+        [
+            ["--apply", "--bootstrap-labels", "--state-mapping", `${DOT}=implement=3`],
+            "--bootstrap-labels can only be combined with --json",
+        ],
+        [
+            ["--apply", "--loop", "--state-mapping", `${DOT}=implement=3`],
+            "--state-mapping can only be combined with --apply and --json",
+        ],
+        [["--apply", "--state-mapping"], "--state-mapping requires <id>=<answer>"],
+        [["--apply", "--state-mapping", "--json"], "--state-mapping requires <id>=<answer>"],
+        [["--apply", "--state-mapping", DOT], "--state-mapping requires <id>=<answer>"],
+        [["--apply", "--state-mapping", `${DOT}=`], "--state-mapping requires <id>=<answer>"],
+        [["--apply", "--state-mapping", "=implement=3"], "--state-mapping requires <id>=<answer>"],
+        [
+            ["--apply", "--state-mapping", `${DOT}=implement=3`, "--state-mapping", `${DOT}=qa=1`],
+            `--state-mapping given more than once for ${DOT}`,
+        ],
+    ])("Without apply, or with another flag: rejects %j", (argv, error) => {
+        expect(parseArgs(argv)).toEqual({ ok: false, error });
+    });
+
+    it("lists state mapping mode in the usage message", () => {
+        expect(USAGE).toContain(
+            "/autonomous:run --apply --state-mapping <id>=<answer> [--state-mapping <id>=<answer>]... [--json]",
         );
     });
 });

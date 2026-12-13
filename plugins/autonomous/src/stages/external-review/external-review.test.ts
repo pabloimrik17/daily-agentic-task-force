@@ -10,6 +10,7 @@ import { attemptDir, promptPath, resultPath } from "../../attempts/state.ts";
 import { tempState } from "../../attempts/test-fixtures.ts";
 import { emptyContext } from "../../context/shared.ts";
 import { task } from "../../label-triage/test-fixtures.ts";
+import { NOW as RUN_NOW } from "../../quota-gate/test-fixtures.ts";
 import type {
     CheckRun,
     PullRequest,
@@ -306,7 +307,12 @@ describe("External review prerequisites", () => {
         const specs: SessionSpec[] = [];
         const reviewing = [
             ...ALL_PASSED.slice(1),
-            run("CodeRabbit", { status: "in_progress", conclusion: null }),
+            run("CodeRabbit", {
+                status: "in_progress",
+                conclusion: null,
+                // 12 minutes before the run's clock, with a cap of 30.
+                startedAt: new Date(RUN_NOW.getTime() - 12 * 60_000).toISOString(),
+            }),
         ];
         const ctx = selectedLaunch({
             calls,
@@ -325,7 +331,9 @@ describe("External review prerequisites", () => {
 
         expect(await launchStep.run(ctx)).toMatchObject({
             outcome: "wait",
-            reasons: ["waiting for the review bots of pull request #90: coderabbit is reviewing"],
+            reasons: [
+                "waiting for the review bots of pull request #90: coderabbit is reviewing, 18 minutes left",
+            ],
         });
         expect(specs).toEqual([]);
         expect(readdirSync(state)).toEqual([]);

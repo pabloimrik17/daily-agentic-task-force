@@ -149,6 +149,7 @@ function fakePort(script: PortScript = {}): FakePort {
         ready: refuse("ready"),
         merge: refuse("merge"),
         checkRuns: refuse("checkRuns"),
+        checkSuites: refuse("checkSuites"),
         reviews: refuse("reviews"),
         dismiss: refuse("dismiss"),
     };

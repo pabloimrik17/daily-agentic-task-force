@@ -10,6 +10,7 @@ import { GROUPS } from "../label-contract/contract.ts";
 import type { Tracker, TrackerResult, Trackers } from "../label-triage/trackers/tracker.ts";
 import { labelCheckFor, missingLabelDetail, READ_BACK_MISMATCH } from "../label-triage/write.ts";
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
+import { followStage } from "../state-mapping/follow.ts";
 import { list } from "./apply.ts";
 import { exists } from "./receipt.ts";
 import { writeTransitioned } from "./transitioned.ts";
@@ -89,10 +90,12 @@ export async function runReturn(
         return { ...report, task: returning.task, reasons: [moved.error] };
     }
     const task = { ...returning.task, labels: moved.value };
+    const notice = await followStage(deps.config, returning.tracker, returning.record.task, TO);
     const at = (deps.now ?? (() => new Date()))();
     const failure = await recordReturn(returning.dir, at);
-    // A record that cannot be written costs the logbook its answer, not the return.
-    return { ...report, outcome: "advance", task, reasons: failure === null ? [] : [failure] };
+    // Neither a record that cannot be written nor a state left unwritten undoes the return.
+    const reasons = [notice, failure].filter((reason) => reason !== null);
+    return { ...report, outcome: "advance", task, reasons };
 }
 
 type Checked =

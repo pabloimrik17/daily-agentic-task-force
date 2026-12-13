@@ -123,6 +123,7 @@ function fakeGitHub(
                 ? fail(given.stateErrorAfterMerge)
                 : ok(prState({ state: lifecycle, head: { sha: head, committedAt: "" } })),
         checkRuns: () => ok(given.runs ?? ALL_PASSED),
+        checkSuites: () => ok([]),
         threads: () => ok(given.threads ?? []),
         merge: (number: number, { method, head: sha }: { method: string; head: string }) => {
             calls.push(`pr merge ${number} --${method} --match-head-commit ${sha}`);

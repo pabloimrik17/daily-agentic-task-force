@@ -55,7 +55,8 @@
             ]
         },
         "external": {
-            "waitMinutes": 30,
+            "waitMinutes": 10,
+            "runMinutes": 30,
             "answerWaitMinutes": 10,
             "rounds": 3,
             "bots": [
