@@ -4038,6 +4038,11 @@ The mode rewrites `config.json` and normalises its formatting. A file kept in a
 dotfiles manager then differs from its source: add the saved mapping back to the
 source after saving it.
 
+A `config.json` kept as a symbolic link is replaced by a regular file when a
+mapping is saved, so the link to the managed source is lost. Copy the saved
+mapping back to the link's source, then restore the link, or keep the file as a
+copy.
+
 ## The label contract
 
 Every task carries labels from three groups:
