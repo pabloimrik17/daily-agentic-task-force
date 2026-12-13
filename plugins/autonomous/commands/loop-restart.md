@@ -71,7 +71,7 @@ theirs. It is a usage error in the other modes.
 
 3. Unless `--no-handoff` was given, ask the pending triage questions, once,
    exactly as step 2 of `/autonomous:loop` does with `--apply` (read
-   `${CLAUDE_PLUGIN_ROOT}/commands/loop.md` for the rules): run `--triage-questions --json` from `${CLAUDE_PLUGIN_ROOT}`, with `--task '<task>'` when this command has `--task` (it then lists only that task's questions), ask
+   `${CLAUDE_PLUGIN_ROOT}/commands/loop.md` for the rules): run `bun "${CLAUDE_PLUGIN_ROOT}/src/run.ts" --triage-questions --json`, with `--task '<task>'` when this command has `--task` (it then lists only that task's questions), ask
    its `questions` in rounds of at most 4 with AskUserQuestion, keep only
    answers whose chosen options all have a non-null `value`, and pass each
    round's kept answers once with `--apply --answer '<id>=<value>' …`. Compose no
@@ -156,6 +156,9 @@ theirs. It is a usage error in the other modes.
   prints. Never pass
   `--no-handoff` or `--next` to the script.
 - The person reads your messages as the loop's console: a line that is not a notice is noise there, even one that says the loop runs, that notices will follow, or that a process ended. A turn with nothing to show ends with an empty message.
+- If Claude Code asks for visible output in a turn without a batch, write one short sentence and nothing else: no list, and no account of the update check, the questions, the restart, a wait or a failed call.
+- Show the update check's line and the `--restart-loop` output once each, in the step that runs them, and never again.
+- Run every command exactly as written, with the plugin path inside the command, from the working directory you are in. Never `cd` first: Claude Code refuses a `cd` outside the working directory.
 - Never poll, and never announce a wait: start it, then end the turn as step 6 says.
 - Every notice line, the start line (`▷`) and the step lines (`⋯`) included, is shown verbatim and once, in the code block that is the message of the turn its batch arrived in. A tool's output is not shown to the person: a line you only read is a line they never see.
 - The update check, the accept call and the answer invocations always pass

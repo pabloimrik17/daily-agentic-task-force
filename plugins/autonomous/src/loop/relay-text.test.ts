@@ -45,6 +45,20 @@ describe.each(["loop.md", "loop-restart.md"])("The relay of %s writes only the n
         );
     });
 
+    it("runs every command with the plugin path in it, never after a cd", () => {
+        expect(text).toContain(
+            "Never `cd` first: Claude Code refuses a `cd` outside the working directory.",
+        );
+        expect(text).not.toMatch(/ run from `\$\{CLAUDE_PLUGIN_ROOT\}`/);
+    });
+
+    it("answers a request for visible output with one short sentence at most", () => {
+        expect(text).toContain(
+            "If Claude Code asks for visible output in a turn without a batch, write one short sentence and nothing else: no list, and no account of the update check, the questions, the restart, a wait or a failed call.",
+        );
+        expect(text).toMatch(/Show the update check's line .*once/);
+    });
+
     it("no longer leaves a turn's message to the agent", () => {
         expect(text).toContain("and a turn without a batch ends with no text.");
         expect(text).not.toContain("Say nothing while no notice arrives");
