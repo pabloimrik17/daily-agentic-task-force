@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.6.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.5.0...autonomous--v3.6.0) (2026-12-13)
+
+
+### Features
+
+* **autonomous:** report the loop's activity before it launches its first session (DOT-227) ([#188](https://github.com/pabloimrik17/daily-agentic-task-force/issues/188)) ([70098c2](https://github.com/pabloimrik17/daily-agentic-task-force/commit/70098c2df2898fabb9fed126e0a3a7f4ba23474d))
+
 ## [3.5.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.4.1...autonomous--v3.5.0) (2026-12-13)
 
 
