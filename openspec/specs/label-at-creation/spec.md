@@ -262,7 +262,7 @@ The helper's `decide` mode SHALL print one `bug` line, from the first input that
 
 ### Requirement: An unsure bug judgement is asked about
 
-The helper SHALL print an `ask bug` line, with a reason and the options `bug` and `not a bug`, when the bug judgement is below the threshold, or when a bug judgement is given and the configuration cannot be loaded. After the answer, the session SHALL run `decide` again with the bug named, or with no bug judgement, as the user answered. A session that cannot ask SHALL create the task without the bug mark and say so in its reply.
+When the user named no type and no `bug` label, the helper SHALL print an `ask bug` line, with a reason and the options `bug` and `not a bug`, when the bug judgement is below the threshold, or when a bug judgement is given and the configuration cannot be loaded. After the answer, the session SHALL run `decide` again with the bug named, or with no bug judgement, as the user answered. A session that cannot ask SHALL create the task without the bug mark and say so in its reply.
 
 #### Scenario: Unsure bug
 
