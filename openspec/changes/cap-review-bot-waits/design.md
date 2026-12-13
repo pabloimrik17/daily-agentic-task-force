@@ -62,8 +62,8 @@ The task is AFK; these fill gaps the definition leaves. A reviewer can overturn 
 - **A3.** A queued run with no start time counts from the push time alone, not from the later of the push and the ready mark, as the definition says.
 - **A4.** Only an empty list of check suites falls back to the committer time. A list that cannot be read makes the pull request unreadable, as a check run list does, so a GitHub failure never shortens a wait silently.
 - **A5.** `answerWaitMinutes` and its start are not touched: changing `answerWaitMinutes` is a non-goal.
-- **A7.** (Implementation) One rule computes the minutes left of the wait and of the cap: whole minutes, rounded up and clamped to the setting, and none left once they reach 0. With `waitMinutes` or `runMinutes` at 0, a bot is never `waiting` or `reviewing` with 0 minutes left, even when the ready mark or the start time is ahead of the clock: it is not reviewing at once, as A2 intends.
 - **A6.** A pull request opened directly as ready has no ready-for-review mark, so its wait counts from the push time. The runner opens drafts and marks them ready, so this matters only for pull requests opened by hand, as it does today.
+- **A7.** (Implementation) One rule computes the minutes left of the wait and of the cap: whole minutes, rounded up and clamped to the setting, and none left once they reach 0. With `waitMinutes` or `runMinutes` at 0, a bot is never `waiting` or `reviewing` with 0 minutes left, even when the ready mark or the start time is ahead of the clock: it is not reviewing at once, as A2 intends.
 
 ## Risks / Trade-offs
 
