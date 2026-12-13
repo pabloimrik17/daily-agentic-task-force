@@ -94,20 +94,46 @@ theirs. It is a usage error in the other modes.
     bun "${CLAUDE_PLUGIN_ROOT}/src/run.ts" --notices <m> --task '<task>'
     ```
 
-6. When that command ends, show its notice lines verbatim in a code block, not
-   the `next: <m>` line, keeping every line's indentation. The first batches
-   after the restart hold the start line (`▷`) and then one step line (`⋯`) per
-   step as it starts. Show them like every notice, then wait again from the new
-   count, with no text of your own. Later iterations bring no step lines.
+    Then end the turn at once. Its last message is empty: write nothing after
+    that call, nothing on the loop running, on the questions, or on notices to
+    come. The start line, which the next turn shows, is the person's news that
+    the loop runs.
+
+6. From here on, every turn begins when a background command ends. The person
+   sees only the text you write, never a command's output, and every turn
+   ends with a message, so each turn's message is fixed:
+    - When the `--notices` command ends, its output without the last line,
+      `next: <m>`, is the batch. First, before you write anything, start what
+      follows the batch (below). Then end the turn with a message that is the
+      batch in one code block and nothing else: every line exactly as printed,
+      with its indentation, and no text before or after the code block. Start
+      lines (`▷`), step lines (`⋯`), summary lines, their indented detail
+      lines and the stop line are all shown this way, never described or
+      summed up. Show each batch once, in the turn its command ended in, and
+      never show a line again.
+    - When any other command ends, the loop's own command of step 4 included
+      once a batch has arrived, it brings no notice: read nothing, start
+      nothing, and end the turn with an empty message, writing nothing at all.
+      Not even that the loop's process ended: the `--notices` command still
+      running brings the loop's last lines, the stop line included.
+
+    The first batches after the restart hold the start line (`▷`) and then one
+    step line (`⋯`) per step as it starts. Later iterations bring no step
+    lines. What follows a batch:
     - A line is a restart line when its text after the time starts with
-      `↻ update` and holds `: restarting the loop`. After showing a batch that
-      holds one, do not wait again: run
+      `↻ update` and holds `: restarting the loop`. A batch that holds one is
+      the exception to the order above: show it first, as its own message,
+      then do not wait again: run
       `/autonomous:loop-restart --no-handoff --next <m>` once, with the `<m>`
       that batch printed (the Skill tool with `autonomous:loop-restart` and
       args `--no-handoff --next <m>`; failing that, follow the steps of this
       file with them), and let it relay from there, also when it restarts
       nothing. With `--task`, the args end with the task:
       `--no-handoff --next <m> --task '<task>'`.
+    - A batch that holds a stop line, `<time> ■ loop stopped: <reason>`, and
+      the output of a `--notices` that exits with code 2, are the last: start
+      nothing, and write nothing after that batch's code block, no summary of
+      the run.
     - After any other batch, start `--notices <m>` in the background again,
       with the `<m>` that batch printed, and with `--task` the `--task '<task>'`
       of step 5. This includes a batch with a held line (`⚠ … waits for you`): a
@@ -118,12 +144,18 @@ theirs. It is a usage error in the other modes.
 ## Rules
 
 - Never read `loop.log` or any file of the loop.
-- Add no text of your own once the loop has started. Before it starts, the update
-  check and the rounds of questions are the only other things this command does.
+- Write only what a step tells you to show. Add no text of your own: no line on
+  the triage questions when none is pending, no account of what was restarted,
+  no word on a wait or on the loop's process, and no summary. Once the loop has
+  started, every message is one batch in a code block and nothing else, and a
+  turn without a batch ends with no text. Before it starts, the update check and
+  the rounds of questions are the only other things this command does.
 - Never run `--restart-loop` twice in one run of this command, whatever it
   prints. Never pass
   `--no-handoff` or `--next` to the script.
-- Never poll. Say nothing while no notice arrives, and add no comment on the start line or the step lines.
+- The person reads your messages as the loop's console: a line that is not a notice is noise there, even one that says the loop runs, that notices will follow, or that a process ended. A turn with nothing to show ends with an empty message.
+- Never poll, and never announce a wait: start it, then end the turn as step 6 says.
+- Every notice line, the start line (`▷`) and the step lines (`⋯`) included, is shown verbatim and once, in the code block that is the message of the turn its batch arrived in. A tool's output is not shown to the person: a line you only read is a line they never see.
 - The update check, the accept call and the answer invocations always pass
   `--apply`, because a restart always applies. Add nothing else to `<flags>`,
   which keeps what the user typed.
