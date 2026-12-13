@@ -352,10 +352,11 @@ async function run(io: LoopIo): Promise<number> {
     try {
         await startFiles(io.state);
         await writeLoopArgs(io.state, io.args, io.root);
+        const stop = io.stopSignal();
         const started = io.now();
         await tell(io, [startNotice(io.formatTime(started))]);
         await appendLog(io.state, startLogLine(started, io.json));
-        const reason = await repeat(io, io.stopSignal());
+        const reason = await repeat(io, stop);
         await tell(io, [stopNotice(io.formatTime(io.now()), reason)]);
         return 0;
     } catch (error) {
