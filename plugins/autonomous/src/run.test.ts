@@ -32,13 +32,14 @@ import {
 import { capacityStep } from "./capacity/step.ts";
 import { type AutonomousConfig, CONFIG_SCHEMA, EXAMPLE_PATH } from "./config.ts";
 import type { ContextReader } from "./context/types.ts";
-import { COLOURS, LABELS } from "./label-contract/contract.ts";
+import { COLOURS, LABELS, STAGE_ORDER } from "./label-contract/contract.ts";
 import { grillMeStage } from "./stages/grill-me/stage.ts";
 import type { TriageQuestionsReport } from "./label-triage/questions-mode.ts";
 import {
     config,
     fakeJudgement,
     inertDocumentMethods,
+    inertStateMethods,
     task,
     trackers,
 } from "./label-triage/test-fixtures.ts";
@@ -46,9 +47,11 @@ import type {
     Tracker,
     TrackerLabel,
     TrackerResult,
+    TrackerState,
     TrackerTask,
     Trackers,
 } from "./label-triage/trackers/tracker.ts";
+import { mappingId, stateDigest } from "./state-mapping/scope.ts";
 import {
     type AttemptOptions,
     type DocumentScript,
@@ -429,6 +432,7 @@ describe("main --bootstrap-labels", () => {
             addLabel: unused,
             removeLabel: unused,
             ...inertDocumentMethods,
+            ...inertStateMethods,
             listLabels: () =>
                 Promise.resolve(
                     typeof labels === "string"
@@ -501,6 +505,19 @@ describe("main --bootstrap-labels", () => {
         expect(await main(["--bootstrap-labels"], d)).toBe(3);
         expect(calls.steps).toBe(0);
         expect(out[0]).toContain("outcome: not-evaluable");
+    });
+
+    it("States unreadable: exits 3 naming the command", async () => {
+        const error = "linear api teams --variable key=MON: Linear CLI is not authenticated";
+        const tracker: Tracker = {
+            ...linear(everyLabel()),
+            listStateScopes: () => Promise.resolve({ ok: true, value: ["MON"] }),
+            readStates: () => Promise.resolve({ ok: false, error }),
+        };
+        const { d, out, calls } = bootstrapDeps(tracker);
+        expect(await main(["--bootstrap-labels"], d)).toBe(3);
+        expect(calls.steps).toBe(0);
+        expect(out[0]).toContain(`  linear    not evaluable — ${error}`);
     });
 
     it("exits 3 and reports the label as failed when a label cannot be created", async () => {
@@ -798,6 +815,7 @@ describe("main with the real steps", () => {
             addLabel: unused,
             removeLabel: unused,
             ...inertDocumentMethods,
+            ...inertStateMethods,
             listLabels: unused,
             createLabel: unused,
             recolourLabel: unused,
@@ -3590,6 +3608,448 @@ describe("main update check", () => {
             const lines = readFileSync(join(stateDir, "loop.log"), "utf8").split("\n");
             expect(lines).toContain(JSON.stringify({ ran: false, reason: error }));
             expect(claude.calls).toEqual([]);
+        });
+    });
+});
+
+describe("main --state-mapping", () => {
+    const dir = mkdtempSync(join(tmpdir(), "autonomous-state-mapping-"));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+    const DOT_STATES: TrackerState[] = [
+        { name: "Backlog", finished: false, phase: null },
+        { name: "Todo", finished: false, phase: "unstarted" },
+        { name: "In Progress", finished: false, phase: "started" },
+        { name: "In Review", finished: false, phase: "started" },
+        { name: "Done", finished: true, phase: null },
+    ];
+    const MON_STATES: TrackerState[] = [
+        { name: "Todo", finished: false, phase: "unstarted" },
+        { name: "Doing", finished: false, phase: "started" },
+    ];
+    const DOT_ID = mappingId("linear", "DOT", stateDigest(DOT_STATES));
+    const MON_ID = mappingId("linear", "MON", stateDigest(MON_STATES));
+    const reviewing = (state: string) => ({
+        verify: state,
+        "code-review": state,
+        qa: state,
+        "external-review": state,
+        "wrap-up": state,
+        "ready-to-merge": state,
+    });
+    const DOT_PROPOSAL = {
+        "grill-me": "Todo",
+        proposal: "Todo",
+        implement: "In Progress",
+        ...reviewing("In Review"),
+    };
+    const MON_PROPOSAL = {
+        "grill-me": "Todo",
+        proposal: "Todo",
+        implement: "Doing",
+        ...reviewing("Doing"),
+    };
+
+    let file = 0;
+    function configFile(extra: { runner?: object; states?: object } = {}): string {
+        const path = join(dir, `config-${++file}.json`);
+        const content = {
+            schema: CONFIG_SCHEMA,
+            sources: {
+                linear: { enabled: true, ...(extra.states ? { states: extra.states } : {}) },
+                beads: { enabled: false, directory: "~/repo" },
+                github: { enabled: false, repos: [] },
+            },
+            judgement: {
+                model: "claude-sonnet-5",
+                effort: "medium",
+                threshold: 0.95,
+                cap: 25,
+                batch: 20,
+            },
+            selection: { model: "sonnet", effort: "high" },
+            ...(extra.runner ? { runner: extra.runner } : {}),
+        };
+        writeFileSync(path, `${JSON.stringify(content, null, 4)}\n`);
+        return path;
+    }
+
+    function mappingDeps(
+        path: string,
+        states: Record<string, TrackerState[]>,
+        readStates: Tracker["readStates"] = (scope) =>
+            Promise.resolve({ ok: true, value: states[scope] ?? [] }),
+    ) {
+        const unused = () => Promise.reject(new Error("unused"));
+        const linear: Tracker = {
+            source: "linear",
+            labelScopes: ["workspace"],
+            createsLabels: true,
+            listTasks: unused,
+            readTask: unused,
+            addLabel: unused,
+            removeLabel: unused,
+            listLabels: unused,
+            createLabel: unused,
+            recolourLabel: unused,
+            ...inertDocumentMethods,
+            ...inertStateMethods,
+            readStates,
+        };
+        return deps([], {
+            env: { AUTONOMOUS_CONFIG: path, HOME: dir },
+            trackers: (): Trackers => ({ beads: linear, github: linear, linear }),
+        });
+    }
+
+    const saved = (path: string) =>
+        JSON.parse(readFileSync(path, "utf8")) as {
+            sources: { linear: { states?: Record<string, object> } };
+            runner?: object;
+        };
+
+    it("Answer saved", async () => {
+        const path = configFile();
+        const { d, out } = mappingDeps(path, { DOT: DOT_STATES });
+        expect(await main(["--apply", "--state-mapping", `${DOT_ID}=proposed`], d)).toBe(0);
+        expect(saved(path).sources.linear.states).toEqual({ DOT: DOT_PROPOSAL });
+        expect(out).toEqual([
+            [
+                `state mapping — started ${NOW.toISOString()}`,
+                "outcome: advance",
+                `  configuration file: ${path}`,
+                "  saved     Linear team DOT: maps grill-me → Todo, proposal → Todo, implement → In Progress, verify → In Review, code-review → In Review, qa → In Review, external-review → In Review, wrap-up → In Review, ready-to-merge → In Review",
+            ].join("\n"),
+        ]);
+    });
+
+    it("saves a Beads mapping under sources.beads", async () => {
+        const states: TrackerState[] = [
+            { name: "open", finished: false, phase: "unstarted" },
+            { name: "in_progress", finished: false, phase: "started" },
+            { name: "closed", finished: true, phase: null },
+        ];
+        const path = configFile();
+        const { d } = mappingDeps(path, { beads: states });
+        const id = mappingId("beads", "beads", stateDigest(states));
+        expect(await main(["--apply", "--state-mapping", `${id}=proposed`], d)).toBe(0);
+        const { sources } = JSON.parse(readFileSync(path, "utf8")) as {
+            sources: { beads: object; linear: object };
+        };
+        expect(sources.beads).toEqual({
+            enabled: false,
+            directory: "~/repo",
+            states: {
+                "grill-me": "open",
+                proposal: "open",
+                implement: "in_progress",
+                ...reviewing("in_progress"),
+            },
+        });
+        expect(sources.linear).toEqual({ enabled: true });
+    });
+
+    it("saves an edit of the proposal typed through Other", async () => {
+        const path = configFile();
+        const { d } = mappingDeps(path, { DOT: DOT_STATES });
+        const argv = ["--apply", "--state-mapping", `${DOT_ID}=qa=none verify=in progress`];
+        expect(await main(argv, d)).toBe(0);
+        const { qa: _qa, ...rest } = DOT_PROPOSAL;
+        expect(saved(path).sources.linear.states).toEqual({
+            DOT: { ...rest, verify: "In Progress" },
+        });
+    });
+
+    it("Customize leads to questions", async () => {
+        const path = configFile();
+        const before = readFileSync(path, "utf8");
+        const { d, out } = mappingDeps(path, { DOT: DOT_STATES });
+        const argv = ["--apply", "--json", "--state-mapping", `${DOT_ID}=customize`];
+        expect(await main(argv, d)).toBe(0);
+        expect(readFileSync(path, "utf8")).toBe(before);
+        const report = JSON.parse(out[0] as string) as {
+            outcome: string;
+            answers: object[];
+            mappingQuestions: { id: string; options: { value: string | null }[] }[];
+        };
+        expect(report.outcome).toBe("advance");
+        expect(report.answers).toEqual([
+            {
+                id: DOT_ID,
+                scope: "Linear team DOT",
+                status: "asked",
+                mapping: null,
+                reason: "customize: 9 stage questions follow",
+            },
+        ]);
+        expect(report.mappingQuestions.map((question) => question.id)).toEqual(
+            STAGE_ORDER.map((stage) => `${DOT_ID}:${stage}`),
+        );
+        expect(report.mappingQuestions[2]?.options.map((option) => option.value)).toEqual([
+            "In Progress",
+            "Todo",
+            "In Review",
+            "none",
+        ]);
+    });
+
+    it("prints the stage questions as the last line without --json", async () => {
+        const path = configFile();
+        const { d, out } = mappingDeps(path, { DOT: DOT_STATES });
+        expect(await main(["--apply", "--state-mapping", `${DOT_ID}=customize`], d)).toBe(0);
+        const lines = (out[0] as string).split("\n");
+        expect(lines[3]).toBe("  asked     Linear team DOT: customize: 9 stage questions follow");
+        expect(lines[4]).toMatch(/^mapping questions: \[/);
+        const questions = JSON.parse((lines[4] ?? "").slice("mapping questions: ".length)) as {
+            id: string;
+        }[];
+        expect(questions).toHaveLength(9);
+    });
+
+    it("Stage answers saved", async () => {
+        const path = configFile();
+        const { d, out } = mappingDeps(path, { DOT: DOT_STATES });
+        const answers = [
+            ["grill-me", "Backlog"],
+            ["proposal", "Todo"],
+            ["implement", "3"],
+            ["verify", "none"],
+            ["code-review", "In Review"],
+            ["qa", "In Review"],
+            ["external-review", "In Review"],
+        ].flatMap(([stage, answer]) => ["--state-mapping", `${DOT_ID}:${stage}=${answer}`]);
+        expect(await main(["--apply", "--json", ...answers], d)).toBe(0);
+        const { verify: _verify, ...rest } = DOT_PROPOSAL;
+        const mapping = { ...rest, "grill-me": "Backlog" };
+        expect(saved(path).sources.linear.states).toEqual({ DOT: mapping });
+        expect(JSON.parse(out[0] as string)).toMatchObject({
+            outcome: "advance",
+            answers: [
+                {
+                    id: DOT_ID,
+                    scope: "Linear team DOT",
+                    status: "saved",
+                    mapping,
+                    reason: "unanswered, so as proposed: wrap-up, ready-to-merge",
+                },
+            ],
+        });
+    });
+
+    it("Stage question after a state change", async () => {
+        const path = configFile();
+        const before = readFileSync(path, "utf8");
+        const gained = [...DOT_STATES, { name: "Testing", finished: false, phase: null }];
+        const { d, out } = mappingDeps(path, { DOT: gained });
+        const argv = ["--apply", "--state-mapping", `${DOT_ID}:implement=3`];
+        expect(await main(argv, d)).toBe(3);
+        expect(readFileSync(path, "utf8")).toBe(before);
+        expect(out[0]).toContain("rejected  Linear team DOT: stale");
+    });
+
+    it("rejects an answer once a state changed phase since the question", async () => {
+        const path = configFile();
+        const before = readFileSync(path, "utf8");
+        const moved = DOT_STATES.map((state) =>
+            state.name === "In Review" ? { ...state, phase: null } : state,
+        );
+        const { d, out } = mappingDeps(path, { DOT: moved });
+        expect(await main(["--apply", "--state-mapping", `${DOT_ID}=proposed`], d)).toBe(3);
+        expect(readFileSync(path, "utf8")).toBe(before);
+        expect(out[0]).toContain("rejected  Linear team DOT: stale");
+    });
+
+    it("applies a scope's own answer and rejects its stage answers given beside it", async () => {
+        const path = configFile();
+        const { d, out } = mappingDeps(path, { DOT: DOT_STATES });
+        const argv = [
+            "--apply",
+            "--json",
+            "--state-mapping",
+            `${DOT_ID}:implement=Todo`,
+            "--state-mapping",
+            `${DOT_ID}=proposed`,
+        ];
+        expect(await main(argv, d)).toBe(3);
+        expect(saved(path).sources.linear.states).toEqual({ DOT: DOT_PROPOSAL });
+        expect(JSON.parse(out[0] as string)).toMatchObject({
+            outcome: "not-evaluable",
+            answers: [
+                {
+                    id: DOT_ID,
+                    status: "rejected",
+                    reason: "stage answers given with an answer to the scope's own question; only that answer is applied",
+                },
+                { id: DOT_ID, status: "saved", mapping: DOT_PROPOSAL },
+            ],
+        });
+    });
+
+    it("asks no stage question of a scope that offers no state", async () => {
+        const path = configFile();
+        const { d, out } = mappingDeps(path, { DOT: [] });
+        const id = mappingId("linear", "DOT", stateDigest([]));
+        const argv = ["--apply", "--json", "--state-mapping", `${id}=customize`];
+        expect(await main(argv, d)).toBe(3);
+        const report = JSON.parse(out[0] as string) as { mappingQuestions?: object[] };
+        expect(report.mappingQuestions).toBeUndefined();
+        expect(out[0]).toContain("Linear team DOT offers no state to ask about");
+    });
+
+    it("rejects a scope's stage answers whole when one is wrong", async () => {
+        const path = configFile();
+        const before = readFileSync(path, "utf8");
+        const { d, out } = mappingDeps(path, { DOT: DOT_STATES });
+        const argv = [
+            "--apply",
+            "--state-mapping",
+            `${DOT_ID}:implement=3`,
+            "--state-mapping",
+            `${DOT_ID}:qa=9`,
+        ];
+        expect(await main(argv, d)).toBe(3);
+        expect(readFileSync(path, "utf8")).toBe(before);
+        expect(out[0]).toContain(
+            "rejected  Linear team DOT: qa: 9 is not one of the numbered states (1 to 4)",
+        );
+    });
+
+    it("States changed since the question", async () => {
+        const path = configFile();
+        const before = readFileSync(path, "utf8");
+        const gained = [...DOT_STATES, { name: "Testing", finished: false, phase: null }];
+        const { d, out } = mappingDeps(path, { DOT: gained });
+        expect(await main(["--apply", "--state-mapping", `${DOT_ID}=proposed`], d)).toBe(3);
+        expect(readFileSync(path, "utf8")).toBe(before);
+        expect(out[0]).toContain("rejected  Linear team DOT: stale");
+    });
+
+    it("Without apply", async () => {
+        const path = configFile();
+        const { d, err } = mappingDeps(path, { DOT: DOT_STATES });
+        expect(await main(["--state-mapping", `${DOT_ID}=proposed`], d)).toBe(1);
+        expect(err[0]).toContain("--state-mapping requires --apply");
+        expect(err[0]).toContain("Usage:");
+    });
+
+    it("Unknown number", async () => {
+        const path = configFile();
+        const before = readFileSync(path, "utf8");
+        const { d } = mappingDeps(path, { DOT: DOT_STATES });
+        expect(await main(["--apply", "--state-mapping", `${DOT_ID}=implement=9`], d)).toBe(3);
+        expect(readFileSync(path, "utf8")).toBe(before);
+    });
+
+    it("Other settings kept", async () => {
+        const dot = { implement: "In Progress", "code-review": "In Review" };
+        const path = configFile({
+            runner: { parallel: 3 },
+            states: { DOT: dot },
+        });
+        const { d } = mappingDeps(path, { MON: MON_STATES });
+        expect(await main(["--apply", "--state-mapping", `${MON_ID}=proposed`], d)).toBe(0);
+        const after = saved(path);
+        expect(after.runner).toEqual({ parallel: 3 });
+        expect(after.sources.linear.states).toEqual({ DOT: dot, MON: MON_PROPOSAL });
+        const text = readFileSync(path, "utf8");
+        expect(Object.keys(JSON.parse(text) as object)).toEqual([
+            "schema",
+            "sources",
+            "judgement",
+            "selection",
+            "runner",
+        ]);
+        expect(text).toContain('"directory": "~/repo"');
+        expect(text).toMatch(/^ {4}"schema"/m);
+        expect(readdirSync(dir).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+    });
+
+    it("fails an answer whose scope's states cannot be read", async () => {
+        const path = configFile();
+        const before = readFileSync(path, "utf8");
+        const { d, out } = mappingDeps(path, {}, () =>
+            Promise.resolve({ ok: false, error: "linear: network down" }),
+        );
+        expect(await main(["--apply", "--state-mapping", `${DOT_ID}=proposed`], d)).toBe(3);
+        expect(readFileSync(path, "utf8")).toBe(before);
+        expect(out[0]).toContain("failed    Linear team DOT: linear: network down");
+    });
+
+    it("fails a save once a parallel edit leaves the file invalid", async () => {
+        const path = configFile();
+        const edited = readFileSync(path, "utf8").replace('"threshold": 0.95', '"threshold": 7');
+        const { d, out } = mappingDeps(path, {}, () => {
+            writeFileSync(path, edited);
+            return Promise.resolve({ ok: true, value: DOT_STATES });
+        });
+        expect(await main(["--apply", "--state-mapping", `${DOT_ID}=proposed`], d)).toBe(3);
+        expect(readFileSync(path, "utf8")).toBe(edited);
+        expect(out[0]).toContain(`failed    Linear team DOT: ${path}: `);
+    });
+
+    it("saves the Leave unchanged value as a mapping of no stage", async () => {
+        const path = configFile();
+        const { d } = mappingDeps(path, { DOT: DOT_STATES });
+        expect(await main(["--apply", "--state-mapping", `${DOT_ID}=none`], d)).toBe(0);
+        expect(saved(path).sources.linear.states).toEqual({ DOT: {} });
+    });
+
+    it("saves every answer it can and exits 3 when one is rejected", async () => {
+        const path = configFile();
+        const { d, out } = mappingDeps(path, { DOT: DOT_STATES, MON: MON_STATES });
+        const argv = [
+            "--apply",
+            "--json",
+            "--state-mapping",
+            `${DOT_ID}=implement=3`,
+            "--state-mapping",
+            `${MON_ID}=reviewing=1`,
+        ];
+        expect(await main(argv, d)).toBe(3);
+        expect(saved(path).sources.linear.states).toEqual({ DOT: DOT_PROPOSAL });
+        expect(JSON.parse(out[0] as string)).toEqual({
+            schema: "autonomous.state-mapping.v1",
+            startedAt: NOW.toISOString(),
+            outcome: "not-evaluable",
+            file: path,
+            answers: [
+                {
+                    id: DOT_ID,
+                    scope: "Linear team DOT",
+                    status: "saved",
+                    mapping: DOT_PROPOSAL,
+                    reason: null,
+                },
+                {
+                    id: MON_ID,
+                    scope: "Linear team MON",
+                    status: "rejected",
+                    mapping: null,
+                    reason: "reviewing is not a stage label",
+                },
+            ],
+        });
+    });
+
+    it("rejects an id that names no mapping scope", async () => {
+        const path = configFile();
+        const { d, out } = mappingDeps(path, { DOT: DOT_STATES });
+        const argv = ["--apply", "--state-mapping", "label-triage:linear:DOT-1:scope=work"];
+        expect(await main(argv, d)).toBe(3);
+        expect(out[0]).toContain(
+            "rejected  label-triage:linear:DOT-1:scope: not a state mapping id",
+        );
+    });
+
+    it("prints the configuration error as one JSON document with --json", async () => {
+        const { d, out } = mappingDeps(join(dir, "absent.json"), {});
+        const argv = ["--apply", "--json", "--state-mapping", `${DOT_ID}=implement=3`];
+        expect(await main(argv, d)).toBe(3);
+        expect(JSON.parse(out[0] as string)).toMatchObject({
+            schema: "autonomous.state-mapping.v1",
+            outcome: "not-evaluable",
+            answers: [],
+            config: { path: join(dir, "absent.json") },
         });
     });
 });

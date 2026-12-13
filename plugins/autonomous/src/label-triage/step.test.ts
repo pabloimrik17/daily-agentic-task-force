@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import type { AutonomousConfig } from "../config.ts";
 import { type DecidedGroup, MEANINGS } from "../label-contract/contract.ts";
 import type { JudgementAnswer, JudgementRequest } from "./judgement.ts";
 import { labelTriageStep } from "./step.ts";
 import { config, triageContext, fakeJudgement, task, trackers } from "./test-fixtures.ts";
+import type { Trackers } from "./trackers/tracker.ts";
 
 const EMPTY = {
     sources: [],
@@ -1523,5 +1525,97 @@ describe("label triage: marks in the triage report", () => {
             ["linear", "DOT-130", "applied"],
         ]);
         expect(labelTriageStep.render(result)).toContain("linear → DOT-130 → triage-me → marked");
+    });
+});
+
+describe("label triage: the state follows a stage it writes", () => {
+    function mappingMon(): AutonomousConfig {
+        const given = config();
+        return {
+            ...given,
+            sources: {
+                ...given.sources,
+                linear: { ...given.sources.linear, states: { MON: { proposal: "Todo" } } },
+            },
+        };
+    }
+
+    function withStates(given: Trackers, calls: string[], writeError?: string): Trackers {
+        return {
+            ...given,
+            linear: {
+                ...given.linear,
+                readStates: () =>
+                    Promise.resolve({
+                        ok: true,
+                        value: [{ name: "Todo", finished: false, phase: "unstarted" }],
+                    }),
+                writeState: (id: string, state: string) => {
+                    calls.push(`linear:writeState:${id}:${state}`);
+                    return Promise.resolve(
+                        writeError === undefined
+                            ? { ok: true, value: undefined }
+                            : { ok: false, error: writeError },
+                    );
+                },
+            },
+        };
+    }
+
+    const run = (calls: string[], apply: boolean, writeError?: string, addLabelError?: string) =>
+        labelTriageStep.run(
+            triageContext({
+                config: mappingMon(),
+                trackers: withStates(
+                    trackers(
+                        calls,
+                        { linear: [task("linear", "MON-12", ["personal", "AFK"])] },
+                        { linear: { addLabelError } },
+                    ),
+                    calls,
+                    writeError,
+                ),
+                args: { apply },
+            }),
+        );
+
+    it("Stage set by label triage", async () => {
+        const calls: string[] = [];
+        const result = await run(calls, true);
+        expect(calls.slice(-3)).toEqual([
+            "linear:addLabel:MON-12:proposal",
+            "linear:readTask:MON-12",
+            "linear:writeState:MON-12:Todo",
+        ]);
+        expect(result.data.records).toMatchObject([
+            { taskId: "MON-12", group: "stage", status: "applied", detail: null },
+        ]);
+    });
+
+    it("a failed state write keeps the stage applied, with the notice in the task's entry", async () => {
+        const calls: string[] = [];
+        const error = "linear issue update MON-12 --state Todo: exit 1: network unreachable";
+        const result = await run(calls, true, error);
+        const notice = `linear MON-12: state Todo of team MON not written: ${error}`;
+        expect(result.outcome).toBe("advance");
+        expect(result.data.records).toMatchObject([
+            { taskId: "MON-12", group: "stage", status: "applied", detail: notice },
+        ]);
+        expect(result.data.failures).toEqual([]);
+        expect(labelTriageStep.render(result)).toContain(`— ${notice}`);
+    });
+
+    it("a failed stage write writes no state", async () => {
+        const calls: string[] = [];
+        const error = "linear issue update MON-12 --label proposal: exit 1: network unreachable";
+        const result = await run(calls, true, undefined, error);
+        expect(result.data.records.some((record) => record.status === "applied")).toBe(false);
+        expect(calls.some((call) => call.includes(":writeState:"))).toBe(false);
+    });
+
+    it("without --apply no state is written", async () => {
+        const calls: string[] = [];
+        await run(calls, false);
+        expect(calls.some((call) => call.includes(":writeState:"))).toBe(false);
     });
 });

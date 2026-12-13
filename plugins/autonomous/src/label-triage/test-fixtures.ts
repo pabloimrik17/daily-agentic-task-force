@@ -73,6 +73,16 @@ export const inertDocumentMethods: Pick<
     readComments: () => Promise.resolve({ ok: true, value: [] }),
 };
 
+export const inertStateMethods: Pick<
+    Tracker,
+    "listStateScopes" | "readStates" | "writeState" | "readGitAutomation"
+> = {
+    listStateScopes: () => Promise.resolve({ ok: true, value: [] }),
+    readStates: () => Promise.resolve({ ok: true, value: [] }),
+    writeState: () => Promise.resolve({ ok: true, value: undefined }),
+    readGitAutomation: () => Promise.resolve({ ok: true, value: [] }),
+};
+
 interface FakeOptions {
     descriptions?: Record<string, string>; // what readTask fills in for a task listed without one
     readErrors?: Record<string, string>;
@@ -152,6 +162,11 @@ function fakeTracker(
             Promise.reject(new Error("the triage never creates labels")),
         recolourLabel: () => Promise.resolve({ ok: false, error: "Beads has no label colours" }),
         ...inertDocumentMethods,
+        ...inertStateMethods,
+        writeState: (id, state) => {
+            calls.push(`${source}:writeState:${id}:${state}`);
+            return Promise.resolve({ ok: true, value: undefined });
+        },
     };
 }
 

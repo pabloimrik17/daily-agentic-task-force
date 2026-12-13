@@ -213,6 +213,7 @@ adding the Linear CLI there is tracked as DOT-82 sub-issue 7.
 /autonomous:run [--force] [--json] [--apply] [--no-handoff] [--session-manager <rex|aoe>]
 /autonomous:run --task <source>:<id> [--stage <stage>] [--force] [--json] [--apply] [--no-handoff] [--session-manager <rex|aoe>]
 /autonomous:run --bootstrap-labels [--json]
+/autonomous:run --apply --state-mapping <id>=<answer> [--state-mapping <id>=<answer>]... [--json]
 /autonomous:run --triage-questions [--task <source>:<id>] [--json]
 /autonomous:run --apply --answer <id>=<value>[,<value>]... [--json]
 /autonomous:run --apply --discard <attempt-id|source:id> [--release-workspace] [--json]
@@ -246,6 +247,7 @@ step runner.
 | `--no-handoff`                      | Emit no handoff; the questions stay in the step's report. For runs with no human present; the unattended way is the [loop](#the-loop). Not combined with `--bootstrap-labels`, `--answer`, `--transition` or `--persist`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `--answer <id>=<value>[,<value>]`   | [Answer mode](#answer-mode): apply the answer to the question `<id>` and exit, running no step. Repeat it once per question. Only combines with `--apply` and `--json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `--bootstrap-labels`                | Run only the label bootstrap and exit. Only combines with `--json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `--state-mapping <id>=<answer>`     | [State mapping mode](#state-mapping): save the answer to a mapping question of the bootstrap and exit, running no step. Repeat it once per answer. Requires `--apply`. Only combines with `--apply` and `--json`. A repeated `<id>` or a value without `=` is a usage error                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `--triage-questions`                | [Triage questions mode](#triage-questions-mode): read the tasks marked `triage-me` and list their questions, running no step and writing nothing. Only combines with `--json` and `--task`; with `--task`, it lists only that task's questions                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `--task <source>:<id>`              | Give that task to `launch` instead of running `label-triage` and `select`. `<source>` is `linear`, `beads` or `github`, split at the first `:`. Given once. Not combined with `--bootstrap-labels`, `--answer`, `--discard`, `--transition` or `--persist`. Also combines with `--loop`, `--restart-loop`, `--stop-loop`, `--notices` and `--triage-questions`, where it names a [task loop](#the-task-loop). See [The supplied task](#the-supplied-task)                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `--stage <stage>`                   | The stage `launch` runs for the supplied task. Requires `--task`. Given once. Its name is checked when the arguments are parsed: a stage that is not registered is a usage error (exit 1) that names the registered stages. With `--loop` or `--restart-loop` it is a usage error too                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -315,6 +317,14 @@ For `/autonomous:run --bootstrap-labels [--json]`:
 | 0    | Every label is present, was created or was recoloured on every enabled source                                   |
 | 3    | The configuration could not be loaded, a source could not be evaluated, or a label failed to create or recolour |
 | 1    | Invalid arguments or a failure of the runner itself                                                             |
+
+For `/autonomous:run --apply --state-mapping <id>=<answer>... [--json]`:
+
+| Code | Outcome                                                                                                               |
+| ---- | --------------------------------------------------------------------------------------------------------------------- |
+| 0    | Every answer was saved or led to follow-up stage questions                                                            |
+| 3    | An answer was rejected or failed to save, or the configuration could not be loaded; the other answers are still saved |
+| 1    | Invalid arguments (a malformed `--state-mapping` value or a repeated id included) or a failure of the runner itself   |
 
 For `/autonomous:run --triage-questions [--json]`:
 
@@ -3917,6 +3927,156 @@ fractional limit, or an interval below 1 or not an integer, is rejected with
 the key's path, for example `runner.parallel`. A flag of the loop replaces the
 file's value for that loop (`--grills` and `--parallel` only: the merge slot limit has no flag), so each setting takes the first of these that
 exists: the flag, the key in the user's file, the shipped default.
+
+## State mapping
+
+A state mapping says which tracker state each stage label amounts to. When the
+plugin changes a task's stage label, it then writes the state mapped to the new
+stage. The label leads and the state follows: the plugin never reads a task's
+state to decide anything. A stage with no mapping leaves the state as it is, and
+so does a stage set when a task is created.
+
+### Configuration
+
+The mapping is in the configuration file, under `sources.linear.states` and
+`sources.beads.states`:
+
+```json
+{
+    "sources": {
+        "linear": {
+            "states": {
+                "DOT": { "implement": "In Progress", "code-review": "In Review" }
+            }
+        },
+        "beads": {
+            "states": { "implement": "in_progress", "grill-me": "open" }
+        }
+    }
+}
+```
+
+- Linear has one mapping per team, keyed by the team key, which is the text of a
+  task's identifier before the first `-` (`DOT` for `DOT-172`). Beads has one
+  mapping for its directory. GitHub has none.
+- A mapping is an object from stage label to state name. An absent block means
+  the scope was never asked. An empty object `{}` means it was asked and maps
+  nothing, so the bootstrap does not ask again.
+- A key that is not a stage label, or a state that is not a string, is rejected
+  with its path. The Beads state `closed` is rejected when the file loads.
+  Linear's finished states are not checked at load, only when the state is
+  written.
+
+### What writes the state
+
+Every stage label change the plugin makes writes the mapped state after the
+label is written: the transition, the return, label triage and the answers to
+its questions. Label triage writes the states after all the
+label writes of a run. The write is `linear issue update <id> --state <name>`
+on Linear and `bd update <id> --status <status>` on Beads. Its result is the
+command's exit code; the state is not read back.
+
+### Notices
+
+A state write that does not happen is a notice, never a failure of the stage
+change:
+
+```text
+<source> <id>: state <S> of <team K | Beads directory D> not written: <reason>
+```
+
+The reason is that the scope's states could not be read, that the tracker has
+no state with that name, that the state is finished, or the error of the write
+command. When the states of a scope cannot be read, nothing is written for it.
+
+### Finished states
+
+A finished state is never written. On Linear it is a state of type completed or
+canceled, one of type duplicate, or the state named Duplicate. On Beads it is
+`closed`, or a status of category `done`. A mapping that names one produces a
+notice at write time.
+
+### The Beads listings
+
+The Beads listings request the statuses `open` and `in_progress`, plus every
+status the Beads mapping names, so a task in a mapped status stays listed. The
+selection reader keeps requesting `blocked` and `deferred` as before; only
+the visibility filter widens to the mapped statuses.
+
+### The bootstrap's mapping questions
+
+`--bootstrap-labels` saves no mapping. Its report shows, for each Linear team
+and for the Beads directory of an enabled source, the states the scope offers,
+its saved mapping, a Git automation warning and its mapping question. The JSON
+document carries them as top-level `mappings` and `mappingQuestions`; the
+text report ends with a `mapping questions: <JSON>` line.
+
+- A scope with a saved mapping, an empty one included, is not asked.
+- At most four questions are asked per bootstrap; the rest are asked at a later
+  bootstrap.
+- The question proposes a mapping, computed from the order of the scope's own
+  states and recomputed when the answer arrives: the first not-started state for
+  `grill-me` and `proposal`, the first started state for `implement`, and the
+  last started state for the other stages. A stage whose phase has no state is
+  left unchanged. The question shows a table of the nine stages with their
+  proposed states and a numbered list of every state the scope offers.
+- Its options are `Use this mapping` (saves the proposal), `Customize` (see
+  below), `Leave unchanged` (saves `{}`) and `Later` (saves nothing). Typed
+  through Other, the answer edits the proposal: `<stage>=<number or state name>`
+  pairs separated by spaces, or `<stage>=none` to leave a stage unchanged, for
+  example `implement=3 qa=none`. A stage not named keeps the proposed state.
+- `Customize` saves nothing. The state mapping mode then reports one question
+  per stage for that scope, nine in pipeline order. Each shows the proposed
+  state and the numbered list, and offers up to four options: the proposed
+  state, its neighbours in tracker order, and `Leave unchanged`. Other takes a
+  number, a state name or `none`.
+- A team whose states cannot be read makes Linear not evaluable, naming the
+  command (exit 3); Beads and GitHub are still processed. A failed read of Git
+  automation does the same.
+- The Git automation warning is read for every team with a saved mapping, and
+  names the states Linear's own Git automation moves issues to.
+
+### State mapping mode
+
+`/autonomous:run --apply --state-mapping <id>=<answer> [--state-mapping <id>=<answer>]... [--json]`
+saves the answers to the bootstrap's questions and runs no step. It takes no
+run lock. For each answer it reads the scope's states again, rejects the answer
+when they changed since the question was asked, and rewrites the one entry of
+the configuration file, validating before it replaces the file. Saved stages are
+written in pipeline order, and a new team key goes last.
+
+`<id>` is the question's id, and the answer is `proposed`, `customize`,
+`none` or the typed text. The answers to the stage questions of a scope come in
+the same run, each under its stage question's id (the scope's id and `:<stage>`),
+and the scope is saved only when it receives them: a stage left unanswered takes
+the proposed state, which the report states. A malformed or foreign id is rejected in the report (exit 3), while a malformed
+`--state-mapping` value or a repeated id is a usage error (exit 1). One
+rejected answer does not stop the others. The exit codes are in
+[Exit codes](#exit-codes).
+
+When an answer is `customize`, the report carries `mappingQuestions` (a
+`mapping questions: <JSON>` line in the text report) and exits 0. The command
+asks the bootstrap's questions in one round and the stage questions in rounds of
+four, then runs the mode once with every stage answer. It passes only the answers
+the user gave; see [`commands/run.md`](commands/run.md).
+
+### Linear's Git automation
+
+Turn off Linear's Git automation for the teams you map. It moves issues to a
+state when a branch or pull request event happens, so the state can disagree
+with the stage label until the next stage change. The bootstrap warns when it
+finds it on.
+
+### A configuration kept in a dotfiles manager
+
+The mode rewrites `config.json` and normalises its formatting. A file kept in a
+dotfiles manager then differs from its source: add the saved mapping back to the
+source after saving it.
+
+A `config.json` kept as a symbolic link is replaced by a regular file when a
+mapping is saved, so the link to the managed source is lost. Copy the saved
+mapping back to the link's source, then restore the link, or keep the file as a
+copy.
 
 ## The label contract
 

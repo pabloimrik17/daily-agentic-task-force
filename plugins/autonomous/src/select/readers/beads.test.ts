@@ -61,6 +61,38 @@ describe("beadsWorkReader", () => {
             ],
         ]);
     });
+    it("Mapped to blocked", async () => {
+        const exec = vi
+            .fn<Exec>()
+            .mockResolvedValueOnce({
+                ok: true,
+                stdout: JSON.stringify([
+                    { ...listing[0], id: "demo-x", status: "blocked" },
+                    { ...listing[0], id: "demo-y", status: "deferred" },
+                ]),
+            })
+            .mockResolvedValueOnce({ ok: true, stdout: "[]" })
+            .mockResolvedValueOnce({ ok: true, stdout: "[]" });
+        const mapped = { ...config, states: { "external-review": "blocked" } };
+        const result = await beadsWorkReader(exec, mapped).list();
+        expect(exec.mock.calls[0]?.[0].at(-1)).toBe("open,in_progress,blocked,deferred");
+        expect(result.ok && result.value.map(({ id }) => id)).toEqual(["demo-x"]);
+    });
+    it("Unmapped status", async () => {
+        const exec = vi
+            .fn<Exec>()
+            .mockResolvedValueOnce({
+                ok: true,
+                stdout: JSON.stringify([{ ...listing[0], id: "demo-y", status: "deferred" }]),
+            })
+            .mockResolvedValueOnce({ ok: true, stdout: "[]" })
+            .mockResolvedValueOnce({ ok: true, stdout: "[]" });
+        const result = await beadsWorkReader(exec, {
+            ...config,
+            states: { "code-review": "blocked" },
+        }).list();
+        expect(result.ok && result.value).toEqual([]);
+    });
     it("lists a closed task only while it carries ready-to-merge", async () => {
         const [first] = listing;
         const closed = [

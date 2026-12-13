@@ -18,6 +18,16 @@ export interface TrackerLabel {
     id?: string; // linear: the label's id, which a recolour needs; absent on github and beads
 }
 
+// Where a state stands in the work, read from the tracker's own data; the proposed mapping is
+// made from it.
+export type StatePhase = "unstarted" | "started";
+
+export interface TrackerState {
+    name: string; // as the tracker spells it: what a state write takes
+    finished: boolean; // linear completed, canceled or Duplicate; beads closed or category done
+    phase: StatePhase | null; // linear type unstarted or started; beads category active or wip
+}
+
 export type TrackerResult<T> = { ok: true; value: T } | { ok: false; error: string };
 // every error message names the CLI command that failed, e.g. `bd list --json …: bd CLI not found on PATH`,
 // `linear issue query --all-teams: Linear CLI is not authenticated, run \`linear auth login\``
@@ -45,6 +55,16 @@ export interface Tracker {
     createLabel(scope: string, name: string, colour: string): Promise<TrackerResult<void>>; // beads: { ok: false, error: "Beads needs no label creation: labels exist by use" }
     // Bootstrap only. Linear needs `label.id`; beads always refuses.
     recolourLabel(label: TrackerLabel, colour: string): Promise<TrackerResult<void>>;
+    // Where states are scoped: linear the team keys, beads ["beads"], github none.
+    listStateScopes(): Promise<TrackerResult<string[]>>;
+    // The scope's states in the tracker's order, read from the scope itself, never from a task.
+    // Beads ignores the scope; github refuses.
+    readStates(scope: string): Promise<TrackerResult<TrackerState[]>>;
+    // Unconditional: no read of the task's state before or after. Github refuses.
+    writeState(id: string, state: string): Promise<TrackerResult<void>>;
+    // Names of the states the scope's Git automation moves issues to (linear, one team per call);
+    // beads and github have none.
+    readGitAutomation(scope: string): Promise<TrackerResult<string[]>>;
 }
 
 export interface Trackers {

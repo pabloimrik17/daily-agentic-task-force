@@ -4668,3 +4668,149 @@ describe("transition receipt: The transition waits for the persistence receipt, 
         expect(calls).toEqual(["linear:readTask:DOT-110"]);
     });
 });
+
+const DOT_STATES = [
+    { name: "In Progress", finished: false, phase: "started" as const },
+    { name: "In Review", finished: false, phase: "started" as const },
+    { name: "Done", finished: true, phase: null },
+];
+
+function mappingDot(): AutonomousConfig {
+    const given = config();
+    return {
+        ...given,
+        sources: {
+            ...given.sources,
+            linear: { ...given.sources.linear, states: { DOT: { "code-review": "In Review" } } },
+        },
+    };
+}
+
+function withStates(given: Trackers, calls: string[], writeError?: string): Trackers {
+    return {
+        ...given,
+        linear: {
+            ...given.linear,
+            readStates: () => Promise.resolve({ ok: true, value: DOT_STATES }),
+            writeState: (id: string, state: string) => {
+                calls.push(`linear:writeState:${id}:${state}`);
+                return Promise.resolve(
+                    writeError === undefined
+                        ? { ok: true, value: undefined }
+                        : { ok: false, error: writeError },
+                );
+            },
+        },
+    };
+}
+
+const STATE_ERROR = "linear issue update DOT-110 --state In Review: exit 1: network unreachable";
+const STATE_NOTICE = `linear DOT-110: state In Review of team DOT not written: ${STATE_ERROR}`;
+
+describe("state mapping: The state follows a stage change", () => {
+    it("Transition with a mapping", async () => {
+        const calls: string[] = [];
+        const given = withStates(linear(calls, ["personal", "AFK", "verify"]), calls);
+        const { state, tools } = await guarded("linear", "DOT-110");
+
+        const report = await runTransition(
+            REF,
+            modeDeps(given, mappingDot(), state, tools),
+            STARTED,
+        );
+
+        expect(report).toMatchObject({ outcome: "advance", applied: true, reasons: [] });
+        // The state is written once the stage left is removed and read back.
+        expect(calls.slice(-3)).toEqual([
+            "linear:removeLabel:DOT-110:verify",
+            "linear:readTask:DOT-110",
+            "linear:writeState:DOT-110:In Review",
+        ]);
+        expect(await labelsOf(given, "linear", "DOT-110")).toEqual([
+            "personal",
+            "AFK",
+            "code-review",
+        ]);
+    });
+
+    it("an answered transition writes the mapped state too", async () => {
+        const calls: string[] = [];
+        const given = withStates(linear(calls, ["personal", "HITL", "verify"]), calls);
+        const { state, tools } = await guarded("linear", "DOT-110");
+
+        const [record] = await transitionHandler(state, tools).answer(
+            [answer(transitionQuestionId(REF), "code-review")],
+            context(given, mappingDot()),
+        );
+
+        expect(record).toMatchObject({ status: "applied" });
+        expect(calls).toContain("linear:writeState:DOT-110:In Review");
+    });
+
+    it("Label write fails", async () => {
+        const calls: string[] = [];
+        const given = withStates(
+            linear(calls, ["personal", "AFK", "verify"], { addLabelError: "linear: offline" }),
+            calls,
+        );
+
+        const settled = await applyTransition({
+            tracker: given.linear,
+            ref: REF,
+            row: transitionRow("verify"),
+            before: ["personal", "AFK", "verify"],
+            state: NO_STATE,
+            tools: NO_TOOLS,
+            config: mappingDot(),
+        });
+
+        expect(settled.status).toBe("failed");
+        expect(calls.some((call) => call.includes(":writeState:"))).toBe(false);
+    });
+
+    it("Linear refuses the state", async () => {
+        const calls: string[] = [];
+        const given = withStates(linear(calls, ["personal", "AFK", "verify"]), calls, STATE_ERROR);
+
+        const settled = await applyTransition({
+            tracker: given.linear,
+            ref: REF,
+            row: transitionRow("verify"),
+            before: ["personal", "AFK", "verify"],
+            state: NO_STATE,
+            tools: NO_TOOLS,
+            config: mappingDot(),
+        });
+
+        expect(settled).toEqual({
+            status: "applied",
+            detail: `added code-review, removed verify on linear DOT-110, read back; ${STATE_NOTICE}`,
+            notes: [STATE_NOTICE],
+        });
+        expect(await labelsOf(given, "linear", "DOT-110")).toEqual([
+            "personal",
+            "AFK",
+            "code-review",
+        ]);
+        expect(calls.filter((call) => call.includes(":writeState:"))).toHaveLength(1);
+    });
+
+    it("a refused state is a reason of an applied transition report, exit 0", async () => {
+        const calls: string[] = [];
+        const given = withStates(linear(calls, ["personal", "AFK", "verify"]), calls, STATE_ERROR);
+        const { state, tools } = await guarded("linear", "DOT-110");
+
+        const report = await runTransition(
+            REF,
+            modeDeps(given, mappingDot(), state, tools),
+            STARTED,
+        );
+
+        expect(report).toMatchObject({
+            outcome: "advance",
+            applied: true,
+            reasons: [STATE_NOTICE],
+        });
+        expect(exitCodeFor(report.outcome)).toBe(0);
+    });
+});

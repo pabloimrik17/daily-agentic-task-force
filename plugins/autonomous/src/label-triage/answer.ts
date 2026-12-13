@@ -17,6 +17,7 @@ import { type Derivation, recordsForAutonomy } from "./rules.ts";
 import type { TrackerTask } from "./trackers/tracker.ts";
 import {
     applyDerivations,
+    followStages,
     type MarkRecord,
     READ_BACK_MISMATCH,
     type TriageRecord,
@@ -52,10 +53,11 @@ export async function answerLabelTriage(
         }
     }
     const written = await applyDerivations(derivations, tasks, ctx.trackers, true);
+    const records = await followStages(ctx.config, ctx.trackers, written.records);
     // Records come back grouped by source and task; at most one answer per question id,
     // so a task and group name one record.
     const writes: Writes = {
-        byKey: new Map(written.records.map((record) => [recordKey(record), record])),
+        byKey: new Map(records.map((record) => [recordKey(record), record])),
         failures: written.failures,
         missing: written.missing,
         unmarked: new Map(
@@ -152,10 +154,14 @@ function fromWrites(
     if (unapplied === undefined) {
         const added = records.flatMap((record) => record.labels).join(", ");
         const unmarked = writes.unmarked.get(taskKey(entry.task.source, entry.task.id));
+        // An applied record carries a detail only for a state left unwritten.
+        const notices = records.flatMap((record) =>
+            record.detail === null ? [] : [`; ${record.detail}`],
+        );
         return {
             ...base,
             status: "applied",
-            detail: `added ${added} to ${entry.task.source} ${entry.task.id}, read back${unmarkedDetail(unmarked)}`,
+            detail: `added ${added} to ${entry.task.source} ${entry.task.id}, read back${unmarkedDetail(unmarked)}${notices.join("")}`,
         };
     }
     return { ...base, status: "failed", detail: unappliedDetail(unapplied, writes) };

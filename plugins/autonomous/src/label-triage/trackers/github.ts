@@ -7,7 +7,9 @@ import type { GithubConfig } from "../../config.ts";
 import type { Exec } from "../../exec.ts";
 import { array, type Json, object, ParseError, string } from "../../validate.ts";
 import { commentBodies, run, runJson } from "./cli-json.ts";
-import type { Tracker, TrackerLabel, TrackerResult, TrackerTask } from "./tracker.ts";
+import type { Tracker, TrackerLabel, TrackerResult, TrackerState, TrackerTask } from "./tracker.ts";
+
+const GITHUB_NO_STATES = "GitHub has no state mapping: issue states are open and closed";
 
 function labelNames(entry: Json, path: string): string[] {
     const items = array(entry.labels, `${path}.labels`);
@@ -327,6 +329,22 @@ export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
                 "--color",
                 hex,
             ]);
+        },
+
+        listStateScopes(): Promise<TrackerResult<string[]>> {
+            return Promise.resolve({ ok: true, value: [] });
+        },
+
+        readStates(): Promise<TrackerResult<TrackerState[]>> {
+            return Promise.resolve({ ok: false, error: GITHUB_NO_STATES });
+        },
+
+        writeState(): Promise<TrackerResult<void>> {
+            return Promise.resolve({ ok: false, error: GITHUB_NO_STATES });
+        },
+
+        readGitAutomation(): Promise<TrackerResult<string[]>> {
+            return Promise.resolve({ ok: true, value: [] });
         },
     };
 }

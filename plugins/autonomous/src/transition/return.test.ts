@@ -11,7 +11,7 @@ import {
     writeRecord,
 } from "../attempts/state.ts";
 import { record, tempState } from "../attempts/test-fixtures.ts";
-import type { Source } from "../config.ts";
+import type { AutonomousConfig, Source } from "../config.ts";
 import { config, task, trackers } from "../label-triage/test-fixtures.ts";
 import { READ_BACK_MISMATCH } from "../label-triage/write.ts";
 import type { Trackers } from "../label-triage/trackers/tracker.ts";
@@ -418,5 +418,124 @@ describe("Return and close reports", () => {
             config: { path: "config.json", error: "not JSON" },
         });
         expect(renderReturnText(report).split("\n")).toHaveLength(3);
+    });
+});
+
+describe("Return mode: the state follows the return", () => {
+    const BEADS_ATTEMPT: AttemptId = "beads:repo-1:proposal:1";
+
+    function mappingGrillMe(): AutonomousConfig {
+        const given = config();
+        return {
+            ...given,
+            sources: {
+                ...given.sources,
+                beads: { ...given.sources.beads, states: { "grill-me": "open" } },
+            },
+        };
+    }
+
+    function withStatuses({ calls, fakes }: Arranged, writeError?: string): Trackers {
+        return {
+            ...fakes,
+            beads: {
+                ...fakes.beads,
+                readStates: () =>
+                    Promise.resolve({
+                        ok: true,
+                        value: [
+                            { name: "open", finished: false, phase: "unstarted" },
+                            { name: "closed", finished: true, phase: null },
+                        ],
+                    }),
+                writeState: (id: string, state: string) => {
+                    calls.push(`beads:writeState:${id}:${state}`);
+                    return Promise.resolve(
+                        writeError === undefined
+                            ? { ok: true, value: undefined }
+                            : { ok: false, error: writeError },
+                    );
+                },
+            },
+        };
+    }
+
+    const returnBeads = (arranged: Arranged, writeError?: string) =>
+        runReturn(
+            BEADS_ATTEMPT,
+            {
+                config: mappingGrillMe(),
+                trackers: withStatuses(arranged, writeError),
+                state: arranged.state,
+                now: () => AT,
+            },
+            STARTED,
+        );
+
+    it("Return to the grill", async () => {
+        const arranged = await arrange(["personal", "AFK", "proposal"], {
+            id: BEADS_ATTEMPT,
+            source: "beads",
+            taskId: "repo-1",
+        });
+        const report = await returnBeads(arranged);
+        expect(report).toMatchObject({ outcome: "advance", reasons: [] });
+        expect(arranged.calls.slice(-2)).toEqual([
+            "beads:readTask:repo-1",
+            "beads:writeState:repo-1:open",
+        ]);
+        expect(await labelsOf(arranged, "beads", "repo-1")).toEqual([
+            "personal",
+            "AFK",
+            "grill-me",
+        ]);
+    });
+
+    it("a refused status is a reason of a return that still advances", async () => {
+        const arranged = await arrange(["personal", "AFK", "proposal"], {
+            id: BEADS_ATTEMPT,
+            source: "beads",
+            taskId: "repo-1",
+        });
+        const error = "bd update repo-1 --status open: exit 1: database locked";
+        const report = await returnBeads(arranged, error);
+        expect(report).toMatchObject({
+            outcome: "advance",
+            reasons: [`beads repo-1: state open of Beads directory /repo not written: ${error}`],
+        });
+        expect(exitCodeFor(report.outcome)).toBe(0);
+        expect(await labelsOf(arranged, "beads", "repo-1")).toEqual([
+            "personal",
+            "AFK",
+            "grill-me",
+        ]);
+    });
+
+    it("a return cut short writes no state", async () => {
+        const arranged = await arrange(["personal", "AFK", "proposal"], {
+            id: BEADS_ATTEMPT,
+            source: "beads",
+            taskId: "repo-1",
+        });
+        const failing = withStatuses(arranged);
+        const report = await runReturn(
+            BEADS_ATTEMPT,
+            {
+                config: mappingGrillMe(),
+                trackers: {
+                    ...failing,
+                    beads: {
+                        ...failing.beads,
+                        addLabel: () =>
+                            Promise.resolve({ ok: false, error: "bd label add: offline" }),
+                    },
+                },
+                state: arranged.state,
+                now: () => AT,
+            },
+            STARTED,
+        );
+        expect(report.outcome).toBe("not-evaluable");
+        expect(arranged.calls.some((call) => call.includes(":writeState:"))).toBe(false);
     });
 });

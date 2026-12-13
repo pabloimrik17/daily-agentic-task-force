@@ -1,0 +1,29 @@
+{
+    "data": {
+        "teams": {
+            "nodes": [
+                {
+                    "gitAutomationStates": {
+                        "nodes": [
+                            {
+                                "state": {
+                                    "name": "In Progress"
+                                }
+                            },
+                            {
+                                "state": {
+                                    "name": "In Review"
+                                }
+                            },
+                            {
+                                "state": {
+                                    "name": "Done"
+                                }
+                            }
+                        ]
+                    }
+                }
+            ]
+        }
+    }
+}

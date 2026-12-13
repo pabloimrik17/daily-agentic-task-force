@@ -670,6 +670,16 @@ the reason and what the check found. It is the only transition that goes
 backwards.
 _Avoid_: rollback, reopen, demotion
 
+**State mapping**:
+What tracker state each stage label amounts to, set by the person per Linear
+team and for the Beads directory, from the states that tracker has. Whenever
+the plugin changes a task's stage label, it then writes the state mapped to the
+new stage; an unmapped stage leaves the state as it is. The stage label leads
+and the state follows: the plugin never reads the state to decide anything, and
+a finished state is never mapped
+([ADR 0016](docs/adr/0016-the-stage-label-leads-the-tracker-state-follows.md)).
+_Avoid_: status sync, state sync
+
 ### Talking to the human
 
 **Handoff**:

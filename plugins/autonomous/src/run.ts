@@ -7,7 +7,7 @@ import {
     renderAnswersText,
     unconfiguredAnswers,
 } from "./answer-mode.ts";
-import { parseArgs, type RunArgs, USAGE } from "./args.ts";
+import { type MappingAnswer, parseArgs, type RunArgs, USAGE } from "./args.ts";
 import {
     DISCARD_SCHEMA,
     discardAttempt,
@@ -103,6 +103,12 @@ import type { SelectionExec, WorkReaderFactory } from "./select/types.ts";
 import type { SessionResolverFactory } from "./sessions/manager.ts";
 import { NAMING_TIMEOUT_MS } from "./sessions/naming.ts";
 import { sharedSessionResolver } from "./sessions/registry.ts";
+import {
+    applyStateMappings,
+    renderStateMappingsJson,
+    renderStateMappingsText,
+    unconfiguredStateMappings,
+} from "./state-mapping/mode.ts";
 import { transitionHandler } from "./transition/answer.ts";
 import {
     renderReturnJson,
@@ -225,6 +231,9 @@ function dispatch(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promis
 }
 
 function dispatchRest(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
+    if (args.stateMappings !== undefined) {
+        return runStateMappingMode(args.stateMappings, args, deps);
+    }
     if (args.qaComment !== undefined) {
         return runQaCommentMode(args.qaComment, args, deps);
     }
@@ -661,6 +670,32 @@ async function runAnswers(args: RunArgs, steps: readonly Step[], deps: MainDeps)
     ];
     const report = await applyAnswers(handlers, args.answers, ctx, startedAt);
     deps.stdout(args.json ? renderAnswersJson(report) : renderAnswersText(report));
+    return exitCodeFor(report.outcome);
+}
+
+// Like answer mode it runs no step and rewrites only the configuration file, never an attempt,
+// so it takes no run lock.
+async function runStateMappingMode(
+    answers: readonly MappingAnswer[],
+    args: RunArgs,
+    deps: MainDeps,
+): Promise<number> {
+    const startedAt = deps.now();
+    const load = modeConfig(args, deps, (path, error) =>
+        renderStateMappingsJson(unconfiguredStateMappings(path, error, startedAt)),
+    );
+    if (load === null) {
+        return exitCodeFor("not-evaluable");
+    }
+    const { config, path } = load;
+    const mappingDeps = {
+        config,
+        trackers: deps.trackers(config),
+        path,
+        home: deps.env.HOME ?? homedir(),
+    };
+    const report = await applyStateMappings(answers, mappingDeps, startedAt);
+    deps.stdout(args.json ? renderStateMappingsJson(report) : renderStateMappingsText(report));
     return exitCodeFor(report.outcome);
 }
 
