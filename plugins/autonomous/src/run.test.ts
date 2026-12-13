@@ -3642,7 +3642,12 @@ describe("main --state-mapping", () => {
         return path;
     }
 
-    function mappingDeps(path: string, states: Record<string, TrackerState[]>) {
+    function mappingDeps(
+        path: string,
+        states: Record<string, TrackerState[]>,
+        readStates: Tracker["readStates"] = (scope) =>
+            Promise.resolve({ ok: true, value: states[scope] ?? [] }),
+    ) {
         const unused = () => Promise.reject(new Error("unused"));
         const linear: Tracker = {
             source: "linear",
@@ -3657,7 +3662,7 @@ describe("main --state-mapping", () => {
             recolourLabel: unused,
             ...inertDocumentMethods,
             ...inertStateMethods,
-            readStates: (scope) => Promise.resolve({ ok: true, value: states[scope] ?? [] }),
+            readStates,
         };
         return deps([], {
             env: { AUTONOMOUS_CONFIG: path, HOME: dir },
@@ -3899,6 +3904,29 @@ describe("main --state-mapping", () => {
         expect(text).toContain('"directory": "~/repo"');
         expect(text).toMatch(/^ {4}"schema"/m);
         expect(readdirSync(dir).filter((name) => name.endsWith(".tmp"))).toEqual([]);
+    });
+
+    it("fails an answer whose scope's states cannot be read", async () => {
+        const path = configFile();
+        const before = readFileSync(path, "utf8");
+        const { d, out } = mappingDeps(path, {}, () =>
+            Promise.resolve({ ok: false, error: "linear: network down" }),
+        );
+        expect(await main(["--apply", "--state-mapping", `${DOT_ID}=proposed`], d)).toBe(3);
+        expect(readFileSync(path, "utf8")).toBe(before);
+        expect(out[0]).toContain("failed    Linear team DOT: linear: network down");
+    });
+
+    it("fails a save once a parallel edit leaves the file invalid", async () => {
+        const path = configFile();
+        const edited = readFileSync(path, "utf8").replace('"threshold": 0.95', '"threshold": 7');
+        const { d, out } = mappingDeps(path, {}, () => {
+            writeFileSync(path, edited);
+            return Promise.resolve({ ok: true, value: DOT_STATES });
+        });
+        expect(await main(["--apply", "--state-mapping", `${DOT_ID}=proposed`], d)).toBe(3);
+        expect(readFileSync(path, "utf8")).toBe(edited);
+        expect(out[0]).toContain(`failed    Linear team DOT: ${path}: `);
     });
 
     it("saves the Leave unchanged value as a mapping of no stage", async () => {
