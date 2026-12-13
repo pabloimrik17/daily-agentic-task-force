@@ -31,9 +31,7 @@ export interface BootstrapReport {
     startedAt: string;
     outcome: "advance" | "not-evaluable";
     sources: BootstrapSource[];
-    // Spec state-mapping: every Linear team and the Beads directory of an enabled source, and
-    // a question for each one without a saved mapping (design D6, D8). Absent, like the
-    // sources, when the configuration failed to load.
+    // Absent, like the sources, when the configuration failed to load.
     mappings?: MappingEntry[];
     mappingQuestions?: HandoffQuestion[];
     // Present only when the configuration failed to load, leaving no sources.
@@ -73,7 +71,7 @@ export async function bootstrapLabels(
     };
 }
 
-// Assumption A8: a scope whose states cannot be read makes its source not evaluable.
+// A scope whose states cannot be read makes its source not evaluable.
 function withStateError(entry: BootstrapSource, error: string | null): BootstrapSource {
     if (error === null) {
         return entry;

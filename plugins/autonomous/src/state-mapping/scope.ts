@@ -1,6 +1,3 @@
-// What the bootstrap and state mapping mode share about one mapping scope: the states it
-// offers, the digest of them a question carries, and the question's id (design D7).
-
 import { createHash } from "node:crypto";
 
 import type { AutonomousConfig, Source, StageMapping } from "../config.ts";
@@ -24,7 +21,7 @@ export function isMappedSource(source: string): source is MappedSource {
     return source === "linear" || source === "beads";
 }
 
-// A finished state is never offered (design D4); the tracker's order is kept.
+// A finished state is never offered; the tracker's order is kept.
 export function offeredStates(states: readonly TrackerState[]): string[] {
     return states.filter((state) => !state.finished).map((state) => state.name);
 }
@@ -79,12 +76,10 @@ export function describeMapping(mapping: StageMapping): string {
     return pairs.length === 0 ? "maps no stage" : `maps ${pairs.join(", ")}`;
 }
 
-// How a question's text and header name the scope: the team key, or Beads.
 export function scopeLabel(source: MappedSource, scope: string): string {
     return source === "beads" ? "Beads" : scope;
 }
 
-// How a report and a question name the scope to the person.
 export function scopeName(config: AutonomousConfig, source: MappedSource, scope: string): string {
     return source === "beads"
         ? `Beads directory ${config.sources.beads.directory}`

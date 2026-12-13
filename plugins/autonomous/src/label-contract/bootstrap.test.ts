@@ -988,7 +988,6 @@ describe("renderBootstrapJson", () => {
     });
 });
 
-// The phases the trackers read for these names; any other name has none.
 const PHASES: Readonly<Record<string, TrackerState["phase"]>> = {
     Todo: "unstarted",
     "In Progress": "started",

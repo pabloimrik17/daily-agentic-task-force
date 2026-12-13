@@ -1,6 +1,5 @@
-// The tracker state that follows a stage label (spec state-mapping; design D2 to D5), written once
-// the label is written and read back. The write is unconditional: the task's own state is never
-// read, before or after. A failure is a notice, never a failure of the stage change.
+// The write is unconditional: the task's own state is never read, before or after. A failure is
+// a notice, never a failure of the stage change.
 
 import type { AutonomousConfig, Source, StageMapping } from "../config.ts";
 import { isStageLabel } from "../label-contract/contract.ts";
@@ -12,7 +11,6 @@ interface Target {
     state: string;
 }
 
-// "DOT-172" → "DOT".
 const teamOf = (id: string): string => id.split("-", 1)[0] ?? id;
 
 function mappingOf(

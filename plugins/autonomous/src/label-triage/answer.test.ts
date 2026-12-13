@@ -619,7 +619,6 @@ describe("answers to triage questions: An answer removes the mark", () => {
     });
 });
 
-// Spec state-mapping: an answer that writes a stage takes its mapped state.
 describe("answers to triage questions: the state follows the stage an answer writes", () => {
     const beadsMapped = (given: Trackers, calls: string[], writeError?: string) => ({
         ...given,

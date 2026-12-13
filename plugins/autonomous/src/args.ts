@@ -16,8 +16,7 @@ export interface Answer {
     values: string[];
 }
 
-// One answer to a mapping question of the label bootstrap, or to one of its stage questions: its
-// id and the text kept, verbatim.
+// The answer text is kept verbatim.
 export interface MappingAnswer {
     id: string;
     answer: string;
@@ -599,7 +598,6 @@ const otherModes = (args: RunArgs, ...modes: ((args: RunArgs) => boolean)[]) =>
         .filter((mode) => !modes.includes(mode))
         .some((mode) => mode(args));
 
-// Every flag other than --apply and --json, for state mapping mode.
 const otherThanMapping = (args: RunArgs) =>
     [
         otherFlags(args),

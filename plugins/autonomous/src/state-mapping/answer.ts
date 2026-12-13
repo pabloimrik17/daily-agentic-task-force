@@ -1,11 +1,9 @@
-// The answers to a mapping question (spec state-mapping, "How a mapping answer reads") and to
-// its stage questions ("Customize asks one question per stage"), read against the question's
-// numbered states and rejected whole on any error.
+// Answers are read against the question's numbered states and rejected whole on any error.
 
 import type { StageMapping } from "../config.ts";
 import { isStageLabel, STAGE_ORDER, type StageLabel } from "../label-contract/contract.ts";
 
-// The values of the mapping question's options. None of them can be read as a pair.
+// None of these option values can be read as a `<stage>=` pair.
 export const PROPOSED = "proposed";
 export const CUSTOMIZE = "customize";
 export const LEAVE_UNCHANGED = "none";
@@ -78,7 +76,7 @@ function readPair(
     return read.ok ? { stage, state: read.state } : read.error;
 }
 
-// The answers to a scope's stage questions; a stage with no answer takes the proposed state.
+// A stage with no answer takes the proposed state.
 export function parseStageAnswers(
     answers: ReadonlyMap<StageLabel, string>,
     offered: readonly string[],

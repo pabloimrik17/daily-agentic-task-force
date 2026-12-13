@@ -670,8 +670,8 @@ async function runAnswers(args: RunArgs, steps: readonly Step[], deps: MainDeps)
     return exitCodeFor(report.outcome);
 }
 
-// Design D7 of map-stage-labels-to-tracker-states: like answer mode it runs no step; it
-// rewrites only the configuration file, never an attempt, so it takes no run lock.
+// Like answer mode it runs no step and rewrites only the configuration file, never an attempt,
+// so it takes no run lock.
 async function runStateMappingMode(
     answers: readonly MappingAnswer[],
     args: RunArgs,

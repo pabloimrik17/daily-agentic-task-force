@@ -4669,7 +4669,6 @@ describe("transition receipt: The transition waits for the persistence receipt, 
     });
 });
 
-// Spec state-mapping: the state follows a forward transition once its labels are read back.
 const DOT_STATES = [
     { name: "In Progress", finished: false, phase: "started" as const },
     { name: "In Review", finished: false, phase: "started" as const },
@@ -4687,7 +4686,6 @@ function mappingDot(): AutonomousConfig {
     };
 }
 
-// The Linear fake with DOT's states, logging each state write to `calls`.
 function withStates(given: Trackers, calls: string[], writeError?: string): Trackers {
     return {
         ...given,

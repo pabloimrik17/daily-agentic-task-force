@@ -60,7 +60,6 @@ interface Fake {
     calls: string[];
 }
 
-// The shared fake, its states read from `states` and its state write failing with `writeError`.
 function fake(
     source: Source,
     id: string,
@@ -243,7 +242,6 @@ describe("A failed state write keeps the stage change", () => {
             "code-review",
         );
         expect(notice).toBe(`linear DOT-172: state In Review of team DOT not written: ${error}`);
-        // One try: nothing is retried.
         expect(calls.filter((call) => call.includes(":writeState:"))).toHaveLength(1);
     });
 });
@@ -283,7 +281,6 @@ function everyStageMapped(): AutonomousConfig {
     };
 }
 
-// A Linear task that closes and keeps its comments, logging every call.
 function closable(labels: string[]): Fake {
     const { tracker: base, calls } = dot();
     const comments: string[] = [];

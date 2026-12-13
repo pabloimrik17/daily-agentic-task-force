@@ -1,5 +1,4 @@
-// The proposed mapping (spec state-mapping, "The bootstrap proposes a mapping"): made from the
-// phase and order of the scope's offered states only, never from their names.
+// Made from the phase and order of the offered states only, never from their names.
 
 import type { StageMapping } from "../config.ts";
 import { STAGE_ORDER, type StageLabel } from "../label-contract/contract.ts";

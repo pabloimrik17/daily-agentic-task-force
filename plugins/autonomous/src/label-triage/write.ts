@@ -128,8 +128,7 @@ export async function applyDerivations(
     return written;
 }
 
-// The state each applied stage write maps to (spec state-mapping, "The state follows a stage
-// change"): a record is applied only once its labels were read back, and a notice becomes its detail.
+// A record is applied only once its labels were read back; a state-write notice becomes its detail.
 export async function followStages(
     config: AutonomousConfig,
     trackers: Trackers,

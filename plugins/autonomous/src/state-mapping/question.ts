@@ -1,6 +1,5 @@
-// The mapping questions (spec state-mapping, "What a mapping question holds" and "Customize asks
-// one question per stage"), shaped like handoff questions so the command asks them with the same
-// tool (design D6). Their text is multi-line: the asking tool shows it with its line breaks.
+// Shaped like handoff questions so the command asks them with the same tool. Their text is
+// multi-line: the asking tool shows it with its line breaks.
 
 import type { StageMapping } from "../config.ts";
 import { STAGE_ORDER, type StageLabel } from "../label-contract/contract.ts";
@@ -44,7 +43,7 @@ const UNCHANGED_OPTION: HandoffOption = {
     description: "Map no stage: the state is never written, and the bootstrap does not ask again",
 };
 
-// A scope with a saved mapping, an empty one included, is not asked (design D8), nor is one
+// A scope with a saved mapping, an empty one included, is not asked, nor is one
 // that offers no state: there is nothing to map it to.
 export function withQuestions(scopes: readonly ReadScope[]): {
     entries: MappingEntry[];
@@ -95,7 +94,6 @@ function mappingQuestion(target: MappingTarget, name: string): HandoffQuestion {
     };
 }
 
-// The questions a `customize` answer leads to, in pipeline order.
 export function stageQuestions(target: MappingTarget): HandoffQuestion[] {
     return STAGE_ORDER.map((stage) => {
         const proposed = target.proposal[stage] ?? null;
@@ -137,7 +135,6 @@ function stageOptions(offered: readonly string[], proposed: string | null): Hand
     }));
 }
 
-// "DOT states: 1 Backlog · 2 Todo · 3 In Progress · 4 In Review".
 function inventory(target: MappingTarget): string {
     const numbered = target.offered.map((state, index) => `${index + 1} ${state}`).join(" · ");
     return `${scopeLabel(target.source, target.scope)} states: ${numbered === "" ? "none" : numbered}`;

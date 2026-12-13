@@ -1528,7 +1528,6 @@ describe("label triage: marks in the triage report", () => {
     });
 });
 
-// Spec state-mapping: a stage label triage writes and reads back takes its mapped state.
 describe("label triage: the state follows a stage it writes", () => {
     function mappingMon(): AutonomousConfig {
         const given = config();

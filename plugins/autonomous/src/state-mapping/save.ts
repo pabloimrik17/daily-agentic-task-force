@@ -1,6 +1,5 @@
-// Saves one scope's mapping into the configuration file (spec state-mapping, "Saving a
-// mapping keeps the rest of the file"; design D7). The file is edited as raw JSON, so
-// defaults and `~` stay as the person wrote them, and replaced only once it validates.
+// The file is edited as raw JSON, so defaults and `~` stay as the person wrote them, and is
+// replaced only once it validates.
 
 import { randomBytes } from "node:crypto";
 import { readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";

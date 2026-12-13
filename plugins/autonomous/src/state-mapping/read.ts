@@ -1,7 +1,3 @@
-// The bootstrap's read of every mapping scope (spec state-mapping, "The bootstrap reads the
-// states of each scope"): its offered states, its saved mapping and, for a Linear team with
-// one, its Git automation (design D8, D9).
-
 import type { AutonomousConfig, StageMapping } from "../config.ts";
 import type { Tracker, TrackerResult } from "../label-triage/trackers/tracker.ts";
 import { proposeMapping } from "./propose.ts";
@@ -32,7 +28,7 @@ export interface ReadScope {
     digest: string;
 }
 
-// `error` names every failed read; it makes the source not evaluable (assumption A8).
+// `error` names every failed read; it makes the source not evaluable.
 export interface MappingRead {
     scopes: ReadScope[];
     error: string | null;

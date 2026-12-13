@@ -1,6 +1,5 @@
-// State mapping mode (spec state-mapping, "State mapping mode"; design D7): saves the answers
-// to the mapping questions and runs nothing else. A `customize` answer saves nothing and
-// returns the scope's stage questions, whose answers come back together in a later run.
+// A `customize` answer saves nothing and returns the scope's stage questions, whose answers come
+// back together in a later run.
 
 import type { MappingAnswer } from "../args.ts";
 import type { AutonomousConfig, StageMapping } from "../config.ts";

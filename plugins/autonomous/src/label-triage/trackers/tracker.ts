@@ -18,8 +18,8 @@ export interface TrackerLabel {
     id?: string; // linear: the label's id, which a recolour needs; absent on github and beads
 }
 
-// Where a state stands in the work, read from the tracker's own data: what the proposed mapping
-// is made from (spec state-mapping, "The bootstrap proposes a mapping").
+// Where a state stands in the work, read from the tracker's own data; the proposed mapping is
+// made from it.
 export type StatePhase = "unstarted" | "started";
 
 export interface TrackerState {
@@ -55,7 +55,7 @@ export interface Tracker {
     createLabel(scope: string, name: string, colour: string): Promise<TrackerResult<void>>; // beads: { ok: false, error: "Beads needs no label creation: labels exist by use" }
     // Bootstrap only. Linear needs `label.id`; beads always refuses.
     recolourLabel(label: TrackerLabel, colour: string): Promise<TrackerResult<void>>;
-    // State mapping. Where states are scoped: linear the team keys, beads ["beads"], github none.
+    // Where states are scoped: linear the team keys, beads ["beads"], github none.
     listStateScopes(): Promise<TrackerResult<string[]>>;
     // The scope's states in the tracker's order, read from the scope itself, never from a task.
     // Beads ignores the scope; github refuses.

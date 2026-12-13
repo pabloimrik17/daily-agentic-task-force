@@ -421,7 +421,6 @@ describe("Return and close reports", () => {
     });
 });
 
-// Spec state-mapping: the return writes the state its directory maps grill-me to.
 describe("Return mode: the state follows the return", () => {
     const BEADS_ATTEMPT: AttemptId = "beads:repo-1:proposal:1";
 
