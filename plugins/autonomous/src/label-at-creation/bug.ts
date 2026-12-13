@@ -13,7 +13,7 @@ export interface JudgedBug {
     confidence: number;
 }
 
-// What the user named: a bug, another type, or nothing the agent has not still to judge.
+// What the user named: a bug, another type, or nothing, which leaves the agent to judge.
 type Naming = { kind: "bug" | "other"; what: string } | { kind: "judge" };
 
 // How each tracker marks a bug in the create call. Beads and GitHub have a type for it;
