@@ -304,8 +304,10 @@ text typed through "Other" edits the proposal.
   option, retry an answer, or pass an answer the user did not give or free
   text. The one exception to the free text is what the user typed through
   "Other" on a mapping question: it is passed exactly as typed.
-- When the report carries no `handoff`, or AskUserQuestion is not available,
-  take no further action: show the report and end the command. Otherwise run
-  steps 4 to 6 once; when step 5 keeps no answer, end after relaying the first
-  report. Ending means writing nothing more, for a user who typed the command; a
-  session that ran it as a step of a stage ends the command, not its turn.
+- When the report carries neither a `handoff` nor a mapping question, or
+  AskUserQuestion is not available, take no further action: show the report and
+  end the command. Otherwise, for a handoff, run steps 4 to 6 once; when step 5
+  keeps no answer, end after relaying the first report. For mapping questions,
+  follow The mapping round. Ending means writing nothing more, for a user who
+  typed the command; a session that ran it as a step of a stage ends the command,
+  not its turn.
