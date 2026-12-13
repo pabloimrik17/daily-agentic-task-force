@@ -1563,12 +1563,16 @@ describe("label triage: the state follows a stage it writes", () => {
         };
     }
 
-    const run = (calls: string[], apply: boolean, writeError?: string) =>
+    const run = (calls: string[], apply: boolean, writeError?: string, addLabelError?: string) =>
         labelTriageStep.run(
             triageContext({
                 config: mappingMon(),
                 trackers: withStates(
-                    trackers(calls, { linear: [task("linear", "MON-12", ["personal", "AFK"])] }),
+                    trackers(
+                        calls,
+                        { linear: [task("linear", "MON-12", ["personal", "AFK"])] },
+                        { linear: { addLabelError } },
+                    ),
                     calls,
                     writeError,
                 ),
@@ -1600,6 +1604,14 @@ describe("label triage: the state follows a stage it writes", () => {
         ]);
         expect(result.data.failures).toEqual([]);
         expect(labelTriageStep.render(result)).toContain(`— ${notice}`);
+    });
+
+    it("a failed stage write writes no state", async () => {
+        const calls: string[] = [];
+        const error = "linear issue update MON-12 --label proposal: exit 1: network unreachable";
+        const result = await run(calls, true, undefined, error);
+        expect(result.data.records.some((record) => record.status === "applied")).toBe(false);
+        expect(calls.some((call) => call.includes(":writeState:"))).toBe(false);
     });
 
     it("without --apply no state is written", async () => {
