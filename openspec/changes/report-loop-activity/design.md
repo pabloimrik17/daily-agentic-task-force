@@ -96,7 +96,7 @@ No deviation from the decisions above; these fill gaps they left open.
 
 ## Risks / Trade-offs
 
-- [About 8 more relay turns per start or restart: the start line and one per step.] → Accepted in the definition; later iterations add none.
+- [About 7 more relay turns per start or restart: the start line and one per step.] → Accepted in the definition; later iterations add none.
 - [A step line in its own write can be read by a `--notices` wait that then waits again during the same iteration.] → That is the goal; `--notices` already handles any number of writes.
 - [The `reconcile` count reads the attempt records once more per iteration.] → One directory read; a failed read only drops the count.
 - [Timing in tests depends on the clock.] → Durations come from `io.now()`, which tests already inject.
