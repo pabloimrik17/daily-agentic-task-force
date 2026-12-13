@@ -238,7 +238,7 @@ When the `bug` entry is to be judged and the creating agent thinks the task may 
 
 ### Requirement: Helper returns the tracker's bug mark
 
-The helper's `decide` mode SHALL print one `bug` line. It SHALL hold the tracker's mark (`--type bug` on Beads, `--type Bug` on GitHub, `--label bug` on Linear) when the user named a bug type or a `bug` label, or when the bug judgement is at or above `judgement.threshold`; and `none` when the user named another type, or no bug judgement was given.
+The helper's `decide` mode SHALL print one `bug` line, from the first input that applies. A type the user named decides first: a bug type (any case) gives the tracker's mark (`--type bug` on Beads, `--type Bug` on GitHub, `--label bug` on Linear), and any other type gives `none`. Else a named `bug` label gives the mark. Else the judgement decides: at or above `judgement.threshold` gives the mark, anything lower or no judgement gives `none`.
 
 #### Scenario: Confident bug on Beads
 
