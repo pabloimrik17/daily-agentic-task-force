@@ -1113,6 +1113,40 @@ describe("States unreadable", () => {
         expect(report.outcome).toBe("not-evaluable");
     });
 
+    it("appends a team's state error to a failed label listing", async () => {
+        const error = "linear api teams --variable key=MON: Linear CLI is not authenticated";
+        const linear = fake("linear", {
+            labelScopes: ["workspace"],
+            labels: { ok: false, error: UNAUTHENTICATED },
+            stateScopes: { ok: true, value: ["MON"] },
+            states: { MON: { ok: false, error } },
+        });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear }),
+            config({ beads: false, github: false }),
+            STARTED,
+        );
+        expect(report.sources[0]).toMatchObject({
+            evaluable: false,
+            reason: `${UNAUTHENTICATED}; ${error}`,
+        });
+    });
+
+    it("joins the state errors of two teams", async () => {
+        const dot = "linear api teams --variable key=DOT: Linear CLI is not authenticated";
+        const mon = "linear api teams --variable key=MON: Linear CLI is not authenticated";
+        const linear = fake("linear", {
+            stateScopes: { ok: true, value: ["DOT", "MON"] },
+            states: { DOT: { ok: false, error: dot }, MON: { ok: false, error: mon } },
+        });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear }),
+            config({ beads: false, github: false }),
+            STARTED,
+        );
+        expect(report.sources[0]).toMatchObject({ evaluable: false, reason: `${dot}; ${mon}` });
+    });
+
     it("reports Beads statuses that cannot be read as not evaluable, not as not applicable", async () => {
         const error = "bd statuses --json: bd CLI not found on PATH";
         const statuses = beads({
