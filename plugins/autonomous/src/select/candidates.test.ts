@@ -796,7 +796,7 @@ describe("selectCandidates: waiting for review bots", () => {
             `pr find ${BRANCH}`,
             "pr state 12",
             "pr checkRuns a1b2c3d",
-            "pr checkSuites",
+            "pr checkSuites a1b2c3d",
             "pr threads 12",
             "pr reviews 12",
         ]);

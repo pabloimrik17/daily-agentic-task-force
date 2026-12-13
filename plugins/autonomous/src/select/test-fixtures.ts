@@ -263,7 +263,7 @@ export function fakePullRequests(
         },
         checkRuns: (sha) =>
             answer(`pr checkRuns ${sha}`, failed("checkRuns", facts.checkRuns ?? [])),
-        checkSuites: () => answer("pr checkSuites", { ok: true, value: [] }),
+        checkSuites: (sha) => answer(`pr checkSuites ${sha}`, { ok: true, value: [] }),
         threads: (number) => answer(`pr threads ${number}`, failed("threads", facts.threads ?? [])),
         reviews: (number) => answer(`pr reviews ${number}`, failed("reviews", facts.reviews ?? [])),
     };
