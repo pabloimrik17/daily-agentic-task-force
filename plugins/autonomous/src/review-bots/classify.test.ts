@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import { botStates, pullRequestChecks, pushTime } from "./classify.ts";
-import { ALL_PASSED, COMMITTED_AT, CONFIG, minutesAfter, prState, run } from "./test-fixtures.ts";
+import {
+    ALL_PASSED,
+    COMMITTED_AT,
+    CONFIG,
+    HEAD,
+    minutesAfter,
+    prState,
+    run,
+} from "./test-fixtures.ts";
 
 const NOW = minutesAfter(COMMITTED_AT, 5);
 
@@ -177,6 +185,21 @@ describe("A running check run is capped", () => {
         expect(stateOf("coderabbit", withCodeRabbit(queued), state, NOW_CAP, pushedAt)).toEqual(
             capped,
         );
+    });
+
+    it("Queued with no start time: committed 90 minutes ago and pushed 5 minutes ago, with a cap of 30, CodeRabbit is reviewing with 25 minutes left", () => {
+        const queued = run("CodeRabbit", {
+            status: "queued",
+            conclusion: null,
+            startedAt: null,
+            completedAt: null,
+        });
+        const pushedAt = ago(NOW_CAP, 5);
+        const state = prState({ head: { sha: HEAD, committedAt: ago(NOW_CAP, 90) } });
+        expect(stateOf("coderabbit", withCodeRabbit(queued), state, NOW_CAP, pushedAt)).toEqual({
+            kind: "reviewing",
+            minutesLeft: 25,
+        });
     });
 
     it("New run after the cap: a run in progress for 70 minutes and a second one started 2 minutes ago, CodeRabbit is reviewing with 28 minutes left", () => {
