@@ -1082,6 +1082,7 @@ describe("state mappings", () => {
 
     it("No mapping", () => {
         const result = parseConfig(valid());
+        expect(result.ok).toBe(true);
         expect(result.ok && "states" in result.value.sources.linear).toBe(false);
         expect(result.ok && "states" in result.value.sources.beads).toBe(false);
     });
@@ -1104,6 +1105,7 @@ describe("state mappings", () => {
 
     it("ships the example with both mappings", () => {
         const parsed = parseConfig(JSON.parse(readFileSync(EXAMPLE_PATH, "utf8")));
+        expect(parsed.ok).toBe(true);
         expect(parsed.ok && parsed.value.sources.linear.states?.DOT).toBeDefined();
         expect(parsed.ok && parsed.value.sources.beads.states).toBeDefined();
     });
