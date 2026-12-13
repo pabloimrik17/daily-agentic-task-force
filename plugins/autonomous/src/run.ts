@@ -905,7 +905,23 @@ function lockedDiscard(error: string, startedAt: Date): DiscardReport {
     };
 }
 
+// In a loop, loop.notices is the record and the console a copy, so a closed reader
+// (`--loop --apply | head -1`) must not end it; any other output error still does.
+function ignoreClosedReader(error: NodeJS.ErrnoException): void {
+    if (error.code !== "EPIPE") {
+        throw error;
+    }
+}
+
+function guardLoopOutput(argv: readonly string[]): void {
+    const parsed = parseArgs(argv);
+    if (parsed.ok && looping(parsed.args)) {
+        process.stdout.on("error", ignoreClosedReader);
+    }
+}
+
 if (import.meta.main) {
+    guardLoopOutput(process.argv.slice(2));
     process.exitCode = await main(process.argv.slice(2), {
         now: () => new Date(),
         env: process.env,
