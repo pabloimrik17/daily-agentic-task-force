@@ -102,8 +102,10 @@ theirs. It is a usage error in the other modes.
 6. From here on, every turn begins when a background command ends. The person
    sees only the text you write, never a command's output, and every turn
    ends with a message, so each turn's message is fixed:
-    - When the `--notices` command ends, its output without the last line,
-      `next: <m>`, is the batch. First, before you write anything, start what
+    - When the `--notices` command ends, its output is the batch,
+      except a last line `next: <m>`, which is not part of it; output with no
+      such line, such as `loop stopped: not running`, is the batch as printed.
+      First, before you write anything, start what
       follows the batch (below). Then end the turn with a message that is the
       batch in one code block and nothing else: every line exactly as printed,
       with its indentation, and no text before or after the code block. Start
