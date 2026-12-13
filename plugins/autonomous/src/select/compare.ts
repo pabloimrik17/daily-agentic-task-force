@@ -40,7 +40,7 @@ export function buildSelectionPrompt(request: SelectionRequest): string {
         id: task.id,
         title: task.title,
         description: task.description,
-        // The bug mark is not a selection signal.
+        // Hide the `bug` label; on Beads and GitHub the bug mark is the type, not a label.
         labels: task.labels.filter((label) => label !== BUG_LABEL),
         status: task.status,
         priority: task.priority,

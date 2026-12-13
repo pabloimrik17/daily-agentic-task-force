@@ -365,7 +365,7 @@ async function readForJudgement(
             source: task.source,
             title: task.title,
             description,
-            // Triage does not read the bug mark.
+            // Hide the `bug` label; on Beads and GitHub the bug mark is the type, not a label.
             labels: task.labels.filter((label) => label !== BUG_LABEL),
             groups: candidates.get(detection) ?? [],
         });
