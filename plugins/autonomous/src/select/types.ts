@@ -20,7 +20,6 @@ export interface WorkTask extends TrackerTask {
     childCount: number | null; // children in all, closed included; null until detail reads them
     project: string | null; // Linear project name, read by detail; null elsewhere, when absent and before detail
     repository: string | null; // GitHub "owner/name", from the id; null elsewhere
-    // The tracker's own bug mark: Beads type bug, Linear label bug, GitHub issue type Bug.
     // A GitHub task is false until detail reads its issue type. Selection never reads it.
     bug: boolean;
     url?: string | null; // filled by detail; null when the tracker has none (Beads)
