@@ -307,7 +307,7 @@ describe("pull-request: The pull request of a bug task carries bug", () => {
         expect(report.outcome).toBe("advance");
     });
 
-    it("a GitHub issue read as Bug by detail gets bug, though the listing said no", async () => {
+    it("a task the detail reads as a bug gets bug, though the listing said no", async () => {
         const { run, port } = await arrange({ task: { bug: false }, detail: { bug: true } });
         const report = await run();
         expect(port.calls.at(-1)).toBe(ADD_BUG);
