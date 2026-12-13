@@ -405,6 +405,17 @@ describe("Helper returns the tracker's bug mark", () => {
         ]);
     });
 
+    it.each([
+        ["beads", undefined, "bug", "--type bug"],
+        ["github", REPO, "bug", "--type Bug"],
+    ] as const)("matches a named bug type in any case on %s", (source, repo, mark, expected) => {
+        for (const type of [mark, "Bug", "BUG"]) {
+            expect(bugLines(check(input(source, [], repo, type), configured, []))).toEqual([
+                `bug: ${expected}`,
+            ]);
+        }
+    });
+
     it("applies a judgement exactly at the threshold", () => {
         expect(bugLines(check(input("beads"), configured, [], bug(0.95)))).toEqual([
             "bug: --type bug",
