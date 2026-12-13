@@ -96,8 +96,8 @@ theirs. It is a usage error in the other modes.
 
     Then end the turn at once. Its last message is empty: write nothing after
     that call, nothing on the loop running, on the questions, or on notices to
-    come. The start line, which the next turn shows, is the person's news that
-    the loop runs.
+    come. After step 4, the start line, which the next turn shows, is the
+    person's news that the loop runs.
 
 6. From here on, every turn begins when a background command ends. The person
    sees only the text you write, never a command's output, and every turn
@@ -119,7 +119,7 @@ theirs. It is a usage error in the other modes.
       Not even that the loop's process ended: the `--notices` command still
       running brings the loop's last lines, the stop line included.
 
-    The first batches after the restart hold the start line (`▷`) and then one
+    After step 4, the first batches hold the start line (`▷`) and then one
     step line (`⋯`) per step as it starts. Later iterations bring no step
     lines. What follows a batch:
     - A line is a restart line when its text after the time starts with
