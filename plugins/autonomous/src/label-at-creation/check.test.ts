@@ -347,6 +347,15 @@ describe("Helper reports whether the task is a bug", () => {
             "bug: named (type feature)",
         ]);
     });
+
+    it("reports a named type, not the bug label, when both are named", () => {
+        expect(bugLines(prepare(input("beads", ["bug"], undefined, "task"), configured))).toEqual([
+            "bug: named (type task)",
+        ]);
+        expect(bugLines(prepare(input("github", ["bug"], REPO, "task"), configured))).toEqual([
+            "bug: named (type task)",
+        ]);
+    });
 });
 
 describe("Helper returns the tracker's bug mark", () => {
@@ -366,6 +375,15 @@ describe("Helper returns the tracker's bug mark", () => {
         expect(
             bugLines(check(input("beads", [], undefined, "feature"), configured, [], bug(0.99))),
         ).toEqual(["bug: none"]);
+    });
+
+    it("a named type wins over a bug label named beside it", () => {
+        expect(bugLines(check(input("beads", ["bug"], undefined, "task"), configured, []))).toEqual(
+            ["bug: none"],
+        );
+        expect(bugLines(check(input("github", ["bug"], REPO, "task"), configured, []))).toEqual([
+            "bug: none",
+        ]);
     });
 
     it("No judgement", () => {
