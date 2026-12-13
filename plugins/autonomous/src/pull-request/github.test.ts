@@ -5,6 +5,7 @@ import { READ_BACK_DELAYS_MS, READ_BACK_TRIES, type Wait } from "../read-back.ts
 import type { Result } from "../result.ts";
 import { gitHubPullRequests, hookedTimeoutMs } from "./github.ts";
 import checkRunsFixture from "./fixtures/check-runs.json";
+import checkSuitesFixture from "./fixtures/check-suites.json";
 import comments from "./fixtures/pr-view-comments.json";
 import qaComments from "./fixtures/pr-view-qa-comments.json";
 import ownerOrganization from "./fixtures/repo-owner-organization.json";
@@ -753,6 +754,79 @@ it("names the check-run listing in a failure and in an unparseable page", async 
     const noCount = scripted(ok({ check_runs: [] }));
     expect(errorOf(await noCount.port.checkRuns(SHA))).toContain(
         `gh api commits/${SHA}/check-runs: unparseable output: output.total_count must be a finite number`,
+    );
+});
+
+function checkSuitesEndpoint(page: number): string[] {
+    return ["api", `repos/{owner}/{repo}/commits/${SHA}/check-suites?per_page=100&page=${page}`];
+}
+
+it("lists the check suites of a commit with their creation time", async () => {
+    const { gh, port } = scripted(ok(checkSuitesFixture));
+    expect(await port.checkSuites(SHA)).toEqual({
+        ok: true,
+        value: [
+            { createdAt: "2026-11-25T20:36:10Z" },
+            { createdAt: "2026-11-25T20:36:08Z" },
+            // A suite without an app is read too.
+            { createdAt: "2026-11-25T20:36:12Z" },
+        ],
+    });
+    expect(gh).toHaveBeenCalledTimes(1);
+    expect(gh).toHaveBeenCalledWith(checkSuitesEndpoint(1));
+});
+
+it("follows every page of the check suites, 100 to a page", async () => {
+    const [first = {}] = checkSuitesFixture.check_suites;
+    const full = Array.from({ length: 100 }, () => first);
+    const { gh, port } = scripted(
+        ok({ total_count: 101, check_suites: full }),
+        ok({ total_count: 101, check_suites: [first] }),
+    );
+    const result = await port.checkSuites(SHA);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.value).toHaveLength(101);
+    expect(gh).toHaveBeenNthCalledWith(1, checkSuitesEndpoint(1));
+    expect(gh).toHaveBeenNthCalledWith(2, checkSuitesEndpoint(2));
+});
+
+it("reads an empty list of check suites", async () => {
+    const { gh, port } = scripted(ok({ total_count: 0, check_suites: [] }));
+    expect(await port.checkSuites(SHA)).toEqual({ ok: true, value: [] });
+    expect(gh).toHaveBeenCalledTimes(1);
+});
+
+it("reads a check suite with a null creation time", async () => {
+    const { port } = scripted(
+        ok({
+            total_count: 2,
+            check_suites: [
+                { app: { slug: "coderabbitai" }, created_at: null },
+                { app: { slug: "github-actions" }, created_at: "2026-11-25T20:36:08Z" },
+            ],
+        }),
+    );
+    expect(await port.checkSuites(SHA)).toMatchObject({ ok: true });
+});
+
+it("rejects a malformed check suite with its path", async () => {
+    const { port } = scripted(
+        ok({ total_count: 1, check_suites: [{ app: { slug: "x" }, created_at: 5 }] }),
+    );
+    expect(errorOf(await port.checkSuites(SHA))).toContain(
+        `gh api commits/${SHA}/check-suites: unparseable output: output.check_suites[0].created_at`,
+    );
+    expect(errorOf(await failing("gh failed: boom").checkSuites(SHA))).toBe(
+        `gh api commits/${SHA}/check-suites: gh failed: boom`,
+    );
+});
+
+it("rejects a check suite whose creation time is not a date", async () => {
+    const { port } = scripted(
+        ok({ total_count: 1, check_suites: [{ app: { slug: "x" }, created_at: "not a date" }] }),
+    );
+    expect(errorOf(await port.checkSuites(SHA))).toContain(
+        `gh api commits/${SHA}/check-suites: unparseable output: output.check_suites[0].created_at`,
     );
 });
 

@@ -14,7 +14,7 @@ import {
     thread,
 } from "./test-fixtures.ts";
 
-type Reads = Pick<PullRequests, "state" | "checkRuns" | "threads" | "reviews">;
+type Reads = Pick<PullRequests, "state" | "checkRuns" | "checkSuites" | "threads" | "reviews">;
 
 function fakePullRequests(reads: Partial<Reads>, calls: string[]): PullRequests {
     const port: Reads = {
@@ -25,6 +25,10 @@ function fakePullRequests(reads: Partial<Reads>, calls: string[]): PullRequests 
         checkRuns: (sha) => {
             calls.push(`checkRuns ${sha}`);
             return reads.checkRuns?.(sha) ?? Promise.resolve({ ok: true, value: ALL_PASSED });
+        },
+        checkSuites: (sha) => {
+            calls.push(`checkSuites ${sha}`);
+            return reads.checkSuites?.(sha) ?? Promise.resolve({ ok: true, value: [] });
         },
         threads: (number) => {
             calls.push(`threads ${number}`);
@@ -57,7 +61,13 @@ describe("readExternalReview", () => {
             calls,
         );
         const read = await readExternalReview(port, 7, CONFIG, NOW);
-        expect(calls).toEqual(["state 7", `checkRuns ${HEAD}`, "threads 7", "reviews 7"]);
+        expect(calls).toEqual([
+            "state 7",
+            `checkRuns ${HEAD}`,
+            `checkSuites ${HEAD}`,
+            "threads 7",
+            "reviews 7",
+        ]);
         expect(read.ok).toBe(true);
         if (!read.ok) {
             return;
@@ -111,6 +121,44 @@ describe("readExternalReview", () => {
             error: "cannot read the check runs of pull request #7: rate limit",
         });
     });
+
+    // Greptile has no check run 40 minutes after the head commit, with a wait of 30.
+    const withoutGreptile = ALL_PASSED.filter(({ name }) => name !== "Greptile Review");
+
+    async function greptileWith(checkSuites: Reads["checkSuites"]) {
+        const port = fakePullRequests(
+            { checkRuns: () => Promise.resolve({ ok: true, value: withoutGreptile }), checkSuites },
+            [],
+        );
+        const read = await readExternalReview(port, 7, CONFIG, NOW);
+        return read.ok ? read.value.bots.find(({ bot }) => bot === "greptile")?.state : read;
+    }
+
+    it("passes the push time read from the check suites to the bot states", async () => {
+        const suites = [
+            { createdAt: minutesAfter(COMMITTED_AT, 36).toISOString() },
+            { createdAt: minutesAfter(COMMITTED_AT, 35).toISOString() },
+        ];
+        expect(await greptileWith(() => Promise.resolve({ ok: true, value: suites }))).toEqual({
+            kind: "waiting",
+            minutesLeft: 25,
+        });
+    });
+
+    it("takes the committer time for the push time of a commit with no check suite", async () => {
+        expect(await greptileWith(() => Promise.resolve({ ok: true, value: [] }))).toEqual({
+            kind: "not-reviewing",
+            reason: "no check run in 30 minutes",
+        });
+    });
+
+    it("Check suites unreadable: fails naming the check suites", async () => {
+        const error = await greptileWith(() => Promise.resolve({ ok: false, error: "rate limit" }));
+        expect(error).toEqual({
+            ok: false,
+            error: "cannot read the check suites of pull request #7: rate limit",
+        });
+    });
 });
 
 describe("readWrapUp", () => {
@@ -126,7 +174,13 @@ describe("readWrapUp", () => {
             calls,
         );
         const read = await readWrapUp(port, 7, CONFIG, NOW);
-        expect(calls).toEqual(["state 7", `checkRuns ${HEAD}`, "threads 7", "reviews 7"]);
+        expect(calls).toEqual([
+            "state 7",
+            `checkRuns ${HEAD}`,
+            `checkSuites ${HEAD}`,
+            "threads 7",
+            "reviews 7",
+        ]);
         expect(read.ok && read.value).toMatchObject({
             number: 7,
             head: HEAD,

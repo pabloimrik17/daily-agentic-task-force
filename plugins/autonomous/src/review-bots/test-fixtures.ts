@@ -10,6 +10,7 @@ import type { ExternalReviewConfig } from "./types.ts";
 
 export const CONFIG: ExternalReviewConfig = {
     waitMinutes: 30,
+    runMinutes: 30,
     answerWaitMinutes: 10,
     rounds: 3,
     bots: [

@@ -25,7 +25,8 @@ const REVIEW = {
     },
     security: { pathPatterns: ["auth"], linePatterns: ["\\beval\\s*\\("] },
     external: {
-        waitMinutes: 30,
+        waitMinutes: 10,
+        runMinutes: 30,
         answerWaitMinutes: 10,
         rounds: 3,
         bots: [
@@ -726,16 +727,39 @@ describe("review bot settings", () => {
         const external = { bots: [coderabbit] };
         const result = parseConfig({ ...valid(), review: { ...REVIEW, external } });
         expect(result.ok && result.value.review.external).toEqual({
-            waitMinutes: 30,
+            waitMinutes: 10,
+            runMinutes: 30,
             answerWaitMinutes: 10,
             rounds: 3,
             bots: [coderabbit],
         });
         expect(result.ok && result.defaulted).toEqual([
             "review.external.waitMinutes",
+            "review.external.runMinutes",
             "review.external.answerWaitMinutes",
             "review.external.rounds",
         ]);
+    });
+
+    it("Block omitted: the waits take their defaults", () => {
+        const { external: _external, ...others } = REVIEW;
+        const result = parseConfig({ ...valid(), review: others });
+        expect(result.ok && result.value.review.external.waitMinutes).toBe(10);
+        expect(result.ok && result.value.review.external.runMinutes).toBe(30);
+    });
+
+    it("File written before runMinutes: loads with the default and lists it", () => {
+        const { runMinutes: _runMinutes, ...external } = { ...REVIEW.external, waitMinutes: 30 };
+        const result = parseConfig({ ...valid(), review: { ...REVIEW, external } });
+        expect(result.ok && result.value.review.external.waitMinutes).toBe(30);
+        expect(result.ok && result.value.review.external.runMinutes).toBe(30);
+        expect(result.ok && result.defaulted).toContain("review.external.runMinutes");
+    });
+
+    it("Invalid values: a negative runMinutes is rejected with its path", () => {
+        expect(rejected({ ...REVIEW.external, runMinutes: -1 })).toBe(
+            "$.review.external.runMinutes must be an integer >= 0",
+        );
     });
 
     it("Invalid values: a negative waitMinutes is rejected with its path", () => {

@@ -179,14 +179,18 @@ describe("Wrap-up prerequisites", () => {
     it("Launched by hand while a bot reviews: fails with a reason naming CodeRabbit, and nothing is written", async () => {
         const reviewing = [
             ...ALL_PASSED.slice(1),
-            run("CodeRabbit", { status: "in_progress", conclusion: null }),
+            run("CodeRabbit", {
+                status: "in_progress",
+                conclusion: null,
+                startedAt: new Date(NOW.getTime() - 12 * 60_000).toISOString(),
+            }),
         ];
 
         const { ready, calls } = await prerequisites({ checkRuns: reviewing });
 
         expect(ready).toEqual({
             ok: false,
-            reason: "waiting for the review bots of pull request #90: coderabbit is reviewing",
+            reason: "waiting for the review bots of pull request #90: coderabbit is reviewing, 18 minutes left",
         });
         expect(calls.filter((call) => WRITES.test(call))).toEqual([]);
     });

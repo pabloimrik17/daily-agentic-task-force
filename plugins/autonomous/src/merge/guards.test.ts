@@ -55,6 +55,7 @@ function fakePort(facts: Facts = {}) {
         ),
         state: answer("state", facts.state ?? { ok: true, value: prState() }),
         checkRuns: answer("checkRuns", facts.runs ?? { ok: true, value: ALL_PASSED }),
+        checkSuites: answer("checkSuites", { ok: true, value: [] }),
         threads: answer("threads", facts.threads ?? { ok: true, value: [] }),
     } as Partial<PullRequests> as PullRequests;
     return { calls, pullRequests };
@@ -281,6 +282,7 @@ it("the merge guards do not hold for a pull request whose base branch requires a
             }),
         state: (number, options) => adapter.state(number, options),
         checkRuns: () => Promise.resolve({ ok: true, value: ALL_PASSED }),
+        checkSuites: () => Promise.resolve({ ok: true, value: [] }),
         threads: () => Promise.resolve({ ok: true, value: [] }),
     } as Partial<PullRequests> as PullRequests;
 

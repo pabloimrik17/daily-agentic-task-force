@@ -139,6 +139,7 @@ function workPullRequests(work: Work, calls: string[]): PullRequests {
             calls.push(`pr checkRuns ${sha}`);
             return answer(work.checkRunsError, work.checkRuns ?? []);
         },
+        checkSuites: () => answer(undefined, []),
         reviews: (number) => {
             calls.push(`pr reviews ${number}`);
             return answer(undefined, []);

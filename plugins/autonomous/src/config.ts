@@ -272,7 +272,7 @@ const MERGE_KEYS = ["method", "askAgainIterations"];
 const OBSOLESCENCE_KEYS = ["fullJudgementAfterDays"];
 const MERGE_METHODS: readonly string[] = ["merge", "squash", "rebase"];
 const REVIEW_KEYS = ["tiers", "team", "security", "external"];
-const EXTERNAL_KEYS = ["waitMinutes", "answerWaitMinutes", "rounds", "bots"];
+const EXTERNAL_KEYS = ["waitMinutes", "runMinutes", "answerWaitMinutes", "rounds", "bots"];
 
 // Design D13. The filled values are validated afterwards, by the caller. `label` names the
 // block in the list of defaulted keys.
@@ -604,6 +604,7 @@ function externalConfig(entry: Json, path: string): ExternalReviewConfig {
     rejectUnknownKeys(entry, EXTERNAL_KEYS, path);
     return {
         waitMinutes: integerAtLeast(entry, "waitMinutes", path, 0),
+        runMinutes: integerAtLeast(entry, "runMinutes", path, 0),
         answerWaitMinutes: integerAtLeast(entry, "answerWaitMinutes", path, 0),
         rounds: integerAtLeast(entry, "rounds", path, 1),
         bots: botsConfig(entry.bots, `${path}.bots`),

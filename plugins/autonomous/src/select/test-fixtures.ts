@@ -179,8 +179,8 @@ const PULL_REQUEST: PullRequest = {
     title: "Build the feature",
 };
 
-// Eighteen minutes before the run: a review bot with no check run has 12 of its 30 minutes left.
-const COMMITTED = new Date(NOW.getTime() - 18 * 60_000).toISOString();
+// Eight minutes before the run: a review bot with no check run has 2 of its 10 minutes left.
+const COMMITTED = new Date(NOW.getTime() - 8 * 60_000).toISOString();
 
 export interface PullRequestFacts {
     found?: PullRequest | null | string; // what find answers; a string makes it fail with it
@@ -263,6 +263,7 @@ export function fakePullRequests(
         },
         checkRuns: (sha) =>
             answer(`pr checkRuns ${sha}`, failed("checkRuns", facts.checkRuns ?? [])),
+        checkSuites: (sha) => answer(`pr checkSuites ${sha}`, { ok: true, value: [] }),
         threads: (number) => answer(`pr threads ${number}`, failed("threads", facts.threads ?? [])),
         reviews: (number) => answer(`pr reviews ${number}`, failed("reviews", facts.reviews ?? [])),
     };

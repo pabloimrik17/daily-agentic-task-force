@@ -24,7 +24,7 @@ function settled(
 ) {
     return settledOf({
         state,
-        bots: botStates(runs, state, CONFIG, now),
+        bots: botStates(runs, state, state.head.committedAt, CONFIG, now),
         checks: pullRequestChecks(runs, CONFIG.bots),
         threads,
         answerWaitMinutes: CONFIG.answerWaitMinutes,
@@ -35,15 +35,16 @@ function settled(
 const LATER = minutesAfter(COMMITTED_AT, 40);
 
 describe("A settled pull request", () => {
-    it("Bot reviewing: with Pullfrog reviewing the pull request is not settled", () => {
+    it("Bot reviewing: with Pullfrog reviewing the pull request is not settled, and its minutes left are named", () => {
+        const startedAt = minutesAfter(COMMITTED_AT, 28).toISOString();
         const runs = ALL_PASSED.map((item) =>
             item.name === "pullfrog"
-                ? run("pullfrog", { status: "in_progress", conclusion: null })
+                ? run("pullfrog", { status: "in_progress", conclusion: null, startedAt })
                 : item,
         );
         expect(settled(runs, LATER)).toEqual({
             settled: false,
-            reasons: ["pullfrog is reviewing"],
+            reasons: ["pullfrog is reviewing, 18 minutes left"],
         });
     });
 
