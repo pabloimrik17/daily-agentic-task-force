@@ -171,6 +171,10 @@ The verification found that the spec did not state the cap of four mapping quest
 bootstrap that A22 records and the code applies. The human decided on 2026-12-13 to change the
 spec to match the code.
 
+The verification found that the proposal promised a rejection when the bootstrap reads the
+tracker, which the spec and code never did. The human decided on 2026-12-13 to reword the
+proposal to match the spec.
+
 ## Assumptions
 
 Made without a human (AFK proposal preparation); each is open to review.

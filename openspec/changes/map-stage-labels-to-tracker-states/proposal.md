@@ -22,9 +22,10 @@ plugin keep the state in step with the label from then on.
 - The label is written and read back before the state. A failed state write leaves the stage
   change applied and adds a notice naming the team (or the Beads directory) and the state.
 - A mapping that names a finished state (Linear types completed and canceled, or the
-  Duplicate state; Beads `closed` or a custom status in the `done` category) is rejected:
-  Beads `closed` when the configuration loads, the others when the bootstrap reads the
-  tracker and before each state write.
+  Duplicate state; Beads `closed` or a custom status in the `done` category) is rejected
+  when the configuration loads, if it is Beads `closed`. The bootstrap never offers a
+  finished state, and a mapped finished state is refused with a notice before each state
+  write, the stage change staying applied.
 - The label bootstrap (`--bootstrap-labels`) reads the states of every Linear team and of the
   Beads directory and, for each one without a saved mapping (four at most per run), asks one question offering the
   states the tracker has plus "leave the state unchanged". A new mode,
