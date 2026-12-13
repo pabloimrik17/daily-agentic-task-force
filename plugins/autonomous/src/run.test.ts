@@ -2947,7 +2947,7 @@ describe("main --loop", () => {
     const clock = (minutes: number) =>
         timeFormatter(localeFromEnv({}))(new Date(NOW.getTime() + minutes * 60_000));
 
-    it("logs an iteration where every kind is full and prints nothing", async () => {
+    it("logs an iteration where every kind is full, and prints its start, step and summary lines", async () => {
         const log: string[] = [];
         const stateDir = state();
         const loop = looped(2);
@@ -2967,16 +2967,22 @@ describe("main --loop", () => {
         );
         expect(await main(["--loop", "--apply"], d)).toBe(0);
         expect(log).toEqual(["reconcile", "reconcile"]);
-        expect(out).toEqual([]);
         expect(err).toEqual([]);
         const entries = read(stateDir, "loop.log").split(`autonomous run — started `).slice(1);
         expect(entries).toHaveLength(2);
         expect(entries[0]).toContain("outcome: wait");
         expect(entries[0]).toContain("every kind of slot is full: grill slots 0/0, work slots 0/0");
-        const summary = `${clock(0)} ⏸ nothing to launch: capacity: every kind of slot is full: grill slots 0/0, work slots 0/0, merge slots 0/0 · next ${clock(10)}`;
-        expect(read(stateDir, "loop.notices")).toBe(
-            `${[summary, summary, `${clock(0)} ■ loop stopped: received SIGTERM`].join("\n")}\n`,
+        expect(read(stateDir, "loop.log")).toMatch(
+            /Z ▷ loop started\n.*Z ⋯ reconcile started · 0 open attempts\n.*Z ⋯ reconcile ended: advance in 0\.0s\n/,
         );
+        const summary = `${clock(0)} ⏸ nothing to launch: capacity: every kind of slot is full: grill slots 0/0, work slots 0/0, merge slots 0/0 · next ${clock(10)}`;
+        const start = `${clock(0)} ▷ loop started · first iteration running`;
+        const steps = [`${clock(0)} ⋯ reconcile · 0 open attempts`, `${clock(0)} ⋯ capacity`];
+        const stop = `${clock(0)} ■ loop stopped: received SIGTERM`;
+        expect(read(stateDir, "loop.notices")).toBe(
+            `${[start, ...steps, summary, summary, stop].join("\n")}\n`,
+        );
+        expect(out).toEqual([start, ...steps, summary, ...steps, summary, stop]);
         expect(existsSync(join(stateDir, "loop.lock"))).toBe(false);
     });
 
@@ -3013,7 +3019,25 @@ describe("main --loop", () => {
             env: { AUTONOMOUS_STATE: stateDir },
         });
         expect(await main(["--loop", "--apply", "--json"], d)).toBe(0);
-        expect(out).toEqual([]);
+        expect(out).toEqual([
+            `${clock(0)} ▷ loop started · first iteration running`,
+            `${clock(0)} ⋯ asking`,
+            `${clock(0)} ⏸ nothing to launch · next ${clock(10)}`,
+            `${clock(0)} ⋯ asking`,
+            `${clock(0)} ⏸ nothing to launch · next ${clock(10)}`,
+            `${clock(0)} ■ loop stopped: received SIGTERM`,
+        ]);
+        const events = read(stateDir, "loop.log")
+            .split("\n")
+            .filter((line) => line.includes('"event"'))
+            .map((line) => (JSON.parse(line) as { event: string }).event);
+        expect(events).toEqual([
+            "loop-started",
+            "step-started",
+            "step-ended",
+            "step-started",
+            "step-ended",
+        ]);
         const lines = read(stateDir, "loop.log")
             .split("\n")
             .filter((line) => line.includes('"autonomous.run.v2"'));
@@ -3102,8 +3126,14 @@ describe("main --loop", () => {
         expect(await main(["--loop", "--apply"], d)).toBe(1);
         expect(err).toEqual(["autonomous loop failed: boom"]);
         expect(read(stateDir, "loop.notices")).toBe(
-            `${clock(0)} ■ loop stopped: runner error: boom\n`,
+            [
+                `${clock(0)} ▷ loop started · first iteration running`,
+                `${clock(0)} ⋯ broken`,
+                `${clock(0)} ■ loop stopped: runner error: boom`,
+                "",
+            ].join("\n"),
         );
+        expect(read(stateDir, "loop.log")).toMatch(/Z ⋯ broken ended: error in \d+\.\ds\n$/);
         expect(existsSync(join(stateDir, "loop.lock"))).toBe(false);
         expect(existsSync(join(stateDir, "run.lock"))).toBe(false);
     });
@@ -3131,6 +3161,7 @@ describe("main --loop", () => {
         expect(out[0]).toContain("[capacity] advance (code)");
         expect(out[0]).toContain("grill slots 0/1  limit from file");
         expect(out[0]).toContain("[launch] advance");
+        expect(out[0]).not.toMatch(/[▷⋯]/);
         expect(readdirSync(stateDir)).toEqual([]);
     });
 

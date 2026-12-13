@@ -1,0 +1,54 @@
+import { rmSync } from "node:fs";
+
+import { afterAll, expect, it } from "vitest";
+
+import { tempState } from "../attempts/test-fixtures.ts";
+import { type LoopIo, runLoop } from "./loop.ts";
+import { NOW, report, RUNNING } from "./test-fixtures.ts";
+
+const STATES: string[] = [];
+afterAll(() => {
+    for (const dir of STATES) {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+// A termination signal that arrives once the start line tells a reader the loop runs must find
+// the stop handlers in place (spec autonomous-loop, "Stopped by the person").
+it("installs its stop handlers before it records the start line", async () => {
+    const dir = tempState();
+    STATES.push(dir);
+    const controller = new AbortController();
+    let handlersInstalled = false;
+    const atStartLine: boolean[] = [];
+    const io: LoopIo = {
+        state: dir,
+        json: false,
+        now: () => NOW,
+        wait: () => {
+            controller.abort("received SIGTERM");
+            return Promise.resolve();
+        },
+        stopSignal: () => {
+            handlersInstalled = true;
+            return controller.signal;
+        },
+        iterate: () => Promise.resolve(report("wait", [], NOW)),
+        render: () => "report",
+        intervalMs: () => 600_000,
+        formatTime: (date) => date.toISOString().slice(11, 16),
+        stdout: (text) => {
+            if (text.includes("▷ loop started")) {
+                atStartLine.push(handlersInstalled);
+            }
+        },
+        stderr: () => undefined,
+        args: [],
+        version: RUNNING,
+        updateMinutes: () => 0,
+        updateCheck: () => Promise.reject(new Error("no update check is expected")),
+        orphanedAt: () => Promise.resolve(null),
+    };
+    await runLoop(io);
+    expect(atStartLine, "stop handlers installed when the start line was written").toEqual([true]);
+});

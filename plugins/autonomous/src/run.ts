@@ -58,6 +58,7 @@ import { loopFlags } from "./loop/loop-args.ts";
 import { type LoopIo, type LoopUpdate, runLoop } from "./loop/loop.ts";
 import { RESTART_POLL_MS, restartLoop, type RestartIo } from "./loop/restart.ts";
 import { sleep, stopOnSignals, type Wait } from "./loop/signals.ts";
+import { observeSteps } from "./loop/step-observer.ts";
 import { stopLoop } from "./loop/stop.ts";
 import { taskLoopEnd, type TaskLoopMemory, taskLoopWaitMs } from "./loop/task-loop-end.ts";
 import { loopDir, taskLoopDir } from "./loop/task-loops.ts";
@@ -457,10 +458,12 @@ async function runLoopMode(args: RunArgs, steps: readonly Step[], deps: MainDeps
         now: deps.now,
         wait: deps.wait,
         stopSignal: deps.stopSignal,
-        iterate: () => pipelineReport(iterationArgs, steps, deps),
+        iterate: (observer) =>
+            pipelineReport(iterationArgs, observeSteps(steps, observer, deps.now), deps),
         render: (report) => renderText(report, steps),
         intervalMs: () => intervalMs(args, loadConfig(deps.env)),
         formatTime: timeFormatter(localeFromEnv(deps.env)),
+        stdout: deps.stdout,
         stderr: deps.stderr,
         args: loopFlags(args),
         root: deps.copyDir,
@@ -902,7 +905,23 @@ function lockedDiscard(error: string, startedAt: Date): DiscardReport {
     };
 }
 
+// In a loop, loop.notices is the record and the console a copy, so a closed reader
+// (`--loop --apply | head -1`) must not end it; any other output error still does.
+function ignoreClosedReader(error: NodeJS.ErrnoException): void {
+    if (error.code !== "EPIPE") {
+        throw error;
+    }
+}
+
+function guardLoopOutput(argv: readonly string[]): void {
+    const parsed = parseArgs(argv);
+    if (parsed.ok && looping(parsed.args)) {
+        process.stdout.on("error", ignoreClosedReader);
+    }
+}
+
 if (import.meta.main) {
+    guardLoopOutput(process.argv.slice(2));
     process.exitCode = await main(process.argv.slice(2), {
         now: () => new Date(),
         env: process.env,

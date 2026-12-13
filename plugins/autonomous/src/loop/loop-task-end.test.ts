@@ -7,7 +7,7 @@ import { acquireLoopLock } from "../attempts/lock.ts";
 import { tempState } from "../attempts/test-fixtures.ts";
 import type { RunReport } from "../report.ts";
 import { type LoopIo, runLoop } from "./loop.ts";
-import { NOW, report, RUNNING } from "./test-fixtures.ts";
+import { afterStart, NOW, report, RUNNING } from "./test-fixtures.ts";
 import type { FormatTime } from "./time.ts";
 
 // The task loop's members of LoopIo (design D1, D6 of add-task-loop): `ended`, `waitAfter` and
@@ -60,6 +60,7 @@ function harness(
         render: (done) => `outcome: ${done.outcome}`,
         intervalMs: () => INTERVAL_MS,
         formatTime,
+        stdout: () => undefined,
         stderr: (text) => err.push(text),
         args: [],
         version: RUNNING,
@@ -72,7 +73,7 @@ function harness(
 }
 
 const notices = (dir: string) =>
-    readFileSync(join(dir, "loop.notices"), "utf8").split("\n").filter(Boolean);
+    afterStart(readFileSync(join(dir, "loop.notices"), "utf8").split("\n").filter(Boolean));
 
 // Ends on the iteration whose report is `last`.
 const endsOn =

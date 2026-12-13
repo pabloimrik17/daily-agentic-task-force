@@ -626,7 +626,8 @@ From a shell:
 bun plugins/autonomous/src/run.ts --loop --apply
 ```
 
-The loop prints nothing to standard output. It exits with 0 when stopped, 1 on
+The loop prints every notice to standard output, and a step line as each step
+of every iteration starts (see [Start and step lines](#start-and-step-lines)). It exits with 0 when stopped, 1 on
 a runner error, and 3 when another loop is alive or the copy it runs from
 declares a pending update hold; the message on standard error names that loop
 or the hold. Only one loop runs per state directory; [task loops](#the-task-loop) run beside it. A manual
@@ -765,8 +766,10 @@ A loop nobody restarts therefore ends with a stop line that says why, not with a
 ### Notices
 
 Every iteration records one summary line, whatever its outcome, and the
-detail lines of what it did, indented by two spaces. The loop records nothing
-between iterations. The summary line is:
+detail lines of what it did, indented by two spaces. Besides these, the loop
+records a start line when it starts, and a step line for each step of its first
+iteration (see [Start and step lines](#start-and-step-lines)). The summary line
+is:
 
 ```text
 <time> <symbol> <what happened> · next <time>
@@ -818,7 +821,8 @@ line:
   counted in `need you`: a person chose to leave those tasks out.
 
 A session that waits for the person produces no line. The summary line and the
-detail lines of an iteration are recorded in one write, the summary line first.
+detail lines of an iteration are recorded in one write, the summary line first;
+each start or step line is recorded in its own write.
 The lines of an update check join that write, after the others (see
 [Updating and restarting](#updating-and-restarting)).
 
@@ -837,6 +841,8 @@ that ends by itself records `<time> ■ loop stopped: <source>:<id> <why>`.
 | `■`    | The loop stopped                                                               |
 | `↻`    | An update check the person need not act on: a restart line, or a skipped check |
 | `⏭`    | The tasks that carry `no-loop`                                                 |
+| `▷`    | The loop started                                                               |
+| `⋯`    | A step of the first iteration started                                          |
 
 Every time is the hour and minute in the user's locale and time zone, in the
 locale's short format. The locale is the first of `LC_ALL`, `LC_TIME` and
@@ -846,6 +852,13 @@ process's. Lines carry no colour and no other terminal control sequence. For
 example, with locale `es-ES`:
 
 ```text
+10:37 ▷ loop started · first iteration running
+10:37 ⋯ reconcile · 4 open attempts
+10:37 ⋯ capacity
+10:37 ⋯ quota-gate
+10:37 ⋯ label-triage
+10:37 ⋯ select
+10:37 ⋯ launch 📝 proposal beads:X-12
 10:40 ▶ launched 📝 proposal beads:X-12 · 1 need you · next 10:50
   ✔ linear:DOT-98 grill-me → proposal
   ⚠ stuck beads:X-7: repository prerequisites
@@ -871,6 +884,28 @@ waits for the notices of that [task loop](#the-task-loop).
 bun plugins/autonomous/src/run.ts --notices 0
 ```
 
+### Start and step lines
+
+The loop records a start line when it starts, before its first iteration:
+`<time> ▷ loop started · first iteration running`. A loop that does not get the
+loop lock records none.
+
+While the first iteration of the process runs, each step records a line when it
+starts, in its own write, so the relay can show it while the step runs:
+`<time> ⋯ <step>`. `reconcile` adds `· <n> open attempts` (`1 open attempt`), the
+records that hold a task, only the task's own in a task loop, and no count when
+the records cannot be read. `launch` adds `<emoji> <stage> <source>:<id>` of the
+selected task. A task loop's `launch` names the task alone, because the stage is
+known only once the step reads the task. Later iterations record no step lines
+in the notices, and neither does an iteration that finds the run lock held. A
+restart starts a new process, so its first iteration records them again. The
+dry iteration (no `--apply`) and a manual run print none.
+
+The loop's standard output carries every notice, and a step line for each step
+of every iteration. The same lines are in `loop.log`, where each step also has an
+end line (see [Files](#files)). The relay reads the notices, never the standard
+output.
+
 ### Files
 
 In the state directory (`$AUTONOMOUS_STATE`, else `$XDG_STATE_HOME/autonomous`,
@@ -879,7 +914,7 @@ else `~/.local/state/autonomous`):
 | File             | Content                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `loop.lock`      | The loop's pid and start time, held from start to end                                                                                                                                                                                                                                                                                                                                                              |
-| `loop.log`       | The report of every iteration with its start time, as text or, with `--json`, JSON; the only full report                                                                                                                                                                                                                                                                                                           |
+| `loop.log`       | The start line; a start line and an end line for every step of every iteration, the end line with its outcome and duration, times in UTC; and the report of every iteration with its start time, as text or, with `--json`, JSON; the only full report                                                                                                                                                             |
 | `loop.log.1`     | The log of the previous loop; a new loop renames the log to it, so the log is bounded to two loops                                                                                                                                                                                                                                                                                                                 |
 | `loop.notices`   | The notices of the current loop, one per line; emptied when a loop starts                                                                                                                                                                                                                                                                                                                                          |
 | `loop.args.json` | The arguments the live loop was started with and the plugin directory it runs from, as `{"args": [...], "root": "<directory>"}`: the flags after `--loop`, among `--apply`, `--force`, `--json`, `--grills`, `--parallel`, `--interval` and `--session-manager`. Written when the loop takes its lock, replacing an earlier loop's; read only by `--restart-loop`. A task loop also records `--task <source>:<id>` |

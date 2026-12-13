@@ -51,6 +51,7 @@ function taskLoopIo(dir: string): LoopIo {
         render: (done) => `outcome: ${done.outcome}`,
         intervalMs: () => 600_000,
         formatTime: (date) => date.toISOString().slice(11, 16),
+        stdout: () => undefined,
         stderr: () => undefined,
         args: ["--apply", "--task", "linear:DOT-120"],
         version: RUNNING,

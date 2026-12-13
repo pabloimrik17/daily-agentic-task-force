@@ -23,7 +23,15 @@ import type { TriageQuestionsReport } from "./label-triage/questions-mode.ts";
 import type { Trackers } from "./label-triage/trackers/tracker.ts";
 import { readLoopArgs, writeLoopArgs } from "./loop/files.ts";
 import { taskLoopDir } from "./loop/task-loops.ts";
-import { attempt, DEAD, launched, launchWaited, NOW, reconciled } from "./loop/test-fixtures.ts";
+import {
+    afterStart,
+    attempt,
+    DEAD,
+    launched,
+    launchWaited,
+    NOW,
+    reconciled,
+} from "./loop/test-fixtures.ts";
 import { localeFromEnv, timeFormatter } from "./loop/time.ts";
 import type { PullRequests } from "./pull-request/port.ts";
 import type { RunReport } from "./report.ts";
@@ -182,7 +190,11 @@ function fixed(result: StepResult): Step {
 
 const loopDirOf = (stateDir: string, ref: TaskRef = REF) => taskLoopDir(stateDir, ref);
 const read = (dir: string, name: string) => readFileSync(join(dir, name), "utf8");
-const notices = (dir: string) => read(dir, "loop.notices").split("\n").filter(Boolean);
+const allNotices = (dir: string) => read(dir, "loop.notices").split("\n").filter(Boolean);
+// What the iterations record: the lines after the start line, without the first iteration's step
+// lines, which "Task loop started" reads.
+const notices = (dir: string) =>
+    afterStart(allNotices(dir)).filter((line) => !line.startsWith(`${clock(0)} ⋯ `));
 
 // The loop formats in the machine's zone and the runtime's locale, as the test does from NOW.
 const clock = (minutes: number) =>
@@ -223,7 +235,16 @@ describe("main --loop --task: starting a task loop", () => {
 
         expect(await main(["--loop", "--apply", "--task", TASK, "--interval", "5"], d)).toBe(0);
 
-        expect(out).toEqual([]);
+        const start = `${clock(0)} ▷ loop started · first iteration running`;
+        const stepLines = [
+            `${clock(0)} ⋯ reconcile · 0 open attempts`,
+            `${clock(0)} ⋯ capacity`,
+            `${clock(0)} ⋯ quota-gate`,
+            `${clock(0)} ⋯ launch ${TASK}`,
+        ];
+        const summary = `${clock(0)} ⏸ nothing to launch: launch: launch · next ${clock(5)}`;
+        const stop = `${clock(0)} ■ loop stopped: received SIGTERM`;
+        expect(out).toEqual([start, ...stepLines, summary, ...stepLines, summary, stop]);
         expect(err).toEqual([]);
         expect(log).toEqual([
             ...["reconcile", "capacity", "quota-gate", "launch"],
@@ -236,7 +257,7 @@ describe("main --loop --task: starting a task loop", () => {
         const dir = loopDirOf(stateDir);
         expect(await readLoopArgs(dir)).toEqual(["--apply", "--task", TASK, "--interval", "5"]);
         expect(read(dir, "loop.log").split("autonomous run — started ")).toHaveLength(3);
-        expect(notices(dir).at(-1)).toBe(`${clock(0)} ■ loop stopped: received SIGTERM`);
+        expect(allNotices(dir)).toEqual([start, ...stepLines, summary, summary, stop]);
         expect(existsSync(join(dir, "loop.lock"))).toBe(false);
         expect(readdirSync(stateDir)).toEqual(["task-loops"]);
     });
@@ -263,6 +284,7 @@ describe("main --loop --task: starting a task loop", () => {
         expect(err).toEqual([]);
         expect(out).toHaveLength(1);
         expect(out[0]).toContain("[launch] wait");
+        expect(out[0]).not.toMatch(/[▷⋯]/);
         expect(readdirSync(stateDir)).toEqual([]);
     });
 });
