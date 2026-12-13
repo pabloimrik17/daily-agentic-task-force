@@ -2,7 +2,15 @@
 // replaced only once it validates.
 
 import { randomBytes } from "node:crypto";
-import { readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+    accessSync,
+    constants,
+    readFileSync,
+    renameSync,
+    rmSync,
+    statSync,
+    writeFileSync,
+} from "node:fs";
 import { basename, dirname, join } from "node:path";
 
 import { parseConfig, type StageMapping } from "../config.ts";
@@ -48,8 +56,10 @@ function setMapping(
     entry.states = teams;
 }
 
-// A rename within one directory replaces the file whole, so a reader never sees half of it.
+// A rename within one directory replaces the file whole, so a reader never sees half of it. It
+// would also replace a file the process cannot write, so that is refused first.
 function replaceFile(path: string, text: string): void {
+    accessSync(path, constants.W_OK);
     const temporary = join(
         dirname(path),
         `.${basename(path)}.${randomBytes(6).toString("hex")}.tmp`,
