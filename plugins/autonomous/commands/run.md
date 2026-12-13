@@ -121,6 +121,9 @@ task that is complete.
 
 2. Relay the script's stdout and stderr verbatim, in a code block, followed by
    its exit code: 0 advance, 2 wait, 3 not evaluable, 1 usage or runner error.
+   Verbatim means every line in full, however long, the `handoff:` and
+   `mapping questions:` lines with all their JSON included: never shorten,
+   elide or summarise a line, or put a placeholder such as `[...]` in its place.
    With `--transition`, 0 means a handoff was emitted or an `AFK` task was
    moved to `implement`, `verify`, `code-review`, `qa`, `external-review`,
    `wrap-up` or `ready-to-merge`, and 3 means
@@ -241,7 +244,7 @@ below). With `--json` they are the report's `mappingQuestions` field. Without
 `mapping questions:` and a space; the rest of the line is the questions as
 JSON. They have the shape of a handoff's questions. When the report carries
 none, or AskUserQuestion is not available, end the command after relaying the
-report.
+report in full, its `mapping questions:` line included.
 
 Each scope question proposes a mapping and lists every state and stage. Its
 options are `Use this mapping`, `Customize`, `Leave unchanged` and `Later`;

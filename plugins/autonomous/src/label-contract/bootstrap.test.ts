@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import {
@@ -1395,5 +1398,18 @@ describe("Mapping section", () => {
             `  Linear team MON: offers Triage, Todo, Doing; no mapping, asked as ${monId}`,
             `mapping questions: ${JSON.stringify(report.mappingQuestions)}`,
         ]);
+    });
+
+    it("is relayed by the command in full, its mapping questions line included", () => {
+        const runMd = readFileSync(
+            join(import.meta.dirname, "../../commands/run.md"),
+            "utf8",
+        ).replaceAll(/\s+/g, " ");
+        expect(runMd).toContain(
+            "Verbatim means every line in full, however long, the `handoff:` and `mapping questions:` lines with all their JSON included: never shorten, elide or summarise a line, or put a placeholder such as `[...]` in its place.",
+        );
+        expect(runMd).toContain(
+            "end the command after relaying the report in full, its `mapping questions:` line included.",
+        );
     });
 });
