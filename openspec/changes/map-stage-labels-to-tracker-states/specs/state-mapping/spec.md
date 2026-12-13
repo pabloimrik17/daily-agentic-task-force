@@ -158,12 +158,18 @@ The label bootstrap SHALL read, for every Linear team the Linear CLI lists and f
 
 ### Requirement: The bootstrap asks for a missing mapping
 
-For each scope with no saved mapping (a Linear team without a key under `sources.linear.states`, or Beads without `states`), the bootstrap report SHALL carry one mapping question. A scope with a saved mapping, an empty one included, SHALL get no question; the person changes it in the file or removes it to be asked again.
+For each scope with no saved mapping (a Linear team without a key under `sources.linear.states`, or Beads without `states`), the bootstrap report SHALL carry one mapping question, at most four per bootstrap; the scopes left without a question are asked at a later bootstrap. A scope with a saved mapping, an empty one included, SHALL get no question; the person changes it in the file or removes it to be asked again.
 
 #### Scenario: Team without a mapping
 
 - **WHEN** the bootstrap runs and `sources.linear.states` has `DOT` but not `MON`
 - **THEN** the report carries a mapping question for `MON` and none for `DOT`
+
+#### Scenario: More than four scopes without a mapping
+
+- **WHEN** the bootstrap runs and five scopes have no saved mapping
+- **THEN** the report carries a mapping question for four of them and none for the fifth
+- **AND** a later bootstrap asks for the fifth once the other four are saved
 
 ### Requirement: The bootstrap proposes a mapping
 

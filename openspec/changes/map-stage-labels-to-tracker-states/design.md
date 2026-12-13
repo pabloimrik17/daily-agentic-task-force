@@ -167,6 +167,10 @@ one question per stage, and the states and stages shown in every question. D6 an
 revised, D11 and D12 added, tasks group 9 added. The one-round rule now has an exception for
 the mapping round (rounds of four, one run with all answers).
 
+The verification found that the spec did not state the cap of four mapping questions per
+bootstrap that A22 records and the code applies. The human decided on 2026-12-13 to change the
+spec to match the code.
+
 ## Assumptions
 
 Made without a human (AFK proposal preparation); each is open to review.

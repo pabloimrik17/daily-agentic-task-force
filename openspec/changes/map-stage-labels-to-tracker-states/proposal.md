@@ -26,7 +26,7 @@ plugin keep the state in step with the label from then on.
   Beads `closed` when the configuration loads, the others when the bootstrap reads the
   tracker and before each state write.
 - The label bootstrap (`--bootstrap-labels`) reads the states of every Linear team and of the
-  Beads directory and, for each one without a saved mapping, asks one question offering the
+  Beads directory and, for each one without a saved mapping (four at most per run), asks one question offering the
   states the tracker has plus "leave the state unchanged". A new mode,
   `--apply --state-mapping <id>=<answer>`, validates the answer and saves it in
   `config.json`.
