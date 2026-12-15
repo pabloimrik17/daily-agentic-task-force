@@ -3,10 +3,8 @@
 #   - a reason,
 #   - "Owner: pfe",
 #   - a follow-up task (name it when renewing an entry that has none).
-# The expiry field is ignoreUntil while osv-scanner is pinned at 2.7.0 and
-# effectiveUntil from 2.7.1; the Renovate PR that bumps the pin renames it.
 
 [[IgnoredVulns]]
 id = "GHSA-g3hv-75wg-m249"
-ignoreUntil = 2027-01-29
+effectiveUntil = 2027-01-29
 reason = "minimatch 10.2.6 is a dev-only transitive dependency of eslint, typescript-eslint and markdownlint-cli. The only fix is minimatch 11.0.1, outside their ^10 ranges, so no upgrade exists within them. Remove once they accept minimatch 11. Owner: pfe"
