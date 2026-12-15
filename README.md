@@ -80,11 +80,11 @@ brew install mise && mise install
 
 mise (2026.11.15 or newer) is required. It holds the security binaries the
 git hooks run: gitleaks, osv-scanner, zizmor and actionlint. It also holds
-shellcheck, which only the Workflow lint in CI uses; no git hook runs it. CI
-installs the tools it runs from mise, locked, and the `main` check runs
-`mise lock --check`, which fails on a pin without a complete lock entry. Their
-versions are pinned in `mise.toml`, with checksums in `mise.lock`, and the hooks
-call them with `mise x`.
+shellcheck, which CI uses for workflow linting. The `main` check runs
+`mise lock --check`, which fails on a pin without a complete lock entry.
+Tool versions are pinned in `mise.toml`, with checksums in `mise.lock`.
+
+The hooks check every lock platform with `mise lock --check`, run `mise install` in locked mode and resolve Gitleaks with `mise which gitleaks`. An installation or lookup failure blocks the commit or push. CI installs all pinned tools and caches only downloads keyed by OS, architecture and the hash of `mise.lock`.
 
 To scan the lockfile by hand, run:
 
@@ -104,10 +104,9 @@ The Secret scan does not read a merge commit with three or more parents: git pri
 To run it by hand as CI runs it, over the full history of `HEAD`, run:
 
 ```bash
-mise x -- gitleaks git --redact -v --no-banner --ignore-gitleaks-allow --log-opts="--remerge-diff HEAD"
+mise lock --check && mise install && gitleaks_bin="$(mise which gitleaks)" &&
+    "$gitleaks_bin" git --redact -v --no-banner --ignore-gitleaks-allow --log-opts="--remerge-diff HEAD"
 ```
-
-If you have turned mise's auto-install off, run `mise install` first; otherwise `mise x` runs whichever `gitleaks` is on your PATH.
 
 Exit 0 means no finding remains after the recorded False positives and Revoked secrets. Exit 1 means findings: each names its rule, file, line and commit, and the matched text is redacted.
 
