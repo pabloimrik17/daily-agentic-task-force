@@ -17,6 +17,7 @@ concurrency:
 jobs:
     main:
         runs-on: ubuntu-latest
+        timeout-minutes: 15
         # security-events: SARIF upload by the CVE gate.
         permissions:
             contents: read
@@ -29,6 +30,9 @@ jobs:
                   persist-credentials: false
 
             # The Secret scan stays before "CVE scan scope": that step's depth-1 fetch cuts the clone's history at the base commit.
+            - name: Require mise.lock
+              run: test -f mise.lock
+
             - name: Cache mise downloads
               uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:

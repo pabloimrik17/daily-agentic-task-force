@@ -89,10 +89,10 @@ The hooks check every lock platform with `mise lock --check`, run `mise install`
 To scan the lockfile by hand, run:
 
 ```bash
-mise x -- osv-scanner scan source -L bun.lock --config osv-scanner.toml
+mise install || exit 1
+scanner="$(mise which osv-scanner)" || exit 1
+"$scanner" scan source -L bun.lock --config osv-scanner.toml
 ```
-
-If you have turned mise's auto-install off, run `mise install` first; otherwise `mise x` runs whichever `osv-scanner` is on your PATH.
 
 Exit 0 means no advisories remain after the acceptances in `osv-scanner.toml`
 are applied. Exit 1 means advisories were found; CI decides whether they block. Any other exit is a scan error.
@@ -217,9 +217,7 @@ To fix an osv-scanner advisory, upgrade the dependency first. Suppress it only i
 `osv-scanner.toml`, with an expiry date no more than 90 days after you add it,
 a reason, `Owner: pfe` and a follow-up task. The CI gate blocks CVSS 7 and
 above, and unscored advisories unless every one is LOW or MODERATE. When the
-date passes, the advisory counts again. The field is `ignoreUntil` while
-osv-scanner is 2.7.0 and `effectiveUntil` from 2.7.1; rename it in the Renovate
-pull request for that bump.
+date passes, the advisory counts again. Use `effectiveUntil` for the expiry date.
 
 ### Repository settings
 

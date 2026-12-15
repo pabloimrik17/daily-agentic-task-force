@@ -124,8 +124,7 @@ Fix an osv-scanner advisory by upgrading first. Suppress it only in
 `osv-scanner.toml`, with an expiry no more than 90 days after adding it, a
 reason, `Owner: pfe` and a follow-up task. The CI gate blocks the merge on
 CVSS 7 and above, and on unscored advisories unless every one is LOW or
-MODERATE. The expiry field is `ignoreUntil` while osv-scanner is 2.7.0 and
-`effectiveUntil` from 2.7.1. An expired suppression counts again.
+MODERATE. Set the expiry with `effectiveUntil`. An expired suppression counts again.
 
 In CI, the `main` check runs the Secret scan over the full history of the
 checked-out commit, on every pull request and every push to `main`.
