@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.7.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.6.0...autonomous--v3.7.0) (2026-12-14)
+
+
+### Features
+
+* **autonomous:** keep the tracker state in step with the stage label (DOT-172) ([#191](https://github.com/pabloimrik17/daily-agentic-task-force/issues/191)) ([f15e739](https://github.com/pabloimrik17/daily-agentic-task-force/commit/f15e73979e19ff27de2bad4370a09747b3fbcd86))
+* **autonomous:** mark bug tasks by each tracker's own kind (DOT-226) ([#189](https://github.com/pabloimrik17/daily-agentic-task-force/issues/189)) ([a741ced](https://github.com/pabloimrik17/daily-agentic-task-force/commit/a741ced0631d31f02c17fac259b6a5a0465f00e2))
+
 ## [3.6.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.5.0...autonomous--v3.6.0) (2026-12-13)
 
 
