@@ -6,6 +6,8 @@ The 2026-12 brew cycle (beads:agentic-task-3x6d.22 and .23, closed 2026-12-09) f
 
 ## What Changes
 
+- Git hooks verify the lock and run the Gitleaks binary selected by mise. CI installs all tools and caches only downloads.
+
 - Every `jdx/mise-action` step installs mise 2026.12.5, the frozen host version, and the action moves to v5.6.0 (pinned by SHA). From v5.4.0 the action runs the mise binary it verified. Four steps: `ci.yml`, `pullfrog.yml`, `workflow-audit.yml` and `.github/actions/osv-scan/action.yml`.
 - Renovate no longer moves the CI mise version. A `renovate.json` rule disables the `jdx/mise` dependency it reads from the action's `version` input, so CI moves only with the host freeze. Open Renovate PR #136 (2026.11.8 → 2026.11.16) is superseded.
 - The `main` job of `ci.yml` runs `mise lock --check` after the install. The check is offline. It fails when a pin in `mise.toml` has no matching `mise.lock` entry on any lock platform.
