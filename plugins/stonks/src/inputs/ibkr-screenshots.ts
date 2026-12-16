@@ -25,7 +25,9 @@ export type StageResult =
 
 const ORDER_TYPES: readonly OrderType[] = ["limit", "trailing-stop", "stop", "market", "other"];
 
-class OrdersMissing extends Error {}
+class OrdersMissing extends Error {
+    override name = "OrdersMissing";
+}
 
 function nullableNumber(parent: Json, key: string, path: string): number | null {
     return parent[key] === null ? null : number(parent, key, path);
