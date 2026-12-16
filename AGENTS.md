@@ -77,9 +77,10 @@ version and no changelog — only plugins are versioned.
 
 `eslint-suppressions.json` records the hits that were already there when a rule was turned on, as a count per rule and file. One more hit in that file shows every hit of that rule there, old ones too, and `--fix` corrects none of them: look for the one you added. After fixing a recorded hit, lint fails until you run `bun run lint:eslint:prune` from the repository root and commit the file.
 
-Type-aware linting is real here: the root `tsconfig.json` uses
-`include: ["**/*.ts"]` with no exclusions for config files, so a new `.ts` file
-outside that glob fails the parser rather than being skipped quietly.
+Type-aware linting is real here: the root `tsconfig.json` includes every
+`.ts`, `.tsx`, `.mts` and `.cts` file with no exclusions for config files, so a
+new TypeScript file outside those globs fails the parser rather than being
+skipped quietly.
 
 The agent scaffolding — `openspec/`, `.agent/`, `.agents/`, `.amazonq/`,
 `.claude/`, `.codex/`, `.cursor/`, `.gemini/`, `.junie/`, `.opencode/`, `.pi/`,

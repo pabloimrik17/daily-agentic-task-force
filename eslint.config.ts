@@ -108,7 +108,7 @@ export default defineConfig(
             unicorn.configs.recommended,
         ],
         // Type-aware linting reaches the root config files too: tsconfig's
-        // `include: ["**/*.ts"]` has no exclusions.
+        // `include` (`.ts`, `.tsx`, `.mts`, `.cts`) has no exclusions.
         languageOptions: {
             parserOptions: {
                 projectService: true,
