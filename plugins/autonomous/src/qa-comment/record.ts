@@ -517,6 +517,7 @@ const SKIP_READERS: Readers = {
     reason: (parent, path) => choice(parent, "reason", path, SKIP_REASONS),
     justification: (parent, path, faults) =>
         items(parent, "justification", path, (value, at) =>
+            // eslint-disable-next-line @typescript-eslint/no-confusing-void-expression -- items() keeps the value readAs returns; T is only inferred as void
             readAs(
                 value,
                 at,

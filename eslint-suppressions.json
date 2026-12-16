@@ -1484,9 +1484,6 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 2
     },
-    "@typescript-eslint/no-meaningless-void-operator": {
-      "count": 1
-    },
     "@typescript-eslint/promise-function-async": {
       "count": 5
     },
@@ -3344,9 +3341,6 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 12
     },
-    "@typescript-eslint/no-confusing-void-expression": {
-      "count": 1
-    },
     "@typescript-eslint/no-shadow": {
       "count": 22
     },
@@ -4061,9 +4055,6 @@
       "count": 1
     },
     "unicorn/prefer-number-is-safe-integer": {
-      "count": 1
-    },
-    "unicorn/prefer-type-error": {
       "count": 1
     },
     "unicorn/try-complexity": {
@@ -6472,9 +6463,6 @@
       "count": 1
     },
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/prefer-https": {
       "count": 1
     }
   },

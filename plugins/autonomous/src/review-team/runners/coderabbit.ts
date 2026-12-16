@@ -58,7 +58,7 @@ function requiredString(entry: Numbered, key: string): string {
 function requiredLine(entry: Numbered, key: string): number {
     const value = entry.line[key];
     if (typeof value !== "number" || !Number.isInteger(value)) {
-        throw new Error(`finding on line ${entry.number} has no integer "${key}"`);
+        throw new TypeError(`finding on line ${entry.number} has no integer "${key}"`);
     }
     return value;
 }

@@ -72,6 +72,7 @@ function ticking(iterations: number, checks: LoopUpdate[], overrides: Partial<Lo
 
 const ran = (check: UpdateCheck): LoopUpdate => ({ ran: true, check });
 
+// eslint-disable-next-line @typescript-eslint/no-meaningless-void-operator -- marks the spare helper as used; its fix leaves a bare expression
 void ran;
 
 describe("runLoop with an interval longer than a day", () => {
