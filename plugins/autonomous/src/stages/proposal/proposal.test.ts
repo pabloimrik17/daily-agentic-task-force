@@ -26,7 +26,7 @@ import {
     fakeSessions,
     fakeWorkspace,
     resolverOf,
-    tempState,
+    tempState as temporaryState,
 } from "../../attempts/test-fixtures.ts";
 import type { ContextReader, TaskContext } from "../../context/types.ts";
 import type { Exec } from "../../exec.ts";
@@ -137,26 +137,32 @@ const COMMAND = "/opsx:propose";
 // 2.0 only the skill, under `.agents/skills/` and linked from `.claude/skills/`.
 type Form = "skill" | "linked skill" | "command";
 
-const FORMS: Record<Form, (repo: string) => void> = {
-    skill: (repo) => {
-        writeFileAt(join(repo, ".claude", "skills", "openspec-propose", "SKILL.md"), "Propose.");
-    },
-    "linked skill": (repo) => {
-        writeFileAt(join(repo, ".agents", "skills", "openspec-propose", "SKILL.md"), "Propose.");
-        mkdirSync(join(repo, ".claude", "skills"), { recursive: true });
-        symlinkSync(
-            join("..", "..", ".agents", "skills", "openspec-propose"),
-            join(repo, ".claude", "skills", "openspec-propose"),
+const FORMS: Record<Form, (repository_: string) => void> = {
+    skill: (repository_) => {
+        writeFileAt(
+            join(repository_, ".claude", "skills", "openspec-propose", "SKILL.md"),
+            "Propose.",
         );
     },
-    command: (repo) => {
-        writeFileAt(join(repo, ".claude", "commands", "opsx", "propose.md"), "Propose.");
+    "linked skill": (repository_) => {
+        writeFileAt(
+            join(repository_, ".agents", "skills", "openspec-propose", "SKILL.md"),
+            "Propose.",
+        );
+        mkdirSync(join(repository_, ".claude", "skills"), { recursive: true });
+        symlinkSync(
+            join("..", "..", ".agents", "skills", "openspec-propose"),
+            join(repository_, ".claude", "skills", "openspec-propose"),
+        );
+    },
+    command: (repository_) => {
+        writeFileAt(join(repository_, ".claude", "commands", "opsx", "propose.md"), "Propose.");
     },
 };
 
-function provide(repo: string, forms: readonly Form[]): void {
+function provide(repository_: string, forms: readonly Form[]): void {
     for (const form of forms) {
-        FORMS[form](repo);
+        FORMS[form](repository_);
     }
 }
 
@@ -299,9 +305,7 @@ function input(options: PromptOptions = {}): StagePromptInput {
             [CONTEXT_KEY]: JSON.stringify(context),
             [WORKFLOW_KEY]: workflow,
             [LAST_DEFINITION_KEY]: JSON.stringify(definition),
-            ...(pullRequest === undefined
-                ? {}
-                : { [PULL_REQUEST_KEY]: JSON.stringify(pullRequest) }),
+            ...(pullRequest !== undefined && { [PULL_REQUEST_KEY]: JSON.stringify(pullRequest) }),
         },
     };
 }
@@ -310,7 +314,7 @@ const prompt = (options: PromptOptions = {}) => proposalStage.prompt(input(optio
 
 // The text of one numbered section, up to the next one or the result marker.
 function section(text: string, title: string): string {
-    const start = text.search(new RegExp(`^### \\d+\\. ${title}$`, "m"));
+    const start = text.search(new RegExp(String.raw`^### \d+\. ${title}$`, "m"));
     expect(start, title).toBeGreaterThanOrEqual(0);
     const rest = text.slice(start + 1);
     const end = rest.search(/^(?:### \d+\. |## Result marker)/m);
@@ -349,7 +353,7 @@ describe("launch: a proposal unit", () => {
     let worktree: string;
 
     beforeEach(() => {
-        state = tempState();
+        state = temporaryState();
         root = mkdtempSync(join(tmpdir(), "proposal-root-"));
         mkdirSync(join(root, "dotfiles", ".git"), { recursive: true });
         mkdirSync(join(root, "dotfiles", "openspec"));

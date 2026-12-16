@@ -4,8 +4,8 @@ import { join } from "node:path";
 
 import { afterAll, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
-import { type LoopIo, runLoop } from "./loop.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
+import { runLoop, type LoopIo } from "./loop.ts";
 import type { StepObserver } from "./step-observer.ts";
 import { NOW, report, RUNNING } from "./test-fixtures.ts";
 
@@ -20,7 +20,7 @@ const clock = { now: NOW };
 const minutes = (offset: number) => new Date(NOW.getTime() + offset * 60_000);
 
 it("stamps the start line, each step line and the summary line with their own times", async () => {
-    const dir = tempState();
+    const dir = temporaryState();
     STATES.push(dir);
     const controller = new AbortController();
     const out: string[] = [];

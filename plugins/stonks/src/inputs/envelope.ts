@@ -4,7 +4,7 @@
 // `ask-login`; a result from another run is rejected naming it.
 
 import type { CollectorEnvelope } from "../domain.ts";
-import { ParseError, type Json, boolean, object, string } from "../validate.ts";
+import { boolean, object, ParseError, string, type Json } from "../validate.ts";
 
 export type ReadError = { kind: "login-wall" } | { kind: "unreadable"; message: string };
 

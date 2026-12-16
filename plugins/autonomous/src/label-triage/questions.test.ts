@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { TaskKey } from "../attempts/record.ts";
-import { type DecidedGroup, MEANINGS } from "../label-contract/contract.ts";
+import { MEANINGS, type DecidedGroup } from "../label-contract/contract.ts";
 import { detect } from "../label-contract/detect.ts";
 import { MARKED_REASON, markedRecords } from "./decide.ts";
 import { questionsFor } from "./questions.ts";
@@ -20,7 +20,7 @@ function asked(
         taskId: listed.id,
         title: listed.title,
         group,
-        labels: group === "scope" ? ["work"] : ["HITL"],
+        labels: [group === "scope" ? "work" : "HITL"],
         confidence: 0.8,
         reason: "Needs review",
         tier: "llm",
@@ -44,7 +44,7 @@ function questionsOf(listed: TrackerTask[], descriptions = new Map<TaskKey, stri
 
 function descriptionLine(description: string | null): string | undefined {
     const [question] = questionsOf([task("beads", "B-1", ["work"], { description })]);
-    return question?.question.split("\n")[2];
+    return question?.question.split("\n", 3)[2];
 }
 
 describe("label triage questions: selection and order", () => {
@@ -90,7 +90,7 @@ describe("label triage questions: selection and order", () => {
             [detect(listed, config().sources.beads)],
             new Map(),
         );
-        expect(question?.question.split("\n")[1]).toBe(
+        expect(question?.question.split("\n", 2)[1]).toBe(
             "Seen: labels [work] → no label (llm, 0.80) → invalid under the contract: no label — Needs review",
         );
         expect(question?.options.map((o) => o.description.startsWith("judged"))).toEqual([
@@ -117,7 +117,7 @@ describe("label triage questions: what the run saw", () => {
             [detect(listed, config().sources.beads), detect(other, config().sources.beads)],
             new Map(),
         );
-        expect(question?.question.split("\n")[1]).toBe(
+        expect(question?.question.split("\n", 2)[1]).toBe(
             "Seen: labels [nazaries] + written [work] → HITL (llm, 0.80) → below threshold 0.95: 0.80 — Needs review",
         );
     });
@@ -138,7 +138,7 @@ describe("label triage questions: what the run saw", () => {
             [detect(listed, config().sources.beads)],
             new Map(),
         );
-        expect(question?.question.split("\n")[1]).toBe(
+        expect(question?.question.split("\n", 2)[1]).toBe(
             "Seen: labels [nazaries, personal] → work, personal (code) → invalid under the contract: two scope labels: work, personal — conflicting evidence",
         );
     });
@@ -173,7 +173,7 @@ describe("label triage questions: the description excerpt", () => {
             [task("linear", "DOT-2", [])],
             new Map([["linear:DOT-2", "Refine\nthe plan"]]),
         );
-        expect(question?.question.split("\n")[2]).toBe("Description: Refine the plan");
+        expect(question?.question.split("\n", 3)[2]).toBe("Description: Refine the plan");
     });
 });
 
@@ -226,7 +226,7 @@ describe("label triage questions: Questions for the human, Order of triage quest
             [detect(listed, config().sources.linear)],
             new Map(),
         );
-        expect(question?.question.split("\n")[1]).toBe(
+        expect(question?.question.split("\n", 2)[1]).toBe(
             "Seen: labels [personal, proposal] → grill-me (llm, 0.99) → invalid under the contract: " +
                 "grill-me with a stage label: proposal — Unclear",
         );
@@ -254,7 +254,7 @@ describe("label triage questions: Questions for the human, Order of triage quest
             [detect(listed, rules)],
             new Map(),
         );
-        expect(question?.question.split("\n")[1]).toBe(
+        expect(question?.question.split("\n", 2)[1]).toBe(
             "Seen: labels [nazaries] → work, personal (code) → invalid under the contract: two scope labels: " +
                 "work, personal — conflicting evidence: alias nazaries; every beads task is personal",
         );
@@ -277,7 +277,7 @@ describe("label triage questions: Questions for the human, Order of triage quest
             new Map(),
         );
         expect(question?.id).toBe("label-triage:beads:X-12:autonomy");
-        expect(question?.question.split("\n")[1]).toBe(
+        expect(question?.question.split("\n", 2)[1]).toBe(
             "Seen: labels [nazaries] + written [work] → HITL (llm, 0.80) → below threshold 0.95: 0.80 — Needs review",
         );
     });
@@ -364,7 +364,7 @@ describe("label triage questions: marked tasks", () => {
             false,
             false,
         ]);
-        expect(autonomy?.question.split("\n")[1]).toBe(
+        expect(autonomy?.question.split("\n", 2)[1]).toBe(
             `Seen: labels [personal, triage-me] → no label (marked) — ${MARKED_REASON}`,
         );
         expect(autonomy?.question).not.toMatch(/\d\.\d\d/);

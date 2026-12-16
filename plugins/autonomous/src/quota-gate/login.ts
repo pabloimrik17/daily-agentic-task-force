@@ -21,10 +21,9 @@ function unreadable(detail: string): LoginRead {
 }
 
 function loginOf(status: Record<string, unknown>): LoginRead {
-    if (!boolean(status, "loggedIn", "$")) {
-        return { ok: false, error: `Claude Code has no login: ${COMMAND} reports loggedIn false` };
-    }
-    return emailOf(status);
+    return boolean(status, "loggedIn", "$")
+        ? emailOf(status)
+        : { ok: false, error: `Claude Code has no login: ${COMMAND} reports loggedIn false` };
 }
 
 function emailOf(status: Record<string, unknown>): LoginRead {

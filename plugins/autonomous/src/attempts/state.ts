@@ -15,18 +15,21 @@ import {
     array,
     boolean,
     choice,
-    type Json,
     number,
     object,
     ParseError,
     rejectUnknownKeys,
     string,
     stringArray,
+    type Json,
 } from "../validate.ts";
 import {
     ATTEMPT_NUMBER,
     ATTEMPT_SCHEMA,
     ATTEMPT_STATES,
+    attemptId,
+    isSource,
+    parseAttemptId,
     type AttemptId,
     type AttemptObservation,
     type AttemptRecord,
@@ -34,9 +37,6 @@ import {
     type AttemptState,
     type AttemptTask,
     type AttemptWorkspace,
-    attemptId,
-    isSource,
-    parseAttemptId,
     type TaskRef,
 } from "./record.ts";
 
@@ -313,7 +313,7 @@ export function parseRecord(input: unknown): AttemptRecord {
 }
 
 function messageOf(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
+    return Error.isError(error) ? error.message : String(error);
 }
 
 // An Error whose message names the file, for unreadable, non-JSON or non-matching content.
@@ -411,32 +411,32 @@ async function subdirectories(dir: string): Promise<string[]> {
     return entries.filter((entry) => entry.isDirectory()).map((entry) => join(dir, entry.name));
 }
 
-async function below(dirs: readonly string[]): Promise<string[]> {
-    return (await Promise.all(dirs.map(subdirectories))).flat();
+async function below(directories: readonly string[]): Promise<string[]> {
+    return (await Promise.all(directories.map(subdirectories))).flat();
 }
 
 // `<source>/<task id>/<stage>/<n>` of one source, with the stage named anything.
-async function attemptDirsOf(source: string, idLevels: number): Promise<string[]> {
-    let dirs = [source];
+async function attemptDirectoriesOf(source: string, idLevels: number): Promise<string[]> {
+    let directories = [source];
     for (let level = 0; level < idLevels + 1; level++) {
-        dirs = await below(dirs);
+        directories = await below(directories);
     }
-    return (await below(dirs)).filter((dir) => ATTEMPT_NUMBER.test(basename(dir)));
+    return (await below(directories)).filter((dir) => ATTEMPT_NUMBER.test(basename(dir)));
 }
 
-async function attemptDirs(root: string): Promise<string[]> {
+async function attemptDirectories(root: string): Promise<string[]> {
     const found = (await subdirectories(root)).map(async (dir) => {
         const source = basename(dir);
-        return isSource(source) ? attemptDirsOf(dir, TASK_ID_LEVELS[source]) : [];
+        return isSource(source) ? attemptDirectoriesOf(dir, TASK_ID_LEVELS[source]) : [];
     });
     return (await Promise.all(found)).flat();
 }
 
 // Only the entry at the top of an attempt's directory, whatever its file type; nothing below.
 async function recordFiles(root: string): Promise<string[]> {
-    const dirs = await attemptDirs(root);
+    const directories = await attemptDirectories(root);
     const listed = await Promise.all(
-        dirs.map(async (dir) =>
+        directories.map(async (dir) =>
             (await entriesOf(dir)).some(isRecordEntry) ? [recordPath(dir)] : [],
         ),
     );

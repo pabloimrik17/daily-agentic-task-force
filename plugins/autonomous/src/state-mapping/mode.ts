@@ -12,12 +12,12 @@ import { renderQuestionsLine, stageQuestions } from "./question.ts";
 import { saveMapping } from "./save.ts";
 import {
     describeMapping,
-    type MappingId,
     offeredStates,
     parseMappingId,
     scopeName,
     STATE_MAPPING,
     stateDigest,
+    type MappingId,
 } from "./scope.ts";
 
 const STATE_MAPPING_SCHEMA = "autonomous.state-mapping.v1";
@@ -69,7 +69,7 @@ type ScopeRead =
 
 export async function applyStateMappings(
     answers: readonly MappingAnswer[],
-    deps: StateMappingDeps,
+    dependencies: StateMappingDeps,
     startedAt: Date,
 ): Promise<StateMappingReport> {
     const records: MappingRecord[] = [];
@@ -84,8 +84,8 @@ export async function applyStateMappings(
         const { target } = scope;
         const mixed = target !== null && scope.answer === null && answered.has(scopeKey(target));
         const result = mixed
-            ? applied(mixedRecord(scope.id, target, deps))
-            : await applyScope(scope, deps);
+            ? applied(mixedRecord(scope.id, target, dependencies))
+            : await applyScope(scope, dependencies);
         records.push(result.record);
         questions.push(...result.questions);
     }
@@ -94,9 +94,9 @@ export async function applyStateMappings(
         schema: STATE_MAPPING_SCHEMA,
         startedAt: startedAt.toISOString(),
         outcome: done ? "advance" : "not-evaluable",
-        file: deps.path,
+        file: dependencies.path,
         answers: records,
-        ...(questions.length === 0 ? {} : { mappingQuestions: questions }),
+        ...(questions.length > 0 && { mappingQuestions: questions }),
     };
 }
 
@@ -133,10 +133,12 @@ function byScope(answers: readonly MappingAnswer[]): ScopeAnswers[] {
             stages: new Map(),
         };
         found.stages.set(target.stage, answer);
-        if (!staged.has(scopeId)) {
-            staged.set(scopeId, found);
-            scopes.push(found);
+        if (staged.has(scopeId)) {
+            continue;
         }
+
+        staged.set(scopeId, found);
+        scopes.push(found);
     }
     return scopes;
 }
@@ -145,29 +147,33 @@ const scopeKey = (target: MappingId): string => `${target.source}:${target.scope
 
 // Stage answers come only after `customize`, so given beside the scope's own answer they are a
 // mistake: the scope's answer is applied, they are not.
-function mixedRecord(id: string, target: MappingId, deps: StateMappingDeps): MappingRecord {
+function mixedRecord(id: string, target: MappingId, dependencies: StateMappingDeps): MappingRecord {
     return {
         id,
-        scope: scopeName(deps.config, target.source, target.scope),
+        scope: scopeName(dependencies.config, target.source, target.scope),
         status: "rejected",
         mapping: null,
         reason: "stage answers given with an answer to the scope's own question; only that answer is applied",
     };
 }
 
-async function applyScope(answers: ScopeAnswers, deps: StateMappingDeps): Promise<Applied> {
+async function applyScope(answers: ScopeAnswers, dependencies: StateMappingDeps): Promise<Applied> {
     const { id, target } = answers;
     if (target === null) {
         const reason = `not a state mapping id (${STATE_MAPPING}:<source>:<scope>:<digest>[:<stage>])`;
         return applied({ id, scope: null, status: "rejected", mapping: null, reason });
     }
-    const base = { id, scope: scopeName(deps.config, target.source, target.scope), mapping: null };
-    const read = await readScope(target, deps, base.scope);
+    const base = {
+        id,
+        scope: scopeName(dependencies.config, target.source, target.scope),
+        mapping: null,
+    };
+    const read = await readScope(target, dependencies, base.scope);
     if (!read.ok) {
         return applied({ ...base, status: read.status, reason: read.reason });
     }
     if (answers.answer === null) {
-        return applyStages(answers.stages, base, target, read, deps);
+        return applyStages(answers.stages, base, target, read, dependencies);
     }
     const parsed = parseMappingAnswer(answers.answer, read.offered, read.proposal);
     if (!parsed.ok) {
@@ -185,7 +191,7 @@ async function applyScope(answers: ScopeAnswers, deps: StateMappingDeps): Promis
         const reason = `customize: ${questions.length} stage questions follow`;
         return { record: { ...base, status: "asked", reason }, questions };
     }
-    return applied(save(base, target, parsed.mapping, null, deps));
+    return applied(save(base, target, parsed.mapping, null, dependencies));
 }
 
 function applyStages(
@@ -193,7 +199,7 @@ function applyStages(
     base: { id: string; scope: string; mapping: null },
     target: MappingId,
     read: { offered: string[]; proposal: StageMapping },
-    deps: StateMappingDeps,
+    dependencies: StateMappingDeps,
 ): Applied {
     const parsed = parseStageAnswers(answers, read.offered, read.proposal);
     if (!parsed.ok) {
@@ -203,17 +209,17 @@ function applyStages(
         parsed.unanswered.length === 0
             ? null
             : `unanswered, so as proposed: ${parsed.unanswered.join(", ")}`;
-    return applied(save(base, target, parsed.mapping, note, deps));
+    return applied(save(base, target, parsed.mapping, note, dependencies));
 }
 
 // The states are read again: the digest rejects an answer to states that changed since, and
 // the proposal is computed again from them.
 async function readScope(
     target: MappingId,
-    deps: StateMappingDeps,
+    dependencies: StateMappingDeps,
     name: string,
 ): Promise<ScopeRead> {
-    const states = await deps.trackers[target.source].readStates(target.scope);
+    const states = await dependencies.trackers[target.source].readStates(target.scope);
     if (!states.ok) {
         return { ok: false, status: "failed", reason: states.error };
     }
@@ -235,9 +241,9 @@ function save(
     target: MappingId,
     mapping: StageMapping,
     note: string | null,
-    deps: StateMappingDeps,
+    dependencies: StateMappingDeps,
 ): MappingRecord {
-    const saved = saveMapping(deps.path, target, mapping, deps.home);
+    const saved = saveMapping(dependencies.path, target, mapping, dependencies.home);
     return saved.ok
         ? { ...base, status: "saved", mapping, reason: note }
         : { ...base, status: "failed", mapping: null, reason: saved.error };

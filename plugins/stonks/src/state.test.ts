@@ -15,12 +15,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
     activePath,
     beginRun,
-    ensureDir,
     endRun,
+    ensureDir,
     handoffPath,
     previousPath,
-    reauthOfferedPath,
     readActiveRun,
+    reauthOfferedPath,
     resolveStateDir,
     runDir,
     stagedPath,
@@ -146,6 +146,8 @@ describe("endRun", () => {
         beginRun({ stateDir, mode: "full", now: t0 });
         endRun(stateDir);
         expect(readActiveRun({ stateDir, now: t0 })).toBeNull();
-        expect(() => endRun(stateDir)).not.toThrow();
+        expect(() => {
+            endRun(stateDir);
+        }).not.toThrow();
     });
 });

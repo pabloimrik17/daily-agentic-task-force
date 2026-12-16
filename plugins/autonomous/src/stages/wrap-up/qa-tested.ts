@@ -38,10 +38,9 @@ function qaComment(
     const marker = parseQaMarker(body);
     const stage = parseAttemptId(marker?.attempt ?? "")?.stage;
     const commit = TESTED.exec(body)?.[1];
-    if (marker === null || stage === undefined || !stages.has(stage) || commit === undefined) {
-        return null;
-    }
-    return { comment: url, attempt: marker.attempt, skip: SKIP_TITLE.test(body), commit };
+    return marker === null || stage === undefined || !stages.has(stage) || commit === undefined
+        ? null
+        : { comment: url, attempt: marker.attempt, skip: SKIP_TITLE.test(body), commit };
 }
 
 function lastQaComment(

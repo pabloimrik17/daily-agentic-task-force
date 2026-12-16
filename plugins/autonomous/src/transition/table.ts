@@ -2,9 +2,9 @@
 
 import type { TaskRef } from "../attempts/record.ts";
 import {
-    type AutonomyLabel,
     GROUPS,
     isAutonomyLabel,
+    type AutonomyLabel,
     type StageLabel,
 } from "../label-contract/contract.ts";
 import { isMergeAnswer } from "../merge/value.ts";

@@ -13,7 +13,9 @@ let root: string;
 let repository: string;
 let path: string;
 
-const git = (...args: string[]) => gitSync(["-C", repository, ...args]);
+const git = (...args: string[]) => {
+    gitSync(["-C", repository, ...args]);
+};
 const branches = () => isolatedGit(["-C", repository, "branch", "--list", "feature/done"]);
 
 beforeEach(() => {

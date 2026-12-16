@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { acquireLoopLock } from "../attempts/lock.ts";
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { RunReport } from "../report.ts";
-import { type LoopIo, runLoop } from "./loop.ts";
+import { runLoop, type LoopIo } from "./loop.ts";
 import { afterStart, NOW, report, RUNNING } from "./test-fixtures.ts";
 import type { FormatTime } from "./time.ts";
 
@@ -21,7 +21,7 @@ afterAll(() => {
 });
 
 function state(): string {
-    const dir = tempState();
+    const dir = temporaryState();
     STATES.push(dir);
     return dir;
 }

@@ -8,8 +8,8 @@ import { temporaryDirectories } from "../stages/test-fixtures.ts";
 import { parseDiff } from "./anchor.ts";
 import { digestOf } from "./receipt.ts";
 import {
-    type PlannotatorAccess,
     updateWalkthrough,
+    type PlannotatorAccess,
     type WalkthroughInput,
     type WalkthroughNote,
 } from "./walkthrough.ts";
@@ -19,7 +19,7 @@ const DRAFT_PATCH = readFileSync(join(FIXTURES, "draft.patch"), "utf8");
 const FINAL_PATCH = readFileSync(join(FIXTURES, "final.patch"), "utf8");
 const DRAFT_TEXT = readFileSync(join(FIXTURES, "draft.json"), "utf8");
 const PULL_REQUEST = "https://github.com/acme/uploads/pull/7";
-const FILES = ["walkthrough.json", "walkthrough.patch", "walkthrough.md"];
+const FILES = new Set(["walkthrough.json", "walkthrough.patch", "walkthrough.md"]);
 
 interface GuideNote {
     lineStart: number;
@@ -83,7 +83,7 @@ function writeDraft(text: string = DRAFT_TEXT): void {
 
 const draft = () => JSON.parse(DRAFT_TEXT) as Guide;
 const guide = () => JSON.parse(readFileSync(join(dir, "walkthrough.json"), "utf8")) as Guide;
-const walkthroughFiles = () => readdirSync(dir).filter((name) => FILES.includes(name));
+const walkthroughFiles = () => readdirSync(dir).filter((name) => FILES.has(name));
 const subcommands = () => calls.map((args) => args[1]);
 
 beforeEach(() => {

@@ -10,7 +10,7 @@ import { ATTEMPT_SCHEMA, type AttemptId, type AttemptRecord } from "../attempts/
 import { fakeSessions, fakeWorkspace, resolverOf } from "../attempts/test-fixtures.ts";
 import { emptyContext } from "../context/shared.ts";
 import type { ContextReader } from "../context/types.ts";
-import { type Exec, toExecResult } from "../exec.ts";
+import { toExecResult, type Exec } from "../exec.ts";
 import type { AutonomyLabel } from "../label-contract/contract.ts";
 import { config, trackers } from "../label-triage/test-fixtures.ts";
 import type {
@@ -61,11 +61,13 @@ export const isolatedGit: Exec = (args, input) =>
                 resolve(toExecResult("git", GIT_TIMEOUT_MS, error, stdout, stderr));
             },
         );
-        if (input !== undefined) {
-            // As execCommand: an exit before the input is drained is reported by the callback.
-            child.stdin?.on("error", () => {});
-            child.stdin?.end(input);
+        if (input === undefined) {
+            return;
         }
+
+        // As execCommand: an exit before the input is drained is reported by the callback.
+        child.stdin?.on("error", () => {});
+        child.stdin?.end(input);
     });
 
 // A stage environment whose readers reject: a stage that ignores them never notices, and a test
@@ -113,9 +115,9 @@ export function unlagged(
 
 // The temporary directories a test makes, all removed by `removeAll` after it.
 export interface TemporaryDirectories {
-    make(name: string): string;
-    track(directory: string): string;
-    removeAll(): Promise<void>;
+    make: (name: string) => string;
+    track: (directory: string) => string;
+    removeAll: () => Promise<void>;
 }
 
 export function temporaryDirectories(prefix: string): TemporaryDirectories {
@@ -403,7 +405,7 @@ export function selectedLaunch(setup: SelectedLaunch): RunContext {
 
 // The text of one numbered prompt section, up to the next one or the result marker.
 export function promptSection(text: string, title: string): string {
-    const start = text.search(new RegExp(`^### \\d+\\. ${title}$`, "m"));
+    const start = text.search(new RegExp(String.raw`^### \d+\. ${title}$`, "m"));
     expect(start, title).toBeGreaterThanOrEqual(0);
     const rest = text.slice(start + 1);
     return rest.slice(0, rest.search(/^(?:### \d+\. |## Result marker)/m));
@@ -414,7 +416,7 @@ export function inOrder(text: string, needles: readonly string[]): boolean {
     let from = 0;
     for (const needle of needles) {
         const at = text.indexOf(needle, from);
-        if (at < 0) {
+        if (at === -1) {
             return false;
         }
         from = at + needle.length;

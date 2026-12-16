@@ -7,11 +7,11 @@ import type { HandoffOption, HandoffQuestion } from "../runner.ts";
 import { CUSTOMIZE, LEAVE_UNCHANGED, PROPOSED } from "./answer.ts";
 import type { MappingEntry, ReadScope } from "./read.ts";
 import {
-    type MappedSource,
     mappingId,
     scopeLabel,
-    STATE_MAPPING,
     stageQuestionId,
+    STATE_MAPPING,
+    type MappedSource,
 } from "./scope.ts";
 
 const MAX_HEADER = 12;

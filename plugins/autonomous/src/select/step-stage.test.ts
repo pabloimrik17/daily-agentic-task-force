@@ -17,12 +17,12 @@ import { selectStep } from "./step.ts";
 import {
     fakeChezmoi,
     fakePullRequests,
-    locatedReader,
     fakeSelection,
-    selectContext,
-    workTask,
     holdPrerequisites,
+    locatedReader,
+    selectContext,
     selectWorkspace,
+    workTask,
     type SelectWorkspace,
 } from "./test-fixtures.ts";
 

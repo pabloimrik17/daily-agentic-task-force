@@ -2,9 +2,9 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { type AttemptId, attemptId, type AttemptRecord, type TaskRef } from "../attempts/record.ts";
+import { attemptId, type AttemptId, type AttemptRecord, type TaskRef } from "../attempts/record.ts";
 import { attemptDir, receiptPath, writeJsonAtomic, writeRecord } from "../attempts/state.ts";
-import { record, tempState } from "../attempts/test-fixtures.ts";
+import { record, tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { ExecResult } from "../exec.ts";
 import type { CheckRun, PullRequests, ReviewThread } from "../pull-request/port.ts";
 import {
@@ -153,7 +153,7 @@ export async function stateWithWorkspace(
     task: TaskRef,
     overrides: Partial<AttemptRecord> = {},
 ): Promise<{ state: string; workspace: string }> {
-    const state = tempState();
+    const state = temporaryState();
     const workspace = mkdtempSync(join(tmpdir(), "autonomous-workspace-"));
     const id = `${task.source}:${task.id}:implement:1` as const;
     await writeRecord(
@@ -279,7 +279,7 @@ export async function stateInReview(
             findingsDigest: published,
             walkthroughDigest: null,
             publishedAt: "2026-11-01T09:00:00.000Z",
-            ...(quiet ? { quiet: true as const } : {}),
+            ...(quiet && { quiet: true as const }),
         });
     }
     await writeComment(dir, attempt, { ...reviewed, stage });

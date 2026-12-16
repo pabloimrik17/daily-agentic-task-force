@@ -9,6 +9,7 @@
 
 import { renderQaMarker } from "./marker.ts";
 import {
+    sameCommit,
     type FileEvidence,
     type QaEvidence,
     type QaMock,
@@ -16,7 +17,6 @@ import {
     type QaReplays,
     type QaScenario,
     type QaSkip,
-    sameCommit,
     type SkipReason,
     type Verdict,
 } from "./record.ts";
@@ -76,10 +76,12 @@ export function qaAttachments(record: QaRecord): QaAttachment[] {
     const found: QaAttachment[] = [];
     for (const scenario of record.scenarios) {
         for (const evidence of scenario.evidence.filter(isFile)) {
-            if (!seen.has(evidence.path)) {
-                seen.add(evidence.path);
-                found.push({ path: evidence.path, scenario: scenario.id, kind: evidence.kind });
+            if (seen.has(evidence.path)) {
+                continue;
             }
+
+            seen.add(evidence.path);
+            found.push({ path: evidence.path, scenario: scenario.id, kind: evidence.kind });
         }
     }
     return found;
@@ -97,15 +99,17 @@ function code(text: string): string {
 // pipe that would end a table cell and the angle brackets of markup escaped.
 function altText(text: string): string {
     return text
-        .replace(/\s+/gu, " ")
+        .replaceAll(/\s+/gu, " ")
         .trim()
-        .replace(/[\\[\]|<>]/gu, (mark) => `\\${mark}`);
+        .replaceAll(/[\\[\]|<>]/gu, (mark) => `\\${mark}`);
 }
 
 // The destination gh reads as the path it attaches: bare, or in angle brackets when the path holds
 // whitespace, which ends a bare one, or a parenthesis or an angle bracket, which can unbalance it.
 export function destinationOf(path: string): string {
-    return /[\s()<>]/u.test(path) ? `<${path.replace(/[\\<>]/gu, (mark) => `\\${mark}`)}>` : path;
+    return /[\s()<>]/u.test(path)
+        ? `<${path.replaceAll(/[\\<>]/gu, (mark) => `\\${mark}`)}>`
+        : path;
 }
 
 function image(alt: string, path: string): string {
@@ -113,7 +117,7 @@ function image(alt: string, path: string): string {
 }
 
 function cell(text: string): string {
-    return text.replace(/\s+/gu, " ").replace(/\|/gu, "\\|");
+    return text.replaceAll(/\s+/gu, " ").replaceAll("|", "\\|");
 }
 
 function attemptNumber(attempt: string): string {

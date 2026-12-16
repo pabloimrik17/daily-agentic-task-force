@@ -3,7 +3,7 @@
 
 import { dirname } from "node:path";
 
-import { type TaskKey, taskKey } from "../../attempts/record.ts";
+import { taskKey, type TaskKey } from "../../attempts/record.ts";
 import { definitionPath, logbookEntryPath, stageSummaryPath } from "../../attempts/state.ts";
 import { MAX_WORDS } from "../../logbook/body.ts";
 import { DEFINITION_HEADING } from "../../persist/splice.ts";

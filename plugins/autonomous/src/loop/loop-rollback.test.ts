@@ -3,9 +3,9 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { UpdateCheck } from "../update/types.ts";
-import { type LoopIo, type LoopUpdate, runLoop } from "./loop.ts";
+import { runLoop, type LoopIo, type LoopUpdate } from "./loop.ts";
 import { afterStart, NOW, report, RUNNING, updateResult } from "./test-fixtures.ts";
 
 const STATES: string[] = [];
@@ -25,7 +25,7 @@ const notices = (dir: string) =>
 // to stop in the wait after `iterations` iterations. The checks answer in turn, the last
 // one again once they run out.
 function ticking(iterations: number, checks: LoopUpdate[], overrides: Partial<LoopIo> = {}) {
-    const dir = tempState();
+    const dir = temporaryState();
     STATES.push(dir);
     const controller = new AbortController();
     const clock = { now: NOW };

@@ -4,7 +4,7 @@
 import type { Tier } from "../review-team/types.ts";
 import type { SkippedReviewer } from "../review-team/types.ts";
 import { renderMarker } from "./markers.ts";
-import { type Published, stageName, type ThreadState } from "./outcome.ts";
+import { stageName, type Published, type ThreadState } from "./outcome.ts";
 import type { RecordEntry } from "./record.ts";
 
 function opening(entry: RecordEntry, published: Published): string {
@@ -96,7 +96,7 @@ export function firstComment(attempt: string, entry: RecordEntry, published: Pub
         kind: entry.kind,
         attempt,
         finding: entry.id,
-        ...(published.for === undefined ? {} : { for: published.for }),
+        ...(published.for !== undefined && { for: published.for }),
     });
     const decided = entry.decision === undefined ? "" : `\n${decisionMarker(attempt, entry)}`;
     return `${comment(entry, published)}\n${marker}${decided}`;
@@ -166,12 +166,12 @@ export function reviewBody(summary: ReviewSummary): string {
 const OPENING = /^(?:issue|suggestion|question)(?: \(blocking\))?: (.+)$/u;
 
 export function titleOf(firstCommentBody: string): string | null {
-    const [first = ""] = firstCommentBody.split("\n");
+    const [first = ""] = firstCommentBody.split("\n", 1);
     return OPENING.exec(first.trimEnd())?.[1] ?? null;
 }
 
 export function normalisedTitle(title: string): string {
-    return title.replace(/\s+/gu, "").toLowerCase();
+    return title.replaceAll(/\s+/gu, "").toLowerCase();
 }
 
 export function sameTitle(left: string, right: string): boolean {

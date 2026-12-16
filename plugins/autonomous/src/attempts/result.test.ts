@@ -3,8 +3,8 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, expect, it } from "vitest";
 
-import { RESULT_SCHEMA, readMarker } from "./result.ts";
-import { tempState } from "./test-fixtures.ts";
+import { readMarker, RESULT_SCHEMA } from "./result.ts";
+import { tempState as temporaryState } from "./test-fixtures.ts";
 
 const ID = "linear:DOT-109:test:2";
 
@@ -12,7 +12,7 @@ let dir: string;
 let file: string;
 
 beforeEach(() => {
-    dir = tempState();
+    dir = temporaryState();
     file = join(dir, "result.json");
 });
 

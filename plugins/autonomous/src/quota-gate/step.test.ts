@@ -98,7 +98,7 @@ describe("quota gate decision: wait", () => {
         const result = await gate(
             limits({
                 [ACCOUNT]: provider({
-                    session: resource(40, 3_600, 18_000, 40),
+                    session: resource(40, 3600, 18_000, 40),
                     weekly: weekly(30),
                 }),
             }),
@@ -215,7 +215,7 @@ describe("quota gate decision: not evaluable from a window", () => {
     });
 
     it.each([
-        ["limit = 0", resource(0, 7_200, 18_000, 0)],
+        ["limit = 0", resource(0, 7200, 18_000, 0)],
         ["used = -5", session(-5)],
         ["windowSeconds = 0", { ...session(20), windowSeconds: 0 }],
     ])("is not evaluable when a window is invalid (%s)", async (invalid, s) => {

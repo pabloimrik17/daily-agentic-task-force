@@ -6,7 +6,7 @@ type Read = { ok: true; value: number } | { ok: false; error: string };
 
 function reads(...results: Read[]): () => Promise<Read> {
     const queue = [...results];
-    return () => Promise.resolve(queue.length > 1 ? (queue.shift() as Read) : (queue[0] as Read));
+    return () => Promise.resolve(queue.length > 1 ? queue.shift()! : queue[0]!);
 }
 
 const value = (n: number): Read => ({ ok: true, value: n });

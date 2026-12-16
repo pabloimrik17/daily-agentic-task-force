@@ -10,7 +10,6 @@ import {
     array,
     boolean,
     choice,
-    type Json,
     number,
     object,
     optional,
@@ -18,32 +17,33 @@ import {
     rejectUnknownKeys,
     string,
     stringArray,
+    type Json,
 } from "../validate.ts";
 import { deriveSeverity, SEVERITY_TABLES } from "./severity.ts";
 import {
+    FINDING_SCHEMA,
+    REPORT_SCHEMA,
+    REVIEWER_IDS,
+    SEVERITIES,
+    TIERS,
     type Doubt,
     type DroppedEntry,
     type Engine,
     type Finding,
-    FINDING_SCHEMA,
     type Location,
     type Measure,
     type RawDoubt,
     type RawFinding,
     type RawItem,
     type Report,
-    REPORT_SCHEMA,
     type Reporter,
     type ReviewerFile,
     type ReviewerId,
-    REVIEWER_IDS,
     type ReviewerOutcome,
-    SEVERITIES,
     type SecurityMatch,
     type Subject,
     type Tier,
     type TierChoice,
-    TIERS,
     type WalkthroughGuide,
 } from "./types.ts";
 
@@ -84,7 +84,7 @@ export function integerAtLeast(parent: Json, key: string, path: string, minimum:
     return value;
 }
 
-const UNSAFE_PATH: ReadonlyArray<(value: string) => boolean> = [
+const UNSAFE_PATH: readonly ((value: string) => boolean)[] = [
     (value) => value.startsWith("/") || /^[a-z]:/i.test(value),
     (value) => value.includes("\\"),
     (value) => value.split("/").includes(".."),
@@ -110,8 +110,8 @@ function field<T>(read: Reader<T>): (parent: Json, key: string, path: string) =>
     return (parent, key, path) => read(parent[key], `${path}.${key}`);
 }
 
-function withOptional<K extends string, V>(key: K, value: V | undefined): { [P in K]?: V } {
-    return (value === undefined ? {} : { [key]: value }) as { [P in K]?: V };
+function withOptional<K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> {
+    return (value === undefined ? {} : { [key]: value }) as Partial<Record<K, V>>;
 }
 
 const SCOPES = ["line", "file", "change"] as const;

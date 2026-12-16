@@ -10,14 +10,14 @@ import type {
 } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
 import {
-    type BotStatus,
     botStates,
-    type PullRequestChecks,
     pullRequestChecks,
     pushTime,
+    type BotStatus,
+    type PullRequestChecks,
 } from "./classify.ts";
 import { buildReport, type ExternalReviewReport } from "./report.ts";
-import { type Settled, settledOf } from "./settled.ts";
+import { settledOf, type Settled } from "./settled.ts";
 import type { ExternalReviewConfig } from "./types.ts";
 import { buildWrapUpReport, type WrapUpInput, type WrapUpReport } from "./wrap-up-report.ts";
 

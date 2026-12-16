@@ -414,10 +414,9 @@ function readAttemptFlag(
         return { ok: false, error: `${flag} given more than once` };
     }
     const parsed = parseAttemptId(value);
-    if (parsed === null) {
-        return { ok: false, error: `${flag} ${value} must be an attempt id ${ATTEMPT_ID_SHAPE}` };
-    }
-    return { ok: true, id: parsed.id };
+    return parsed === null
+        ? { ok: false, error: `${flag} ${value} must be an attempt id ${ATTEMPT_ID_SHAPE}` }
+        : { ok: true, id: parsed.id };
 }
 
 function readAcceptHold(args: RunArgs, value: string | undefined): string | null {
@@ -428,7 +427,7 @@ function readAcceptHold(args: RunArgs, value: string | undefined): string | null
         return "--accept-hold given more than once";
     }
     const ids = value.split(",");
-    if (ids.some((id) => id === "")) {
+    if (ids.includes("")) {
         return `--accept-hold ${value} has an empty id`;
     }
     args.acceptHold = ids;
@@ -788,8 +787,7 @@ function parseAnswer(
         return { ok: false, error: `--answer ${raw} has an empty id` };
     }
     const values = raw.slice(equals + 1).split(",");
-    if (values.some((value) => value === "")) {
-        return { ok: false, error: `--answer ${id} has an empty value` };
-    }
-    return { ok: true, answer: { id, values } };
+    return values.includes("")
+        ? { ok: false, error: `--answer ${id} has an empty value` }
+        : { ok: true, answer: { id, values } };
 }

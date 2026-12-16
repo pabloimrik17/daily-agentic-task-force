@@ -5,7 +5,7 @@ import { readdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { RunArgs } from "../args.ts";
 import { readLoopLock } from "../attempts/lock.ts";
-import { parseTaskRef, type TaskKey, type TaskRef, taskKey } from "../attempts/record.ts";
+import { parseTaskRef, taskKey, type TaskKey, type TaskRef } from "../attempts/record.ts";
 import { execCommand } from "../exec.ts";
 import { loopArgsMissing, readLoopArgs } from "./files.ts";
 
@@ -52,7 +52,7 @@ function isMissing(error: unknown): boolean {
     return (error as NodeJS.ErrnoException | null)?.code === "ENOENT";
 }
 
-async function listDirs(root: string): Promise<string[]> {
+async function listDirectories(root: string): Promise<string[]> {
     try {
         const entries = await readdir(root, { withFileTypes: true });
         return entries
@@ -96,7 +96,7 @@ type Seen = { live: LiveTaskLoop } | { unreadable: string } | null;
 function elapsedMs(etime: string): number {
     const match = /^(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$/.exec(etime.trim());
     if (match === null) {
-        return Number.NaN;
+        return NaN;
     }
     const [, days = "0", hours = "0", minutes, seconds] = match;
     const total = ((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60;
@@ -108,7 +108,7 @@ function elapsedMs(etime: string): number {
 async function reusedPid(pid: number, startedAt: string): Promise<boolean> {
     const now = Date.now();
     const result = await ps(["-o", "etime=", "-p", String(pid)]);
-    const start = now - (result.ok ? elapsedMs(result.stdout) : Number.NaN);
+    const start = now - (result.ok ? elapsedMs(result.stdout) : NaN);
     return start > Date.parse(startedAt) + PID_START_SLACK_MS;
 }
 
@@ -125,10 +125,9 @@ async function look(dir: string): Promise<Seen> {
         return null;
     }
     const task = await followedTask(dir);
-    if (task === null) {
-        return { unreadable: `${dir}: the recorded arguments name no task` };
-    }
-    return { live: { task: taskKey(task.source, task.id), dir, pid: lock.pid } };
+    return task === null
+        ? { unreadable: `${dir}: the recorded arguments name no task` }
+        : { live: { task: taskKey(task.source, task.id), dir, pid: lock.pid } };
 }
 
 // A lock or arguments file that exists but cannot be read (EACCES, EISDIR) is unreadable.
@@ -136,7 +135,7 @@ async function lookSafely(dir: string): Promise<Seen> {
     try {
         return await look(dir);
     } catch (error) {
-        return { unreadable: `${dir}: ${error instanceof Error ? error.message : String(error)}` };
+        return { unreadable: `${dir}: ${Error.isError(error) ? error.message : String(error)}` };
     }
 }
 
@@ -144,14 +143,14 @@ async function lookSafely(dir: string): Promise<Seen> {
 // unreadable one is listed and excludes nothing.
 export async function liveTaskLoops(state: string): Promise<TaskLoops> {
     const found: TaskLoops = { live: [], unreadable: [] };
-    let dirs: string[];
+    let directories: string[];
     try {
-        dirs = await listDirs(join(state, TASK_LOOPS));
+        directories = await listDirectories(join(state, TASK_LOOPS));
     } catch (error) {
-        found.unreadable.push(error instanceof Error ? error.message : String(error));
+        found.unreadable.push(Error.isError(error) ? error.message : String(error));
         return found;
     }
-    for (const dir of dirs) {
+    for (const dir of directories) {
         const seen = await lookSafely(dir);
         if (seen !== null && "live" in seen) {
             found.live.push(seen.live);

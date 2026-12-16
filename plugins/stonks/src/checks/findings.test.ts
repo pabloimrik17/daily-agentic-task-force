@@ -4,7 +4,6 @@ import type { ActiveOrder, CheckId, Entry, Estado, IbkrRead, Position } from "..
 import { normaliseTicker, samePrice, sameQuantity } from "../ticker.ts";
 import {
     AFFECTS_WATCHLIST,
-    SEVERITY_OF,
     entriesByTicker,
     finding,
     formatPercent,
@@ -14,6 +13,7 @@ import {
     heldTickers,
     ibkrTickers,
     liveOrders,
+    SEVERITY_OF,
     sheetPosition,
 } from "./findings.ts";
 

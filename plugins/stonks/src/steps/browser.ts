@@ -4,7 +4,7 @@
 
 import { actionSource, collectorSource, type SourceResult } from "../browser/index.ts";
 import { openRun } from "./shared.ts";
-import { type Step, type StepOutput, type StepTable, UsageError } from "./types.ts";
+import { UsageError, type Step, type StepOutput, type StepTable } from "./types.ts";
 import { rowMenuRefusal } from "./watchlist.ts";
 
 const HOW =
@@ -26,10 +26,9 @@ const collector: Step = (ctx, args) => {
         throw new UsageError("collector takes one collector name");
     }
     const opened = openRun(ctx);
-    if (!opened.ok) {
-        return Promise.resolve(opened.output);
-    }
-    return Promise.resolve(printed(collectorSource(name, opened.scope.run.runId)));
+    return Promise.resolve(
+        opened.ok ? printed(collectorSource(name, opened.scope.run.runId)) : opened.output,
+    );
 };
 
 const action: Step = (ctx, args) => {

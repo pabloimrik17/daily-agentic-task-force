@@ -10,7 +10,7 @@ import {
     writeJsonAtomic,
     writeRecord,
 } from "../attempts/state.ts";
-import { record, tempState } from "../attempts/test-fixtures.ts";
+import { record, tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { AutonomousConfig, Source } from "../config.ts";
 import { config, task, trackers } from "../label-triage/test-fixtures.ts";
 import { READ_BACK_MISMATCH } from "../label-triage/write.ts";
@@ -55,7 +55,7 @@ interface Options {
 }
 
 async function arrange(labels: string[], options: Options = {}): Promise<Arranged> {
-    const state = tempState();
+    const state = temporaryState();
     STATES.push(state);
     const { id = ATTEMPT, source = "linear", taskId = "DOT-121" } = options;
     const stage = id.split(":").at(-2) as AttemptRecord["stage"];

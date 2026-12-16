@@ -3,10 +3,10 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { RunReport } from "../report.ts";
 import type { SelectData } from "../select/types.ts";
-import { type LoopIo, runLoop } from "./loop.ts";
+import { runLoop, type LoopIo } from "./loop.ts";
 import { afterStart, NOW, report, RUNNING, selected, updateResult } from "./test-fixtures.ts";
 
 const STATES: string[] = [];
@@ -24,7 +24,7 @@ const withNoLoop = (noLoop: NoLoop): RunReport =>
 
 // One loop process from a checkout: its first update check is due and is skipped.
 async function notices(...reports: RunReport[]): Promise<string[]> {
-    const dir = tempState();
+    const dir = temporaryState();
     STATES.push(dir);
     const controller = new AbortController();
     let count = 0;

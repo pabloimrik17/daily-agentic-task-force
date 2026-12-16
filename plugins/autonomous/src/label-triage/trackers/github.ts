@@ -5,7 +5,7 @@
 
 import type { GithubConfig } from "../../config.ts";
 import type { Exec } from "../../exec.ts";
-import { array, type Json, object, ParseError, string } from "../../validate.ts";
+import { array, object, ParseError, string, type Json } from "../../validate.ts";
 import { commentBodies, run, runJson } from "./cli-json.ts";
 import type { Tracker, TrackerLabel, TrackerResult, TrackerState, TrackerTask } from "./tracker.ts";
 
@@ -19,7 +19,7 @@ function labelNames(entry: Json, path: string): string[] {
     });
 }
 
-export function listedIssue(repo: string, entry: Json, path: string): TrackerTask {
+export function listedIssue(repository: string, entry: Json, path: string): TrackerTask {
     const number = entry.number;
     if (typeof number !== "number" || !Number.isFinite(number)) {
         throw new ParseError(`${path}.number must be a finite number`);
@@ -27,7 +27,7 @@ export function listedIssue(repo: string, entry: Json, path: string): TrackerTas
     const status = string(entry, "state", path);
     return {
         source: "github",
-        id: `${repo}#${number}`,
+        id: `${repository}#${number}`,
         title: string(entry, "title", path),
         description: string(entry, "body", path),
         labels: labelNames(entry, path),
@@ -37,17 +37,17 @@ export function listedIssue(repo: string, entry: Json, path: string): TrackerTas
     };
 }
 
-function parseTasks(repo: string): (value: unknown) => TrackerTask[] {
+function parseTasks(repository: string): (value: unknown) => TrackerTask[] {
     return (value) => {
         const items = array(value, "$");
         return items.map((item, index) =>
-            listedIssue(repo, object(item, `$[${index}]`), `$[${index}]`),
+            listedIssue(repository, object(item, `$[${index}]`), `$[${index}]`),
         );
     };
 }
 
-function parseTask(repo: string): (value: unknown) => TrackerTask {
-    return (value) => listedIssue(repo, object(value, "$"), "$");
+function parseTask(repository: string): (value: unknown) => TrackerTask {
+    return (value) => listedIssue(repository, object(value, "$"), "$");
 }
 
 function parseComments(value: unknown): string[] {
@@ -55,16 +55,20 @@ function parseComments(value: unknown): string[] {
     return commentBodies(items, "$.comments", { body: "body", createdAt: "createdAt" });
 }
 
-function labelEntry(repo: string, entry: Json, path: string): TrackerLabel {
+function labelEntry(repository: string, entry: Json, path: string): TrackerLabel {
     const color = string(entry, "color", path);
-    return { scope: repo, name: string(entry, "name", path), colour: `#${color.toLowerCase()}` };
+    return {
+        scope: repository,
+        name: string(entry, "name", path),
+        colour: `#${color.toLowerCase()}`,
+    };
 }
 
-function parseLabels(repo: string): (value: unknown) => TrackerLabel[] {
+function parseLabels(repository: string): (value: unknown) => TrackerLabel[] {
     return (value) => {
         const items = array(value, "$");
         return items.map((item, index) =>
-            labelEntry(repo, object(item, `$[${index}]`), `$[${index}]`),
+            labelEntry(repository, object(item, `$[${index}]`), `$[${index}]`),
         );
     };
 }
@@ -78,12 +82,11 @@ function parseTaskId(id: string): { ok: true; repo: string; number: string } | {
     if (hash === -1) {
         return { ok: false };
     }
-    const repo = id.slice(0, hash);
+    const repository = id.slice(0, hash);
     const number = id.slice(hash + 1);
-    if (repo === "" || number === "" || !/^\d+$/.test(number)) {
-        return { ok: false };
-    }
-    return { ok: true, repo, number };
+    return repository === "" || number === "" || !/^\d+$/.test(number)
+        ? { ok: false }
+        : { ok: true, repo: repository, number };
 }
 
 function editLabel(
@@ -110,13 +113,12 @@ function editLabel(
 
 function onIssue<T>(
     id: string,
-    act: (repo: string, number: string) => Promise<TrackerResult<T>>,
+    act: (repository: string, number: string) => Promise<TrackerResult<T>>,
 ): Promise<TrackerResult<T>> {
     const parsedId = parseTaskId(id);
-    if (!parsedId.ok) {
-        return Promise.resolve({ ok: false, error: `${id} is not a valid GitHub task id` });
-    }
-    return act(parsedId.repo, parsedId.number);
+    return parsedId.ok
+        ? act(parsedId.repo, parsedId.number)
+        : Promise.resolve({ ok: false, error: `${id} is not a valid GitHub task id` });
 }
 
 export const LIST_FIELDS = "number,title,body,labels,updatedAt,state";
@@ -143,8 +145,8 @@ export async function listIssues(
     filter: readonly string[],
 ): Promise<TrackerResult<TrackerTask[]>> {
     const tasks: TrackerTask[] = [];
-    for (const repo of repos) {
-        const command = `gh issue list --repo ${repo} ${filter.join(" ")} --json ${LIST_FIELDS}`;
+    for (const repository of repos) {
+        const command = `gh issue list --repo ${repository} ${filter.join(" ")} --json ${LIST_FIELDS}`;
         const result = withinListCap(
             command,
             await runJson(
@@ -154,14 +156,14 @@ export async function listIssues(
                     "issue",
                     "list",
                     "--repo",
-                    repo,
+                    repository,
                     ...filter,
                     "--limit",
                     LIST_LIMIT,
                     "--json",
                     LIST_FIELDS,
                 ],
-                parseTasks(repo),
+                parseTasks(repository),
             ),
         );
         if (!result.ok) {
@@ -180,9 +182,8 @@ export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
         labelScopes: repos,
         createsLabels: true,
 
-        listTasks(): Promise<TrackerResult<TrackerTask[]>> {
-            return listIssues(exec, repos, ["--state", "open"]);
-        },
+        listTasks: (): Promise<TrackerResult<TrackerTask[]>> =>
+            listIssues(exec, repos, ["--state", "open"]),
 
         readTask(id: string): Promise<TrackerResult<TrackerTask>> {
             const parsedId = parseTaskId(id);
@@ -198,87 +199,80 @@ export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
             );
         },
 
-        addLabel(id: string, label: string): Promise<TrackerResult<void>> {
-            return editLabel(exec, id, "--add-label", label);
-        },
+        addLabel: (id: string, label: string): Promise<TrackerResult<void>> =>
+            editLabel(exec, id, "--add-label", label),
 
-        removeLabel(id: string, label: string): Promise<TrackerResult<void>> {
-            return editLabel(exec, id, "--remove-label", label);
-        },
+        removeLabel: (id: string, label: string): Promise<TrackerResult<void>> =>
+            editLabel(exec, id, "--remove-label", label),
 
         // `gh issue close` on a closed issue only says so and exits 0.
-        closeTask(id: string): Promise<TrackerResult<void>> {
-            return onIssue(id, (repo, number) =>
-                run(exec, `gh issue close ${number} --repo ${repo} --reason completed`, [
+        closeTask: (id: string): Promise<TrackerResult<void>> =>
+            onIssue(id, (repository, number) =>
+                run(exec, `gh issue close ${number} --repo ${repository} --reason completed`, [
                     "issue",
                     "close",
                     number,
                     "--repo",
-                    repo,
+                    repository,
                     "--reason",
                     "completed",
                 ]),
-            );
-        },
+            ),
 
         // `gh issue close` on a closed issue only says so and exits 0.
-        cancelTask(id: string, _reason: string): Promise<TrackerResult<void>> {
-            return onIssue(id, (repo, number) =>
-                run(exec, `gh issue close ${number} --repo ${repo} --reason "not planned"`, [
+        cancelTask: (id: string, _reason: string): Promise<TrackerResult<void>> =>
+            onIssue(id, (repository, number) =>
+                run(exec, `gh issue close ${number} --repo ${repository} --reason "not planned"`, [
                     "issue",
                     "close",
                     number,
                     "--repo",
-                    repo,
+                    repository,
                     "--reason",
                     "not planned",
                 ]),
-            );
-        },
+            ),
 
-        updateDescription(id: string, file: string): Promise<TrackerResult<void>> {
-            return onIssue(id, (repo, number) =>
-                run(exec, `gh issue edit ${number} --repo ${repo} --body-file ${file}`, [
+        updateDescription: (id: string, file: string): Promise<TrackerResult<void>> =>
+            onIssue(id, (repository, number) =>
+                run(exec, `gh issue edit ${number} --repo ${repository} --body-file ${file}`, [
                     "issue",
                     "edit",
                     number,
                     "--repo",
-                    repo,
+                    repository,
                     "--body-file",
                     file,
                 ]),
-            );
-        },
+            ),
 
-        addComment(id: string, file: string): Promise<TrackerResult<void>> {
-            return onIssue(id, (repo, number) =>
-                run(exec, `gh issue comment ${number} --repo ${repo} --body-file ${file}`, [
+        addComment: (id: string, file: string): Promise<TrackerResult<void>> =>
+            onIssue(id, (repository, number) =>
+                run(exec, `gh issue comment ${number} --repo ${repository} --body-file ${file}`, [
                     "issue",
                     "comment",
                     number,
                     "--repo",
-                    repo,
+                    repository,
                     "--body-file",
                     file,
                 ]),
-            );
-        },
+            ),
 
-        readComments(id: string): Promise<TrackerResult<string[]>> {
-            return onIssue(id, (repo, number) =>
+        readComments: (id: string): Promise<TrackerResult<string[]>> =>
+            onIssue(id, (repository, number) =>
                 runJson(
                     exec,
-                    `gh issue view ${number} --repo ${repo} --json comments`,
-                    ["issue", "view", number, "--repo", repo, "--json", "comments"],
+                    `gh issue view ${number} --repo ${repository} --json comments`,
+                    ["issue", "view", number, "--repo", repository, "--json", "comments"],
                     parseComments,
                 ),
-            );
-        },
+            ),
 
         async listLabels(): Promise<TrackerResult<TrackerLabel[]>> {
             const labels: TrackerLabel[] = [];
-            for (const repo of repos) {
-                const command = `gh label list --repo ${repo} --json name,color`;
+            for (const repository of repos) {
+                const command = `gh label list --repo ${repository} --json name,color`;
                 const result = withinListCap(
                     command,
                     await runJson(
@@ -288,13 +282,13 @@ export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
                             "label",
                             "list",
                             "--repo",
-                            repo,
+                            repository,
                             "--json",
                             "name,color",
                             "--limit",
                             LIST_LIMIT,
                         ],
-                        parseLabels(repo),
+                        parseLabels(repository),
                     ),
                 );
                 if (!result.ok) {
@@ -331,20 +325,16 @@ export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
             ]);
         },
 
-        listStateScopes(): Promise<TrackerResult<string[]>> {
-            return Promise.resolve({ ok: true, value: [] });
-        },
+        listStateScopes: (): Promise<TrackerResult<string[]>> =>
+            Promise.resolve({ ok: true, value: [] }),
 
-        readStates(): Promise<TrackerResult<TrackerState[]>> {
-            return Promise.resolve({ ok: false, error: GITHUB_NO_STATES });
-        },
+        readStates: (): Promise<TrackerResult<TrackerState[]>> =>
+            Promise.resolve({ ok: false, error: GITHUB_NO_STATES }),
 
-        writeState(): Promise<TrackerResult<void>> {
-            return Promise.resolve({ ok: false, error: GITHUB_NO_STATES });
-        },
+        writeState: (): Promise<TrackerResult<void>> =>
+            Promise.resolve({ ok: false, error: GITHUB_NO_STATES }),
 
-        readGitAutomation(): Promise<TrackerResult<string[]>> {
-            return Promise.resolve({ ok: true, value: [] });
-        },
+        readGitAutomation: (): Promise<TrackerResult<string[]>> =>
+            Promise.resolve({ ok: true, value: [] }),
     };
 }

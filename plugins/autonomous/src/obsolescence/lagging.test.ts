@@ -69,10 +69,9 @@ function fakeGit(facts: Facts, calls: string[]): Exec {
     return (args) => {
         const [, directory, command = ""] = args;
         calls.push(`git ${directory} ${args.slice(2).join(" ")}`);
-        if (command === facts.failing) {
-            return Promise.resolve({ ok: false, error: "git failed: fatal: bad object" });
-        }
-        return Promise.resolve(ok(answer[command] ?? ""));
+        return command === facts.failing
+            ? Promise.resolve({ ok: false, error: "git failed: fatal: bad object" })
+            : Promise.resolve(ok(answer[command] ?? ""));
     };
 }
 

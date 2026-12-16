@@ -17,7 +17,7 @@ import type { Exec, ExecResult } from "../exec.ts";
 import { gitSync, isolatedGit, temporaryDirectories } from "../stages/test-fixtures.ts";
 import { collect } from "./collect.ts";
 import { parsePlan } from "./plan-file.ts";
-import { buildPlan, type PlanDeps, type PlanRequest } from "./plan.ts";
+import { buildPlan, type PlanDeps as PlanDependencies, type PlanRequest } from "./plan.ts";
 import { treeFingerprint } from "./subject.ts";
 import type { Plan } from "./types.ts";
 
@@ -26,7 +26,7 @@ const NOW = new Date("2026-11-22T19:55:01.123Z");
 
 const directories = temporaryDirectories("review-plan");
 let clone: string;
-let tmp: string;
+let temporary: string;
 let calls: string[];
 
 type Answers = Record<string, ExecResult>;
@@ -42,7 +42,7 @@ const AVAILABLE: Answers = {
 
 // git runs in the clone; `gh` finds no pull request; every other tool answers from `answers`,
 // and one with no answer is not on the PATH.
-function execFor(answers: Answers): PlanDeps["exec"] {
+function execFor(answers: Answers): PlanDependencies["exec"] {
     return (command): Exec =>
         (args, input) => {
             calls.push(`${command} ${args.join(" ")}`);
@@ -58,12 +58,15 @@ function execFor(answers: Answers): PlanDeps["exec"] {
         };
 }
 
-function deps(overrides: Partial<PlanDeps> = {}, answers: Answers = AVAILABLE): PlanDeps {
+function dependencies(
+    overrides: Partial<PlanDependencies> = {},
+    answers: Answers = AVAILABLE,
+): PlanDependencies {
     return {
         exec: execFor(answers),
         repoRoot: clone,
         home: homedir(),
-        tmpdir: tmp,
+        tmpdir: temporary,
         now: () => NOW,
         exists: (path) => path === join(clone, "package.json"),
         fallowPlugin: () => Promise.resolve(true),
@@ -82,10 +85,10 @@ function commit(files: Record<string, string>): void {
 }
 
 const lines = (count: number): string =>
-    Array.from({ length: count }, (_, index) => `line ${index}`).join("\n") + "\n";
+    `${Array.from({ length: count }, (_, index) => `line ${index}`).join("\n")}\n`;
 
-async function plan(request: PlanRequest = {}, planDeps = deps()) {
-    const result = await buildPlan(request, planDeps);
+async function plan(request: PlanRequest = {}, planDependencies = dependencies()) {
+    const result = await buildPlan(request, planDependencies);
     if (!result.ok) {
         throw new Error(result.error);
     }
@@ -98,7 +101,7 @@ const ids = (planned: Plan): string[] => planned.team.map((member) => member.rev
 // checked out on `feature/work`.
 beforeEach(() => {
     calls = [];
-    tmp = directories.make("tmp");
+    temporary = directories.make("tmp");
     const origin = directories.make("origin");
     gitSync(["-C", origin, "init", "-q", "-b", "main"]);
     writeFileSync(join(origin, "README.md"), "base\n");
@@ -167,7 +170,7 @@ describe("buildPlan", () => {
             codex: { ok: false, error: "codex failed: Not logged in" },
         };
 
-        const { plan: planned } = await plan({}, deps({}, answers));
+        const { plan: planned } = await plan({}, dependencies({}, answers));
 
         expect(ids(planned)).toEqual(["walkthrough", "code-review"]);
         expect(planned.skipped).toEqual([{ reviewer: "codex", reason: "not logged in" }]);
@@ -177,7 +180,7 @@ describe("buildPlan", () => {
         commit({ "small.ts": lines(10) });
         const { plannotator: _absent, ...answers } = AVAILABLE;
 
-        const { plan: planned } = await plan({}, deps({}, answers));
+        const { plan: planned } = await plan({}, dependencies({}, answers));
 
         expect(ids(planned)).toContain("walkthrough");
         expect(planned.guide).toEqual({
@@ -286,23 +289,23 @@ describe("buildPlan", () => {
     it("Lowering refused: refuses before any check runs or any directory is made", async () => {
         commit({ "big.ts": lines(200) });
 
-        const result = await buildPlan({ tier: "S", reason: "small enough" }, deps());
+        const result = await buildPlan({ tier: "S", reason: "small enough" }, dependencies());
 
         expect(result).toEqual({
             ok: false,
             refused: true,
             error: "tier S is below the measured tier M: a tier can be raised, never lowered",
         });
-        expect(readdirSync(tmp)).toEqual([]);
+        expect(readdirSync(temporary)).toEqual([]);
         expect(calls.every((call) => call.startsWith("git ") || call.startsWith("gh "))).toBe(true);
     });
 
     it("reports a failed git call as an error, not a refusal", async () => {
-        const result = await buildPlan({ base: "no-such-branch" }, deps());
+        const result = await buildPlan({ base: "no-such-branch" }, dependencies());
 
         expect(result.ok).toBe(false);
         expect(result).not.toHaveProperty("refused");
-        expect(readdirSync(tmp)).toEqual([]);
+        expect(readdirSync(temporary)).toEqual([]);
     });
 
     it("Run by hand: makes a new directory under the temp directory, outside the repository", async () => {
@@ -311,7 +314,9 @@ describe("buildPlan", () => {
 
         const { dir } = await plan();
 
-        expect(dir).toBe(join(tmp, "review-team", `my-repo-${head.slice(0, 7)}-20261122T195501Z`));
+        expect(dir).toBe(
+            join(temporary, "review-team", `my-repo-${head.slice(0, 7)}-20261122T195501Z`),
+        );
         expect(dir.startsWith(clone)).toBe(false);
         expect(readdirSync(dir).sort()).toEqual(["briefs", "plan.json", "raw", "reviewers"]);
         expect(readdirSync(join(dir, "briefs")).sort()).toEqual([
@@ -328,7 +333,7 @@ describe("buildPlan", () => {
 
         expect(dir).toBe(named);
         expect(existsSync(join(named, "plan.json"))).toBe(true);
-        expect(readdirSync(tmp)).toEqual([]);
+        expect(readdirSync(temporary)).toEqual([]);
     });
 
     it("Run for a stage inside the repository: the directory is not a change of the tree", async () => {
@@ -388,7 +393,7 @@ describe("buildPlan", () => {
         mkdirSync(join(named, "raw"));
         writeFileSync(join(named, "raw", "keep.txt"), "mine\n");
 
-        const result = await buildPlan({ dir: named }, deps());
+        const result = await buildPlan({ dir: named }, dependencies());
 
         expect(result).toEqual({
             ok: false,
@@ -403,7 +408,7 @@ describe("buildPlan", () => {
         const named = directories.make("review");
         writeFileSync(join(named, "plan.json"), "{}\n");
 
-        const result = await buildPlan({ dir: named }, deps());
+        const result = await buildPlan({ dir: named }, dependencies());
 
         expect(result).toEqual({
             ok: false,
@@ -461,7 +466,7 @@ describe("buildPlan", () => {
         const review = shippedReview();
         review.team.S = [{ reviewer: "code-review" }];
 
-        const { dir, plan: planned } = await plan({}, deps({ review }));
+        const { dir, plan: planned } = await plan({}, dependencies({ review }));
 
         const brief = readFileSync(join(dir, "briefs", "code-review.md"), "utf8");
         expect(brief).toContain(
@@ -479,13 +484,13 @@ describe("buildPlan", () => {
         writeFileSync(join(briefsDir, "walkthrough.md"), "Write to {{OUTPUT}} and {{NOPE}}.\n");
         writeFileSync(join(briefsDir, "code-review.md"), "{{REVIEWER}}\n");
 
-        const result = await buildPlan({}, deps({ briefsDir }));
+        const result = await buildPlan({}, dependencies({ briefsDir }));
 
         expect(result).toEqual({
             ok: false,
             error: "the brief walkthrough.md has unknown placeholders: {{NOPE}}",
         });
-        expect(readdirSync(tmp)).toEqual([]);
+        expect(readdirSync(temporary)).toEqual([]);
     });
 
     it("writes a plan.json with no absolute path and no home directory", async () => {
@@ -503,7 +508,7 @@ describe("buildPlan", () => {
         expect(planned.fingerprint).toMatch(/^[0-9a-f]{64}$/);
         expect(text).not.toContain(homedir());
         expect(text).not.toContain(clone);
-        expect(text).not.toContain(tmp);
+        expect(text).not.toContain(temporary);
         const strings = (value: unknown): string[] =>
             typeof value === "string"
                 ? [value]

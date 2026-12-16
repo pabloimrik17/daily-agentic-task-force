@@ -14,7 +14,7 @@ export const IMAGE_LIMIT_BYTES = 10 * MEGABYTE;
 // A video's limit: 10 MB on a Free plan, 100 MB on any other. An unknown plan (null) gets the
 // lower one, so nothing GitHub would refuse is uploaded.
 export function videoLimitFor(plan: string | null): number {
-    return plan === null || plan === "free" ? 10 * MEGABYTE : 100 * MEGABYTE;
+    return (plan === null || plan === "free" ? 10 : 100) * MEGABYTE;
 }
 
 export const MAX_ATTACHMENTS = 50;
@@ -23,8 +23,8 @@ export const MAX_ATTACHMENTS = 50;
 export const COMMENT_LIMIT_CHARS = 65_536;
 
 // The types `gh pr comment --attach` uploads, by extension.
-const IMAGE_TYPES = ["png", "jpg", "jpeg", "gif"];
-const VIDEO_TYPES = ["mp4", "mov", "webm"];
+const IMAGE_TYPES = new Set(["png", "jpg", "jpeg", "gif"]);
+const VIDEO_TYPES = new Set(["mp4", "mov", "webm"]);
 
 export interface LimitFile {
     path: string; // as the record names it: relative to the attempt's directory
@@ -85,7 +85,7 @@ function fault(
     return {
         rule,
         file: file.path,
-        ...(file.scenario === undefined ? {} : { scenario: file.scenario }),
+        ...(file.scenario !== undefined && { scenario: file.scenario }),
         message,
         ...extra,
     };
@@ -119,10 +119,10 @@ function fileFault(file: LimitFile, videoLimitBytes: number): LimitFault | undef
         );
     }
     const type = extensionOf(file.path);
-    if (IMAGE_TYPES.includes(type)) {
+    if (IMAGE_TYPES.has(type)) {
         return sizeFault(file, "image-size", "an image or a GIF", IMAGE_LIMIT_BYTES);
     }
-    return VIDEO_TYPES.includes(type)
+    return VIDEO_TYPES.has(type)
         ? sizeFault(file, "video-size", "a video", videoLimitBytes)
         : fault(
               file,
@@ -136,8 +136,8 @@ function wholeFault(rule: LimitRule, message: string, actual?: number, limit?: n
         rule,
         file: null,
         message,
-        ...(actual === undefined ? {} : { actual }),
-        ...(limit === undefined ? {} : { limit }),
+        ...(actual !== undefined && { actual }),
+        ...(limit !== undefined && { limit }),
     };
 }
 
@@ -179,10 +179,7 @@ function stringsOf(value: unknown): string[] {
 // The home directory, not a longer name that starts with it.
 function holdsHome(text: string, home: string): boolean {
     const root = home.replace(/[/\\]+$/u, "");
-    return (
-        root !== "" &&
-        new RegExp(`${root.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}(?![\\w.-])`, "u").test(text)
-    );
+    return root !== "" && new RegExp(String.raw`${RegExp.escape(root)}(?![\w.-])`, "u").test(text);
 }
 
 // The body without its attachment references, in either form the body writes them: each is
@@ -211,7 +208,7 @@ function homeFaults({ body, references, home, record }: LimitInput): LimitFault[
         .filter(({ part }) => stringsOf(part).some((text) => holdsHome(text, home)))
         .map(({ where, scenario }) => ({
             ...wholeFault("home-directory", message(where)),
-            ...(scenario === undefined ? {} : { scenario }),
+            ...(scenario !== undefined && { scenario }),
         }));
     if (found.length > 0) {
         return found;

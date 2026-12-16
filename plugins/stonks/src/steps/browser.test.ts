@@ -8,7 +8,7 @@ import { runCli } from "../cli.ts";
 import { CONFIG_SCHEMA } from "../domain.ts";
 import { beginRun, endRun } from "../state.ts";
 import { browserSteps } from "./browser.ts";
-import { type StepContext, type StepOutput, UsageError } from "./types.ts";
+import { UsageError, type StepContext, type StepOutput } from "./types.ts";
 
 const NOW = new Date("2026-10-05T08:00:00Z");
 const HOW =

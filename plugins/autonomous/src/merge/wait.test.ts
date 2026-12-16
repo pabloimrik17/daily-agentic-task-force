@@ -11,10 +11,10 @@ import { linearWorkReader } from "../select/readers/linear.ts";
 import {
     closingTrackers,
     fakePullRequests,
-    type PullRequestFacts,
     readyToMergeState,
+    type PullRequestFacts,
 } from "../select/test-fixtures.ts";
-import { type MergeVerdict, mergeCheck } from "./wait.ts";
+import { mergeCheck, type MergeVerdict } from "./wait.ts";
 
 const TASK = { source: "linear", id: "DOT-7" } as const;
 const MINUTE_MS = 60_000;
@@ -49,8 +49,8 @@ interface Setup {
 async function setup(options: Setup = {}) {
     const calls: string[] = [];
     const state = await readyToMergeState(TASK, {
-        ...(options.laterAt === undefined ? {} : { laterAt: options.laterAt }),
-        ...(options.path === undefined ? {} : { path: options.path }),
+        ...(options.laterAt !== undefined && { laterAt: options.laterAt }),
+        ...(options.path !== undefined && { path: options.path }),
     });
     kept.push(state);
     const records = options.records === false ? [] : await listRecords(state);

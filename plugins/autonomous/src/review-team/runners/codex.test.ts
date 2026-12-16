@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { Exec, ExecResult } from "../../exec.ts";
 import { temporaryDirectories } from "../../stages/test-fixtures.ts";
 import { parseReviewerFile } from "../schema.ts";
-import { type Engine, PLAN_SCHEMA, type Plan, type ReviewerFile } from "../types.ts";
+import { PLAN_SCHEMA, type Engine, type Plan, type ReviewerFile } from "../types.ts";
 import { parseCodexReview, runCodex } from "./codex.ts";
 import type { RunContext } from "./shared.ts";
 
@@ -69,7 +69,7 @@ function setup({
     engine = { tool: "codex", version: "0.169.0" },
 }: Fake = {}): { ctx: RunContext; calls: Call[] } {
     const calls: Call[] = [];
-    let clock = 1_000;
+    let clock = 1000;
     const ctx: RunContext = {
         exec:
             (command, timeoutMs, options): Exec =>
@@ -325,7 +325,7 @@ describe("a skipped reviewer", () => {
     });
 
     it("quotes the offending line of a malformed entry and reports none of the others", async () => {
-        const message = `Summary.\n\n${MESSAGE.split("\n\n")[1]}\n- [P1] no location here\n  Text.`;
+        const message = `Summary.\n\n${MESSAGE.split("\n\n", 2)[1]}\n- [P1] no location here\n  Text.`;
         const { ctx } = setup({ message });
 
         const reason = skippedReason(await runCodex(ctx));
@@ -521,7 +521,7 @@ describe("parseCodexReview", () => {
     it("refuses an unknown priority", () => {
         const result = parse(`- [P9] T — ${ROOT}/a.ts:1-1\n  Text.`);
 
-        expect(result.ok === false && result.error).toContain("unknown priority P9");
+        expect(!result.ok && result.error).toContain("unknown priority P9");
     });
 
     it("drops an entry whose path is relative or climbs out of the repository", () => {

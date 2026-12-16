@@ -8,7 +8,7 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { main, type MainDeps } from "../run.ts";
+import { main, type MainDeps as MainDependencies } from "../run.ts";
 import { applyAnswers, copyPath, fakeClaude, writeCopy } from "../update/fixtures/fake-cache.ts";
 import { NOW } from "./test-fixtures.ts";
 
@@ -19,7 +19,7 @@ afterAll(() => {
     }
 });
 
-function temp(): string {
+function temporary(): string {
     const dir = mkdtempSync(join(tmpdir(), "autonomous-restart-run-lock-"));
     DIRS.push(dir);
     return dir;
@@ -30,10 +30,12 @@ const unused = (): never => {
 };
 const refused = () => Promise.resolve({ ok: false as const, error: "unused" });
 
-function restartDeps(overrides: Pick<MainDeps, "claude" | "copyDir" | "env" | "signalLoop">) {
+function restartDependencies(
+    overrides: Pick<MainDependencies, "claude" | "copyDir" | "env" | "signalLoop">,
+) {
     const out: string[] = [];
     const err: string[] = [];
-    const d: MainDeps = {
+    const d: MainDependencies = {
         now: () => NOW,
         quota: { read: refused },
         login: refused,
@@ -64,25 +66,25 @@ describe("--restart-loop during an iteration", () => {
     it("starts the loop from the installed copy although the iteration held the run lock", async () => {
         // The session's copy, which runs --restart-loop, is 2.7.0; the user-scope install and the
         // running loop are 2.8.0.
-        const home = temp();
+        const home = temporary();
         const session = await writeCopy(home, "2.7.0");
         await writeCopy(home, "2.8.0");
         const claude = fakeClaude(await applyAnswers(home, "2.8.0", "2.8.0"));
 
-        const stateDir = temp();
+        const stateDir = temporary();
         const loopLock = join(stateDir, "loop.lock");
         const runLock = join(stateDir, "run.lock");
         const owner = JSON.stringify({ pid: process.pid, startedAt: NOW.toISOString() });
         writeFileSync(loopLock, owner);
         writeFileSync(runLock, owner); // the loop's iteration holds the run lock
         const signals: number[] = [];
-        const { d, out } = restartDeps({
+        const { d, out } = restartDependencies({
             claude: claude.exec,
             copyDir: session,
             env: {
-                AUTONOMOUS_CONFIG: join(temp(), "absent", "config.json"),
+                AUTONOMOUS_CONFIG: join(temporary(), "absent", "config.json"),
                 AUTONOMOUS_STATE: stateDir,
-                HOME: join(temp(), "absent-home"),
+                HOME: join(temporary(), "absent-home"),
             },
             // The loop finishes its iteration and ends, releasing both of its locks.
             signalLoop: (pid) => {

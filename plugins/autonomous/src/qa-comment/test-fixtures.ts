@@ -185,11 +185,11 @@ export function fakeQaPort(log: string[], script: PortScript): PullRequests {
                 return Promise.resolve({ ok: false as const, error: script.postError });
             }
             let body = readFileSync(file, "utf8");
-            attachments.forEach((attachment, index) => {
+            for (const [index, attachment] of attachments.entries()) {
                 if (index !== script.keepReference) {
                     body = attach(body, attachment, `${ASSET}${index + 1}`);
                 }
-            });
+            }
             if (script.lost !== true) {
                 comments.push({ url: `${PR_URL}#issuecomment-${comments.length + 1}`, body });
             }

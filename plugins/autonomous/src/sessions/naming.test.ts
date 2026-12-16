@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Exec, ExecResult } from "../exec.ts";
 import { workTask } from "../select/test-fixtures.ts";
-import { fallbackName, NAMING_TIMEOUT_MS, nameSession } from "./naming.ts";
+import { fallbackName, nameSession, NAMING_TIMEOUT_MS } from "./naming.ts";
 
 const SETTINGS = { model: "haiku", effort: "low" };
 

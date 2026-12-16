@@ -5,7 +5,7 @@
 // the first that holds gives the why. Anything else is a wait.
 
 import type { LaunchData } from "../attempts/launch.ts";
-import type { ReconciledAttempt, ReconcileData } from "../attempts/reconcile.ts";
+import type { ReconcileData, ReconciledAttempt } from "../attempts/reconcile.ts";
 import { OPEN_STATES, parseAttemptId, type TaskRef } from "../attempts/record.ts";
 import type { RunReport } from "../report.ts";
 import type { Exclusion } from "../select/types.ts";
@@ -119,10 +119,13 @@ const taken: Row = (pass) =>
         ? "taken by someone else"
         : null;
 
-const STUCK_WAITS: readonly (LaunchData["waited"] | undefined)[] = ["repository", "prerequisites"];
+const STUCK_WAITS: ReadonlySet<LaunchData["waited"] | undefined> = new Set([
+    "repository",
+    "prerequisites",
+]);
 
 const stuck: Row = (pass) =>
-    STUCK_WAITS.includes(pass.launch.waited)
+    STUCK_WAITS.has(pass.launch.waited)
         ? `needs you: ${detailOf(pass) ?? pass.reason ?? "stuck"}`
         : null;
 

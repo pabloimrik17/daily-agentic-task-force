@@ -12,7 +12,6 @@
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
 import ts from "typescript";
 
 const MARKETPLACE_MANIFEST = join(".claude-plugin", "marketplace.json");
@@ -45,15 +44,13 @@ function readJsonObject(absolutePath: string): ReadResult {
     try {
         parsed = JSON.parse(raw);
     } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
+        const detail = Error.isError(error) ? error.message : String(error);
         return { ok: false, error: `is not valid JSON (${detail})` };
     }
 
-    if (!isRecord(parsed)) {
-        return { ok: false, error: "does not contain a JSON object" };
-    }
-
-    return { ok: true, value: parsed };
+    return isRecord(parsed)
+        ? { ok: true, value: parsed }
+        : { ok: false, error: "does not contain a JSON object" };
 }
 
 /**
@@ -125,8 +122,8 @@ function isDirectory(absolutePath: string): boolean {
     }
 }
 
-function displayPath(repoRoot: string, absolutePath: string): string {
-    const rel = relative(repoRoot, absolutePath);
+function displayPath(repositoryRoot: string, absolutePath: string): string {
+    const rel = relative(repositoryRoot, absolutePath);
     return rel === "" || rel.startsWith("..") || isAbsolute(rel) ? absolutePath : rel;
 }
 
@@ -136,9 +133,9 @@ function displayPath(repoRoot: string, absolutePath: string): string {
  * @returns every problem found, in the order they were discovered. An empty
  *   array means the marketplace is consistent.
  */
-export function validateMarketplace(repoRoot: string): string[] {
+export function validateMarketplace(repositoryRoot: string): string[] {
     const problems: string[] = [];
-    const root = resolve(repoRoot);
+    const root = resolve(repositoryRoot);
     const marketplacePath = join(root, MARKETPLACE_MANIFEST);
 
     if (!existsSync(marketplacePath)) {
@@ -171,9 +168,7 @@ export function validateMarketplace(repoRoot: string): string[] {
     const listedSources = new Set<string>();
     const workspaces = readLockfileWorkspaces(root, problems);
 
-    if (!Array.isArray(entries)) {
-        problems.push(`Marketplace manifest ${MARKETPLACE_MANIFEST} has no "plugins" array`);
-    } else {
+    if (Array.isArray(entries)) {
         for (const [index, entry] of entries.entries()) {
             checkEntry({
                 root,
@@ -185,6 +180,8 @@ export function validateMarketplace(repoRoot: string): string[] {
                 workspaces,
             });
         }
+    } else {
+        problems.push(`Marketplace manifest ${MARKETPLACE_MANIFEST} has no "plugins" array`);
     }
 
     checkForUnlistedPlugins({ root, pluginRoot, pluginRootPath, problems, listedSources });
@@ -273,12 +270,12 @@ function checkEntry(args: {
     });
 }
 
-type EntryFields = {
+interface EntryFields {
     label: string;
     listedName: string | undefined;
     listedVersion: string | undefined;
     source: string | undefined;
-};
+}
 
 function readEntryFields(entry: JsonRecord, position: string, problems: string[]): EntryFields {
     const listedName = nonEmptyString(entry["name"]);
@@ -441,7 +438,7 @@ function checkForUnlistedPlugins(args: {
 
 function isRunDirectly(): boolean {
     const invoked = process.argv[1];
-    return invoked !== undefined && resolve(invoked) === fileURLToPath(import.meta.url);
+    return invoked !== undefined && resolve(invoked) === import.meta.filename;
 }
 
 if (isRunDirectly()) {

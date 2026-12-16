@@ -30,16 +30,16 @@ import { RESULT_SCHEMA } from "./result.ts";
 import {
     attemptDir,
     capturePath,
-    readRecord,
-    recordPath,
     logbookReceiptPath,
+    readRecord,
     receiptPath,
+    recordPath,
     resultPath,
     writeJsonAtomic,
     writeRecord,
 } from "./state.ts";
 import { writeTransitioned } from "../transition/transitioned.ts";
-import { fakeSessions, record, resolverOf, tempState } from "./test-fixtures.ts";
+import { fakeSessions, record, resolverOf, tempState as temporaryState } from "./test-fixtures.ts";
 
 const AT = NOW.toISOString();
 const SESSION = "ef3fde3ca69c4b8b";
@@ -57,7 +57,7 @@ const listed = (id: string, title = TITLE) => ({ id, title });
 let state: string;
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
 });
 
 afterEach(() => {
@@ -109,7 +109,7 @@ function context(options: {
     const base = triageContext({
         trackers: options.trackers,
         args: { apply: options.apply ?? true },
-        ...(options.config === undefined ? {} : { config: options.config }),
+        ...(options.config !== undefined && { config: options.config }),
     });
     const git = options.git ?? base.io.git;
     const sessions = () => resolverOf(options.sessions);
@@ -1078,7 +1078,7 @@ describe("reconcile: a completed attempt without a logbook entry", () => {
     it("leaves the step's outcome and reasons the same with and without the note", async () => {
         const without = await finalise(false);
         rmSync(state, { recursive: true, force: true });
-        state = tempState();
+        state = temporaryState();
         const withReceipt = await finalise(true);
         expect(without.outcome).toBe(withReceipt.outcome);
         expect(without.reasons).toEqual(withReceipt.reasons);

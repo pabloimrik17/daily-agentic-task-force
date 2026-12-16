@@ -6,7 +6,7 @@ import type { CloseAs } from "../args.ts";
 import { attemptId } from "../attempts/record.ts";
 import { writeRecord } from "../attempts/state.ts";
 import { addTaken, removeTaken } from "../attempts/taken.ts";
-import { record, tempState } from "../attempts/test-fixtures.ts";
+import { record, tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { runClose } from "../close/close.ts";
 import type { AutonomousConfig, Source } from "../config.ts";
 import { GROUPS } from "../label-contract/contract.ts";
@@ -329,7 +329,7 @@ afterEach(() => {
 
 async function closeGrill(as: CloseAs): Promise<Fake> {
     const fake = closable(["personal", "HITL", "grill-me"]);
-    const state = tempState();
+    const state = temporaryState();
     STATES.push(state);
     const ref = { source: "linear", id: "DOT-172" } as const;
     const id = attemptId(ref, "grill-me", 1);

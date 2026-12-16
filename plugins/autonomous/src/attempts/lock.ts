@@ -150,12 +150,12 @@ export async function acquireLockAt(
     file: string,
     pid: number = process.pid,
     now: Date = new Date(),
-    holder: string = "run",
+    holder = "run",
 ): Promise<LockResult> {
     try {
         return await acquire(file, pid, now, holder);
     } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = Error.isError(error) ? error.message : String(error);
         return { ok: false, error: `cannot take ${file}: ${message}` };
     }
 }
@@ -170,7 +170,7 @@ export function acquireLoopLock(
     state: string,
     pid?: number,
     now?: Date,
-    holder: string = "loop",
+    holder = "loop",
 ): Promise<LockResult> {
     return acquireLockAt(lockFile(state, LOOP_LOCK), pid, now, holder);
 }

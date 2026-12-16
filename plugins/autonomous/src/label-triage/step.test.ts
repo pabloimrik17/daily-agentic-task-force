@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import type { AutonomousConfig } from "../config.ts";
-import { type DecidedGroup, MEANINGS } from "../label-contract/contract.ts";
+import { MEANINGS, type DecidedGroup } from "../label-contract/contract.ts";
 import type { JudgementAnswer, JudgementRequest } from "./judgement.ts";
 import { labelTriageStep } from "./step.ts";
-import { config, triageContext, fakeJudgement, task, trackers } from "./test-fixtures.ts";
+import { config, fakeJudgement, task, trackers, triageContext } from "./test-fixtures.ts";
 import type { Trackers } from "./trackers/tracker.ts";
 
 const EMPTY = {

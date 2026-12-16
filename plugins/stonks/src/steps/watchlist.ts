@@ -7,11 +7,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 
 import {
+    formatListing,
+    REPORT_SCHEMA,
     type BrowserSource,
     type CarteraVivaCard,
     type Directive,
-    formatListing,
-    REPORT_SCHEMA,
     type Report,
     type WatchlistItem,
     type WatchlistRead,
@@ -23,34 +23,34 @@ import type { ReadResult } from "../inputs/envelope.ts";
 import { parseWatchlist } from "../inputs/watchlist.ts";
 import { tickerLinks } from "../report/links.ts";
 import { watchlistBlock } from "../report/markdown.ts";
-import { planPath, listingsPath, reportPath, resumedPath, writePrivate } from "../state.ts";
+import { listingsPath, planPath, reportPath, resumedPath, writePrivate } from "../state.ts";
 import { normaliseTicker, parseListing } from "../ticker.ts";
 import { candidates } from "../watchlist/candidates.ts";
 import {
     learnAddition,
     learnFromLinks,
-    type Listings,
     parseListings,
     serialiseListings,
+    type Listings,
 } from "../watchlist/listings.ts";
-import { type Plan, plan as planChanges, steps } from "../watchlist/plan.ts";
+import { plan as planChanges, steps, type Plan } from "../watchlist/plan.ts";
 import { sameExchange, searchTerm, select, target } from "../watchlist/resolve.ts";
-import { type ChangeDirective, verifyChange, verifyFinal } from "../watchlist/verify.ts";
+import { verifyChange, verifyFinal, type ChangeDirective } from "../watchlist/verify.ts";
 import {
-    type Capture,
     captureJson,
     latestCapture,
     openRun,
     readSheet,
-    type RunScope,
     stop,
+    type Capture,
+    type RunScope,
 } from "./shared.ts";
 import {
+    UsageError,
     type Step,
     type StepContext,
     type StepOutput,
     type StepTable,
-    UsageError,
 } from "./types.ts";
 
 const PLAN_SCHEMA = "stonks.plan.v1";
@@ -162,10 +162,9 @@ function phase2Scope(
     ctx: Parameters<typeof openRun>[0],
 ): { ok: true; scope: RunScope } | { ok: false; output: StepOutput } {
     const opened = openRun(ctx);
-    if (opened.ok && opened.scope.run.mode === "sources") {
-        return { ok: false, output: stop("phase 2 does not run in --only sources") };
-    }
-    return opened;
+    return opened.ok && opened.scope.run.mode === "sources"
+        ? { ok: false, output: stop("phase 2 does not run in --only sources") }
+        : opened;
 }
 
 /** The run scope and its plan, or the output to print when either is unusable. */
@@ -255,10 +254,9 @@ function nextSteps(directive: Directive, state: PlanState): string {
             STOP_ON_REFUSAL,
         ].join("\n");
     }
-    if (directive.kind === "add") {
-        return `Next: add ${directive.ticker}. Run ${code(`watchlist-search ${directive.ticker}`)}.`;
-    }
-    return `Next: run ${code("collector watchlist")}, then ${code("watchlist-final")}.`;
+    return directive.kind === "add"
+        ? `Next: add ${directive.ticker}. Run ${code(`watchlist-search ${directive.ticker}`)}.`
+        : `Next: run ${code("collector watchlist")}, then ${code("watchlist-final")}.`;
 }
 
 function next(state: PlanState, lead: string[]): StepOutput {
@@ -586,10 +584,9 @@ function wrongListing(
         return `no listing was selected for ${change.ticker}; run \`watchlist-resolve ${change.ticker}\` before adding it`;
     }
     const added = read.items.find((item) => tickerOf(item) === change.ticker);
-    if (added === undefined || sameExchange(added.listing.exchange, selected.exchange)) {
-        return null;
-    }
-    return `${formatListing(added.listing)} was added instead of ${formatListing(selected)}`;
+    return added === undefined || sameExchange(added.listing.exchange, selected.exchange)
+        ? null
+        : `${formatListing(added.listing)} was added instead of ${formatListing(selected)}`;
 }
 
 /** The change's verdict against the fresh read: the tickers now on the watchlist, or the reason to stop. */
@@ -718,9 +715,7 @@ const finalStep = (ctx: StepContext): StepOutput => {
 const lift =
     (step: (ctx: StepContext, args: readonly string[]) => StepOutput): Step =>
     (ctx, args) =>
-        new Promise((resolve) => {
-            resolve(step(ctx, args));
-        });
+        Promise.try(() => step(ctx, args));
 
 export const watchlistSteps: StepTable = {
     "watchlist-plan": { step: planStep },

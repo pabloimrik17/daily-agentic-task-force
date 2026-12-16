@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { startAttempt } from "../persist/test-fixtures.ts";
 import { runQaComment } from "./mode.ts";
@@ -33,13 +33,13 @@ afterAll(() => {
 });
 
 async function setup(qa: QaRecord, files: Record<string, number>) {
-    const state = tempState();
+    const state = temporaryState();
     STATES.push(state);
     const { id, dir } = await startAttempt(state, { stage: "qa" });
     writeQaFiles(dir, qa, files);
     const log: string[] = [];
     const port = fakeQaPort(log, {});
-    const deps = {
+    const dependencies = {
         config: config(),
         state,
         pullRequests: () => port,
@@ -47,7 +47,7 @@ async function setup(qa: QaRecord, files: Record<string, number>) {
         home: HOME_OF_STATE,
         wait: () => Promise.resolve(),
     };
-    const run = () => runQaComment(id, deps, STARTED);
+    const run = () => runQaComment(id, dependencies, STARTED);
     return { id, dir, state, run, log };
 }
 
@@ -59,7 +59,7 @@ const ONE = qaRecord({
 
 describe("QA comment with the workspace outside the home directory", () => {
     it("publishes a clean record whose evidence lives in a state directory under the home directory", async () => {
-        const probe = tempState();
+        const probe = temporaryState();
         STATES.push(probe);
         HOME_OF_STATE = dirname(probe);
         const { run, log } = await setup(ONE, { "evidence/login-after.png": 10 });

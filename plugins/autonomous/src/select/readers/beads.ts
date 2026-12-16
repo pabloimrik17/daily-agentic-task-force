@@ -1,6 +1,6 @@
 import type { BeadsConfig } from "../../config.ts";
 import type { Exec } from "../../exec.ts";
-import { listedStatuses, task as beadsTask } from "../../label-triage/trackers/beads.ts";
+import { task as beadsTask, listedStatuses } from "../../label-triage/trackers/beads.ts";
 import { runJson } from "../../label-triage/trackers/cli-json.ts";
 import { leftToFinish, MERGE_LABEL } from "../../merge/finish.ts";
 import { array, number, object, optional, string, stringArray } from "../../validate.ts";
@@ -110,8 +110,8 @@ export function beadsWorkReader(exec: Exec, config: BeadsConfig): WorkReader {
         },
         // Closed children are not in the listing, so every status is listed; the open children
         // come from the same response, so a child reopened since the listing is not missed.
-        detail(task) {
-            return runJson(
+        detail: (task) =>
+            runJson(
                 exec,
                 `bd list --parent ${task.id} --all --json`,
                 [
@@ -139,7 +139,6 @@ export function beadsWorkReader(exec: Exec, config: BeadsConfig): WorkReader {
                         parent: task.parent ?? null,
                     };
                 },
-            );
-        },
+            ),
     };
 }

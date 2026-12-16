@@ -6,24 +6,24 @@
 
 import { isSource, taskKey, type TaskRef } from "../attempts/record.ts";
 import type { AutonomousConfig, Source } from "../config.ts";
-import { type AutonomyLabel, MEANINGS } from "../label-contract/contract.ts";
+import { MEANINGS, type AutonomyLabel } from "../label-contract/contract.ts";
 import { plural } from "../label-triage/render.ts";
 import type { Trackers } from "../label-triage/trackers/tracker.ts";
 import type { Wait } from "../read-back.ts";
-import { buildHandoff, type Handoff, renderHandoffLine } from "../report.ts";
+import { buildHandoff, renderHandoffLine, type Handoff } from "../report.ts";
 import type { Result } from "../result.ts";
 import type { HandoffOption, HandoffQuestion } from "../runner.ts";
 import { mergeFacts, mergeQuestion } from "../merge/question.ts";
 import { applyTransition, list } from "./apply.ts";
-import { type GuardTools, guardsOnLeaving, uncheckedOnLeaving } from "./guards.ts";
+import { guardsOnLeaving, uncheckedOnLeaving, type GuardTools } from "./guards.ts";
 import { awaitedDetails } from "./receipt.ts";
 import { failedChecksOnEntry } from "./ready.ts";
 import {
     AUTONOMY_OPTIONS,
     rowOf,
-    type StageRow,
     stageAutonomy,
     TRANSITION_STAGES,
+    type StageRow,
     type TransitionRow,
     type TransitionStage,
 } from "./table.ts";
@@ -114,15 +114,15 @@ function blank(startedAt: Date): TransitionReport {
 // failed once the stage was removed must not leave the stage the first run reached.
 export async function runTransition(
     ref: TaskRef,
-    deps: TransitionDeps,
+    dependencies: TransitionDeps,
     startedAt: Date,
     from?: TransitionStage,
 ): Promise<TransitionReport> {
     const report = blank(startedAt);
-    if (!deps.config.sources[ref.source].enabled) {
+    if (!dependencies.config.sources[ref.source].enabled) {
         return { ...report, reasons: [`${ref.source} is not enabled`] };
     }
-    const read = await deps.trackers[ref.source].readTask(ref.id);
+    const read = await dependencies.trackers[ref.source].readTask(ref.id);
     if (!read.ok) {
         return { ...report, reasons: [read.error] };
     }
@@ -133,7 +133,7 @@ export async function runTransition(
         return { ...report, task, reasons: [leaving.error] };
     }
     const row = leaving.value;
-    const awaited = await awaitedDetails(deps.state, ref, row.from);
+    const awaited = await awaitedDetails(dependencies.state, ref, row.from);
     if (!awaited.ok) {
         return { ...report, task, reasons: [awaited.error] };
     }
@@ -144,9 +144,9 @@ export async function runTransition(
         return asking(report, task, transitionQuestion(ref, task, row));
     }
     if (row.asks === "merge") {
-        return askMerge({ ...report, task }, ref, deps);
+        return askMerge({ ...report, task }, ref, dependencies);
     }
-    return leaveStage({ ...report, task }, { ref, row, task }, deps);
+    return leaveStage({ ...report, task }, { ref, row, task }, dependencies);
 }
 
 function rowToLeave(
@@ -183,57 +183,62 @@ async function refusals(
     row: StageRow,
     ref: TaskRef,
     autonomy: AutonomyLabel,
-    deps: TransitionDeps,
+    dependencies: TransitionDeps,
 ): Promise<string[]> {
-    const unfinished = await guardsOnLeaving(row.from, ref, deps.state, deps, autonomy);
-    if (unfinished.length > 0 || row.to !== "external-review") {
-        return unfinished;
-    }
-    return failedChecksOnEntry(deps.state, ref, deps);
+    const unfinished = await guardsOnLeaving(
+        row.from,
+        ref,
+        dependencies.state,
+        dependencies,
+        autonomy,
+    );
+    return unfinished.length > 0 || row.to !== "external-review"
+        ? unfinished
+        : failedChecksOnEntry(dependencies.state, ref, dependencies);
 }
 
 async function leaveStage(
     report: TransitionReport,
     { ref, row, task }: { ref: TaskRef; row: StageRow; task: TransitionTask },
-    deps: TransitionDeps,
+    dependencies: TransitionDeps,
 ): Promise<TransitionReport> {
     const autonomy = stageAutonomy(ref, task.labels, row.from);
     if (!autonomy.ok) {
         return { ...report, reasons: [autonomy.error] };
     }
     // Unfinished work is refused before the human is asked to approve it, and before a write.
-    const unfinished = await refusals(row, ref, autonomy.value, deps);
+    const unfinished = await refusals(row, ref, autonomy.value, dependencies);
     if (unfinished.length > 0) {
         return { ...report, reasons: unfinished };
     }
     if (autonomy.value === "HITL") {
         // The guards let an unchecked task through; the human is told which and vouches for them.
-        const unchecked = await uncheckedOnLeaving(row.from, ref, deps.state, deps);
+        const unchecked = await uncheckedOnLeaving(row.from, ref, dependencies.state, dependencies);
         return unchecked.ok
             ? asking(report, task, approvalQuestion(ref, task, row, unchecked.value))
             : { ...report, reasons: [unchecked.error] };
     }
-    const tracker = deps.trackers[ref.source];
+    const tracker = dependencies.trackers[ref.source];
     const settled = await applyTransition({
         tracker,
         ref,
         row,
         before: task.labels,
-        wait: deps.wait,
-        state: deps.state,
-        tools: deps,
-        config: deps.config,
+        wait: dependencies.wait,
+        state: dependencies.state,
+        tools: dependencies,
+        config: dependencies.config,
     });
     if (settled.status !== "applied") {
         return { ...report, reasons: [settled.detail] };
     }
     const failure = await recordTransition({
-        state: deps.state,
+        state: dependencies.state,
         ref,
         from: row.from,
         answer: [row.to],
         by: "agent",
-        at: (deps.now ?? (() => new Date()))(),
+        at: (dependencies.now ?? (() => new Date()))(),
     });
     // A record that cannot be written costs the logbook its answer, not the transition; what the
     // transition left undone is said too.
@@ -251,9 +256,9 @@ async function leaveStage(
 async function askMerge(
     report: TransitionReport & { task: TransitionTask },
     ref: TaskRef,
-    deps: TransitionDeps,
+    dependencies: TransitionDeps,
 ): Promise<TransitionReport> {
-    const facts = await mergeFacts(deps.state, ref, deps);
+    const facts = await mergeFacts(dependencies.state, ref, dependencies);
     if (!facts.ok) {
         return { ...report, reasons: [facts.error] };
     }
@@ -262,7 +267,7 @@ async function askMerge(
         id: transitionQuestionId(ref),
         step: TRANSITION,
         header: header(task, "merge"),
-        ...mergeQuestion(task, facts.value, deps.config.merge.method),
+        ...mergeQuestion(task, facts.value, dependencies.config.merge.method),
     });
 }
 
@@ -366,8 +371,7 @@ export function renderTransitionText(report: TransitionReport): string {
 }
 
 function taskLine(task: TransitionTask | null): string {
-    if (task === null) {
-        return "task: unreadable";
-    }
-    return `task: ${task.source} ${task.id} → "${task.title}" → labels ${list(task.labels)}`;
+    return task === null
+        ? "task: unreadable"
+        : `task: ${task.source} ${task.id} → "${task.title}" → labels ${list(task.labels)}`;
 }

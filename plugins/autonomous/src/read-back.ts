@@ -3,7 +3,7 @@
 // Only a read that settles counts; a failed read is returned at once, and the last read when
 // none settles.
 
-export const READ_BACK_DELAYS_MS: readonly number[] = [1000, 2000, 4000, 8000, 15000];
+export const READ_BACK_DELAYS_MS: readonly number[] = [1000, 2000, 4000, 8000, 15_000];
 
 // Appended to a read-back mismatch, so the report says the lag was waited out.
 export const READ_BACK_TRIES = `read ${READ_BACK_DELAYS_MS.length + 1} times over ${

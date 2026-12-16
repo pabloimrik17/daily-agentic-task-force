@@ -9,12 +9,12 @@ import { validateGuide } from "./guide.ts";
 import type { Plan, ReviewerId } from "./types.ts";
 
 const directories = temporaryDirectories("review-guide");
-let repo: string;
+let repository: string;
 let dir: string;
 let plan: Plan;
 let calls: string[][];
 
-const git: Exec = (args) => isolatedGit(["-C", repo, ...args]);
+const git: Exec = (args) => isolatedGit(["-C", repository, ...args]);
 
 async function revParse(ref: string): Promise<string> {
     const result = await git(["rev-parse", ref]);
@@ -71,18 +71,18 @@ const validate = (subject: Plan = planWith(["walkthrough"]), plannotator = fakeP
 // A repository whose `feature/work` adds `src/a.ts` and `src/b.ts` to `main`.
 beforeEach(async () => {
     calls = [];
-    repo = directories.make("repo");
-    gitSync(["-C", repo, "init", "-q", "-b", "main"]);
-    writeFileSync(join(repo, "README.md"), "base\n");
-    gitSync(["-C", repo, "add", "README.md"]);
-    gitSync(["-C", repo, "commit", "-q", "-m", "base"]);
-    gitSync(["-C", repo, "checkout", "-q", "-b", "feature/work"]);
-    mkdirSync(join(repo, "src"));
+    repository = directories.make("repo");
+    gitSync(["-C", repository, "init", "-q", "-b", "main"]);
+    writeFileSync(join(repository, "README.md"), "base\n");
+    gitSync(["-C", repository, "add", "README.md"]);
+    gitSync(["-C", repository, "commit", "-q", "-m", "base"]);
+    gitSync(["-C", repository, "checkout", "-q", "-b", "feature/work"]);
+    mkdirSync(join(repository, "src"));
     for (const name of ["a", "b"]) {
-        writeFileSync(join(repo, "src", `${name}.ts`), `export const ${name} = 1;\n`);
+        writeFileSync(join(repository, "src", `${name}.ts`), `export const ${name} = 1;\n`);
     }
-    gitSync(["-C", repo, "add", "src"]);
-    gitSync(["-C", repo, "commit", "-q", "-m", "work"]);
+    gitSync(["-C", repository, "add", "src"]);
+    gitSync(["-C", repository, "commit", "-q", "-m", "work"]);
     plan = {
         schema: "autonomous.review-plan.v1",
         createdAt: "2026-11-22T10:00:00.000Z",

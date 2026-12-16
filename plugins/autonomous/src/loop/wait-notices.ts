@@ -12,7 +12,7 @@ import { object, string } from "../validate.ts";
 import { readNotices } from "./files.ts";
 import type { Wait } from "./signals.ts";
 
-export const NOTICES_POLL_MS = 2_000;
+export const NOTICES_POLL_MS = 2000;
 
 const GRACE_MS = 10_000;
 

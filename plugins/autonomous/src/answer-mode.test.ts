@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type AnswerHandler, answeringSteps, applyAnswers } from "./answer-mode.ts";
+import { answeringSteps, applyAnswers, type AnswerHandler } from "./answer-mode.ts";
 import type { Answer } from "./args.ts";
 import { config, trackers } from "./label-triage/test-fixtures.ts";
 import type { AnswerContext, AnswerRecord, AnswerStatus, Step } from "./runner.ts";
@@ -143,7 +143,7 @@ describe("answeringSteps", () => {
         id,
         run: () => Promise.reject(new Error(`${id} ran`)),
         render: () => "",
-        ...(answers === undefined ? {} : { answer: answers }),
+        ...(answers !== undefined && { answer: answers }),
     });
 
     it("keeps only the steps that take answers, in step order", () => {

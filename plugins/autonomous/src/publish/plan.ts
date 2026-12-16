@@ -10,12 +10,12 @@
 import { parseAttemptId } from "../attempts/record.ts";
 import type { ReviewThread, ThreadAnchor, ThreadComment } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
-import { botOf, type RoundStage, roundStage } from "../review-bots/identify.ts";
+import { botOf, roundStage, type RoundStage } from "../review-bots/identify.ts";
 import type { ReviewBot } from "../review-bots/types.ts";
 import { anchorFor, type DiffFile } from "./anchor.ts";
 import { carriedOut } from "./decided.ts";
 import { sameTitle, titleOf } from "./format.ts";
-import { type Marker, parseMarkers, threadMarker } from "./markers.ts";
+import { parseMarkers, threadMarker, type Marker } from "./markers.ts";
 import { outcomeOf, type Published } from "./outcome.ts";
 import { answeredForQa } from "./qa.ts";
 import type { RecordEntry } from "./record.ts";
@@ -70,16 +70,13 @@ function postedIn(
 }
 
 function sameAnchor(thread: ReviewThread, anchor: ThreadAnchor): boolean {
-    if (anchor.kind === "file") {
-        return thread.subjectType === "FILE" && thread.path === anchor.path;
-    }
-    return (
-        thread.subjectType === "LINE" &&
-        thread.path === anchor.path &&
-        thread.side === anchor.side &&
-        thread.line === anchor.line &&
-        thread.startLine === (anchor.startLine ?? null)
-    );
+    return anchor.kind === "file"
+        ? thread.subjectType === "FILE" && thread.path === anchor.path
+        : thread.subjectType === "LINE" &&
+              thread.path === anchor.path &&
+              thread.side === anchor.side &&
+              thread.line === anchor.line &&
+              thread.startLine === (anchor.startLine ?? null);
 }
 
 // An earlier attempt's code review thread with the same anchor and title; a thread this attempt
@@ -153,10 +150,9 @@ function heldBy(
     first: ThreadComment | undefined,
     bots: readonly ReviewBot[],
 ): boolean {
-    if (threadMarker(first?.body ?? "") !== null) {
-        return false;
-    }
-    return stage === "external-review" || botOf(first?.author ?? "", bots) !== null;
+    return threadMarker(first?.body ?? "") === null
+        ? stage === "external-review" || botOf(first?.author ?? "", bots) !== null
+        : false;
 }
 
 function holds(input: PlanInput, target: Target): boolean {
@@ -241,8 +237,7 @@ function sharing(planned: Planned, all: readonly Planned[]): readonly Planned[] 
 // Null: the thread keeps its state (an entry not published, or a held thread). A thread several
 // entries share stays open while any of them needs it open.
 export function wantsResolved(planned: Planned, all: readonly Planned[]): boolean | null {
-    if (planned.published.state === "kept" || planned.held) {
-        return null;
-    }
-    return sharing(planned, all).every(({ published }) => published.state !== "open");
+    return planned.published.state === "kept" || planned.held
+        ? null
+        : sharing(planned, all).every(({ published }) => published.state !== "open");
 }

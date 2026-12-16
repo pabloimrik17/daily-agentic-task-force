@@ -7,7 +7,7 @@ import { temporaryDirectories } from "../stages/test-fixtures.ts";
 import { parsePlan, readPlan } from "./plan-file.ts";
 import type { Plan } from "./types.ts";
 
-type Obj = Record<string, unknown>;
+type Object_ = Record<string, unknown>;
 
 function errorOf(result: { ok: true } | { ok: false; error: string }): string {
     return result.ok ? "" : result.error;
@@ -62,7 +62,7 @@ const valid = (): Plan => ({
     guide: { available: false, reason: "plannotator CLI not found on PATH" },
 });
 
-function teamEntry(plan: Plan, extra: Obj): Obj {
+function teamEntry(plan: Plan, extra: Object_): Object_ {
     return { ...plan, team: [{ ...plan.team[0], ...extra }] };
 }
 
@@ -71,7 +71,7 @@ describe("parsePlan", () => {
         expect(parsePlan(valid())).toEqual({ ok: true, value: valid() });
     });
 
-    it.each<[string, Obj, string]>([
+    it.each<[string, Object_, string]>([
         ["an unknown key", { ...valid(), extra: 1 }, "$.extra is not a recognised field"],
         [
             "another schema",

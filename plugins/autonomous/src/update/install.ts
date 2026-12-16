@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 import type { Exec, ExecResult } from "../exec.ts";
 import type { Result } from "../result.ts";
-import { array, type Json, object, ParseError, string } from "../validate.ts";
+import { array, object, ParseError, string, type Json } from "../validate.ts";
 import { errorText } from "./copy.ts";
 import type { CopyVersion } from "./types.ts";
 
@@ -25,7 +25,7 @@ export interface Versions {
 
 // Notice and outcome lines are one plain line, whatever a CLI printed.
 export function oneLine(text: string): string {
-    return text.replace(/[\s\p{Cc}]+/gu, " ").trim();
+    return text.replaceAll(/[\s\p{Cc}]+/gu, " ").trim();
 }
 
 function fail(step: string, detail: string): { ok: false; error: string } {
@@ -77,10 +77,9 @@ export async function readUserInstalls(
     wanted?: string,
 ): Promise<Result<UserInstall[]>> {
     const listed = await claude(["plugin", "list", "--json"]);
-    if (!listed.ok) {
-        return fail("plugin list", listed.error);
-    }
-    return parse("plugin list", () => parseUserInstalls(listed.stdout, wanted));
+    return listed.ok
+        ? parse("plugin list", () => parseUserInstalls(listed.stdout, wanted))
+        : fail("plugin list", listed.error);
 }
 
 function lastLine(stdout: string): string | null {
@@ -174,10 +173,9 @@ async function readInstalled(claude: Exec, id: string): Promise<Result<CopyVersi
         return listed;
     }
     const [install] = listed.value;
-    if (install === undefined) {
-        return fail("plugin list", "no user-scope install after the update");
-    }
-    return { ok: true, value: { version: install.version, directory: install.installPath } };
+    return install === undefined
+        ? fail("plugin list", "no user-scope install after the update")
+        : { ok: true, value: { version: install.version, directory: install.installPath } };
 }
 
 function installLocation(stdout: string, marketplace: string): string {
@@ -187,7 +185,7 @@ function installLocation(stdout: string, marketplace: string): string {
     const index = entries.findIndex(
         (entry, at) => string(entry, "name", `$[${at}]`) === marketplace,
     );
-    if (index < 0) {
+    if (index === -1) {
         throw new ParseError(`no marketplace named ${marketplace}`);
     }
     return string(entries[index] as Json, "installLocation", `$[${index}]`);
@@ -201,7 +199,7 @@ async function readManifestVersion(location: string, plugin: string): Promise<Re
             object(value, `$.plugins[${index}]`),
         );
         const index = plugins.findIndex((entry) => entry.name === plugin);
-        if (index < 0) {
+        if (index === -1) {
             throw new ParseError(`$.plugins has no entry named ${plugin}`);
         }
         return {

@@ -3,8 +3,7 @@
 // their home paths moved into it.
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 import type { Exec, ExecResult } from "../../exec.ts";
 import type { UpdateHold } from "../types.ts";
@@ -32,7 +31,7 @@ export async function writeCopy(
 }
 
 export async function fixture(name: string, home: string): Promise<string> {
-    const text = await readFile(join(dirname(fileURLToPath(import.meta.url)), name), "utf8");
+    const text = await readFile(join(import.meta.dirname, name), "utf8");
     return text.replaceAll(CAPTURED_HOME, home);
 }
 

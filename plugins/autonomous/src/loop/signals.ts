@@ -29,7 +29,7 @@ export const sleepWith =
 export const sleep: Wait = sleepWith(delay);
 
 interface SignalTarget {
-    once(event: "SIGINT" | "SIGTERM", listener: () => void): unknown;
+    once: (event: "SIGINT" | "SIGTERM", listener: () => void) => unknown;
 }
 
 // Aborted, with the signal as its reason, by the first SIGINT or SIGTERM. The same
@@ -37,7 +37,9 @@ interface SignalTarget {
 export function stopOnSignals(target: SignalTarget = process): AbortSignal {
     const controller = new AbortController();
     for (const name of ["SIGINT", "SIGTERM"] as const) {
-        target.once(name, () => controller.abort(`received ${name}`));
+        target.once(name, () => {
+            controller.abort(`received ${name}`);
+        });
     }
     return controller.signal;
 }

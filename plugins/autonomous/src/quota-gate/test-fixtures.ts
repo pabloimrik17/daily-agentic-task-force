@@ -1,12 +1,12 @@
 import type { RunArgs } from "../args.ts";
 import type { Exec } from "../exec.ts";
 import type { RunContext } from "../runner.ts";
-import { type OpenUsageExec, openUsageSource } from "./openusage.ts";
+import { openUsageSource, type OpenUsageExec } from "./openusage.ts";
 import type { QuotaAccount } from "./source.ts";
 
 export const NOW = new Date("2026-09-23T12:00:00.000Z");
 
-const HOUR = 3_600;
+const HOUR = 3600;
 const DAY = 86_400;
 
 function isoFromNow(seconds: number): string {

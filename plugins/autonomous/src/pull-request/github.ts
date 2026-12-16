@@ -1,30 +1,30 @@
 // `gh` reads its repository from its working directory, so its exec is made with `cwd: directory`;
 // every `git` command names the directory with `-C`.
 
-import { CLI_TIMEOUT_MS, type Exec, execCommand } from "../exec.ts";
-import { READ_BACK_TRIES, type Wait, readUntil } from "../read-back.ts";
+import { CLI_TIMEOUT_MS, execCommand, type Exec } from "../exec.ts";
+import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
 import {
-    type Json,
-    ParseError,
     array,
     boolean,
     choice,
     number,
     object,
+    ParseError,
     string,
+    type Json,
 } from "../validate.ts";
 import {
+    EMPTY_COMMIT_SUBJECT,
+    MINIMUM_GH_VERSION,
     type CheckRun,
     type CheckSuite,
-    MINIMUM_GH_VERSION,
-    type OwnerPlan,
-    type PullRequestComment,
     type DiffSide,
-    EMPTY_COMMIT_SUBJECT,
     type NewThread,
+    type OwnerPlan,
     type PostedReview,
     type PullRequest,
+    type PullRequestComment,
     type PullRequestLifecycle,
     type PullRequests,
     type PullRequestsFactory,
@@ -42,11 +42,11 @@ import {
 const HOOKED_BUDGET_MS = 540_000;
 
 // execFile reads a timeout of 0 as no timeout, so a spent budget still leaves one second.
-const HOOKED_FLOOR_MS = 1_000;
+const HOOKED_FLOOR_MS = 1000;
 
 /** What a hooked command starting at `now` may take, in whole seconds, before `deadline`. */
 export function hookedTimeoutMs(deadline: number, now: number): number {
-    return Math.max(Math.floor((deadline - now) / 1_000) * 1_000, HOOKED_FLOOR_MS);
+    return Math.max(Math.floor((deadline - now) / 1000) * 1000, HOOKED_FLOOR_MS);
 }
 
 function hookedGit(): Exec {

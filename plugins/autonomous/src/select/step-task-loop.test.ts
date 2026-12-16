@@ -23,8 +23,8 @@ import {
     readyToMergeState,
     selectContext,
     selectWorkspace,
-    type SelectWorkspace,
     workTask,
+    type SelectWorkspace,
 } from "./test-fixtures.ts";
 import type { SelectData, StageName, WorkTask } from "./types.ts";
 

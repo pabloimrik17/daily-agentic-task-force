@@ -1,10 +1,10 @@
 import type { ConfigLoad, Source, SourceRules } from "../config.ts";
 import {
     DECIDED_GROUPS,
-    type DecidedGroup,
     GROUPS,
-    type Group,
     optionsFor,
+    type DecidedGroup,
+    type Group,
 } from "../label-contract/contract.ts";
 import { decideBug, prepareBug, type JudgedBug } from "./bug.ts";
 import { detect } from "../label-contract/detect.ts";
@@ -42,15 +42,15 @@ function inspection(input: CheckInput, load: ConfigLoad) {
         updatedAt: "",
         closed: false,
     };
-    const repo = input.repo?.toLowerCase() ?? "";
+    const repository = input.repo?.toLowerCase() ?? "";
     const configured =
         !load.ok ||
         input.source !== "github" ||
-        load.config.sources.github.repos.some((name) => name.toLowerCase() === repo);
+        load.config.sources.github.repos.some((name) => name.toLowerCase() === repository);
     const rules: SourceRules = load.ok
         ? {
               ...load.config.sources[input.source],
-              ...(configured ? {} : { scope: undefined }),
+              ...(!configured && { scope: undefined }),
           }
         : { enabled: false };
     const detection = detect(task, rules);
@@ -78,14 +78,18 @@ export function prepare(input: CheckInput, load: ConfigLoad): string[] {
 function describe(group: Group, inspected: Inspection): string {
     const state = inspected.detection.groups[group];
     switch (state.status) {
-        case "present":
+        case "present": {
             return `present ${state.labels.join(", ")}`;
-        case "conflict":
+        }
+        case "conflict": {
             return `conflict ${state.labels.join(", ")}`;
-        case "deferred":
+        }
+        case "deferred": {
             return "not needed (grill-me)";
-        case "missing":
+        }
+        case "missing": {
             return describeMissing(group, inspected);
+        }
     }
 }
 
@@ -99,10 +103,9 @@ function describeMissing(group: Group, inspected: Inspection): string {
         return `derived ${derived.labels.join(", ")} (${derived.reason})`;
     }
     const conflicting = derivation.asked.find((item) => item.group === group);
-    if (conflicting) {
-        return `conflict ${conflicting.labels.join(", ")} (${conflicting.reason})`;
-    }
-    return `judge (${optionsFor(group, detection.task.labels).join(", ")})`;
+    return conflicting
+        ? `conflict ${conflicting.labels.join(", ")} (${conflicting.reason})`
+        : `judge (${optionsFor(group, detection.task.labels).join(", ")})`;
 }
 
 function describeStage({ detection, derivation }: Inspection): string {

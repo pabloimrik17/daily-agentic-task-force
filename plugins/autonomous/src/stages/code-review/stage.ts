@@ -5,13 +5,13 @@
 import { execCommand } from "../../exec.ts";
 import { guideAvailability } from "../../review-team/availability.ts";
 import {
-    type Check,
     changeCheck,
     checkAll,
     leftStage,
     openspecChecks,
     openspecRepository,
     pluginSkillCheck,
+    type Check,
 } from "../openspec-stage.ts";
 import { ADVERSARIAL_REVIEW_SKILL, REVIEW_TEAM_SKILL } from "../plugin-skill.ts";
 import { opusHighArgs, type Stage } from "../stage.ts";

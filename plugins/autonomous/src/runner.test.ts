@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { context } from "./quota-gate/test-fixtures.ts";
-import { type HandoffQuestion, runSteps, type Step, type StepOutcome } from "./runner.ts";
+import { runSteps, type HandoffQuestion, type Step, type StepOutcome } from "./runner.ts";
 
 function step(id: string, outcome: StepOutcome, ran: string[], questions?: string[]): Step {
     return {
@@ -14,7 +14,7 @@ function step(id: string, outcome: StepOutcome, ran: string[], questions?: strin
                 outcome,
                 reasons: [],
                 data: null,
-                ...(questions === undefined ? {} : { questions: questions.map(question(id)) }),
+                ...(questions !== undefined && { questions: questions.map(question(id)) }),
             });
         },
         render: () => id,

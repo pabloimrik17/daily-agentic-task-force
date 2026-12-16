@@ -22,7 +22,7 @@ import type {
 } from "../pull-request/port.ts";
 import { exitCodeFor } from "../report.ts";
 import type { Result } from "../result.ts";
-import { ALL_PASSED, CONFIG, comment, prState, run, thread } from "../review-bots/test-fixtures.ts";
+import { ALL_PASSED, comment, CONFIG, prState, run, thread } from "../review-bots/test-fixtures.ts";
 import type { AnswerRecord } from "../runner.ts";
 import { transitionHandler } from "./answer.ts";
 import type { GuardTools } from "./guards.ts";
@@ -212,8 +212,8 @@ function transitioning(
     given: { trackers: Trackers; tools: GuardTools },
     from?: "ready-to-merge" | "external-review",
 ) {
-    const deps = { config: config(), trackers: given.trackers, state, ...given.tools };
-    return runTransition(REF, deps, STARTED, from);
+    const dependencies = { config: config(), trackers: given.trackers, state, ...given.tools };
+    return runTransition(REF, dependencies, STARTED, from);
 }
 
 const MERGE = `merge@${HEAD}`;

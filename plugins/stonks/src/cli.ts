@@ -3,7 +3,6 @@
 // runner error.
 
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 
 import { parseArgs, USAGE } from "./args.ts";
 import { loadConfig } from "./config.ts";
@@ -116,7 +115,7 @@ export async function runCli(argv: readonly string[], ctx: StepContext, io: Io):
     try {
         output = await step(ctx, args);
     } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = Error.isError(error) ? error.message : String(error);
         io.stderr(error instanceof UsageError ? `${message}\n${USAGE}\n` : `${message}\n`);
         return 1;
     }
@@ -124,7 +123,7 @@ export async function runCli(argv: readonly string[], ctx: StepContext, io: Io):
     return 0;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] === import.meta.filename) {
     const argv = process.argv.slice(2);
     const ctx: StepContext = { env: process.env, now: () => new Date() };
     if (argv[0] !== undefined && stdinSteps.has(argv[0])) {

@@ -7,7 +7,7 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { UPDATE_SCHEMA, type UpdateCheck } from "../update/types.ts";
 import { writeLoopArgs } from "./files.ts";
 import { restartLoop, type RestartIo } from "./restart.ts";
@@ -36,7 +36,7 @@ const current: UpdateCheck = {
 
 describe("restartLoop of a GitHub task's task loop", () => {
     it("prints the task in single quotes on the start line", async () => {
-        const state = tempState();
+        const state = temporaryState();
         STATES.push(state);
         const at = taskLoopDir(state, TASK);
         const lock = join(at, "loop.lock");

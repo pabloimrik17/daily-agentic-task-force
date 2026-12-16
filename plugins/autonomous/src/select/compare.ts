@@ -6,7 +6,7 @@ import type { Scope } from "../config.ts";
 import { BUG_LABEL } from "../label-contract/contract.ts";
 import type { Exec } from "../exec.ts";
 import type { StepTier } from "../runner.ts";
-import { type Json, ParseError, rejectUnknownKeys, string } from "../validate.ts";
+import { ParseError, rejectUnknownKeys, string, type Json } from "../validate.ts";
 import type {
     Candidate,
     SelectedUnit,
@@ -116,8 +116,7 @@ export async function choose(
         return { ...selected, tier: "code" };
     }
     const result = await selection({ ...settings, machineScope, candidates: [...candidates] });
-    if (!result.ok) {
-        return { ...result, tier: "llm" };
-    }
-    return { ...validateSelection(result.answer, candidates, machineScope), tier: "llm" };
+    return result.ok
+        ? { ...validateSelection(result.answer, candidates, machineScope), tier: "llm" }
+        : { ...result, tier: "llm" };
 }

@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 
 import { OPEN_STATES } from "../attempts/record.ts";
 import { attemptDir, readRecord, receiptPath, recordPath, writeRecord } from "../attempts/state.ts";
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { READ_BACK_TRIES } from "../read-back.ts";
 import { exitCodeFor } from "../report.ts";
@@ -15,13 +15,13 @@ import { headerOf, RECEIPT_SCHEMA, runPersist } from "./persist.ts";
 import { renderPersistJson, renderPersistText, unconfiguredPersist } from "./report.ts";
 import { spliceDefinition } from "./splice.ts";
 import {
-    type AttemptOptions,
     DEFINITION,
-    type DocumentScript,
     fakeDocuments,
     startAttempt,
     SUMMARY,
     trackersWith,
+    type AttemptOptions,
+    type DocumentScript,
 } from "./test-fixtures.ts";
 
 const STARTED = new Date("2026-11-03T10:00:00.000Z");
@@ -56,19 +56,19 @@ async function lagged<T>(pending: Promise<T>): Promise<T> {
 }
 
 async function arrange(options: AttemptOptions = {}, script: DocumentScript = {}) {
-    const state = tempState();
+    const state = temporaryState();
     STATES.push(state);
     const { id, dir } = await startAttempt(state, options);
     const fake = fakeDocuments(options.source ?? "linear", script);
-    const deps = { config: config(), trackers: trackersWith(fake), state };
+    const dependencies = { config: config(), trackers: trackersWith(fake), state };
     const began = Date.now();
     return {
         id,
         dir,
         state,
         fake,
-        deps,
-        run: () => lagged(runPersist(id, deps, STARTED)),
+        deps: dependencies,
+        run: () => lagged(runPersist(id, dependencies, STARTED)),
         waited: () => Date.now() - began,
     };
 }

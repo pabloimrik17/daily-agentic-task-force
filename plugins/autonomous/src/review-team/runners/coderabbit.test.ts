@@ -56,7 +56,7 @@ function setup(review: ExecResult | (() => Promise<ExecResult>)): {
     calls: Call[];
 } {
     const calls: Call[] = [];
-    let clock = 1_000;
+    let clock = 1000;
     const ctx: RunContext = {
         exec:
             (command, timeoutMs, options): Exec =>
@@ -231,13 +231,13 @@ describe("what the stream holds", () => {
             "use NAMED",
             "use ARRAY",
         ]);
-        expect(items[0]).toMatchObject({ evidence: FINDING.comment.split("\n\n")[1] });
+        expect(items[0]).toMatchObject({ evidence: FINDING.comment.split("\n\n", 2)[1] });
     });
 });
 
 describe("a reviewer that cannot be read is skipped with none of its lines", () => {
     it("skips on a line that is not JSON, quoting the error", async () => {
-        const { ctx } = setup(ok(line(FINDING) + "{ not json\n" + line(COMPLETE)));
+        const { ctx } = setup(ok(`${line(FINDING)}{ not json\n${line(COMPLETE)}`));
 
         const file = await runCoderabbit(ctx);
 

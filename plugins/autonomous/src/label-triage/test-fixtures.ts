@@ -1,9 +1,9 @@
 import { parseArgs, type RunArgs } from "../args.ts";
 import {
-    type AutonomousConfig,
     CONFIG_SCHEMA,
-    type ConfigLoad,
     shippedReview,
+    type AutonomousConfig,
+    type ConfigLoad,
     type Source,
 } from "../config.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
@@ -13,8 +13,8 @@ import type {
     Tracker,
     TrackerLabel,
     TrackerResult,
-    TrackerTask,
     Trackers,
+    TrackerTask,
 } from "./trackers/tracker.ts";
 
 export function config(): AutonomousConfig {

@@ -2,8 +2,8 @@ import { rmSync } from "node:fs";
 
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { type AttemptRecord, taskKey } from "../attempts/record.ts";
-import { record as attemptRecord, tempState } from "../attempts/test-fixtures.ts";
+import { taskKey, type AttemptRecord } from "../attempts/record.ts";
+import { record as attemptRecord, tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { Exec } from "../exec.ts";
 import { LABEL_TRIAGE } from "../label-triage/question-id.ts";
 import type { LabelTriageData } from "../label-triage/step.ts";
@@ -17,7 +17,7 @@ import { labelledThisRun, repositoryChecks, selectCandidates } from "./candidate
 import subIssues from "./readers/fixtures/github-subissues.json";
 import { githubWorkReader } from "./readers/github.ts";
 import { BRANCH, stateWithWorkspace } from "../transition/test-fixtures.ts";
-import { fakePullRequests, type PullRequestFacts, workTask } from "./test-fixtures.ts";
+import { fakePullRequests, workTask, type PullRequestFacts } from "./test-fixtures.ts";
 import type { StageName, WorkTask } from "./types.ts";
 import { reviewBotsCheck } from "./wait.ts";
 import type { MergeCheck } from "../merge/wait.ts";
@@ -748,7 +748,7 @@ describe("selectCandidates: waiting for review bots", () => {
     });
 
     // The task's attempt record names an existing workspace unless `state` is given.
-    async function waitDeps(calls: string[], facts: PullRequestFacts, state?: string) {
+    async function waitDependencies(calls: string[], facts: PullRequestFacts, state?: string) {
         const directories =
             state === undefined
                 ? await stateWithWorkspace({ source: task.source, id: task.id })
@@ -772,7 +772,7 @@ describe("selectCandidates: waiting for review bots", () => {
             ...ALL_PASSED.slice(1),
             run("CodeRabbit", { status: "in_progress", startedAt }),
         ];
-        const result = await evaluate([task], await waitDeps(calls, { checkRuns }));
+        const result = await evaluate([task], await waitDependencies(calls, { checkRuns }));
 
         expect(result).toMatchObject({
             ok: true,
@@ -803,7 +803,10 @@ describe("selectCandidates: waiting for review bots", () => {
     });
 
     it("Settled pull request: is a candidate", async () => {
-        const result = await evaluate([task], await waitDeps([], { checkRuns: ALL_PASSED }));
+        const result = await evaluate(
+            [task],
+            await waitDependencies([], { checkRuns: ALL_PASSED }),
+        );
 
         expect(result).toMatchObject({
             ok: true,
@@ -814,7 +817,7 @@ describe("selectCandidates: waiting for review bots", () => {
     it("Taken task in external-review: is excluded as taken, and its pull request is not read", async () => {
         const calls: string[] = [];
         const taken = workTask("linear", "DOT-7", ["personal", "AFK", "external-review", "taken"]);
-        const result = await evaluate([taken], await waitDeps(calls, {}));
+        const result = await evaluate([taken], await waitDependencies(calls, {}));
 
         expect(result).toMatchObject({ ok: true, value: { excluded: [{ reason: "taken" }] } });
         expect(calls).toEqual([]);
@@ -822,7 +825,7 @@ describe("selectCandidates: waiting for review bots", () => {
 
     it("No attempt record: excludes the task as waiting, because this machine holds no workspace of it", async () => {
         const calls: string[] = [];
-        const result = await evaluate([task], await waitDeps(calls, {}, tempState()));
+        const result = await evaluate([task], await waitDependencies(calls, {}, temporaryState()));
 
         expect(result).toMatchObject({
             ok: true,
@@ -843,7 +846,7 @@ describe("selectCandidates: waiting for review bots", () => {
     });
 
     it("excludes a task whose branch has no open pull request as waiting, naming the branch", async () => {
-        const result = await evaluate([task], await waitDeps([], { found: null }));
+        const result = await evaluate([task], await waitDependencies([], { found: null }));
 
         expect(result).toMatchObject({
             ok: true,
@@ -859,7 +862,7 @@ describe("selectCandidates: waiting for review bots", () => {
     });
 
     it("excludes a task whose pull request cannot be found as waiting, with the error", async () => {
-        const result = await evaluate([task], await waitDeps([], { found: "gh: offline" }));
+        const result = await evaluate([task], await waitDependencies([], { found: "gh: offline" }));
 
         expect(result).toMatchObject({
             ok: true,
@@ -882,7 +885,7 @@ describe("selectCandidates: waiting for review bots", () => {
         const parent = workTask("linear", "DOT-7", ["personal", "AFK", "external-review"], {
             children: ["DOT-8"],
         });
-        const result = await evaluate([parent], await waitDeps(calls, {}));
+        const result = await evaluate([parent], await waitDependencies(calls, {}));
 
         expect(result).toMatchObject({ ok: true, value: { excluded: [{ reason: "split" }] } });
         expect(calls).toEqual([]);
@@ -890,17 +893,17 @@ describe("selectCandidates: waiting for review bots", () => {
 
     it("excludes a task in external-review without a repository as repository, without reading its pull request", async () => {
         const calls: string[] = [];
-        const deps = await waitDeps(calls, {});
-        const result = await evaluate([task], { ...deps, workspace: repositoryChecks([]) });
+        const dependencies = await waitDependencies(calls, {});
+        const result = await evaluate([task], { ...dependencies, workspace: repositoryChecks([]) });
 
         expect(result).toMatchObject({ ok: true, value: { excluded: [{ reason: "repository" }] } });
         expect(calls).toEqual([]);
     });
 
     it("excludes a waiting task as waiting for review bots, not as no free slot", async () => {
-        const deps = await waitDeps([], { checkRuns: [] });
+        const dependencies = await waitDependencies([], { checkRuns: [] });
         const result = await evaluate([task], {
-            ...deps,
+            ...dependencies,
             full: { grill: false, work: true, merge: false },
         });
 
@@ -913,7 +916,7 @@ describe("selectCandidates: waiting for review bots", () => {
     it("reads no pull request for a task in another stage", async () => {
         const calls: string[] = [];
         const implement = workTask("linear", "DOT-7", ["personal", "AFK", "implement"]);
-        const result = await evaluate([implement], await waitDeps(calls, {}));
+        const result = await evaluate([implement], await waitDependencies(calls, {}));
 
         expect(result).toMatchObject({ ok: true, value: { candidates: [{ stage: "implement" }] } });
         expect(calls).toEqual([]);

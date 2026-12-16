@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import type { TaskRef } from "../attempts/record.ts";
 import type { PullRequests } from "../pull-request/port.ts";
-import { type GuardTools, guardsOnLeaving } from "./guards.ts";
-import { CHANGE, stateInReview, type Work, workTools } from "./test-fixtures.ts";
+import { guardsOnLeaving, type GuardTools } from "./guards.ts";
+import { CHANGE, stateInReview, workTools, type Work } from "./test-fixtures.ts";
 
 const TASK: TaskRef = { source: "linear", id: "DOT-121" };
 

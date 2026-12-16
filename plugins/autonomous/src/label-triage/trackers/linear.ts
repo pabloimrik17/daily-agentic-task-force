@@ -9,14 +9,14 @@ import type { Exec } from "../../exec.ts";
 import {
     array,
     boolean,
-    type Json,
     number,
     object,
     optional,
     ParseError,
     string,
+    type Json,
 } from "../../validate.ts";
-import { type AuthoredComment, authoredComments, run, runJson } from "./cli-json.ts";
+import { authoredComments, run, runJson, type AuthoredComment } from "./cli-json.ts";
 import type { Tracker, TrackerLabel, TrackerResult, TrackerState, TrackerTask } from "./tracker.ts";
 
 function isUnauthenticated(text: string): boolean {
@@ -24,10 +24,9 @@ function isUnauthenticated(text: string): boolean {
 }
 
 export function mapExecError(command: string, error: string): string {
-    if (isUnauthenticated(error)) {
-        return `${command}: Linear CLI is not authenticated, run \`linear auth login\``;
-    }
-    return `${command}: ${error}`;
+    return isUnauthenticated(error)
+        ? `${command}: Linear CLI is not authenticated, run \`linear auth login\``
+        : `${command}: ${error}`;
 }
 
 function labelNames(entry: Json, path: string): string[] {
@@ -322,7 +321,7 @@ function labelEntry(entry: Json, path: string): TrackerLabel {
         scope,
         name: string(entry, "name", path),
         colour: color.toLowerCase(),
-        ...(id === undefined ? {} : { id }),
+        ...(id !== undefined && { id }),
     };
 }
 
@@ -375,78 +374,65 @@ export function linearTracker(exec: Exec, _config: LinearConfig): Tracker {
         labelScopes: ["workspace"],
         createsLabels: true,
 
-        listTasks(): Promise<TrackerResult<TrackerTask[]>> {
-            return runJson(
+        listTasks: (): Promise<TrackerResult<TrackerTask[]>> =>
+            runJson(
                 exec,
                 "linear issue query --all-teams",
                 ["issue", "query", "--all-teams", "--limit", "all", "--json"],
                 parseTasks,
                 mapExecError,
-            );
-        },
+            ),
 
-        readTask(id: string): Promise<TrackerResult<TrackerTask>> {
-            return readTask(exec, id);
-        },
+        readTask: (id: string): Promise<TrackerResult<TrackerTask>> => readTask(exec, id),
 
-        addLabel(id: string, label: string): Promise<TrackerResult<void>> {
-            return run(
+        addLabel: (id: string, label: string): Promise<TrackerResult<void>> =>
+            run(
                 exec,
                 `linear issue update ${id} --add-label ${label}`,
                 ["issue", "update", id, "--add-label", label],
                 mapExecError,
-            );
-        },
+            ),
 
         // Fails when the issue does not carry the label.
-        removeLabel(id: string, label: string): Promise<TrackerResult<void>> {
-            return run(
+        removeLabel: (id: string, label: string): Promise<TrackerResult<void>> =>
+            run(
                 exec,
                 `linear issue update ${id} --remove-label ${label}`,
                 ["issue", "update", id, "--remove-label", label],
                 mapExecError,
-            );
-        },
+            ),
 
-        closeTask(id: string): Promise<TrackerResult<void>> {
-            return closeAs(exec, id, "completed");
-        },
+        closeTask: (id: string): Promise<TrackerResult<void>> => closeAs(exec, id, "completed"),
 
-        cancelTask(id: string, _reason: string): Promise<TrackerResult<void>> {
-            return closeAs(exec, id, "canceled");
-        },
+        cancelTask: (id: string, _reason: string): Promise<TrackerResult<void>> =>
+            closeAs(exec, id, "canceled"),
 
-        updateDescription(id: string, file: string): Promise<TrackerResult<void>> {
-            return run(
+        updateDescription: (id: string, file: string): Promise<TrackerResult<void>> =>
+            run(
                 exec,
                 `linear issue update ${id} --description-file ${file}`,
                 ["issue", "update", id, "--description-file", file],
                 mapExecError,
-            );
-        },
+            ),
 
-        addComment(id: string, file: string): Promise<TrackerResult<void>> {
-            return run(
+        addComment: (id: string, file: string): Promise<TrackerResult<void>> =>
+            run(
                 exec,
                 `linear issue comment add ${id} --body-file ${file}`,
                 ["issue", "comment", "add", id, "--body-file", file],
                 mapExecError,
-            );
-        },
+            ),
 
-        readComments(id: string): Promise<TrackerResult<string[]>> {
-            return readComments(exec, id);
-        },
+        readComments: (id: string): Promise<TrackerResult<string[]>> => readComments(exec, id),
 
-        listLabels(): Promise<TrackerResult<TrackerLabel[]>> {
-            return runJson(
+        listLabels: (): Promise<TrackerResult<TrackerLabel[]>> =>
+            runJson(
                 exec,
                 "linear label list --all",
                 ["label", "list", "--all", "--json"],
                 parseLabels,
                 mapExecError,
-            );
-        },
+            ),
 
         createLabel(scope: string, name: string, colour: string): Promise<TrackerResult<void>> {
             if (scope !== "workspace") {
@@ -463,47 +449,42 @@ export function linearTracker(exec: Exec, _config: LinearConfig): Tracker {
             );
         },
 
-        recolourLabel(label: TrackerLabel, colour: string): Promise<TrackerResult<void>> {
-            return recolour(exec, label, colour);
-        },
+        recolourLabel: (label: TrackerLabel, colour: string): Promise<TrackerResult<void>> =>
+            recolour(exec, label, colour),
 
-        listStateScopes(): Promise<TrackerResult<string[]>> {
-            return runJson(
+        listStateScopes: (): Promise<TrackerResult<string[]>> =>
+            runJson(
                 exec,
                 "linear team list",
                 ["team", "list", "--json"],
                 parseTeamKeys,
                 mapExecError,
-            );
-        },
+            ),
 
-        readStates(scope: string): Promise<TrackerResult<TrackerState[]>> {
-            return runJson(
+        readStates: (scope: string): Promise<TrackerResult<TrackerState[]>> =>
+            runJson(
                 exec,
                 `linear api teams --variable key=${scope}`,
                 ["api", TEAM_STATES_QUERY, "--variable", `key=${scope}`],
                 parseTeamStates(scope),
                 mapExecError,
-            );
-        },
+            ),
 
-        writeState(id: string, state: string): Promise<TrackerResult<void>> {
-            return run(
+        writeState: (id: string, state: string): Promise<TrackerResult<void>> =>
+            run(
                 exec,
                 `linear issue update ${id} --state ${state}`,
                 ["issue", "update", id, "--state", state],
                 mapExecError,
-            );
-        },
+            ),
 
-        readGitAutomation(scope: string): Promise<TrackerResult<string[]>> {
-            return runJson(
+        readGitAutomation: (scope: string): Promise<TrackerResult<string[]>> =>
+            runJson(
                 exec,
                 `linear api gitAutomationStates --variable key=${scope}`,
                 ["api", GIT_AUTOMATION_QUERY, "--variable", `key=${scope}`],
                 parseGitAutomation(scope),
                 mapExecError,
-            );
-        },
+            ),
     };
 }

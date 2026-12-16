@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PullRequests } from "../pull-request/port.ts";
 import { findBranchChange, readBranchChange } from "./openspec-change.ts";
 import { wrapUpChangeCheck } from "./openspec-stage.ts";
-import { gitSync, isolatedGit as git, stageEnv } from "./test-fixtures.ts";
+import { isolatedGit as git, gitSync, stageEnv } from "./test-fixtures.ts";
 
 let root: string;
 let clone: string;

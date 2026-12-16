@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { CLI_TIMEOUT_MS } from "../exec.ts";
 import { RESTART_WAIT_MS, restartLoop, type RestartIo } from "./restart.ts";
 import { NOW, updateResult } from "./test-fixtures.ts";
@@ -37,7 +37,7 @@ function fakeClock() {
 }
 
 function liveLoop(): { dir: string; lock: string } {
-    const dir = tempState();
+    const dir = temporaryState();
     STATES.push(dir);
     const lock = join(dir, "loop.lock");
     writeFileSync(lock, JSON.stringify({ pid: process.pid, startedAt: NOW.toISOString() }));

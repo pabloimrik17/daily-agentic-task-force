@@ -14,29 +14,29 @@ const PATTERNS: ReviewConfig["security"] = {
 };
 
 const directories = temporaryDirectories("review-security");
-let repo: string;
+let repository: string;
 
-const git: Exec = (args) => isolatedGit(["-C", repo, ...args]);
+const git: Exec = (args) => isolatedGit(["-C", repository, ...args]);
 
 function write(path: string, content: string): void {
-    mkdirSync(dirname(join(repo, path)), { recursive: true });
-    writeFileSync(join(repo, path), content);
+    mkdirSync(dirname(join(repository, path)), { recursive: true });
+    writeFileSync(join(repository, path), content);
 }
 
 function commitAll(message: string): void {
-    gitSync(["-C", repo, "add", "-A"]);
-    gitSync(["-C", repo, "commit", "-q", "-m", message]);
+    gitSync(["-C", repository, "add", "-A"]);
+    gitSync(["-C", repository, "commit", "-q", "-m", message]);
 }
 
 const BEFORE = ["import { readFile } from 'node:fs';", "", "export function run() {", "}", ""];
 
 // `src/run.ts` holds `BEFORE` on `main`; the branch `work` starts there.
 beforeEach(() => {
-    repo = directories.make("repo");
-    gitSync(["-C", repo, "init", "-q", "-b", "main"]);
+    repository = directories.make("repo");
+    gitSync(["-C", repository, "init", "-q", "-b", "main"]);
     write("src/run.ts", BEFORE.join("\n"));
     commitAll("base");
-    gitSync(["-C", repo, "checkout", "-q", "-b", "work"]);
+    gitSync(["-C", repository, "checkout", "-q", "-b", "work"]);
 });
 
 afterEach(async () => {
@@ -70,8 +70,8 @@ describe("securityMatches", () => {
         write("src/Auth/login.ts", "export const login = 1;\n");
         write("config/.env.local", "KEY=1\n");
         commitAll("seed");
-        gitSync(["-C", repo, "branch", "-f", "main"]);
-        rmSync(join(repo, "config/.env.local"));
+        gitSync(["-C", repository, "branch", "-f", "main"]);
+        rmSync(join(repository, "config/.env.local"));
         write("src/Auth/login.ts", "export const login = 2;\n");
         commitAll("work");
 
@@ -89,12 +89,12 @@ describe("securityMatches", () => {
         write("src/many.ts", `${lines.join("\n")}\n`);
         write("src/gone.ts", "eval(code);\n");
         commitAll("seed");
-        gitSync(["-C", repo, "branch", "-f", "main"]);
+        gitSync(["-C", repository, "branch", "-f", "main"]);
         lines.splice(2, 1, "eval(a);");
         lines.splice(20, 0, "++ eval(b);", "const f = new Function('x');");
         write("src/many.ts", `${lines.join("\n")}\n`);
         write("src/my file.ts", "execFile('ls');\n");
-        rmSync(join(repo, "src/gone.ts"));
+        rmSync(join(repository, "src/gone.ts"));
         commitAll("work");
 
         expect(await matches()).toEqual({
@@ -127,10 +127,10 @@ describe("securityMatches", () => {
     });
 
     it("numbers lines right when the git configuration joins hunks across a line", async () => {
-        gitSync(["-C", repo, "config", "diff.interHunkContext", "1"]);
+        gitSync(["-C", repository, "config", "diff.interHunkContext", "1"]);
         write("src/gap.ts", "const a = 1;\nconst b = 2;\nconst c = 3;\n");
         commitAll("seed");
-        gitSync(["-C", repo, "branch", "-f", "main"]);
+        gitSync(["-C", repository, "branch", "-f", "main"]);
         write("src/gap.ts", "eval(a);\nconst b = 2;\neval(c);\n");
         commitAll("work");
 
@@ -146,8 +146,8 @@ describe("securityMatches", () => {
     it.each([
         ["a quote and a backslash", 'we"ird\\name.ts'],
         ["a tab", "tab\tname.ts"],
-        ["a control character", "ctl\u0001name.ts"],
-        ["a multibyte character and a quote", 'caf\u00e9 "x".ts'],
+        ["a control character", "ctl\u{1}name.ts"],
+        ["a multibyte character and a quote", 'caf\u{E9} "x".ts'],
         ["a space", "my file.ts"],
         ["nothing unusual", "plain.ts"],
     ])("names the real file when its name holds %s", async (_label, name) => {

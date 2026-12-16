@@ -10,7 +10,7 @@ describe("sleep", () => {
         controller.abort("received SIGINT");
         const started = Date.now();
         await sleep(3_600_000, controller.signal);
-        expect(Date.now() - started).toBeLessThan(1_000);
+        expect(Date.now() - started).toBeLessThan(1000);
     });
 
     it("ends the wait when the stop is asked during it", async () => {

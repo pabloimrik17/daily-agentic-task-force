@@ -4,25 +4,25 @@ import { writeFile } from "node:fs/promises";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { attemptDir, listRecords, recordPath, writeRecord } from "../attempts/state.ts";
-import { record, tempState } from "../attempts/test-fixtures.ts";
+import { record, tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { AttemptRecord, AttemptState } from "../attempts/record.ts";
 import { trackers, triageContext } from "../label-triage/test-fixtures.ts";
 import type { RunArgs } from "../args.ts";
-import { type RunContext, runSteps, type Step, type StepOutcome } from "../runner.ts";
+import { runSteps, type RunContext, type Step, type StepOutcome } from "../runner.ts";
 import type { SelectData } from "../select/types.ts";
 import { stageFor } from "../stages/registry.ts";
 import {
-    type ObservedOutcome,
     observeSteps,
+    stepFact,
+    type ObservedOutcome,
     type StepFact,
     type StepObserver,
-    stepFact,
 } from "./step-observer.ts";
 
 let state: string;
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
 });
 
 afterEach(() => {
@@ -207,7 +207,7 @@ describe("stepFact", () => {
         await given("DOT-1", ["pending", "created"]);
         expect((await stepFact("reconcile", contextOf()))?.text).toBe("2 open attempts");
         rmSync(state, { recursive: true, force: true });
-        state = tempState();
+        state = temporaryState();
         expect((await stepFact("reconcile", contextOf()))?.text).toBe("0 open attempts");
     });
 

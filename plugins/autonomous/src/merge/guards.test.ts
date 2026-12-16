@@ -15,8 +15,8 @@ import type { Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
 import {
     ALL_PASSED,
-    CONFIG,
     comment,
+    CONFIG,
     HEAD,
     prState,
     run,

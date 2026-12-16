@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { CLI_TIMEOUT_MS } from "../exec.ts";
 import type { UpdateCheck } from "../update/types.ts";
 import { writeLoopArgs } from "./files.ts";
@@ -45,7 +45,7 @@ function fakeClock() {
 
 describe("restartLoop deadline", () => {
     it("counts a slow update check in its 9 minutes and gives up within the Bash tool's limit", async () => {
-        const dir = tempState();
+        const dir = temporaryState();
         STATES.push(dir);
         // The live loop is this test's own process: it never ends.
         writeFileSync(
@@ -103,8 +103,8 @@ async function lateRestart(
     rest: Partial<RestartIo>,
     clock = fakeClock(),
 ) {
-    const dir = tempState();
-    const recorded = tempState(); // the loop's copy, which declares no hold
+    const dir = temporaryState();
+    const recorded = temporaryState(); // the loop's copy, which declares no hold
     STATES.push(dir, recorded);
     const lock = join(dir, "loop.lock");
     writeFileSync(lock, JSON.stringify({ pid: process.pid, startedAt: NOW.toISOString() }));

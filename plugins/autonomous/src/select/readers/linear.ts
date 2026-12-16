@@ -9,7 +9,7 @@ import {
 } from "../../label-triage/trackers/linear.ts";
 import { BUG_LABEL } from "../../label-contract/contract.ts";
 import { leftToFinish } from "../../merge/finish.ts";
-import { array, type Json, number, object, ParseError, string } from "../../validate.ts";
+import { array, number, object, ParseError, string, type Json } from "../../validate.ts";
 import type { TaskLink, WorkReader, WorkTask } from "../types.ts";
 
 // linear-cli v4.0.0's issue query reads one page of 100 inverse relations per issue and no
@@ -156,14 +156,13 @@ export function linearWorkReader(exec: Exec, _config: LinearConfig): WorkReader 
             }
             return { ok: true, value: tasks };
         },
-        detail(task) {
-            return runJson(
+        detail: (task) =>
+            runJson(
                 exec,
                 `linear issue view ${task.id}`,
                 ["issue", "view", task.id, "--no-comments", "--json"],
                 (value) => parseDetail(value, task, states),
                 mapExecError,
-            );
-        },
+            ),
     };
 }

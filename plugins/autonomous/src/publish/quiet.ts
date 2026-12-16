@@ -38,8 +38,6 @@ interface Read {
 // created task. Blocked, asked and a proposed deferral keep the thread open.
 const ACCOUNTED = /^(?:fixed in |not published \((?:refuted|dismissed|settled)\)|deferred to )/u;
 
-const FIXED = /^fixed in /u;
-
 const urlOf = (thread: ReviewThread) => thread.comments[0]?.url ?? "";
 
 function answered(thread: ReviewThread): string | null {
@@ -75,10 +73,9 @@ function humanThread(thread: ReviewThread, bots: readonly ReviewBot[]): boolean 
 
 function resolvable(thread: ReviewThread, round: QuietRound): boolean {
     const status = lastAnswer(lastComment(thread, round));
-    if (thread.resolved || status === null || !ACCOUNTED.test(status)) {
-        return false;
-    }
-    return FIXED.test(status) || !humanThread(thread, round.bots);
+    return thread.resolved || status === null || !ACCOUNTED.test(status)
+        ? false
+        : status.startsWith("fixed in ") || !humanThread(thread, round.bots);
 }
 
 function findingOf(body: string): string {
@@ -111,7 +108,7 @@ function threadsOf(bot: ReviewBot, threads: readonly ReviewThread[]): ReviewThre
 
 function addressed(threads: readonly ReviewThread[]): string {
     const statuses = threads.flatMap((thread) => answered(thread) ?? []);
-    const fixed = statuses.filter((status) => FIXED.test(status)).length;
+    const fixed = statuses.filter((status) => status.startsWith("fixed in ")).length;
     return `Addressed: ${fixed} fixed, ${statuses.length - fixed} answered`;
 }
 
@@ -216,8 +213,7 @@ export async function settleQuietRound(
         resolved.value.includes(thread.id) ? { ...thread, resolved: true } : thread,
     );
     const dismissed = await dismissRequests(round, after);
-    if (!dismissed.ok) {
-        return dismissed.error;
-    }
-    return readBack(round, { resolved: resolved.value, dismissed: dismissed.value });
+    return dismissed.ok
+        ? readBack(round, { resolved: resolved.value, dismissed: dismissed.value })
+        : dismissed.error;
 }

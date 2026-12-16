@@ -359,17 +359,17 @@ describe("aoeManager", () => {
     });
 
     describe("find", () => {
-        const dirs: string[] = [];
+        const directories: string[] = [];
 
         afterEach(async () => {
             await Promise.all(
-                dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })),
+                directories.splice(0).map((dir) => rm(dir, { recursive: true, force: true })),
             );
         });
 
         it("matches entries by realpath on both sides and by title", async () => {
             const root = await mkdtemp(join(tmpdir(), "aoe-test-"));
-            dirs.push(root);
+            directories.push(root);
             const real = join(root, "repo");
             await mkdir(real);
             const link = join(root, "link");

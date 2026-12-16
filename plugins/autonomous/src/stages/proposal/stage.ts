@@ -7,12 +7,12 @@ import type { TrackerTask } from "../../label-triage/trackers/tracker.ts";
 import { obsolescenceContext } from "../../obsolescence/definition.ts";
 import { laggingLabel } from "../../obsolescence/lagging.ts";
 import {
-    type Check,
-    CONTEXT_KEY,
     checkAll,
+    CONTEXT_KEY,
     leftStage,
     openspecChecks,
     openspecRepository,
+    type Check,
 } from "../openspec-stage.ts";
 import { opusHighArgs, type Stage } from "../stage.ts";
 import { proposalPrompt, WORKFLOW_KEY } from "./prompt.ts";

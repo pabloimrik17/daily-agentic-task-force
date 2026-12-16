@@ -8,10 +8,10 @@ import type { StageEnv } from "../stages/stage.ts";
 import { stageEnv } from "../stages/test-fixtures.ts";
 import {
     LAST_DEFINITION_KEY,
-    type LastDefinition,
     obsolescenceContext,
     readObsolescence,
     RETURN_REASON_KEY,
+    type LastDefinition,
     type ReturnReason,
 } from "./definition.ts";
 

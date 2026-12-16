@@ -1,6 +1,6 @@
 // A stage summary comment is told apart by its first line, the header persist mode writes.
 
-import { type AttemptId, parseAttemptId } from "../attempts/record.ts";
+import { parseAttemptId, type AttemptId } from "../attempts/record.ts";
 import type { TaskContext } from "../context/types.ts";
 import type { AuthoredComment } from "../label-triage/trackers/cli-json.ts";
 import { headerOf } from "../persist/persist.ts";
@@ -39,7 +39,7 @@ const unreadable = (error: string) => ({ ok: false as const, error, unreadable: 
 
 function summaryOf({ body }: AuthoredComment, stage: SummaryStage): AttemptId | null {
     const line = (body.split("\n", 1)[0] ?? "").trim();
-    const parsed = parseAttemptId(line.split(" · ")[2] ?? "");
+    const parsed = parseAttemptId(line.split(" · ", 3)[2] ?? "");
     return parsed?.stage === stage && headerOf(parsed.id) === line ? parsed.id : null;
 }
 

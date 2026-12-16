@@ -7,12 +7,12 @@ import { basename } from "node:path";
 import type { Exec } from "../exec.ts";
 import type { Result } from "../result.ts";
 import {
+    TIERS,
     type Measure,
     type Refusable,
     type ReviewConfig,
     type Tier,
     type TierChoice,
-    TIERS,
 } from "./types.ts";
 
 const LOCKFILES = new Set([

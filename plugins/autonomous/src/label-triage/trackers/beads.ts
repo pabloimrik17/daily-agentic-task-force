@@ -7,12 +7,12 @@ import type { BeadsConfig } from "../../config.ts";
 import type { Exec } from "../../exec.ts";
 import {
     array,
-    type Json,
     object,
     optional,
     ParseError,
     string,
     stringArray,
+    type Json,
 } from "../../validate.ts";
 import { commentBodies, run, runJson } from "./cli-json.ts";
 import type {
@@ -142,69 +142,48 @@ export function beadsTracker(exec: Exec, config: BeadsConfig): Tracker {
         labelScopes: [],
         createsLabels: false,
 
-        listTasks(): Promise<TrackerResult<TrackerTask[]>> {
-            return runJson(
+        listTasks: (): Promise<TrackerResult<TrackerTask[]>> =>
+            runJson(
                 exec,
                 "bd list --json",
                 ["-C", dir, "list", "--json", "--limit", "0", "--status", statuses.join(",")],
                 (value) => parseTasks(value, statuses),
-            );
-        },
+            ),
 
-        readTask(id: string): Promise<TrackerResult<TrackerTask>> {
-            return runJson(
-                exec,
-                `bd show ${id} --json`,
-                ["-C", dir, "show", id, "--json"],
-                parseTask,
-            );
-        },
+        readTask: (id: string): Promise<TrackerResult<TrackerTask>> =>
+            runJson(exec, `bd show ${id} --json`, ["-C", dir, "show", id, "--json"], parseTask),
 
-        addLabel(id: string, label: string): Promise<TrackerResult<void>> {
-            return run(exec, `bd label add ${id} ${label}`, ["-C", dir, "label", "add", id, label]);
-        },
+        addLabel: (id: string, label: string): Promise<TrackerResult<void>> =>
+            run(exec, `bd label add ${id} ${label}`, ["-C", dir, "label", "add", id, label]),
 
-        removeLabel(id: string, label: string): Promise<TrackerResult<void>> {
-            return run(exec, `bd label remove ${id} ${label}`, [
-                "-C",
-                dir,
-                "label",
-                "remove",
-                id,
-                label,
-            ]);
-        },
+        removeLabel: (id: string, label: string): Promise<TrackerResult<void>> =>
+            run(exec, `bd label remove ${id} ${label}`, ["-C", dir, "label", "remove", id, label]),
 
-        closeTask(id: string): Promise<TrackerResult<void>> {
-            return closeAs(exec, dir, id, null);
-        },
+        closeTask: (id: string): Promise<TrackerResult<void>> => closeAs(exec, dir, id, null),
 
-        cancelTask(id: string, reason: string): Promise<TrackerResult<void>> {
-            return closeAs(exec, dir, id, reason);
-        },
+        cancelTask: (id: string, reason: string): Promise<TrackerResult<void>> =>
+            closeAs(exec, dir, id, reason),
 
-        listLabels(): Promise<TrackerResult<TrackerLabel[]>> {
-            return runJson(
+        listLabels: (): Promise<TrackerResult<TrackerLabel[]>> =>
+            runJson(
                 exec,
                 "bd label list-all --json",
                 ["-C", dir, "label", "list-all", "--json"],
                 parseLabels,
-            );
-        },
+            ),
 
-        updateDescription(id: string, file: string): Promise<TrackerResult<void>> {
-            return run(exec, `bd update ${id} --body-file ${file}`, [
+        updateDescription: (id: string, file: string): Promise<TrackerResult<void>> =>
+            run(exec, `bd update ${id} --body-file ${file}`, [
                 "-C",
                 dir,
                 "update",
                 id,
                 "--body-file",
                 file,
-            ]);
-        },
+            ]),
 
-        addComment(id: string, file: string): Promise<TrackerResult<void>> {
-            return run(exec, `bd comments add ${id} -f ${file}`, [
+        addComment: (id: string, file: string): Promise<TrackerResult<void>> =>
+            run(exec, `bd comments add ${id} -f ${file}`, [
                 "-C",
                 dir,
                 "comments",
@@ -212,55 +191,42 @@ export function beadsTracker(exec: Exec, config: BeadsConfig): Tracker {
                 id,
                 "-f",
                 file,
-            ]);
-        },
+            ]),
 
-        readComments(id: string): Promise<TrackerResult<string[]>> {
-            return runJson(
+        readComments: (id: string): Promise<TrackerResult<string[]>> =>
+            runJson(
                 exec,
                 `bd comments ${id} --json`,
                 ["-C", dir, "comments", id, "--json"],
                 parseComments,
-            );
-        },
+            ),
 
-        createLabel(): Promise<TrackerResult<void>> {
-            return Promise.resolve({
+        createLabel: (): Promise<TrackerResult<void>> =>
+            Promise.resolve({
                 ok: false,
                 error: "Beads needs no label creation: labels exist by use",
-            });
-        },
+            }),
 
-        recolourLabel(): Promise<TrackerResult<void>> {
-            return Promise.resolve({ ok: false, error: "Beads has no label colours" });
-        },
+        recolourLabel: (): Promise<TrackerResult<void>> =>
+            Promise.resolve({ ok: false, error: "Beads has no label colours" }),
 
-        listStateScopes(): Promise<TrackerResult<string[]>> {
-            return Promise.resolve({ ok: true, value: ["beads"] });
-        },
+        listStateScopes: (): Promise<TrackerResult<string[]>> =>
+            Promise.resolve({ ok: true, value: ["beads"] }),
 
-        readStates(): Promise<TrackerResult<TrackerState[]>> {
-            return runJson(
-                exec,
-                "bd statuses --json",
-                ["-C", dir, "statuses", "--json"],
-                parseStatuses,
-            );
-        },
+        readStates: (): Promise<TrackerResult<TrackerState[]>> =>
+            runJson(exec, "bd statuses --json", ["-C", dir, "statuses", "--json"], parseStatuses),
 
-        writeState(id: string, state: string): Promise<TrackerResult<void>> {
-            return run(exec, `bd update ${id} --status ${state}`, [
+        writeState: (id: string, state: string): Promise<TrackerResult<void>> =>
+            run(exec, `bd update ${id} --status ${state}`, [
                 "-C",
                 dir,
                 "update",
                 id,
                 "--status",
                 state,
-            ]);
-        },
+            ]),
 
-        readGitAutomation(): Promise<TrackerResult<string[]>> {
-            return Promise.resolve({ ok: true, value: [] });
-        },
+        readGitAutomation: (): Promise<TrackerResult<string[]>> =>
+            Promise.resolve({ ok: true, value: [] }),
     };
 }

@@ -7,9 +7,9 @@ import { vi } from "vitest";
 
 import type { RunArgs } from "../args.ts";
 import type { AutonomousConfig, ConfigLoad, Source } from "../config.ts";
-import { type AttemptRecord, type TaskRef } from "../attempts/record.ts";
+import type { AttemptRecord, TaskRef } from "../attempts/record.ts";
 import { attemptDir, writeRecord } from "../attempts/state.ts";
-import { record as attemptRecord, tempState } from "../attempts/test-fixtures.ts";
+import { record as attemptRecord, tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { Exec } from "../exec.ts";
 import { config, task, trackers, triageContext } from "../label-triage/test-fixtures.ts";
 import type { Trackers } from "../label-triage/trackers/tracker.ts";
@@ -66,7 +66,7 @@ function located(listed: WorkTask): WorkTask {
 export interface SelectWorkspace {
     root: string;
     state: string;
-    remove(): Promise<void>;
+    remove: () => Promise<void>;
 }
 
 export function selectWorkspace(): SelectWorkspace {
@@ -248,9 +248,9 @@ export function fakePullRequests(
                         draft,
                         readyAt,
                         head: { sha: HEAD, committedAt: COMMITTED },
-                        ...(facts.mergeState === undefined
-                            ? {}
-                            : { mergeStateStatus: facts.mergeState }),
+                        ...(facts.mergeState !== undefined && {
+                            mergeStateStatus: facts.mergeState,
+                        }),
                     }),
                 ),
             ),
@@ -290,14 +290,14 @@ export function selectContext(options: {
     const base = triageContext({
         trackers: options.trackers ?? trackers(options.calls, {}),
         ...configOf(options.config, options.workspace),
-        ...(options.args === undefined ? {} : { args: options.args }),
+        ...(options.args !== undefined && { args: options.args }),
     });
     return {
         ...base,
         results: options.results ?? [],
         io: {
             ...base.io,
-            ...(options.workspace === undefined ? {} : inertStageReaders(options.workspace)),
+            ...(options.workspace !== undefined && inertStageReaders(options.workspace)),
             chezmoi: options.chezmoi ?? fakeChezmoi({ machineType: "personal" }, options.calls),
             work: () => {
                 options.calls.push("work");
@@ -306,9 +306,9 @@ export function selectContext(options: {
             selection:
                 options.selection ??
                 fakeSelection(() => ({ ok: false, error: "selection was not expected" })),
-            ...(options.pullRequests === undefined ? {} : { pullRequests: options.pullRequests }),
-            ...(options.state === undefined ? {} : { state: options.state }),
-            ...(options.git === undefined ? {} : { git: options.git }),
+            ...(options.pullRequests !== undefined && { pullRequests: options.pullRequests }),
+            ...(options.state !== undefined && { state: options.state }),
+            ...(options.git !== undefined && { git: options.git }),
         },
     };
 }
@@ -319,7 +319,7 @@ export async function readyToMergeState(
     ref: TaskRef,
     options: { laterAt?: Date; path?: string; stage?: AttemptRecord["stage"] } = {},
 ): Promise<string> {
-    const state = tempState();
+    const state = temporaryState();
     const stage = options.stage ?? "ready-to-merge";
     const id = `${ref.source}:${ref.id}:${stage}:1` as const;
     const base = attemptRecord();

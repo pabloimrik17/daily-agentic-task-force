@@ -1,9 +1,9 @@
 // Ordered exclusions (work-selection, design D3): the first check that applies wins. Only tasks
 // surviving the inexpensive checks need detail.
 
-import { type HoldingAttempt, holdingAttempt, holdingReason } from "../attempts/open-attempt.ts";
+import { holdingAttempt, holdingReason, type HoldingAttempt } from "../attempts/open-attempt.ts";
 import type { AttemptRecord } from "../attempts/record.ts";
-import { type TaskKey, taskKey } from "../attempts/record.ts";
+import { taskKey, type TaskKey } from "../attempts/record.ts";
 import type { AutonomousConfig } from "../config.ts";
 import { NO_LOOP_LABEL, TAKEN_LABEL, TRIAGE_LABEL } from "../label-contract/contract.ts";
 import { detect, isComplete } from "../label-contract/detect.ts";
@@ -15,7 +15,7 @@ import type { StepResult } from "../runner.ts";
 import { STAGES } from "../stages/registry.ts";
 import { isStageId, type RepositoryPrerequisites, type StageId } from "../stages/stage.ts";
 import { inferRepository } from "../workspace/infer.ts";
-import { type ExclusionVerdict, excludedTask, scopeOf } from "./excluded.ts";
+import { excludedTask, scopeOf, type ExclusionVerdict } from "./excluded.ts";
 import { isSupported, nextStage } from "./stage.ts";
 import type { LiveTaskLoop } from "../loop/task-loops.ts";
 import type {
@@ -32,7 +32,7 @@ import type { ReviewBotsCheck, WrapUpCheck } from "./wait.ts";
 // `records` and `workspace` are given by the select step only: `launch` keeps its own checks for
 // them, with their own reasons and order (design D5). A task loop's launch gives `records` for a
 // closed task alone, so an attempt that still holds it keeps it from being finished.
-interface CandidateDeps {
+interface CandidateDependencies {
     config: AutonomousConfig;
     labelledThisRun: ReadonlySet<TaskKey>;
     detail: (task: WorkTask) => Promise<TrackerResult<WorkTask>>;
@@ -53,7 +53,7 @@ interface CandidateDeps {
 
 export interface RepositoryChecks {
     repositories: readonly string[];
-    prerequisites(stage: StageName, repository: string): Promise<RepositoryPrerequisites>;
+    prerequisites: (stage: StageName, repository: string) => Promise<RepositoryPrerequisites>;
 }
 
 const HOLDS: RepositoryPrerequisites = { ok: true };
@@ -106,7 +106,7 @@ export function labelledThisRun(results: readonly StepResult[]): Set<TaskKey> {
     return keys;
 }
 
-type Check = (task: WorkTask, deps: CandidateDeps) => ExclusionVerdict | null;
+type Check = (task: WorkTask, dependencies: CandidateDependencies) => ExclusionVerdict | null;
 
 // Classification (spec work-selection): every group present, or autonomy deferred
 // while the stage is grill-me. The detail names the groups that are missing or in conflict, so a
@@ -129,16 +129,19 @@ function unsupported(task: WorkTask): ExclusionVerdict {
 }
 
 // A task without a next stage cannot pass classification, but would count as unsupported.
-const unsupportedStage: Check = (task, deps) => {
+const unsupportedStage: Check = (task, dependencies) => {
     const stage = nextStage(task.labels);
-    const supported = deps.stage !== undefined || (stage !== null && isSupported(stage));
+    const supported = dependencies.stage !== undefined || (stage !== null && isSupported(stage));
     return supported ? null : unsupported(task);
 };
 
 const when =
-    (reason: Exclusion, applies: (task: WorkTask, deps: CandidateDeps) => boolean): Check =>
-    (task, deps) =>
-        applies(task, deps) ? { reason } : null;
+    (
+        reason: Exclusion,
+        applies: (task: WorkTask, dependencies: CandidateDependencies) => boolean,
+    ): Check =>
+    (task, dependencies) =>
+        applies(task, dependencies) ? { reason } : null;
 
 // A retained attempt keeps `taken`, so the open attempt comes first, or it would never be stuck.
 const openAttempt: Check = (task, { records }) => {
@@ -150,9 +153,9 @@ const openAttempt: Check = (task, { records }) => {
 };
 
 // Design D5 of add-task-loop: a task a live task loop follows is left to it, named by its pid.
-const followed: Check = (task, deps) => {
+const followed: Check = (task, dependencies) => {
     const key = taskKey(task.source, task.id);
-    const loop = deps.followed?.find((live) => live.task === key);
+    const loop = dependencies.followed?.find((live) => live.task === key);
     return loop === undefined ? null : { reason: "task-loop", detail: `pid ${loop.pid}` };
 };
 
@@ -167,16 +170,19 @@ const BEFORE_DETAIL: readonly Check[] = [
     when("taken", (task) => task.labels.includes(TAKEN_LABEL)),
     when("triage-me", (task) => task.labels.includes(TRIAGE_LABEL)),
     when("no-loop", (task, { named }) => named !== true && task.labels.includes(NO_LOOP_LABEL)),
-    when("labelled-this-run", (task, deps) =>
-        deps.labelledThisRun.has(taskKey(task.source, task.id)),
+    when("labelled-this-run", (task, dependencies) =>
+        dependencies.labelledThisRun.has(taskKey(task.source, task.id)),
     ),
     unsupportedStage,
     blocked,
 ];
 
-function exclusionBeforeDetail(task: WorkTask, deps: CandidateDeps): ExclusionVerdict | null {
+function exclusionBeforeDetail(
+    task: WorkTask,
+    dependencies: CandidateDependencies,
+): ExclusionVerdict | null {
     for (const check of BEFORE_DETAIL) {
-        const found = check(task, deps);
+        const found = check(task, dependencies);
         if (found !== null) {
             return found;
         }
@@ -212,7 +218,7 @@ function candidate(task: WorkTask): Candidate | null {
 
 // The slot kind of a stage (spec slot-limits): grill-me takes a grill slot, ready-to-merge a merge
 // slot, any other a work slot.
-function hasNoFreeSlot({ stage }: Candidate, { full }: CandidateDeps): boolean {
+function hasNoFreeSlot({ stage }: Candidate, { full }: CandidateDependencies): boolean {
     if (full === undefined) {
         return false;
     }
@@ -245,20 +251,20 @@ async function repositoryExclusion(
 
 // Design D5: after split and the repository checks, so only a task that would otherwise be a
 // candidate pays the GitHub reads. A task in wrap-up waits for them as in external review.
-const WAITING_STAGES: readonly StageName[] = ["external-review", "wrap-up"];
+const WAITING_STAGES: ReadonlySet<StageName> = new Set(["external-review", "wrap-up"]);
 
 async function reviewBotsWait(
     { task, stage }: Candidate,
-    { wait }: CandidateDeps,
+    { wait }: CandidateDependencies,
 ): Promise<ReviewBotsWait | null> {
-    return WAITING_STAGES.includes(stage) && wait !== undefined ? wait(task, stage) : null;
+    return WAITING_STAGES.has(stage) && wait !== undefined ? wait(task, stage) : null;
 }
 
 // Design D7, D9: a ready-to-merge task merged by hand, then one asked later. A read that failed is
 // an error, as the repository checks' are.
 async function mergeExclusion(
     { task, stage }: Pick<Candidate, "task" | "stage">,
-    { merge }: CandidateDeps,
+    { merge }: CandidateDependencies,
 ): Promise<TrackerResult<ExclusionVerdict | null>> {
     if (stage !== "ready-to-merge" || merge === undefined) {
         return { ok: true, value: null };
@@ -278,7 +284,7 @@ function mergeVerdict(verdict: MergeVerdict | null): ExclusionVerdict | null {
 
 async function wrapUpExclusion(
     { task, stage }: Candidate,
-    { wrapUp }: CandidateDeps,
+    { wrapUp }: CandidateDependencies,
 ): Promise<ExclusionVerdict | null> {
     return stage === "wrap-up" && wrapUp !== undefined ? wrapUp(task) : null;
 }
@@ -286,15 +292,15 @@ async function wrapUpExclusion(
 // Only a task that would otherwise be a candidate pays the reads.
 async function stageWait(
     found: Candidate,
-    deps: CandidateDeps,
+    dependencies: CandidateDependencies,
 ): Promise<TrackerResult<ExclusionVerdict | null>> {
-    const person = await wrapUpExclusion(found, deps);
+    const person = await wrapUpExclusion(found, dependencies);
     if (person !== null) {
         return { ok: true, value: person };
     }
-    const wait = await reviewBotsWait(found, deps);
+    const wait = await reviewBotsWait(found, dependencies);
     return wait === null
-        ? mergeExclusion(found, deps)
+        ? mergeExclusion(found, dependencies)
         : { ok: true, value: { reason: "waiting-for-review-bots", wait } };
 }
 
@@ -308,7 +314,10 @@ function splitVerdict(task: WorkTask): Verdict {
     return { reason: "split", detail, readyToClose: false };
 }
 
-async function afterDetail(task: WorkTask, deps: CandidateDeps): Promise<TrackerResult<Verdict>> {
+async function afterDetail(
+    task: WorkTask,
+    dependencies: CandidateDependencies,
+): Promise<TrackerResult<Verdict>> {
     if (isSplit(task)) {
         return { ok: true, value: splitVerdict(task) };
     }
@@ -316,21 +325,24 @@ async function afterDetail(task: WorkTask, deps: CandidateDeps): Promise<Tracker
     if (found === null) {
         return { ok: true, value: unsupported(task) };
     }
-    const repository = await repositoryExclusion(found, deps.workspace);
+    const repository = await repositoryExclusion(found, dependencies.workspace);
     if (!repository.ok) {
         return repository;
     }
     if (repository.value !== null) {
         return { ok: true, value: repository.value };
     }
-    const waiting = await stageWait(found, deps);
+    const waiting = await stageWait(found, dependencies);
     if (!waiting.ok) {
         return waiting;
     }
     if (waiting.value !== null) {
         return { ok: true, value: waiting.value };
     }
-    return { ok: true, value: hasNoFreeSlot(found, deps) ? { reason: "no-free-slot" } : { found } };
+    return {
+        ok: true,
+        value: hasNoFreeSlot(found, dependencies) ? { reason: "no-free-slot" } : { found },
+    };
 }
 
 // A launch sets `merge` only when named (a task loop always names its task), and a named task
@@ -338,12 +350,12 @@ async function afterDetail(task: WorkTask, deps: CandidateDeps): Promise<Tracker
 async function judgeNoLoop(
     task: WorkTask,
     excluded: ExclusionVerdict,
-    deps: CandidateDeps,
+    dependencies: CandidateDependencies,
 ): Promise<TrackerResult<Verdict>> {
-    if (deps.merge === undefined || nextStage(task.labels) !== "ready-to-merge") {
+    if (dependencies.merge === undefined || nextStage(task.labels) !== "ready-to-merge") {
         return { ok: true, value: excluded };
     }
-    const again = await judge(task, { ...deps, named: true });
+    const again = await judge(task, { ...dependencies, named: true });
     if (!again.ok) {
         return again;
     }
@@ -351,16 +363,19 @@ async function judgeNoLoop(
     return merged ? again : { ok: true, value: excluded };
 }
 
-async function judge(task: WorkTask, deps: CandidateDeps): Promise<TrackerResult<Verdict>> {
-    const excluded = exclusionBeforeDetail(task, deps);
+async function judge(
+    task: WorkTask,
+    dependencies: CandidateDependencies,
+): Promise<TrackerResult<Verdict>> {
+    const excluded = exclusionBeforeDetail(task, dependencies);
     if (excluded?.reason === "no-loop") {
-        return judgeNoLoop(task, excluded, deps);
+        return judgeNoLoop(task, excluded, dependencies);
     }
     if (excluded !== null) {
         return { ok: true, value: excluded };
     }
-    const detailed = await deps.detail(task);
-    return detailed.ok ? afterDetail(detailed.value, deps) : detailed;
+    const detailed = await dependencies.detail(task);
+    return detailed.ok ? afterDetail(detailed.value, dependencies) : detailed;
 }
 
 function file(selection: Selection, task: WorkTask, verdict: Verdict): void {
@@ -382,12 +397,12 @@ function file(selection: Selection, task: WorkTask, verdict: Verdict): void {
 // merge by hand itself (design D5 of add-task-loop).
 async function judgeClosed(
     task: WorkTask,
-    deps: CandidateDeps,
+    dependencies: CandidateDependencies,
 ): Promise<TrackerResult<Verdict | null>> {
-    if (openAttempt(task, deps) !== null || followed(task, deps) !== null) {
+    if (openAttempt(task, dependencies) !== null || followed(task, dependencies) !== null) {
         return { ok: true, value: null };
     }
-    const verdict = await mergeExclusion({ task, stage: "ready-to-merge" }, deps);
+    const verdict = await mergeExclusion({ task, stage: "ready-to-merge" }, dependencies);
     if (!verdict.ok) {
         return verdict;
     }
@@ -396,11 +411,13 @@ async function judgeClosed(
 
 export async function selectCandidates(
     tasks: readonly WorkTask[],
-    deps: CandidateDeps,
+    dependencies: CandidateDependencies,
 ): Promise<TrackerResult<Selection>> {
     const selection: Selection = { candidates: [], excluded: [], readyToClose: [] };
     for (const task of tasks) {
-        const verdict = task.closed ? await judgeClosed(task, deps) : await judge(task, deps);
+        const verdict = task.closed
+            ? await judgeClosed(task, dependencies)
+            : await judge(task, dependencies);
         if (!verdict.ok) {
             return verdict;
         }

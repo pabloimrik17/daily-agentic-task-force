@@ -1,6 +1,5 @@
 import { mkdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -14,7 +13,7 @@ import {
     resultPath,
     stageSummaryPath,
 } from "../../attempts/state.ts";
-import { tempState } from "../../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../../attempts/test-fixtures.ts";
 import { emptyContext } from "../../context/shared.ts";
 import type { TaskContext } from "../../context/types.ts";
 import { task } from "../../label-triage/test-fixtures.ts";
@@ -32,8 +31,8 @@ import {
     inOrder,
     installHandoff,
     loggingReaders,
-    promptSection as section,
     repositoryAdding,
+    promptSection as section,
     selectedLaunch,
     startedAttempt,
     temporaryDirectories,
@@ -65,7 +64,7 @@ vi.mock("../../review-team/availability.ts", async (importOriginal) => {
     return { ...actual, guideAvailability: () => Promise.resolve(fakes.plannotator) };
 });
 
-const PLUGIN_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+const PLUGIN_DIR = join(import.meta.dirname, "..", "..", "..");
 const PLUGIN_ROOT_VARIABLE = ["$", "{CLAUDE_PLUGIN_ROOT}"].join("");
 
 function sourceSkill(name: string): string {
@@ -94,17 +93,17 @@ const TASK = workTask("linear", "DOT-121", ["personal", "AFK", "code-review"], {
     description: "Read the blockers GitHub reports.",
 });
 
-const dirs = temporaryDirectories("code-review");
+const directories = temporaryDirectories("code-review");
 
 afterEach(async () => {
     fakes.skillRoot = undefined;
     fakes.plannotator = { available: true };
-    await dirs.removeAll();
+    await directories.removeAll();
 });
 
-function repository(directory = dirs.make("repo")): string {
+function repository(directory = directories.make("repo")): string {
     return repositoryAdding(
-        { directory, origin: dirs.make("origin"), branch: BRANCH },
+        { directory, origin: directories.make("origin"), branch: BRANCH },
         changeFiles(CHANGE),
     );
 }
@@ -124,7 +123,7 @@ async function prerequisites(setup: Setup = {}) {
     );
     const ready = await codeReviewStage.prerequisites({
         tool: "claude",
-        home: installHandoff(dirs.make("home"), HANDOFF_BODY),
+        home: installHandoff(directories.make("home"), HANDOFF_BODY),
         task: TASK,
         repository: repository(),
         branch: BRANCH,
@@ -202,11 +201,11 @@ describe("The code review stage", () => {
     });
 
     it("Selected code-review unit: launches the attempt with opus at high effort, titled with 🧐", async () => {
-        const root = dirs.make("root");
-        const repo = join(root, "dotfiles");
-        mkdirSync(repo);
-        repository(repo);
-        const state = dirs.track(tempState());
+        const root = directories.make("root");
+        const repository_ = join(root, "dotfiles");
+        mkdirSync(repository_);
+        repository(repository_);
+        const state = directories.track(temporaryState());
         const calls: string[] = [];
         const specs: SessionSpec[] = [];
         const ctx = selectedLaunch({
@@ -216,8 +215,8 @@ describe("The code review stage", () => {
             autonomy: "AFK",
             root,
             state,
-            home: installHandoff(dirs.make("home"), HANDOFF_BODY),
-            worktree: dirs.make("worktree"),
+            home: installHandoff(directories.make("home"), HANDOFF_BODY),
+            worktree: directories.make("worktree"),
             readers: loggingReaders(calls, PULL_REQUEST),
             specs,
         });
@@ -305,7 +304,7 @@ describe("The review skills are the running plugin's", () => {
     });
 
     it("Review team skill missing: fails naming that path", async () => {
-        fakes.skillRoot = dirs.make("plugin");
+        fakes.skillRoot = directories.make("plugin");
         const path = join(fakes.skillRoot, "skills", "review-team", "SKILL.md");
 
         const { ready } = await prerequisites();

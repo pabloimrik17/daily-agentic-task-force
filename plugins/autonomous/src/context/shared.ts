@@ -1,4 +1,4 @@
-import { type Json, string } from "../validate.ts";
+import { string, type Json } from "../validate.ts";
 import type { TaskContext } from "./types.ts";
 
 export function emptyContext(): TaskContext {

@@ -6,14 +6,14 @@
 // source keeps writing. The marks follow the same path; a removal of `triage-me`
 // that fails stops nothing.
 
-import { type TaskKey, taskKey } from "../attempts/record.ts";
+import { taskKey, type TaskKey } from "../attempts/record.ts";
 import type { AutonomousConfig, Source } from "../config.ts";
-import { type Group, TRIAGE_LABEL } from "../label-contract/contract.ts";
+import { TRIAGE_LABEL, type Group } from "../label-contract/contract.ts";
 import { isCompleteLabelSet, isMarked } from "../label-contract/detect.ts";
 import { READ_BACK_TRIES, readUntil } from "../read-back.ts";
 import { followStage } from "../state-mapping/follow.ts";
 import type { Derivation } from "./rules.ts";
-import type { Tracker, TrackerResult, TrackerTask, Trackers } from "./trackers/tracker.ts";
+import type { Tracker, TrackerResult, Trackers, TrackerTask } from "./trackers/tracker.ts";
 
 type RecordStatus = "applied" | "proposed" | "asked" | "failed";
 
@@ -268,10 +268,7 @@ async function writeChecked(
         return { ok: false, error: check.error, after: null };
     }
     const missing = missingDetailOf(check.value, target);
-    if (missing !== null) {
-        return { ok: false, missing };
-    }
-    return writeOne(tracker, target, before);
+    return missing === null ? writeOne(tracker, target, before) : { ok: false, missing };
 }
 
 function missingDetailOf(check: LabelCheck, target: WriteTarget): string | null {

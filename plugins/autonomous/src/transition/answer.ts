@@ -13,15 +13,15 @@ import { isMergeAnswer, LATER } from "../merge/value.ts";
 import type { Wait } from "../read-back.ts";
 import type { AnswerContext, AnswerRecord } from "../runner.ts";
 import { applyTransition, list, type Settlement } from "./apply.ts";
-import { type GuardTools, guardsOnLeaving } from "./guards.ts";
+import { guardsOnLeaving, type GuardTools } from "./guards.ts";
 import { parseTransitionId, TRANSITION } from "./mode.ts";
 import {
     accepts,
     APPROVAL_VALUES,
     AUTONOMY_OPTIONS,
     rowOf,
-    type StageRow,
     stageAutonomy,
+    type StageRow,
     type TransitionStage,
 } from "./table.ts";
 import { awaitedDetails } from "./receipt.ts";

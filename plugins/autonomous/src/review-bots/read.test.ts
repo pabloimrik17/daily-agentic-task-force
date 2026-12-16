@@ -4,10 +4,10 @@ import type { PullRequests } from "../pull-request/port.ts";
 import { readExternalReview, readWrapUp } from "./read.ts";
 import {
     ALL_PASSED,
+    comment,
     COMMITTED_AT,
     CONFIG,
     HEAD,
-    comment,
     minutesAfter,
     prState,
     review,

@@ -4,9 +4,12 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { type AttemptId, attemptId } from "../attempts/record.ts";
+import { attemptId, type AttemptId } from "../attempts/record.ts";
 import { attemptDir, publishLockPath, writeRecord } from "../attempts/state.ts";
-import { record as startedAttempt, tempState } from "../attempts/test-fixtures.ts";
+import {
+    record as startedAttempt,
+    tempState as temporaryState,
+} from "../attempts/test-fixtures.ts";
 import type { Exec, ExecResult } from "../exec.ts";
 import { config, task, trackers } from "../label-triage/test-fixtures.ts";
 import type { Trackers } from "../label-triage/trackers/tracker.ts";
@@ -31,7 +34,7 @@ import {
 import { decisionReply, firstComment, stateReply } from "./format.ts";
 import { parseMarkers, threadMarker } from "./markers.ts";
 import { outcomeOf, publicationOf } from "./outcome.ts";
-import { type PublishDeps, runPublish } from "./publish.ts";
+import { runPublish, type PublishDeps as PublishDependencies } from "./publish.ts";
 import { digestOf, FINDINGS_FILE, isQuietReceipt, PUBLISH_RECEIPT_FILE } from "./receipt.ts";
 import type { FindingEntry, RecordEntry } from "./record.ts";
 import { PUBLISH_SCHEMA, renderPublishText, type PublishReport } from "./report.ts";
@@ -39,8 +42,8 @@ import {
     ATTEMPT,
     carried,
     CHANGE,
-    DECISION,
     decided,
+    DECISION,
     DIFF,
     doubt,
     finding,
@@ -203,8 +206,14 @@ function fakePort(options: PortOptions = {}): FakePort {
                 const target = find(id);
                 target.comments.push(comment(id, target.comments.length, body));
             }),
-        resolve: (id) => call("resolve", id, () => setResolved(id, true)),
-        unresolve: (id) => call("unresolve", id, () => setResolved(id, false)),
+        resolve: (id) =>
+            call("resolve", id, () => {
+                setResolved(id, true);
+            }),
+        unresolve: (id) =>
+            call("unresolve", id, () => {
+                setResolved(id, false);
+            }),
         state: unexpected("state"),
         ready: unexpected("ready"),
         merge: unexpected("merge"),
@@ -260,7 +269,7 @@ interface Setup {
 }
 
 interface Harness {
-    deps: PublishDeps;
+    deps: PublishDependencies;
     dir: string;
     text: string | null;
     fake: FakePort;
@@ -268,7 +277,7 @@ interface Harness {
 }
 
 function textOf(id: AttemptId, entries: readonly RecordEntry[], quiet = false): string {
-    const record = { ...findingsRecord(entries), attempt: id, ...(quiet ? { quiet: true } : {}) };
+    const record = { ...findingsRecord(entries), attempt: id, ...(quiet && { quiet: true }) };
     return `${JSON.stringify(record, null, 2)}\n`;
 }
 
@@ -280,7 +289,7 @@ const BOTS: readonly ReviewBot[] = [
     { id: "pullfrog", login: "pullfrog[bot]", check: "pullfrog", mention: null },
 ];
 
-function configWith(bots: readonly ReviewBot[]): PublishDeps["config"] {
+function configWith(bots: readonly ReviewBot[]): PublishDependencies["config"] {
     const base = config();
     const external = {
         waitMinutes: 30,
@@ -303,7 +312,7 @@ async function writeAttempt(
     id: AttemptId,
     { path, branch }: Workspace = { path: WORKTREE, branch: BRANCH },
 ): Promise<string> {
-    const [, , stage = "", n = ""] = id.split(":");
+    const [, , stage = "", n = ""] = id.split(":", 4);
     const ref = { source: "linear" as const, id: "DOT-121" };
     const record = startedAttempt({
         id: attemptId(ref, stage as StageId, Number(n)),
@@ -334,7 +343,7 @@ const plannotatorExec =
 const trackersOf = ({ trackers: given }: Setup) => (given === undefined ? {} : { trackers: given });
 
 async function setup(options: Setup = {}): Promise<Harness> {
-    const state = tempState();
+    const state = temporaryState();
     STATES.push(state);
     const id = options.id ?? ATTEMPT;
     const dir = await writeAttempt(state, id, options.workspace);
@@ -348,7 +357,7 @@ async function setup(options: Setup = {}): Promise<Harness> {
     const fake = options.port ?? fakePort();
     const walkthroughs: Harness["walkthroughs"] = [];
     const outcome = options.walkthrough ?? { outcome: "saved", digest: "0f".repeat(32) };
-    const deps: PublishDeps = {
+    const dependencies: PublishDependencies = {
         config: configWith(options.bots ?? BOTS),
         state,
         pullRequests: () => fake.port,
@@ -361,7 +370,7 @@ async function setup(options: Setup = {}): Promise<Harness> {
         wait: () => Promise.resolve(),
         ...trackersOf(options),
     };
-    return { deps, dir, text, fake, walkthroughs };
+    return { deps: dependencies, dir, text, fake, walkthroughs };
 }
 
 const publish = (harness: Harness, id: AttemptId = ATTEMPT) =>
@@ -428,10 +437,10 @@ function changesRequested(id: string, author: string): Review {
 const quietRound = (port: FakePort, bots: readonly ReviewBot[] = BOTS, id: AttemptId = QUIET) =>
     setup({ id, port, entries: [], quiet: true, bots });
 
-const POSTS: readonly string[] = ["review", "reply", "resolve", "unresolve", "dismiss"];
+const POSTS: ReadonlySet<string> = new Set(["review", "reply", "resolve", "unresolve", "dismiss"]);
 
 const posts = (calls: readonly string[]) =>
-    calls.filter((call) => POSTS.includes(call.split(" ")[0] ?? ""));
+    calls.filter((call) => POSTS.has(call.split(" ", 1)[0] ?? ""));
 
 const findingOf = (thread: ReviewThread) => threadMarker(thread.comments[0]?.body ?? "")?.finding;
 
@@ -522,7 +531,7 @@ describe("runPublish: one review per round that opens threads", () => {
     it("puts a finding no thread can hold in the round's review body", async () => {
         const nowhere = finding({ id: "f9", location: { scope: "file", file: "docs/absent.md" } });
         // A diff without the change's proposal, so the proposal cannot hold it either.
-        const diff = DIFF.split("diff --git a/openspec")[0] ?? "";
+        const diff = DIFF.split("diff --git a/openspec", 1)[0] ?? "";
         const harness = await setup({ entries: [finding(), nowhere], diff });
         const report = await publish(harness);
         expect(report.outcome).toBe("advance");
@@ -536,7 +545,7 @@ describe("runPublish: one review per round that opens threads", () => {
 describe("runPublish: a finding no thread can hold, in a round that opens no thread", () => {
     const nowhere = finding({ id: "f9", location: { scope: "file", file: "docs/absent.md" } });
     // A diff without the change's proposal, so the proposal cannot hold it either.
-    const diff = DIFF.split("diff --git a/openspec")[0] ?? "";
+    const diff = DIFF.split("diff --git a/openspec", 1)[0] ?? "";
     const note =
         "f9 is not published: no thread can hold it, and round 1 opens no thread whose review could carry it";
 
@@ -1132,7 +1141,7 @@ describe("runPublish: publishing leaves the pull request a draft", () => {
         });
         await publish(harness);
         await publish(harness);
-        const methods = new Set(port.calls.map((call) => call.split(" ")[0]));
+        const methods = new Set(port.calls.map((call) => call.split(" ", 1)[0]));
         expect([...methods].sort()).toEqual([
             "defaultBranch",
             "find",
@@ -1900,7 +1909,7 @@ describe("runPublish: a decision thread's label, state and idempotency", () => {
         });
         const harness = await setup({ id: WRAP_UP, port, entries: [FAILED_CHECK, asking] });
         await publish(harness, WRAP_UP);
-        const openings = port.threads.map((item) => item.comments[0]?.body.split("\n")[0]);
+        const openings = port.threads.map((item) => item.comments[0]?.body.split("\n", 1)[0]);
         expect(openings).toEqual([
             "issue (blocking): The check main fails.",
             `question (blocking): ${asking.title}`,
@@ -2426,10 +2435,10 @@ function qaFinding(overrides: Partial<FindingEntry> = {}): FindingEntry {
 }
 
 const qaRound = (entries: readonly RecordEntry[], port?: FakePort) =>
-    setup({ id: QA_ATTEMPT, entries, ...(port === undefined ? {} : { port }) });
+    setup({ id: QA_ATTEMPT, entries, ...(port !== undefined && { port }) });
 
 // The code review's finding f4, passed on to QA, as its open thread T9 shows it.
-const PASSED_ON = ROUND_ONE.find(({ id }) => id === "f4") as RecordEntry;
+const PASSED_ON = ROUND_ONE.find(({ id }) => id === "f4")!;
 const passedOnThread = () => published("T9", ATTEMPT, PASSED_ON, false);
 const PASSED_ON_URL = `${PR_URL}#discussion-T9-0`;
 
@@ -2467,7 +2476,7 @@ describe("runPublish: a QA publishes its findings as finding threads", () => {
             reason: "a QA attempt publishes no walkthrough",
         });
         expect(harness.walkthroughs).toEqual([]);
-        expect(harness.fake.reviews[0]?.body.split("\n")[0]).toBe("QA, round 1");
+        expect(harness.fake.reviews[0]?.body.split("\n", 1)[0]).toBe("QA, round 1");
     });
 
     it("QA attempt: publish mode does not refuse it for its stage", async () => {
@@ -2498,7 +2507,7 @@ describe("runPublish: a QA publishes its findings as finding threads", () => {
         await publish(harness, QA_ATTEMPT);
         const opened = threadFor(harness.fake, "q1");
         expect(opened?.resolved).toBe(false);
-        expect(opened?.comments[0]?.body.split("\n")[0]).toBe(
+        expect(opened?.comments[0]?.body.split("\n", 1)[0]).toBe(
             "issue (blocking): The acceptance criterion on revoked tokens is not met.",
         );
     });
@@ -2763,7 +2772,7 @@ describe("runPublish: a QA defers a finding only after its scenario passed", () 
             label: "suggestion",
             destination: "defer",
             publication: { state: "deferred", proposedTitle: "Report a busy port in one line" },
-            ...(scenario === undefined ? {} : { scenario }),
+            ...(scenario !== undefined && { scenario }),
         });
 
     it("Deferred with a passed scenario: its thread is published open as deferred and the exit is 0", async () => {

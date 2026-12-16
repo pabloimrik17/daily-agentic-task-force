@@ -15,8 +15,8 @@ import type { AttemptId, AttemptRecord } from "./record.ts";
 import { capacityStep } from "../capacity/step.ts";
 import { capacityContext } from "../capacity/test-fixtures.ts";
 import { reconcileStep } from "./reconcile.ts";
-import { readRecord, recordPath, attemptDir, writeRecord } from "./state.ts";
-import { fakeSessions, record, resolverOf, tempState } from "./test-fixtures.ts";
+import { attemptDir, readRecord, recordPath, writeRecord } from "./state.ts";
+import { fakeSessions, record, resolverOf, tempState as temporaryState } from "./test-fixtures.ts";
 
 const FOLLOWED = "linear:DOT-120:test:1";
 const FINISHED = "linear:DOT-120:test:2";
@@ -27,7 +27,7 @@ const DEAD = 2_147_483_000; // no process has this id
 let state: string;
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
 });
 
 afterEach(() => {
@@ -89,7 +89,7 @@ describe("reconcile: which attempts it takes", () => {
         expect(data.attempts.map(({ id }) => id)).toEqual([OTHER]);
         expect(data.leftOpen).toEqual([FOLLOWED]);
         expect(sessions.calls.filter((call) => call.includes("observe"))).toHaveLength(1);
-        expect(reasons.join()).not.toContain("DOT-120");
+        expect(reasons.join(",")).not.toContain("DOT-120");
     });
 
     it("leaves a followed attempt's record unchanged and unrendered", async () => {

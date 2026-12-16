@@ -2,7 +2,7 @@ import { rmSync } from "node:fs";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { startAttempt } from "../persist/test-fixtures.ts";
 import { runQaComment } from "./mode.ts";
@@ -10,11 +10,11 @@ import { readQaReceipt } from "./receipt.ts";
 import {
     fakeQaPort,
     HOME,
-    type PortScript,
     pushedGit,
     THREE,
     THREE_FILES,
     writeQaFiles,
+    type PortScript,
 } from "./test-fixtures.ts";
 
 const STARTED = new Date("2026-11-29T10:00:00.000Z");
@@ -27,13 +27,13 @@ afterAll(() => {
 });
 
 async function setup(script: PortScript = {}) {
-    const state = tempState();
+    const state = temporaryState();
     STATES.push(state);
     const { id, dir } = await startAttempt(state, { stage: "qa", number: 1, status: "started" });
     writeQaFiles(dir, THREE, THREE_FILES);
     const log: string[] = [];
     const port = fakeQaPort(log, script);
-    const deps = {
+    const dependencies = {
         config: config(),
         state,
         pullRequests: () => port,
@@ -41,7 +41,7 @@ async function setup(script: PortScript = {}) {
         home: HOME,
         wait: () => Promise.resolve(),
     };
-    return { id, dir, log, run: () => runQaComment(id, deps, STARTED) };
+    return { id, dir, log, run: () => runQaComment(id, dependencies, STARTED) };
 }
 
 const posts = (log: readonly string[]) => log.filter((call) => call.startsWith("commentAttached"));

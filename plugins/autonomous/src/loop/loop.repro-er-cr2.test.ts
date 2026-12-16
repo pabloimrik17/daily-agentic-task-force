@@ -2,8 +2,8 @@ import { rmSync } from "node:fs";
 
 import { afterAll, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
-import { type LoopIo, runLoop } from "./loop.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
+import { runLoop, type LoopIo } from "./loop.ts";
 import { NOW, report, RUNNING } from "./test-fixtures.ts";
 
 const STATES: string[] = [];
@@ -16,7 +16,7 @@ afterAll(() => {
 // A termination signal that arrives once the start line tells a reader the loop runs must find
 // the stop handlers in place (spec autonomous-loop, "Stopped by the person").
 it("installs its stop handlers before it records the start line", async () => {
-    const dir = tempState();
+    const dir = temporaryState();
     STATES.push(dir);
     const controller = new AbortController();
     let handlersInstalled = false;

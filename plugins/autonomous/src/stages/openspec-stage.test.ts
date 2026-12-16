@@ -18,15 +18,15 @@ import {
     afkTransition,
     blockedSection,
     changeCheck,
-    type Check,
     commitsSection,
     constraintsSection,
     DEVIATION,
     hitlTransition,
     openspecChecks,
     orchestrationSection,
-    type Paths,
     PULL_REQUEST_KEY,
+    type Check,
+    type Paths,
 } from "./openspec-stage.ts";
 import { proposalStage } from "./proposal/stage.ts";
 import type { StageContext } from "./stage.ts";

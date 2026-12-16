@@ -13,15 +13,15 @@ import type { ContextReader } from "../context/types.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import type { PullRequests } from "../pull-request/port.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
-import { main, type MainDeps } from "../run.ts";
+import { main, type MainDeps as MainDependencies } from "../run.ts";
 import {
     applyAnswers,
     copyPath,
     fakeClaude,
     LIST,
     MARKETPLACE_UPDATE,
-    pluginList,
     PLUGIN_UPDATE,
+    pluginList,
     writeCopy,
 } from "./fixtures/fake-cache.ts";
 
@@ -49,11 +49,13 @@ const inertPullRequests = new Proxy({} as PullRequests, {
     get: () => () => Promise.resolve({ ok: false, error: "unused" }),
 });
 
-function deps(overrides: Partial<MainDeps> & Pick<MainDeps, "claude" | "copyDir">) {
+function dependencies(
+    overrides: Partial<MainDependencies> & Pick<MainDependencies, "claude" | "copyDir">,
+) {
     const out: string[] = [];
     const err: string[] = [];
     const signals: number[] = [];
-    const d: MainDeps = {
+    const d: MainDependencies = {
         now: () => NOW,
         env: {},
         quota: { read: () => Promise.resolve({ ok: false, error: "unused" }) },
@@ -127,7 +129,7 @@ describe("a pending hold when the update check does not settle", () => {
             JSON.stringify({ ...base, runner: { ...base.runner, updateCheckMinutes: 0 } }),
         );
         const claude = fakeClaude({});
-        const { d, out } = deps({
+        const { d, out } = dependencies({
             claude: claude.exec,
             copyDir: copy,
             env: { AUTONOMOUS_CONFIG: offConfig },
@@ -136,7 +138,7 @@ describe("a pending hold when the update check does not settle", () => {
         expect(await main(["--update-check", "--apply", "--json"], d)).toBe(0);
 
         expect(claude.calls).toEqual([]);
-        const document = JSON.parse(out[0] as string) as Record<string, unknown>;
+        const document = JSON.parse(out[0]!) as Record<string, unknown>;
         expect(document.root).toBe(copy);
         expect(document.holds).toEqual([QA]);
         expect(document.question).toMatchObject({
@@ -154,12 +156,12 @@ describe("a pending hold when the update check does not settle", () => {
             ...(await applyAnswers(home, "2.7.0", "2.7.0")),
             [MARKETPLACE_UPDATE]: { ok: false, error: "claude failed: network unreachable" },
         });
-        const { d, out } = deps({ claude: claude.exec, copyDir: copy });
+        const { d, out } = dependencies({ claude: claude.exec, copyDir: copy });
 
         expect(await main(["--update-check", "--apply", "--json"], d)).toBe(0);
 
         expect(claude.calls).not.toContain(PLUGIN_UPDATE);
-        const document = JSON.parse(out[0] as string) as Record<string, unknown>;
+        const document = JSON.parse(out[0]!) as Record<string, unknown>;
         expect(document.outcome).toBe("failed");
         expect(document.root).toBe(copy);
         expect(document.holds).toEqual([QA]);
@@ -178,11 +180,11 @@ describe("a pending hold when the update check does not settle", () => {
             [LIST]: { ok: true, stdout: await pluginList(home, "2.8.0") },
             [MARKETPLACE_UPDATE]: { ok: false, error: "claude failed: network unreachable" },
         });
-        const { d, out } = deps({ claude: claude.exec, copyDir: copy });
+        const { d, out } = dependencies({ claude: claude.exec, copyDir: copy });
 
         expect(await main(["--update-check", "--apply", "--json"], d)).toBe(0);
 
-        const document = JSON.parse(out[0] as string) as Record<string, unknown>;
+        const document = JSON.parse(out[0]!) as Record<string, unknown>;
         expect(document.outcome).toBe("failed");
         expect(document.root).toBe(copyPath(home, "2.8.0"));
         expect(document.holds).toEqual([QA]);
@@ -196,7 +198,7 @@ describe("a pending hold when the update check does not settle", () => {
         writeFileSync(join(stateDir, "loop.lock"), JSON.stringify({ pid: process.pid, startedAt }));
         writeFileSync(join(stateDir, "run.lock"), JSON.stringify({ pid: process.pid, startedAt }));
         const claude = fakeClaude({});
-        const { d, out, signals } = deps({
+        const { d, out, signals } = dependencies({
             claude: claude.exec,
             copyDir: copy,
             env: { AUTONOMOUS_STATE: stateDir },
@@ -224,7 +226,7 @@ describe("a pending hold when the update check does not settle", () => {
             [LIST]: { ok: true, stdout: await pluginList(home, "2.8.0") },
             [MARKETPLACE_UPDATE]: { ok: false, error: "claude failed: network unreachable" },
         });
-        const { d, out, signals } = deps({
+        const { d, out, signals } = dependencies({
             claude: claude.exec,
             copyDir: copy,
             env: { AUTONOMOUS_STATE: stateDir },

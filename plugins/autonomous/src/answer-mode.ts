@@ -9,7 +9,7 @@ import type { AnswerContext, AnswerRecord, Step } from "./runner.ts";
 // Whoever answers: the text of an answer's id before the first `:` names it.
 export interface AnswerHandler {
     id: string;
-    answer(answers: readonly Answer[], ctx: AnswerContext): Promise<AnswerRecord[]>;
+    answer: (answers: readonly Answer[], ctx: AnswerContext) => Promise<AnswerRecord[]>;
 }
 
 interface AnswersReport {

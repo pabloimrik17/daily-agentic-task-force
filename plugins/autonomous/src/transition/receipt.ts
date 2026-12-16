@@ -7,10 +7,10 @@ import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
-    type AttemptId,
-    type AttemptRecord,
     holdsTask,
     isTaskRecord,
+    type AttemptId,
+    type AttemptRecord,
     type TaskRef,
 } from "../attempts/record.ts";
 import { attemptDir, listRecords, receiptPath } from "../attempts/state.ts";
@@ -20,19 +20,19 @@ import {
     FINDINGS_FILE,
     isQuietReceipt,
     PUBLISH_RECEIPT_FILE,
-    type PublishReceipt,
     readPublishReceipt,
+    type PublishReceipt,
 } from "../publish/receipt.ts";
 import {
     QA_FILE,
     QA_RECEIPT_FILE,
-    type QaCommentState,
     qaCommentState,
+    type QaCommentState,
 } from "../qa-comment/receipt.ts";
 import { parseQaRecord } from "../qa-comment/record.ts";
 import type { PullRequestState } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
-import { type TransitionStage, transitionRow } from "./table.ts";
+import { transitionRow, type TransitionStage } from "./table.ts";
 
 // Why one open attempt cannot be left yet, or null; a receipt that cannot be read is the error.
 type AttemptCheck = (attempt: AttemptId, dir: string) => Promise<Result<string | null>>;
@@ -44,7 +44,7 @@ interface AwaitedReceipt {
     persisted: string; // what persist mode saves for an attempt of the stage
 }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 async function openAttempts(
     state: string,
@@ -238,7 +238,7 @@ function uncommented({ stage, attempt, dir }: QaAttempt, comment: QaCommentState
 }
 
 // The stages whose publish receipt is checked here, before the guards.
-const AWAITS_PUBLISH: readonly TransitionStage[] = ["code-review", "qa"];
+const AWAITS_PUBLISH: ReadonlySet<TransitionStage> = new Set(["code-review", "qa"]);
 
 // A code review's or a QA's receipt is checked here; an external review's is one of its guards
 // (./guards.ts), so it is reported with every other reason that holds.
@@ -247,7 +247,7 @@ async function awaitedPublish(
     ref: TaskRef,
     stage: TransitionStage,
 ): Promise<Result<string | null>> {
-    if (!AWAITS_PUBLISH.includes(stage)) {
+    if (!AWAITS_PUBLISH.has(stage)) {
         return { ok: true, value: null };
     }
     const reasons = await unpublishedReasons(state, ref, stage, false);

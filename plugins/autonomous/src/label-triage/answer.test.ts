@@ -238,7 +238,7 @@ describe("answers to triage questions: Apply answers to triage questions, Labels
             "beads:addLabel:X-12:proposal",
             "beads:readTask:X-12",
             "linear:addLabel:DOT-1:HITL",
-            ...Array<string>(6).fill("linear:readTask:DOT-1"),
+            ...new Array<string>(6).fill("linear:readTask:DOT-1"),
         ]);
     });
 });

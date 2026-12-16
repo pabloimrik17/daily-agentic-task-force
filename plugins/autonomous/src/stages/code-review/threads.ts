@@ -4,7 +4,7 @@
 import { parseAttemptId } from "../../attempts/record.ts";
 import type { DiffSide, ReviewThread } from "../../pull-request/port.ts";
 import { parseMarkers, renderMarker, threadMarker } from "../../publish/markers.ts";
-import { type Check, contextValue, requiredPullRequest } from "../openspec-stage.ts";
+import { contextValue, requiredPullRequest, type Check } from "../openspec-stage.ts";
 import type { StageContext } from "../stage.ts";
 
 export const THREADS_KEY = "findingThreads";
@@ -70,7 +70,7 @@ function listed(thread: ReviewThread, reading: ThreadReading): ListedThread[] {
             url: thread.comments[0]?.url ?? "",
             resolved: thread.resolved,
             location: locationOf(thread),
-            heading: (thread.comments[0]?.body ?? "").split(/\r?\n/)[0]?.trim() ?? "",
+            heading: (thread.comments[0]?.body ?? "").split(/\r?\n/, 1)[0]?.trim() ?? "",
             markers: thread.comments.flatMap(({ body }) => parseMarkers(body).map(renderMarker)),
         },
     ];

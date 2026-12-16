@@ -71,7 +71,11 @@ const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 const REPLACED_STOP_MS = 13 * DAY_MS;
 
-type Announcement = { kind: "restart" | "held"; installed: string | null; at: Date };
+interface Announcement {
+    kind: "restart" | "held";
+    installed: string | null;
+    at: Date;
+}
 
 // Design D6: one per loop, so a restarted loop starts from nothing.
 interface LoopMemory {
@@ -112,18 +116,15 @@ function stepObserver(io: LoopIo, memory: LoopMemory): StepObserver {
 }
 
 function messageOf(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
+    return Error.isError(error) ? error.message : String(error);
 }
 
 function isDue(io: LoopIo, memory: LoopMemory, now: Date): boolean {
     const minutes = io.updateMinutes();
-    if (minutes <= 0) {
-        return false;
-    }
-    return (
-        memory.lastCheck === null ||
-        now.getTime() - memory.lastCheck.getTime() >= minutes * MINUTE_MS
-    );
+    return minutes <= 0
+        ? false
+        : memory.lastCheck === null ||
+              now.getTime() - memory.lastCheck.getTime() >= minutes * MINUTE_MS;
 }
 
 function updateEntry(io: LoopIo, update: LoopUpdate): string {
@@ -214,10 +215,11 @@ function announcement(check: UpdateCheck, memory: LoopMemory, at: Date, time: st
         return [];
     }
     memory.announced = next;
-    if (kind === "held") {
-        return [heldNotice(time, heldText(check))];
-    }
-    return [restartNotice(time, check.running.version ?? "unknown", next.installed ?? "unknown")];
+    return [
+        kind === "held"
+            ? heldNotice(time, heldText(check))
+            : restartNotice(time, check.running.version ?? "unknown", next.installed ?? "unknown"),
+    ];
 }
 
 interface CheckNotices {
@@ -317,10 +319,9 @@ async function removal(
     const replaced = mark ?? memory.firstOther;
     const leftMs =
         replaced === null ? Infinity : replaced.getTime() + REPLACED_STOP_MS - at.getTime();
-    if (leftMs > 0) {
-        return { reason: null, waitMs: Math.min(interval, leftMs) };
-    }
-    return { reason: replacedReason(io.version, mark !== null), waitMs: interval };
+    return leftMs > 0
+        ? { reason: null, waitMs: Math.min(interval, leftMs) }
+        : { reason: replacedReason(io.version, mark !== null), waitMs: interval };
 }
 
 // A stop request ends the wait at once; during an iteration it is seen when the iteration ends.

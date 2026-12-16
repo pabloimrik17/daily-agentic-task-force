@@ -21,9 +21,9 @@ import type { Result } from "../result.ts";
 import { roundStage } from "../review-bots/identify.ts";
 import { findBranchChange, readBranchChange } from "../stages/openspec-change.ts";
 import { unpushedCommits } from "../transition/guards.ts";
-import { type DiffFile, parseDiff } from "./anchor.ts";
+import { parseDiff, type DiffFile } from "./anchor.ts";
 import { digestOf, FINDINGS_FILE } from "./receipt.ts";
-import { type FindingsRecord, parseFindingsRecord, type RecordOptions } from "./record.ts";
+import { parseFindingsRecord, type FindingsRecord, type RecordOptions } from "./record.ts";
 import type { PublishReport } from "./report.ts";
 
 export interface PrepareDeps {
@@ -54,7 +54,7 @@ export interface Prepared extends Attempt, FinalDiff {
     threads: ReviewThread[];
 }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 const PUBLISHED_STAGES: readonly string[] = ["code-review", "qa", "external-review", "wrap-up"];
 
@@ -77,21 +77,21 @@ function stageList(stages: readonly string[]): string {
 // attempt's publication lock, so the record it publishes is the one its receipt names.
 export async function prepare(
     found: FoundAttempt,
-    deps: PrepareDeps,
+    dependencies: PrepareDeps,
     report: PublishReport,
 ): Promise<Result<Prepared>> {
     const { record, dir } = found;
-    const findings = await readFindings(dir, record.id, recordOptions(record, deps.config));
+    const findings = await readFindings(dir, record.id, recordOptions(record, dependencies.config));
     if (!findings.ok) {
         return findings;
     }
     const read: Attempt = { record, dir, ...findings.value };
-    const port = deps.pullRequests(record.workspace.path);
-    const open = await openPullRequest(port, record, deps.git, report);
+    const port = dependencies.pullRequests(record.workspace.path);
+    const open = await openPullRequest(port, record, dependencies.git, report);
     if (!open.ok) {
         return open;
     }
-    const diff = await finalDiff(port, record, deps.git);
+    const diff = await finalDiff(port, record, dependencies.git);
     if (!diff.ok) {
         return diff;
     }
@@ -113,10 +113,10 @@ export async function prepare(
 // The attempt's record and directory, which name the lock; nothing of the findings yet.
 export async function findAttempt(
     attempt: AttemptId,
-    deps: PrepareDeps,
+    dependencies: PrepareDeps,
     report: PublishReport,
 ): Promise<Result<FoundAttempt>> {
-    const found = await readOpenAttempt(deps.state, attempt, deps.config);
+    const found = await readOpenAttempt(dependencies.state, attempt, dependencies.config);
     if (!found.ok) {
         return found;
     }

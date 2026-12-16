@@ -1,6 +1,6 @@
 import type { RunArgs } from "../args.ts";
 import type { AttemptId, AttemptState } from "../attempts/record.ts";
-import type { ReconciledAttempt, ReconcileData } from "../attempts/reconcile.ts";
+import type { ReconcileData, ReconciledAttempt } from "../attempts/reconcile.ts";
 import type { AutonomousConfig } from "../config.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { context } from "../quota-gate/test-fixtures.ts";
@@ -42,8 +42,8 @@ function reconciled(
             cleanups,
             needsHuman: [],
             errors: [],
-            ...(leftOpen.length === 0 ? {} : { leftOpen }),
-            ...(named.length === 0 ? {} : { named }),
+            ...(leftOpen.length > 0 && { leftOpen }),
+            ...(named.length > 0 && { named }),
         },
     };
 }

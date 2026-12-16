@@ -14,8 +14,8 @@ import { qaCommentBody } from "../../qa-comment/format.ts";
 import { DIGEST, qaRecord, replayRecord } from "../../qa-comment/test-fixtures.ts";
 import {
     ALL_PASSED,
-    CONFIG,
     comment,
+    CONFIG,
     FIRST_LINES,
     run,
     thread,
@@ -54,10 +54,10 @@ const TASK = workTask("linear", "DOT-121", ["personal", "AFK", "wrap-up"], {
     description: "Read the blockers GitHub reports.",
 });
 
-const dirs = temporaryDirectories("wrap-up");
+const directories = temporaryDirectories("wrap-up");
 
 afterEach(async () => {
-    await dirs.removeAll();
+    await directories.removeAll();
 });
 
 function commitAll(directory: string, message: string): void {
@@ -84,7 +84,7 @@ function pushedRepository(
     more: (directory: string) => void = () => {},
 ): string {
     const directory = repositoryAdding(
-        { directory: dirs.make("repo"), origin: dirs.make("origin"), branch: BRANCH },
+        { directory: directories.make("repo"), origin: directories.make("origin"), branch: BRANCH },
         files,
     );
     more(directory);
@@ -120,7 +120,7 @@ async function prerequisites(setup: Setup = {}) {
     const calls: string[] = [];
     const ready = await wrapUpPrerequisites({
         tool: "claude",
-        home: installHandoff(dirs.make("home"), HANDOFF_BODY),
+        home: installHandoff(directories.make("home"), HANDOFF_BODY),
         task: TASK,
         repository: setup.repository ?? pushedRepository(),
         branch: BRANCH,
@@ -277,7 +277,7 @@ describe("What the prerequisites read reaches the prompt", () => {
             writeFileSync(join(directory, "README.md"), "Retries are bounded.\n");
             commitAll(directory, "docs: note the retry");
         });
-        const [docs = "", fix = "", proposed = ""] = await commitsOf(repository, 3);
+        const [documentation = "", fix = "", proposed = ""] = await commitsOf(repository, 3);
         const qaUrl = `${PULL_REQUEST.url}#issuecomment-1`;
         const replayUrl = `${PULL_REQUEST.url}#issuecomment-2`;
         const comments: PullRequestComment[] = [
@@ -322,7 +322,7 @@ describe("What the prerequisites read reaches the prompt", () => {
                 skip: false,
                 commit: proposed.slice(0, 7),
             },
-            after: [{ commit: docs, subject: "docs: note the retry" }],
+            after: [{ commit: documentation, subject: "docs: note the retry" }],
         });
     });
 

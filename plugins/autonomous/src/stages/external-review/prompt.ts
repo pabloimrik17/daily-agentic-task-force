@@ -15,14 +15,12 @@ import {
     afkReviewSection,
     afkTransition,
     ARTIFACTS,
-    AS_IT_IS,
     artifactsStep,
+    AS_IT_IS,
     BLOCKED_TITLE,
-    type Blocked,
     blockedPublishStep,
     blockedSection,
     CHANGE_KEY,
-    type Closing,
     closingSection,
     CONFIRMED_FOLLOW_UPS,
     constraintsSection,
@@ -30,26 +28,28 @@ import {
     contextValue,
     DOUBTS,
     doubtsStep,
-    HUMAN_FOLLOWS,
     hitlReviewSection,
     hitlTransition,
-    type Move,
+    HUMAN_FOLLOWS,
     NO_FOLLOW_UPS,
     ON_FAILURE,
     openspecPrompt,
     orchestrationSection,
-    type Paths,
-    PROPOSED_FOLLOW_UPS,
     promptAutonomy,
     promptPaths,
-    REVIEW_SUBJECT,
-    REVIEW_TITLE,
+    PROPOSED_FOLLOW_UPS,
     requiredPullRequest,
     resumeReview,
+    REVIEW_SUBJECT,
+    REVIEW_TITLE,
     reviewBlockedWhen,
-    type Section,
     summarySection,
     UNCLAIMED,
+    type Blocked,
+    type Closing,
+    type Move,
+    type Paths,
+    type Section,
 } from "../openspec-stage.ts";
 import {
     ANSWERED_BY_PUBLISH,
@@ -64,7 +64,7 @@ import {
     roundPushStep,
 } from "../review-round.ts";
 import type { StagePromptInput } from "../stage.ts";
-import { type ExternalReviewContext, externalReviewOf } from "./read.ts";
+import { externalReviewOf, type ExternalReviewContext } from "./read.ts";
 
 const STAGE = "external-review";
 

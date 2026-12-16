@@ -138,7 +138,7 @@ describe("validateMarketplace", () => {
 
         const problems = validateMarketplace(root);
 
-        expect(problems.some((p) => /has no plugin manifest/.test(p))).toBe(true);
+        expect(problems.some((p) => p.includes("has no plugin manifest"))).toBe(true);
     });
 
     it("fails when a plugin manifest is not parseable", () => {
@@ -148,7 +148,7 @@ describe("validateMarketplace", () => {
 
         const problems = validateMarketplace(root);
 
-        expect(problems.some((p) => /plugin\.json is not valid JSON/.test(p))).toBe(true);
+        expect(problems.some((p) => p.includes("plugin.json is not valid JSON"))).toBe(true);
     });
 
     it("fails when a plugin manifest omits its name", () => {
@@ -158,7 +158,7 @@ describe("validateMarketplace", () => {
 
         const problems = validateMarketplace(root);
 
-        expect(problems.some((p) => /has no "name"/.test(p))).toBe(true);
+        expect(problems.some((p) => p.includes('has no "name"'))).toBe(true);
     });
 
     it("fails when a plugin manifest omits its version", () => {
@@ -168,7 +168,7 @@ describe("validateMarketplace", () => {
 
         const problems = validateMarketplace(root);
 
-        expect(problems.some((p) => /plugin\.json has no "version"/.test(p))).toBe(true);
+        expect(problems.some((p) => p.includes('plugin.json has no "version"'))).toBe(true);
     });
 
     it("fails when the manifest name disagrees with the listed name", () => {
@@ -183,7 +183,7 @@ describe("validateMarketplace", () => {
 
         expect(
             problems.some((p) =>
-                /listed as "datf-lab" but its manifest declares "experiments"/.test(p),
+                p.includes('listed as "datf-lab" but its manifest declares "experiments"'),
             ),
         ).toBe(true);
     });
@@ -193,7 +193,7 @@ describe("validateMarketplace", () => {
         writePlugin("datf-lab", { plugin: "0.2.0", package: "0.3.0" });
 
         const problems = validateMarketplace(root);
-        const disagreement = problems.find((p) => /disagreeing versions/.test(p));
+        const disagreement = problems.find((p) => p.includes("disagreeing versions"));
 
         expect(disagreement).toBeDefined();
         expect(disagreement).toContain("datf-lab");
@@ -266,9 +266,9 @@ describe("validateMarketplace", () => {
 
         const problems = validateMarketplace(root);
 
-        expect(problems.some((p) => /"datf-lab" source "datf-lab" must start with/.test(p))).toBe(
-            true,
-        );
+        expect(
+            problems.some((p) => p.includes('"datf-lab" source "datf-lab" must start with')),
+        ).toBe(true);
     });
 
     it("fails when a source path does not start with ./", () => {
@@ -281,7 +281,7 @@ describe("validateMarketplace", () => {
         const problems = validateMarketplace(root);
 
         expect(
-            problems.some((p) => /source "plugins\/datf-lab" must start with "\.\/"/.test(p)),
+            problems.some((p) => p.includes('source "plugins/datf-lab" must start with "./"')),
         ).toBe(true);
     });
 
@@ -374,8 +374,10 @@ describe("validateMarketplace", () => {
 
         const problems = validateMarketplace(root);
 
-        expect(problems.some((p) => /disagreeing versions/.test(p))).toBe(true);
-        expect(problems.some((p) => /no workspace entry "plugins\/datf-lab"/.test(p))).toBe(true);
+        expect(problems.some((p) => p.includes("disagreeing versions"))).toBe(true);
+        expect(problems.some((p) => p.includes('no workspace entry "plugins/datf-lab"'))).toBe(
+            true,
+        );
         expect(problems.some((p) => /datf-broken.*does not resolve/.test(p))).toBe(true);
         expect(problems.some((p) => /datf-orphan.*no entry/.test(p))).toBe(true);
         expect(problems.length).toBeGreaterThanOrEqual(4);

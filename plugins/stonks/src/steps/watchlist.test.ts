@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { CONFIG_SCHEMA, type Directive, REPORT_SCHEMA, type Report } from "../domain.ts";
+import { CONFIG_SCHEMA, REPORT_SCHEMA, type Directive, type Report } from "../domain.ts";
 import { renderMarkdown } from "../report/markdown.ts";
 import {
     beginRun,
@@ -18,7 +18,7 @@ import {
 import type { RunnerResult } from "../inputs/sheet-gws.ts";
 import type { RunMode } from "../domain.ts";
 import { browserSteps } from "./browser.ts";
-import { type StepContext, UsageError } from "./types.ts";
+import { UsageError, type StepContext } from "./types.ts";
 import { watchlistSteps } from "./watchlist.ts";
 
 const FIXTURES = join(import.meta.dirname, "fixtures", "watchlist");
@@ -696,7 +696,7 @@ describe("watchlist-final", () => {
             `stonks-report-path: ${reportPath(stateDir, runId)}`,
         );
         // The block is the one the report renders.
-        const section = renderMarkdown(merged).split("## Watchlist")[1] ?? "";
+        const section = renderMarkdown(merged).split("## Watchlist", 2)[1] ?? "";
         expect(out.markdown).toContain(`## Watchlist${section.trimEnd()}`);
     });
 

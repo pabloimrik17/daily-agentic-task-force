@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { temporaryDirectories } from "../../stages/test-fixtures.ts";
 import type { RawFinding } from "../types.ts";
-import { type RunContext, runTimed, saveRaw, skippedFile } from "./shared.ts";
+import { runTimed, saveRaw, skippedFile, type RunContext } from "./shared.ts";
 
 const directories = temporaryDirectories("review-shared");
 afterEach(() => directories.removeAll());

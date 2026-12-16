@@ -5,16 +5,16 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
     ATTEMPT_SCHEMA,
     ATTEMPT_STATES,
-    type AttemptRecord,
     attemptId,
     holdsTask,
     isSource,
     OPEN_STATES,
     parseAttemptId,
     parseTaskRef,
+    type AttemptRecord,
 } from "./record.ts";
 import { attemptDir, readRecord, recordPath, writeRecord } from "./state.ts";
-import { tempState } from "./test-fixtures.ts";
+import { tempState as temporaryState } from "./test-fixtures.ts";
 
 const RECORD: AttemptRecord = {
     schema: ATTEMPT_SCHEMA,
@@ -135,7 +135,7 @@ it("holds the task while open, or completed with a cleanup still owed", () => {
 });
 
 describe("a record naming ready-to-merge", () => {
-    const state = tempState();
+    const state = temporaryState();
 
     afterEach(() => {
         rmSync(state, { recursive: true, force: true });

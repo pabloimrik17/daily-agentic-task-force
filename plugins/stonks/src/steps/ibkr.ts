@@ -7,7 +7,7 @@ import { stageScreenshots } from "../inputs/ibkr-screenshots.ts";
 import { awaitsLogin, ibkrToolWarnings } from "../inputs/ibkr-tools.ts";
 import { ibkrConfirmedPath, stagedPath, warningsPath, writePrivate } from "../state.ts";
 import { openRun, stop } from "./shared.ts";
-import { type Step, type StepOutput, type StepTable, UsageError } from "./types.ts";
+import { UsageError, type Step, type StepOutput, type StepTable } from "./types.ts";
 
 function noArgs(name: string, args: readonly string[]): void {
     if (args.length > 0) {

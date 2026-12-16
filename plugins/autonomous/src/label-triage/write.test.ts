@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { type TaskKey, taskKey } from "../attempts/record.ts";
+import { taskKey, type TaskKey } from "../attempts/record.ts";
 import type { Derivation } from "./rules.ts";
 import { inertDocumentMethods, inertStateMethods } from "./test-fixtures.ts";
 import type {
     Tracker,
     TrackerLabel,
     TrackerResult,
-    TrackerTask,
     Trackers,
+    TrackerTask,
 } from "./trackers/tracker.ts";
 import { applyDerivations, labelCheckFor, missingLabelDetail } from "./write.ts";
 
@@ -487,7 +487,7 @@ describe("applyDerivations", () => {
             "beads:addLabel:bd-1:work",
             "beads:readTask:bd-1",
             "linear:addLabel:lin-1:personal",
-            ...Array<string>(6).fill("linear:readTask:lin-1"),
+            ...new Array<string>(6).fill("linear:readTask:lin-1"),
         ]);
     });
 
@@ -1475,7 +1475,7 @@ describe("applyDerivations: A failed removal of the mark", () => {
         expect(written.failures).toEqual([]);
         expect(calls).toEqual([
             "linear:removeLabel:DOT-1:triage-me",
-            ...Array<string>(6).fill("linear:readTask:DOT-1"),
+            ...new Array<string>(6).fill("linear:readTask:DOT-1"),
             "linear:removeLabel:DOT-2:triage-me",
             "linear:readTask:DOT-2",
         ]);

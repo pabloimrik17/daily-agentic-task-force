@@ -2,10 +2,10 @@ import { writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 
 import {
-    type AttemptId,
     attemptId,
-    type AttemptState,
+    type AttemptId,
     type AttemptRecord,
+    type AttemptState,
 } from "../attempts/record.ts";
 import { attemptDir, definitionPath, stageSummaryPath, writeRecord } from "../attempts/state.ts";
 import { record as startedAttempt } from "../attempts/test-fixtures.ts";

@@ -5,8 +5,8 @@ import { parseFindingsRecord } from "./record.ts";
 import {
     ATTEMPT,
     carried,
-    DECISION,
     decided,
+    DECISION,
     doubt,
     finding,
     findingsRecord,

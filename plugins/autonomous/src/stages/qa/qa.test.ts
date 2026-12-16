@@ -1,6 +1,5 @@
 import { cpSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -15,7 +14,7 @@ import {
     resultPath,
     stageSummaryPath,
 } from "../../attempts/state.ts";
-import { tempState } from "../../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../../attempts/test-fixtures.ts";
 import { emptyContext } from "../../context/shared.ts";
 import type { TaskContext } from "../../context/types.ts";
 import { task } from "../../label-triage/test-fixtures.ts";
@@ -35,8 +34,8 @@ import {
     inOrder,
     installHandoff,
     loggingReaders,
-    promptSection as section,
     repositoryAdding,
+    promptSection as section,
     selectedLaunch,
     startedAttempt,
     temporaryDirectories,
@@ -58,7 +57,7 @@ vi.mock("../plugin-skill.ts", async (importOriginal) => {
     };
 });
 
-const PLUGIN_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+const PLUGIN_DIR = join(import.meta.dirname, "..", "..", "..");
 const PLUGIN_ROOT_VARIABLE = ["$", "{CLAUDE_PLUGIN_ROOT}"].join("");
 
 function sourceSkill(name: string): string {
@@ -99,15 +98,18 @@ const TASK = workTask("linear", "DOT-121", ["personal", "AFK", "qa"], {
     description: "Read the blockers GitHub reports.",
 });
 
-const dirs = temporaryDirectories("qa");
+const directories = temporaryDirectories("qa");
 
 afterEach(async () => {
     fakes.skillRoot = undefined;
-    await dirs.removeAll();
+    await directories.removeAll();
 });
 
-function repository(directory = dirs.make("repo"), files = changeFiles(CHANGE)): string {
-    return repositoryAdding({ directory, origin: dirs.make("origin"), branch: BRANCH }, files);
+function repository(directory = directories.make("repo"), files = changeFiles(CHANGE)): string {
+    return repositoryAdding(
+        { directory, origin: directories.make("origin"), branch: BRANCH },
+        files,
+    );
 }
 
 interface Setup {
@@ -130,7 +132,7 @@ async function prerequisites(setup: Setup = {}) {
     const calls: string[] = [];
     const ready = await qaStage.prerequisites({
         tool: "claude",
-        home: installHandoff(dirs.make("home"), HANDOFF_BODY),
+        home: installHandoff(directories.make("home"), HANDOFF_BODY),
         task: TASK,
         repository: repository(),
         branch: BRANCH,
@@ -145,7 +147,7 @@ const contextOf = (ready: StagePrerequisites) => (ready.ok ? ready.context : {})
 
 // A plugin root holding only the named skills, copied from the running plugin.
 function pluginWith(...skills: string[]): string {
-    const root = dirs.make("plugin");
+    const root = directories.make("plugin");
     for (const skill of skills) {
         cpSync(join(PLUGIN_DIR, "skills", skill), join(root, "skills", skill), {
             recursive: true,
@@ -156,11 +158,11 @@ function pluginWith(...skills: string[]): string {
 
 // A launch of the task alone, selected in `qa`, from a repository whose branch adds `files`.
 async function launched(files = changeFiles(CHANGE)) {
-    const root = dirs.make("root");
-    const repo = join(root, "dotfiles");
-    mkdirSync(repo);
-    repository(repo, files);
-    const state = dirs.track(tempState());
+    const root = directories.make("root");
+    const repository_ = join(root, "dotfiles");
+    mkdirSync(repository_);
+    repository(repository_, files);
+    const state = directories.track(temporaryState());
     const calls: string[] = [];
     const specs: SessionSpec[] = [];
     const ctx = selectedLaunch({
@@ -170,8 +172,8 @@ async function launched(files = changeFiles(CHANGE)) {
         autonomy: "AFK",
         root,
         state,
-        home: installHandoff(dirs.make("home"), HANDOFF_BODY),
-        worktree: dirs.make("worktree"),
+        home: installHandoff(directories.make("home"), HANDOFF_BODY),
+        worktree: directories.make("worktree"),
         readers: readers(calls),
         specs,
     });
@@ -249,7 +251,7 @@ describe("The QA stage", () => {
     });
 
     it("OpenSpec stages: a repository with no OpenSpec root fails the repository prerequisites", async () => {
-        const bare = dirs.make("bare");
+        const bare = directories.make("bare");
 
         expect(await qaStage.repositoryPrerequisites?.(bare)).toEqual({
             ok: false,
@@ -1377,7 +1379,7 @@ describe("QA completion", () => {
     });
 
     it("No result marker: the check holds, but an attempt's directory without a valid marker is not completed", async () => {
-        const dir = dirs.make("attempt");
+        const dir = directories.make("attempt");
 
         expect(qaStage.completed(tracked(["personal", "AFK", "external-review"]))).toBe(true);
         expect(readdirSync(dir)).toEqual([]);

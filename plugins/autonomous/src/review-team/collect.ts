@@ -17,6 +17,7 @@ import { parseReviewerFile } from "./schema.ts";
 import { deriveSeverity } from "./severity.ts";
 import { gitStatus, insideRepository, treeFingerprint } from "./subject.ts";
 import {
+    REPORT_SCHEMA,
     type Doubt,
     type DroppedEntry,
     type Finding,
@@ -24,7 +25,6 @@ import {
     type PlannedReviewer,
     type RawItem,
     type Report,
-    REPORT_SCHEMA,
     type ReviewerFile,
     type ReviewerOutcome,
     type Severity,
@@ -97,7 +97,7 @@ function verdictOf(read: FileRead): {
     }
     return {
         items: read.file.items,
-        ...(read.file.dropped === undefined ? {} : { dropped: read.file.dropped }),
+        ...(read.file.dropped !== undefined && { dropped: read.file.dropped }),
     };
 }
 
@@ -131,8 +131,8 @@ function gather(dir: string, plan: Plan, row: PlannedReviewer): Gathered {
             ...result.outcome,
             required: row.required,
             engine: row.engine,
-            ...(durationMs === undefined ? {} : { durationMs }),
-            ...(verdict.dropped === undefined ? {} : { dropped: verdict.dropped }),
+            ...(durationMs !== undefined && { durationMs }),
+            ...(verdict.dropped !== undefined && { dropped: verdict.dropped }),
         },
         items: verdict.items,
         errors: result.errors,
@@ -179,7 +179,7 @@ function groupKey(finding: Finding): string | undefined {
               location.startLine,
               location.endLine,
               location.side,
-              finding.title.toLowerCase().replace(/\s+/g, " ").trim(),
+              finding.title.toLowerCase().replaceAll(/\s+/g, " ").trim(),
           ])
         : undefined;
 }
@@ -286,14 +286,14 @@ function assemble(
 
 // `ok: false` only when no report could be written; a failed required reviewer
 // and a changed tree or HEAD are entries of the report's `errors`.
-export async function collect(dir: string, deps: CollectDeps): Promise<Result<Report>> {
+export async function collect(dir: string, dependencies: CollectDeps): Promise<Result<Report>> {
     const plan = readPlan(dir);
     if (!plan.ok) {
         return plan;
     }
     // Checked before collect writes anything, in case the report directory is in the tree.
-    const changes = await changesSincePlan(deps.git, plan.value, dir);
+    const changes = await changesSincePlan(dependencies.git, plan.value, dir);
     const gathered = plan.value.team.map((row) => gather(dir, plan.value, row));
-    const walkthrough = await validateGuide(dir, plan.value, deps);
+    const walkthrough = await validateGuide(dir, plan.value, dependencies);
     return writeReport(dir, assemble(plan.value, gathered, walkthrough, changes));
 }

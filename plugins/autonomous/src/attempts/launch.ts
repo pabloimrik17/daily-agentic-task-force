@@ -15,7 +15,7 @@ import { slots, stageWaitChecks } from "../select/step.ts";
 import type { Excluded, Exclusion, SelectData, WorkReader, WorkTask } from "../select/types.ts";
 import type { SessionManager } from "../sessions/manager.ts";
 import type { SessionManagerName } from "../sessions/names.ts";
-import { type Naming, nameSession } from "../sessions/naming.ts";
+import { nameSession, type Naming } from "../sessions/naming.ts";
 import { selectedManager } from "../sessions/registry.ts";
 import type { StageLabel } from "../label-contract/contract.ts";
 import { STAGES } from "../stages/registry.ts";
@@ -31,10 +31,10 @@ import { exclusionName, renderLaunch } from "./launch-render.ts";
 import { holdingAttempt, holdingReason } from "./open-attempt.ts";
 import {
     ATTEMPT_SCHEMA,
+    attemptId,
     type AttemptId,
     type AttemptRecord,
     type AttemptState,
-    attemptId,
 } from "./record.ts";
 import { branchOf, stageEnv } from "./stage-env.ts";
 import {
@@ -100,7 +100,7 @@ type Stop =
     | { ok: false; outcome: "wait"; reason: string; waited: LaunchWait }
     | { ok: false; outcome: "not-evaluable"; reason: string };
 
-type Gate<T> = { ok: true; value: T } | Stop;
+type Gate<T> = Stop | { ok: true; value: T };
 
 const wait = (reason: string, waited: LaunchWait): Stop => ({
     ok: false,
@@ -114,7 +114,7 @@ const broken = (reason: string): Stop => ({ ok: false, outcome: "not-evaluable",
 const pass = <T>(value: T): Gate<T> => ({ ok: true, value });
 
 function messageOf(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
+    return Error.isError(error) ? error.message : String(error);
 }
 
 interface Unit {
@@ -286,10 +286,9 @@ async function readUnit(
         ...slots(ctx),
         ...waits,
     });
-    if (!checked.ok) {
-        return broken(`${unit.source}: ${checked.error}`);
-    }
-    return admitted(ctx, unit, checked.value, records.value, data);
+    return checked.ok
+        ? admitted(ctx, unit, checked.value, records.value, data)
+        : broken(`${unit.source}: ${checked.error}`);
 }
 
 // A retained attempt keeps `taken`, which would exclude a supplied task first; the attempt is the
@@ -340,7 +339,7 @@ function admitted(
     return pass({ task: candidate.task, stage: data.stage, records });
 }
 
-const PERSON_WAITS: readonly Exclusion[] = ["waiting-for-replies", "waiting-for-review"];
+const PERSON_WAITS: ReadonlySet<Exclusion> = new Set(["waiting-for-replies", "waiting-for-review"]);
 
 // A blocked task names its open blockers; a task waiting for a person gives its wait detail as the
 // whole reason.
@@ -352,16 +351,15 @@ function exclusionText(excluded: Excluded): string {
     if (excluded.reason === "blocked") {
         return `${name} by ${excluded.detail}`;
     }
-    return PERSON_WAITS.includes(excluded.reason) ? excluded.detail : name;
+    return PERSON_WAITS.has(excluded.reason) ? excluded.detail : name;
 }
 
 // In a task loop a closed task that still carries ready-to-merge goes on to the merged-by-hand
 // rule, so a merge by hand is finished (design D7 of add-task-loop); any other is not open.
 function isOpenFor(task: WorkTask, unit: Unit, taskLoop: boolean): boolean {
-    if (task.id !== unit.id) {
-        return false;
-    }
-    return !task.closed || (taskLoop && task.labels.includes(READY_TO_MERGE));
+    return task.id === unit.id
+        ? !task.closed || (taskLoop && task.labels.includes(READY_TO_MERGE))
+        : false;
 }
 
 // A source with no reader is not enabled, so it has no open task.
@@ -595,10 +593,9 @@ function moved(record: AttemptRecord, state: AttemptState, at: string): AttemptR
 async function takeTask(launching: Launching): Promise<Result<void>> {
     const { record, tracker, at } = launching;
     const taken = await addTaken(tracker, record.task.id);
-    if (!taken.ok) {
-        return { ok: false, error: `taken: ${taken.error}` };
-    }
-    return save(launching, { ...record, taken: { ...record.taken, added: at } });
+    return taken.ok
+        ? save(launching, { ...record, taken: { ...record.taken, added: at } })
+        : { ok: false, error: `taken: ${taken.error}` };
 }
 
 // The prompt is text beside the record, never in the workspace.

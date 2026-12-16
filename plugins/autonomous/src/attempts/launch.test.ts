@@ -19,10 +19,10 @@ import {
     closingTrackers,
     fakePullRequests,
     fakeReader,
-    type PullRequestFacts,
     readyToMergeState,
     selectContext,
     workTask,
+    type PullRequestFacts,
 } from "../select/test-fixtures.ts";
 import type { SelectData, SelectedUnit, StageName, WorkTask } from "../select/types.ts";
 import type { SessionManager, SessionSpec } from "../sessions/manager.ts";
@@ -52,7 +52,13 @@ import {
     writeRecord,
 } from "./state.ts";
 import { writeTransitioned } from "../transition/transitioned.ts";
-import { fakeSessions, fakeWorkspace, record, resolverOf, tempState } from "./test-fixtures.ts";
+import {
+    fakeSessions,
+    fakeWorkspace,
+    record,
+    resolverOf,
+    tempState as temporaryState,
+} from "./test-fixtures.ts";
 
 // Every declared stage is supported, so a test of a stage this build does not support names it
 // here, for that test alone.
@@ -90,7 +96,7 @@ let root: string;
 let worktree: string;
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
     root = mkdtempSync(join(tmpdir(), "launch-root-"));
     mkdirSync(join(root, "dotfiles", ".git"), { recursive: true });
     worktree = mkdtempSync(join(tmpdir(), "launch-worktree-"));
@@ -562,7 +568,7 @@ describe("launch: select's exclusions leave launch's own checks alone", () => {
             data: { task: { id: "DOT-109" }, workspace: null, attempt: null },
         });
         expect(calls.filter((call) => call.includes("DOT-110"))).toEqual([]);
-        expect(calls.filter((call) => /addLabel/.test(call))).toEqual([]);
+        expect(calls.filter((call) => call.includes("addLabel"))).toEqual([]);
         expect(sessionCalls(sessions.calls)).toEqual([]);
         expect(workspace.calls).toEqual([]);
         expect(await readdir(join(state, "attempts", "linear", "DOT-109"))).toEqual(["test"]);
@@ -620,7 +626,7 @@ describe("launch: stage prerequisites", () => {
         });
         expect(await readdir(state)).toEqual([]);
         expect(existsSync(promptPath(attemptDir(state, ATTEMPT)))).toBe(false);
-        expect(calls.filter((call) => /addLabel/.test(call))).toEqual([]);
+        expect(calls.filter((call) => call.includes("addLabel"))).toEqual([]);
         expect(sessionCalls(sessions.calls)).toEqual([]);
         expect(workspace.calls).toEqual([]);
     });
@@ -746,7 +752,7 @@ describe("launch: stage prerequisites", () => {
                 data: { workspace: null, attempt: null },
             });
             expect(await readdir(state)).toEqual([]);
-            expect(calls.filter((call) => /addLabel/.test(call))).toEqual([]);
+            expect(calls.filter((call) => call.includes("addLabel"))).toEqual([]);
             expect(sessionCalls(sessions.calls)).toEqual([]);
             expect(workspace.calls).toEqual([]);
         });
@@ -859,7 +865,7 @@ describe("launch: the sequence", () => {
             `prepare ${join(root, "dotfiles")} feature/DOT-109-stage-session-manager`,
         ]);
         const order = calls.filter((call) => /addLabel|^create|^start/.test(call));
-        expect(order.map((call) => call.split(" ")[0])).toEqual([
+        expect(order.map((call) => call.split(" ", 1)[0])).toEqual([
             "linear:addLabel:DOT-109:taken",
             "create",
             "start",
@@ -1620,7 +1626,7 @@ describe("launch: the waits of a task loop", () => {
                 ...made.ctx.io,
                 state: options.state,
                 pullRequests: fakePullRequests(made.calls, options.facts ?? {}),
-                ...(options.closing === true ? { trackers: () => closing } : {}),
+                ...(options.closing === true && { trackers: () => closing }),
             },
         };
         return { ...made, ctx };
@@ -1980,7 +1986,7 @@ describe("launch: the waits of a task loop", () => {
     });
 
     it("is not evaluable in a task loop when the attempt records cannot be read", async () => {
-        const broken = tempState();
+        const broken = temporaryState();
         const brokenDir = join(broken, "attempts", "beads", "broken", "implement", "1");
         mkdirSync(brokenDir, { recursive: true });
         writeFileSync(join(brokenDir, "record.json"), "{");

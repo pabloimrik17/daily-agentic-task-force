@@ -4,13 +4,13 @@
 // read everything the prompt needs.
 
 import {
-    type Check,
     changeCheck,
     checkAll,
     leftStage,
     openspecChecks,
     openspecRepository,
     pluginSkillCheck,
+    type Check,
 } from "../openspec-stage.ts";
 import { ADVERSARIAL_REVIEW_SKILL } from "../plugin-skill.ts";
 import { opusHighArgs, type Stage } from "../stage.ts";

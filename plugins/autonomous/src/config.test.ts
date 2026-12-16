@@ -151,9 +151,9 @@ describe("parseConfig", () => {
 
     it.each(["owner", "owner/", "/repo", "owner/repo/extra", "owner /repo", ""])(
         "rejects the GitHub repository %j, which is not owner/name",
-        (repo) => {
+        (repository) => {
             const input = valid();
-            input.sources.github.repos = ["owner/repo", repo];
+            input.sources.github.repos = ["owner/repo", repository];
             const result = parseConfig(input);
             expect(result).toEqual({
                 ok: false,
@@ -532,7 +532,7 @@ describe("optional blocks", () => {
 
     it("Negative merge limit: rejects runner.merges of -1 with its path", () => {
         const result = parseConfig({ ...valid(), runner: { ...valid().runner, merges: -1 } });
-        expect(result.ok === false && result.error).toContain("$.runner.merges");
+        expect(!result.ok && result.error).toContain("$.runner.merges");
     });
 
     it("accepts a merge limit of zero", () => {
@@ -1078,7 +1078,7 @@ describe("the obsolescence block", () => {
 
     it("rejects an unknown obsolescence key", () => {
         const result = parseConfig({ ...valid(), obsolescence: { extra: true } });
-        expect(result.ok === false && result.error).toContain("$.obsolescence");
+        expect(!result.ok && result.error).toContain("$.obsolescence");
     });
 });
 
@@ -1105,13 +1105,13 @@ describe("state mappings", () => {
 
     it("Unknown stage", () => {
         const result = withStates(undefined, { reviewing: "in_progress" });
-        expect(result.ok === false && result.error).toContain("$.sources.beads.states.reviewing");
+        expect(!result.ok && result.error).toContain("$.sources.beads.states.reviewing");
     });
 
     it("Beads closed", () => {
         const result = withStates(undefined, { "wrap-up": "closed" });
-        expect(result.ok === false && result.error).toContain("$.sources.beads.states.wrap-up");
-        expect(result.ok === false && result.error).toContain("closed");
+        expect(!result.ok && result.error).toContain("$.sources.beads.states.wrap-up");
+        expect(!result.ok && result.error).toContain("closed");
     });
 
     it("No mapping", () => {
@@ -1129,12 +1129,12 @@ describe("state mappings", () => {
 
     it("rejects an empty state name with its path", () => {
         const result = withStates({ DOT: { qa: "" } });
-        expect(result.ok === false && result.error).toContain("$.sources.linear.states.DOT.qa");
+        expect(!result.ok && result.error).toContain("$.sources.linear.states.DOT.qa");
     });
 
     it("rejects a Linear mapping not keyed by team", () => {
         const result = withStates({ DOT: "In Progress" });
-        expect(result.ok === false && result.error).toContain("$.sources.linear.states.DOT");
+        expect(!result.ok && result.error).toContain("$.sources.linear.states.DOT");
     });
 
     it("ships the example with both mappings", () => {

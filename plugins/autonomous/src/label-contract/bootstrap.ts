@@ -5,7 +5,7 @@ import type { AutonomousConfig, ContractLabel, Source } from "../config.ts";
 import type { Tracker, TrackerLabel, Trackers } from "../label-triage/trackers/tracker.ts";
 import type { HandoffQuestion } from "../runner.ts";
 import { renderQuestionsLine, withQuestions } from "../state-mapping/question.ts";
-import { type MappingEntry, type ReadScope, readMappings } from "../state-mapping/read.ts";
+import { readMappings, type MappingEntry, type ReadScope } from "../state-mapping/read.ts";
 import { describeMapping } from "../state-mapping/scope.ts";
 import { COLOURS, LABELS } from "./contract.ts";
 
@@ -50,12 +50,14 @@ export async function bootstrapLabels(
     const sources: BootstrapSource[] = [];
     const read: ReadScope[] = [];
     for (const source of SOURCES) {
-        if (config.sources[source].enabled) {
-            const labels = await bootstrapSource(trackers[source]);
-            const mappings = await readMappings(trackers[source], config);
-            sources.push(withStateError(labels, mappings.error));
-            read.push(...mappings.scopes);
+        if (!config.sources[source].enabled) {
+            continue;
         }
+
+        const labels = await bootstrapSource(trackers[source]);
+        const mappings = await readMappings(trackers[source], config);
+        sources.push(withStateError(labels, mappings.error));
+        read.push(...mappings.scopes);
     }
     const { entries, questions } = withQuestions(read);
     const complete = sources.every(
@@ -193,10 +195,9 @@ function findExisting(
     label: ContractLabel,
 ): TrackerLabel | undefined {
     const inScope = listed.find((entry) => entry.scope === scope && entry.name === label);
-    if (inScope || tracker.source !== "linear") {
-        return inScope;
-    }
-    return listed.find((entry) => entry.name === label);
+    return inScope || tracker.source !== "linear"
+        ? inScope
+        : listed.find((entry) => entry.name === label);
 }
 
 function present(label: ContractLabel, existing: TrackerLabel): BootstrapLabel {
@@ -219,10 +220,9 @@ async function recolour(
     const colour = COLOURS[label];
     const result = await tracker.recolourLabel(existing, colour);
     const base = { scope: existing.scope, label, expected: null };
-    if (!result.ok) {
-        return { ...base, status: "failed", colour: null, note: result.error };
-    }
-    return { ...base, status: "recoloured", colour, note: `was ${old}` };
+    return result.ok
+        ? { ...base, status: "recoloured", colour, note: `was ${old}` }
+        : { ...base, status: "failed", colour: null, note: result.error };
 }
 
 async function create(
@@ -232,10 +232,9 @@ async function create(
 ): Promise<BootstrapLabel> {
     const colour = COLOURS[label];
     const result = await tracker.createLabel(scope, label, colour);
-    if (!result.ok) {
-        return { scope, label, status: "failed", colour: null, expected: null, note: result.error };
-    }
-    return { scope, label, status: "created", colour, expected: null, note: null };
+    return result.ok
+        ? { scope, label, status: "created", colour, expected: null, note: null }
+        : { scope, label, status: "failed", colour: null, expected: null, note: result.error };
 }
 
 export function renderBootstrapJson(report: BootstrapReport): string {
@@ -288,10 +287,9 @@ function renderScope(labels: BootstrapLabel[]): string {
 }
 
 function renderItem(label: BootstrapLabel): string {
-    if (label.status === "failed" || label.status === "recoloured") {
-        return `${label.label} (${label.note ?? ""})`;
-    }
-    return label.label;
+    return label.status === "failed" || label.status === "recoloured"
+        ? `${label.label} (${label.note ?? ""})`
+        : label.label;
 }
 
 function renderMapping(entry: MappingEntry): string[] {

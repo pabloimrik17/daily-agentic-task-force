@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { RunReport } from "../report.ts";
 import { selectStep } from "../select/step.ts";
 import {
@@ -11,11 +11,11 @@ import {
     locatedReader,
     selectContext,
     selectWorkspace,
-    type SelectWorkspace,
     workTask,
+    type SelectWorkspace,
 } from "../select/test-fixtures.ts";
 import type { SelectData } from "../select/types.ts";
-import { type LoopIo, runLoop } from "./loop.ts";
+import { runLoop, type LoopIo } from "./loop.ts";
 import { noLoopNotice } from "./notices.ts";
 import { afterStart, NOW, report, RUNNING, selected } from "./test-fixtures.ts";
 
@@ -42,10 +42,10 @@ async function unreadable(way: "config" | "scope" | "listing"): Promise<RunRepor
     const context = selectContext({
         workspace,
         calls,
-        ...(way === "config"
-            ? { config: { ok: false as const, path: "/home/me/config.json", error: "no config" } }
-            : {}),
-        ...(way === "scope" ? { chezmoi: fakeChezmoi("chezmoi CLI not found", calls) } : {}),
+        ...(way === "config" && {
+            config: { ok: false as const, path: "/home/me/config.json", error: "no config" },
+        }),
+        ...(way === "scope" && { chezmoi: fakeChezmoi("chezmoi CLI not found", calls) }),
         readers: [
             locatedReader(
                 "linear",
@@ -66,7 +66,7 @@ const readable = (): RunReport => {
 };
 
 async function notices(...reports: RunReport[]): Promise<string[]> {
-    const dir = tempState();
+    const dir = temporaryState();
     STATES.push(dir);
     const controller = new AbortController();
     let count = 0;

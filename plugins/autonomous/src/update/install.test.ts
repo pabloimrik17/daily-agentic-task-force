@@ -37,7 +37,7 @@ afterEach(async () => {
     await rm(home, { recursive: true, force: true });
 });
 
-function deps(claude: ReturnType<typeof fakeClaude>) {
+function dependencies(claude: ReturnType<typeof fakeClaude>) {
     return { claude: claude.exec, copyDir: running, state: join(home, "state") };
 }
 
@@ -45,7 +45,7 @@ describe("Installing the latest version", () => {
     it("New release", async () => {
         const claude = fakeClaude(await applyAnswers(home, "2.7.0", "2.8.0"));
 
-        const check = await checkForUpdate(deps(claude), APPLY);
+        const check = await checkForUpdate(dependencies(claude), APPLY);
 
         expect(claude.calls).toEqual([LIST, MARKETPLACE_UPDATE, PLUGIN_UPDATE, LIST]);
         expect(check.outcome).toBe("installed");
@@ -55,7 +55,7 @@ describe("Installing the latest version", () => {
     it("Already the latest", async () => {
         const claude = fakeClaude(await applyAnswers(home, "2.7.0", "2.7.0"));
 
-        const check = await checkForUpdate(deps(claude), APPLY);
+        const check = await checkForUpdate(dependencies(claude), APPLY);
 
         expect(claude.calls).toEqual([LIST, MARKETPLACE_UPDATE, PLUGIN_UPDATE, LIST]);
         expect(check.outcome).toBe("current");
@@ -72,7 +72,7 @@ describe("Installing the latest version", () => {
         };
         const claude = fakeClaude(answers);
 
-        const check = await checkForUpdate(deps(claude), APPLY);
+        const check = await checkForUpdate(dependencies(claude), APPLY);
 
         expect(claude.calls).toEqual([LIST, MARKETPLACE_UPDATE, PLUGIN_UPDATE]);
         expect(check.outcome).toBe("failed");
@@ -89,7 +89,7 @@ describe("Installing the latest version", () => {
         );
         const claude = fakeClaude(answers);
 
-        const check = await checkForUpdate(deps(claude), APPLY);
+        const check = await checkForUpdate(dependencies(claude), APPLY);
 
         expect(check.line).toBe(
             "update check failed: plugin update: Plugin not found in marketplace",
@@ -101,7 +101,10 @@ describe("An install without the time for it", () => {
     it("runs no plugin update when too little time is left before the deadline", async () => {
         const claude = fakeClaude(await applyAnswers(home, "2.7.0", "2.8.0"));
 
-        const check = await checkForUpdate({ ...deps(claude), timeToInstall: () => false }, APPLY);
+        const check = await checkForUpdate(
+            { ...dependencies(claude), timeToInstall: () => false },
+            APPLY,
+        );
 
         expect(claude.calls).toEqual([LIST, MARKETPLACE_UPDATE]);
         expect(check.outcome).toBe("failed");
@@ -117,7 +120,7 @@ describe("A check without apply", () => {
         await writeMarketplace(home, "2.8.0");
         const claude = fakeClaude(await dryAnswers(home, "2.7.0"));
 
-        const check = await checkForUpdate(deps(claude), { apply: false, accept: [] });
+        const check = await checkForUpdate(dependencies(claude), { apply: false, accept: [] });
 
         expect(claude.calls).toEqual([LIST, MARKETPLACE_UPDATE, MARKETPLACE_LIST]);
         expect(check.outcome).toBe("available");
@@ -129,7 +132,7 @@ describe("A check without apply", () => {
     it("fails when the manifest cannot be read", async () => {
         const claude = fakeClaude(await dryAnswers(home, "2.7.0"));
 
-        const check = await checkForUpdate(deps(claude), { apply: false, accept: [] });
+        const check = await checkForUpdate(dependencies(claude), { apply: false, accept: [] });
 
         expect(check.outcome).toBe("failed");
         expect(check.line).toMatch(
@@ -152,7 +155,7 @@ describe("A check without apply", () => {
         );
         const claude = fakeClaude(await dryAnswers(home, "2.7.0"));
 
-        const check = await checkForUpdate(deps(claude), { apply: false, accept: [] });
+        const check = await checkForUpdate(dependencies(claude), { apply: false, accept: [] });
 
         expect(check.outcome).toBe("failed");
         expect(check.line).toBe(
@@ -167,7 +170,7 @@ describe("A check without apply", () => {
         );
         const claude = fakeClaude(answers);
 
-        const check = await checkForUpdate(deps(claude), { apply: false, accept: [] });
+        const check = await checkForUpdate(dependencies(claude), { apply: false, accept: [] });
 
         expect(check.outcome).toBe("failed");
         expect(check.line).toBe(
@@ -193,7 +196,7 @@ describe("A failed check", () => {
         };
         const claude = fakeClaude(answers);
 
-        const check = await checkForUpdate(deps(claude), APPLY);
+        const check = await checkForUpdate(dependencies(claude), APPLY);
 
         expect(claude.calls).toEqual([LIST, MARKETPLACE_UPDATE]);
         expect(check.outcome).toBe("failed");
@@ -209,7 +212,7 @@ describe("A failed check", () => {
         answers[PLUGIN_UPDATE] = { ok: false, error: "claude timed out after 120 s" };
         const claude = fakeClaude(answers);
 
-        const check = await checkForUpdate(deps(claude), APPLY);
+        const check = await checkForUpdate(dependencies(claude), APPLY);
 
         expect(check.line).toBe("update check failed: plugin update: claude timed out after 120 s");
     });
@@ -217,10 +220,10 @@ describe("A failed check", () => {
     it("reports no user-scope install after the update", async () => {
         const answers = await applyAnswers(home, "2.7.0", "2.8.0");
         const [before] = answers[LIST] as ExecResult[];
-        answers[LIST] = [before as ExecResult, stdout("[]")];
+        answers[LIST] = [before!, stdout("[]")];
         const claude = fakeClaude(answers);
 
-        const check = await checkForUpdate(deps(claude), APPLY);
+        const check = await checkForUpdate(dependencies(claude), APPLY);
 
         expect(claude.calls).toEqual([LIST, MARKETPLACE_UPDATE, PLUGIN_UPDATE, LIST]);
         expect(check.outcome).toBe("failed");
@@ -238,7 +241,7 @@ describe("A failed check", () => {
         };
         const claude = fakeClaude(answers);
 
-        const check = await checkForUpdate(deps(claude), APPLY);
+        const check = await checkForUpdate(dependencies(claude), APPLY);
 
         expect(claude.calls).toEqual([LIST, MARKETPLACE_UPDATE]);
         expect(check.outcome).toBe("failed");
@@ -252,7 +255,7 @@ describe("A failed check", () => {
         );
         const claude = fakeClaude(answers);
 
-        const check = await checkForUpdate(deps(claude), APPLY);
+        const check = await checkForUpdate(dependencies(claude), APPLY);
 
         expect(claude.calls).toEqual([LIST, MARKETPLACE_UPDATE]);
         expect(check.outcome).toBe("failed");
@@ -266,7 +269,7 @@ describe("A failed check", () => {
         );
         const claude = fakeClaude({ [LIST]: stdout(JSON.stringify(damaged)) });
 
-        const check = await checkForUpdate(deps(claude), APPLY);
+        const check = await checkForUpdate(dependencies(claude), APPLY);
 
         expect(claude.calls).toEqual([LIST]);
         expect(check.line).toBe(
@@ -280,7 +283,7 @@ describe("A failed check", () => {
         expect(entries.some((entry) => entry.installPath === undefined)).toBe(true);
         const claude = fakeClaude(await applyAnswers(home, "2.7.0", "2.7.0"));
 
-        const check = await checkForUpdate(deps(claude), APPLY);
+        const check = await checkForUpdate(dependencies(claude), APPLY);
 
         expect(check.outcome).toBe("current");
     });
@@ -291,7 +294,7 @@ describe("A failed check", () => {
             [LIST]: stdout(JSON.stringify([...entries, { scope: "user" }])),
         });
 
-        const check = await checkForUpdate(deps(claude), APPLY);
+        const check = await checkForUpdate(dependencies(claude), APPLY);
 
         expect(check.line).toBe(
             `update check failed: plugin list: $[${entries.length}].id must be a string`,
@@ -301,7 +304,7 @@ describe("A failed check", () => {
     it("reports a list that is not an array", async () => {
         const claude = fakeClaude({ [LIST]: stdout('{"installed":[]}') });
 
-        const check = await checkForUpdate(deps(claude), APPLY);
+        const check = await checkForUpdate(dependencies(claude), APPLY);
 
         expect(check.line).toBe("update check failed: plugin list: $ must be an array");
     });

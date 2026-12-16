@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CONFIG_SCHEMA, type IbkrRead } from "../domain.ts";
 import { beginRun, ibkrConfirmedPath, stagedPath, warningsPath } from "../state.ts";
 import { ibkrSteps } from "./ibkr.ts";
-import { type StepContext, type StepOutput, UsageError } from "./types.ts";
+import { UsageError, type StepContext, type StepOutput } from "./types.ts";
 
 const FIXTURES = join(import.meta.dirname, "fixtures", "phase1");
 const fixtureText = (name: string): string => readFileSync(join(FIXTURES, name), "utf8");
@@ -42,7 +42,7 @@ afterEach(() => {
 const ctx = (stdin?: string): StepContext => ({
     env: { STONKS_CONFIG: join(dir, "config.json"), STONKS_STATE_DIR: stateDir },
     now: () => NOW,
-    ...(stdin === undefined ? {} : { stdin }),
+    ...(stdin !== undefined && { stdin }),
 });
 
 function step(name: string, context: StepContext, args: string[] = []): Promise<StepOutput> {

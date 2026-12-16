@@ -21,7 +21,7 @@ function addressedToQa(thread: ReviewThread): boolean {
 
 function unlinked(entries: readonly RecordEntry[], threads: readonly ReviewThread[]): string[] {
     return threads
-        .filter((thread) => !thread.resolved && !entries.some((item) => item.thread === thread.id))
+        .filter((thread) => !thread.resolved && entries.every((item) => item.thread !== thread.id))
         .map(
             (thread) =>
                 `the thread ${urlOf(thread)} is addressed to QA and no entry of the record links to it: link the entry of the scenario that tried it`,
@@ -98,10 +98,9 @@ export function answeredForQa(
     published: Published,
     target: { kind: "thread"; thread: ReviewThread } | { kind: "new" },
 ): Published {
-    if (published.state !== "kept" || target.kind !== "thread" || !addressedToQa(target.thread)) {
-        return published;
-    }
-    return { ...published, state: stateFor(entry), status: statusFor(entry, published.status) };
+    return published.state === "kept" && target.kind === "thread" && addressedToQa(target.thread)
+        ? { ...published, state: stateFor(entry), status: statusFor(entry, published.status) }
+        : published;
 }
 
 // What a reply in a thread addressed to QA opens with: the scenario that tried it and its verdict.

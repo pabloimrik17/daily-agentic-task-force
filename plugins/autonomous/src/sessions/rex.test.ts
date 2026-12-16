@@ -24,7 +24,7 @@ const SESSIONS = {
 const NEW_WINDOW = {
     window_id: "window:01a246da-d008-774f-af21-79b63c54b4a9",
     block_ids: [BLOCK],
-    revision: 10000000310,
+    revision: 10_000_000_310,
 };
 
 const CREATED = {
@@ -39,7 +39,7 @@ const CREATED = {
 };
 
 const CLAUDE = {
-    pid: 28403,
+    pid: 28_403,
     name: "2.1.337",
     path: "~/.local/share/claude/versions/2.1.337",
     invoked_path: "~/.local/bin/claude",
@@ -48,7 +48,7 @@ const CLAUDE = {
 };
 
 const CODEX = {
-    pid: 70783,
+    pid: 70_783,
     name: "codex",
     path: "~/.codex/packages/standalone/releases/0.173.0-x86_64-apple-darwin/bin/codex",
     invoked_path: "~/.local/bin/codex",
@@ -56,10 +56,10 @@ const CODEX = {
     cwd: "/repos/repo-worktrees/feature-X-1-fixture",
 };
 
-const LOGIN = { pid: 63946, name: "login", path: "/usr/bin/login" };
+const LOGIN = { pid: 63_946, name: "login", path: "/usr/bin/login" };
 
 const ZSH = {
-    pid: 63963,
+    pid: 63_963,
     name: "zsh",
     path: "/bin/zsh",
     invoked_path: "/bin/zsh",
@@ -75,8 +75,8 @@ const EXITED = { last_exit: { exit_code: 0 }, home: "~" };
 const RESTORED = {
     last_exit: null,
     child: LOGIN,
-    foreground: { ...CLAUDE, pid: 65671 },
-    ancestors: [{ ...ZSH, pid: 63964, cwd: CLAUDE.cwd }, LOGIN],
+    foreground: { ...CLAUDE, pid: 65_671 },
+    ancestors: [{ ...ZSH, pid: 63_964, cwd: CLAUDE.cwd }, LOGIN],
     home: "~",
 };
 
@@ -94,7 +94,7 @@ const STARTING = { last_exit: null, child: ZSH, foreground: ZSH, home: "~" };
 const RESUME = {
     records: [
         {
-            owner: { pid: 28403, name: "2.1.337" },
+            owner: { pid: 28_403, name: "2.1.337" },
             program: "claude",
             cwd: CLAUDE.cwd,
             reported_at: "2026-12-05T15:38:02Z",
@@ -153,7 +153,7 @@ function record(state: string, extra: Record<string, unknown> = {}): Record<stri
         app: "claude-code",
         effective_app: "claude-code",
         updated_at: "2026-12-05T16:38:13.990927+01:00",
-        owner: { pid: 28403, name: "2.1.337" },
+        owner: { pid: 28_403, name: "2.1.337" },
         ...extra,
     };
 }
@@ -413,7 +413,7 @@ describe("rexManager", () => {
         ])(
             "is an error naming rex api call %s when its output has no block id",
             async (method, sessions, output) => {
-                const exec = fakeExec((args) => (args[3] === "ls" ? json(sessions) : json(output)));
+                const exec = fakeExec((args) => json(args[3] === "ls" ? sessions : output));
 
                 expect(await rexManager(exec, AGENT).create(SPEC)).toEqual({
                     ok: false,
@@ -424,7 +424,7 @@ describe("rexManager", () => {
         );
 
         it("is an error naming the creation when its output has no ids at all", async () => {
-            const exec = fakeExec((args) => (args[3] === "ls" ? json(SESSIONS) : json({})));
+            const exec = fakeExec((args) => json(args[3] === "ls" ? SESSIONS : {}));
 
             expect(await rexManager(exec, AGENT).create(SPEC)).toEqual({
                 ok: false,
@@ -650,7 +650,7 @@ describe("rexManager", () => {
         });
 
         it("is open under the same id when Rex restarted and resumed the agent", async () => {
-            const resumed = record("idle", { owner: { pid: 65671, name: "2.1.337" } });
+            const resumed = record("idle", { owner: { pid: 65_671, name: "2.1.337" } });
             const exec = block({ process: RESTORED, status: status(resumed), resume: RESUME });
 
             expect(await rexManager(exec, AGENT).observe(BLOCK)).toEqual({
@@ -726,7 +726,7 @@ describe("rexManager", () => {
                 kind: "permission",
                 app: "codex",
                 effective_app: "codex",
-                owner: { pid: 70783, name: "codex" },
+                owner: { pid: 70_783, name: "codex" },
             });
             const process = { last_exit: null, child: CODEX, foreground: CODEX, home: "~" };
             const exec = block({ process, status: status(blocked), resume: NONE });
@@ -763,7 +763,7 @@ describe("rexManager", () => {
         });
 
         it("recognises the agent as the owner of the status records", async () => {
-            const unnamed = { pid: 28403, name: "2.1.337", path: "/opt/claude/2.1.337" };
+            const unnamed = { pid: 28_403, name: "2.1.337", path: "/opt/claude/2.1.337" };
             const exec = block({
                 process: { ...RUNNING, foreground: unnamed },
                 status: status(record("done")),

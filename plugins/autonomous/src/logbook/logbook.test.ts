@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { type AttemptId, type AttemptRecord } from "../attempts/record.ts";
+import type { AttemptId, AttemptRecord } from "../attempts/record.ts";
 import {
     attemptDir,
     logbookEntryPath,
@@ -13,7 +13,10 @@ import {
     transitionedPath,
     writeRecord,
 } from "../attempts/state.ts";
-import { record as startedAttempt, tempState } from "../attempts/test-fixtures.ts";
+import {
+    record as startedAttempt,
+    tempState as temporaryState,
+} from "../attempts/test-fixtures.ts";
 import { config, task, trackers } from "../label-triage/test-fixtures.ts";
 import type { TrackerTask } from "../label-triage/trackers/tracker.ts";
 import type { PullRequest, PullRequests } from "../pull-request/port.ts";
@@ -23,8 +26,8 @@ import { exitCodeFor } from "../report.ts";
 import type { Result } from "../result.ts";
 import { writeTransitioned } from "../transition/transitioned.ts";
 import { checkBody, MAX_WORDS } from "./body.ts";
-import { type LogDeps, runLog } from "./logbook.ts";
-import { LOGGED_SCHEMA, logbookMarker } from "./marker.ts";
+import { runLog, type LogDeps as LogDependencies } from "./logbook.ts";
+import { logbookMarker, LOGGED_SCHEMA } from "./marker.ts";
 import { LOG_SCHEMA, renderLogJson, renderLogText, unconfiguredLog } from "./report.ts";
 
 const STARTED = new Date("2026-11-13T10:40:30.000Z");
@@ -167,7 +170,7 @@ interface Arrangement {
 }
 
 async function arrange(options: Arrangement = {}) {
-    const state = tempState();
+    const state = temporaryState();
     STATES.push(state);
     const attempt = options.record ?? grillAttempt();
     await writeRecord(state, attempt);
@@ -195,7 +198,7 @@ async function arrange(options: Arrangement = {}) {
         options.readError === undefined ? {} : { "DOT-121": options.readError };
     const fake = fakePort(options.port);
     const waits: number[] = [];
-    const deps: LogDeps = {
+    const dependencies: LogDependencies = {
         config: config(),
         state,
         trackers: trackers(calls, { linear: listed }, { linear: { readErrors } }),
@@ -209,12 +212,17 @@ async function arrange(options: Arrangement = {}) {
             return Promise.resolve();
         },
     };
-    return { dir, fake, waits, run: (id: AttemptId = attempt.id) => runLog(id, deps, STARTED) };
+    return {
+        dir,
+        fake,
+        waits,
+        run: (id: AttemptId = attempt.id) => runLog(id, dependencies, STARTED),
+    };
 }
 
 const readJson = (file: string) => JSON.parse(readFileSync(file, "utf8")) as unknown;
 
-const factsOf = (comments: readonly string[]) => comments[0]?.split("\n")[3];
+const factsOf = (comments: readonly string[]) => comments[0]?.split("\n", 4)[3];
 
 describe("log: one publication per attempt at a time", () => {
     it("publishes nothing while another publication holds the attempt's lock", async () => {
@@ -584,7 +592,7 @@ describe("log: The logbook entry links to the QA comment", () => {
         const arranged = await arrange({
             record: grillAttempt({ id: QA_ID, stage: "qa" }),
             body,
-            ...(answer === null ? {} : { answer, by: "agent" as const }),
+            ...(answer !== null && { answer, by: "agent" as const }),
         });
         if (published) {
             await writeQaReceipt(arranged.dir, {
@@ -678,7 +686,7 @@ describe("log: Wrap-up entries", () => {
         const arranged = await arrange({
             record: grillAttempt({ id: WRAP_ID, stage: "wrap-up" }),
             body,
-            ...(answer ? { answer: ["ready-to-merge"] as const, by: "agent" as const } : {}),
+            ...(answer && { answer: ["ready-to-merge"] as const, by: "agent" as const }),
         });
         if (published) {
             await writeQaReceipt(arranged.dir, {

@@ -5,15 +5,15 @@
 // answer from the title alone. Given a task (spec task-loop, "Questions before a task loop
 // starts"), it reads only that task's source and keeps only that task.
 
-import { type TaskKey, type TaskRef, taskKey } from "../attempts/record.ts";
+import { taskKey, type TaskKey, type TaskRef } from "../attempts/record.ts";
 import type { AutonomousConfig } from "../config.ts";
 import type { Detection } from "../label-contract/detect.ts";
-import { buildHandoff, type Handoff, renderHandoffLine } from "../report.ts";
+import { buildHandoff, renderHandoffLine, type Handoff } from "../report.ts";
 import type { HandoffQuestion } from "../runner.ts";
 import { decide, markedRecords } from "./decide.ts";
 import { questionsFor } from "./questions.ts";
 import { plural } from "./render.ts";
-import { type Derivation, deriveByRule } from "./rules.ts";
+import { deriveByRule, type Derivation } from "./rules.ts";
 import { readDetections } from "./step.ts";
 import type { Trackers } from "./trackers/tracker.ts";
 import type { TriageRecord } from "./write.ts";
@@ -37,22 +37,25 @@ export interface TriageQuestionsDeps {
 }
 
 export async function runTriageQuestions(
-    deps: TriageQuestionsDeps,
+    dependencies: TriageQuestionsDeps,
     startedAt: Date,
 ): Promise<TriageQuestionsReport> {
-    const read = await readDetections(sourcesOf(deps.config, deps.task), deps.trackers);
+    const read = await readDetections(
+        sourcesOf(dependencies.config, dependencies.task),
+        dependencies.trackers,
+    );
     if (!read.ok) {
         return notEvaluable(read.error, startedAt);
     }
     const marked = read.value.filter(
-        (detection) => detection.marked && isTask(detection, deps.task),
+        (detection) => detection.marked && isTask(detection, dependencies.task),
     );
-    const asked = askedRecords(marked, deps.config.judgement.threshold);
+    const asked = askedRecords(marked, dependencies.config.judgement.threshold);
     const questions = questionsFor(
         asked,
         [],
         marked,
-        await descriptionsOf(asked, marked, deps.trackers),
+        await descriptionsOf(asked, marked, dependencies.trackers),
     );
     return {
         schema: TRIAGE_QUESTIONS_SCHEMA,
@@ -60,7 +63,7 @@ export async function runTriageQuestions(
         outcome: "advance",
         marked: marked.length,
         questions,
-        ...(questions.length > 0 ? { handoff: buildHandoff(questions) } : {}),
+        ...(questions.length > 0 && { handoff: buildHandoff(questions) }),
         reasons: [],
     };
 }

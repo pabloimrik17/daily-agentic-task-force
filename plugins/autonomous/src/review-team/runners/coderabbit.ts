@@ -7,7 +7,7 @@
 import type { ExecResult } from "../../exec.ts";
 import { SEVERITY_TABLES } from "../severity.ts";
 import type { RawFinding, ReviewerFile } from "../types.ts";
-import { REVIEW_TIMEOUT_MS, type RunContext, runTimed, saveRaw, type Verdict } from "./shared.ts";
+import { REVIEW_TIMEOUT_MS, runTimed, saveRaw, type RunContext, type Verdict } from "./shared.ts";
 
 const VERSION_TIMEOUT_MS = 30_000;
 
@@ -25,7 +25,7 @@ const ISSUE_SEVERITIES = new Set(["critical", "major"]);
 const SUGGESTED_FIX = /<details>\s*<summary>\s*Suggested fix\s*<\/summary>([\s\S]*?)<\/details>/i;
 
 function messageOf(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
+    return Error.isError(error) ? error.message : String(error);
 }
 
 function readLines(stdout: string): Numbered[] {
@@ -70,7 +70,7 @@ function splitComment(title: string, comment: string): { statement: string; evid
     const [first = "", ...rest] = comment.trim().split("\n");
     const body = (first.trim() === `**${title}**` ? rest.join("\n") : comment).trim();
     const evidence = body === "" ? title : body;
-    return { statement: evidence.split(/\n\s*\n/)[0]?.trim() ?? evidence, evidence };
+    return { statement: evidence.split(/\n\s*\n/, 1)[0]?.trim() ?? evidence, evidence };
 }
 
 function suggestionStrings(line: Line): string[] {
@@ -109,7 +109,7 @@ function toFinding(entry: Numbered): RawFinding {
         evidence,
         label: ISSUE_SEVERITIES.has(severity) ? "issue" : "suggestion",
         nativeSeverity: severity,
-        ...(fix === undefined ? {} : { suggestedFix: fix }),
+        ...(fix !== undefined && { suggestedFix: fix }),
     };
 }
 
@@ -129,7 +129,7 @@ function readStream(stdout: string): Verdict {
     if (failed !== undefined) {
         return { skip: `coderabbit reported an error: ${lineMessage(failed.line)}` };
     }
-    if (!lines.some(({ line }) => line.type === "complete")) {
+    if (lines.every(({ line }) => line.type !== "complete")) {
         return { skip: "coderabbit ended without a complete line, so its output is partial" };
     }
     return {

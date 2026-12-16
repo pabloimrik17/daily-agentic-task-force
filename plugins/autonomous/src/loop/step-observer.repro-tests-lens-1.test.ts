@@ -2,7 +2,7 @@ import { rmSync } from "node:fs";
 
 import { afterEach, beforeEach, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { trackers, triageContext } from "../label-triage/test-fixtures.ts";
 import type { RunContext, Step } from "../runner.ts";
 import { observeSteps, type StepObserver } from "./step-observer.ts";
@@ -10,7 +10,7 @@ import { observeSteps, type StepObserver } from "./step-observer.ts";
 let state: string;
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
 });
 
 afterEach(() => {

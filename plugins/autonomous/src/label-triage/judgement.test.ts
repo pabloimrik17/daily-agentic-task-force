@@ -8,9 +8,9 @@ import {
     buildPrompt,
     claudeJudgement,
     interpretAnswers,
+    JUDGEMENT_SCHEMA,
     type JudgementAnswer,
     type JudgementRequest,
-    JUDGEMENT_SCHEMA,
 } from "./judgement.ts";
 
 function fakeExec(
@@ -80,7 +80,7 @@ function succeeding(
 
 describe("buildPrompt", () => {
     it("embeds criteria.md verbatim", () => {
-        const criteria = readFileSync(new URL("./criteria.md", import.meta.url), "utf8");
+        const criteria = readFileSync(new URL("criteria.md", import.meta.url), "utf8");
 
         expect(buildPrompt(REQUEST.tasks)).toContain(criteria);
     });

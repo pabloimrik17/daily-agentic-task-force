@@ -15,7 +15,7 @@ import { basename, dirname, join } from "node:path";
 
 import { parseConfig, type StageMapping } from "../config.ts";
 import type { TrackerResult } from "../label-triage/trackers/tracker.ts";
-import { type Json, object } from "../validate.ts";
+import { object, type Json } from "../validate.ts";
 import type { MappedSource } from "./scope.ts";
 
 export function saveMapping(
@@ -60,10 +60,7 @@ function setMapping(
 // would also replace a file the process cannot write, so that is refused first.
 function replaceFile(path: string, text: string): void {
     accessSync(path, constants.W_OK);
-    const temporary = join(
-        dirname(path),
-        `.${basename(path)}.${randomBytes(6).toString("hex")}.tmp`,
-    );
+    const temporary = join(dirname(path), `.${basename(path)}.${randomBytes(6).toHex()}.tmp`);
     try {
         writeFileSync(temporary, text, { mode: statSync(path).mode & 0o777 });
         renameSync(temporary, path);

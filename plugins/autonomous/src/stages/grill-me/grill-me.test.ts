@@ -20,7 +20,7 @@ import {
     fakeSessions,
     fakeWorkspace,
     resolverOf,
-    tempState,
+    tempState as temporaryState,
 } from "../../attempts/test-fixtures.ts";
 import type { Exec } from "../../exec.ts";
 import { config, task, trackers } from "../../label-triage/test-fixtures.ts";
@@ -32,8 +32,8 @@ import type { StagePromptInput } from "../stage.ts";
 import { stageEnv, unlagged } from "../test-fixtures.ts";
 import {
     LAST_DEFINITION_KEY,
-    type LastDefinition,
     RETURN_REASON_KEY,
+    type LastDefinition,
     type ReturnReason,
 } from "../../obsolescence/definition.ts";
 import { SKILLS_PLUGIN } from "./prompt.ts";
@@ -98,7 +98,7 @@ let worktree: string;
 
 beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), "grill-me-home-"));
-    state = tempState();
+    state = temporaryState();
     root = mkdtempSync(join(tmpdir(), "grill-me-root-"));
     mkdirSync(join(root, "dotfiles", ".git"), { recursive: true });
     worktree = mkdtempSync(join(tmpdir(), "grill-me-worktree-"));
@@ -752,7 +752,7 @@ describe("launch: a grill-me unit", () => {
             data: { stage: "grill-me", repository: null, workspace: null, attempt: null },
         });
         expect(await readdir(state)).toEqual([]);
-        expect(calls.filter((call) => /addLabel/.test(call))).toEqual([]);
+        expect(calls.filter((call) => call.includes("addLabel"))).toEqual([]);
         expect(sessions.calls.filter((call) => /^(?:placement|create|start)\b/.test(call))).toEqual(
             [],
         );
@@ -775,7 +775,7 @@ describe("launch: a grill-me unit", () => {
             data: { stage: "grill-me", attempt: null },
         });
         expect(await readdir(state)).toEqual([]);
-        expect(calls.filter((call) => /addLabel/.test(call))).toEqual([]);
+        expect(calls.filter((call) => call.includes("addLabel"))).toEqual([]);
         expect(
             sessions.calls.filter((call) => /^(?:listGroups|create|start)\b/.test(call)),
         ).toEqual([]);

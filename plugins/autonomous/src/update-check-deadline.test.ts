@@ -13,7 +13,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { CLI_TIMEOUT_MS, type Exec } from "./exec.ts";
 import { NOW } from "./loop/test-fixtures.ts";
-import { main, type MainDeps } from "./run.ts";
+import { main, type MainDeps as MainDependencies } from "./run.ts";
 import { applyAnswers, fakeClaude, writeCopy } from "./update/fixtures/fake-cache.ts";
 import { UPDATE_SCHEMA, type UpdateCheck } from "./update/types.ts";
 
@@ -28,7 +28,7 @@ afterAll(() => {
     }
 });
 
-function temp(prefix: string): string {
+function temporary(prefix: string): string {
     const dir = mkdtempSync(join(tmpdir(), prefix));
     DIRS.push(dir);
     return dir;
@@ -39,9 +39,11 @@ const unused = (): never => {
 };
 const refused = () => Promise.resolve({ ok: false as const, error: "unused" });
 
-function checkDeps(overrides: Partial<MainDeps> & Pick<MainDeps, "claude" | "copyDir" | "env">) {
+function checkDependencies(
+    overrides: Partial<MainDependencies> & Pick<MainDependencies, "claude" | "copyDir" | "env">,
+) {
     const out: string[] = [];
-    const d: MainDeps = {
+    const d: MainDependencies = {
         now: () => NOW,
         quota: { read: refused },
         login: refused,
@@ -71,12 +73,12 @@ function checkDeps(overrides: Partial<MainDeps> & Pick<MainDeps, "claude" | "cop
 
 describe("--update-check within the Bash tool's timeout", () => {
     it("prints its check within 600 s when the run lock frees at the end of its wait and every CLI call runs to its timeout", async () => {
-        const home = temp("autonomous-update-deadline-cache-");
+        const home = temporary("autonomous-update-deadline-cache-");
         // The installed copy, which runs, declares a hold this machine has not accepted.
         const copy = await writeCopy(home, "2.7.0", [HOLD]);
         await writeCopy(home, "2.8.0");
         const claude = fakeClaude(await applyAnswers(home, "2.7.0", "2.8.0"));
-        const stateDir = temp("autonomous-update-deadline-state-");
+        const stateDir = temporary("autonomous-update-deadline-state-");
         const runLock = join(stateDir, "run.lock");
         // A live owner, an iteration of the loop, holds the run lock.
         writeFileSync(runLock, JSON.stringify({ pid: process.pid, startedAt: NOW.toISOString() }));
@@ -96,7 +98,7 @@ describe("--update-check within the Bash tool's timeout", () => {
                 elapsed += Math.max(0, timeoutMs);
                 return claude.exec(args);
             };
-        const { d, out } = checkDeps({
+        const { d, out } = checkDependencies({
             claude: sharedTimeout,
             copyDir: copy,
             env: {
@@ -118,15 +120,15 @@ describe("--update-check within the Bash tool's timeout", () => {
                 return Promise.resolve();
             },
         });
-        const deps = Object.assign(d, { claudeWithin });
+        const dependencies = Object.assign(d, { claudeWithin });
 
-        expect(await main(["--update-check", "--apply", "--json"], deps)).toBe(0);
+        expect(await main(["--update-check", "--apply", "--json"], dependencies)).toBe(0);
 
         expect(printedAt).not.toBeNull();
         expect(printedAt).toBeLessThanOrEqual(BASH_TIMEOUT_MS);
         expect(elapsed).toBeLessThanOrEqual(BASH_TIMEOUT_MS);
 
-        const check = JSON.parse(out[0] as string) as UpdateCheck;
+        const check = JSON.parse(out[0]!) as UpdateCheck;
         expect(check.schema).toBe(UPDATE_SCHEMA);
         if (check.outcome !== "installed") {
             expect(check.holds).toEqual([HOLD]);

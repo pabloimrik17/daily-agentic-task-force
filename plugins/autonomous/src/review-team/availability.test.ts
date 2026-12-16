@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import type { Exec, ExecResult } from "../exec.ts";
 import {
-    type AvailabilityDeps,
     checkAvailability,
     engineVersion,
     guideAvailability,
+    type AvailabilityDeps as AvailabilityDependencies,
 } from "./availability.ts";
 
 type Answers = Record<string, ExecResult>;
@@ -13,7 +13,7 @@ type Answers = Record<string, ExecResult>;
 const OK: ExecResult = { ok: true, stdout: "" };
 
 // An exec factory answering by command name; a command with no answer is not on the PATH.
-function fakeExec(answers: Answers, calls: string[][] = []): AvailabilityDeps["exec"] {
+function fakeExec(answers: Answers, calls: string[][] = []): AvailabilityDependencies["exec"] {
     return (command): Exec =>
         (args) => {
             calls.push([command, ...args]);
@@ -23,7 +23,10 @@ function fakeExec(answers: Answers, calls: string[][] = []): AvailabilityDeps["e
         };
 }
 
-function deps(overrides: Partial<AvailabilityDeps> = {}, answers: Answers = {}): AvailabilityDeps {
+function dependencies(
+    overrides: Partial<AvailabilityDependencies> = {},
+    answers: Answers = {},
+): AvailabilityDependencies {
     return {
         exec: fakeExec(answers),
         exists: () => false,
@@ -39,8 +42,8 @@ const reasonOf = (result: Awaited<ReturnType<typeof checkAvailability>>): string
 
 describe("checkAvailability", () => {
     it("always finds the walkthrough and the tests lens available", async () => {
-        expect(await checkAvailability("walkthrough", deps())).toEqual({ available: true });
-        expect(await checkAvailability("tests-lens", deps())).toEqual({ available: true });
+        expect(await checkAvailability("walkthrough", dependencies())).toEqual({ available: true });
+        expect(await checkAvailability("tests-lens", dependencies())).toEqual({ available: true });
     });
 
     describe("codex", () => {
@@ -48,7 +51,7 @@ describe("checkAvailability", () => {
             const calls: string[][] = [];
             const result = await checkAvailability(
                 "codex",
-                deps({ exec: fakeExec({ codex: OK }, calls) }),
+                dependencies({ exec: fakeExec({ codex: OK }, calls) }),
             );
             expect(result).toEqual({ available: true });
             expect(calls).toEqual([["codex", "login", "status"]]);
@@ -56,18 +59,18 @@ describe("checkAvailability", () => {
 
         it("Codex not logged in: is skipped as not logged in", async () => {
             const failing = { codex: { ok: false, error: "codex failed: Not logged in" } as const };
-            const result = await checkAvailability("codex", deps({}, failing));
+            const result = await checkAvailability("codex", dependencies({}, failing));
             expect(reasonOf(result)).toBe("not logged in");
         });
 
         it("is skipped with the missing tool as its reason", async () => {
-            const result = await checkAvailability("codex", deps());
+            const result = await checkAvailability("codex", dependencies());
             expect(reasonOf(result)).toBe("codex CLI not found on PATH");
         });
 
         it("is skipped with the timeout as its reason", async () => {
             const slow = { codex: { ok: false, error: "codex timed out after 10 s" } as const };
-            const result = await checkAvailability("codex", deps({}, slow));
+            const result = await checkAvailability("codex", dependencies({}, slow));
             expect(reasonOf(result)).toBe("codex timed out after 10 s");
         });
     });
@@ -77,13 +80,13 @@ describe("checkAvailability", () => {
 
         it("is available when a status line says authenticated", async () => {
             const stdout = '{"type":"status","authenticated":true,"user":"u"}\n';
-            const result = await checkAvailability("coderabbit", deps({}, status(stdout)));
+            const result = await checkAvailability("coderabbit", dependencies({}, status(stdout)));
             expect(result).toEqual({ available: true });
         });
 
         it("is skipped when no line says authenticated", async () => {
             const stdout = 'not json\n{"type":"status","authenticated":false}\n';
-            const result = await checkAvailability("coderabbit", deps({}, status(stdout)));
+            const result = await checkAvailability("coderabbit", dependencies({}, status(stdout)));
             expect(reasonOf(result)).toBe("not logged in");
         });
 
@@ -91,7 +94,7 @@ describe("checkAvailability", () => {
             const failing = {
                 coderabbit: { ok: false, error: "coderabbit failed: no auth" } as const,
             };
-            const result = await checkAvailability("coderabbit", deps({}, failing));
+            const result = await checkAvailability("coderabbit", dependencies({}, failing));
             expect(reasonOf(result)).toBe("not logged in");
         });
 
@@ -99,19 +102,22 @@ describe("checkAvailability", () => {
             const slow = {
                 coderabbit: { ok: false, error: "coderabbit timed out after 10 s" } as const,
             };
-            const result = await checkAvailability("coderabbit", deps({}, slow));
+            const result = await checkAvailability("coderabbit", dependencies({}, slow));
             expect(reasonOf(result)).toBe("coderabbit timed out after 10 s");
         });
     });
 
     describe.each(["code-review", "security-review"] as const)("%s", (id) => {
         it("is available when no skill of that name exists", async () => {
-            expect(await checkAvailability(id, deps())).toEqual({ available: true });
+            expect(await checkAvailability(id, dependencies())).toEqual({ available: true });
         });
 
         it("Built-in shadowed: a user skill directory names itself as the shadow", async () => {
             const shadow = `/home/u/.claude/skills/${id}`;
-            const result = await checkAvailability(id, deps({ exists: (p) => p === shadow }));
+            const result = await checkAvailability(
+                id,
+                dependencies({ exists: (p) => p === shadow }),
+            );
             expect(reasonOf(result)).toBe(
                 `a skill named ${id} in ~/.claude/skills/${id} shadows the built-in`,
             );
@@ -119,7 +125,10 @@ describe("checkAvailability", () => {
 
         it("Built-in shadowed: a repository skill directory counts too", async () => {
             const shadow = `/work/repo/.claude/skills/${id}`;
-            const result = await checkAvailability(id, deps({ exists: (p) => p === shadow }));
+            const result = await checkAvailability(
+                id,
+                dependencies({ exists: (p) => p === shadow }),
+            );
             expect(reasonOf(result)).toBe(
                 `a skill named ${id} in ./.claude/skills/${id} shadows the built-in`,
             );
@@ -132,7 +141,7 @@ describe("checkAvailability", () => {
         it("is available with a package.json, fallow and its plugin", async () => {
             const result = await checkAvailability(
                 "fallow-review",
-                deps({ exists: withPackage }, { fallow: OK }),
+                dependencies({ exists: withPackage }, { fallow: OK }),
             );
             expect(result).toEqual({ available: true });
         });
@@ -141,14 +150,17 @@ describe("checkAvailability", () => {
             const calls: string[][] = [];
             const result = await checkAvailability(
                 "fallow-review",
-                deps({ exec: fakeExec({ fallow: OK }, calls) }),
+                dependencies({ exec: fakeExec({ fallow: OK }, calls) }),
             );
             expect(reasonOf(result)).toBe("not applicable: no package.json");
             expect(calls).toEqual([]);
         });
 
         it("is skipped when fallow is not on the PATH", async () => {
-            const result = await checkAvailability("fallow-review", deps({ exists: withPackage }));
+            const result = await checkAvailability(
+                "fallow-review",
+                dependencies({ exists: withPackage }),
+            );
             expect(reasonOf(result)).toBe("fallow CLI not found on PATH");
         });
 
@@ -156,7 +168,7 @@ describe("checkAvailability", () => {
             const slow = { fallow: { ok: false, error: "fallow timed out after 10 s" } as const };
             const result = await checkAvailability(
                 "fallow-review",
-                deps({ exists: withPackage }, slow),
+                dependencies({ exists: withPackage }, slow),
             );
             expect(reasonOf(result)).toBe("fallow timed out after 10 s");
         });
@@ -164,7 +176,7 @@ describe("checkAvailability", () => {
         it("is skipped when the fallow plugin is not installed", async () => {
             const result = await checkAvailability(
                 "fallow-review",
-                deps(
+                dependencies(
                     { exists: withPackage, fallowPlugin: () => Promise.resolve(false) },
                     { fallow: OK },
                 ),

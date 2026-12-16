@@ -159,7 +159,7 @@ export function formatQuantity(quantity: number): string {
 export function formatPrice(price: number): string {
     const rounded = roundPrice(price);
     const cents = Math.round(rounded * 100) / 100;
-    return cents === rounded ? rounded.toFixed(2) : rounded.toFixed(4);
+    return rounded.toFixed(cents === rounded ? 2 : 4);
 }
 
 export function formatPercent(percent: number): string {

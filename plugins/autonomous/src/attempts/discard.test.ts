@@ -26,7 +26,13 @@ import {
     recordPath,
     writeRecord,
 } from "./state.ts";
-import { fakeSessions, fakeWorkspace, record, resolverOf, tempState } from "./test-fixtures.ts";
+import {
+    fakeSessions,
+    fakeWorkspace,
+    record,
+    resolverOf,
+    tempState as temporaryState,
+} from "./test-fixtures.ts";
 
 const STARTED = new Date("2026-10-17T13:00:00.000Z");
 const LATER = new Date("2026-10-17T13:00:07.000Z");
@@ -164,7 +170,7 @@ const published: string[] = [];
 
 // Everything shares one `calls` log, so a test can assert the order of the whole discard.
 async function setup(options: Setup = {}) {
-    const state = tempState();
+    const state = temporaryState();
     states.push(state);
     for (const attempt of options.records ?? [record()]) {
         await writeRecord(state, attempt);
@@ -187,7 +193,7 @@ async function setup(options: Setup = {}) {
     const tasks = [task("linear", "DOT-109", options.labels ?? ["AFK", "taken"])];
     const pullRequestCalls: string[] = [];
     const directories: string[] = [];
-    const deps = {
+    const dependencies = {
         state,
         sessions: resolverOf(sessions),
         workspace,
@@ -198,7 +204,7 @@ async function setup(options: Setup = {}) {
         },
         now: () => LATER,
     };
-    return { state, calls, deps, sessions, workspace, pullRequestCalls, directories };
+    return { state, calls, deps: dependencies, sessions, workspace, pullRequestCalls, directories };
 }
 
 const read = (state: string, id: AttemptId = "linear:DOT-109:test:1") =>

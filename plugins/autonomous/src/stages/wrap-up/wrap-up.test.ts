@@ -17,10 +17,10 @@ import {
     writeRecord,
 } from "../../attempts/state.ts";
 import {
-    fakeSessions,
     record as attemptRecord,
+    fakeSessions,
     resolverOf,
-    tempState,
+    tempState as temporaryState,
 } from "../../attempts/test-fixtures.ts";
 import { emptyContext } from "../../context/shared.ts";
 import { task, trackers, triageContext } from "../../label-triage/test-fixtures.ts";
@@ -41,8 +41,8 @@ import {
     inOrder,
     installHandoff,
     loggingReaders,
-    promptSection as section,
     repositoryAdding,
+    promptSection as section,
     selectedLaunch,
     temporaryDirectories,
 } from "../test-fixtures.ts";
@@ -69,10 +69,10 @@ const TASK = workTask("linear", "DOT-121", ["personal", "AFK", "wrap-up"], {
     description: "Read the blockers GitHub reports.",
 });
 
-const dirs = temporaryDirectories("wrap-up-stage");
+const directories = temporaryDirectories("wrap-up-stage");
 
 afterEach(async () => {
-    await dirs.removeAll();
+    await directories.removeAll();
 });
 
 const REPORTED: BotStatus[] = [
@@ -216,14 +216,15 @@ describe("The wrap-up stage", () => {
     });
 
     it("Selected wrap-up unit: launches the attempt with opus at high effort, titled with 🎁", async () => {
-        const root = dirs.make("root");
-        const repo = join(root, "dotfiles");
-        mkdirSync(repo);
-        repositoryAdding({ directory: repo, origin: dirs.make("origin"), branch: BRANCH }, [
-            ...changeFiles(CHANGE),
-        ]);
-        gitSync(["-C", repo, "push", "origin", BRANCH]);
-        const state = dirs.track(tempState());
+        const root = directories.make("root");
+        const repository = join(root, "dotfiles");
+        mkdirSync(repository);
+        repositoryAdding(
+            { directory: repository, origin: directories.make("origin"), branch: BRANCH },
+            [...changeFiles(CHANGE)],
+        );
+        gitSync(["-C", repository, "push", "origin", BRANCH]);
+        const state = directories.track(temporaryState());
         const calls: string[] = [];
         const specs: SessionSpec[] = [];
         const base = loggingReaders(calls, PULL_REQUEST, undefined, {
@@ -243,8 +244,8 @@ describe("The wrap-up stage", () => {
             autonomy: "AFK",
             root,
             state,
-            home: installHandoff(dirs.make("home"), HANDOFF_BODY),
-            worktree: dirs.make("worktree"),
+            home: installHandoff(directories.make("home"), HANDOFF_BODY),
+            worktree: directories.make("worktree"),
             readers,
             specs,
         });
@@ -966,7 +967,7 @@ describe("The stage never merges and never marks ready", () => {
 
 describe("An ended wrap-up round completes its attempt", () => {
     it("Wrap-up round that opened decision threads: finalised, its slot freed, and the task keeps wrap-up", async () => {
-        const state = dirs.track(tempState());
+        const state = directories.track(temporaryState());
         const round: AttemptId = "linear:DOT-121:wrap-up:2";
         await writeRecord(state, record(round, 2));
         const dir = attemptDir(state, round);

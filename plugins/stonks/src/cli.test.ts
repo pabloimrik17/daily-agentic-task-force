@@ -9,7 +9,7 @@ import { EXAMPLE_PATH } from "./config.ts";
 import { CONFIG_SCHEMA, type Directive } from "./domain.ts";
 import { runCli, stdinSteps, type StepContext } from "./cli.ts";
 import type { RunnerResult } from "./inputs/sheet-gws.ts";
-import { activePath, readActiveRun, rawDir, reportPath, writePrivate } from "./state.ts";
+import { activePath, rawDir, readActiveRun, reportPath, writePrivate } from "./state.ts";
 
 let dir: string;
 let stateDir: string;

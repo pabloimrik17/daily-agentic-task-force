@@ -127,11 +127,13 @@ describe("loadConfig", () => {
     it("names the path and the example when the file is missing", () => {
         const result = loadConfig({ STONKS_CONFIG: "/nonexistent/stonks.json" });
         expect(result.ok).toBe(false);
-        if (!result.ok) {
-            expect(result.path).toBe("/nonexistent/stonks.json");
-            expect(result.error).toContain("/nonexistent/stonks.json");
-            expect(result.error).toContain(EXAMPLE_PATH);
+        if (result.ok) {
+            return;
         }
+
+        expect(result.path).toBe("/nonexistent/stonks.json");
+        expect(result.error).toContain("/nonexistent/stonks.json");
+        expect(result.error).toContain(EXAMPLE_PATH);
     });
 
     it("loads a valid file through the injected reader", () => {

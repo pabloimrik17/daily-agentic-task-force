@@ -18,7 +18,14 @@ const SKILL_TEXT = readFileSync(new URL("SKILL.md", SKILL_DIR), "utf8");
 const BODY = collapse(stripFrontmatter(SKILL_TEXT));
 
 // The placeholders plan.ts fills in, and the briefs that alone may use the last two.
-const PLACEHOLDERS = ["OUTPUT", "BASE", "MERGE_BASE", "HEAD", "REVIEWER", "NATIVE_SEVERITIES"];
+const PLACEHOLDERS = new Set([
+    "OUTPUT",
+    "BASE",
+    "MERGE_BASE",
+    "HEAD",
+    "REVIEWER",
+    "NATIVE_SEVERITIES",
+]);
 const OWN_PLACEHOLDERS: Readonly<Record<string, ReviewerId>> = {
     LEVEL: "code-review",
     GUIDE_OUTPUT: "walkthrough",
@@ -28,11 +35,11 @@ const TEAMMATES = REVIEWER_IDS.filter((id) => REGISTRY[id].kind === "teammate");
 const BUILT_INS: readonly ReviewerId[] = ["code-review", "security-review", "fallow-review"];
 
 function collapse(text: string): string {
-    return text.replace(/\s+/g, " ");
+    return text.replaceAll(/\s+/g, " ");
 }
 
 function frontmatter(key: string): string | undefined {
-    const block = SKILL_TEXT.split("---\n")[1] ?? "";
+    const block = SKILL_TEXT.split("---\n", 2)[1] ?? "";
     const line = block.split("\n").find((entry) => entry.startsWith(`${key}: `));
     return line?.slice(key.length + 2);
 }
@@ -56,7 +63,7 @@ function fill(text: string, id: ReviewerId): string {
         REVIEWER: id,
         NATIVE_SEVERITIES: Object.keys(SEVERITY_TABLES[id]).join(", "),
     };
-    return text.replace(/\{\{([A-Z_]+)\}\}/g, (_, name: string) => values[name] ?? "");
+    return text.replaceAll(/\{\{([A-Z_]+)\}\}/g, (_, name: string) => values[name] ?? "");
 }
 
 function jsonBlocks(text: string): unknown[] {
@@ -159,7 +166,7 @@ describe.each(TEAMMATES)("the %s brief", (id) => {
 
     it("uses only the placeholders plan.ts fills in, and names its output", () => {
         for (const name of placeholders(text)) {
-            const allowed = PLACEHOLDERS.includes(name) || OWN_PLACEHOLDERS[name] === id;
+            const allowed = PLACEHOLDERS.has(name) || OWN_PLACEHOLDERS[name] === id;
             expect(allowed, `{{${name}}}`).toBe(true);
         }
         expect(text).toContain("{{OUTPUT}}");

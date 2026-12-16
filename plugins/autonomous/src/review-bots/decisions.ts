@@ -3,7 +3,7 @@
 
 import { parseAttemptId } from "../attempts/record.ts";
 import type { ReviewThread, ThreadComment } from "../pull-request/port.ts";
-import { type Marker, parseMarkers } from "../publish/markers.ts";
+import { parseMarkers, type Marker } from "../publish/markers.ts";
 import { isTrustedAuthor } from "../trust.ts";
 import { roundReply } from "./identify.ts";
 
@@ -58,7 +58,7 @@ export function isReply(comment: ThreadComment, isBot: IsBot): boolean {
 
 function unreplied({ comments }: ReviewThread, round: number, isBot: IsBot): boolean {
     const asked = comments.findLastIndex((comment) => askedIn(comment) === round);
-    return asked !== -1 && !comments.slice(asked + 1).some((comment) => isReply(comment, isBot));
+    return asked !== -1 && comments.slice(asked + 1).every((comment) => !isReply(comment, isBot));
 }
 
 export function threadsWithoutReply(

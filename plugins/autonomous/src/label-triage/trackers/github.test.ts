@@ -69,11 +69,11 @@ describe("githubTracker", () => {
 
         it("lists across multiple repos in order, recording argv per call", async () => {
             const exec = fakeExec((args) => {
-                const repo = args[args.indexOf("--repo") + 1];
+                const repository = args[args.indexOf("--repo") + 1];
                 return {
                     ok: true,
                     stdout: JSON.stringify([
-                        { ...ISSUE_FIXTURE, number: repo === "pabloimrik17/monolab" ? 1 : 2 },
+                        { ...ISSUE_FIXTURE, number: repository === "pabloimrik17/monolab" ? 1 : 2 },
                     ]),
                 };
             });
@@ -91,11 +91,10 @@ describe("githubTracker", () => {
 
         it("stops at the first repo that fails, naming the command and repo", async () => {
             const exec = fakeExec((args) => {
-                const repo = args[args.indexOf("--repo") + 1];
-                if (repo === "pabloimrik17/monolab") {
-                    return { ok: true, stdout: JSON.stringify([ISSUE_FIXTURE]) };
-                }
-                return { ok: false, error: "gh failed: boom" };
+                const repository = args[args.indexOf("--repo") + 1];
+                return repository === "pabloimrik17/monolab"
+                    ? { ok: true, stdout: JSON.stringify([ISSUE_FIXTURE]) }
+                    : { ok: false, error: "gh failed: boom" };
             });
             const tracker = githubTracker(exec, MULTI_CONFIG);
             const result = await tracker.listTasks();

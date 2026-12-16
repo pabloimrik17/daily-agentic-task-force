@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import type { AttemptId, AttemptState } from "../attempts/record.ts";
 import { attemptDir, recordPath, writeRecord } from "../attempts/state.ts";
-import { record, tempState } from "../attempts/test-fixtures.ts";
+import { record, tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { exitCodeFor } from "../report.ts";
 import type { Result } from "../result.ts";
@@ -157,7 +157,7 @@ interface Arrange {
 }
 
 async function arrange(options: Arrange = {}) {
-    const state = tempState();
+    const state = temporaryState();
     STATES.push(state);
     await writeRecord(
         state,
@@ -192,17 +192,17 @@ async function arrange(options: Arrange = {}) {
         details: { "DOT-121": detail },
     });
     const port = fakePort(options.port);
-    const deps = { config: config(), state, work: [reader], pullRequests: port.factory };
+    const dependencies = { config: config(), state, work: [reader], pullRequests: port.factory };
     const dir = attemptDir(state, ID);
     return {
         dir,
         state,
         port,
         reads,
-        deps,
+        deps: dependencies,
         coverOf: () => cover({ ...task, ...detail }, detail.parent ?? null),
-        run: (title = TITLE) => runPullRequest(ID, title, deps, STARTED),
-        untitled: () => runPullRequest(ID, undefined, deps, STARTED),
+        run: (title = TITLE) => runPullRequest(ID, title, dependencies, STARTED),
+        untitled: () => runPullRequest(ID, undefined, dependencies, STARTED),
     };
 }
 

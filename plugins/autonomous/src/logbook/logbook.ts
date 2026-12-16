@@ -22,8 +22,8 @@ import type { Result } from "../result.ts";
 import { stageFor } from "../stages/registry.ts";
 import { readTransitioned } from "../transition/transitioned.ts";
 import { checkBody } from "./body.ts";
-import { type HeaderInput, renderHeader } from "./header.ts";
-import { hasEntry, LOGGED_SCHEMA, logbookMarker } from "./marker.ts";
+import { renderHeader, type HeaderInput } from "./header.ts";
+import { hasEntry, logbookMarker, LOGGED_SCHEMA } from "./marker.ts";
 import { checkQaLink } from "./qa-link.ts";
 import { blankLog, type LogReport } from "./report.ts";
 
@@ -59,20 +59,20 @@ type LogStep = (logging: Logging) => Promise<string | null>;
 
 const STEPS: readonly LogStep[] = [buildHeader, postEntry, confirmEntry, writeReceipt];
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 export async function runLog(
     attempt: AttemptId,
-    deps: LogDeps,
+    dependencies: LogDeps,
     startedAt: Date,
 ): Promise<LogReport> {
     const report = blankLog(attempt, startedAt);
-    const checked = await check(attempt, deps, report);
+    const checked = await check(attempt, dependencies, report);
     if (!checked.ok) {
         report.reasons.push(...checked.reasons);
         return report;
     }
-    const logging: Logging = { ...checked.value, deps, report, header: "" };
+    const logging: Logging = { ...checked.value, deps: dependencies, report, header: "" };
     const failure = await logLocked(logging);
     if (failure !== null) {
         report.reasons.push(failure);
@@ -82,14 +82,18 @@ export async function runLog(
     return report;
 }
 
-async function check(attempt: AttemptId, deps: LogDeps, report: LogReport): Promise<Checked> {
-    const found = await readOpenAttempt(deps.state, attempt, deps.config);
+async function check(
+    attempt: AttemptId,
+    dependencies: LogDeps,
+    report: LogReport,
+): Promise<Checked> {
+    const found = await readOpenAttempt(dependencies.state, attempt, dependencies.config);
     if (!found.ok) {
         return { ok: false, reasons: [found.error] };
     }
     const { record, dir } = found.value;
     report.task = { ...record.task };
-    const body = await readBody(dir, deps.home, report);
+    const body = await readBody(dir, dependencies.home, report);
     if (!body.ok) {
         return body;
     }
@@ -97,12 +101,11 @@ async function check(attempt: AttemptId, deps: LogDeps, report: LogReport): Prom
     if (!linked.ok) {
         return linked;
     }
-    const port = deps.pullRequests(record.workspace.path);
+    const port = dependencies.pullRequests(record.workspace.path);
     const open = await findPullRequest(port, record.workspace.branch, report);
-    if (!open.ok) {
-        return { ok: false, reasons: [open.error] };
-    }
-    return { ok: true, value: { record, dir, body: body.value, port, pullRequest: open.value } };
+    return open.ok
+        ? { ok: true, value: { record, dir, body: body.value, port, pullRequest: open.value } }
+        : { ok: false, reasons: [open.error] };
 }
 
 async function readBody(
@@ -240,10 +243,9 @@ async function readAnswer({
         report.notes.push(`${read.error}; the header leaves the answer out`);
         return { answer: null };
     }
-    if (read.value === null) {
-        return { answer: null };
-    }
-    return { answer: read.value.answer, answeredBy: read.value.by ?? null };
+    return read.value === null
+        ? { answer: null }
+        : { answer: read.value.answer, answeredBy: read.value.by ?? null };
 }
 
 async function postEntry(logging: Logging): Promise<string | null> {

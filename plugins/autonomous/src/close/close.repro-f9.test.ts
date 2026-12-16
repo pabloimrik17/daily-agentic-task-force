@@ -4,7 +4,10 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { attemptId } from "../attempts/record.ts";
 import { writeRecord } from "../attempts/state.ts";
-import { record as startedAttempt, tempState } from "../attempts/test-fixtures.ts";
+import {
+    record as startedAttempt,
+    tempState as temporaryState,
+} from "../attempts/test-fixtures.ts";
 import { config, task, trackers } from "../label-triage/test-fixtures.ts";
 import type { Tracker, TrackerResult } from "../label-triage/trackers/tracker.ts";
 import { runClose } from "./close.ts";
@@ -22,7 +25,7 @@ const ok = <T>(value: T): Promise<TrackerResult<T>> => Promise.resolve({ ok: tru
 
 describe("repro f9: close trusts a closed state read before the comment", () => {
     it("does not report advance for a task that was reopened while the comment was posted", async () => {
-        const state = tempState();
+        const state = temporaryState();
         STATES.push(state);
         const ref = { source: "linear" as const, id: "DOT-121" };
         const id = attemptId(ref, "grill-me", 1);
@@ -47,7 +50,7 @@ describe("repro f9: close trusts a closed state read before the comment", () => 
                 ),
             readComments: () => ok([...stored.comments]),
             addComment: () => {
-                stored.comments.push("autonomous · grill-me · " + id + " · closed as cancelled\n");
+                stored.comments.push(`autonomous · grill-me · ${id} · closed as cancelled\n`);
                 stored.closed = false; // a user reopens the task while the comment is posted
                 return ok(undefined);
             },

@@ -2,9 +2,9 @@ import { rmSync } from "node:fs";
 
 import { afterAll, describe, expect, it, vi } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
-import { type LoopIo, runLoop } from "./loop.ts";
-import { type TaskLoops, taskLoopDir } from "./task-loops.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
+import { runLoop, type LoopIo } from "./loop.ts";
+import { taskLoopDir, type TaskLoops } from "./task-loops.ts";
 import { NOW, report, RUNNING } from "./test-fixtures.ts";
 
 // What `liveTaskLoops` reads of the state directory right after a task loop takes its lock. The
@@ -64,7 +64,7 @@ function taskLoopIo(dir: string): LoopIo {
 
 describe("a task loop that has just taken its lock (A26)", () => {
     it("is read as live and following its task, not as unreadable", async () => {
-        const root = tempState();
+        const root = temporaryState();
         STATES.push(root);
         probe.root = root;
         const dir = taskLoopDir(root, TASK);

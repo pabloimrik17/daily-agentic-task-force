@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { gateOverLogins } from "../quota-gate/iteration-fixtures.ts";
 import { quotaGateStep } from "../quota-gate/step.ts";
 import { renderText, type RunReport } from "../report.ts";
@@ -11,7 +11,7 @@ import type { StepOutcome } from "../runner.ts";
 import type { UpdateCheck } from "../update/types.ts";
 import { readLoopArgs } from "./files.ts";
 import { loopFlags } from "./loop-args.ts";
-import { type LoopIo, type LoopUpdate, runLoop } from "./loop.ts";
+import { runLoop, type LoopIo, type LoopUpdate } from "./loop.ts";
 import {
     afterStart,
     attempt,
@@ -36,7 +36,7 @@ afterAll(() => {
 });
 
 function state(): string {
-    const dir = tempState();
+    const dir = temporaryState();
     STATES.push(dir);
     return dir;
 }
@@ -424,11 +424,7 @@ describe("runLoop stuck notices", () => {
             reason: "repository-prerequisites",
             detail: "no OpenSpec root",
         });
-        const h = harness(
-            dir,
-            (n) => (n === 1 ? stuckReport(stuckTask("X-12")) : stuckReport(later)),
-            3,
-        );
+        const h = harness(dir, (n) => stuckReport(n === 1 ? stuckTask("X-12") : later), 3);
         await runLoop(h.io);
         expect(notices(dir)).toEqual([
             summary(NEED_YOU),

@@ -3,12 +3,12 @@
 // reason names the one thing missing; together they read everything the prompt needs.
 
 import {
-    type Check,
     changeCheck,
     checkAll,
     leftStage,
     openspecChecks,
     openspecRepository,
+    type Check,
 } from "../openspec-stage.ts";
 import { opusHighArgs, type Stage } from "../stage.ts";
 import { APPLY_WORKFLOW_KEY, implementPrompt, UPDATE_WORKFLOW_KEY } from "./prompt.ts";

@@ -8,7 +8,7 @@ import { launchStep } from "../../attempts/launch.ts";
 import type { MergeReading } from "../../merge/guards.ts";
 import { ATTEMPT_SCHEMA, type AttemptId, type AttemptRecord } from "../../attempts/record.ts";
 import { attemptDir, promptPath } from "../../attempts/state.ts";
-import { tempState } from "../../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../../attempts/test-fixtures.ts";
 import type { AutonomyLabel } from "../../label-contract/contract.ts";
 import { task } from "../../label-triage/test-fixtures.ts";
 import type { PullRequest } from "../../pull-request/port.ts";
@@ -26,7 +26,7 @@ import {
     stageEnv,
     temporaryDirectories,
 } from "../test-fixtures.ts";
-import { READY_TO_MERGE_KEY, type ReadyToMergeContext, readyToMergeOf } from "./read.ts";
+import { READY_TO_MERGE_KEY, readyToMergeOf, type ReadyToMergeContext } from "./read.ts";
 import { readyToMergeStage } from "./stage.ts";
 
 const CHANGE = "add-ready-to-merge-stage";
@@ -50,10 +50,10 @@ const workItem = (autonomy: AutonomyLabel = "AFK") =>
         description: "Read the blockers GitHub reports.",
     });
 
-const dirs = temporaryDirectories("ready-to-merge");
+const directories = temporaryDirectories("ready-to-merge");
 
 afterEach(async () => {
-    await dirs.removeAll();
+    await directories.removeAll();
 });
 
 function commitFile(repository: string, file: string, content: string): void {
@@ -66,17 +66,17 @@ function commitFile(repository: string, file: string, content: string): void {
 // The branch is pushed: the change is read on the pull request's head, `origin/<branch>`.
 function repository(
     files: readonly string[] = changeFiles(CHANGE),
-    directory = dirs.make("repo"),
+    directory = directories.make("repo"),
 ): string {
-    repositoryAdding({ directory, origin: dirs.make("origin"), branch: BRANCH }, files);
+    repositoryAdding({ directory, origin: directories.make("origin"), branch: BRANCH }, files);
     gitSync(["-C", directory, "push", "-u", "origin", BRANCH]);
     return directory;
 }
 
 // A repository with no OpenSpec root, whose branch adds one source file.
 function plainRepository(): string {
-    const directory = dirs.make("plain");
-    const origin = dirs.make("origin");
+    const directory = directories.make("plain");
+    const origin = directories.make("origin");
     gitSync(["-C", origin, "init", "--bare", "-b", "main"]);
     gitSync(["-C", directory, "init", "-b", "main"]);
     gitSync(["-C", directory, "remote", "add", "origin", origin]);
@@ -88,12 +88,12 @@ function plainRepository(): string {
     return directory;
 }
 
-async function prerequisites(repo: string, env: Partial<StageEnv> = {}) {
+async function prerequisites(repository_: string, env: Partial<StageEnv> = {}) {
     const calls: string[] = [];
     const ready = await readyToMergeStage.prerequisites(
         stageEnv({
             task: workItem(),
-            repository: repo,
+            repository: repository_,
             branch: BRANCH,
             readers: loggingReaders(calls, PULL_REQUEST),
             externalReview: { config: CONFIG, now: new Date("2026-01-01T01:00:00Z") },
@@ -157,7 +157,7 @@ function promptInput(autonomy: AutonomyLabel = "AFK"): StagePromptInput {
 const prompt = (autonomy: AutonomyLabel = "AFK") => readyToMergeStage.prompt(promptInput(autonomy));
 
 function launch(root: string, readers = loggingReaders([], PULL_REQUEST)) {
-    const state = dirs.track(tempState());
+    const state = directories.track(temporaryState());
     const specs: SessionSpec[] = [];
     const ctx = selectedLaunch({
         calls: [],
@@ -166,8 +166,8 @@ function launch(root: string, readers = loggingReaders([], PULL_REQUEST)) {
         autonomy: "AFK",
         root,
         state,
-        home: dirs.make("home"),
-        worktree: dirs.make("worktree"),
+        home: directories.make("home"),
+        worktree: directories.make("worktree"),
         readers,
         specs,
     });
@@ -175,10 +175,10 @@ function launch(root: string, readers = loggingReaders([], PULL_REQUEST)) {
 }
 
 function launchRoot(): string {
-    const root = dirs.make("root");
-    const repo = join(root, "dotfiles");
-    mkdirSync(repo);
-    repository(changeFiles(CHANGE), repo);
+    const root = directories.make("root");
+    const repository_ = join(root, "dotfiles");
+    mkdirSync(repository_);
+    repository(changeFiles(CHANGE), repository_);
     return root;
 }
 
@@ -321,17 +321,19 @@ describe("Ready to merge prerequisites", () => {
     });
 
     it("is unreadable when the default branch cannot be read", async () => {
-        const repo = repository();
+        const repository_ = repository();
         const readers = loggingReaders([], PULL_REQUEST);
         const pullRequests = {
             ...readers.pullRequests,
             defaultBranch: () =>
                 Promise.resolve({ ok: false as const, error: "gh failed: HTTP 502" }),
         };
-        const { ready } = await prerequisites(repo, { readers: { ...readers, pullRequests } });
+        const { ready } = await prerequisites(repository_, {
+            readers: { ...readers, pullRequests },
+        });
         expect(ready).toEqual({
             ok: false,
-            reason: `cannot read the default branch of ${repo}: gh failed: HTTP 502`,
+            reason: `cannot read the default branch of ${repository_}: gh failed: HTTP 502`,
             unreadable: true,
         });
     });
@@ -353,14 +355,14 @@ describe("Ready to merge prerequisites", () => {
 
 describe("What the prerequisites read reaches the question", () => {
     it("Change not archived: the reading says it is not archived and lists its two unchecked tasks", async () => {
-        const repo = repository();
+        const repository_ = repository();
         commitFile(
-            repo,
+            repository_,
             `openspec/changes/${CHANGE}/tasks.md`,
             "# Tasks\n\n- [x] 1.1 Baseline\n- [ ] 9.1 Write the README\n  - [ ] 9.2 Update the glossary\n",
         );
-        gitSync(["-C", repo, "push", "origin", BRANCH]);
-        const { ready } = await prerequisites(repo);
+        gitSync(["-C", repository_, "push", "origin", BRANCH]);
+        const { ready } = await prerequisites(repository_);
         expect(readOf(ready).change).toEqual({
             name: CHANGE,
             archived: false,
@@ -371,10 +373,10 @@ describe("What the prerequisites read reaches the question", () => {
 
     it("an archived change is read from the archive, as archived", async () => {
         const dated = `openspec/changes/archive/2026-11-29-${CHANGE}`;
-        const repo = repository([`${dated}/proposal.md`]);
-        commitFile(repo, `${dated}/tasks.md`, "- [x] 1.1 Done\n- [ ] 10.2 Dry check\n");
-        gitSync(["-C", repo, "push", "origin", BRANCH]);
-        const { ready } = await prerequisites(repo);
+        const repository_ = repository([`${dated}/proposal.md`]);
+        commitFile(repository_, `${dated}/tasks.md`, "- [x] 1.1 Done\n- [ ] 10.2 Dry check\n");
+        gitSync(["-C", repository_, "push", "origin", BRANCH]);
+        const { ready } = await prerequisites(repository_);
         expect(readOf(ready).change).toEqual({
             name: CHANGE,
             archived: true,
@@ -384,20 +386,20 @@ describe("What the prerequisites read reaches the question", () => {
     });
 
     it("a branch that adds design.md to a change whose tasks.md is on main still lists its unchecked tasks", async () => {
-        const origin = dirs.make("origin");
-        const repo = dirs.make("repo");
+        const origin = directories.make("origin");
+        const repository_ = directories.make("repo");
         gitSync(["-C", origin, "init", "--bare", "-b", "main"]);
-        gitSync(["-C", repo, "init", "-b", "main"]);
-        gitSync(["-C", repo, "remote", "add", "origin", origin]);
-        commitFile(repo, "openspec/specs/base/spec.md", "x\n");
-        commitFile(repo, `openspec/changes/${CHANGE}/proposal.md`, "x\n");
-        commitFile(repo, `openspec/changes/${CHANGE}/tasks.md`, "- [ ] 2.1 Implement\n");
-        gitSync(["-C", repo, "push", "-u", "origin", "main"]);
-        gitSync(["-C", repo, "checkout", "-b", BRANCH]);
-        commitFile(repo, `openspec/changes/${CHANGE}/design.md`, "x\n");
-        gitSync(["-C", repo, "push", "-u", "origin", BRANCH]);
+        gitSync(["-C", repository_, "init", "-b", "main"]);
+        gitSync(["-C", repository_, "remote", "add", "origin", origin]);
+        commitFile(repository_, "openspec/specs/base/spec.md", "x\n");
+        commitFile(repository_, `openspec/changes/${CHANGE}/proposal.md`, "x\n");
+        commitFile(repository_, `openspec/changes/${CHANGE}/tasks.md`, "- [ ] 2.1 Implement\n");
+        gitSync(["-C", repository_, "push", "-u", "origin", "main"]);
+        gitSync(["-C", repository_, "checkout", "-b", BRANCH]);
+        commitFile(repository_, `openspec/changes/${CHANGE}/design.md`, "x\n");
+        gitSync(["-C", repository_, "push", "-u", "origin", BRANCH]);
 
-        const { ready } = await prerequisites(repo);
+        const { ready } = await prerequisites(repository_);
         expect(ready.ok ? readyToMergeOf(ready.context).change : ready).toEqual({
             name: CHANGE,
             archived: false,
@@ -425,20 +427,20 @@ describe("What the prerequisites read reaches the question", () => {
 // origin, a local clone on BRANCH that adds CHANGE (pushed), and a second clone standing for
 // GitHub and other machines.
 function cloned(tasks: string) {
-    const origin = dirs.make("origin");
-    const repo = dirs.make("repo");
+    const origin = directories.make("origin");
+    const repository_ = directories.make("repo");
     gitSync(["-C", origin, "init", "--bare", "-b", "main"]);
-    gitSync(["-C", repo, "init", "-b", "main"]);
-    gitSync(["-C", repo, "remote", "add", "origin", origin]);
-    commitFile(repo, "openspec/specs/base/spec.md", "x\n");
-    gitSync(["-C", repo, "push", "-u", "origin", "main"]);
-    gitSync(["-C", repo, "checkout", "-b", BRANCH]);
-    commitFile(repo, `openspec/changes/${CHANGE}/proposal.md`, "x\n");
-    commitFile(repo, `openspec/changes/${CHANGE}/tasks.md`, tasks);
-    gitSync(["-C", repo, "push", "-u", "origin", BRANCH]);
-    const other = join(dirs.make("other"), "clone");
+    gitSync(["-C", repository_, "init", "-b", "main"]);
+    gitSync(["-C", repository_, "remote", "add", "origin", origin]);
+    commitFile(repository_, "openspec/specs/base/spec.md", "x\n");
+    gitSync(["-C", repository_, "push", "-u", "origin", "main"]);
+    gitSync(["-C", repository_, "checkout", "-b", BRANCH]);
+    commitFile(repository_, `openspec/changes/${CHANGE}/proposal.md`, "x\n");
+    commitFile(repository_, `openspec/changes/${CHANGE}/tasks.md`, tasks);
+    gitSync(["-C", repository_, "push", "-u", "origin", BRANCH]);
+    const other = join(directories.make("other"), "clone");
     gitSync(["clone", origin, other]);
-    return { origin, repo, other };
+    return { origin, repo: repository_, other };
 }
 
 const sha = (repository: string, ref: string): string =>

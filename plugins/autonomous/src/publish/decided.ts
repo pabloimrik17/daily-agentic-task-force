@@ -6,10 +6,10 @@ import type { ReviewThread, ThreadComment } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
 import {
     adoptedIn,
-    type IsBot,
     isReply,
     optionOf,
     trustedComment,
+    type IsBot,
 } from "../review-bots/decisions.ts";
 import { botOf } from "../review-bots/identify.ts";
 import type { ReviewBot } from "../review-bots/types.ts";

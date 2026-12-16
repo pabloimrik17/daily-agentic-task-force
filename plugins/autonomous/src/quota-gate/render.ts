@@ -56,8 +56,9 @@ function elsewhere(account: CapacityAccount): string {
 
 // A balance shows what is available; anything else shows used over limit.
 function current(r: OtherResource): string {
-    if (r.used === null && r.available !== null) return `${value(r.available, r.unit)} available`;
-    return amount(r.used, r.limit, r.unit);
+    return r.used === null && r.available !== null
+        ? `${value(r.available, r.unit)} available`
+        : amount(r.used, r.limit, r.unit);
 }
 
 function renderWindow(w: WindowReport): string {
@@ -91,7 +92,7 @@ function round(n: number): number {
 
 function duration(seconds: number): string {
     if (seconds > 0 && seconds % 86_400 === 0) return `${seconds / 86_400}d`;
-    if (seconds > 0 && seconds % 3_600 === 0) return `${seconds / 3_600}h`;
+    if (seconds > 0 && seconds % 3600 === 0) return `${seconds / 3600}h`;
     if (seconds > 0 && seconds % 60 === 0) return `${seconds / 60}m`;
     return `${seconds}s`;
 }

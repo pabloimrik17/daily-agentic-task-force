@@ -15,7 +15,10 @@ import {
     writeJsonAtomic,
     writeRecord,
 } from "../attempts/state.ts";
-import { record as startedAttempt, tempState } from "../attempts/test-fixtures.ts";
+import {
+    record as startedAttempt,
+    tempState as temporaryState,
+} from "../attempts/test-fixtures.ts";
 import type { AutonomousConfig, Source } from "../config.ts";
 import { MEANINGS } from "../label-contract/contract.ts";
 import { config, task, trackers } from "../label-triage/test-fixtures.ts";
@@ -32,9 +35,9 @@ import {
     renderTransitionText,
     runTransition,
     TRANSITION,
-    type TransitionDeps,
     transitionQuestionId,
     unconfiguredTransition,
+    type TransitionDeps as TransitionDependencies,
 } from "./mode.ts";
 import {
     BRANCH,
@@ -45,11 +48,11 @@ import {
     QA_RECORD,
     QA_SKIP_RECORD,
     qaScenario,
-    type Reviewed,
     stateInReview,
     stateWithWorkspace,
-    type Work,
     workTools,
+    type Reviewed,
+    type Work,
 } from "./test-fixtures.ts";
 import { transitionRow } from "./table.ts";
 import { readTransitioned, TRANSITIONED_SCHEMA } from "./transitioned.ts";
@@ -107,12 +110,12 @@ function context(given: Trackers, configured: AutonomousConfig = config()): Answ
 // A state directory that does not exist: no attempt, so nothing waits for a receipt.
 const NO_STATE = join(tmpdir(), "autonomous-transition-no-state");
 
-function modeDeps(
+function modeDependencies(
     given: Trackers,
     configured: AutonomousConfig = config(),
     state: string = NO_STATE,
     tools: GuardTools = NO_TOOLS,
-): TransitionDeps {
+): TransitionDependencies {
     return { config: configured, trackers: given, state, ...tools };
 }
 
@@ -267,7 +270,7 @@ async function questionFor(source: Source, id: string, labels: string[]) {
     const { state, tools } = await guarded(source, id);
     const report = await runTransition(
         { source, id },
-        modeDeps(given, config(), state, tools),
+        modeDependencies(given, config(), state, tools),
         STARTED,
     );
     const question = report.handoff?.questions[0];
@@ -284,7 +287,7 @@ describe("transition mode: Transition mode", () => {
 
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given),
+            modeDependencies(given),
             STARTED,
         );
 
@@ -334,7 +337,7 @@ describe("transition mode: Transition mode", () => {
 
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given),
+            modeDependencies(given),
             STARTED,
         );
 
@@ -360,7 +363,7 @@ describe("transition mode: Transition mode", () => {
 
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given),
+            modeDependencies(given),
             STARTED,
         );
 
@@ -393,7 +396,7 @@ describe("transition mode: Transition mode", () => {
 
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given),
+            modeDependencies(given),
             STARTED,
         );
 
@@ -420,7 +423,7 @@ describe("transition mode: Transition mode", () => {
 
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given),
+            modeDependencies(given),
             STARTED,
         );
 
@@ -441,7 +444,7 @@ describe("transition mode: Transition mode", () => {
         const { state, tools } = await guarded("linear", "DOT-110");
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given, config(), state, tools),
+            modeDependencies(given, config(), state, tools),
             STARTED,
         );
 
@@ -464,7 +467,7 @@ describe("transition mode: Transition mode", () => {
         const { state, tools } = await guarded("linear", "DOT-110");
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given, config(), state, tools),
+            modeDependencies(given, config(), state, tools),
             STARTED,
         );
 
@@ -512,7 +515,7 @@ describe("transition mode: Transition mode", () => {
         const { state, tools } = await guarded("linear", "DOT-110");
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given, config(), state, tools),
+            modeDependencies(given, config(), state, tools),
             STARTED,
         );
 
@@ -539,7 +542,7 @@ describe("transition mode: Transition mode", () => {
         const { state, tools } = await guarded("linear", "DOT-110");
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given, config(), state, tools),
+            modeDependencies(given, config(), state, tools),
             STARTED,
         );
 
@@ -560,7 +563,7 @@ describe("transition mode: Transition mode", () => {
         const { state, tools } = await guarded("linear", "DOT-110");
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given, config(), state, tools),
+            modeDependencies(given, config(), state, tools),
             STARTED,
         );
 
@@ -586,7 +589,7 @@ describe("transition mode: Transition mode", () => {
         const { state, tools } = await guarded("linear", "DOT-110");
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given, config(), state, tools),
+            modeDependencies(given, config(), state, tools),
             STARTED,
             "implement",
         );
@@ -606,7 +609,7 @@ describe("transition mode: Transition mode", () => {
 
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given),
+            modeDependencies(given),
             STARTED,
             "verify",
         );
@@ -625,7 +628,7 @@ describe("transition mode: Transition mode", () => {
         const { state, tools } = await guarded("linear", "DOT-110");
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given, config(), state, tools),
+            modeDependencies(given, config(), state, tools),
             STARTED,
             "verify",
         );
@@ -644,7 +647,7 @@ describe("transition mode: Transition mode", () => {
         const { state, tools } = await guarded("linear", "DOT-110");
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given, config(), state, tools),
+            modeDependencies(given, config(), state, tools),
             STARTED,
             "implement",
         );
@@ -660,7 +663,7 @@ describe("transition mode: Transition mode", () => {
         const { state, tools } = await guarded("linear", "DOT-110");
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given, config(), state, tools),
+            modeDependencies(given, config(), state, tools),
             STARTED,
         );
 
@@ -691,7 +694,7 @@ describe("transition mode: Transition mode", () => {
         const { state, tools } = await guarded("linear", "DOT-110");
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given, config(), state, tools),
+            modeDependencies(given, config(), state, tools),
             STARTED,
         );
 
@@ -714,7 +717,7 @@ describe("transition mode: Transition mode", () => {
 
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given),
+            modeDependencies(given),
             STARTED,
         );
 
@@ -741,7 +744,7 @@ describe("transition mode: Transition mode", () => {
 
             const report = await runTransition(
                 { source: "linear", id: "DOT-110" },
-                modeDeps(given),
+                modeDependencies(given),
                 STARTED,
             );
 
@@ -771,7 +774,7 @@ describe("transition mode: Transition mode", () => {
 
             const report = await runTransition(
                 { source: "linear", id: "DOT-110" },
-                modeDeps(given),
+                modeDependencies(given),
                 STARTED,
             );
 
@@ -792,7 +795,7 @@ describe("transition mode: Transition mode", () => {
 
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given, disabled("linear")),
+            modeDependencies(given, disabled("linear")),
             STARTED,
         );
 
@@ -813,7 +816,7 @@ describe("transition mode: Transition mode", () => {
 
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given),
+            modeDependencies(given),
             STARTED,
         );
 
@@ -960,7 +963,7 @@ describe("transition mode: Transition report", () => {
         const given = linear([], ["personal", "grill-me"]);
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given),
+            modeDependencies(given),
             STARTED,
         );
 
@@ -978,7 +981,7 @@ describe("transition mode: Transition report", () => {
         const given = linear([], ["personal", "grill-me"]);
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given),
+            modeDependencies(given),
             STARTED,
         );
 
@@ -998,7 +1001,7 @@ describe("transition mode: Transition report", () => {
         const given = linear([], ["personal", "AFK"]);
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given),
+            modeDependencies(given),
             STARTED,
         );
 
@@ -1017,7 +1020,7 @@ describe("transition mode: Transition report", () => {
         const given = linear([], ["personal", "AFK", "proposal"]);
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given),
+            modeDependencies(given),
             STARTED,
         );
 
@@ -1036,7 +1039,7 @@ describe("transition mode: Transition report", () => {
         const given = linear([], [], { readErrors: { "DOT-110": "boom" } });
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given),
+            modeDependencies(given),
             STARTED,
         );
 
@@ -1530,7 +1533,7 @@ describe("transition answers: A transition replaces the stage", () => {
 
         const failed = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(failingRemoval(given, "linear", "proposal", error)),
+            modeDependencies(failingRemoval(given, "linear", "proposal", error)),
             STARTED,
         );
 
@@ -1543,7 +1546,7 @@ describe("transition answers: A transition replaces the stage", () => {
         calls.length = 0;
         const again = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given),
+            modeDependencies(given),
             STARTED,
         );
 
@@ -1783,7 +1786,7 @@ describe("transition: The autonomy decides whether leaving proposal needs an ans
 
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given),
+            modeDependencies(given),
             STARTED,
         );
 
@@ -1798,7 +1801,7 @@ describe("transition: The autonomy decides whether leaving proposal needs an ans
 
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given),
+            modeDependencies(given),
             STARTED,
         );
         const later = report.handoff?.questions[0]?.options.find(
@@ -1816,7 +1819,7 @@ describe("transition: The autonomy decides whether leaving proposal needs an ans
 
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given),
+            modeDependencies(given),
             STARTED,
         );
 
@@ -1835,7 +1838,7 @@ describe("transition: The autonomy decides whether leaving implement needs an an
         const { state, tools } = await guarded("linear", "DOT-110");
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given, config(), state, tools),
+            modeDependencies(given, config(), state, tools),
             STARTED,
         );
 
@@ -1851,7 +1854,7 @@ describe("transition: The autonomy decides whether leaving implement needs an an
         const { state, tools } = await guarded("linear", "DOT-110");
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given, config(), state, tools),
+            modeDependencies(given, config(), state, tools),
             STARTED,
         );
         const later = report.handoff?.questions[0]?.options.find(
@@ -1869,7 +1872,7 @@ describe("transition: The autonomy decides whether leaving implement needs an an
 
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given),
+            modeDependencies(given),
             STARTED,
         );
 
@@ -1888,7 +1891,7 @@ describe("transition: The autonomy decides whether leaving verify needs an answe
         const { state, tools } = await guarded("linear", "DOT-110");
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given, config(), state, tools),
+            modeDependencies(given, config(), state, tools),
             STARTED,
         );
 
@@ -1904,7 +1907,7 @@ describe("transition: The autonomy decides whether leaving verify needs an answe
         const { state, tools } = await guarded("linear", "DOT-110");
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given, config(), state, tools),
+            modeDependencies(given, config(), state, tools),
             STARTED,
         );
         const later = report.handoff?.questions[0]?.options.find(
@@ -1922,7 +1925,7 @@ describe("transition: The autonomy decides whether leaving verify needs an answe
 
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given),
+            modeDependencies(given),
             STARTED,
         );
 
@@ -1944,7 +1947,7 @@ describe("transition receipt: The transition waits for the persistence receipt",
     });
 
     async function stateWith(...attempts: Partial<AttemptRecord>[]): Promise<string> {
-        const state = tempState();
+        const state = temporaryState();
         states.push(state);
         for (const attempt of attempts) {
             await writeRecord(state, grillMe(attempt));
@@ -1974,7 +1977,7 @@ describe("transition receipt: The transition waits for the persistence receipt",
     async function report(given: Trackers, state: string) {
         return runTransition(
             { source: "linear", id: "DOT-110" },
-            modeDeps(given, config(), state),
+            modeDependencies(given, config(), state),
             STARTED,
         );
     }
@@ -2254,7 +2257,7 @@ describe("transition receipt: The transition waits for the persistence receipt",
 
             const result = await runTransition(
                 { source: "linear", id: "DOT-110" },
-                modeDeps(given, config(), state, workTools()),
+                modeDependencies(given, config(), state, workTools()),
                 STARTED,
             );
 
@@ -2296,7 +2299,7 @@ describe("transition receipt: The transition waits for the persistence receipt",
 
             const result = await runTransition(
                 { source: "linear", id: "DOT-110" },
-                modeDeps(given, config(), state, workTools()),
+                modeDependencies(given, config(), state, workTools()),
                 STARTED,
             );
 
@@ -2316,7 +2319,7 @@ describe("transition receipt: The transition waits for the persistence receipt",
 
         const result = await runTransition(
             { source: "github", id: "owner/repo#7" },
-            modeDeps(given, config(), state),
+            modeDependencies(given, config(), state),
             STARTED,
         );
 
@@ -2376,7 +2379,7 @@ describe("transition record: An applied transition leaves a record in the open a
     });
 
     async function grilling(overrides: Partial<AttemptRecord> = {}): Promise<string> {
-        const state = tempState();
+        const state = temporaryState();
         states.push(state);
         const started = startedAttempt({ id: ID, task: TASK, stage: "grill-me", ...overrides });
         await writeRecord(state, started);
@@ -2442,7 +2445,7 @@ describe("transition record: An applied transition leaves a record in the open a
     });
 
     it("an open attempt of another stage is left without a record", async () => {
-        const state = tempState();
+        const state = temporaryState();
         states.push(state);
         const proposal = attemptId(TASK, "proposal", 1);
         await writeRecord(state, startedAttempt({ id: proposal, task: TASK, stage: "proposal" }));
@@ -2482,7 +2485,7 @@ describe("transition record: An applied transition leaves a record in the open a
 
     it("an attempt of another task is not the task's open attempt", async () => {
         const other = { source: "linear", id: "DOT-999", title: "Another" } as const;
-        const state = tempState();
+        const state = temporaryState();
         states.push(state);
         const otherId = attemptId(other, "grill-me", 1);
         await writeRecord(state, startedAttempt({ id: otherId, task: other, stage: "grill-me" }));
@@ -2546,7 +2549,7 @@ describe("transition record: leaving proposal", () => {
 
     // A finished grill still owed its cleanup sorts before the proposal attempt.
     async function proposing(): Promise<string> {
-        const state = tempState();
+        const state = temporaryState();
         states.push(state);
         await writeRecord(
             state,
@@ -2569,7 +2572,7 @@ describe("transition record: leaving proposal", () => {
         const report = await runTransition(
             { source: "linear", id: "DOT-110" },
             {
-                ...modeDeps(linear([], ["work", "AFK", "proposal"]), config(), state),
+                ...modeDependencies(linear([], ["work", "AFK", "proposal"]), config(), state),
                 now: () => AT,
             },
             STARTED,
@@ -2613,7 +2616,7 @@ describe("transition record: readTransitioned", () => {
     });
 
     const given = (text?: string) => {
-        dir = tempState();
+        dir = temporaryState();
         if (text !== undefined) {
             writeFileSync(transitionedPath(dir), text);
         }
@@ -2673,7 +2676,7 @@ describe("transition record: readTransitioned", () => {
     });
 
     it("is an error naming the file when it cannot be read", async () => {
-        dir = tempState();
+        dir = temporaryState();
         mkdirSync(transitionedPath(dir));
 
         const read = await readTransitioned(dir);
@@ -2690,7 +2693,11 @@ describe("transition guards: Leaving implement needs the work finished", () => {
         const calls: string[] = [];
         const given = linear(calls, labels);
         const { state, tools } = await guarded("linear", "DOT-110", work);
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
         return { given, calls, report };
     }
 
@@ -2757,7 +2764,7 @@ describe("transition guards: Leaving implement needs the work finished", () => {
         const calls: string[] = [];
         const given = linear(calls, ["personal", "AFK", "implement"]);
 
-        const report = await runTransition(REF, modeDeps(given), STARTED);
+        const report = await runTransition(REF, modeDependencies(given), STARTED);
 
         expect(report.outcome).toBe("not-evaluable");
         expect(report.reasons).toEqual(["there is no workspace to check: the task has no attempt"]);
@@ -2784,7 +2791,7 @@ describe("transition guards: Leaving implement needs the work finished", () => {
         const calls: string[] = [];
         const given = linear(calls, ["personal", "AFK", "proposal"]);
 
-        const report = await runTransition(REF, modeDeps(given), STARTED);
+        const report = await runTransition(REF, modeDependencies(given), STARTED);
 
         expect(report).toMatchObject({ outcome: "advance", applied: true });
     });
@@ -2798,7 +2805,11 @@ describe("transition guards: Leaving verify needs the work finished", () => {
         const given = linear(calls, ["personal", "AFK", "verify"]);
         const { state, tools } = await guarded("linear", "DOT-110", { status: " M src/a.ts\n" });
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({
             outcome: "not-evaluable",
@@ -2842,7 +2853,11 @@ describe("transition: An unchecked task does not refuse an HITL task", () => {
             unchecked: ["12.1 Release the plugin"],
         });
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({ outcome: "advance", applied: false, reasons: [] });
         expect(report.handoff?.questions[0]?.question.split("\n").slice(1)).toEqual([
@@ -2864,7 +2879,11 @@ describe("transition: An unchecked task does not refuse an HITL task", () => {
             { completed: 10, total: 12, unchecked: TASKS },
         );
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({ outcome: "advance", applied: false, reasons: [] });
         expect(report.handoff?.questions[0]?.question.split("\n").slice(2)).toEqual([
@@ -2899,7 +2918,11 @@ describe("transition: An unchecked task does not refuse an HITL task", () => {
             { completed: 11, total: 12, checkRuns: [checkRun("main")] },
         );
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({
             outcome: "not-evaluable",
@@ -2920,7 +2943,11 @@ describe("transition: An unchecked task does not refuse an HITL task", () => {
             { completed: 11, total: 12, ahead: 1, unchecked: ["12.1 Release the plugin"] },
         );
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({
             outcome: "not-evaluable",
@@ -2937,7 +2964,11 @@ describe("transition: An unchecked task does not refuse an HITL task", () => {
         });
         const { state, tools } = await guarded("linear", "DOT-110");
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report.handoff?.questions[0]?.question).not.toContain("unchecked");
     });
@@ -2984,7 +3015,11 @@ describe("transition mode: code-review", () => {
         const { state } = await reviewing("linear", "DOT-110");
         const tools = workTools({ draft: true }, prCalls);
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({ outcome: "advance", applied: true, reasons: [] });
         expect(report.task?.labels).toEqual(["personal", "AFK", "qa"]);
@@ -3003,7 +3038,11 @@ describe("transition mode: code-review", () => {
         const given = linear(calls, ["personal", "HITL", "code-review"]);
         const { state, tools } = await reviewing("linear", "DOT-110");
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({ outcome: "advance", applied: false, reasons: [] });
         expect(report.handoff?.questions.map(({ id, options }) => ({ id, options }))).toEqual([
@@ -3027,7 +3066,11 @@ describe("transition mode: code-review", () => {
         const { state } = await reviewing("linear", "DOT-110");
         const tools = workTools({ draft: true, checkRuns: failing }, prCalls);
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({ outcome: "advance", applied: true, reasons: [] });
         expect(report.task?.labels).toEqual(["personal", "AFK", "qa"]);
@@ -3041,7 +3084,11 @@ describe("transition mode: code-review", () => {
         const running = [checkRun("main", { status: "in_progress", conclusion: null })];
         const { state, tools } = await reviewing("linear", "DOT-110", {}, { checkRuns: running });
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({ outcome: "advance", applied: false, reasons: [] });
         expect(report.handoff?.questions).toHaveLength(1);
@@ -3055,7 +3102,11 @@ describe("transition mode: code-review", () => {
         });
         const { state, tools } = await reviewing("linear", "DOT-110");
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({
             outcome: "not-evaluable",
@@ -3075,7 +3126,11 @@ describe("transition mode: Approval question for code-review", () => {
         });
         const { state, tools } = await reviewing("linear", "DOT-110");
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report.handoff?.questions[0]).toEqual({
             id: "transition:linear:DOT-110",
@@ -3168,7 +3223,11 @@ describe("transition: The autonomy decides whether leaving code-review needs an 
         const given = linear([], ["work", "AFK", "code-review"]);
         const { state, tools } = await reviewing("linear", "DOT-110");
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report.applied).toBe(true);
         expect(report).not.toHaveProperty("handoff");
@@ -3180,7 +3239,11 @@ describe("transition: The autonomy decides whether leaving code-review needs an 
         const given = linear(calls, ["HITL", "code-review"]);
         const { state, tools } = await reviewing("linear", "DOT-110");
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
         const later = report.handoff?.questions[0]?.options.find(
             (option) => option.label === "Later",
         );
@@ -3194,7 +3257,7 @@ describe("transition: The autonomy decides whether leaving code-review needs an 
         const calls: string[] = [];
         const given = linear(calls, ["personal", "code-review"]);
 
-        const report = await runTransition(REF, modeDeps(given), STARTED);
+        const report = await runTransition(REF, modeDependencies(given), STARTED);
 
         expect(report.reasons).toEqual([
             "linear DOT-110 in code-review has no autonomy: expected one of AFK, HITL",
@@ -3211,7 +3274,11 @@ describe("transition receipt: The transition waits for the persistence receipt, 
             persisted: false,
         });
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({
             outcome: "not-evaluable",
@@ -3238,7 +3305,11 @@ describe("transition guards: Leaving code-review needs the work finished", () =>
             { status: " M src/a.ts\n" },
         );
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({
             outcome: "not-evaluable",
@@ -3286,7 +3357,11 @@ describe("transition receipt: The transition waits for the publish receipt", () 
         const given = linear(calls, ["personal", "AFK", "code-review"]);
         const { state, tools, dir } = await reviewing("linear", "DOT-110", { published: null });
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({
             outcome: "not-evaluable",
@@ -3323,7 +3398,11 @@ describe("transition receipt: The transition waits for the publish receipt", () 
         const given = linear([], ["personal", "AFK", "code-review"]);
         const { state, tools } = await reviewing("linear", "DOT-110", { findings: null });
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report.reasons).toEqual([
             notPublished("has a findings.json that differs from the one published"),
@@ -3337,7 +3416,11 @@ describe("transition receipt: The transition waits for the publish receipt", () 
             published: digestOf(""),
         });
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report.outcome).toBe("not-evaluable");
         expect(report.reasons).toEqual([
@@ -3350,8 +3433,16 @@ describe("transition receipt: The transition waits for the publish receipt", () 
         const hitl = linear([], ["personal", "HITL", "code-review"]);
         const { state, tools } = await reviewing("linear", "DOT-110");
 
-        const applied = await runTransition(REF, modeDeps(afk, config(), state, tools), STARTED);
-        const asked = await runTransition(REF, modeDeps(hitl, config(), state, tools), STARTED);
+        const applied = await runTransition(
+            REF,
+            modeDependencies(afk, config(), state, tools),
+            STARTED,
+        );
+        const asked = await runTransition(
+            REF,
+            modeDependencies(hitl, config(), state, tools),
+            STARTED,
+        );
 
         expect(applied).toMatchObject({ outcome: "advance", applied: true });
         expect(asked).toMatchObject({ outcome: "advance", applied: false });
@@ -3365,7 +3456,11 @@ describe("transition receipt: The transition waits for the publish receipt", () 
             published: null,
         });
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report.reasons).toHaveLength(1);
         expect(report.reasons[0]).toContain(`${attempt} has no persistence receipt`);
@@ -3394,7 +3489,7 @@ describe("transition receipt: The transition waits for the publish receipt", () 
 
         const report = await runTransition(
             REF,
-            modeDeps(given, config(), state, workTools()),
+            modeDependencies(given, config(), state, workTools()),
             STARTED,
         );
 
@@ -3408,7 +3503,12 @@ describe("transition receipt: The transition waits for the publish receipt", () 
 
         const report = await runTransition(
             REF,
-            modeDeps(linear([], ["personal", "AFK", "code-review"]), config(), state, tools),
+            modeDependencies(
+                linear([], ["personal", "AFK", "code-review"]),
+                config(),
+                state,
+                tools,
+            ),
             STARTED,
         );
         const [record] = await transitionHandler(state, tools).answer(
@@ -3435,7 +3535,7 @@ describe("transition receipt: The transition waits for the publish receipt", () 
 
         const report = await runTransition(
             REF,
-            modeDeps(given, config(), state, workTools()),
+            modeDependencies(given, config(), state, workTools()),
             STARTED,
         );
 
@@ -3479,7 +3579,11 @@ describe("transition mode: qa", () => {
         const { state } = await inQa("linear", "DOT-110");
         const tools = workTools({ draft: true }, prCalls);
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({ outcome: "advance", applied: true, reasons: [] });
         expect(report.task?.labels).toEqual(["personal", "AFK", "external-review"]);
@@ -3499,7 +3603,11 @@ describe("transition mode: qa", () => {
         const { state } = await inQa("linear", "DOT-110");
         const tools = workTools({ draft: true }, prCalls);
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({ outcome: "advance", applied: false, reasons: [] });
         expect(report.handoff?.questions.map(({ id, options }) => ({ id, options }))).toEqual([
@@ -3524,7 +3632,7 @@ describe("transition mode: qa", () => {
         const calls: string[] = [];
         const given = linear(calls, ["personal", "AFK", "external-review"]);
 
-        const report = await runTransition(REF, modeDeps(given), STARTED, "qa");
+        const report = await runTransition(REF, modeDependencies(given), STARTED, "qa");
 
         expect(report).toMatchObject({ outcome: "not-evaluable", applied: false });
         expect(report.reasons).toEqual([
@@ -3541,7 +3649,7 @@ describe("transition mode: qa", () => {
 
         const report = await runTransition(
             REF,
-            modeDeps(given, config(), state, tools),
+            modeDependencies(given, config(), state, tools),
             STARTED,
             "qa",
         );
@@ -3556,7 +3664,11 @@ describe("transition mode: qa", () => {
         });
         const { state, tools } = await inQa("linear", "DOT-110");
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({
             outcome: "not-evaluable",
@@ -3576,10 +3688,14 @@ describe("transition mode: Approval question for qa", () => {
         });
         const { state, tools } = await inQa("linear", "DOT-110");
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
         const question = report.handoff?.questions[0];
 
-        expect(question?.question.split("\n")[0]).toBe(
+        expect(question?.question.split("\n", 1)[0]).toBe(
             'linear DOT-110 "Task DOT-110": the QA is ready. Approve it to move the task to external-review?',
         );
         expect(question?.options[0]).toEqual({
@@ -3656,7 +3772,11 @@ describe("transition: The autonomy decides whether leaving qa needs an answer", 
         const given = linear([], ["work", "AFK", "qa"]);
         const { state, tools } = await inQa("linear", "DOT-110");
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report.applied).toBe(true);
         expect(report).not.toHaveProperty("handoff");
@@ -3672,7 +3792,11 @@ describe("transition: The autonomy decides whether leaving qa needs an answer", 
         const given = linear(calls, ["HITL", "qa"]);
         const { state, tools } = await inQa("linear", "DOT-110");
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
         const later = report.handoff?.questions[0]?.options.find(
             (option) => option.label === "Later",
         );
@@ -3686,7 +3810,7 @@ describe("transition: The autonomy decides whether leaving qa needs an answer", 
         const calls: string[] = [];
         const given = linear(calls, ["personal", "qa"]);
 
-        const report = await runTransition(REF, modeDeps(given), STARTED);
+        const report = await runTransition(REF, modeDependencies(given), STARTED);
 
         expect(report.reasons).toEqual([
             "linear DOT-110 in qa has no autonomy: expected one of AFK, HITL",
@@ -3698,7 +3822,7 @@ describe("transition: The autonomy decides whether leaving qa needs an answer", 
         const calls: string[] = [];
         const given = linear(calls, ["personal", "AFK", "HITL", "qa"]);
 
-        const report = await runTransition(REF, modeDeps(given), STARTED);
+        const report = await runTransition(REF, modeDependencies(given), STARTED);
 
         expect(report.reasons).toEqual([
             "linear DOT-110 in qa has conflicting autonomy [AFK, HITL]: expected one of AFK, HITL",
@@ -3715,7 +3839,11 @@ describe("transition receipt: The transition waits for the persistence and publi
         const { state, dir } = await inQa("linear", "DOT-110", { persisted: false });
         const tools = workTools({ draft: true }, prCalls);
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({
             outcome: "not-evaluable",
@@ -3735,7 +3863,11 @@ describe("transition receipt: The transition waits for the persistence and publi
         const given = linear(calls, ["personal", "AFK", "qa"]);
         const { state, tools, dir } = await inQa("linear", "DOT-110", { published: null });
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({
             outcome: "not-evaluable",
@@ -3756,7 +3888,11 @@ describe("transition guards: Leaving qa needs the work finished and a current QA
         const given = linear(calls, ["personal", "AFK", "qa"]);
         const { state, tools } = await inQa("linear", "DOT-110", {}, { status: " M src/a.ts\n" });
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({
             outcome: "not-evaluable",
@@ -3774,7 +3910,11 @@ describe("transition guards: Leaving qa needs the work finished and a current QA
         const { state, dir } = await inQa("linear", "DOT-110", { commented: null });
         const tools = workTools({ draft: true }, prCalls);
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({
             outcome: "not-evaluable",
@@ -3812,7 +3952,11 @@ describe("transition guards: Leaving qa needs the work finished and a current QA
         const given = linear([], ["personal", "HITL", "qa"]);
         const { state, tools, dir } = await inQa("linear", "DOT-110", { commented: null });
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({
             outcome: "not-evaluable",
@@ -3831,7 +3975,11 @@ describe("transition guards: Leaving qa needs the work finished and a current QA
             commented: digestOf(skip),
         });
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({ outcome: "advance", applied: true, reasons: [] });
     });
@@ -3846,8 +3994,16 @@ describe("transition guards: Leaving qa needs the work finished and a current QA
             { checkRuns: [checkRun("main")] },
         );
 
-        const applied = await runTransition(REF, modeDeps(afk, config(), state, tools), STARTED);
-        const asked = await runTransition(REF, modeDeps(hitl, config(), state, tools), STARTED);
+        const applied = await runTransition(
+            REF,
+            modeDependencies(afk, config(), state, tools),
+            STARTED,
+        );
+        const asked = await runTransition(
+            REF,
+            modeDependencies(hitl, config(), state, tools),
+            STARTED,
+        );
 
         expect(applied).toMatchObject({ outcome: "advance", applied: true, reasons: [] });
         expect(asked).toMatchObject({ outcome: "advance", applied: false, reasons: [] });
@@ -3886,7 +4042,11 @@ describe("transition guards: Leaving qa needs no failed scenario", () => {
         });
         const tools = workTools({ draft: true }, prCalls);
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({
             outcome: "not-evaluable",
@@ -3910,7 +4070,11 @@ describe("transition guards: Leaving qa needs no failed scenario", () => {
             commented: digestOf(flaky),
         });
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({ outcome: "advance", applied: true, reasons: [] });
         expect(exitCodeFor(report.outcome)).toBe(0);
@@ -3927,7 +4091,11 @@ describe("transition guards: Leaving qa needs no failed scenario", () => {
             commented: digestOf(failing),
         });
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({
             outcome: "not-evaluable",
@@ -3945,7 +4113,11 @@ describe("transition mode: external-review", () => {
         const given = linear(calls, ["personal", "AFK", "external-review"]);
         const { state, tools } = await rounding("linear", "DOT-110");
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({ outcome: "advance", applied: true, reasons: [] });
         expect(report.task?.labels).toEqual(["personal", "AFK", "wrap-up"]);
@@ -3962,7 +4134,11 @@ describe("transition mode: external-review", () => {
         const given = linear(calls, ["personal", "HITL", "external-review"]);
         const { state, tools } = await rounding("linear", "DOT-110");
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({ outcome: "advance", applied: false, reasons: [] });
         expect(report.handoff?.questions.map(({ id, options }) => ({ id, options }))).toEqual([
@@ -3989,7 +4165,11 @@ describe("transition mode: external-review", () => {
         });
         const { state, tools } = await rounding("linear", "DOT-110");
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({
             outcome: "not-evaluable",
@@ -4006,7 +4186,7 @@ describe("transition mode: external-review", () => {
 
         const report = await runTransition(
             REF,
-            modeDeps(given, config(), state, tools),
+            modeDependencies(given, config(), state, tools),
             STARTED,
             "external-review",
         );
@@ -4022,10 +4202,14 @@ describe("transition mode: Approval question for external-review", () => {
         });
         const { state, tools } = await rounding("linear", "DOT-110");
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
         const question = report.handoff?.questions[0];
 
-        expect(question?.question.split("\n")[0]).toBe(
+        expect(question?.question.split("\n", 1)[0]).toBe(
             'linear DOT-110 "Task DOT-110": the external review is ready. Approve it to move the task to wrap-up?',
         );
         expect(question?.options[0]).toEqual({
@@ -4114,7 +4298,11 @@ describe("transition: The autonomy decides whether leaving external-review needs
         const given = linear([], ["work", "AFK", "external-review"]);
         const { state, tools } = await rounding("linear", "DOT-110");
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report.applied).toBe(true);
         expect(report).not.toHaveProperty("handoff");
@@ -4126,7 +4314,11 @@ describe("transition: The autonomy decides whether leaving external-review needs
         const given = linear(calls, ["HITL", "external-review"]);
         const { state, tools } = await rounding("linear", "DOT-110");
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
         const later = report.handoff?.questions[0]?.options.find(
             (option) => option.label === "Later",
         );
@@ -4140,7 +4332,7 @@ describe("transition: The autonomy decides whether leaving external-review needs
         const calls: string[] = [];
         const given = linear(calls, ["personal", "external-review"]);
 
-        const report = await runTransition(REF, modeDeps(given), STARTED);
+        const report = await runTransition(REF, modeDependencies(given), STARTED);
 
         expect(report.reasons).toEqual([
             "linear DOT-110 in external-review has no autonomy: expected one of AFK, HITL",
@@ -4157,7 +4349,11 @@ describe("transition receipt: The transition waits for the persistence receipt, 
             persisted: false,
         });
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(attempt).toBe("linear:DOT-110:external-review:2");
         expect(report).toMatchObject({
@@ -4180,7 +4376,11 @@ describe("transition guards: Leaving external-review needs a quiet round", () =>
         const running = [checkRun("audit", { status: "in_progress", conclusion: null })];
         const { state, tools } = await rounding("linear", "DOT-110", {}, { checkRuns: running });
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({
             outcome: "not-evaluable",
@@ -4200,7 +4400,11 @@ describe("transition guards: Leaving external-review needs a quiet round", () =>
             { checkRuns: [checkRun("main"), checkRun("CodeRabbit")] },
         );
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({ outcome: "advance", applied: true, reasons: [] });
     });
@@ -4259,7 +4463,11 @@ describe("transition: The transition into external-review marks the pull request
             { draft: true, readyError: "gh pr ready: HTTP 502" },
         );
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({
             outcome: "not-evaluable",
@@ -4280,7 +4488,7 @@ describe("transition: The transition into external-review marks the pull request
 
         const report = await runTransition(
             REF,
-            modeDeps(given, config(), state, workTools({}, prCalls)),
+            modeDependencies(given, config(), state, workTools({}, prCalls)),
             STARTED,
         );
 
@@ -4320,7 +4528,11 @@ describe("transition: The transition into external-review marks the pull request
         const given = linear(calls, ["personal", "AFK", "qa"]);
         const { state, tools } = await inQa("linear", "DOT-110", {}, { pullRequest: false });
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report.reasons).toEqual([`the branch ${BRANCH} has no open pull request`]);
         expect(writes(calls)).toEqual([]);
@@ -4333,7 +4545,7 @@ describe("transition: The transition into external-review marks the pull request
 
         const report = await runTransition(
             REF,
-            modeDeps(given, config(), state, workTools({}, prCalls)),
+            modeDependencies(given, config(), state, workTools({}, prCalls)),
             STARTED,
         );
 
@@ -4351,7 +4563,7 @@ describe("transition: The transition into external-review marks the pull request
 
             const report = await runTransition(
                 REF,
-                modeDeps(given, config(), state, tools),
+                modeDependencies(given, config(), state, tools),
                 STARTED,
             );
 
@@ -4372,7 +4584,7 @@ describe("transition: The transition into external-review marks the pull request
 
             const report = await runTransition(
                 REF,
-                modeDeps(given, config(), state, tools),
+                modeDependencies(given, config(), state, tools),
                 STARTED,
             );
 
@@ -4386,7 +4598,7 @@ describe("transition: The transition into external-review marks the pull request
 
             const report = await runTransition(
                 REF,
-                modeDeps(given, config(), state, tools),
+                modeDependencies(given, config(), state, tools),
                 STARTED,
             );
 
@@ -4403,7 +4615,7 @@ describe("code-review-stage: The code review leaves the pull request a draft", (
 
         const report = await runTransition(
             REF,
-            modeDeps(given, config(), state, workTools({ draft: true }, prCalls)),
+            modeDependencies(given, config(), state, workTools({ draft: true }, prCalls)),
             STARTED,
         );
 
@@ -4418,7 +4630,7 @@ describe("code-review-stage: The code review leaves the pull request a draft", (
 
         const report = await runTransition(
             REF,
-            modeDeps(given, config(), state, workTools({ draft: true }, prCalls)),
+            modeDependencies(given, config(), state, workTools({ draft: true }, prCalls)),
             STARTED,
         );
 
@@ -4444,7 +4656,11 @@ describe("transition mode: wrap-up", () => {
         const given = linear(calls, ["personal", "AFK", "wrap-up"]);
         const { state, tools } = await wrapping("linear", "DOT-110");
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({ outcome: "advance", applied: true, reasons: [] });
         expect(report.task?.labels).toEqual(["personal", "AFK", "ready-to-merge"]);
@@ -4461,7 +4677,11 @@ describe("transition mode: wrap-up", () => {
         const given = linear(calls, ["personal", "HITL", "wrap-up"]);
         const { state, tools } = await wrapping("linear", "DOT-110");
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({ outcome: "advance", applied: false, reasons: [] });
         expect(report.handoff?.questions.map(({ id, options }) => ({ id, options }))).toEqual([
@@ -4488,7 +4708,11 @@ describe("transition mode: wrap-up", () => {
         });
         const { state, tools } = await wrapping("linear", "DOT-110");
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report).toMatchObject({
             outcome: "not-evaluable",
@@ -4503,7 +4727,7 @@ describe("transition mode: wrap-up", () => {
         const calls: string[] = [];
         const given = linear(calls, ["personal", "AFK", "ready-to-merge"]);
 
-        const report = await runTransition(REF, modeDeps(given), STARTED, "wrap-up");
+        const report = await runTransition(REF, modeDependencies(given), STARTED, "wrap-up");
 
         expect(report).toMatchObject({ outcome: "not-evaluable", applied: false });
         expect(report.reasons).toEqual([
@@ -4520,7 +4744,7 @@ describe("transition mode: wrap-up", () => {
 
         const report = await runTransition(
             REF,
-            modeDeps(given, config(), state, tools),
+            modeDependencies(given, config(), state, tools),
             STARTED,
             "wrap-up",
         );
@@ -4536,10 +4760,14 @@ describe("transition mode: Approval question for wrap-up", () => {
         });
         const { state, tools } = await wrapping("linear", "DOT-110");
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
         const question = report.handoff?.questions[0];
 
-        expect(question?.question.split("\n")[0]).toBe(
+        expect(question?.question.split("\n", 1)[0]).toBe(
             'linear DOT-110 "Task DOT-110": the wrap-up is ready. Approve it to move the task to ready-to-merge?',
         );
         expect(question?.options[0]).toEqual({
@@ -4616,7 +4844,11 @@ describe("transition: The autonomy decides whether leaving wrap-up needs an answ
         const given = linear([], ["work", "AFK", "wrap-up"]);
         const { state, tools } = await wrapping("linear", "DOT-110");
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(report.applied).toBe(true);
         expect(report).not.toHaveProperty("handoff");
@@ -4632,7 +4864,11 @@ describe("transition: The autonomy decides whether leaving wrap-up needs an answ
         const given = linear(calls, ["HITL", "wrap-up"]);
         const { state, tools } = await wrapping("linear", "DOT-110");
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
         const later = report.handoff?.questions[0]?.options.find(
             (option) => option.label === "Later",
         );
@@ -4646,7 +4882,7 @@ describe("transition: The autonomy decides whether leaving wrap-up needs an answ
         const calls: string[] = [];
         const given = linear(calls, ["personal", "wrap-up"]);
 
-        const report = await runTransition(REF, modeDeps(given), STARTED);
+        const report = await runTransition(REF, modeDependencies(given), STARTED);
 
         expect(report.reasons).toEqual([
             "linear DOT-110 in wrap-up has no autonomy: expected one of AFK, HITL",
@@ -4660,7 +4896,7 @@ describe("transition: The autonomy decides whether leaving wrap-up needs an answ
         const calls: string[] = [];
         const given = linear(calls, ["personal", "AFK", "HITL", "wrap-up"]);
 
-        const report = await runTransition(REF, modeDeps(given), STARTED);
+        const report = await runTransition(REF, modeDependencies(given), STARTED);
 
         expect(report.reasons).toEqual([
             "linear DOT-110 in wrap-up has conflicting autonomy [AFK, HITL]: expected one of AFK, HITL",
@@ -4677,7 +4913,11 @@ describe("transition receipt: The transition waits for the persistence receipt, 
             persisted: false,
         });
 
-        const report = await runTransition(REF, modeDeps(given, config(), state, tools), STARTED);
+        const report = await runTransition(
+            REF,
+            modeDependencies(given, config(), state, tools),
+            STARTED,
+        );
 
         expect(attempt).toBe("linear:DOT-110:wrap-up:2");
         expect(report).toMatchObject({
@@ -4739,7 +4979,7 @@ describe("state mapping: The state follows a stage change", () => {
 
         const report = await runTransition(
             REF,
-            modeDeps(given, mappingDot(), state, tools),
+            modeDependencies(given, mappingDot(), state, tools),
             STARTED,
         );
 
@@ -4826,7 +5066,7 @@ describe("state mapping: The state follows a stage change", () => {
 
         const report = await runTransition(
             REF,
-            modeDeps(given, mappingDot(), state, tools),
+            modeDependencies(given, mappingDot(), state, tools),
             STARTED,
         );
 

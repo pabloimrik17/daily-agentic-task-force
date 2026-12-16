@@ -26,7 +26,7 @@ import {
     fakeSessions,
     fakeWorkspace,
     resolverOf,
-    tempState,
+    tempState as temporaryState,
 } from "../../attempts/test-fixtures.ts";
 import type { ContextReader, TaskContext } from "../../context/types.ts";
 import { config, task, trackers } from "../../label-triage/test-fixtures.ts";
@@ -86,7 +86,7 @@ const TASK = workTask("linear", "DOT-121", ["personal", "AFK", "implement"], {
 // Every temporary directory a test made, removed after it.
 let made: string[] = [];
 
-function temp(prefix: string): string {
+function temporary(prefix: string): string {
     const dir = mkdtempSync(join(tmpdir(), `implement-${prefix}-`));
     made.push(dir);
     return dir;
@@ -109,7 +109,7 @@ function git(directory: string, ...args: string[]): void {
 // A repository whose origin's `main` holds an OpenSpec root, checked out on BRANCH, which adds
 // `files` in one commit: what proposal preparation leaves behind.
 function repositoryAdding(directory: string, files: readonly string[]): string {
-    const origin = temp("origin");
+    const origin = temporary("origin");
     git(origin, "init", "--bare", "-b", "main");
     git(directory, "init", "-b", "main");
     git(directory, "remote", "add", "origin", origin);
@@ -156,7 +156,7 @@ function provide(repository: string, forms: Partial<Record<"apply" | "update", F
 
 // The handoff skill where the run finds it: the plugin registry and the install path it names.
 function homeWithHandoff(): string {
-    const home = temp("home");
+    const home = temporary("home");
     const plugins = join(home, ".claude", "plugins");
     const installPath = join(plugins, "cache", "mattpocock", SKILLS_PLUGIN, "1");
     const frontmatter = "---\nname: handoff\ndescription: handoff skill\n---";
@@ -218,7 +218,7 @@ interface Setup {
 // The prerequisites of a task in a prepared repository, with the calls they made.
 async function prerequisites(setup: Setup = {}) {
     const { files = changeFiles(CHANGE), forms = { apply: "skill", update: "skill" } } = setup;
-    const repository = repositoryAdding(temp("repo"), files);
+    const repository = repositoryAdding(temporary("repo"), files);
     provide(repository, forms);
     const calls: string[] = [];
     const env = stageEnv(repository, readers(calls, setup.pullRequest), setup.env);
@@ -300,7 +300,7 @@ const prompt = (options: PromptOptions = {}) => implementStage.prompt(promptInpu
 
 // The text of one numbered section, up to the next one or the result marker.
 function section(text: string, title: string): string {
-    const start = text.search(new RegExp(`^### \\d+\\. ${title}$`, "m"));
+    const start = text.search(new RegExp(String.raw`^### \d+\. ${title}$`, "m"));
     expect(start, title).toBeGreaterThanOrEqual(0);
     const rest = text.slice(start + 1);
     return rest.slice(0, rest.search(/^(?:### \d+\. |## Result marker)/m));
@@ -311,7 +311,7 @@ function inOrder(text: string, needles: readonly string[]): boolean {
     let from = 0;
     for (const needle of needles) {
         const at = text.indexOf(needle, from);
-        if (at < 0) {
+        if (at === -1) {
             return false;
         }
         from = at + needle.length;
@@ -337,12 +337,12 @@ describe("The implementation stage", () => {
     });
 
     it("Selected implement unit: launches the attempt with opus at high effort", async () => {
-        const root = temp("root");
+        const root = temporary("root");
         const repository = join(root, "dotfiles");
         mkdirSync(repository);
         repositoryAdding(repository, changeFiles(CHANGE));
         provide(repository, { apply: "skill", update: "skill" });
-        const state = tempState();
+        const state = temporaryState();
         made.push(state);
         const home = homeWithHandoff();
         const calls: string[] = [];
@@ -384,7 +384,7 @@ describe("The implementation stage", () => {
             ],
             args: { apply: true },
         });
-        const worktree = temp("worktree");
+        const worktree = temporary("worktree");
         const ctx: RunContext = {
             ...base,
             io: {
@@ -511,7 +511,7 @@ describe("The OpenSpec workflows the stage needs", () => {
     });
 
     it("prefers the skill when the repository has both forms", async () => {
-        const repository = repositoryAdding(temp("repo"), changeFiles(CHANGE));
+        const repository = repositoryAdding(temporary("repo"), changeFiles(CHANGE));
         provide(repository, { apply: "command", update: "command" });
         provide(repository, { apply: "skill", update: "skill" });
 
@@ -525,7 +525,7 @@ describe("The OpenSpec workflows the stage needs", () => {
     });
 
     it("Update workflow missing: fails naming both forms and telling the human to update OpenSpec, and creates no file", async () => {
-        const repository = repositoryAdding(temp("repo"), changeFiles(CHANGE));
+        const repository = repositoryAdding(temporary("repo"), changeFiles(CHANGE));
         provide(repository, { apply: "skill" });
         const before = readdirSync(repository, { recursive: true });
         const calls: string[] = [];
@@ -582,7 +582,7 @@ describe("The change to implement", () => {
     });
 
     it("fails naming the repository when its default branch cannot be read", async () => {
-        const repository = repositoryAdding(temp("repo"), changeFiles(CHANGE));
+        const repository = repositoryAdding(temporary("repo"), changeFiles(CHANGE));
         provide(repository, { apply: "skill", update: "skill" });
         const read = readers([]);
         const pullRequests = {
