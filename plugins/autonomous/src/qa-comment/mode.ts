@@ -76,7 +76,7 @@ interface Publishing extends Ready {
     report: QaCommentReport;
 }
 
-const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 const refused = (...reasons: string[]): { ok: false; reasons: string[] } => ({
     ok: false,

@@ -43,7 +43,7 @@ interface Closing {
 
 type Checked = { ok: true; closing: Closing } | { ok: false; reason: string };
 
-const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 const OTHER: Readonly<Record<CloseAs, CloseAs>> = { done: "cancelled", cancelled: "done" };
 

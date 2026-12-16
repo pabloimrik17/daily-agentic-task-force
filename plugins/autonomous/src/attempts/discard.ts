@@ -80,7 +80,7 @@ type DiscardStep = (discarding: Discarding) => Promise<string | null>;
 const CAPTURE_LINES = 200;
 const DISCARD_ENTRY_FILE = "logbook-discard.md";
 
-const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 const unresolved = (reason: string, found: AttemptId[] = []): Resolved => ({
     ok: false,

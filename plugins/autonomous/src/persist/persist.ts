@@ -97,7 +97,7 @@ const supportedStages = () => {
     return names.length === 0 ? (last ?? "") : `${names.join(", ")} and ${last}`;
 };
 
-const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 // The first line of the comment, which tells this attempt's apart from any other.
 export function headerOf(attempt: AttemptId): string {

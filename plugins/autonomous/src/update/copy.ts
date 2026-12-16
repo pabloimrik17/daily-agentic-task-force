@@ -13,7 +13,7 @@ export const OWN_COPY_DIR = resolve(import.meta.dirname, "..", "..");
 const ORPHANED_FILE = ".orphaned_at";
 
 export function errorText(error: unknown): string {
-    return Error.isError(error) ? error.message : String(error);
+    return error instanceof Error ? error.message : String(error);
 }
 
 export async function readRunningVersion(copyDir: string): Promise<Result<string>> {

@@ -99,7 +99,7 @@ function send(pid: number, io: RestartIo): number | undefined {
         io.signal(pid);
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
-            const message = Error.isError(error) ? error.message : String(error);
+            const message = error instanceof Error ? error.message : String(error);
             return failed(io, `cannot restart the loop (pid ${pid}): ${message}`);
         }
     }

@@ -114,7 +114,7 @@ const broken = (reason: string): Stop => ({ ok: false, outcome: "not-evaluable",
 const pass = <T>(value: T): Gate<T> => ({ ok: true, value });
 
 function messageOf(error: unknown): string {
-    return Error.isError(error) ? error.message : String(error);
+    return error instanceof Error ? error.message : String(error);
 }
 
 interface Unit {

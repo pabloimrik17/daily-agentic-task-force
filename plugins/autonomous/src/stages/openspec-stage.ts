@@ -481,7 +481,7 @@ const oneAutonomy =
 const ABSENT = new Set(["ENOENT", "ENOTDIR", "ELOOP"]);
 
 function isAbsence(error: unknown): boolean {
-    return Error.isError(error) && "code" in error && ABSENT.has(error.code as string);
+    return error instanceof Error && "code" in error && ABSENT.has(error.code as string);
 }
 
 // Only looked at: OpenSpec is initialised by a human, never by a run.
@@ -493,7 +493,7 @@ export async function openspecRepository(repository: string): Promise<Repository
         }
     } catch (error) {
         if (!isAbsence(error)) {
-            const message = Error.isError(error) ? error.message : String(error);
+            const message = error instanceof Error ? error.message : String(error);
             return {
                 ok: false,
                 reason: `the OpenSpec root ${root} of ${repository} cannot be read: ${message}`,

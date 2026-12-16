@@ -65,7 +65,7 @@ function absent(reason: string): MarkerRead {
 }
 
 function messageOf(error: unknown): string {
-    return Error.isError(error) ? error.message : String(error);
+    return error instanceof Error ? error.message : String(error);
 }
 
 async function readText(file: string): Promise<MarkerRead | { text: string }> {

@@ -116,7 +116,7 @@ function stepObserver(io: LoopIo, memory: LoopMemory): StepObserver {
 }
 
 function messageOf(error: unknown): string {
-    return Error.isError(error) ? error.message : String(error);
+    return error instanceof Error ? error.message : String(error);
 }
 
 function isDue(io: LoopIo, memory: LoopMemory, now: Date): boolean {

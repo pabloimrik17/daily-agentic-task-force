@@ -28,7 +28,7 @@ export interface QaReceipt {
     publishedAt: string; // ISO 8601
 }
 
-const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 function parseReceipt(input: unknown): QaReceipt {
     const root = object(input, "$");

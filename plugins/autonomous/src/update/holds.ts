@@ -58,7 +58,7 @@ function parseHolds(text: string): UpdateHold[] {
 }
 
 function isMissing(error: unknown): boolean {
-    return Error.isError(error) && "code" in error && error.code === "ENOENT";
+    return error instanceof Error && "code" in error && error.code === "ENOENT";
 }
 
 function unreadable(copyDir: string, detail: string): UpdateHold[] {
@@ -79,7 +79,7 @@ export async function readDeclaredHolds(copyDir: string): Promise<UpdateHold[]> 
         if (isMissing(error)) {
             return [];
         }
-        return unreadable(copyDir, Error.isError(error) ? error.message : String(error));
+        return unreadable(copyDir, error instanceof Error ? error.message : String(error));
     }
 }
 

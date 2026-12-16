@@ -44,7 +44,7 @@ interface AwaitedReceipt {
     persisted: string; // what persist mode saves for an attempt of the stage
 }
 
-const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 async function openAttempts(
     state: string,

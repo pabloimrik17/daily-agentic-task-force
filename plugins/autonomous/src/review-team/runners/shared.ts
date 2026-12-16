@@ -50,7 +50,7 @@ export function skippedFile(
 }
 
 function messageOf(error: unknown): string {
-    return Error.isError(error) ? error.message : String(error);
+    return error instanceof Error ? error.message : String(error);
 }
 
 // Times `decide`, turns a crash into a skip, and validates what it returns with the same parser

@@ -155,7 +155,7 @@ export async function acquireLockAt(
     try {
         return await acquire(file, pid, now, holder);
     } catch (error) {
-        const message = Error.isError(error) ? error.message : String(error);
+        const message = error instanceof Error ? error.message : String(error);
         return { ok: false, error: `cannot take ${file}: ${message}` };
     }
 }

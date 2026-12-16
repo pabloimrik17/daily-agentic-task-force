@@ -60,7 +60,10 @@ function setMapping(
 // would also replace a file the process cannot write, so that is refused first.
 function replaceFile(path: string, text: string): void {
     accessSync(path, constants.W_OK);
-    const temporary = join(dirname(path), `.${basename(path)}.${randomBytes(6).toHex()}.tmp`);
+    const temporary = join(
+        dirname(path),
+        `.${basename(path)}.${randomBytes(6).toString("hex")}.tmp`,
+    );
     try {
         writeFileSync(temporary, text, { mode: statSync(path).mode & 0o777 });
         renameSync(temporary, path);
