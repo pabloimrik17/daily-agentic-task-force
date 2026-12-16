@@ -18,7 +18,7 @@ import {
 import type { RunnerResult } from "../inputs/sheet-gws.ts";
 import type { RunMode } from "../domain.ts";
 import { browserSteps } from "./browser.ts";
-import { UsageError, type StepContext } from "./types.ts";
+import { UsageError, type Step, type StepContext } from "./types.ts";
 import { watchlistSteps } from "./watchlist.ts";
 
 const FIXTURES = join(import.meta.dirname, "fixtures", "watchlist");
@@ -130,13 +130,16 @@ const action = (kind: string): Record<string, unknown> => ({
     data: { done: true },
 });
 
-const call = async (ctx: StepContext, step: string, ...args: string[]) => {
-    const entry = watchlistSteps[step] ?? browserSteps[step];
+function stepNamed(name: string): Step {
+    const entry = watchlistSteps[name] ?? browserSteps[name];
     if (entry === undefined) {
-        throw new Error(`no step ${step}`);
+        throw new Error(`no step ${name}`);
     }
-    return entry.step(ctx, args);
-};
+    return entry.step;
+}
+
+const call = async (ctx: StepContext, step: string, ...args: string[]) =>
+    stepNamed(step)(ctx, args);
 
 const stateOf = (): Record<string, unknown> =>
     JSON.parse(readFileSync(planPath(stateDir, runId), "utf8")) as Record<string, unknown>;
@@ -627,7 +630,9 @@ describe("action watchlist-row-menu", () => {
     it("keeps a malformed row a usage error", async () => {
         const ctx = open();
         await planAdditions(ctx, ["ACME", "HOOL", "CRUX", "GLBX"]);
-        await expect(call(ctx, "action", "watchlist-row-menu", "0")).rejects.toThrow(UsageError);
+        await expect(stepNamed("action")(ctx, ["watchlist-row-menu", "0"])).rejects.toThrow(
+            UsageError,
+        );
     });
 });
 

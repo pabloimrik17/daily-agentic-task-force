@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CONFIG_SCHEMA, type IbkrRead } from "../domain.ts";
 import { beginRun, ibkrConfirmedPath, stagedPath, warningsPath } from "../state.ts";
 import { ibkrSteps } from "./ibkr.ts";
-import { UsageError, type StepContext, type StepOutput } from "./types.ts";
+import { UsageError, type Step, type StepContext, type StepOutput } from "./types.ts";
 
 const FIXTURES = join(import.meta.dirname, "fixtures", "phase1");
 const fixtureText = (name: string): string => readFileSync(join(FIXTURES, name), "utf8");
@@ -45,13 +45,16 @@ const ctx = (stdin?: string): StepContext => ({
     ...(stdin !== undefined && { stdin }),
 });
 
-async function step(name: string, context: StepContext, args: string[] = []): Promise<StepOutput> {
+function stepNamed(name: string): Step {
     const entry = ibkrSteps[name];
     if (entry === undefined) {
         throw new Error(`no step ${name}`);
     }
-    return entry.step(context, args);
+    return entry.step;
 }
+
+const step = async (name: string, context: StepContext, args: string[] = []): Promise<StepOutput> =>
+    stepNamed(name)(context, args);
 
 const warnings = (): unknown => JSON.parse(readFileSync(warningsPath(stateDir, runId), "utf8"));
 
@@ -152,7 +155,7 @@ describe("ibkr-screenshots-stage", () => {
     });
 
     it("takes no arguments", async () => {
-        await expect(step("ibkr-screenshots-stage", ctx("{}"), ["extra"])).rejects.toThrow(
+        await expect(stepNamed("ibkr-screenshots-stage")(ctx("{}"), ["extra"])).rejects.toThrow(
             UsageError,
         );
     });
