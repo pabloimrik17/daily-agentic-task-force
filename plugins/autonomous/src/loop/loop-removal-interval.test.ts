@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
-import type { UpdateCheck } from "../update/types.ts";
 import { runLoop, type LoopIo, type LoopUpdate } from "./loop.ts";
 import { afterStart, NOW, report, RUNNING } from "./test-fixtures.ts";
 
@@ -69,11 +68,6 @@ function ticking(iterations: number, checks: LoopUpdate[], overrides: Partial<Lo
     };
     return { dir, io, started };
 }
-
-const ran = (check: UpdateCheck): LoopUpdate => ({ ran: true, check });
-
-// eslint-disable-next-line @typescript-eslint/no-meaningless-void-operator -- marks the spare helper as used; its fix leaves a bare expression
-void ran;
 
 describe("runLoop with an interval longer than a day", () => {
     it("starts no iteration after Claude Code removes its files (14 days after the mark)", async () => {

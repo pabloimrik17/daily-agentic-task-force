@@ -179,7 +179,7 @@ function stringsOf(value: unknown): string[] {
 // The home directory, not a longer name that starts with it.
 function holdsHome(text: string, home: string): boolean {
     const root = home.replace(/[/\\]+$/u, "");
-    return root !== "" && new RegExp(`${RegExp.escape(root)}(?![\\w.-])`, "u").test(text);
+    return root !== "" && new RegExp(String.raw`${RegExp.escape(root)}(?![\w.-])`, "u").test(text);
 }
 
 // The body without its attachment references, in either form the body writes them: each is

@@ -3164,9 +3164,6 @@
     },
     "unicorn/no-unreadable-new-expression": {
       "count": 1
-    },
-    "unicorn/prefer-string-raw": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/qa-comment/mode.test.ts": {
@@ -4324,11 +4321,6 @@
     },
     "id-length": {
       "count": 4
-    }
-  },
-  "plugins/autonomous/src/runner.ts": {
-    "@typescript-eslint/method-signature-style": {
-      "count": 3
     }
   },
   "plugins/autonomous/src/select/candidates.test.ts": {
@@ -6033,9 +6025,6 @@
     }
   },
   "plugins/autonomous/src/validate.ts": {
-    "unicorn/custom-error-definition": {
-      "count": 1
-    },
     "unicorn/no-computed-property-existence-check": {
       "count": 1
     }
@@ -6384,7 +6373,7 @@
       "count": 3
     },
     "unicorn/custom-error-definition": {
-      "count": 2
+      "count": 1
     },
     "unicorn/no-array-callback-reference": {
       "count": 1
@@ -6695,11 +6684,6 @@
       "count": 1
     }
   },
-  "plugins/stonks/src/steps/types.ts": {
-    "unicorn/custom-error-definition": {
-      "count": 1
-    }
-  },
   "plugins/stonks/src/steps/watchlist.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 3
@@ -6764,9 +6748,6 @@
     }
   },
   "plugins/stonks/src/validate.ts": {
-    "unicorn/custom-error-definition": {
-      "count": 1
-    },
     "unicorn/no-computed-property-existence-check": {
       "count": 1
     }
