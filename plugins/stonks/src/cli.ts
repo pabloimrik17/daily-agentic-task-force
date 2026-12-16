@@ -48,17 +48,18 @@ function readsOf(mode: RunMode, config: StonksConfig): string[] {
     return lines;
 }
 
-const begin: Step = (ctx, args) => {
+// eslint-disable-next-line @typescript-eslint/require-await -- a Step is async; this one only does synchronous work
+const begin: Step = async (ctx, args) => {
     const parsed = parseArgs(args);
     if (!parsed.ok) {
         throw new UsageError(parsed.error);
     }
     const loaded = loadConfig(ctx.env);
     if (!loaded.ok) {
-        return Promise.resolve({
+        return {
             markdown: `Cannot start: ${loaded.error}`,
             directive: { kind: "stop", reason: loaded.error },
-        });
+        };
     }
     const mode: RunMode = parsed.args.only ?? "full";
     const { runId } = beginRun({
@@ -71,12 +72,13 @@ const begin: Step = (ctx, args) => {
         "",
         ...readsOf(mode, loaded.config),
     ].join("\n");
-    return Promise.resolve({ markdown, directive: { kind: "done" } });
+    return { markdown, directive: { kind: "done" } };
 };
 
-const end: Step = (ctx) => {
+// eslint-disable-next-line @typescript-eslint/require-await -- a Step is async; this one only does synchronous work
+const end: Step = async (ctx) => {
     endRun(resolveStateDir(ctx.env));
-    return Promise.resolve({ markdown: "Run closed.", directive: { kind: "done" } });
+    return { markdown: "Run closed.", directive: { kind: "done" } };
 };
 
 const entries = (table: StepTable): [string, StepTable[string]][] => Object.entries(table);

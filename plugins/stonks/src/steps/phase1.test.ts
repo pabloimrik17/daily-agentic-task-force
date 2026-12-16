@@ -69,7 +69,7 @@ afterEach(() => {
 const open = (mode: RunMode = "full", now: Date = T0): string =>
     beginRun({ stateDir, mode, now }).runId;
 
-const sheetOf = (values: unknown) => (): Promise<RunnerResult> =>
+const sheetOf = (values: unknown) => async (): Promise<RunnerResult> =>
     Promise.resolve({ code: 0, stdout: JSON.stringify({ values }), stderr: "" });
 
 function ctx(values: unknown = fixture("values-clean.json"), now: Date = T0): StepContext {
@@ -112,7 +112,7 @@ function captureAll(runId: string, options: { sws?: string; cartera?: string } =
 
 const STEPS = { ...phase1Steps, ...ibkrSteps };
 
-function step(name: string, context: StepContext, args: string[] = []): Promise<StepOutput> {
+async function step(name: string, context: StepContext, args: string[] = []): Promise<StepOutput> {
     const entry = STEPS[name];
     if (entry === undefined) {
         throw new Error(`no step ${name}`);
@@ -237,7 +237,7 @@ describe("phase1, stop conditions", () => {
         captureAll(runId);
         const context: StepContext = {
             ...ctx(),
-            sheetRunner: () =>
+            sheetRunner: async () =>
                 Promise.resolve({ code: 1, stdout: "", stderr: "error[auth]: 401 unauthorized" }),
         };
         const out = await step("phase1", context);
@@ -604,7 +604,7 @@ describe("sigue", () => {
         let reads = 0;
         const fixed: StepContext = {
             ...ctx(),
-            sheetRunner: () => {
+            sheetRunner: async () => {
                 reads += 1;
                 return sheetOf(fixture("values-clean.json"))();
             },

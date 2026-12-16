@@ -64,7 +64,7 @@ function open(mode: RunMode = "full", values: unknown = fixture("values.json")) 
     const ctx: StepContext = {
         env: { STONKS_CONFIG: configPath, STONKS_STATE_DIR: stateDir },
         now: () => NOW,
-        sheetRunner: () => Promise.resolve(result),
+        sheetRunner: async () => Promise.resolve(result),
     };
     return ctx;
 }
@@ -130,7 +130,7 @@ const action = (kind: string): Record<string, unknown> => ({
     data: { done: true },
 });
 
-const call = (ctx: StepContext, step: string, ...args: string[]) => {
+const call = async (ctx: StepContext, step: string, ...args: string[]) => {
     const entry = watchlistSteps[step] ?? browserSteps[step];
     if (entry === undefined) {
         throw new Error(`no step ${step}`);
@@ -627,7 +627,7 @@ describe("action watchlist-row-menu", () => {
     it("keeps a malformed row a usage error", async () => {
         const ctx = open();
         await planAdditions(ctx, ["ACME", "HOOL", "CRUX", "GLBX"]);
-        expect(() => call(ctx, "action", "watchlist-row-menu", "0")).toThrow(UsageError);
+        await expect(call(ctx, "action", "watchlist-row-menu", "0")).rejects.toThrow(UsageError);
     });
 });
 

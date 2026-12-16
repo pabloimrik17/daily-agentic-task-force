@@ -714,7 +714,7 @@ const finalStep = (ctx: StepContext): StepOutput => {
 /** A synchronous step as a `Step`: a throw becomes a rejection, as in an async one. */
 const lift =
     (step: (ctx: StepContext, args: readonly string[]) => StepOutput): Step =>
-    (ctx, args) =>
+    async (ctx, args) =>
         Promise.try(() => step(ctx, args));
 
 export const watchlistSteps: StepTable = {

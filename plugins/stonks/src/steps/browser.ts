@@ -20,31 +20,31 @@ function printed(result: SourceResult): StepOutput {
     };
 }
 
-const collector: Step = (ctx, args) => {
+// eslint-disable-next-line @typescript-eslint/require-await -- a Step is async; this one only does synchronous work
+const collector: Step = async (ctx, args) => {
     const [name] = args;
     if (name === undefined || args.length !== 1) {
         throw new UsageError("collector takes one collector name");
     }
     const opened = openRun(ctx);
-    return Promise.resolve(
-        opened.ok ? printed(collectorSource(name, opened.scope.run.runId)) : opened.output,
-    );
+    return opened.ok ? printed(collectorSource(name, opened.scope.run.runId)) : opened.output;
 };
 
-const action: Step = (ctx, args) => {
+// eslint-disable-next-line @typescript-eslint/require-await -- a Step is async; this one only does synchronous work
+const action: Step = async (ctx, args) => {
     const [name, ...rest] = args;
     if (name === undefined) {
         throw new UsageError("action takes an action name and its arguments");
     }
     const opened = openRun(ctx);
     if (!opened.ok) {
-        return Promise.resolve(opened.output);
+        return opened.output;
     }
     const source = actionSource(name, opened.scope.run.runId, rest);
     // A malformed row stays a usage error; a well-formed one must be the planned removal's.
     const refused =
         source.ok && name === "watchlist-row-menu" ? rowMenuRefusal(opened.scope, rest) : null;
-    return Promise.resolve(refused ?? printed(source));
+    return refused ?? printed(source);
 };
 
 export const browserSteps: StepTable = {

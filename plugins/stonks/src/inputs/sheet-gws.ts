@@ -50,7 +50,7 @@ export function buildArgs(location: SheetLocation): string[] {
     return ["gws", "sheets", "spreadsheets", "values", "get", "--params", JSON.stringify(params)];
 }
 
-const defaultRunner: Runner = (argv) =>
+const defaultRunner: Runner = async (argv) =>
     new Promise((resolve) => {
         const [command = "", ...args] = argv;
         let stdout = "";

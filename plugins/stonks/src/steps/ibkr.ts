@@ -29,25 +29,27 @@ function toolsMarkdown(names: readonly string[], warnings: string[]): string {
     return `${warnings.map((warning) => `WARNING: ${warning}`).join("\n")}\n\n${next}`;
 }
 
-const ibkrTools: Step = (ctx, args) => {
+// eslint-disable-next-line @typescript-eslint/require-await -- a Step is async; this one only does synchronous work
+const ibkrTools: Step = async (ctx, args) => {
     const opened = openRun(ctx);
     if (!opened.ok) {
-        return Promise.resolve(opened.output);
+        return opened.output;
     }
     const { stateDir, run } = opened.scope;
     const warnings = ibkrToolWarnings(args);
     writePrivate(warningsPath(stateDir, run.runId), `${JSON.stringify(warnings)}\n`);
-    return Promise.resolve({
+    return {
         markdown: toolsMarkdown(args, warnings),
         directive: { kind: "done" },
-    });
+    };
 };
 
-const stage: Step = (ctx, args) => {
+// eslint-disable-next-line @typescript-eslint/require-await -- a Step is async; this one only does synchronous work
+const stage: Step = async (ctx, args) => {
     noArgs("ibkr-screenshots-stage", args);
     const opened = openRun(ctx);
     if (!opened.ok) {
-        return Promise.resolve(opened.output);
+        return opened.output;
     }
     const path = stagedPath(opened.scope.stateDir, opened.scope.run.runId);
     // A table that fails to stage must not leave an older one to confirm.
@@ -58,33 +60,32 @@ const stage: Step = (ctx, args) => {
             markdown: `The screenshots table was not staged: ${result.message}`,
             directive: { kind: "ibkr-fallback" },
         };
-        return Promise.resolve(output);
+        return output;
     }
     writePrivate(path, `${JSON.stringify(result.read, null, 2)}\n`);
-    return Promise.resolve({
+    return {
         markdown: `${result.markdown}\n\nConfirm this table to continue, or send corrected screenshots.`,
         directive: { kind: "done" },
-    });
+    };
 };
 
-const confirm: Step = (ctx, args) => {
+// eslint-disable-next-line @typescript-eslint/require-await -- a Step is async; this one only does synchronous work
+const confirm: Step = async (ctx, args) => {
     noArgs("ibkr-screenshots-confirm", args);
     const opened = openRun(ctx);
     if (!opened.ok) {
-        return Promise.resolve(opened.output);
+        return opened.output;
     }
     const { stateDir, run } = opened.scope;
     const staged = stagedPath(stateDir, run.runId);
     if (!existsSync(staged)) {
-        return Promise.resolve(
-            stop("no IBKR table is staged in this run; run `ibkr-screenshots-stage` first"),
-        );
+        return stop("no IBKR table is staged in this run; run `ibkr-screenshots-stage` first");
     }
     renameSync(staged, ibkrConfirmedPath(stateDir, run.runId));
-    return Promise.resolve({
+    return {
         markdown: "IBKR table confirmed; run `phase1`.",
         directive: { kind: "done" },
-    });
+    };
 };
 
 export const ibkrSteps: StepTable = {

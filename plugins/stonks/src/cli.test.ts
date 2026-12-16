@@ -194,7 +194,7 @@ describe("phase1 through the CLI", () => {
         const sheet: RunnerResult = { code: 0, stdout: JSON.stringify({ values }), stderr: "" };
         const result = await run(["phase1"], {
             ...ctx(),
-            sheetRunner: () => Promise.resolve(sheet),
+            sheetRunner: async () => Promise.resolve(sheet),
         });
         expect(result.code).toBe(0);
         expect(result.stdout.startsWith("# Stonks · phase 1")).toBe(true);

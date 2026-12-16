@@ -334,7 +334,7 @@ function mirrorToggle($: EngineInterface, ui: Ui, s: PaneSection, isCollapsed: b
         key: `toggle:${s.mirror}`,
         hotkey: MIRROR_HOTKEY[s.mirror],
         label: `${isCollapsed ? "▸" : "▾"} ${MIRROR_TITLE[s.mirror]} (${s.findings.length})`,
-        onPress: () => toggleMirror($, s.mirror),
+        onPress: async () => toggleMirror($, s.mirror),
     });
 }
 
@@ -454,7 +454,7 @@ function tickButton(
         plain: true,
         ...(index < 26 && { hotkey: String.fromCharCode(97 + index) }),
         label: `${ticks[item.key] === true ? "[x]" : "[ ]"} ${item.label}`,
-        onPress: () => toggleTick($, item.key),
+        onPress: async () => toggleTick($, item.key),
     });
 }
 

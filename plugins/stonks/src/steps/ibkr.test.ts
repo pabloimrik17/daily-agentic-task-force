@@ -45,7 +45,7 @@ const ctx = (stdin?: string): StepContext => ({
     ...(stdin !== undefined && { stdin }),
 });
 
-function step(name: string, context: StepContext, args: string[] = []): Promise<StepOutput> {
+async function step(name: string, context: StepContext, args: string[] = []): Promise<StepOutput> {
     const entry = ibkrSteps[name];
     if (entry === undefined) {
         throw new Error(`no step ${name}`);
@@ -151,8 +151,10 @@ describe("ibkr-screenshots-stage", () => {
         expect((await step("ibkr-screenshots-confirm", ctx())).directive.kind).toBe("stop");
     });
 
-    it("takes no arguments", () => {
-        expect(() => step("ibkr-screenshots-stage", ctx("{}"), ["extra"])).toThrow(UsageError);
+    it("takes no arguments", async () => {
+        await expect(step("ibkr-screenshots-stage", ctx("{}"), ["extra"])).rejects.toThrow(
+            UsageError,
+        );
     });
 });
 
