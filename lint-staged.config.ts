@@ -29,8 +29,7 @@ function quoted(filename: string): string {
 /** `command` with the matching staged files appended as absolute paths (never read as options), or no task when none match. */
 function forStaged(pattern: RegExp, command: string, filenames: readonly string[]): string[] {
     const matched = filenames.filter((filename) => pattern.test(toRelativePath(filename)));
-    if (matched.length === 0) return [];
-    return [`${command} ${matched.map(quoted).join(" ")}`];
+    return matched.length === 0 ? [] : [`${command} ${matched.map(quoted).join(" ")}`];
 }
 
 /** `command` once, without file arguments, when any staged file matches. */
