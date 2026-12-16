@@ -2,7 +2,7 @@ import { defineConfig } from "lint-staged/config";
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-const ESLINT_FILES = /\.(?:ts|ya?ml)$/;
+const ESLINT_FILES = /\.(?:[cm]?ts|tsx|ya?ml)$/;
 const MARKDOWN_FILES = /\.(?:md|markdown)$/;
 const FALLOW_FILES = /\.(?:ts|js|cjs|mjs|json|jsonc|md)$/;
 const RENOVATE_FILES = /(?:^|\/)renovate\.json$/;

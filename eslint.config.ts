@@ -363,6 +363,14 @@ export default defineConfig(
     },
     {
         files: [
+            `{packages,apps}/*/{index,client,server,testing,react,node,browser}.${CODE}`,
+            `{packages,apps}/*/src/{index,client,server,testing,react,node,browser}.${CODE}`,
+            `**/src/app/**/*.${CODE}`,
+        ],
+        rules: { "unicorn/no-barrel-files": "off" },
+    },
+    {
+        files: [
             "plugins/autonomous/src/review-team/subject.ts",
             "plugins/autonomous/src/state-mapping/save.ts",
             "plugins/stonks/src/capture.test.ts",
