@@ -90,7 +90,7 @@ export function beginRun(options: { stateDir: string; mode: RunMode; now: Date }
     const { stateDir, mode, now } = options;
     ensureDir(stateDir);
     rmSync(runsDir(stateDir), { recursive: true, force: true });
-    const runId = `${compactUtc(now)}-${randomBytes(3).toHex()}`;
+    const runId = `${compactUtc(now)}-${randomBytes(3).toString("hex")}`;
     const dir = runDir(stateDir, runId);
     ensureDir(dir);
     const active: ActiveRun = { runId, startedAt: now.toISOString(), mode };
