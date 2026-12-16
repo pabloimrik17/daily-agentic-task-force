@@ -108,6 +108,7 @@ describe("parseConfig", () => {
 
     it("rejects a non-https URL", () => {
         const input = valid();
+        // eslint-disable-next-line unicorn/prefer-https -- the test feeds an http URL to check that it is rejected
         input.swsPortfolio = { url: "http://example.com/portfolio/1" };
         failsAt(parse(input), "$.swsPortfolio.url");
     });
