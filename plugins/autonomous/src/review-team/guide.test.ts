@@ -14,7 +14,7 @@ let dir: string;
 let plan: Plan;
 let calls: string[][];
 
-const git: Exec = (args) => isolatedGit(["-C", repository, ...args]);
+const git: Exec = async (args) => isolatedGit(["-C", repository, ...args]);
 
 async function revParse(ref: string): Promise<string> {
     const result = await git(["rev-parse", ref]);
@@ -26,7 +26,7 @@ async function revParse(ref: string): Promise<string> {
 
 // A `plannotator` that answers `result`, logging each call and, on success, writing the page.
 function fakePlannotator(result: ExecResult = { ok: true, stdout: "Exported\n" }): Exec {
-    return (args) => {
+    return async (args) => {
         calls.push(args);
         const out = args[args.indexOf("--out") + 1];
         if (result.ok && out !== undefined) {
@@ -65,8 +65,10 @@ function planWith(team: ReviewerId[], guide: Plan["guide"] = { available: true }
     };
 }
 
-const validate = (subject: Plan = planWith(["walkthrough"]), plannotator = fakePlannotator()) =>
-    validateGuide(dir, subject, { git, plannotator });
+const validate = async (
+    subject: Plan = planWith(["walkthrough"]),
+    plannotator = fakePlannotator(),
+) => validateGuide(dir, subject, { git, plannotator });
 
 // A repository whose `feature/work` adds `src/a.ts` and `src/b.ts` to `main`.
 beforeEach(async () => {

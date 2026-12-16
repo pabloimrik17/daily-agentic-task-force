@@ -187,6 +187,6 @@ async function review(ctx: RunContext): Promise<Verdict> {
     return result.ok ? verdictOfOutput(result.stdout) : verdictOfFailure(result);
 }
 
-export function runCoderabbit(ctx: RunContext): Promise<ReviewerFile> {
-    return runTimed(ctx, "coderabbit", () => review(ctx));
+export async function runCoderabbit(ctx: RunContext): Promise<ReviewerFile> {
+    return runTimed(ctx, "coderabbit", async () => review(ctx));
 }

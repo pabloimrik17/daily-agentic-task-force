@@ -110,7 +110,7 @@ export function beadsWorkReader(exec: Exec, config: BeadsConfig): WorkReader {
         },
         // Closed children are not in the listing, so every status is listed; the open children
         // come from the same response, so a child reopened since the listing is not missed.
-        detail: (task) =>
+        detail: async (task) =>
             runJson(
                 exec,
                 `bd list --parent ${task.id} --all --json`,

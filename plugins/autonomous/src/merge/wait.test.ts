@@ -69,7 +69,7 @@ async function setup(options: Setup = {}) {
         pullRequests: fakePullRequests(calls, options.facts ?? { any: MERGED }),
         git:
             options.git ??
-            ((args) => {
+            (async (args) => {
                 calls.push(`git ${args.join(" ")}`);
                 return Promise.resolve({ ok: true, stdout: "" });
             }),
@@ -127,7 +127,7 @@ describe("mergeCheck: a task asked later waits", () => {
             intervalMinutes: 10,
             apply: false,
             pullRequests: fakePullRequests([], { any: null }),
-            git: () => Promise.reject(new Error("no git expected")),
+            git: async () => Promise.reject(new Error("no git expected")),
             tracker: () => closingTrackers([], TASK.id, []).linear,
         });
 
@@ -190,7 +190,7 @@ describe("mergeCheck: a pull request merged by hand finishes the task", () => {
             intervalMinutes: 10,
             apply: false,
             pullRequests: fakePullRequests(calls, { any: MERGED }),
-            git: () => Promise.reject(new Error("no git expected")),
+            git: async () => Promise.reject(new Error("no git expected")),
             tracker: () => closingTrackers([], TASK.id, []).linear,
         });
 
@@ -222,13 +222,13 @@ describe("mergeCheck: a pull request merged by hand finishes the task", () => {
             intervalMinutes: 10,
             apply: true,
             pullRequests: fakePullRequests(calls, { any: MERGED }),
-            git: (args) => {
+            git: async (args) => {
                 gitCalls.push(args.join(" "));
                 return Promise.reject(new Error("no git expected"));
             },
             tracker: () => ({
                 ...failing.linear,
-                closeTask: () =>
+                closeTask: async () =>
                     Promise.resolve({ ok: false, error: "linear issue update: offline" }),
             }),
         });
@@ -260,7 +260,7 @@ describe("mergeCheck: a pull request merged by hand finishes the task", () => {
     it("A workspace with changes is kept and reported", async () => {
         const path = mkdtempSync(join(tmpdir(), "merge-wait-workspace-"));
         kept.push(path);
-        const git: Exec = (args) =>
+        const git: Exec = async (args) =>
             Promise.resolve({ ok: true, stdout: args.includes("status") ? " M file.ts\n" : "" });
         const { verdict } = await verdictOf({ apply: true, path, git });
 
@@ -276,7 +276,7 @@ describe("mergeCheck: a pull request merged by hand finishes the task", () => {
         const parent = join(root, "locked");
         const path = join(parent, "workspace");
         mkdirSync(path, { recursive: true });
-        const git: Exec = () =>
+        const git: Exec = async () =>
             Promise.resolve({
                 ok: false,
                 error: `git: cannot change to '${path}': Permission denied`,
@@ -319,7 +319,8 @@ describe("a label removal that fails after the close", () => {
         const closing = closingTrackers(calls, TASK.id, ["personal", "ready-to-merge"]);
         const tracker = {
             ...closing.linear,
-            removeLabel: () => Promise.resolve({ ok: false as const, error: "linear: offline" }),
+            removeLabel: async () =>
+                Promise.resolve({ ok: false as const, error: "linear: offline" }),
         };
         const check = mergeCheck({
             state,
@@ -329,7 +330,7 @@ describe("a label removal that fails after the close", () => {
             intervalMinutes: 10,
             apply: true,
             pullRequests: fakePullRequests(calls, { any: MERGED }),
-            git: () => Promise.reject(new Error("no git expected")),
+            git: async () => Promise.reject(new Error("no git expected")),
             tracker: () => tracker,
         });
 

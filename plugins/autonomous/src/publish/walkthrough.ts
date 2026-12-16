@@ -259,7 +259,9 @@ function paths(attemptDir: string): { guide: string; patch: string; rendering: s
 }
 
 async function removeFiles(attemptDir: string): Promise<void> {
-    await Promise.all(Object.values(paths(attemptDir)).map((file) => rm(file, { force: true })));
+    await Promise.all(
+        Object.values(paths(attemptDir)).map(async (file) => rm(file, { force: true })),
+    );
 }
 
 async function written(
@@ -274,7 +276,8 @@ async function written(
     const changed = input.files.map((file) => file.path);
     const checked = await checkGuide(
         files,
-        () => Promise.resolve({ ok: true, value: changed }),
+        // eslint-disable-next-line @typescript-eslint/require-await -- checkGuide takes an async reader; the files are already in memory
+        async () => ({ ok: true, value: changed }),
         plannotator,
     );
     if (!checked.ok) {

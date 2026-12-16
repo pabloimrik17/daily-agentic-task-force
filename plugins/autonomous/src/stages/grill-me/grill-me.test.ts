@@ -106,7 +106,7 @@ beforeEach(() => {
 
 afterEach(async () => {
     await Promise.all(
-        [home, state, root, worktree].map((dir) => rm(dir, { recursive: true, force: true })),
+        [home, state, root, worktree].map(async (dir) => rm(dir, { recursive: true, force: true })),
     );
 });
 
@@ -307,7 +307,7 @@ describe("grill-me prerequisites", () => {
             ...readers,
             context: {
                 ...readers.context,
-                read: () =>
+                read: async () =>
                     Promise.resolve({ ok: false as const, error: "linear failed: comments" }),
             },
         };
@@ -327,7 +327,7 @@ describe("grill-me prerequisites", () => {
         install({ "engineering/grill-with-docs": GRILL_BODY });
         const base = stageEnv({ tool: "claude", home });
         let reads = 0;
-        const git = () => {
+        const git = async () => {
             reads += 1;
             return Promise.reject(new Error("a missing skill reads no git"));
         };
@@ -339,7 +339,7 @@ describe("grill-me prerequisites", () => {
                 git,
                 context: {
                     ...base.readers.context,
-                    read: (...args) => {
+                    read: async (...args) => {
                         reads += 1;
                         return base.readers.context.read(...args);
                     },
@@ -650,7 +650,7 @@ describe("launch: a grill-me unit", () => {
     });
 
     function answering(title: string): Exec {
-        return () =>
+        return async () =>
             Promise.resolve({
                 ok: true,
                 stdout: JSON.stringify({
@@ -696,15 +696,16 @@ describe("launch: a grill-me unit", () => {
         const specs: SessionSpec[] = [];
         const sessions = fakeSessions({
             calls,
-            placement: () => Promise.resolve({ ok: true, value: "Dotfiles" }),
-            create: (spec) => {
+            placement: async () => Promise.resolve({ ok: true, value: "Dotfiles" }),
+            create: async (spec) => {
                 specs.push(spec);
                 return Promise.resolve({ ok: true, value: { id: SESSION, group: "Dotfiles" } });
             },
-            start: () => Promise.resolve({ ok: true, value: undefined }),
+            start: async () => Promise.resolve({ ok: true, value: undefined }),
         });
         const workspace = fakeWorkspace({
-            prepare: () => Promise.resolve({ ok: true, value: { path: worktree, created: true } }),
+            prepare: async () =>
+                Promise.resolve({ ok: true, value: { path: worktree, created: true } }),
         });
         const tracked = trackers(calls, { linear: [TASK] });
         const base = selectContext({

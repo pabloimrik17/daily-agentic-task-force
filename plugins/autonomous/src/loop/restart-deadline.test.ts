@@ -58,7 +58,7 @@ describe("restartLoop deadline", () => {
         const io: RestartIo = {
             state: dir,
             now: clock.now,
-            wait: (ms) => {
+            wait: async (ms) => {
                 clock.advance(ms);
                 return Promise.resolve();
             },
@@ -73,7 +73,7 @@ describe("restartLoop deadline", () => {
                 parallel: undefined,
                 interval: undefined,
             },
-            updateCheck: () => {
+            updateCheck: async () => {
                 clock.advance(CHECK_MS);
                 return Promise.resolve(updateResult("current"));
             },
@@ -113,7 +113,7 @@ async function lateRestart(
     const io: RestartIo = {
         state: dir,
         now: clock.now,
-        wait: (ms) => {
+        wait: async (ms) => {
             clock.advance(ms);
             if (clock.elapsed() >= endsAt) {
                 rmSync(lock, { force: true });
@@ -124,7 +124,7 @@ async function lateRestart(
         stderr: () => undefined,
         signal: () => undefined,
         given: GIVEN,
-        updateCheck: () => Promise.resolve(first),
+        updateCheck: async () => Promise.resolve(first),
         ...rest,
     };
     return { code: await restartLoop(io), out, recorded, clock };
@@ -138,7 +138,7 @@ describe("restartLoop second check within the 9 minutes", () => {
     it("starts the recorded copy without a second check when the loop ends at 8:50", async () => {
         let rechecks = 0;
         const r = await lateRestart(RESTART_WAIT_MS - 10_000, updateResult("skipped"), {
-            recheck: () => {
+            recheck: async () => {
                 rechecks += 1;
                 return Promise.resolve(updateResult("installed"));
             },
@@ -159,7 +159,7 @@ describe("restartLoop second check within the 9 minutes", () => {
             endsAt,
             updateResult("skipped"),
             {
-                recheck: () => {
+                recheck: async () => {
                     rechecks += 1;
                     clock.advance(LONGEST_CHECK_MS);
                     return Promise.resolve(again);
@@ -179,7 +179,7 @@ describe("restartLoop second check within the 9 minutes", () => {
     it("starts the recorded copy when the first check was skipped for another reason and no second is due", async () => {
         const first = updateResult("skipped"); // not an installed copy: the run lock was free
         const r = await lateRestart(RESTART_WAIT_MS - 10_000, first, {
-            recheck: () => Promise.resolve(null),
+            recheck: async () => Promise.resolve(null),
             recheckDue: () => false,
         });
 

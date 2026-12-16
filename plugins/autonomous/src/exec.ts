@@ -56,7 +56,7 @@ export function execCommand(
     timeoutMs = CLI_TIMEOUT_MS,
     options: ExecOptions = {},
 ): Exec {
-    return (args, input) =>
+    return async (args, input) =>
         new Promise((resolve) => {
             // Bun can lose a child's exit notification (oven-sh/bun#41024, #34069). execFile then
             // never calls back, and its own timeout cannot help: it only signals the child and

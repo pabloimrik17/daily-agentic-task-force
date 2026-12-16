@@ -13,7 +13,7 @@ export const READ_BACK_TRIES = `read ${READ_BACK_DELAYS_MS.length + 1} times ove
 export type Wait = (ms: number) => Promise<unknown>;
 
 // The global timer, so tests drive it with vi.useFakeTimers().
-const sleep: Wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep: Wait = async (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // The shape of TrackerResult and Result, so either is accepted and returned.
 type Read<T> = { ok: true; value: T } | { ok: false; error: string };

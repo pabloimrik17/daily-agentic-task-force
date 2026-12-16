@@ -32,7 +32,7 @@ function temporary(): string {
 const unused = (): never => {
     throw new Error("unused");
 };
-const refused = () => Promise.resolve({ ok: false as const, error: "unused" });
+const refused = async () => Promise.resolve({ ok: false as const, error: "unused" });
 
 function restartDependencies(
     overrides: Pick<MainDependencies, "claude" | "copyDir" | "env" | "signalLoop">,
@@ -59,7 +59,7 @@ function restartDependencies(
         plannotatorIn: () => refused,
         stdout: (t) => out.push(t),
         stderr: (t) => err.push(t),
-        wait: () => Promise.resolve(),
+        wait: async () => Promise.resolve(),
         stopSignal: () => new AbortController().signal,
         ...overrides,
     };

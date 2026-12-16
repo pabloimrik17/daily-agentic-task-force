@@ -52,8 +52,9 @@ vi.mock("../plugin-skill.ts", async (importOriginal) => {
     const actual = await importOriginal<typeof import("../plugin-skill.ts")>();
     return {
         ...actual,
-        loadPluginSkill: (...[name, root, options]: Parameters<typeof actual.loadPluginSkill>) =>
-            actual.loadPluginSkill(name, fakes.skillRoot ?? root, options),
+        loadPluginSkill: async (
+            ...[name, root, options]: Parameters<typeof actual.loadPluginSkill>
+        ) => actual.loadPluginSkill(name, fakes.skillRoot ?? root, options),
     };
 });
 

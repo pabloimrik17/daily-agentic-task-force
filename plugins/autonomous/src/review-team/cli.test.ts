@@ -131,14 +131,14 @@ function harness(options: Options = {}): Harness {
     const collected: Harness["collected"] = [];
     const contexts: RunContext[] = [];
     const git = gitAnswers(options.numstat ?? SMALL, options.failingGit, options.head);
-    const runner: Runner = (ctx) => {
+    const runner: Runner = async (ctx) => {
         contexts.push(ctx);
         return Promise.resolve(options.file ?? reported);
     };
     const dependencies: CliDependencies = {
         exec:
             (command, timeoutMs, { cwd, keepOutputOnExit }) =>
-            (args) => {
+            async (args) => {
                 calls.push({ command, args, timeoutMs, cwd, keepOutputOnExit });
                 const answer =
                     command === "git"
@@ -155,9 +155,9 @@ function harness(options: Options = {}): Harness {
         tmpdir: temporary,
         now: () => new Date("2026-11-22T19:55:01Z"),
         exists: (path) => path === `${ROOT}/package.json`,
-        fallowPlugin: () => Promise.resolve(true),
+        fallowPlugin: async () => Promise.resolve(true),
         briefsDir: BRIEFS_DIR,
-        collect: (dir, collectDependencies) => {
+        collect: async (dir, collectDependencies) => {
             collected.push({ dir, ...collectDependencies });
             return Promise.resolve(options.collected ?? { ok: true, value: report() });
         },

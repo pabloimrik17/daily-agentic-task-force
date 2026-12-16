@@ -16,13 +16,13 @@ const BRANCH = "feature/DOT-199-add-the-obsolescence-check";
 describe("the lagging stage label with an unstaged submodule change and ignore=all", () => {
     const directories = temporaryDirectories("lagging-er2-f3");
 
-    afterEach(() => directories.removeAll());
+    afterEach(async () => directories.removeAll());
 
     function environment(repository: string) {
         const base = stageEnv();
         const pullRequests = {
-            defaultBranch: () => Promise.resolve({ ok: true, value: "main" }),
-            findAny: () => Promise.resolve({ ok: true, value: null }),
+            defaultBranch: async () => Promise.resolve({ ok: true, value: "main" }),
+            findAny: async () => Promise.resolve({ ok: true, value: null }),
         } as unknown as PullRequests;
         return stageEnv({
             repository,

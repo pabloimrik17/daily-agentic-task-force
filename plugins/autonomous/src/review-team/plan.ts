@@ -151,7 +151,7 @@ function availabilityDependencies(dependencies: PlanDeps): AvailabilityDependenc
 // One version call per tool: the five teammates share Claude Code's.
 function versions(checks: AvailabilityDependencies): (tool: string) => Promise<string> {
     const seen = new Map<string, Promise<string>>();
-    return (tool) => {
+    return async (tool) => {
         const version = seen.get(tool) ?? engineVersion(tool, checks);
         seen.set(tool, version);
         return version;

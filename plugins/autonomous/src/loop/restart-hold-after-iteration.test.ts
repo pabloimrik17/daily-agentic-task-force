@@ -38,7 +38,7 @@ function temporary(): string {
 const unused = (): never => {
     throw new Error("unused");
 };
-const refused = () => Promise.resolve({ ok: false as const, error: "unused" });
+const refused = async () => Promise.resolve({ ok: false as const, error: "unused" });
 
 function mainDependencies(
     overrides: Partial<MainDependencies> & Pick<MainDependencies, "claude" | "copyDir" | "env">,
@@ -65,7 +65,7 @@ function mainDependencies(
         plannotatorIn: () => refused,
         stdout: (t) => out.push(t),
         stderr: (t) => err.push(t),
-        wait: () => Promise.resolve(),
+        wait: async () => Promise.resolve(),
         stopSignal: () => new AbortController().signal,
         signalLoop: () => {
             throw new Error("no signal was expected");
@@ -145,7 +145,7 @@ describe("a restart asked while an iteration holds the run lock", () => {
             copyDir: session,
             env: isolatedEnv(stateDir),
             // The iteration ends after a few polls and releases the run lock.
-            wait: () => {
+            wait: async () => {
                 waits += 1;
                 if (waits === 3) {
                     rmSync(runLock, { force: true });
@@ -213,7 +213,7 @@ describe("a restart asked while an iteration holds the run lock", () => {
         );
         const step: Step = {
             id: "fake",
-            run: () =>
+            run: async () =>
                 Promise.resolve({
                     step: "fake",
                     tier: "code",
@@ -232,7 +232,7 @@ describe("a restart asked while an iteration holds the run lock", () => {
             steps: [step],
             stopSignal: () => controller.signal,
             // One iteration, then the loop is asked to stop while it waits.
-            wait: () => {
+            wait: async () => {
                 recorded = JSON.parse(readFileSync(join(stateDir, "loop.args.json"), "utf8"));
                 controller.abort("received SIGTERM");
                 return Promise.resolve();

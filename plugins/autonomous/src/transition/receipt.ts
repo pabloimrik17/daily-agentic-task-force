@@ -102,7 +102,7 @@ export async function exists(file: string): Promise<boolean> {
 // The publish receipt each open attempt of `stage` lacks: none, one whose digest is not its
 // record's, or, with `quiet`, one that is not a quiet round's. A receipt that cannot be read
 // is the error.
-export function unpublishedReasons(
+export async function unpublishedReasons(
     state: string,
     ref: TaskRef,
     stage: TransitionStage,
@@ -122,7 +122,7 @@ export type HeadOf = (pullRequest: number) => Promise<Result<PullRequestState["h
 // Spec wrap-up-stage, "The archive push is reviewed like any other": a quiet round published before
 // the head commit was committed did not read that head, so the transition waits for a later one. A
 // missing, unreadable or not quiet receipt is `unpublishedReasons`'s to report.
-export function quietBeforeHeadReasons(
+export async function quietBeforeHeadReasons(
     state: string,
     ref: TaskRef,
     stage: TransitionStage,
@@ -163,7 +163,7 @@ interface QaAttempt {
 // current `qa.json`'s. With a current one, the record that holds a `failed` scenario, or cannot be
 // read. A wrap-up attempt that wrote no `qa.json` skipped its replay and needs none. Each attempt's
 // receipt is read from its own directory, so another attempt's never counts. A receipt that cannot be read is the error.
-export function uncommentedReasons(
+export async function uncommentedReasons(
     state: string,
     ref: TaskRef,
     stage: QaStage = "qa",

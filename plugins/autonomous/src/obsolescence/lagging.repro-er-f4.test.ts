@@ -16,7 +16,7 @@ const BRANCH = "feature/DOT-179-read-blockers";
 describe("repro er-f4: the lagging check in a single-branch clone", () => {
     const directories = temporaryDirectories("lagging-er-f4");
 
-    afterEach(() => directories.removeAll());
+    afterEach(async () => directories.removeAll());
 
     it("reads the branch of a single-branch clone through a fetched origin/main", async () => {
         const source = repositoryAdding(
@@ -37,8 +37,8 @@ describe("repro er-f4: the lagging check in a single-branch clone", () => {
 
         const base = stageEnv();
         const pullRequests = {
-            defaultBranch: () => Promise.resolve({ ok: true, value: "main" }),
-            findAny: () => Promise.resolve({ ok: true, value: null }),
+            defaultBranch: async () => Promise.resolve({ ok: true, value: "main" }),
+            findAny: async () => Promise.resolve({ ok: true, value: null }),
         } as unknown as PullRequests;
         const env = stageEnv({
             repository: clone,

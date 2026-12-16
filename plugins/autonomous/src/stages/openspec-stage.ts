@@ -463,18 +463,18 @@ const unreadable = (error: string): ReadResult<StageContext> => ({
 
 const claudeOnly =
     (stage: OpenspecStage): Check =>
-    ({ tool }) =>
-        Promise.resolve(
-            tool === "claude"
-                ? NOTHING
-                : failed(`${stage} runs only with claude; sessions.tool is ${tool}`),
-        );
+    // eslint-disable-next-line @typescript-eslint/require-await -- a stage check is async; this one has nothing to await
+    async ({ tool }) =>
+        tool === "claude"
+            ? NOTHING
+            : failed(`${stage} runs only with claude; sessions.tool is ${tool}`);
 
 const oneAutonomy =
     (stage: OpenspecStage): Check =>
-    ({ task }) => {
+    // eslint-disable-next-line @typescript-eslint/require-await -- a stage check is async; this one has nothing to await
+    async ({ task }) => {
         const found = stageAutonomy(task, task.labels, stage);
-        return Promise.resolve(found.ok ? NOTHING : failed(found.error));
+        return found.ok ? NOTHING : failed(found.error);
     };
 
 // The stat errors that say the path is not there, as opposed to not readable.
@@ -529,7 +529,7 @@ const openspecCli: Check = async ({ readers }) => {
     return run.ok ? NOTHING : unreadable(`\`openspec --version\` cannot run: ${run.error}`);
 };
 
-const handoffSkill: Check = ({ home }) => loadSkills(home, SKILLS_PLUGIN, [HANDOFF_SKILL]);
+const handoffSkill: Check = async ({ home }) => loadSkills(home, SKILLS_PLUGIN, [HANDOFF_SKILL]);
 
 const taskContext: Check = async ({ task, readers }) => {
     const read = await readers.context.read(task);
@@ -556,7 +556,7 @@ const openPullRequest =
 // Design D3 of the implementation stage: the change the workspace branch adds, compared with the
 // repository's default branch. It runs in the repository, where the branch the proposal stage
 // pushed is a local ref.
-export const changeCheck: Check = ({ repository, branch, readers }) =>
+export const changeCheck: Check = async ({ repository, branch, readers }) =>
     withDefaultBranch(repository, readers, async (base) => {
         const change = await findBranchChange(readers.git, {
             directory: repository,
@@ -568,7 +568,7 @@ export const changeCheck: Check = ({ repository, branch, readers }) =>
 
 // Only wrap-up archives, so it reads its change as ready to merge's prerequisites do: the one
 // change the branch adds, active or archived, whose unchecked tasks do not refuse the stage.
-export const wrapUpChangeCheck: Check = ({ repository, branch, readers }) =>
+export const wrapUpChangeCheck: Check = async ({ repository, branch, readers }) =>
     withDefaultBranch(repository, readers, async (base) => {
         const change = await readBranchChange(readers.git, {
             directory: repository,

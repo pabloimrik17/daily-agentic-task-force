@@ -123,7 +123,7 @@ const AGENT: { tool: SessionTool; binary: string | null } = { tool: "claude", bi
 
 function fakeExec(handler: (args: string[]) => ExecResult): Exec & { calls: string[][] } {
     const calls: string[][] = [];
-    const exec = (args: string[]) => {
+    const exec = async (args: string[]) => {
         calls.push(args);
         return Promise.resolve(handler(args));
     };
@@ -176,7 +176,7 @@ function fakeClock() {
     return {
         waits,
         now: () => time,
-        sleep: (ms: number) => {
+        sleep: async (ms: number) => {
             waits.push(ms);
             time += ms;
             return Promise.resolve();

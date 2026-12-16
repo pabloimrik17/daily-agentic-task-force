@@ -68,7 +68,7 @@ function parseContext(value: unknown): TaskContext {
 export function beadsContext(exec: Exec, config: BeadsConfig): ContextReader {
     return {
         source: "beads",
-        read: (task) =>
+        read: async (task) =>
             runJson(
                 exec,
                 `bd show ${task.id} --json --include-comments --include-dependents`,

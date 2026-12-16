@@ -180,7 +180,7 @@ async function readBack(moving: Moving, removed: readonly string[]): Promise<str
     const { before, added, wait } = moving;
     const expected = new Set([...before, ...added].filter((label) => !removed.includes(label)));
     const read = await readUntil(
-        () => readLabels(moving),
+        async () => readLabels(moving),
         (labels) => sameLabels(labels, expected),
         wait,
     );

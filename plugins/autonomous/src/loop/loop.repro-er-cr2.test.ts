@@ -25,7 +25,7 @@ it("installs its stop handlers before it records the start line", async () => {
         state: dir,
         json: false,
         now: () => NOW,
-        wait: () => {
+        wait: async () => {
             controller.abort("received SIGTERM");
             return Promise.resolve();
         },
@@ -33,7 +33,7 @@ it("installs its stop handlers before it records the start line", async () => {
             handlersInstalled = true;
             return controller.signal;
         },
-        iterate: () => Promise.resolve(report("wait", [], NOW)),
+        iterate: async () => Promise.resolve(report("wait", [], NOW)),
         render: () => "report",
         intervalMs: () => 600_000,
         formatTime: (date) => date.toISOString().slice(11, 16),
@@ -46,8 +46,8 @@ it("installs its stop handlers before it records the start line", async () => {
         args: [],
         version: RUNNING,
         updateMinutes: () => 0,
-        updateCheck: () => Promise.reject(new Error("no update check is expected")),
-        orphanedAt: () => Promise.resolve(null),
+        updateCheck: async () => Promise.reject(new Error("no update check is expected")),
+        orphanedAt: async () => Promise.resolve(null),
     };
     await runLoop(io);
     expect(atStartLine, "stop handlers installed when the start line was written").toEqual([true]);

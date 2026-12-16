@@ -74,11 +74,11 @@ function fake(
         calls,
         tracker: {
             ...base,
-            readStates: (scope) => {
+            readStates: async (scope) => {
                 calls.push(`${source}:readStates:${scope}`);
                 return Promise.resolve(states);
             },
-            writeState: (taskId, state) => {
+            writeState: async (taskId, state) => {
                 calls.push(`${source}:writeState:${taskId}:${state}`);
                 return Promise.resolve(
                     options.writeError === undefined
@@ -285,7 +285,7 @@ function closable(labels: string[]): Fake {
     const { tracker: base, calls } = dot();
     const comments: string[] = [];
     let closed = false;
-    const close = (call: string) => {
+    const close = async (call: string) => {
         calls.push(call);
         closed = true;
         return Promise.resolve({ ok: true as const, value: undefined });
@@ -296,23 +296,23 @@ function closable(labels: string[]): Fake {
             const read = await base.readTask(id);
             return read.ok ? { ok: true, value: { ...read.value, labels, closed } } : read;
         },
-        addLabel: (id, label) => {
+        addLabel: async (id, label) => {
             calls.push(`linear:addLabel:${id}:${label}`);
             labels = [...labels, label];
             return Promise.resolve({ ok: true, value: undefined });
         },
-        removeLabel: (id, label) => {
+        removeLabel: async (id, label) => {
             calls.push(`linear:removeLabel:${id}:${label}`);
             labels = labels.filter((name) => name !== label);
             return Promise.resolve({ ok: true, value: undefined });
         },
-        readComments: () => Promise.resolve({ ok: true, value: [...comments] }),
-        addComment: (_id, path) => {
+        readComments: async () => Promise.resolve({ ok: true, value: [...comments] }),
+        addComment: async (_id, path) => {
             comments.push(readFileSync(path, "utf8"));
             return Promise.resolve({ ok: true, value: undefined });
         },
-        closeTask: (id) => close(`linear:closeTask:${id}`),
-        cancelTask: (id) => close(`linear:cancelTask:${id}`),
+        closeTask: async (id) => close(`linear:closeTask:${id}`),
+        cancelTask: async (id) => close(`linear:cancelTask:${id}`),
     };
     return { tracker, calls };
 }

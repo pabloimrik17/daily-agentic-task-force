@@ -124,7 +124,7 @@ function answer(id: string, ...values: string[]): Answer {
 }
 
 function waiting(waits: number[]): (ms: number) => Promise<void> {
-    return (ms) => {
+    return async (ms) => {
         waits.push(ms);
         return Promise.resolve();
     };
@@ -146,7 +146,7 @@ async function transitionWaiting(
     return record;
 }
 
-function transition(given: Trackers, id: string, ...values: string[]): Promise<AnswerRecord> {
+async function transition(given: Trackers, id: string, ...values: string[]): Promise<AnswerRecord> {
     return transitionWaiting(given, [], id, ...values);
 }
 
@@ -161,7 +161,7 @@ function failingRemoval(given: Trackers, source: Source, label: string, error: s
         ...given,
         [source]: {
             ...tracker,
-            removeLabel: (id: string, name: string) =>
+            removeLabel: async (id: string, name: string) =>
                 name === label
                     ? Promise.resolve({ ok: false, error })
                     : tracker.removeLabel(id, name),
@@ -209,7 +209,7 @@ function keepingOnRemoval(given: Trackers, source: Source): Trackers {
         ...given,
         [source]: {
             ...given[source],
-            removeLabel: () => Promise.resolve({ ok: true, value: undefined }),
+            removeLabel: async () => Promise.resolve({ ok: true, value: undefined }),
         },
     };
 }
@@ -225,7 +225,7 @@ function unreadableAfterWrite(given: Trackers, source: Source, error: string): T
                 const read = await tracker.readTask(id);
                 return wrote ? { ok: false, error } : read;
             },
-            addLabel: (id: string, label: string) => {
+            addLabel: async (id: string, label: string) => {
                 wrote = true;
                 return tracker.addLabel(id, label);
             },
@@ -2150,7 +2150,7 @@ describe("transition receipt: The transition waits for the persistence receipt",
     describe("leaving proposal", () => {
         const PROPOSAL = attemptId({ source: "linear", id: "DOT-110" }, "proposal", 1);
 
-        const proposing = (overrides: Partial<AttemptRecord> = {}) =>
+        const proposing = async (overrides: Partial<AttemptRecord> = {}) =>
             stateWith({ id: PROPOSAL, stage: "proposal", ...overrides });
 
         const unsaved = (state: string) =>
@@ -2404,7 +2404,7 @@ describe("transition record: An applied transition leaves a record in the open a
         return only;
     }
 
-    const recordIn = (state: string, id = ID) => readTransitioned(attemptDir(state, id));
+    const recordIn = async (state: string, id = ID) => readTransitioned(attemptDir(state, id));
 
     it("Autonomy answered in a grill: the attempt's directory holds the answer and its time", async () => {
         const state = await grilling();
@@ -2615,7 +2615,7 @@ describe("transition record: readTransitioned", () => {
         rmSync(dir, { recursive: true, force: true });
     });
 
-    const given = (text?: string) => {
+    const given = async (text?: string) => {
         dir = temporaryState();
         if (text !== undefined) {
             writeFileSync(transitionedPath(dir), text);
@@ -3544,7 +3544,7 @@ describe("transition receipt: The transition waits for the publish receipt", () 
 });
 
 // A task in external-review whose open attempt published a quiet round, as the stage leaves it.
-function rounding(source: Source, id: string, reviewed: Reviewed = {}, work: Work = {}) {
+async function rounding(source: Source, id: string, reviewed: Reviewed = {}, work: Work = {}) {
     return reviewing(
         source,
         id,
@@ -3557,7 +3557,7 @@ const APPROVE = "transition:linear:DOT-110";
 
 // A task in qa whose open attempt has persisted, published its findings and published its QA
 // comment, as the stage leaves it.
-function inQa(source: Source, id: string, reviewed: Reviewed = {}, work: Work = {}) {
+async function inQa(source: Source, id: string, reviewed: Reviewed = {}, work: Work = {}) {
     return reviewing(source, id, { stage: "qa", ...reviewed }, work);
 }
 
@@ -4640,7 +4640,7 @@ describe("code-review-stage: The code review leaves the pull request a draft", (
     });
 });
 
-function wrapping(source: Source, id: string, reviewed: Reviewed = {}, work: Work = {}) {
+async function wrapping(source: Source, id: string, reviewed: Reviewed = {}, work: Work = {}) {
     const added = `openspec/changes/archive/2026-12-03-${CHANGE}/proposal.md\n`;
     return reviewing(
         source,
@@ -4955,8 +4955,8 @@ function withStates(given: Trackers, calls: string[], writeError?: string): Trac
         ...given,
         linear: {
             ...given.linear,
-            readStates: () => Promise.resolve({ ok: true, value: DOT_STATES }),
-            writeState: (id: string, state: string) => {
+            readStates: async () => Promise.resolve({ ok: true, value: DOT_STATES }),
+            writeState: async (id: string, state: string) => {
                 calls.push(`linear:writeState:${id}:${state}`);
                 return Promise.resolve(
                     writeError === undefined

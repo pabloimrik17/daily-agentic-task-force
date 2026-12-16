@@ -89,7 +89,7 @@ function parseTaskId(id: string): { ok: true; repo: string; number: string } | {
         : { ok: true, repo: repository, number };
 }
 
-function editLabel(
+async function editLabel(
     exec: Exec,
     id: string,
     flag: "--add-label" | "--remove-label",
@@ -97,7 +97,7 @@ function editLabel(
 ): Promise<TrackerResult<void>> {
     const parsedId = parseTaskId(id);
     if (!parsedId.ok) {
-        return Promise.resolve({ ok: false, error: `${id} is not a valid GitHub task id` });
+        return { ok: false, error: `${id} is not a valid GitHub task id` };
     }
     const { repo, number } = parsedId;
     return run(exec, `gh issue edit ${number} --repo ${repo} ${flag} ${label}`, [
@@ -111,7 +111,7 @@ function editLabel(
     ]);
 }
 
-function onIssue<T>(
+async function onIssue<T>(
     id: string,
     act: (repository: string, number: string) => Promise<TrackerResult<T>>,
 ): Promise<TrackerResult<T>> {
@@ -182,13 +182,13 @@ export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
         labelScopes: repos,
         createsLabels: true,
 
-        listTasks: (): Promise<TrackerResult<TrackerTask[]>> =>
+        listTasks: async (): Promise<TrackerResult<TrackerTask[]>> =>
             listIssues(exec, repos, ["--state", "open"]),
 
-        readTask(id: string): Promise<TrackerResult<TrackerTask>> {
+        async readTask(id: string): Promise<TrackerResult<TrackerTask>> {
             const parsedId = parseTaskId(id);
             if (!parsedId.ok) {
-                return Promise.resolve({ ok: false, error: `${id} is not a valid GitHub task id` });
+                return { ok: false, error: `${id} is not a valid GitHub task id` };
             }
             const { repo, number } = parsedId;
             return runJson(
@@ -199,15 +199,15 @@ export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
             );
         },
 
-        addLabel: (id: string, label: string): Promise<TrackerResult<void>> =>
+        addLabel: async (id: string, label: string): Promise<TrackerResult<void>> =>
             editLabel(exec, id, "--add-label", label),
 
-        removeLabel: (id: string, label: string): Promise<TrackerResult<void>> =>
+        removeLabel: async (id: string, label: string): Promise<TrackerResult<void>> =>
             editLabel(exec, id, "--remove-label", label),
 
         // `gh issue close` on a closed issue only says so and exits 0.
-        closeTask: (id: string): Promise<TrackerResult<void>> =>
-            onIssue(id, (repository, number) =>
+        closeTask: async (id: string): Promise<TrackerResult<void>> =>
+            onIssue(id, async (repository, number) =>
                 run(exec, `gh issue close ${number} --repo ${repository} --reason completed`, [
                     "issue",
                     "close",
@@ -220,8 +220,8 @@ export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
             ),
 
         // `gh issue close` on a closed issue only says so and exits 0.
-        cancelTask: (id: string, _reason: string): Promise<TrackerResult<void>> =>
-            onIssue(id, (repository, number) =>
+        cancelTask: async (id: string, _reason: string): Promise<TrackerResult<void>> =>
+            onIssue(id, async (repository, number) =>
                 run(exec, `gh issue close ${number} --repo ${repository} --reason "not planned"`, [
                     "issue",
                     "close",
@@ -233,8 +233,8 @@ export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
                 ]),
             ),
 
-        updateDescription: (id: string, file: string): Promise<TrackerResult<void>> =>
-            onIssue(id, (repository, number) =>
+        updateDescription: async (id: string, file: string): Promise<TrackerResult<void>> =>
+            onIssue(id, async (repository, number) =>
                 run(exec, `gh issue edit ${number} --repo ${repository} --body-file ${file}`, [
                     "issue",
                     "edit",
@@ -246,8 +246,8 @@ export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
                 ]),
             ),
 
-        addComment: (id: string, file: string): Promise<TrackerResult<void>> =>
-            onIssue(id, (repository, number) =>
+        addComment: async (id: string, file: string): Promise<TrackerResult<void>> =>
+            onIssue(id, async (repository, number) =>
                 run(exec, `gh issue comment ${number} --repo ${repository} --body-file ${file}`, [
                     "issue",
                     "comment",
@@ -259,8 +259,8 @@ export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
                 ]),
             ),
 
-        readComments: (id: string): Promise<TrackerResult<string[]>> =>
-            onIssue(id, (repository, number) =>
+        readComments: async (id: string): Promise<TrackerResult<string[]>> =>
+            onIssue(id, async (repository, number) =>
                 runJson(
                     exec,
                     `gh issue view ${number} --repo ${repository} --json comments`,
@@ -299,7 +299,11 @@ export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
             return { ok: true, value: labels };
         },
 
-        createLabel(scope: string, name: string, colour: string): Promise<TrackerResult<void>> {
+        async createLabel(
+            scope: string,
+            name: string,
+            colour: string,
+        ): Promise<TrackerResult<void>> {
             const hex = hexColour(colour);
             return run(exec, `gh label create ${name} --repo ${scope} --color ${hex}`, [
                 "label",
@@ -312,7 +316,7 @@ export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
             ]);
         },
 
-        recolourLabel(label: TrackerLabel, colour: string): Promise<TrackerResult<void>> {
+        async recolourLabel(label: TrackerLabel, colour: string): Promise<TrackerResult<void>> {
             const hex = hexColour(colour);
             return run(exec, `gh label edit ${label.name} --repo ${label.scope} --color ${hex}`, [
                 "label",
@@ -325,16 +329,22 @@ export function githubTracker(exec: Exec, config: GithubConfig): Tracker {
             ]);
         },
 
-        listStateScopes: (): Promise<TrackerResult<string[]>> =>
-            Promise.resolve({ ok: true, value: [] }),
+        // eslint-disable-next-line @typescript-eslint/require-await -- a Tracker method is async; this one answers without calling the tracker
+        listStateScopes: async (): Promise<TrackerResult<string[]>> => ({ ok: true, value: [] }),
 
-        readStates: (): Promise<TrackerResult<TrackerState[]>> =>
-            Promise.resolve({ ok: false, error: GITHUB_NO_STATES }),
+        // eslint-disable-next-line @typescript-eslint/require-await -- a Tracker method is async; this one answers without calling the tracker
+        readStates: async (): Promise<TrackerResult<TrackerState[]>> => ({
+            ok: false,
+            error: GITHUB_NO_STATES,
+        }),
 
-        writeState: (): Promise<TrackerResult<void>> =>
-            Promise.resolve({ ok: false, error: GITHUB_NO_STATES }),
+        // eslint-disable-next-line @typescript-eslint/require-await -- a Tracker method is async; this one answers without calling the tracker
+        writeState: async (): Promise<TrackerResult<void>> => ({
+            ok: false,
+            error: GITHUB_NO_STATES,
+        }),
 
-        readGitAutomation: (): Promise<TrackerResult<string[]>> =>
-            Promise.resolve({ ok: true, value: [] }),
+        // eslint-disable-next-line @typescript-eslint/require-await -- a Tracker method is async; this one answers without calling the tracker
+        readGitAutomation: async (): Promise<TrackerResult<string[]>> => ({ ok: true, value: [] }),
     };
 }

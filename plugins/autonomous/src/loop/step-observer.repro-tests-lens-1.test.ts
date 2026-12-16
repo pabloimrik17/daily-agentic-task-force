@@ -21,12 +21,12 @@ it("rethrows the step's own error when the observer fails to record the end", as
     const failure = new Error("step failed");
     const step: Step = {
         id: "quota-gate",
-        run: () => Promise.reject(failure),
+        run: async () => Promise.reject(failure),
         render: () => "",
     };
     const observer: StepObserver = {
-        started: () => Promise.resolve(),
-        ended: () => Promise.reject(new Error("log write failed")),
+        started: async () => Promise.resolve(),
+        ended: async () => Promise.reject(new Error("log write failed")),
     };
     const base = triageContext({ trackers: trackers([], {}), args: {} });
     const ctx: RunContext = { ...base, results: [], io: { ...base.io, state } };

@@ -202,7 +202,7 @@ function carriedIds(
     };
 }
 
-function reconcile(r: Reconciler, record: AttemptRecord): Promise<Reconciled> {
+async function reconcile(r: Reconciler, record: AttemptRecord): Promise<Reconciled> {
     if (record.state === "pending") {
         return reconcilePending(r, record);
     }
@@ -215,9 +215,7 @@ function reconcile(r: Reconciler, record: AttemptRecord): Promise<Reconciled> {
     if (record.state === "completed" && record.cleanup !== null) {
         return reconcileCleanup(r, record, record.cleanup.error);
     }
-    return Promise.resolve(
-        reported(record, record, { action: "none", detail: retainedReason(record) }),
-    );
+    return reported(record, record, { action: "none", detail: retainedReason(record) });
 }
 
 // A retained record keeps its reason, so a later iteration still reports it.
@@ -543,7 +541,7 @@ async function observeRecorded(
         : { ok: false, failure: failed(record, seen.error) };
 }
 
-function removeUnlessGone({ id, sessions, observed }: Seen): Promise<Result<void>> {
+async function removeUnlessGone({ id, sessions, observed }: Seen): Promise<Result<void>> {
     return observed.state === "gone"
         ? Promise.resolve({ ok: true, value: undefined })
         : sessions.remove(id);
@@ -691,14 +689,14 @@ async function removeMergedWorkspace(
 
 // Written before the session is removed, so a crash after the removal still
 // leaves the pointer; a gone session reports no id and the earlier one stays.
-function saveConversation(
+async function saveConversation(
     r: Reconciler,
     record: AttemptRecord,
     observed: Observed,
 ): Promise<AttemptRecord> {
     const { session } = record;
     if (session === null) {
-        return Promise.resolve(record);
+        return record;
     }
     const agentSessionId = observed.agentSessionId ?? session.agentSessionId;
     return save(r, record, { session: { ...session, agentSessionId } });

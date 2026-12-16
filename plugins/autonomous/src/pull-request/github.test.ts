@@ -1243,7 +1243,7 @@ it.each(["CLEAN", "BLOCKED", "DRAFT", "BEHIND", "DIRTY", "UNSTABLE", "HAS_HOOKS"
 );
 
 it("reads the shipped fixtures of a blocked, a conflicting and a draft pull request", async () => {
-    const read = (fixture: unknown) => scripted(ok(fixture)).port.state(42);
+    const read = async (fixture: unknown) => scripted(ok(fixture)).port.state(42);
     const states = await Promise.all([blockedState, dirtyState, draftState].map(read));
     expect(states.map((r) => r.ok && [r.value.mergeStateStatus, r.value.draft])).toEqual([
         ["BLOCKED", false],

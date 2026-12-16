@@ -17,14 +17,9 @@ import {
 import { opusHighArgs, type Stage } from "../stage.ts";
 import { proposalPrompt, WORKFLOW_KEY } from "./prompt.ts";
 
-const lastDefinition: Check = (env, read) =>
-    Promise.resolve(
-        obsolescenceContext(
-            env,
-            JSON.parse(read[CONTEXT_KEY] ?? "null") as TaskContext,
-            "proposal",
-        ),
-    );
+// eslint-disable-next-line @typescript-eslint/require-await -- a stage check is async; this one has nothing to await
+const lastDefinition: Check = async (env, read) =>
+    obsolescenceContext(env, JSON.parse(read[CONTEXT_KEY] ?? "null") as TaskContext, "proposal");
 
 // No open pull request is fine: the first attempt opens it. The last definition and then the
 // lagging stage label come last.
@@ -35,7 +30,7 @@ const CHECKS: readonly Check[] = [
         pullRequest: "optional",
     }),
     lastDefinition,
-    (env) => laggingLabel(env, "proposal"),
+    async (env) => laggingLabel(env, "proposal"),
 ];
 
 const left = leftStage("proposal");

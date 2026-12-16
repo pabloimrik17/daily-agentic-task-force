@@ -40,10 +40,10 @@ const ANSWERED = new Date("2026-11-29T10:15:00.000Z");
 const ATTEMPT = attemptId(REF, "ready-to-merge", 1);
 const NO_STATE = join(tmpdir(), "autonomous-merge-no-state");
 
-const ok = <T>(value: T): Promise<Result<T>> => Promise.resolve({ ok: true, value });
-const fail = (error: string): Promise<{ ok: false; error: string }> =>
+const ok = async <T>(value: T): Promise<Result<T>> => Promise.resolve({ ok: true, value });
+const fail = async (error: string): Promise<{ ok: false; error: string }> =>
     Promise.resolve({ ok: false, error });
-const noWait = () => Promise.resolve();
+const noWait = async () => Promise.resolve();
 
 interface Task {
     labels?: string[];
@@ -60,7 +60,7 @@ function fakeTracker(calls: string[], given: Task = {}): { trackers: Trackers; n
     const base = trackers([], { linear: [task("linear", REF.id, state.labels)] });
     const tracker: Tracker = {
         ...base.linear,
-        readTask: (id) =>
+        readTask: async (id) =>
             Promise.resolve({
                 ok: true,
                 value: task("linear", id, [...state.labels], {
@@ -68,7 +68,7 @@ function fakeTracker(calls: string[], given: Task = {}): { trackers: Trackers; n
                     closed: state.closed,
                 }),
             }),
-        closeTask: (id) => {
+        closeTask: async (id) => {
             calls.push(`closeTask ${id}`);
             if (state.closeErrors > 0) {
                 state.closeErrors -= 1;
@@ -77,12 +77,12 @@ function fakeTracker(calls: string[], given: Task = {}): { trackers: Trackers; n
             state.closed = true;
             return ok(undefined);
         },
-        addLabel: (id, label) => {
+        addLabel: async (id, label) => {
             calls.push(`addLabel ${id} ${label}`);
             state.labels.push(label);
             return ok(undefined);
         },
-        removeLabel: (id, label) => {
+        removeLabel: async (id, label) => {
             calls.push(`removeLabel ${id} ${label}`);
             state.labels = state.labels.filter((name) => name !== label);
             return ok(undefined);
@@ -116,16 +116,16 @@ function fakeGitHub(
     const comments = [...(given.comments ?? [])];
     const head = given.head ?? HEAD;
     const pullRequests = {
-        defaultBranch: () => ok("main"),
-        findAny: () => ok({ number: NUMBER, url: URL, title: "t", state: lifecycle }),
-        state: () =>
+        defaultBranch: async () => ok("main"),
+        findAny: async () => ok({ number: NUMBER, url: URL, title: "t", state: lifecycle }),
+        state: async () =>
             merged && given.stateErrorAfterMerge !== undefined
                 ? fail(given.stateErrorAfterMerge)
                 : ok(prState({ state: lifecycle, head: { sha: head, committedAt: "" } })),
-        checkRuns: () => ok(given.runs ?? ALL_PASSED),
-        checkSuites: () => ok([]),
-        threads: () => ok(given.threads ?? []),
-        merge: (number: number, { method, head: sha }: { method: string; head: string }) => {
+        checkRuns: async () => ok(given.runs ?? ALL_PASSED),
+        checkSuites: async () => ok([]),
+        threads: async () => ok(given.threads ?? []),
+        merge: async (number: number, { method, head: sha }: { method: string; head: string }) => {
             calls.push(`pr merge ${number} --${method} --match-head-commit ${sha}`);
             if (given.mergeError !== undefined) {
                 return fail(given.mergeError);
@@ -134,8 +134,8 @@ function fakeGitHub(
             lifecycle = given.mergeSetsTo ?? "MERGED";
             return ok(undefined);
         },
-        comments: () => ok([...comments]),
-        comment: (number: number, file: string) => {
+        comments: async () => ok([...comments]),
+        comment: async (number: number, file: string) => {
             calls.push(`pr comment ${number}`);
             if (given.commentError !== undefined) {
                 return fail(given.commentError);
@@ -144,14 +144,14 @@ function fakeGitHub(
             return ok(undefined);
         },
     } as Partial<PullRequests> as PullRequests;
-    const git = (args: string[]): Promise<ExecResult> => {
+    const git = async (args: string[]): Promise<ExecResult> => {
         const [verb] = args.slice(2);
         const stdout = verb === "show" ? (given.tasks ?? "") : (given.added ?? "");
         return Promise.resolve({ ok: true, stdout });
     };
     const tools: GuardTools = {
         git,
-        openspecIn: () => () => Promise.resolve({ ok: false, error: "unused" }),
+        openspecIn: () => async () => Promise.resolve({ ok: false, error: "unused" }),
         pullRequests: () => pullRequests,
         bots: CONFIG.bots,
     };
@@ -207,7 +207,7 @@ async function answering(
     return record;
 }
 
-function transitioning(
+async function transitioning(
     state: string,
     given: { trackers: Trackers; tools: GuardTools },
     from?: "ready-to-merge" | "external-review",

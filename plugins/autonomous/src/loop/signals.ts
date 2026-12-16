@@ -19,7 +19,7 @@ async function delayAll(delayOnce: Delay, ms: number, stop?: AbortSignal): Promi
 // A wait longer than one timer takes is made of several, so no interval is too long.
 export const sleepWith =
     (delayOnce: Delay): Wait =>
-    (ms, stop) =>
+    async (ms, stop) =>
         delayAll(delayOnce, ms, stop).catch((error: unknown) => {
             if (!(stop?.aborted ?? false)) {
                 throw error;

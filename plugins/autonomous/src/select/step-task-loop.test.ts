@@ -81,7 +81,7 @@ async function taskLoop(
     return dir;
 }
 
-function run(tasks: WorkTask[], args: Parameters<typeof selectContext>[0]["args"] = {}) {
+async function run(tasks: WorkTask[], args: Parameters<typeof selectContext>[0]["args"] = {}) {
     const calls: string[] = [];
     return selectStep.run(
         selectContext({ workspace, calls, readers: [locatedReader("linear", tasks, calls)], args }),

@@ -193,7 +193,7 @@ describe("prerequisites that cannot be read", () => {
 
     afterEach(async () => {
         await Promise.all(
-            [state, root, home].map((dir) => rm(dir, { recursive: true, force: true })),
+            [state, root, home].map(async (dir) => rm(dir, { recursive: true, force: true })),
         );
     });
 
@@ -266,7 +266,7 @@ describe("repository prerequisites of a stage", () => {
 
         afterEach(async () => {
             await Promise.all(
-                [state, root].map((dir) => rm(dir, { recursive: true, force: true })),
+                [state, root].map(async (dir) => rm(dir, { recursive: true, force: true })),
             );
         });
 

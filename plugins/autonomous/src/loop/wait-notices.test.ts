@@ -46,7 +46,7 @@ function harness(
     const io: NoticesIo = {
         state: dir,
         now: () => NOW,
-        wait: (ms) => {
+        wait: async (ms) => {
             waits.push(ms);
             onWait(waits.length);
             return Promise.resolve();

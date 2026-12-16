@@ -894,7 +894,7 @@ describe("label triage: the stage follows the autonomy", () => {
 
 // Spec label-contract, "Triage and selection ignore whether a task is a bug".
 describe("label triage: the bug label", () => {
-    const run = (labels: string[], judgement: ReturnType<typeof fakeJudgement>) =>
+    const run = async (labels: string[], judgement: ReturnType<typeof fakeJudgement>) =>
         labelTriageStep.run(
             triageContext({
                 trackers: trackers([], { linear: [task("linear", "DOT-1", labels)] }),
@@ -1603,12 +1603,12 @@ describe("label triage: the state follows a stage it writes", () => {
             ...given,
             linear: {
                 ...given.linear,
-                readStates: () =>
+                readStates: async () =>
                     Promise.resolve({
                         ok: true,
                         value: [{ name: "Todo", finished: false, phase: "unstarted" }],
                     }),
-                writeState: (id: string, state: string) => {
+                writeState: async (id: string, state: string) => {
                     calls.push(`linear:writeState:${id}:${state}`);
                     return Promise.resolve(
                         writeError === undefined
@@ -1620,7 +1620,12 @@ describe("label triage: the state follows a stage it writes", () => {
         };
     }
 
-    const run = (calls: string[], apply: boolean, writeError?: string, addLabelError?: string) =>
+    const run = async (
+        calls: string[],
+        apply: boolean,
+        writeError?: string,
+        addLabelError?: string,
+    ) =>
         labelTriageStep.run(
             triageContext({
                 config: mappingMon(),

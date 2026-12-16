@@ -21,7 +21,7 @@ afterAll(() => {
     }
 });
 
-const ok = <T>(value: T): Promise<TrackerResult<T>> => Promise.resolve({ ok: true, value });
+const ok = async <T>(value: T): Promise<TrackerResult<T>> => Promise.resolve({ ok: true, value });
 
 describe("repro f9: close trusts a closed state read before the comment", () => {
     it("does not report advance for a task that was reopened while the comment was posted", async () => {
@@ -41,24 +41,24 @@ describe("repro f9: close trusts a closed state read before the comment", () => 
         const stored = { closed: true, comments: [] as string[] };
         const tracker: Tracker = {
             ...trackers([], {}).linear,
-            readTask: (taskId) =>
+            readTask: async (taskId) =>
                 ok(
                     task("linear", taskId, ["personal", "HITL", "grill-me"], {
                         title: "t",
                         closed: stored.closed,
                     }),
                 ),
-            readComments: () => ok([...stored.comments]),
-            addComment: () => {
+            readComments: async () => ok([...stored.comments]),
+            addComment: async () => {
                 stored.comments.push(`autonomous · grill-me · ${id} · closed as cancelled\n`);
                 stored.closed = false; // a user reopens the task while the comment is posted
                 return ok(undefined);
             },
-            closeTask: () => {
+            closeTask: async () => {
                 stored.closed = true;
                 return ok(undefined);
             },
-            cancelTask: () => {
+            cancelTask: async () => {
                 stored.closed = true;
                 return ok(undefined);
             },

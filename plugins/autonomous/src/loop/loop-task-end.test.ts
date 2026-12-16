@@ -48,7 +48,7 @@ function harness(
         state: dir,
         json: false,
         now: () => NOW,
-        wait: (ms) => {
+        wait: async (ms) => {
             waits.push(ms);
             if (waits.length >= iterations) {
                 controller.abort("received SIGTERM");
@@ -56,7 +56,7 @@ function harness(
             return Promise.resolve();
         },
         stopSignal: () => controller.signal,
-        iterate: () => Promise.resolve(reports[count++] ?? report("wait")),
+        iterate: async () => Promise.resolve(reports[count++] ?? report("wait")),
         render: (done) => `outcome: ${done.outcome}`,
         intervalMs: () => INTERVAL_MS,
         formatTime,
@@ -65,8 +65,8 @@ function harness(
         args: [],
         version: RUNNING,
         updateMinutes: () => 0,
-        updateCheck: () => Promise.reject(new Error("no update check is expected")),
-        orphanedAt: () => Promise.resolve(null),
+        updateCheck: async () => Promise.reject(new Error("no update check is expected")),
+        orphanedAt: async () => Promise.resolve(null),
         ...overrides,
     };
     return { io, waits, err, controller, iterations: () => count };
@@ -112,7 +112,7 @@ describe("runLoop of a task loop", () => {
         const replaced = new Date(NOW.getTime() - 14 * 24 * 60 * 60_000);
         const h = harness(dir, [last], 9, {
             ended: endsOn(last),
-            orphanedAt: () => Promise.resolve(replaced),
+            orphanedAt: async () => Promise.resolve(replaced),
         });
         expect(await runLoop(h.io)).toBe(0);
         expect(notices(dir).at(-1)).toBe(`09:00 ■ loop stopped: ${NOT_OPEN}`);

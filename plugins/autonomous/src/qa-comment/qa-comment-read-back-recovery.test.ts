@@ -39,9 +39,9 @@ async function setup(script: PortScript = {}) {
         pullRequests: () => port,
         git: pushedGit([]),
         home: HOME,
-        wait: () => Promise.resolve(),
+        wait: async () => Promise.resolve(),
     };
-    return { id, dir, log, run: () => runQaComment(id, dependencies, STARTED) };
+    return { id, dir, log, run: async () => runQaComment(id, dependencies, STARTED) };
 }
 
 const posts = (log: readonly string[]) => log.filter((call) => call.startsWith("commentAttached"));

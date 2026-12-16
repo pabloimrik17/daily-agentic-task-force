@@ -75,7 +75,7 @@ function fakePort(script: PortScript = {}): FakePort {
     const calls: string[] = [];
     const bodies: string[] = [];
     const directories: string[] = [];
-    const act = <T>(method: Method, args: unknown[], work: () => T): Promise<Result<T>> => {
+    const act = async <T>(method: Method, args: unknown[], work: () => T): Promise<Result<T>> => {
         calls.push([method, ...args.map(show)].join(" "));
         const error = script.failures?.[method];
         return Promise.resolve(
@@ -84,46 +84,46 @@ function fakePort(script: PortScript = {}): FakePort {
     };
     const keepBody = (file: string) => bodies.push(readFileSync(file, "utf8"));
     const methods: PullRequests = {
-        defaultBranch: () => act("defaultBranch", [], () => script.base ?? "main"),
-        find: (branch) => act("find", [branch], () => script.found ?? null),
-        findAny: (branch) =>
+        defaultBranch: async () => act("defaultBranch", [], () => script.base ?? "main"),
+        find: async (branch) => act("find", [branch], () => script.found ?? null),
+        findAny: async (branch) =>
             act("findAny", [branch], () =>
                 script.found == null ? null : { ...script.found, state: "OPEN" as const },
             ),
-        ahead: (base) => act("ahead", [base], () => script.ahead ?? 1),
-        commitsSince: (base, since) => act("commitsSince", [base, since], () => []),
-        emptyCommit: (message) =>
+        ahead: async (base) => act("ahead", [base], () => script.ahead ?? 1),
+        commitsSince: async (base, since) => act("commitsSince", [base, since], () => []),
+        emptyCommit: async (message) =>
             act("emptyCommit", [message], () => {
                 script.ahead = (script.ahead ?? 0) + 1;
             }),
-        push: (branch) => act("push", [branch], () => undefined),
-        open: (request: Parameters<PullRequests["open"]>[0]) =>
+        push: async (branch) => act("push", [branch], () => undefined),
+        open: async (request: Parameters<PullRequests["open"]>[0]) =>
             act("open", [request], () => {
                 keepBody(request.bodyFile);
                 const opened = { number: 7, url: URL, title: request.title };
                 script.found = opened;
                 return opened;
             }),
-        edit: (number, change) =>
+        edit: async (number, change) =>
             act("edit", [number, change], () => {
                 keepBody(change.bodyFile);
             }),
-        addLabels: (number, labels) => act("addLabels", [number, labels], () => undefined),
-        comment: (number, file) => act("comment", [number, file], () => undefined),
-        comments: (number) => act("comments", [number], () => []),
-        commentAttached: (number, file, attachments) =>
+        addLabels: async (number, labels) => act("addLabels", [number, labels], () => undefined),
+        comment: async (number, file) => act("comment", [number, file], () => undefined),
+        comments: async (number) => act("comments", [number], () => []),
+        commentAttached: async (number, file, attachments) =>
             act("commentAttached", [number, file, attachments], () => undefined),
-        checkAttach: () => act("checkAttach", [], () => undefined),
-        commentRecords: (number) => act("commentRecords", [number], () => []),
-        ownerPlan: () => act("ownerPlan", [], () => ({ owner: "o", plan: null })),
-        threads: (number) => act("threads", [number], () => []),
-        pendingReview: (number) => act("pendingReview", [number], () => null),
-        review: (number, body, threads) =>
+        checkAttach: async () => act("checkAttach", [], () => undefined),
+        commentRecords: async (number) => act("commentRecords", [number], () => []),
+        ownerPlan: async () => act("ownerPlan", [], () => ({ owner: "o", plan: null })),
+        threads: async (number) => act("threads", [number], () => []),
+        pendingReview: async (number) => act("pendingReview", [number], () => null),
+        review: async (number, body, threads) =>
             act("review", [number, body, threads], () => ({ id: "R_1", url: URL })),
-        reply: (thread, body) => act("reply", [thread, body], () => undefined),
-        resolve: (thread) => act("resolve", [thread], () => undefined),
-        unresolve: (thread) => act("unresolve", [thread], () => undefined),
-        state: (number) =>
+        reply: async (thread, body) => act("reply", [thread, body], () => undefined),
+        resolve: async (thread) => act("resolve", [thread], () => undefined),
+        unresolve: async (thread) => act("unresolve", [thread], () => undefined),
+        state: async (number) =>
             act("state", [number], () => ({
                 state: "OPEN" as const,
                 mergeStateStatus: "CLEAN",
@@ -133,12 +133,12 @@ function fakePort(script: PortScript = {}): FakePort {
                 head: { sha: "0ddba11", committedAt: "2026-01-01T00:00:00Z" },
                 readyAt: null,
             })),
-        ready: (number) => act("ready", [number], () => undefined),
-        merge: (number, request) => act("merge", [number, request], () => undefined),
-        checkRuns: (sha) => act("checkRuns", [sha], () => []),
-        checkSuites: (sha) => act("checkSuites", [sha], () => []),
-        reviews: (number) => act("reviews", [number], () => []),
-        dismiss: (number, review, message) =>
+        ready: async (number) => act("ready", [number], () => undefined),
+        merge: async (number, request) => act("merge", [number, request], () => undefined),
+        checkRuns: async (sha) => act("checkRuns", [sha], () => []),
+        checkSuites: async (sha) => act("checkSuites", [sha], () => []),
+        reviews: async (number) => act("reviews", [number], () => []),
+        dismiss: async (number, review, message) =>
             act("dismiss", [number, review, message], () => undefined),
     };
     const factory = (directory: string) => {
@@ -201,8 +201,8 @@ async function arrange(options: Arrange = {}) {
         reads,
         deps: dependencies,
         coverOf: () => cover({ ...task, ...detail }, detail.parent ?? null),
-        run: (title = TITLE) => runPullRequest(ID, title, dependencies, STARTED),
-        untitled: () => runPullRequest(ID, undefined, dependencies, STARTED),
+        run: async (title = TITLE) => runPullRequest(ID, title, dependencies, STARTED),
+        untitled: async () => runPullRequest(ID, undefined, dependencies, STARTED),
     };
 }
 

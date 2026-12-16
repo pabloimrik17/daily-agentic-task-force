@@ -6,7 +6,7 @@ import { runSteps, type HandoffQuestion, type Step, type StepOutcome } from "./r
 function step(id: string, outcome: StepOutcome, ran: string[], questions?: string[]): Step {
     return {
         id,
-        run: () => {
+        run: async () => {
             ran.push(id);
             return Promise.resolve({
                 step: id,
@@ -35,7 +35,7 @@ const question =
         multiSelect: false,
     });
 
-const ctx = context(() => Promise.resolve({ ok: false, error: "unused" }));
+const ctx = context(async () => Promise.resolve({ ok: false, error: "unused" }));
 
 describe("runSteps", () => {
     it("runs every step and advances when all advance", async () => {
@@ -69,7 +69,7 @@ describe("runSteps", () => {
         const seen: Record<string, string[]> = {};
         const spy = (id: string): Step => ({
             id,
-            run: (context) => {
+            run: async (context) => {
                 seen[id] = context.results.map((r) => r.step);
                 return Promise.resolve({
                     step: id,

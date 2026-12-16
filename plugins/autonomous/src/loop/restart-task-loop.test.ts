@@ -65,7 +65,7 @@ function setup(
     const io: RestartIo = {
         state: at,
         now: () => NOW,
-        wait: () => Promise.resolve(),
+        wait: async () => Promise.resolve(),
         stdout: (text) => out.push(text),
         stderr: (text) => err.push(text),
         signal: (pid) => {
@@ -73,7 +73,7 @@ function setup(
             rmSync(LOCK(at), { force: true });
         },
         given: { ...GIVEN, task: task === "none" ? undefined : task, ...given },
-        updateCheck: () => Promise.resolve(current),
+        updateCheck: async () => Promise.resolve(current),
     };
     return { state, at, io, out, err, signals };
 }

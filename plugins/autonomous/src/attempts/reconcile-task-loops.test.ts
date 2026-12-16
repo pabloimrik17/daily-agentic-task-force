@@ -62,7 +62,9 @@ const open: Observed = {
 };
 
 function run(args: Partial<RunArgs> = {}) {
-    const sessions = fakeSessions({ observe: () => Promise.resolve({ ok: true, value: open }) });
+    const sessions = fakeSessions({
+        observe: async () => Promise.resolve({ ok: true, value: open }),
+    });
     const base = triageContext({
         trackers: trackers([], { linear: [task("linear", "DOT-109", ["taken"])] }),
         args: { apply: true, ...args },

@@ -16,7 +16,7 @@ let path: string;
 const git = (...args: string[]) => {
     gitSync(["-C", repository, ...args]);
 };
-const branches = () => isolatedGit(["-C", repository, "branch", "--list", "feature/done"]);
+const branches = async () => isolatedGit(["-C", repository, "branch", "--list", "feature/done"]);
 
 beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), "autonomous-clean-"));

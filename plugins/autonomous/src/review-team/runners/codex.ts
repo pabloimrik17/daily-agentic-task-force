@@ -242,6 +242,6 @@ async function review(ctx: RunContext): Promise<Verdict> {
         : verdictOfFailure(result);
 }
 
-export function runCodex(ctx: RunContext): Promise<ReviewerFile> {
-    return runTimed(ctx, "codex", () => review(ctx));
+export async function runCodex(ctx: RunContext): Promise<ReviewerFile> {
+    return runTimed(ctx, "codex", async () => review(ctx));
 }

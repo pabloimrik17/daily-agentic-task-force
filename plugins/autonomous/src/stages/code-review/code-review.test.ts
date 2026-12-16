@@ -54,14 +54,15 @@ vi.mock("../plugin-skill.ts", async (importOriginal) => {
     const actual = await importOriginal<typeof import("../plugin-skill.ts")>();
     return {
         ...actual,
-        loadPluginSkill: (...[name, root, options]: Parameters<typeof actual.loadPluginSkill>) =>
-            actual.loadPluginSkill(name, fakes.skillRoot ?? root, options),
+        loadPluginSkill: async (
+            ...[name, root, options]: Parameters<typeof actual.loadPluginSkill>
+        ) => actual.loadPluginSkill(name, fakes.skillRoot ?? root, options),
     };
 });
 
 vi.mock("../../review-team/availability.ts", async (importOriginal) => {
     const actual = await importOriginal<typeof import("../../review-team/availability.ts")>();
-    return { ...actual, guideAvailability: () => Promise.resolve(fakes.plannotator) };
+    return { ...actual, guideAvailability: async () => Promise.resolve(fakes.plannotator) };
 });
 
 const PLUGIN_DIR = join(import.meta.dirname, "..", "..", "..");

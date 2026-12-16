@@ -16,7 +16,7 @@ const PATTERNS: ReviewConfig["security"] = {
 const directories = temporaryDirectories("review-security");
 let repository: string;
 
-const git: Exec = (args) => isolatedGit(["-C", repository, ...args]);
+const git: Exec = async (args) => isolatedGit(["-C", repository, ...args]);
 
 function write(path: string, content: string): void {
     mkdirSync(dirname(join(repository, path)), { recursive: true });
@@ -43,7 +43,7 @@ afterEach(async () => {
     await directories.removeAll();
 });
 
-const matches = () => securityMatches(git, "main", "HEAD", PATTERNS);
+const matches = async () => securityMatches(git, "main", "HEAD", PATTERNS);
 
 describe("securityMatches", () => {
     it("Shell execution added: names the pattern, the file and the new-side line", async () => {

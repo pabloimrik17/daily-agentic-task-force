@@ -42,12 +42,12 @@ function taskLoopIo(dir: string): LoopIo {
         state: dir,
         json: false,
         now: () => NOW,
-        wait: () => {
+        wait: async () => {
             controller.abort("received SIGTERM");
             return Promise.resolve();
         },
         stopSignal: () => controller.signal,
-        iterate: () => Promise.resolve(report("wait")),
+        iterate: async () => Promise.resolve(report("wait")),
         render: (done) => `outcome: ${done.outcome}`,
         intervalMs: () => 600_000,
         formatTime: (date) => date.toISOString().slice(11, 16),
@@ -56,8 +56,8 @@ function taskLoopIo(dir: string): LoopIo {
         args: ["--apply", "--task", "linear:DOT-120"],
         version: RUNNING,
         updateMinutes: () => 0,
-        updateCheck: () => Promise.reject(new Error("no update check is expected")),
-        orphanedAt: () => Promise.resolve(null),
+        updateCheck: async () => Promise.reject(new Error("no update check is expected")),
+        orphanedAt: async () => Promise.resolve(null),
         holder: "task loop of linear:DOT-120",
     };
 }

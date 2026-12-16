@@ -47,7 +47,7 @@ describe("restartLoop of a GitHub task's task loop", () => {
         const io: RestartIo = {
             state: at,
             now: () => NOW,
-            wait: () => Promise.resolve(),
+            wait: async () => Promise.resolve(),
             stdout: (text) => out.push(text),
             stderr: () => undefined,
             signal: () => {
@@ -62,7 +62,7 @@ describe("restartLoop of a GitHub task's task loop", () => {
                 interval: undefined,
                 task: TASK,
             },
-            updateCheck: () => Promise.resolve(current),
+            updateCheck: async () => Promise.resolve(current),
         };
 
         expect(await restartLoop(io)).toBe(0);

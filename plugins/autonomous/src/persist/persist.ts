@@ -235,7 +235,7 @@ async function saveDescription(persisting: Persisting): Promise<string | null> {
     }
     report.written.description = true;
     const back = await readUntil(
-        () => tracker.readTask(record.task.id),
+        async () => tracker.readTask(record.task.id),
         (read) => sameText(next, read.description),
     );
     return back.ok ? checkReadBack(persisting, next, back.value.description) : back.error;
@@ -304,7 +304,7 @@ async function postComment(persisting: Persisting): Promise<string | null> {
 async function confirmComment(persisting: Persisting): Promise<string | null> {
     const { tracker, record, header, report } = persisting;
     const back = await readUntil(
-        () => tracker.readComments(record.task.id),
+        async () => tracker.readComments(record.task.id),
         (comments) => hasHeader(comments, header),
     );
     if (!back.ok) {

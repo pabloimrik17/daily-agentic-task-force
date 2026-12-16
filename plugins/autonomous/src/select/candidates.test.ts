@@ -41,14 +41,14 @@ function notSupported(stage: StageName): void {
     });
 }
 
-function evaluate(
+async function evaluate(
     tasks: WorkTask[],
     overrides: Partial<Parameters<typeof selectCandidates>[1]> = {},
 ) {
     return selectCandidates(tasks, {
         config: config(),
         labelledThisRun: new Set(),
-        detail: (task) => Promise.resolve({ ok: true, value: task }),
+        detail: async (task) => Promise.resolve({ ok: true, value: task }),
         ...overrides,
     });
 }
@@ -69,7 +69,7 @@ async function githubIssue(output: unknown, listed: Record<string, unknown> = {}
         blocking: NO_NODES,
         ...listed,
     };
-    const exec = vi.fn<Exec>((args) =>
+    const exec = vi.fn<Exec>(async (args) =>
         Promise.resolve({
             ok: true,
             stdout: JSON.stringify(args[1] === "list" ? [issue] : output),
@@ -78,7 +78,7 @@ async function githubIssue(output: unknown, listed: Record<string, unknown> = {}
     const reader = githubWorkReader(exec, { enabled: true, repos: ["owner/repo"] });
     const result = await reader.list();
     if (!result.ok) throw new Error(result.error);
-    return { exec, tasks: result.value, detail: (task: WorkTask) => reader.detail(task) };
+    return { exec, tasks: result.value, detail: async (task: WorkTask) => reader.detail(task) };
 }
 
 function triageResult(records: TriageRecord[]): StepResult<LabelTriageData> {
@@ -199,7 +199,7 @@ describe("selectCandidates", () => {
         const task = workTask("linear", "TEST-1", ["personal", "AFK", "implement", "triage-me"], {
             blockedBy: ["TEST-0"],
         });
-        const detail = vi.fn(() => Promise.reject(new Error("detail must not be read")));
+        const detail = vi.fn(async () => Promise.reject(new Error("detail must not be read")));
 
         expect(
             await evaluate([task], { detail, labelledThisRun: new Set(["linear:TEST-1"]) }),
@@ -254,7 +254,7 @@ describe("selectCandidates", () => {
 
     it("excludes a parent whose detail reveals an open child", async () => {
         const task = workTask("linear", "TEST-1", undefined, { children: null });
-        const detail = vi.fn((listed: WorkTask) =>
+        const detail = vi.fn(async (listed: WorkTask) =>
             Promise.resolve({ ok: true as const, value: { ...listed, children: ["TEST-2"] } }),
         );
 
@@ -315,7 +315,7 @@ describe("selectCandidates", () => {
             blockedBy: blocked ? ["TEST-0"] : [],
             children: ["TEST-2"],
         });
-        const detail = vi.fn(() => Promise.reject(new Error("detail must not be read")));
+        const detail = vi.fn(async () => Promise.reject(new Error("detail must not be read")));
 
         expect(
             await evaluate([task], {
@@ -552,7 +552,7 @@ describe("selectCandidates", () => {
 
         expect(
             await evaluate([task], {
-                detail: () => Promise.resolve({ ok: true, value: detailed }),
+                detail: async () => Promise.resolve({ ok: true, value: detailed }),
             }),
         ).toMatchObject({
             ok: true,
@@ -625,7 +625,7 @@ describe("selectCandidates", () => {
     );
 
     it("passes a detail error through unchanged and stops reading", async () => {
-        const detail = vi.fn(() =>
+        const detail = vi.fn(async () =>
             Promise.resolve({ ok: false as const, error: "linear issue view TEST-1: unavailable" }),
         );
 
@@ -1114,7 +1114,7 @@ describe("selectCandidates: the repository", () => {
 
     it("infers a Linear task's repository from the project detail() reads", async () => {
         const task = workTask("linear", "DOT-1", ["personal", "grill-me"]);
-        const detail = (listed: WorkTask) =>
+        const detail = async (listed: WorkTask) =>
             Promise.resolve({ ok: true as const, value: { ...listed, project: "Dotfiles" } });
 
         expect(await evaluate([task], { workspace: workspace(), detail })).toMatchObject({
@@ -1201,7 +1201,7 @@ describe("selectCandidates: ready to merge", () => {
     const merging = workTask("linear", "M-1", ["personal", "AFK", "ready-to-merge"]);
     const implementing = workTask("linear", "I-1", ["personal", "AFK", "implement"]);
     const until = new Date(NOW.getTime() + 70 * 60_000);
-    const askedLater: MergeCheck = () =>
+    const askedLater: MergeCheck = async () =>
         Promise.resolve({ ok: true, value: { kind: "asked-later", until } });
 
     it("Merge slot: a ready-to-merge task is excluded as no free slot when the merge kind is full", async () => {
@@ -1286,7 +1286,7 @@ describe("selectCandidates: ready to merge", () => {
     });
 
     it("Merged by hand: a task merged by hand is excluded as merged with the reason of the check", async () => {
-        const merge: MergeCheck = () =>
+        const merge: MergeCheck = async () =>
             Promise.resolve({
                 ok: true,
                 value: { kind: "merged", detail: "pull request #12 was merged by hand" },
@@ -1309,7 +1309,7 @@ describe("selectCandidates: ready to merge", () => {
 
     it("Merged by hand: the check runs for a ready-to-merge task only", async () => {
         const checked: string[] = [];
-        const merge: MergeCheck = (task) => {
+        const merge: MergeCheck = async (task) => {
             checked.push(task.id);
             return Promise.resolve({ ok: true, value: null });
         };
@@ -1326,14 +1326,14 @@ describe("selectCandidates: ready to merge", () => {
     });
 
     it("A check that fails fails the selection with its error", async () => {
-        const merge: MergeCheck = () => Promise.resolve({ ok: false, error: "gh: offline" });
+        const merge: MergeCheck = async () => Promise.resolve({ ok: false, error: "gh: offline" });
 
         expect(await evaluate([merging], { merge })).toEqual({ ok: false, error: "gh: offline" });
     });
 
     it("Finish left to do: a closed task merged by hand is excluded as merged, so the finish runs again", async () => {
         const closed = { ...merging, closed: true };
-        const merge: MergeCheck = () =>
+        const merge: MergeCheck = async () =>
             Promise.resolve({
                 ok: true,
                 value: { kind: "merged", detail: "pull request #12 was merged by hand" },
@@ -1356,7 +1356,7 @@ describe("selectCandidates: ready to merge", () => {
     it("Finish left to a task loop: a closed task a live task loop follows is left out, and the check never runs", async () => {
         const closed = { ...merging, closed: true };
         const checked: string[] = [];
-        const merge: MergeCheck = (task) => {
+        const merge: MergeCheck = async (task) => {
             checked.push(task.id);
             return Promise.resolve({
                 ok: true,
@@ -1386,7 +1386,7 @@ describe("selectCandidates: ready to merge", () => {
             stage: "ready-to-merge",
         });
         const checked: string[] = [];
-        const merge: MergeCheck = (task) => {
+        const merge: MergeCheck = async (task) => {
             checked.push(task.id);
             return Promise.resolve({
                 ok: true,
@@ -1414,7 +1414,7 @@ describe("selectCandidates: no-loop", () => {
     const workspace = repositoryChecks([]); // no repository, so a read for one would make it stuck
     const noLoop = (labels: string[], overrides: Partial<WorkTask> = {}) =>
         workTask("linear", "TEST-1", [...labels, "no-loop"], overrides);
-    const unread = () => vi.fn(() => Promise.reject(new Error("detail must not be read")));
+    const unread = () => vi.fn(async () => Promise.reject(new Error("detail must not be read")));
 
     it("Task left out by no-loop: excluded as no-loop, no repository inferred, not stuck, no detail read", async () => {
         const task = noLoop(["personal", "AFK", "implement"]);
@@ -1496,7 +1496,9 @@ describe("selectCandidates: no-loop", () => {
 
     it("No-loop task in external-review: excluded as no-loop, its pull request is never read", async () => {
         const task = noLoop(["personal", "AFK", "external-review"]);
-        const wait = vi.fn(() => Promise.reject(new Error("the pull request must not be read")));
+        const wait = vi.fn(async () =>
+            Promise.reject(new Error("the pull request must not be read")),
+        );
 
         expect(await evaluate([task], { wait })).toMatchObject({
             value: { candidates: [], excluded: [{ reason: "no-loop" }] },
@@ -1557,12 +1559,12 @@ describe("selectCandidates: no-loop", () => {
 describe("selectCandidates: a no-loop task in ready-to-merge", () => {
     const LABELS = ["personal", "HITL", "ready-to-merge", "no-loop"];
     const merging = workTask("linear", "M-1", LABELS);
-    const merged: MergeCheck = () =>
+    const merged: MergeCheck = async () =>
         Promise.resolve({
             ok: true,
             value: { kind: "merged", detail: "pull request #12 was merged by hand" },
         });
-    const open: MergeCheck = () => Promise.resolve({ ok: true, value: null });
+    const open: MergeCheck = async () => Promise.resolve({ ok: true, value: null });
 
     it("Merged by hand: excluded as merged, with the reason of the check", async () => {
         expect(await evaluate([merging], { merge: merged })).toMatchObject({
@@ -1592,7 +1594,7 @@ describe("selectCandidates: a no-loop task in ready-to-merge", () => {
     });
 
     it("Not merged: excluded as no-loop, also when the check would have it asked later", async () => {
-        const later: MergeCheck = () =>
+        const later: MergeCheck = async () =>
             Promise.resolve({ ok: true, value: { kind: "asked-later", until: NOW } });
 
         expect(await evaluate([merging], { merge: open })).toMatchObject({
@@ -1604,7 +1606,7 @@ describe("selectCandidates: a no-loop task in ready-to-merge", () => {
     });
 
     it("Not merged: the detail is read, the label is the only reason it is not a candidate", async () => {
-        const detail = vi.fn((task: WorkTask) =>
+        const detail = vi.fn(async (task: WorkTask) =>
             Promise.resolve({ ok: true as const, value: task }),
         );
         const found = await evaluate([merging], { detail, merge: open });
@@ -1619,13 +1621,13 @@ describe("selectCandidates: a no-loop task in ready-to-merge", () => {
     });
 
     it("A read that fails is an error, as for a task without the label", async () => {
-        const merge: MergeCheck = () => Promise.resolve({ ok: false, error: "gh: offline" });
+        const merge: MergeCheck = async () => Promise.resolve({ ok: false, error: "gh: offline" });
 
         expect(await evaluate([merging], { merge })).toEqual({ ok: false, error: "gh: offline" });
     });
 
     it("Without the merge check, as in a manual run, no read is paid and it is no-loop", async () => {
-        const detail = vi.fn(() => Promise.reject(new Error("detail must not be read")));
+        const detail = vi.fn(async () => Promise.reject(new Error("detail must not be read")));
 
         expect(await evaluate([merging], { detail })).toMatchObject({
             value: { excluded: [{ reason: "no-loop" }] },

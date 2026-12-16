@@ -47,7 +47,7 @@ function fake(
         automation?: Record<string, TrackerResult<string[]>>;
     } = {},
 ): Fake {
-    const unused = () => Promise.reject(new Error("not used by the bootstrap"));
+    const unused = async () => Promise.reject(new Error("not used by the bootstrap"));
     const result: Fake = {
         listed: 0,
         created: [],
@@ -63,24 +63,25 @@ function fake(
             removeLabel: unused,
             ...inertDocumentMethods,
             ...inertStateMethods,
-            listStateScopes: () => Promise.resolve(options.stateScopes ?? { ok: true, value: [] }),
-            readStates: (scope) =>
+            listStateScopes: async () =>
+                Promise.resolve(options.stateScopes ?? { ok: true, value: [] }),
+            readStates: async (scope) =>
                 Promise.resolve(options.states?.[scope] ?? { ok: true, value: [] }),
-            readGitAutomation: (scope) => {
+            readGitAutomation: async (scope) => {
                 result.automationRead.push(scope);
                 return Promise.resolve(options.automation?.[scope] ?? { ok: true, value: [] });
             },
-            listLabels: () => {
+            listLabels: async () => {
                 result.listed++;
                 return Promise.resolve(options.labels ?? { ok: true, value: [] });
             },
-            createLabel: (scope, name, colour) => {
+            createLabel: async (scope, name, colour) => {
                 result.created.push([scope, name, colour]);
                 return Promise.resolve(
                     options.create?.(scope, name) ?? { ok: true, value: undefined },
                 );
             },
-            recolourLabel: (label, colour) => {
+            recolourLabel: async (label, colour) => {
                 result.recoloured.push([label, colour]);
                 return Promise.resolve(
                     options.recolour?.(label, colour) ?? { ok: true, value: undefined },

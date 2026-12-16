@@ -56,7 +56,7 @@ function parseReceipt(input: unknown): QaReceipt {
 }
 
 // Null when the directory holds no receipt: the attempt's QA comment was never published.
-export function readQaReceipt(dir: string): Promise<Result<QaReceipt | null>> {
+export async function readQaReceipt(dir: string): Promise<Result<QaReceipt | null>> {
     return readReceiptFile(join(dir, QA_RECEIPT_FILE), QA_RECEIPT_SCHEMA, parseReceipt);
 }
 

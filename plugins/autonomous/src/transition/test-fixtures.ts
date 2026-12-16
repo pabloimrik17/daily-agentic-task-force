@@ -26,8 +26,8 @@ const fail = (error: string): ExecResult => ({ ok: false, error });
 
 // Guards that run no command: for a transition the guards never reach.
 export const NO_TOOLS: GuardTools = {
-    git: () => Promise.resolve(fail("unused")),
-    openspecIn: () => () => Promise.resolve(fail("unused")),
+    git: async () => Promise.resolve(fail("unused")),
+    openspecIn: () => async () => Promise.resolve(fail("unused")),
     pullRequests: () => {
         throw new Error("no pull requests were expected");
     },
@@ -62,7 +62,7 @@ const tasksFile = (unchecked: readonly string[]) =>
 // Fake git and openspec execs that answer by their arguments and log "<command> <arguments>".
 export function workTools(work: Work = {}, calls: string[] = []): GuardTools {
     const { completed = 12, total = 12, status = "", remote = true, ahead = 0 } = work;
-    const git = (args: string[]): Promise<ExecResult> => {
+    const git = async (args: string[]): Promise<ExecResult> => {
         calls.push(`git ${args.slice(2).join(" ")}`);
         const [verb] = args.slice(2);
         const answers: Record<string, ExecResult> = {
@@ -82,7 +82,7 @@ export function workTools(work: Work = {}, calls: string[] = []): GuardTools {
     });
     return {
         git,
-        openspecIn: () => (args) => {
+        openspecIn: () => async (args) => {
             calls.push(`openspec ${args.join(" ")}`);
             return Promise.resolve({ ok: true, stdout: listing });
         },
@@ -93,11 +93,11 @@ export function workTools(work: Work = {}, calls: string[] = []): GuardTools {
 
 // A pull request that is not a draft, with no check run and no review, unless `work` says otherwise.
 function workPullRequests(work: Work, calls: string[]): PullRequests {
-    const answer = <T>(error: string | undefined, value: T): Promise<Result<T>> =>
+    const answer = async <T>(error: string | undefined, value: T): Promise<Result<T>> =>
         Promise.resolve(error === undefined ? { ok: true, value } : { ok: false, error });
     return {
-        defaultBranch: () => Promise.resolve({ ok: true, value: "main" }),
-        find: (branch) => {
+        defaultBranch: async () => Promise.resolve({ ok: true, value: "main" }),
+        find: async (branch) => {
             calls.push(`pr find ${branch}`);
             const found = {
                 number: PULL_REQUEST,
@@ -106,7 +106,7 @@ function workPullRequests(work: Work, calls: string[]): PullRequests {
             };
             return answer(undefined, work.pullRequest === false ? null : found);
         },
-        findAny: (branch) => {
+        findAny: async (branch) => {
             calls.push(`pr findAny ${branch}`);
             const found = {
                 number: PULL_REQUEST,
@@ -116,7 +116,7 @@ function workPullRequests(work: Work, calls: string[]): PullRequests {
             };
             return answer(work.findAnyError, work.pullRequest === false ? null : found);
         },
-        state: (number) => {
+        state: async (number) => {
             calls.push(`pr state ${number}`);
             return answer(
                 undefined,
@@ -127,20 +127,20 @@ function workPullRequests(work: Work, calls: string[]): PullRequests {
                 }),
             );
         },
-        threads: (number) => {
+        threads: async (number) => {
             calls.push(`pr threads ${number}`);
             return answer(undefined, work.threads ?? []);
         },
-        ready: (number) => {
+        ready: async (number) => {
             calls.push(`pr ready ${number}`);
             return answer(work.readyError, undefined);
         },
-        checkRuns: (sha) => {
+        checkRuns: async (sha) => {
             calls.push(`pr checkRuns ${sha}`);
             return answer(work.checkRunsError, work.checkRuns ?? []);
         },
-        checkSuites: () => answer(undefined, []),
-        reviews: (number) => {
+        checkSuites: async () => answer(undefined, []),
+        reviews: async (number) => {
             calls.push(`pr reviews ${number}`);
             return answer(undefined, []);
         },
@@ -287,7 +287,7 @@ export async function stateInReview(
 }
 
 // A wrap-up attempt given no `qa` skipped its replay, so it wrote no qa.json.
-function writeComment(dir: string, attempt: AttemptId, reviewed: Reviewed): Promise<void> {
+async function writeComment(dir: string, attempt: AttemptId, reviewed: Reviewed): Promise<void> {
     if (reviewed.stage === "qa") {
         return writeQaComment(dir, attempt, reviewed);
     }

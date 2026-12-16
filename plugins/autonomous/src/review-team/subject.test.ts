@@ -11,7 +11,7 @@ const directories = temporaryDirectories("review-subject");
 let clone: string;
 let calls: string[];
 
-const git: Exec = (args, input) => isolatedGit(["-C", clone, ...args], input);
+const git: Exec = async (args, input) => isolatedGit(["-C", clone, ...args], input);
 
 function run(...args: string[]): void {
     gitSync(["-C", clone, ...args]);
@@ -33,7 +33,7 @@ async function revParse(ref: string): Promise<string> {
 
 // A `gh` that answers `pr view` with `answer`, logging each call.
 function fakeGh(answer: { baseRefName: string; state: string } | null): Exec {
-    return (args) => {
+    return async (args) => {
         calls.push(`gh ${args.join(" ")}`);
         return Promise.resolve(
             answer === null
@@ -160,7 +160,7 @@ describe("resolveSubject", () => {
     it("reads HEAD once and takes the merge base from that commit", async () => {
         const heads = ["1".repeat(40), "2".repeat(40)];
         const asked: string[] = [];
-        const moving: Exec = (args) => {
+        const moving: Exec = async (args) => {
             asked.push(args.join(" "));
             const answers: Record<string, () => string> = {
                 "rev-parse --abbrev-ref HEAD": () => "feature/work",
@@ -272,7 +272,7 @@ describe("treeFingerprint", () => {
     it("writes nothing: it only reads git's diff and file list", async () => {
         writeFileSync(join(clone, "new.md"), "new\n");
         const asked: string[] = [];
-        const recording: Exec = (args, input) => {
+        const recording: Exec = async (args, input) => {
             asked.push(args[0] ?? "");
             return git(args, input);
         };
@@ -333,7 +333,7 @@ describe("treeFingerprint", () => {
     );
 
     it("fails when a git call fails", async () => {
-        const failing: Exec = () => Promise.resolve({ ok: false, error: "git failed: boom" });
+        const failing: Exec = async () => Promise.resolve({ ok: false, error: "git failed: boom" });
 
         expect(await treeFingerprint(failing, clone)).toEqual({
             ok: false,

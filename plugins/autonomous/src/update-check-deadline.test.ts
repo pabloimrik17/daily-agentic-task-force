@@ -37,7 +37,7 @@ function temporary(prefix: string): string {
 const unused = (): never => {
     throw new Error("unused");
 };
-const refused = () => Promise.resolve({ ok: false as const, error: "unused" });
+const refused = async () => Promise.resolve({ ok: false as const, error: "unused" });
 
 function checkDependencies(
     overrides: Partial<MainDependencies> & Pick<MainDependencies, "claude" | "copyDir" | "env">,
@@ -63,7 +63,7 @@ function checkDependencies(
         plannotatorIn: () => refused,
         stdout: (t) => out.push(t),
         stderr: () => {},
-        wait: () => Promise.resolve(),
+        wait: async () => Promise.resolve(),
         stopSignal: () => new AbortController().signal,
         signalLoop: () => {},
         ...overrides,
@@ -87,14 +87,14 @@ describe("--update-check within the Bash tool's timeout", () => {
         let elapsed = 0;
         let printedAt: number | null = null;
         // The current code's shared timeout: each call runs to CLI_TIMEOUT_MS.
-        const sharedTimeout: Exec = (args) => {
+        const sharedTimeout: Exec = async (args) => {
             elapsed += CLI_TIMEOUT_MS;
             return claude.exec(args);
         };
         // Each call runs for the whole timeout it is given: the worst case.
         const claudeWithin =
             (timeoutMs: number): Exec =>
-            (args) => {
+            async (args) => {
                 elapsed += Math.max(0, timeoutMs);
                 return claude.exec(args);
             };
@@ -112,7 +112,7 @@ describe("--update-check within the Bash tool's timeout", () => {
                 out.push(t);
             },
             // The iteration ends, and frees the run lock, just before the 8-minute wait runs out.
-            wait: (ms) => {
+            wait: async (ms) => {
                 elapsed += ms;
                 if (elapsed >= LOCK_WAIT_MS - 250) {
                     rmSync(runLock, { force: true });

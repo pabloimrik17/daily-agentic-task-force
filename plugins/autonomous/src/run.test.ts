@@ -113,7 +113,7 @@ import {
 function fakeStep(outcome: StepOutcome): Step<{ value: number }> {
     return {
         id: "fake",
-        run: () =>
+        run: async () =>
             Promise.resolve({
                 step: "fake",
                 tier: "code",
@@ -140,11 +140,11 @@ function state(): string {
 
 const inertContext: ContextReader = {
     source: "linear",
-    read: () => Promise.resolve({ ok: false, error: "unused" }),
+    read: async () => Promise.resolve({ ok: false, error: "unused" }),
 };
 
 const inertPullRequests = new Proxy({} as PullRequests, {
-    get: () => () => Promise.resolve({ ok: false, error: "unused" }),
+    get: () => async () => Promise.resolve({ ok: false, error: "unused" }),
 });
 
 // The run lock (design D12) of every run whose env does not name its own state.
@@ -172,7 +172,7 @@ beforeAll(async () => {
         [PLUGIN_UPDATE]: stdout(await resultLine("plugin-update.json", CACHE)),
     };
 });
-const currentClaude: Exec = (args) => fakeClaude(currentAnswers).exec(args);
+const currentClaude: Exec = async (args) => fakeClaude(currentAnswers).exec(args);
 
 const ABSENT_CONFIG = join(tmpdir(), "autonomous-run-absent", "config.json");
 const ABSENT_HOME = join(tmpdir(), "autonomous-run-absent", "home");
@@ -190,34 +190,34 @@ function dependencies(
     const d: MainDependencies = {
         now: () => NOW,
         env: {},
-        quota: { read: () => Promise.resolve({ ok: false, error: "unused" }) },
-        login: () => Promise.resolve({ ok: false, error: "unused" }),
+        quota: { read: async () => Promise.resolve({ ok: false, error: "unused" }) },
+        login: async () => Promise.resolve({ ok: false, error: "unused" }),
         trackers: () => {
             throw new Error("unused");
         },
-        judgement: () => Promise.resolve({ ok: false, error: "unused" }),
-        chezmoi: () => Promise.resolve({ ok: false, error: "unused" }),
+        judgement: async () => Promise.resolve({ ok: false, error: "unused" }),
+        chezmoi: async () => Promise.resolve({ ok: false, error: "unused" }),
         work: () => {
             throw new Error("unused");
         },
-        selection: () => Promise.resolve({ ok: false, error: "unused" }),
+        selection: async () => Promise.resolve({ ok: false, error: "unused" }),
         sessions: () => {
             throw new Error("unused");
         },
         workspace: () => {
             throw new Error("unused");
         },
-        naming: () => Promise.resolve({ ok: false, error: "unused" }),
+        naming: async () => Promise.resolve({ ok: false, error: "unused" }),
         // Launch builds the stage's readers before its prerequisites, so these are inert.
         pullRequests: () => inertPullRequests,
         context: () => ({ beads: inertContext, github: inertContext, linear: inertContext }),
-        openspec: () => Promise.resolve({ ok: false, error: "unused" }),
-        openspecIn: () => () => Promise.resolve({ ok: false, error: "unused" }),
-        git: () => Promise.resolve({ ok: false, error: "unused" }),
-        plannotatorIn: () => () => Promise.resolve({ ok: false, error: "unused" }),
+        openspec: async () => Promise.resolve({ ok: false, error: "unused" }),
+        openspecIn: () => async () => Promise.resolve({ ok: false, error: "unused" }),
+        git: async () => Promise.resolve({ ok: false, error: "unused" }),
+        plannotatorIn: () => async () => Promise.resolve({ ok: false, error: "unused" }),
         stdout: (t) => out.push(t),
         stderr: (t) => err.push(t),
-        wait: () => Promise.reject(new Error("wait was not expected")),
+        wait: async () => Promise.reject(new Error("wait was not expected")),
         stopSignal: () => new AbortController().signal,
         signalLoop: () => {
             throw new Error("no signal was expected");
@@ -311,7 +311,7 @@ describe("main", () => {
     it("exits 1 when the runner itself fails", async () => {
         const broken: Step = {
             id: "broken",
-            run: () => Promise.reject(new Error("boom")),
+            run: async () => Promise.reject(new Error("boom")),
             render: () => "",
         };
         const { d, err } = dependencies([broken]);
@@ -335,7 +335,7 @@ describe("main handoff", () => {
 
     const asking: Step = {
         id: "asking",
-        run: () =>
+        run: async () =>
             Promise.resolve({
                 step: "asking",
                 tier: "code",
@@ -427,7 +427,7 @@ describe("main --bootstrap-labels", () => {
         labels: TrackerLabel[] | string,
         outcomes: { create?: TrackerResult<void>; recolour?: TrackerResult<void> } = {},
     ): Tracker {
-        const unused = () => Promise.reject(new Error("unused"));
+        const unused = async () => Promise.reject(new Error("unused"));
         return {
             source: "linear",
             labelScopes: ["workspace"],
@@ -438,14 +438,15 @@ describe("main --bootstrap-labels", () => {
             removeLabel: unused,
             ...inertDocumentMethods,
             ...inertStateMethods,
-            listLabels: () =>
+            listLabels: async () =>
                 Promise.resolve(
                     typeof labels === "string"
                         ? { ok: false, error: labels }
                         : { ok: true, value: labels },
                 ),
-            createLabel: () => Promise.resolve(outcomes.create ?? { ok: true, value: undefined }),
-            recolourLabel: () =>
+            createLabel: async () =>
+                Promise.resolve(outcomes.create ?? { ok: true, value: undefined }),
+            recolourLabel: async () =>
                 Promise.resolve(outcomes.recolour ?? { ok: true, value: undefined }),
         };
     }
@@ -457,7 +458,7 @@ describe("main --bootstrap-labels", () => {
         const calls = { steps: 0, quota: 0 };
         const step: Step = {
             id: "counted",
-            run: () => {
+            run: async () => {
                 calls.steps++;
                 return Promise.reject(new Error("a step ran"));
             },
@@ -466,7 +467,7 @@ describe("main --bootstrap-labels", () => {
         const result = dependencies([step], {
             env,
             quota: {
-                read: () => {
+                read: async () => {
                     calls.quota++;
                     return Promise.resolve({ ok: false, error: "unused" });
                 },
@@ -516,8 +517,8 @@ describe("main --bootstrap-labels", () => {
         const error = "linear api teams --variable key=MON: Linear CLI is not authenticated";
         const tracker: Tracker = {
             ...linear(everyLabel()),
-            listStateScopes: () => Promise.resolve({ ok: true, value: ["MON"] }),
-            readStates: () => Promise.resolve({ ok: false, error }),
+            listStateScopes: async () => Promise.resolve({ ok: true, value: ["MON"] }),
+            readStates: async () => Promise.resolve({ ok: false, error }),
         };
         const { d, out, calls } = bootstrapDependencies(tracker);
         expect(await main(["--bootstrap-labels"], d)).toBe(3);
@@ -622,7 +623,7 @@ describe("main --bootstrap-labels", () => {
     });
 
     it("exits 1 when the bootstrap itself fails", async () => {
-        const broken = { ...linear([]), listLabels: () => Promise.reject(new Error("boom")) };
+        const broken = { ...linear([]), listLabels: async () => Promise.reject(new Error("boom")) };
         const { d, err } = bootstrapDependencies(broken);
         expect(await main(["--bootstrap-labels"], d)).toBe(1);
         expect(err).toEqual(["autonomous run failed: boom"]);
@@ -669,7 +670,7 @@ describe("main --triage-questions", () => {
         const counts = { steps: 0, quota: 0 };
         const step: Step = {
             id: "counted",
-            run: () => {
+            run: async () => {
                 counts.steps++;
                 return Promise.reject(new Error("a step ran"));
             },
@@ -678,7 +679,7 @@ describe("main --triage-questions", () => {
         const result = dependencies([step], {
             env,
             quota: {
-                read: () => {
+                read: async () => {
                     counts.quota++;
                     return Promise.resolve({ ok: false, error: "unused" });
                 },
@@ -818,12 +819,12 @@ describe("main with the real steps", () => {
         `cannot read the plugin registry ${join(dir, ".claude", "plugins", "installed_plugins.json")}`;
 
     function empty(source: Tracker["source"]): Tracker {
-        const unused = () => Promise.reject(new Error("unused"));
+        const unused = async () => Promise.reject(new Error("unused"));
         return {
             source,
             labelScopes: [],
             createsLabels: false,
-            listTasks: () => Promise.resolve({ ok: true, value: [] }),
+            listTasks: async () => Promise.resolve({ ok: true, value: [] }),
             readTask: unused,
             addLabel: unused,
             removeLabel: unused,
@@ -901,7 +902,7 @@ describe("main with the real steps", () => {
             env: { AUTONOMOUS_CONFIG: configPath, HOME: dir },
             ...capacity(),
             trackers: emptyTrackers,
-            judgement: () => {
+            judgement: async () => {
                 judged++;
                 return Promise.resolve({ ok: false, error: "unused" });
             },
@@ -1127,16 +1128,16 @@ describe("main --answer", () => {
     function answering(
         id: string,
         log: string[],
-        respond: Respond = (answers) => Promise.resolve(records(answers, "applied")),
+        respond: Respond = async (answers) => Promise.resolve(records(answers, "applied")),
     ): Step {
         return {
             id,
-            run: () => {
+            run: async () => {
                 log.push(`${id}:run`);
                 return Promise.reject(new Error(`${id} ran`));
             },
             render: () => "",
-            answer: (answers, ctx) => {
+            answer: async (answers, ctx) => {
                 const given = answers.map((answer) => `${answer.id}=${answer.values.join(",")}`);
                 log.push(`${id}:answer ${given.join(" ")}`);
                 return respond(answers, ctx);
@@ -1147,7 +1148,7 @@ describe("main --answer", () => {
     function silent(log: string[]): Step {
         return {
             id: "silent",
-            run: () => {
+            run: async () => {
                 log.push("silent:run");
                 return Promise.reject(new Error("silent ran"));
             },
@@ -1164,12 +1165,12 @@ describe("main --answer", () => {
         const result = dependencies(steps, {
             env,
             quota: {
-                read: () => {
+                read: async () => {
                     log.push("quota");
                     return Promise.resolve({ ok: false, error: "unused" });
                 },
             },
-            judgement: () => {
+            judgement: async () => {
                 log.push("judgement");
                 return Promise.resolve({ ok: false, error: "unused" });
             },
@@ -1189,7 +1190,7 @@ describe("main --answer", () => {
     it("applies the answers through their step without running a step, OpenUsage or the judgement", async () => {
         const log: string[] = [];
         const seen: AnswerContext[] = [];
-        const triage = answering("triage", log, (answers, ctx) => {
+        const triage = answering("triage", log, async (answers, ctx) => {
             seen.push(ctx);
             return Promise.resolve(records(answers, "applied"));
         });
@@ -1264,7 +1265,7 @@ describe("main --answer", () => {
     it("calls each step once with its answers and reports them in input order", async () => {
         const log: string[] = [];
         // `first` hands its records back reversed: they are matched to the answers by id.
-        const first = answering("first", log, (answers) =>
+        const first = answering("first", log, async (answers) =>
             Promise.resolve(records(answers, "applied").reverse()),
         );
         const { d, out } = answerDependencies(log, [answering("second", log), first]);
@@ -1293,7 +1294,7 @@ describe("main --answer", () => {
         ["failed", 3, "not-evaluable"],
     ])("exits for an answer %s by its step with %i", async (status, code, outcome) => {
         const log: string[] = [];
-        const triage = answering("triage", log, (answers) =>
+        const triage = answering("triage", log, async (answers) =>
             Promise.resolve(records(answers, status)),
         );
         const { d, out } = answerDependencies(log, [triage]);
@@ -1378,7 +1379,7 @@ describe("main --answer", () => {
 
     it("exits 1 when a step fails to answer", async () => {
         const log: string[] = [];
-        const triage = answering("triage", log, () => Promise.reject(new Error("boom")));
+        const triage = answering("triage", log, async () => Promise.reject(new Error("boom")));
         const { d, out, err } = answerDependencies(log, [triage]);
         expect(await main(["--apply", ...answerArgs("triage:1=HITL")], d)).toBe(1);
         expect(out).toEqual([]);
@@ -1387,7 +1388,7 @@ describe("main --answer", () => {
 
     it("exits 1 when a step leaves an answer without a record", async () => {
         const log: string[] = [];
-        const triage = answering("triage", log, () => Promise.resolve([]));
+        const triage = answering("triage", log, async () => Promise.resolve([]));
         const { d, out, err } = answerDependencies(log, [triage]);
         expect(await main(["--apply", ...answerArgs("triage:1=HITL")], d)).toBe(1);
         expect(out).toEqual([]);
@@ -1486,7 +1487,7 @@ describe("main --transition", () => {
         const fake = trackers(calls, { beads: [task("beads", "B-1", labels)] });
         const step: Step = {
             id: "fake",
-            run: () => {
+            run: async () => {
                 log.push("fake:run");
                 return Promise.reject(new Error("fake ran"));
             },
@@ -1495,7 +1496,7 @@ describe("main --transition", () => {
         const result = dependencies([step], {
             env,
             quota: {
-                read: () => {
+                read: async () => {
                     log.push("quota");
                     return Promise.resolve({ ok: false, error: "unused" });
                 },
@@ -1722,7 +1723,7 @@ describe("main --persist", () => {
         const log: string[] = [];
         const step: Step = {
             id: "fake",
-            run: () => {
+            run: async () => {
                 log.push("fake:run");
                 return Promise.reject(new Error("fake ran"));
             },
@@ -1731,7 +1732,7 @@ describe("main --persist", () => {
         const result = dependencies([step], {
             env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, ...env },
             quota: {
-                read: () => {
+                read: async () => {
                     log.push("quota");
                     return Promise.resolve({ ok: false, error: "unused" });
                 },
@@ -1915,7 +1916,7 @@ describe("main --persist", () => {
 function named(id: string, outcome: StepOutcome, log: string[], data: unknown = null): Step {
     return {
         id,
-        run: () => {
+        run: async () => {
             log.push(id);
             return Promise.resolve({ step: id, tier: "code", outcome, reasons: [id], data });
         },
@@ -1926,35 +1927,36 @@ function named(id: string, outcome: StepOutcome, log: string[], data: unknown = 
 const FIVE = ["reconcile", "quota-gate", "label-triage", "select", "launch"];
 
 function fakePullRequests(log: string[]): PullRequests {
-    const ok = <T>(name: string, value: T) => {
+    const ok = async <T>(name: string, value: T) => {
         log.push(name);
         return Promise.resolve({ ok: true as const, value });
     };
     return {
-        defaultBranch: () => ok("defaultBranch", "main"),
-        find: () => ok("find", null),
-        findAny: () => ok("findAny", null),
-        ahead: () => ok("ahead", 1),
-        commitsSince: () => ok("commitsSince", []),
-        emptyCommit: () => ok("emptyCommit", undefined),
-        addLabels: () => ok("addLabels", undefined),
-        push: () => ok("push", undefined),
-        open: ({ title }) => ok("open", { number: 7, url: "https://github.com/o/r/pull/7", title }),
-        edit: () => ok("edit", undefined),
-        comment: () => ok("comment", undefined),
-        comments: () => ok("comments", []),
-        commentAttached: () => ok("commentAttached", undefined),
-        checkAttach: () => ok("checkAttach", undefined),
-        commentRecords: () => ok("commentRecords", []),
-        ownerPlan: () => ok("ownerPlan", { owner: "o", plan: null }),
-        threads: () => ok("threads", []),
-        pendingReview: () => ok("pendingReview", null),
-        review: () =>
+        defaultBranch: async () => ok("defaultBranch", "main"),
+        find: async () => ok("find", null),
+        findAny: async () => ok("findAny", null),
+        ahead: async () => ok("ahead", 1),
+        commitsSince: async () => ok("commitsSince", []),
+        emptyCommit: async () => ok("emptyCommit", undefined),
+        addLabels: async () => ok("addLabels", undefined),
+        push: async () => ok("push", undefined),
+        open: async ({ title }) =>
+            ok("open", { number: 7, url: "https://github.com/o/r/pull/7", title }),
+        edit: async () => ok("edit", undefined),
+        comment: async () => ok("comment", undefined),
+        comments: async () => ok("comments", []),
+        commentAttached: async () => ok("commentAttached", undefined),
+        checkAttach: async () => ok("checkAttach", undefined),
+        commentRecords: async () => ok("commentRecords", []),
+        ownerPlan: async () => ok("ownerPlan", { owner: "o", plan: null }),
+        threads: async () => ok("threads", []),
+        pendingReview: async () => ok("pendingReview", null),
+        review: async () =>
             ok("review", { id: "R_1", url: "https://github.com/o/r/pull/7#pullrequestreview-1" }),
-        reply: () => ok("reply", undefined),
-        resolve: () => ok("resolve", undefined),
-        unresolve: () => ok("unresolve", undefined),
-        state: () =>
+        reply: async () => ok("reply", undefined),
+        resolve: async () => ok("resolve", undefined),
+        unresolve: async () => ok("unresolve", undefined),
+        state: async () =>
             ok("state", {
                 state: "OPEN" as const,
                 mergeStateStatus: "CLEAN",
@@ -1964,12 +1966,12 @@ function fakePullRequests(log: string[]): PullRequests {
                 head: { sha: "0ddba11", committedAt: "2026-11-25T09:00:00Z" },
                 readyAt: null,
             }),
-        ready: () => ok("ready", undefined),
-        merge: () => ok("merge", undefined),
-        checkRuns: () => ok("checkRuns", []),
-        checkSuites: () => ok("checkSuites", []),
-        reviews: () => ok("reviews", []),
-        dismiss: () => ok("dismiss", undefined),
+        ready: async () => ok("ready", undefined),
+        merge: async () => ok("merge", undefined),
+        checkRuns: async () => ok("checkRuns", []),
+        checkSuites: async () => ok("checkSuites", []),
+        reviews: async () => ok("reviews", []),
+        dismiss: async () => ok("dismiss", undefined),
     };
 }
 
@@ -2083,19 +2085,19 @@ describe("main --log", () => {
         const posted: string[] = [];
         return {
             ...fakePullRequests(log),
-            find: () => {
+            find: async () => {
                 log.push("find");
                 return Promise.resolve({
                     ok: true,
                     value: { number: 7, url: "https://github.com/o/r/pull/7", title: "t" },
                 });
             },
-            comment: (_number, file) => {
+            comment: async (_number, file) => {
                 log.push("comment");
                 posted.push(readFileSync(file, "utf8"));
                 return Promise.resolve({ ok: true, value: undefined });
             },
-            comments: () => Promise.resolve({ ok: true, value: [...posted] }),
+            comments: async () => Promise.resolve({ ok: true, value: [...posted] }),
         };
     }
 
@@ -2173,15 +2175,15 @@ describe("main --publish", () => {
 
     function threadedPullRequest(log: string[], seeded: readonly ReviewThread[]): PullRequests {
         const threads: ReviewThread[] = structuredClone([...seeded]);
-        const done = <T>(name: string, value: T) => {
+        const done = async <T>(name: string, value: T) => {
             log.push(name);
             return Promise.resolve({ ok: true as const, value });
         };
         return {
             ...fakePullRequests(log),
-            find: () => done("find", { number: 7, url: PR_URL, title: "t" }),
-            threads: () => done("threads", structuredClone(threads)),
-            review: (_number, _body, opened) => {
+            find: async () => done("find", { number: 7, url: PR_URL, title: "t" }),
+            threads: async () => done("threads", structuredClone(threads)),
+            review: async (_number, _body, opened) => {
                 for (const { anchor, body } of opened) {
                     const id = `T${threads.length + 1}`;
                     const line = anchor.kind === "line";
@@ -2207,14 +2209,14 @@ describe("main --publish", () => {
                 }
                 return done("review", { id: "R1", url: `${PR_URL}#pullrequestreview-1` });
             },
-            resolve: (id) => {
+            resolve: async (id) => {
                 const found = threads.find((item) => item.id === id);
                 if (found !== undefined) {
                     found.resolved = true;
                 }
                 return done("resolve", undefined);
             },
-            reply: (id, body) => {
+            reply: async (id, body) => {
                 const found = threads.find((item) => item.id === id);
                 const at = found?.comments.length ?? 0;
                 found?.comments.push({
@@ -2230,7 +2232,7 @@ describe("main --publish", () => {
     }
 
     function workspaceGit(ahead: number) {
-        return (args: string[]): Promise<ExecResult> => {
+        return async (args: string[]): Promise<ExecResult> => {
             const listing = `openspec/changes/${CHANGE}/proposal.md\n`;
             const answers: Record<string, string> = {
                 fetch: "",
@@ -2280,7 +2282,7 @@ describe("main --publish", () => {
             trackers: () => options.trackers ?? trackers([], {}),
             pullRequests: () => threadedPullRequest(log, options.threads ?? []),
             git: workspaceGit(options.ahead ?? 0),
-            plannotatorIn: () => () =>
+            plannotatorIn: () => async () =>
                 Promise.resolve({ ok: false, error: "plannotator CLI not found on PATH" }),
         });
         return { ...result, log, attempt };
@@ -2726,7 +2728,7 @@ describe("main stage-session wiring", () => {
         ["after the steps ran", named("reconcile", "advance", [])],
         [
             "when a step throws",
-            { id: "broken", run: () => Promise.reject(new Error("boom")), render: () => "" },
+            { id: "broken", run: async () => Promise.reject(new Error("boom")), render: () => "" },
         ],
     ])("releases the lock %s", async (_, step) => {
         const dir = state();
@@ -2761,7 +2763,7 @@ describe("main --discard", () => {
         const attempts = state();
         await writeRecord(attempts, record());
         const sessions = fakeSessions({
-            observe: () => Promise.resolve({ ok: true, value: gone }),
+            observe: async () => Promise.resolve({ ok: true, value: gone }),
         });
         const result = dependencies(
             FIVE.map((id) => named(id, "advance", log)),
@@ -3061,7 +3063,7 @@ describe("main --loop", () => {
         const loop = looped(2);
         const asking: Step = {
             id: "asking",
-            run: () =>
+            run: async () =>
                 Promise.resolve({
                     step: "asking",
                     tier: "code",
@@ -3189,7 +3191,7 @@ describe("main --loop", () => {
         const stateDir = state();
         const broken: Step = {
             id: "broken",
-            run: () => Promise.reject(new Error("boom")),
+            run: async () => Promise.reject(new Error("boom")),
             render: () => "",
         };
         const { d, err } = dependencies([broken], { env: { AUTONOMOUS_STATE: stateDir } });
@@ -3252,7 +3254,7 @@ describe("main --notices", () => {
     // Polls without real time and counts them.
     function polled(stateDir: string) {
         const waits: number[] = [];
-        const wait = (ms: number) => {
+        const wait = async (ms: number) => {
             waits.push(ms);
             return Promise.resolve();
         };
@@ -3313,7 +3315,7 @@ describe("main update check", () => {
 
     // A plugin cache holding the running 2.7.0, and a fake `claude` answering from it.
     async function cached(
-        answers: (home: string) => Promise<Record<string, ExecResult | ExecResult[]>> = () =>
+        answers: (home: string) => Promise<Record<string, ExecResult | ExecResult[]>> = async () =>
             Promise.resolve({}),
     ) {
         const home = state();
@@ -3392,13 +3394,15 @@ describe("main update check", () => {
         });
 
         it("runs none in the loop's iterations: the loop runs its own between them", async () => {
-            const { copy, claude } = await cached((home) => applyAnswers(home, "2.7.0", "2.7.0"));
+            const { copy, claude } = await cached(async (home) =>
+                applyAnswers(home, "2.7.0", "2.7.0"),
+            );
             const stateDir = state();
             const controller = new AbortController();
             let waits = 0;
             const { d } = checking(claude, copy, [fakeStep("advance")], {
                 env: { AUTONOMOUS_STATE: stateDir },
-                wait: () => {
+                wait: async () => {
                     waits += 1;
                     if (waits >= 2) {
                         controller.abort("received SIGTERM");
@@ -3426,7 +3430,9 @@ describe("main update check", () => {
 
     describe("in the run report", () => {
         it("carries a current version as update and shows no line", async () => {
-            const { copy, claude } = await cached((home) => applyAnswers(home, "2.7.0", "2.7.0"));
+            const { copy, claude } = await cached(async (home) =>
+                applyAnswers(home, "2.7.0", "2.7.0"),
+            );
             const json = checking(claude, copy, [fakeStep("advance")]);
             await main(["--apply", "--json"], json.d);
             const text = checking(claude, copy, [fakeStep("advance")]);
@@ -3561,7 +3567,7 @@ describe("main update check", () => {
             const waits: number[] = [];
             const { d, out } = checking(claude, copy, undefined, {
                 env: { AUTONOMOUS_STATE: stateDir },
-                wait: (ms) => {
+                wait: async (ms) => {
                     waits.push(ms);
                     return Promise.resolve();
                 },
@@ -3650,7 +3656,7 @@ describe("main update check", () => {
             const controller = new AbortController();
             const { d } = checking(claude, copy, [fakeStep("advance")], {
                 env: { AUTONOMOUS_STATE: stateDir },
-                wait: () => {
+                wait: async () => {
                     controller.abort("received SIGTERM");
                     return Promise.resolve();
                 },
@@ -3733,10 +3739,10 @@ describe("main --state-mapping", () => {
     function mappingDependencies(
         path: string,
         states: Record<string, TrackerState[]>,
-        readStates: Tracker["readStates"] = (scope) =>
+        readStates: Tracker["readStates"] = async (scope) =>
             Promise.resolve({ ok: true, value: states[scope] ?? [] }),
     ) {
-        const unused = () => Promise.reject(new Error("unused"));
+        const unused = async () => Promise.reject(new Error("unused"));
         const linear: Tracker = {
             source: "linear",
             labelScopes: ["workspace"],
@@ -4023,7 +4029,7 @@ describe("main --state-mapping", () => {
     it("fails an answer whose scope's states cannot be read", async () => {
         const path = configFile();
         const before = readFileSync(path, "utf8");
-        const { d, out } = mappingDependencies(path, {}, () =>
+        const { d, out } = mappingDependencies(path, {}, async () =>
             Promise.resolve({ ok: false, error: "linear: network down" }),
         );
         expect(await main(["--apply", "--state-mapping", `${DOT_ID}=proposed`], d)).toBe(3);
@@ -4034,7 +4040,7 @@ describe("main --state-mapping", () => {
     it("fails a save once a parallel edit leaves the file invalid", async () => {
         const path = configFile();
         const edited = readFileSync(path, "utf8").replace('"threshold": 0.95', '"threshold": 7');
-        const { d, out } = mappingDependencies(path, {}, () => {
+        const { d, out } = mappingDependencies(path, {}, async () => {
             writeFileSync(path, edited);
             return Promise.resolve({ ok: true, value: DOT_STATES });
         });

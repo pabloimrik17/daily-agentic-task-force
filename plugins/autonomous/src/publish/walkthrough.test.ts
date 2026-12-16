@@ -69,7 +69,7 @@ function input(overrides: Partial<WalkthroughInput> = {}): WalkthroughInput {
 }
 
 function plannotator(answers: Partial<Record<string, ExecResult>> = {}): PlannotatorAccess {
-    const exec: Exec = (args) => {
+    const exec: Exec = async (args) => {
         calls.push(args);
         return Promise.resolve(answers[args[1] ?? ""] ?? { ok: true, stdout: "" });
     };

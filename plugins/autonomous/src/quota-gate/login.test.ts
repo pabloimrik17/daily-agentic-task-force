@@ -4,7 +4,7 @@ import type { ExecResult } from "../exec.ts";
 import { readLogin } from "./login.ts";
 import { ANA, authStatus, fakeLogin } from "./test-fixtures.ts";
 
-const answering = (result: ExecResult) => () => Promise.resolve(result);
+const answering = (result: ExecResult) => async () => Promise.resolve(result);
 
 // How `execCommand` returns an exit it keeps the output of.
 const exited = (code: number, stdout: string): ExecResult => ({

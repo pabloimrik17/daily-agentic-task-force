@@ -35,7 +35,7 @@ function ticking(iterations: number, checks: LoopUpdate[], overrides: Partial<Lo
         state: dir,
         json: false,
         now: () => clock.now,
-        wait: (ms) => {
+        wait: async (ms) => {
             clock.now = new Date(clock.now.getTime() + ms);
             waits += 1;
             if (waits >= iterations) {
@@ -44,7 +44,7 @@ function ticking(iterations: number, checks: LoopUpdate[], overrides: Partial<Lo
             return Promise.resolve();
         },
         stopSignal: () => controller.signal,
-        iterate: () => {
+        iterate: async () => {
             started.push(clock.now);
             return Promise.resolve(report("wait", [], clock.now));
         },
@@ -56,14 +56,14 @@ function ticking(iterations: number, checks: LoopUpdate[], overrides: Partial<Lo
         args: [],
         version: RUNNING,
         updateMinutes: () => 1,
-        updateCheck: () => {
+        updateCheck: async () => {
             calls += 1;
             const next = checks[Math.min(calls, checks.length) - 1];
             return next === undefined
                 ? Promise.reject(new Error("no answer"))
                 : Promise.resolve(next);
         },
-        orphanedAt: () => Promise.resolve(null),
+        orphanedAt: async () => Promise.resolve(null),
         ...overrides,
     };
     return { dir, io, started };
@@ -75,7 +75,7 @@ describe("runLoop with an interval longer than a day", () => {
         const h = ticking(9, [], {
             intervalMs: () => 2 * DAY_MS, // intervalMinutes 2880: config and --interval allow any value >= 1
             updateMinutes: () => 0,
-            orphanedAt: () => Promise.resolve(mark),
+            orphanedAt: async () => Promise.resolve(mark),
         });
         expect(await runLoop(h.io)).toBe(0);
         const agesInDays = h.started.map((at) => (at.getTime() - mark.getTime()) / DAY_MS);

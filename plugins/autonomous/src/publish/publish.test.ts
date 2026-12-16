@@ -138,7 +138,7 @@ function fakePort(options: PortOptions = {}): FakePort {
         dismissals: [],
         options,
     };
-    const call = <T>(method: Method, detail: string, value: () => T): Promise<Result<T>> => {
+    const call = async <T>(method: Method, detail: string, value: () => T): Promise<Result<T>> => {
         fake.calls.push(detail === "" ? method : `${method} ${detail}`);
         const failing = fake.options.failing;
         return Promise.resolve(
@@ -167,13 +167,13 @@ function fakePort(options: PortOptions = {}): FakePort {
         stale.reads -= 1;
         return structuredClone(stale.threads);
     };
-    const unexpected = (method: Method) => () => {
+    const unexpected = (method: Method) => async () => {
         fake.calls.push(method);
         return Promise.resolve({ ok: false as const, error: `${method} was not expected` });
     };
     fake.port = {
-        defaultBranch: () => call("defaultBranch", "", () => "main"),
-        find: (branch) =>
+        defaultBranch: async () => call("defaultBranch", "", () => "main"),
+        find: async (branch) =>
             call("find", branch, () => ({ number: 7, url: PR_URL, title: "fix: the login" })),
         findAny: unexpected("findAny"),
         ahead: unexpected("ahead"),
@@ -189,9 +189,9 @@ function fakePort(options: PortOptions = {}): FakePort {
         checkAttach: unexpected("checkAttach"),
         commentRecords: unexpected("commentRecords"),
         ownerPlan: unexpected("ownerPlan"),
-        threads: () => call("threads", "", listed),
-        pendingReview: () => call("pendingReview", "", () => fake.options.pending ?? null),
-        review: (_number, body, threads) =>
+        threads: async () => call("threads", "", listed),
+        pendingReview: async () => call("pendingReview", "", () => fake.options.pending ?? null),
+        review: async (_number, body, threads) =>
             call("review", String(threads.length), () => {
                 fake.reviews.push({ body, threads });
                 stale = { threads: structuredClone(fake.threads), reads: options.lag ?? 0 };
@@ -201,16 +201,16 @@ function fakePort(options: PortOptions = {}): FakePort {
                 const n = fake.reviews.length;
                 return { id: `R${n}`, url: `${PR_URL}#pullrequestreview-${n}` };
             }),
-        reply: (id, body) =>
+        reply: async (id, body) =>
             call("reply", id, () => {
                 const target = find(id);
                 target.comments.push(comment(id, target.comments.length, body));
             }),
-        resolve: (id) =>
+        resolve: async (id) =>
             call("resolve", id, () => {
                 setResolved(id, true);
             }),
-        unresolve: (id) =>
+        unresolve: async (id) =>
             call("unresolve", id, () => {
                 setResolved(id, false);
             }),
@@ -219,8 +219,8 @@ function fakePort(options: PortOptions = {}): FakePort {
         merge: unexpected("merge"),
         checkRuns: unexpected("checkRuns"),
         checkSuites: unexpected("checkSuites"),
-        reviews: () => call("reviews", "", () => structuredClone(fake.prReviews)),
-        dismiss: (_number, review, message) =>
+        reviews: async () => call("reviews", "", () => structuredClone(fake.prReviews)),
+        dismiss: async (_number, review, message) =>
             call("dismiss", review, () => {
                 fake.dismissals.push({ review, message });
                 const found = fake.prReviews.find((item) => item.id === review);
@@ -236,7 +236,7 @@ const fail = (error: string): ExecResult => ({ ok: false, error });
 
 function fakeGit(work: { ahead?: number | undefined; diff?: string | undefined } = {}): Exec {
     const { ahead = 0, diff = DIFF } = work;
-    return (args) => {
+    return async (args) => {
         const [verb] = args.slice(2);
         const changes = `openspec/changes/${CHANGE}/proposal.md\n`;
         const answers: Record<string, ExecResult> = {
@@ -333,7 +333,7 @@ async function writeAttempt(
 
 const plannotatorExec =
     (available: boolean): Exec =>
-    (args) =>
+    async (args) =>
         Promise.resolve(
             available
                 ? { ok: true, stdout: args[0] === "--version" ? "0.9.0\n" : "" }
@@ -363,17 +363,17 @@ async function setup(options: Setup = {}): Promise<Harness> {
         pullRequests: () => fake.port,
         git: options.git ?? fakeGit({ ahead: options.ahead, diff: options.diff }),
         plannotatorIn: () => plannotatorExec(options.plannotator === true),
-        walkthrough: (input, plannotator) => {
+        walkthrough: async (input, plannotator) => {
             walkthroughs.push({ input, plannotator });
             return Promise.resolve(outcome);
         },
-        wait: () => Promise.resolve(),
+        wait: async () => Promise.resolve(),
         ...trackersOf(options),
     };
     return { deps: dependencies, dir, text, fake, walkthroughs };
 }
 
-const publish = (harness: Harness, id: AttemptId = ATTEMPT) =>
+const publish = async (harness: Harness, id: AttemptId = ATTEMPT) =>
     runPublish(id, harness.deps, STARTED);
 
 const EXTERNAL = "linear:DOT-121:external-review:1" as AttemptId;
@@ -434,8 +434,11 @@ function changesRequested(id: string, author: string): Review {
 }
 
 // A quiet round of the second external review attempt (or of `id`), whose record holds no entry.
-const quietRound = (port: FakePort, bots: readonly ReviewBot[] = BOTS, id: AttemptId = QUIET) =>
-    setup({ id, port, entries: [], quiet: true, bots });
+const quietRound = async (
+    port: FakePort,
+    bots: readonly ReviewBot[] = BOTS,
+    id: AttemptId = QUIET,
+) => setup({ id, port, entries: [], quiet: true, bots });
 
 const POSTS: ReadonlySet<string> = new Set(["review", "reply", "resolve", "unresolve", "dismiss"]);
 
@@ -2045,8 +2048,12 @@ const fixedOnReply = (item: ReviewThread) =>
         publication: { state: "fixed", commit: "def5678" },
     });
 
-const secondRound = (port: FakePort, entries: readonly RecordEntry[], more: Partial<Setup> = {}) =>
-    setup({ id: SECOND_WRAP_UP, port, entries, ...more }).then((harness) =>
+const secondRound = async (
+    port: FakePort,
+    entries: readonly RecordEntry[],
+    more: Partial<Setup> = {},
+) =>
+    setup({ id: SECOND_WRAP_UP, port, entries, ...more }).then(async (harness) =>
         publish(harness, SECOND_WRAP_UP),
     );
 
@@ -2339,7 +2346,7 @@ describe("runPublish: a wrap-up sets aside a human reviewer's finding only on a 
 // request faked.
 describe("runPublish: wrap-up reads the branch's change archived or not", () => {
     const repos = temporaryDirectories("publish-change");
-    afterAll(() => repos.removeAll());
+    afterAll(async () => repos.removeAll());
 
     const ARCHIVED = "openspec/changes/archive/2026-12-03-add-export";
 
@@ -2434,7 +2441,7 @@ function qaFinding(overrides: Partial<FindingEntry> = {}): FindingEntry {
     });
 }
 
-const qaRound = (entries: readonly RecordEntry[], port?: FakePort) =>
+const qaRound = async (entries: readonly RecordEntry[], port?: FakePort) =>
     setup({ id: QA_ATTEMPT, entries, ...(port !== undefined && { port }) });
 
 // The code review's finding f4, passed on to QA, as its open thread T9 shows it.

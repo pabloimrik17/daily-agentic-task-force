@@ -44,7 +44,7 @@ function fakePort(facts: Facts = {}) {
     const calls: unknown[][] = [];
     const answer =
         <T>(name: string, value: T) =>
-        (...args: unknown[]) => {
+        async (...args: unknown[]) => {
             calls.push([name, ...args]);
             return Promise.resolve(value);
         };
@@ -61,7 +61,7 @@ function fakePort(facts: Facts = {}) {
     return { calls, pullRequests };
 }
 
-const guards = (facts: Facts = {}) =>
+const guards = async (facts: Facts = {}) =>
     mergeGuards(fakePort(facts).pullRequests, BRANCH, CONFIG.bots);
 
 const READING = { ...PULL_REQUEST, state: "OPEN", head: HEAD };
@@ -270,7 +270,7 @@ it("the merge guards do not hold for a pull request whose base branch requires a
     const wait = vi.fn<Wait>().mockResolvedValue(undefined);
     const adapter = gitHubPullRequests({ gh, git: unused, hooked: unused, wait }, "/work/tree");
     const pullRequests = {
-        findAny: () =>
+        findAny: async () =>
             Promise.resolve({
                 ok: true,
                 value: {
@@ -280,10 +280,10 @@ it("the merge guards do not hold for a pull request whose base branch requires a
                     state: "OPEN",
                 },
             }),
-        state: (number, options) => adapter.state(number, options),
-        checkRuns: () => Promise.resolve({ ok: true, value: ALL_PASSED }),
-        checkSuites: () => Promise.resolve({ ok: true, value: [] }),
-        threads: () => Promise.resolve({ ok: true, value: [] }),
+        state: async (number, options) => adapter.state(number, options),
+        checkRuns: async () => Promise.resolve({ ok: true, value: ALL_PASSED }),
+        checkSuites: async () => Promise.resolve({ ok: true, value: [] }),
+        threads: async () => Promise.resolve({ ok: true, value: [] }),
     } as Partial<PullRequests> as PullRequests;
 
     const guards = await mergeGuards(pullRequests, BRANCH, CONFIG.bots);

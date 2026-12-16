@@ -42,11 +42,11 @@ function tempDir(prefix: string): string {
 
 const inertContext: ContextReader = {
     source: "linear",
-    read: () => Promise.resolve({ ok: false, error: "unused" }),
+    read: async () => Promise.resolve({ ok: false, error: "unused" }),
 };
 
 const inertPullRequests = new Proxy({} as PullRequests, {
-    get: () => () => Promise.resolve({ ok: false, error: "unused" }),
+    get: () => async () => Promise.resolve({ ok: false, error: "unused" }),
 });
 
 function dependencies(
@@ -58,33 +58,33 @@ function dependencies(
     const d: MainDependencies = {
         now: () => NOW,
         env: {},
-        quota: { read: () => Promise.resolve({ ok: false, error: "unused" }) },
-        login: () => Promise.resolve({ ok: false, error: "unused" }),
+        quota: { read: async () => Promise.resolve({ ok: false, error: "unused" }) },
+        login: async () => Promise.resolve({ ok: false, error: "unused" }),
         trackers: () => {
             throw new Error("unused");
         },
-        judgement: () => Promise.resolve({ ok: false, error: "unused" }),
-        chezmoi: () => Promise.resolve({ ok: false, error: "unused" }),
+        judgement: async () => Promise.resolve({ ok: false, error: "unused" }),
+        chezmoi: async () => Promise.resolve({ ok: false, error: "unused" }),
         work: () => {
             throw new Error("unused");
         },
-        selection: () => Promise.resolve({ ok: false, error: "unused" }),
+        selection: async () => Promise.resolve({ ok: false, error: "unused" }),
         sessions: () => {
             throw new Error("unused");
         },
         workspace: () => {
             throw new Error("unused");
         },
-        naming: () => Promise.resolve({ ok: false, error: "unused" }),
+        naming: async () => Promise.resolve({ ok: false, error: "unused" }),
         pullRequests: () => inertPullRequests,
         context: () => ({ beads: inertContext, github: inertContext, linear: inertContext }),
-        openspec: () => Promise.resolve({ ok: false, error: "unused" }),
-        openspecIn: () => () => Promise.resolve({ ok: false, error: "unused" }),
-        git: () => Promise.resolve({ ok: false, error: "unused" }),
-        plannotatorIn: () => () => Promise.resolve({ ok: false, error: "unused" }),
+        openspec: async () => Promise.resolve({ ok: false, error: "unused" }),
+        openspecIn: () => async () => Promise.resolve({ ok: false, error: "unused" }),
+        git: async () => Promise.resolve({ ok: false, error: "unused" }),
+        plannotatorIn: () => async () => Promise.resolve({ ok: false, error: "unused" }),
         stdout: (t) => out.push(t),
         stderr: (t) => err.push(t),
-        wait: () => Promise.resolve(),
+        wait: async () => Promise.resolve(),
         stopSignal: () => new AbortController().signal,
         signalLoop: (pid) => {
             signals.push(pid);

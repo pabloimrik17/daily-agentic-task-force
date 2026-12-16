@@ -16,7 +16,7 @@ const TIERS: ReviewConfig["tiers"] = {
 const directories = temporaryDirectories("review-measure");
 let repository: string;
 
-const git: Exec = (args) => isolatedGit(["-C", repository, ...args]);
+const git: Exec = async (args) => isolatedGit(["-C", repository, ...args]);
 
 const lines = (count: number, tag = "line") =>
     Array.from({ length: count }, (_, n) => `${tag} ${n}\n`).join("");

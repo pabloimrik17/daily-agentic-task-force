@@ -43,7 +43,7 @@ export async function finishMergedTask({ tracker, id, wait }: Finishing): Promis
 }
 
 async function readBack(tracker: Tracker, id: string, wait?: Wait): Promise<Result<void>> {
-    const back = await readUntil(() => tracker.readTask(id), closedWithoutLabel, wait);
+    const back = await readUntil(async () => tracker.readTask(id), closedWithoutLabel, wait);
     if (!back.ok) {
         return { ok: false, error: `reading ${id} back: ${back.error}` };
     }

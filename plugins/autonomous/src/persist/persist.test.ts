@@ -68,7 +68,7 @@ async function arrange(options: AttemptOptions = {}, script: DocumentScript = {}
         state,
         fake,
         deps: dependencies,
-        run: () => lagged(runPersist(id, dependencies, STARTED)),
+        run: async () => lagged(runPersist(id, dependencies, STARTED)),
         waited: () => Date.now() - began,
     };
 }
@@ -677,7 +677,7 @@ describe("persist: Proposal attempts", () => {
     const PROPOSAL_HEADER = `autonomous · proposal · ${PROPOSAL} · stage summary saved`;
 
     // A proposal attempt holds a stage summary and no definition.
-    const arrangeProposal = (script: DocumentScript = {}, options: AttemptOptions = {}) =>
+    const arrangeProposal = async (script: DocumentScript = {}, options: AttemptOptions = {}) =>
         arrange({ stage: "proposal", definition: null, ...options }, script);
 
     it("Proposal attempt persisted: the comment is written and read back, the description is unchanged and the receipt is written", async () => {
@@ -786,7 +786,7 @@ describe("persist: Implementation attempts", () => {
     const IMPLEMENT_HEADER = `autonomous · implement · ${IMPLEMENT} · stage summary saved`;
 
     // An implementation attempt holds a stage summary and no definition.
-    const arrangeImplement = (script: DocumentScript = {}, options: AttemptOptions = {}) =>
+    const arrangeImplement = async (script: DocumentScript = {}, options: AttemptOptions = {}) =>
         arrange({ stage: "implement", definition: null, ...options }, script);
 
     it("Implementation attempt persisted: the comment is written and read back, the description is unchanged and the receipt is written", async () => {
@@ -861,7 +861,7 @@ describe("persist: Verification attempts", () => {
     const VERIFY_HEADER = `autonomous · verify · ${VERIFY} · stage summary saved`;
 
     // A verification attempt holds a stage summary and no definition.
-    const arrangeVerify = (script: DocumentScript = {}, options: AttemptOptions = {}) =>
+    const arrangeVerify = async (script: DocumentScript = {}, options: AttemptOptions = {}) =>
         arrange({ stage: "verify", definition: null, ...options }, script);
 
     it("Verification attempt persisted: the comment is written and read back, the description is unchanged and the receipt is written", async () => {
@@ -921,7 +921,7 @@ describe("persist: Code review attempts", () => {
     const REVIEW = "linear:DOT-121:code-review:1";
     const REVIEW_HEADER = `autonomous · code-review · ${REVIEW} · stage summary saved`;
 
-    const arrangeReview = (script: DocumentScript = {}, options: AttemptOptions = {}) =>
+    const arrangeReview = async (script: DocumentScript = {}, options: AttemptOptions = {}) =>
         arrange({ stage: "code-review", definition: null, ...options }, script);
 
     it("Code review attempt persisted: the comment is written and read back, the description is unchanged and the receipt is written", async () => {
@@ -981,7 +981,7 @@ describe("persist: External review attempts", () => {
     const EXTERNAL = "linear:DOT-121:external-review:2";
     const EXTERNAL_HEADER = `autonomous · external-review · ${EXTERNAL} · stage summary saved`;
 
-    const arrangeExternal = (script: DocumentScript = {}, options: AttemptOptions = {}) =>
+    const arrangeExternal = async (script: DocumentScript = {}, options: AttemptOptions = {}) =>
         arrange({ stage: "external-review", number: 2, definition: null, ...options }, script);
 
     it("External review attempt persisted: the comment is written and read back, the description is unchanged and the receipt is written", async () => {
@@ -1035,7 +1035,7 @@ describe("persist: QA attempts", () => {
     const QA = "linear:DOT-121:qa:1";
     const QA_HEADER = `autonomous · qa · ${QA} · stage summary saved`;
 
-    const arrangeQa = (options: AttemptOptions = {}) =>
+    const arrangeQa = async (options: AttemptOptions = {}) =>
         arrange({ stage: "qa", definition: null, ...options });
 
     it("QA attempt persisted: the first line is the header, the comment is read back, the description is unchanged and the receipt is written", async () => {
@@ -1201,7 +1201,7 @@ describe("persist: Wrap-up attempts", () => {
     const WRAP = "linear:DOT-121:wrap-up:2";
     const WRAP_HEADER = `autonomous · wrap-up · ${WRAP} · stage summary saved`;
 
-    const arrangeWrap = (options: AttemptOptions = {}) =>
+    const arrangeWrap = async (options: AttemptOptions = {}) =>
         arrange({ stage: "wrap-up", number: 2, definition: null, ...options });
 
     it("Wrap-up attempt persisted: the comment is written and read back, the description is unchanged and the receipt is written", async () => {

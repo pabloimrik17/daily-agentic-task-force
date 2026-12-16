@@ -91,9 +91,10 @@ const CHECKS: Partial<
 > = {
     codex: checkCodex,
     coderabbit: checkCoderabbit,
-    "code-review": (dependencies) => Promise.resolve(checkShadow("code-review", dependencies)),
-    "security-review": (dependencies) =>
-        Promise.resolve(checkShadow("security-review", dependencies)),
+    // eslint-disable-next-line @typescript-eslint/require-await -- an availability check is async; a shadow check has nothing to await
+    "code-review": async (dependencies) => checkShadow("code-review", dependencies),
+    // eslint-disable-next-line @typescript-eslint/require-await -- an availability check is async; a shadow check has nothing to await
+    "security-review": async (dependencies) => checkShadow("security-review", dependencies),
     "fallow-review": checkFallow,
 };
 

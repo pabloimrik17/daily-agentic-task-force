@@ -186,7 +186,7 @@ async function readBack(round: QuietRound, changed: Changed): Promise<string | n
         return null;
     }
     const back = await readUntil(
-        () => readBoth(round),
+        async () => readBoth(round),
         (read) => wrong(changed, read).length === 0,
         round.wait,
     );

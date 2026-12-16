@@ -104,20 +104,20 @@ beforeEach(() => {
 
 afterEach(async () => {
     await Promise.all(
-        [state, root, worktree].map((dir) => rm(dir, { recursive: true, force: true })),
+        [state, root, worktree].map(async (dir) => rm(dir, { recursive: true, force: true })),
     );
 });
 
 const ok =
     <T>(value: T) =>
-    () =>
+    async () =>
         Promise.resolve({ ok: true as const, value });
 
-const fail = (error: string) => () => Promise.resolve({ ok: false as const, error });
+const fail = (error: string) => async () => Promise.resolve({ ok: false as const, error });
 
 // `claude -p` answering the naming schema with `title`.
 function answering(title: string): Exec {
-    return () =>
+    return async () =>
         Promise.resolve({
             ok: true,
             stdout: JSON.stringify({
@@ -129,7 +129,7 @@ function answering(title: string): Exec {
         });
 }
 
-const timingOut: Exec = () =>
+const timingOut: Exec = async () =>
     Promise.resolve({ ok: false, error: "claude: timed out after 10000 ms" });
 
 function selectResult(overrides: Partial<SelectedUnit> = {}): StepResult<SelectData> {
@@ -231,10 +231,13 @@ function setup(options: Setup = {}) {
         },
     });
     const readers = {
-        context: { source: "linear", read: () => Promise.resolve({ ok: false, error: "unused" }) },
+        context: {
+            source: "linear",
+            read: async () => Promise.resolve({ ok: false, error: "unused" }),
+        },
         pullRequests: {} as PullRequests,
-        openspec: (() => Promise.resolve({ ok: true, stdout: "" })) as Exec,
-        git: (() => Promise.resolve({ ok: true, stdout: "" })) as Exec,
+        openspec: (async () => Promise.resolve({ ok: true, stdout: "" })) as Exec,
+        git: (async () => Promise.resolve({ ok: true, stdout: "" })) as Exec,
     } satisfies { context: ContextReader; pullRequests: PullRequests; openspec: Exec; git: Exec };
     const bound: string[] = [];
     const ctx: RunContext = {
@@ -271,7 +274,7 @@ const SELECTED_PATH = { args: { task: undefined, stage: undefined } };
 const sessionCalls = (calls: readonly string[]) =>
     calls.filter((call) => /^(?:placement|create|start)\b/.test(call));
 
-const readAttempt = (id: AttemptId = ATTEMPT): Promise<AttemptRecord> =>
+const readAttempt = async (id: AttemptId = ATTEMPT): Promise<AttemptRecord> =>
     readRecord(recordPath(attemptDir(state, id)));
 
 describe("launch: the unit", () => {
@@ -741,7 +744,7 @@ describe("launch: stage prerequisites", () => {
         });
 
         it("Prerequisite about the repository: waits naming the repository and what it lacks, and writes nothing", async () => {
-            vi.spyOn(testStage, "prerequisites").mockImplementation((env) =>
+            vi.spyOn(testStage, "prerequisites").mockImplementation(async (env) =>
                 Promise.resolve(lacking(env)),
             );
             const { ctx, calls, workspace, sessions } = setup();
@@ -1254,7 +1257,7 @@ describe("launch: session creation arguments", () => {
         let promptBeforeCreate = "";
         const { ctx } = setup({
             sessions: {
-                create: (spec) => {
+                create: async (spec) => {
                     specs.push(spec);
                     promptBeforeCreate = existsSync(promptPath(dir))
                         ? readFileSync(promptPath(dir), "utf8")
@@ -1301,7 +1304,7 @@ describe("launch: session creation arguments", () => {
                 },
             },
             sessions: {
-                create: (spec) => {
+                create: async (spec) => {
                     specs.push(spec);
                     return Promise.resolve({ ok: true, value: { id: SESSION, group: "Dotfiles" } });
                 },
@@ -1605,7 +1608,9 @@ describe("launch: the waits of a task loop", () => {
 
     afterEach(async () => {
         vi.restoreAllMocks();
-        await Promise.all(kept.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+        await Promise.all(
+            kept.splice(0).map(async (dir) => rm(dir, { recursive: true, force: true })),
+        );
     });
 
     interface Waiting extends Setup {
@@ -1782,7 +1787,7 @@ describe("launch: the waits of a task loop", () => {
     describe("A task asked later waits", () => {
         const merging = workTask("linear", "DOT-109", MERGING);
 
-        const laterState = () =>
+        const laterState = async () =>
             readyToMergeState({ source: "linear", id: "DOT-109" }, { laterAt: ago(30) });
 
         it("Task loop within the wait: waits with the task asked later, until the wait ends", async () => {
@@ -1829,7 +1834,7 @@ describe("launch: the waits of a task loop", () => {
     });
 
     describe("A pull request merged by hand finishes the task", () => {
-        const mergeState = () => readyToMergeState({ source: "linear", id: "DOT-109" });
+        const mergeState = async () => readyToMergeState({ source: "linear", id: "DOT-109" });
 
         it("Merged by hand while a task loop follows it: the task is closed and loses ready-to-merge, and no session is launched", async () => {
             const { ctx, calls, workspace, sessions } = waiting({

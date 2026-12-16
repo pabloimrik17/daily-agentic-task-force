@@ -51,7 +51,7 @@ export function gitSync(args: readonly string[], cwd?: string): void {
 }
 
 // The git `Exec` a test hands to code under test, which would otherwise inherit process.env.
-export const isolatedGit: Exec = (args, input) =>
+export const isolatedGit: Exec = async (args, input) =>
     new Promise((resolve) => {
         const child = execFile(
             "git",
@@ -73,7 +73,7 @@ export const isolatedGit: Exec = (args, input) =>
 // A stage environment whose readers reject: a stage that ignores them never notices, and a test
 // of one that reads replaces the reader it needs.
 export function stageEnv(overrides: Partial<StageEnv> = {}): StageEnv {
-    const unused = () => Promise.reject(new Error("this stage environment reads nothing"));
+    const unused = async () => Promise.reject(new Error("this stage environment reads nothing"));
     return {
         tool: "claude",
         home: "/unused/home",
@@ -84,7 +84,7 @@ export function stageEnv(overrides: Partial<StageEnv> = {}): StageEnv {
             // For the obsolescence check: a task never grilled, created before `now` below.
             context: {
                 source: "linear",
-                read: () =>
+                read: async () =>
                     Promise.resolve({
                         ok: true,
                         value: { ...emptyContext(), createdAt: "2026-11-20T00:00:00Z" },
@@ -105,12 +105,12 @@ export function unlagged(
     readers: StageEnv["readers"] = stageEnv().readers,
     found: Awaited<ReturnType<PullRequests["findAny"]>> = { ok: true, value: null },
 ): StageEnv["readers"] {
-    const findAny = () => Promise.resolve(found);
+    const findAny = async () => Promise.resolve(found);
     const pullRequests = new Proxy(readers.pullRequests, {
         get: (target, name, receiver) =>
             name === "findAny" ? findAny : (Reflect.get(target, name, receiver) as unknown),
     });
-    return { ...readers, git: () => Promise.resolve({ ok: true, stdout: "" }), pullRequests };
+    return { ...readers, git: async () => Promise.resolve({ ok: true, stdout: "" }), pullRequests };
 }
 
 // The temporary directories a test makes, all removed by `removeAll` after it.
@@ -130,7 +130,7 @@ export function temporaryDirectories(prefix: string): TemporaryDirectories {
         make: (name) => track(mkdtempSync(join(tmpdir(), `${prefix}-${name}-`))),
         track,
         removeAll: async () => {
-            await Promise.all(made.map((dir) => rm(dir, { recursive: true, force: true })));
+            await Promise.all(made.map(async (dir) => rm(dir, { recursive: true, force: true })));
             made = [];
         },
     };
@@ -245,50 +245,50 @@ export function loggingReaders(
 ): StageEnv["readers"] {
     const context: ContextReader = {
         source: "linear",
-        read: ({ id }) => {
+        read: async ({ id }) => {
             calls.push(`context:${id}`);
             return Promise.resolve({ ok: true, value: emptyContext() });
         },
     };
     const pullRequests: Partial<PullRequests> = {
-        find: (branch) => {
+        find: async (branch) => {
             calls.push(`find:${branch}`);
             return Promise.resolve({ ok: true, value: pullRequest });
         },
         // The ready to merge stage's merge guards look the branch's pull request up in any state.
-        findAny: (branch) => {
+        findAny: async (branch) => {
             calls.push(`findAny:${branch}`);
             return Promise.resolve({
                 ok: true,
                 value: pullRequest === null ? null : { ...pullRequest, state: "OPEN" },
             });
         },
-        defaultBranch: () => {
+        defaultBranch: async () => {
             calls.push("defaultBranch");
             return Promise.resolve({ ok: true, value: "main" });
         },
-        threads: (number) => {
+        threads: async (number) => {
             calls.push(`threads:${number}`);
             return Promise.resolve(threads);
         },
-        state: (number) => {
+        state: async (number) => {
             calls.push(`state:${number}`);
             return Promise.resolve(external.state ?? { ok: true, value: READY_STATE });
         },
-        ready: (number) => {
+        ready: async (number) => {
             calls.push(`ready:${number}`);
             return Promise.resolve({ ok: true, value: undefined });
         },
-        checkRuns: (sha) => {
+        checkRuns: async (sha) => {
             calls.push(`checkRuns:${sha}`);
             return Promise.resolve(external.checkRuns ?? { ok: true, value: [] });
         },
-        checkSuites: () => Promise.resolve({ ok: true, value: [] }),
-        reviews: (number) => {
+        checkSuites: async () => Promise.resolve({ ok: true, value: [] }),
+        reviews: async (number) => {
             calls.push(`reviews:${number}`);
             return Promise.resolve(external.reviews ?? { ok: true, value: [] });
         },
-        dismiss: (number, review) => {
+        dismiss: async (number, review) => {
             calls.push(`dismiss:${number}:${review}`);
             return Promise.resolve({ ok: true, value: undefined });
         },
@@ -296,11 +296,11 @@ export function loggingReaders(
     return {
         context,
         pullRequests: pullRequests as PullRequests,
-        openspec: (args) => {
+        openspec: async (args) => {
             calls.push(`openspec ${args.join(" ")}`);
             return Promise.resolve({ ok: true, stdout: "2.0.0\n" });
         },
-        git: (args) => {
+        git: async (args) => {
             calls.push(`git ${args.slice(2, 3).join(" ")}`);
             return isolatedGit(args);
         },
@@ -372,23 +372,23 @@ export function selectedLaunch(setup: SelectedLaunch): RunContext {
                 resolverOf(
                     fakeSessions({
                         calls,
-                        placement: () => Promise.resolve({ ok: true, value: "Dotfiles" }),
-                        create: (spec) => {
+                        placement: async () => Promise.resolve({ ok: true, value: "Dotfiles" }),
+                        create: async (spec) => {
                             specs.push(spec);
                             return Promise.resolve({
                                 ok: true,
                                 value: { id: "5f0c1d2e3a4b5c6d", group: "Dotfiles" },
                             });
                         },
-                        start: () => Promise.resolve({ ok: true, value: undefined }),
+                        start: async () => Promise.resolve({ ok: true, value: undefined }),
                     }),
                 ),
             workspace: () =>
                 fakeWorkspace({
-                    prepare: () =>
+                    prepare: async () =>
                         Promise.resolve({ ok: true, value: { path: worktree, created: true } }),
                 }),
-            naming: () => Promise.resolve({ ok: false, error: "no naming in this test" }),
+            naming: async () => Promise.resolve({ ok: false, error: "no naming in this test" }),
             context: () => ({
                 beads: readers.context,
                 github: readers.context,

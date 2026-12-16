@@ -34,14 +34,14 @@ describe("restartLoop with no live loop (DOT-182 decision 8)", () => {
         const io: RestartIo = {
             state,
             now: () => NOW,
-            wait: () => Promise.resolve(),
+            wait: async () => Promise.resolve(),
             stdout: (text) => out.push(text),
             stderr: (text) => err.push(text),
             signal: (pid) => {
                 signals.push(pid);
             },
             given: NONE,
-            updateCheck: () => {
+            updateCheck: async () => {
                 checks.push(1);
                 return Promise.reject(new Error("no update check expected"));
             },

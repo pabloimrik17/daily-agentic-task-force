@@ -73,9 +73,9 @@ async function setup(options: Setup = {}) {
         pullRequests: () => port,
         git: pushedGit(git, options.ahead),
         home: HOME,
-        wait: () => Promise.resolve(),
+        wait: async () => Promise.resolve(),
     };
-    const run = () => runQaComment(id, dependencies, STARTED);
+    const run = async () => runQaComment(id, dependencies, STARTED);
     return { id, dir, run, log, git, port, digest: bytes === null ? "" : digestOf(bytes) };
 }
 
@@ -650,7 +650,7 @@ describe("QA comment mode: wrap-up replays", () => {
         }
     });
 
-    const replaying = (options: Setup = {}) =>
+    const replaying = async (options: Setup = {}) =>
         setup({ stage: "wrap-up", qa: replayRecord(), files: REPLAY_FILES, ...options });
 
     it("Replay published: one comment names the attempt, the receipt is in its directory and the pull request is left as it is", async () => {

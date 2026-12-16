@@ -21,7 +21,7 @@ afterAll(() => {
     }
 });
 
-const ok = <T>(value: T): Promise<TrackerResult<T>> => Promise.resolve({ ok: true, value });
+const ok = async <T>(value: T): Promise<TrackerResult<T>> => Promise.resolve({ ok: true, value });
 
 describe("repro er-f3: the report text of a retried close", () => {
     it("does not report as found a comment text that was never posted", async () => {
@@ -41,23 +41,23 @@ describe("repro er-f3: the report text of a retried close", () => {
         const stored = { closed: false, comments: [] as string[], failClose: true };
         const tracker: Tracker = {
             ...trackers([], {}).linear,
-            readTask: (taskId) =>
+            readTask: async (taskId) =>
                 ok(
                     task("linear", taskId, ["personal", "HITL", "grill-me"], {
                         title: "t",
                         closed: stored.closed,
                     }),
                 ),
-            readComments: () => ok([...stored.comments]),
-            addComment: (_taskId, file) => {
+            readComments: async () => ok([...stored.comments]),
+            addComment: async (_taskId, file) => {
                 stored.comments.push(readFileSync(file, "utf8"));
                 return ok(undefined);
             },
-            closeTask: () => {
+            closeTask: async () => {
                 stored.closed = true;
                 return ok(undefined);
             },
-            cancelTask: () =>
+            cancelTask: async () =>
                 stored.failClose
                     ? Promise.resolve({ ok: false as const, error: "cancel failed" })
                     : ((stored.closed = true), ok(undefined)),

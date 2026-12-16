@@ -561,7 +561,7 @@ describe("renderSelect: waiting for review bots", () => {
     });
 
     // CodeRabbit's check run started 12 minutes ago, with the shipped cap of 30.
-    function reviewing() {
+    async function reviewing() {
         const startedAt = new Date(NOW.getTime() - 12 * 60_000).toISOString();
         return waiting([
             run("CodeRabbit", {

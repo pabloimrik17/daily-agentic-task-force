@@ -205,7 +205,11 @@ export async function main(argv: readonly string[], dependencies: MainDeps): Pro
 // Without --apply, --loop is one dry iteration: a run with the limits enforced.
 const looping = (args: RunArgs) => args.loop && args.apply;
 
-function dispatch(args: RunArgs, steps: readonly Step[], dependencies: MainDeps): Promise<number> {
+async function dispatch(
+    args: RunArgs,
+    steps: readonly Step[],
+    dependencies: MainDeps,
+): Promise<number> {
     if (args.bootstrapLabels) {
         return runBootstrap(args, dependencies);
     }
@@ -230,7 +234,7 @@ function dispatch(args: RunArgs, steps: readonly Step[], dependencies: MainDeps)
     return dispatchRest(args, steps, dependencies);
 }
 
-function dispatchRest(
+async function dispatchRest(
     args: RunArgs,
     steps: readonly Step[],
     dependencies: MainDeps,
@@ -260,7 +264,7 @@ function dispatchRest(
     return dispatchLoop(args, steps, dependencies);
 }
 
-function dispatchLoop(
+async function dispatchLoop(
     args: RunArgs,
     steps: readonly Step[],
     dependencies: MainDeps,
@@ -313,14 +317,14 @@ async function updateCheck(
     dependencies: MainDeps,
     options: UpdateCheckOptions,
     locked = false,
-    refused = (error: string) => skippedCheck(dependencies.copyDir, error),
+    refused = async (error: string) => skippedCheck(dependencies.copyDir, error),
     within: CheckBounds = { acquire: acquireLock, claude: dependencies.claude },
 ): Promise<UpdateCheck> {
     const state = resolveStateDir(dependencies.env);
     if (updateCheckMinutes(loadConfig(dependencies.env)) === 0) {
         return withRootHolds(await offCheck(dependencies.copyDir), state, options);
     }
-    const check = () =>
+    const check = async () =>
         checkForUpdate(
             {
                 claude: within.claude,
@@ -371,13 +375,13 @@ async function lockWhenFree(
 
 // Each call gets what is left before the deadline, at most CLI_TIMEOUT_MS; none runs after it.
 function claudeBefore(dependencies: MainDeps, deadline: number): Exec {
-    return (args, input) => {
+    return async (args, input) => {
         const left = deadline - dependencies.now().getTime();
         if (left <= 0) {
-            return Promise.resolve({
+            return {
                 ok: false,
                 error: "claude not run: the update check's 9 minutes ran out",
-            });
+            };
         }
         const within =
             dependencies.claudeWithin?.(Math.min(left, CLI_TIMEOUT_MS)) ?? dependencies.claude;
@@ -389,7 +393,8 @@ function deadlineBounds(dependencies: MainDeps): CheckBounds {
     const started = dependencies.now().getTime();
     const deadline = started + UPDATE_CHECK_DEADLINE_MS;
     return {
-        acquire: (state) => lockWhenFree(state, dependencies, started + UPDATE_CHECK_LOCK_WAIT_MS),
+        acquire: async (state) =>
+            lockWhenFree(state, dependencies, started + UPDATE_CHECK_LOCK_WAIT_MS),
         claude: claudeBefore(dependencies, deadline),
         timeToInstall: () => deadline - dependencies.now().getTime() >= INSTALL_MIN_MS,
     };
@@ -459,7 +464,7 @@ async function pipelineReport(
 }
 
 // Design D5: a check that finds the run lock held did not run, and the loop tries again.
-function loopUpdateCheck(dependencies: MainDeps): Promise<LoopUpdate> {
+async function loopUpdateCheck(dependencies: MainDeps): Promise<LoopUpdate> {
     return withLock<LoopUpdate>(
         resolveStateDir(dependencies.env),
         async () => ({ ran: true, check: await updateCheck(dependencies, APPLY_CHECK, true) }),
@@ -500,7 +505,7 @@ async function runLoopMode(
         now: dependencies.now,
         wait: dependencies.wait,
         stopSignal: dependencies.stopSignal,
-        iterate: (observer) =>
+        iterate: async (observer) =>
             pipelineReport(
                 iterationArgs,
                 observeSteps(steps, observer, dependencies.now),
@@ -515,8 +520,8 @@ async function runLoopMode(
         root: dependencies.copyDir,
         version: version.ok ? version.value : null,
         updateMinutes: () => updateCheckMinutes(loadConfig(dependencies.env)),
-        updateCheck: () => loopUpdateCheck(dependencies),
-        orphanedAt: () => readOrphanedAt(dependencies.copyDir),
+        updateCheck: async () => loopUpdateCheck(dependencies),
+        orphanedAt: async () => readOrphanedAt(dependencies.copyDir),
     };
     return runLoop(args.task === undefined ? io : taskLoopIo(io, args.task, dependencies));
 }
@@ -538,7 +543,7 @@ function taskLoopIo(io: LoopIo, task: TaskRef, dependencies: MainDeps): LoopIo {
 
 // Design D8: reads only the loop's files, so it needs no configuration and takes no lock. With a
 // task, the files of that task's task loop (design D2 of add-task-loop).
-function runNoticesMode(
+async function runNoticesMode(
     seen: number,
     task: TaskRef | undefined,
     dependencies: MainDeps,
@@ -554,7 +559,7 @@ function runNoticesMode(
 // Spec autonomous-loop, "Stopping the loop" (design D7): reads only the loop's files and
 // signals its owner, so it needs no configuration and takes no lock. With a task, only that
 // task's task loop is signalled (spec task-loop, "Stopping a task loop").
-function runStopLoopMode(task: TaskRef | undefined, dependencies: MainDeps): Promise<number> {
+async function runStopLoopMode(task: TaskRef | undefined, dependencies: MainDeps): Promise<number> {
     return stopLoop({
         state: loopDir(resolveStateDir(dependencies.env), task),
         now: dependencies.now,
@@ -568,7 +573,7 @@ function runStopLoopMode(task: TaskRef | undefined, dependencies: MainDeps): Pro
 // Spec autonomous-loop, "Restarting the loop" (design D9): like --stop-loop it reads the loop's
 // files and signals the owner; its update check holds the run lock. With a task, it restarts that
 // task's task loop from its own directory and recorded arguments (design D8 of add-task-loop).
-function runRestartLoopMode(args: RunArgs, dependencies: MainDeps): Promise<number> {
+async function runRestartLoopMode(args: RunArgs, dependencies: MainDeps): Promise<number> {
     const { apply, force, json, grills, parallel, interval, sessionManager, task } = args;
     const state = resolveStateDir(dependencies.env);
     return restartLoop({
@@ -590,13 +595,14 @@ function restartChecks(
     dependencies: MainDeps,
 ): Pick<RestartIo, "updateCheck" | "recheck" | "recheckDue"> {
     let lockHeld = false;
-    const refused = (error: string) => {
+    const refused = async (error: string) => {
         lockHeld = true;
         return skippedCheck(dependencies.copyDir, error);
     };
     return {
-        updateCheck: () => updateCheck(dependencies, APPLY_CHECK, false, refused),
-        recheck: () => (lockHeld ? updateCheck(dependencies, APPLY_CHECK) : Promise.resolve(null)),
+        updateCheck: async () => updateCheck(dependencies, APPLY_CHECK, false, refused),
+        recheck: async () =>
+            lockHeld ? updateCheck(dependencies, APPLY_CHECK) : Promise.resolve(null),
         recheckDue: () => lockHeld,
     };
 }

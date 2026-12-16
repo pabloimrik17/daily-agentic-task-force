@@ -79,8 +79,8 @@ function seen(status: string): Observed {
     return { ...mapStatus(status), status, agentSessionId: AGENT };
 }
 
-const ok = <T>(value: T) => Promise.resolve({ ok: true as const, value });
-const fail = (error: string) => Promise.resolve({ ok: false as const, error });
+const ok = async <T>(value: T) => Promise.resolve({ ok: true as const, value });
+const fail = async (error: string) => Promise.resolve({ ok: false as const, error });
 
 function linear(calls: string[], labels = ["taken", "grill-me"]): Trackers {
     return trackers(calls, { linear: [task("linear", "DOT-109", labels)] });
@@ -90,7 +90,7 @@ function failingRemoval(calls: string[]): Trackers {
     const fakes = linear(calls);
     fakes.linear = {
         ...fakes.linear,
-        removeLabel: (id, label) => {
+        removeLabel: async (id, label) => {
             calls.push(`linear:removeLabel:${id}:${label}`);
             return fail(`linear issue update ${id} --remove-label ${label}: network down`);
         },
@@ -133,7 +133,7 @@ async function marker(id: AttemptId = ID, attempt = id, outcome = "completed"): 
     });
 }
 
-const stored = (id: AttemptId = ID) => readRecord(recordPath(attemptDir(state, id)));
+const stored = async (id: AttemptId = ID) => readRecord(recordPath(attemptDir(state, id)));
 const rawRecord = (id: AttemptId = ID) => readFileSync(recordPath(attemptDir(state, id)), "utf8");
 const captured = (id: AttemptId = ID) => capturePath(attemptDir(state, id));
 
@@ -237,9 +237,9 @@ describe("reconcile: the step", () => {
         await given(record());
         await marker();
         const sessions = fakeSessions({
-            observe: () => ok(seen("idle")),
-            capture: () => ok("pane"),
-            remove: () => ok(undefined),
+            observe: async () => ok(seen("idle")),
+            capture: async () => ok("pane"),
+            remove: async () => ok(undefined),
         });
         const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
         expect(result.outcome).toBe("advance");
@@ -251,7 +251,7 @@ describe("reconcile: the step", () => {
         await given(record());
         const before = rawRecord();
         const sessions = fakeSessions({
-            observe: () =>
+            observe: async () =>
                 fail("aoe session show ef3fde3ca69c4b8b --json: aoe CLI not found on PATH"),
         });
         const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
@@ -273,7 +273,7 @@ describe("reconcile: the step", () => {
         await marker();
         const before = rawRecord();
         const calls: string[] = [];
-        const sessions = fakeSessions({ calls, observe: () => ok(seen("idle")) });
+        const sessions = fakeSessions({ calls, observe: async () => ok(seen("idle")) });
         const result = await reconcileStep.run(
             context({ sessions, trackers: linear(calls), apply: false }),
         );
@@ -298,7 +298,7 @@ describe("reconcile: the step", () => {
         await given(pending());
         const before = rawRecord();
         const calls: string[] = [];
-        const sessions = fakeSessions({ calls, find: () => ok([]) });
+        const sessions = fakeSessions({ calls, find: async () => ok([]) });
         const result = await reconcileStep.run(
             context({ sessions, trackers: linear(calls), apply: false }),
         );
@@ -320,7 +320,7 @@ describe("reconcile: the named attempts it hands to capacity", () => {
             task: { source: "linear", id: "DOT-120", title: "Other" },
             ...overrides,
         });
-    const idle = () => fakeSessions({ observe: () => ok(seen("idle")) });
+    const idle = () => fakeSessions({ observe: async () => ok(seen("idle")) });
 
     it("Named attempt taken: its id is in named", async () => {
         await given(record({ named: true }));
@@ -360,7 +360,7 @@ describe("reconcile: the named attempts it hands to capacity", () => {
 describe("reconcile: observed session state", () => {
     it("reports a waiting session as open and needing a person, changing nothing", async () => {
         await given(record());
-        const sessions = fakeSessions({ observe: () => ok(seen("waiting")) });
+        const sessions = fakeSessions({ observe: async () => ok(seen("waiting")) });
         const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
         expect(result.data.attempts[0]).toMatchObject({
             state: "started",
@@ -386,7 +386,7 @@ describe("reconcile: observed session state", () => {
 
     it("keeps an idle session without a result started and says so", async () => {
         await given(record());
-        const sessions = fakeSessions({ observe: () => ok(seen("idle")) });
+        const sessions = fakeSessions({ observe: async () => ok(seen("idle")) });
         const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
         expect(result.data.attempts[0]).toMatchObject({
             state: "started",
@@ -399,7 +399,7 @@ describe("reconcile: observed session state", () => {
 
     it("treats an unknown session as open and changes nothing", async () => {
         await given(record());
-        const sessions = fakeSessions({ observe: () => ok(seen("unknown")) });
+        const sessions = fakeSessions({ observe: async () => ok(seen("unknown")) });
         const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
         expect(result.data.attempts[0]).toMatchObject({
             state: "started",
@@ -415,7 +415,7 @@ describe("reconcile: completion needs two proofs", () => {
         const second = record({ id: "linear:DOT-109:test:2", attempt: 2 });
         await given(second);
         await marker(second.id, ID);
-        const sessions = fakeSessions({ observe: () => ok(seen("idle")) });
+        const sessions = fakeSessions({ observe: async () => ok(seen("idle")) });
         const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
         expect(result.data.attempts[0]).toMatchObject({
             id: second.id,
@@ -431,7 +431,7 @@ describe("reconcile: completion needs two proofs", () => {
     it("does not complete when the tracker check holds but no marker was written", async () => {
         await given(record());
         const calls: string[] = [];
-        const sessions = fakeSessions({ calls, observe: () => ok(seen("idle")) });
+        const sessions = fakeSessions({ calls, observe: async () => ok(seen("idle")) });
         const result = await reconcileStep.run(context({ sessions, trackers: linear(calls) }));
         expect(result.data.attempts[0]?.action).toBe("observed");
         expect(calls).not.toContain(`remove ${SESSION}`);
@@ -451,7 +451,7 @@ describe("reconcile: completion needs two proofs", () => {
             });
             await given(declared);
             await marker(declared.id);
-            const sessions = fakeSessions({ observe: () => ok(seen(status)) });
+            const sessions = fakeSessions({ observe: async () => ok(seen(status)) });
             const fakes = trackers([], {
                 linear: [task("linear", "DOT-121", ["taken", "wrap-up"])],
             });
@@ -477,9 +477,9 @@ describe("reconcile: completion needs two proofs", () => {
         await given(record());
         await marker();
         const sessions = fakeSessions({
-            observe: () => ok(seen("idle")),
-            capture: () => ok("pane"),
-            remove: () => ok(undefined),
+            observe: async () => ok(seen("idle")),
+            capture: async () => ok("pane"),
+            remove: async () => ok(undefined),
         });
         const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
         expect(result.data.attempts[0]).toMatchObject({
@@ -492,7 +492,7 @@ describe("reconcile: completion needs two proofs", () => {
         await given(record());
         await marker();
         const calls: string[] = [];
-        const sessions = fakeSessions({ calls, observe: () => ok(seen("idle")) });
+        const sessions = fakeSessions({ calls, observe: async () => ok(seen("idle")) });
         const fakes = trackers(calls, { linear: [] });
         const result = await reconcileStep.run(context({ sessions, trackers: fakes }));
         expect(result.outcome).toBe("not-evaluable");
@@ -563,13 +563,13 @@ describe("reconcile: an ended round completes its attempt", () => {
         return trackers([], { linear: [task("linear", "DOT-121", labels)] });
     }
 
-    const run = (fakes: Trackers, status = "idle") =>
+    const run = async (fakes: Trackers, status = "idle") =>
         reconcileStep.run(
             context({
                 sessions: fakeSessions({
-                    observe: () => ok(seen(status)),
-                    capture: () => ok("pane"),
-                    remove: () => ok(undefined),
+                    observe: async () => ok(seen(status)),
+                    capture: async () => ok("pane"),
+                    remove: async () => ok(undefined),
                 }),
                 trackers: fakes,
             }),
@@ -614,7 +614,7 @@ describe("reconcile: an ended round completes its attempt", () => {
             {
                 config: config(),
                 labelledThisRun: new Set(),
-                detail: (each) => Promise.resolve({ ok: true, value: each }),
+                detail: async (each) => Promise.resolve({ ok: true, value: each }),
             },
         );
         expect(selection).toMatchObject({
@@ -691,13 +691,13 @@ describe("reconcile: a deferred merge completes its attempt", () => {
         return trackers([], { linear: [task("linear", "DOT-121", labels)] });
     }
 
-    const run = (fakes: Trackers, status = "idle") =>
+    const run = async (fakes: Trackers, status = "idle") =>
         reconcileStep.run(
             context({
                 sessions: fakeSessions({
-                    observe: () => ok(seen(status)),
-                    capture: () => ok("pane"),
-                    remove: () => ok(undefined),
+                    observe: async () => ok(seen(status)),
+                    capture: async () => ok("pane"),
+                    remove: async () => ok(undefined),
                 }),
                 trackers: fakes,
             }),
@@ -763,7 +763,7 @@ function fakeGit(
     calls: string[],
     answers: { status?: string; statusError?: string; removalError?: string },
 ): Exec {
-    return (args) => {
+    return async (args) => {
         calls.push(args.join(" "));
         if (args.includes("status")) {
             return Promise.resolve(
@@ -798,13 +798,13 @@ describe("reconcile: the workspace after a merge", () => {
         }
     }
 
-    const run = (git: Exec, labels = ["taken"], closed = true, apply = true) =>
+    const run = async (git: Exec, labels = ["taken"], closed = true, apply = true) =>
         reconcileStep.run(
             context({
                 sessions: fakeSessions({
-                    observe: () => ok(seen("idle")),
-                    capture: () => ok("pane"),
-                    remove: () => ok(undefined),
+                    observe: async () => ok(seen("idle")),
+                    capture: async () => ok("pane"),
+                    remove: async () => ok(undefined),
                 }),
                 trackers: trackers([], {
                     linear: [task("linear", "DOT-121", labels, { closed })],
@@ -867,18 +867,18 @@ describe("reconcile: the workspace after a merge", () => {
             linear: [task("linear", "DOT-121", ["taken"], { closed: true })],
         });
         const calls: string[] = [];
-        const git: Exec = (args) => {
+        const git: Exec = async (args) => {
             calls.push(args.join(" "));
             return Promise.resolve({ ok: true, stdout: "" });
         };
-        const again = (sessions: SessionManager) =>
+        const again = async (sessions: SessionManager) =>
             reconcileStep.run(context({ sessions, trackers: fakes, git }));
 
         const first = await again(
             fakeSessions({
-                observe: () => ok(seen("idle")),
-                capture: () => ok("pane"),
-                remove: () => fail("aoe remove: busy"),
+                observe: async () => ok(seen("idle")),
+                capture: async () => ok("pane"),
+                remove: async () => fail("aoe remove: busy"),
             }),
         );
         expect(first.data.attempts[0]).toMatchObject({
@@ -887,13 +887,16 @@ describe("reconcile: the workspace after a merge", () => {
         });
 
         const second = await again(
-            fakeSessions({ observe: () => ok(seen("idle")), remove: () => ok(undefined) }),
+            fakeSessions({
+                observe: async () => ok(seen("idle")),
+                remove: async () => ok(undefined),
+            }),
         );
         expect(second.data.attempts[0]).toMatchObject({ action: "cleanup-cleared" });
         expect((await stored(MERGE)).cleanup).toBeNull();
 
         // A later run does nothing more for it.
-        const third = await again(fakeSessions({ observe: () => ok(seen("idle")) }));
+        const third = await again(fakeSessions({ observe: async () => ok(seen("idle")) }));
         expect(third.data.attempts[0]).toMatchObject({ action: "none", state: "completed" });
 
         expect(calls).toContain(REMOVAL);
@@ -922,9 +925,9 @@ describe("reconcile: the workspace after a merge", () => {
         const result = await reconcileStep.run(
             context({
                 sessions: fakeSessions({
-                    observe: () => ok(seen("idle")),
-                    capture: () => ok("pane"),
-                    remove: () => ok(undefined),
+                    observe: async () => ok(seen("idle")),
+                    capture: async () => ok("pane"),
+                    remove: async () => ok(undefined),
                 }),
                 trackers: linear([]),
                 git: fakeGit(calls, {}),
@@ -940,7 +943,7 @@ describe("reconcile: finalisation", () => {
         await given(record());
         await marker();
         const calls: string[] = [];
-        const sessions = fakeSessions({ calls, observe: () => ok(seen("running")) });
+        const sessions = fakeSessions({ calls, observe: async () => ok(seen("running")) });
         const result = await reconcileStep.run(context({ sessions, trackers: linear(calls) }));
         expect(result.data.attempts[0]).toMatchObject({
             state: "started",
@@ -958,9 +961,9 @@ describe("reconcile: finalisation", () => {
         let onDisk: AttemptRecord | null = null;
         const sessions = fakeSessions({
             calls,
-            observe: () => ok(seen("idle")),
-            capture: () => ok("the last lines"),
-            remove: () => {
+            observe: async () => ok(seen("idle")),
+            capture: async () => ok("the last lines"),
+            remove: async () => {
                 onDisk = JSON.parse(rawRecord()) as AttemptRecord;
                 return ok(undefined);
             },
@@ -996,7 +999,7 @@ describe("reconcile: finalisation", () => {
         await given(record());
         await marker();
         const calls: string[] = [];
-        const sessions = fakeSessions({ calls, observe: () => ok(seen("gone")) });
+        const sessions = fakeSessions({ calls, observe: async () => ok(seen("gone")) });
         const result = await reconcileStep.run(context({ sessions, trackers: linear(calls) }));
         expect(result.data.attempts[0]?.action).toBe("finalised");
         expect(calls.filter((call) => !call.startsWith("linear:"))).toEqual([`observe ${SESSION}`]);
@@ -1006,7 +1009,7 @@ describe("reconcile: finalisation", () => {
     it("keeps the conversation id saved earlier when the session is already gone", async () => {
         await given(record({ session: { ...record().session!, agentSessionId: AGENT } }));
         await marker();
-        const sessions = fakeSessions({ observe: () => ok(seen("gone")) });
+        const sessions = fakeSessions({ observe: async () => ok(seen("gone")) });
         await reconcileStep.run(context({ sessions, trackers: linear([]) }));
         expect((await stored()).session?.agentSessionId).toBe(AGENT);
     });
@@ -1015,9 +1018,9 @@ describe("reconcile: finalisation", () => {
         await given(record());
         await marker();
         const sessions = fakeSessions({
-            observe: () => ok(seen("idle")),
-            capture: () => fail("aoe session capture: pane gone"),
-            remove: () => ok(undefined),
+            observe: async () => ok(seen("idle")),
+            capture: async () => fail("aoe session capture: pane gone"),
+            remove: async () => ok(undefined),
         });
         const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
         expect(result.data.attempts[0]).toMatchObject({
@@ -1032,9 +1035,9 @@ describe("reconcile: finalisation", () => {
         await marker();
         await mkdir(captured());
         const sessions = fakeSessions({
-            observe: () => ok(seen("idle")),
-            capture: () => ok("the last lines"),
-            remove: () => ok(undefined),
+            observe: async () => ok(seen("idle")),
+            capture: async () => ok("the last lines"),
+            remove: async () => ok(undefined),
         });
         const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
         expect(result.outcome).toBe("advance");
@@ -1056,7 +1059,7 @@ describe("reconcile: a completed attempt without a logbook entry", () => {
         if (receipt) {
             await writeJsonAtomic(logbookReceiptPath(attemptDir(state, ID)), { schema: "x" });
         }
-        const sessions = fakeSessions({ observe: () => ok(seen("gone")) });
+        const sessions = fakeSessions({ observe: async () => ok(seen("gone")) });
         return reconcileStep.run(context({ sessions, trackers: linear([]) }));
     };
 
@@ -1086,7 +1089,7 @@ describe("reconcile: a completed attempt without a logbook entry", () => {
 
     it("is not noted for a retained attempt", async () => {
         await given(record());
-        const sessions = fakeSessions({ observe: () => ok(seen("stopped")) });
+        const sessions = fakeSessions({ observe: async () => ok(seen("stopped")) });
         const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
         expect(result.data.attempts[0]?.action).toBe("retained");
         expect(result.data.attempts[0]?.detail).not.toContain("logbook");
@@ -1100,9 +1103,9 @@ describe("reconcile: the stage the task carries after finalisation", () => {
         await given(record({ id: GRILL, stage: "grill-me" }));
         await marker(GRILL);
         const sessions = fakeSessions({
-            observe: () => ok(seen("idle")),
-            capture: () => ok("pane"),
-            remove: () => ok(undefined),
+            observe: async () => ok(seen("idle")),
+            capture: async () => ok("pane"),
+            remove: async () => ok(undefined),
         });
         const result = await reconcileStep.run(context({ sessions, trackers: fakes, apply: !dry }));
         return result.data.attempts[0];
@@ -1129,7 +1132,7 @@ describe("reconcile: the stage the task carries after finalisation", () => {
 
     it("is null for an attempt that is not finalised", async () => {
         await given(record());
-        const sessions = fakeSessions({ observe: () => ok(seen("running")) });
+        const sessions = fakeSessions({ observe: async () => ok(seen("running")) });
         const result = await reconcileStep.run(
             context({ sessions, trackers: linear([], ["taken", "grill-me"]) }),
         );
@@ -1144,9 +1147,9 @@ describe("reconcile: pending cleanup", () => {
         const calls: string[] = [];
         const sessions = fakeSessions({
             calls,
-            observe: () => ok(seen("idle")),
-            capture: () => ok("pane"),
-            remove: () => fail("aoe remove ef3fde3ca69c4b8b --purge: busy"),
+            observe: async () => ok(seen("idle")),
+            capture: async () => ok("pane"),
+            remove: async () => fail("aoe remove ef3fde3ca69c4b8b --purge: busy"),
         });
         const result = await reconcileStep.run(context({ sessions, trackers: linear(calls) }));
         expect(result.outcome).toBe("advance");
@@ -1171,9 +1174,9 @@ describe("reconcile: pending cleanup", () => {
         const calls: string[] = [];
         const sessions = fakeSessions({
             calls,
-            observe: () => ok(seen("idle")),
-            capture: () => ok("pane"),
-            remove: () => ok(undefined),
+            observe: async () => ok(seen("idle")),
+            capture: async () => ok("pane"),
+            remove: async () => ok(undefined),
         });
         const result = await reconcileStep.run(
             context({ sessions, trackers: failingRemoval(calls) }),
@@ -1195,8 +1198,8 @@ describe("reconcile: pending cleanup", () => {
         const calls: string[] = [];
         const sessions = fakeSessions({
             calls,
-            observe: () => ok(seen("idle")),
-            remove: () => ok(undefined),
+            observe: async () => ok(seen("idle")),
+            remove: async () => ok(undefined),
         });
         const result = await reconcileStep.run(context({ sessions, trackers: linear(calls) }));
         expect(calls).toEqual([
@@ -1222,7 +1225,7 @@ describe("reconcile: pending cleanup", () => {
         const error = "linear issue update DOT-109 --remove-label taken: network down";
         await given(record({ state: "completed", cleanup: { pending: true, error } }));
         const calls: string[] = [];
-        const sessions = fakeSessions({ calls, observe: () => ok(seen("gone")) });
+        const sessions = fakeSessions({ calls, observe: async () => ok(seen("gone")) });
         const result = await reconcileStep.run(context({ sessions, trackers: linear(calls) }));
         expect(calls).toEqual([
             `observe ${SESSION}`,
@@ -1236,8 +1239,8 @@ describe("reconcile: pending cleanup", () => {
     it("updates the cleanup error when the removal fails again", async () => {
         await given(record({ state: "completed", cleanup: { pending: true, error: "first" } }));
         const sessions = fakeSessions({
-            observe: () => ok(seen("stopped")),
-            remove: () => fail("aoe remove: second"),
+            observe: async () => ok(seen("stopped")),
+            remove: async () => fail("aoe remove: second"),
         });
         const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
         expect(result.data.attempts[0]).toMatchObject({
@@ -1268,8 +1271,8 @@ describe("reconcile: retained attempts", () => {
         const calls: string[] = [];
         const sessions = fakeSessions({
             calls,
-            observe: () => ok(seen("stopped")),
-            capture: () => ok("the last lines"),
+            observe: async () => ok(seen("stopped")),
+            capture: async () => ok("the last lines"),
         });
         const result = await reconcileStep.run(context({ sessions, trackers: linear(calls) }));
         expect(result.data.attempts[0]).toMatchObject({ state: "retained", action: "retained" });
@@ -1284,7 +1287,7 @@ describe("reconcile: retained attempts", () => {
 
     it("retains a gone session without capturing it", async () => {
         await given(record());
-        const sessions = fakeSessions({ observe: () => ok(seen("gone")) });
+        const sessions = fakeSessions({ observe: async () => ok(seen("gone")) });
         await reconcileStep.run(context({ sessions, trackers: linear([]) }));
         expect((await stored()).retained?.reason).toBe("session not found; no result marker");
         expect(existsSync(captured())).toBe(false);
@@ -1320,7 +1323,7 @@ describe("reconcile: retained attempts", () => {
 describe("reconcile: recovery of a pending attempt", () => {
     it("adopts the one session at the workspace path, creating nothing", async () => {
         await given(pending());
-        const sessions = fakeSessions({ find: () => ok([listed(SESSION)]) });
+        const sessions = fakeSessions({ find: async () => ok([listed(SESSION)]) });
         const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
         expect(result.data.attempts[0]).toMatchObject({
             before: "pending",
@@ -1338,7 +1341,7 @@ describe("reconcile: recovery of a pending attempt", () => {
     it("removes taken and aborts when no session has the path", async () => {
         await given(pending());
         const calls: string[] = [];
-        const sessions = fakeSessions({ calls, find: () => ok([]) });
+        const sessions = fakeSessions({ calls, find: async () => ok([]) });
         const result = await reconcileStep.run(context({ sessions, trackers: linear(calls) }));
         expect(result.data.attempts[0]).toMatchObject({ state: "aborted", action: "aborted" });
         expect(calls).toEqual([
@@ -1355,7 +1358,9 @@ describe("reconcile: recovery of a pending attempt", () => {
     // The manager narrows its candidates (in AoE by the recorded title, covered in aoe.test.ts).
     it("adopts the one candidate its manager finds, filtering it no further", async () => {
         await given(pending());
-        const sessions = fakeSessions({ find: () => ok([listed(SESSION, "renamed by hand")]) });
+        const sessions = fakeSessions({
+            find: async () => ok([listed(SESSION, "renamed by hand")]),
+        });
         const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
         expect(result.data.attempts[0]).toMatchObject({ action: "adopted", detail: SESSION });
         expect((await stored()).session?.id).toBe(SESSION);
@@ -1364,7 +1369,7 @@ describe("reconcile: recovery of a pending attempt", () => {
     it("never adopts a session its manager does not find, and aborts", async () => {
         await given(pending());
         const calls: string[] = [];
-        const sessions = fakeSessions({ calls, find: () => ok([]) });
+        const sessions = fakeSessions({ calls, find: async () => ok([]) });
         const result = await reconcileStep.run(context({ sessions, trackers: linear(calls) }));
         expect(result.data.attempts[0]).toMatchObject({ state: "aborted", action: "aborted" });
         expect(calls).toEqual([
@@ -1381,7 +1386,7 @@ describe("reconcile: recovery of a pending attempt", () => {
     it("removes a taken the record never showed added, without find", async () => {
         await given(pending({ taken: { added: null, removed: null } }));
         const calls: string[] = [];
-        const sessions = fakeSessions({ calls, find: () => ok([listed(SESSION)]) });
+        const sessions = fakeSessions({ calls, find: async () => ok([listed(SESSION)]) });
         const fakes = linear(calls);
         const result = await reconcileStep.run(context({ sessions, trackers: fakes }));
         expect(result.outcome).toBe("advance");
@@ -1445,7 +1450,7 @@ describe("reconcile: recovery of a pending attempt", () => {
     it("stays pending and is not evaluable when taken cannot be removed", async () => {
         await given(pending());
         const calls: string[] = [];
-        const sessions = fakeSessions({ calls, find: () => ok([]) });
+        const sessions = fakeSessions({ calls, find: async () => ok([]) });
         const result = await reconcileStep.run(
             context({ sessions, trackers: failingRemoval(calls) }),
         );
@@ -1458,7 +1463,7 @@ describe("reconcile: recovery of a pending attempt", () => {
 
     it("retains a recovery with two candidates, touching neither", async () => {
         await given(pending());
-        const sessions = fakeSessions({ find: () => ok([listed("aaaa"), listed("bbbb")]) });
+        const sessions = fakeSessions({ find: async () => ok([listed("aaaa"), listed("bbbb")]) });
         const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
         const reason = "2 sessions match the attempt: aaaa, bbbb";
         expect(result.data.attempts[0]).toMatchObject({
@@ -1472,7 +1477,7 @@ describe("reconcile: recovery of a pending attempt", () => {
 
     it("starts a created attempt", async () => {
         await given(record({ state: "created", history: record().history.slice(0, 2) }));
-        const sessions = fakeSessions({ start: () => ok(undefined) });
+        const sessions = fakeSessions({ start: async () => ok(undefined) });
         const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
         expect(result.data.attempts[0]).toMatchObject({
             before: "created",
@@ -1488,7 +1493,7 @@ describe("reconcile: manual sessions are untouched", () => {
     it("runs no session command for a completed attempt sharing its path with a manual session", async () => {
         await given(record({ state: "completed", taken: { added: AT, removed: AT } }));
         const sessions = fakeSessions({
-            find: () => ok([listed("manual0000000000", "my own session")]),
+            find: async () => ok([listed("manual0000000000", "my own session")]),
         });
         const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
         expect(result.data.attempts[0]?.action).toBe("none");
@@ -1530,8 +1535,8 @@ describe("reconcile: each attempt uses the session manager in its record", () =>
     // One open attempt in each manager, each manager its own fake.
     async function bothOpen() {
         await given(record(), inRex());
-        const aoe = fakeSessions({ observe: () => ok(seen("running")) });
-        const rex = fakeSessions({ observe: () => ok(working) });
+        const aoe = fakeSessions({ observe: async () => ok(seen("running")) });
+        const rex = fakeSessions({ observe: async () => ok(working) });
         const result = await reconcileStep.run(
             context({ sessions: { rex, aoe }, trackers: both([]) }),
         );
@@ -1564,7 +1569,7 @@ describe("reconcile: each attempt uses the session manager in its record", () =>
 
     it("Attempt opened in Agent of Empires before the default changed: no Rex command runs", async () => {
         await given(record());
-        const aoe = fakeSessions({ observe: () => ok(seen("running")) });
+        const aoe = fakeSessions({ observe: async () => ok(seen("running")) });
         const rex = fakeSessions({});
         const selectsRex = {
             ...config(),
@@ -1583,13 +1588,13 @@ describe("reconcile: each attempt uses the session manager in its record", () =>
         await marker(REX_ID);
         const before = rawRecord();
         const aoe = fakeSessions({
-            observe: () =>
+            observe: async () =>
                 fail("aoe session show ef3fde3ca69c4b8b --json: aoe CLI not found on PATH"),
         });
         const rex = fakeSessions({
-            observe: () => ok({ ...working, status: "idle", busy: false }),
-            capture: () => ok("pane"),
-            remove: () => ok(undefined),
+            observe: async () => ok({ ...working, status: "idle", busy: false }),
+            capture: async () => ok("pane"),
+            remove: async () => ok(undefined),
         });
         const result = await reconcileStep.run(
             context({ sessions: { rex, aoe }, trackers: both([]) }),
@@ -1615,8 +1620,8 @@ describe("reconcile: each attempt uses the session manager in its record", () =>
             session: { ...inRex().session!, id: null },
         });
         await given(pending(), pendingInRex);
-        const aoe = fakeSessions({ find: () => ok([listed(SESSION)]) });
-        const rex = fakeSessions({ find: () => ok([listed(BLOCK, REX_TITLE)]) });
+        const aoe = fakeSessions({ find: async () => ok([listed(SESSION)]) });
+        const rex = fakeSessions({ find: async () => ok([listed(BLOCK, REX_TITLE)]) });
         const result = await reconcileStep.run(
             context({ sessions: { rex, aoe }, trackers: both([]) }),
         );
@@ -1634,7 +1639,7 @@ describe("reconcile: each attempt uses the session manager in its record", () =>
 
     it("starts a created attempt through the manager in its record", async () => {
         await given(inRex({ state: "created", history: record().history.slice(0, 2) }));
-        const rex = fakeSessions({ start: () => ok(undefined) });
+        const rex = fakeSessions({ start: async () => ok(undefined) });
         const result = await reconcileStep.run(context({ sessions: { rex }, trackers: both([]) }));
         expect(result.data.attempts[0]).toMatchObject({ manager: "rex", action: "started" });
         expect(rex.calls).toEqual([`start ${BLOCK}`]);
@@ -1644,7 +1649,7 @@ describe("reconcile: each attempt uses the session manager in its record", () =>
 describe("reconcile: the report", () => {
     it("names the attempt, waiting, needs a person and that nothing changed", async () => {
         await given(record());
-        const sessions = fakeSessions({ observe: () => ok(seen("waiting")) });
+        const sessions = fakeSessions({ observe: async () => ok(seen("waiting")) });
         const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
         const text = reconcileStep.render(result);
         expect(text).toBe(
@@ -1701,9 +1706,9 @@ describe("reconcile: a QA attempt announces what it left out", () => {
     async function finalised() {
         await marker(QA);
         const sessions = fakeSessions({
-            observe: () => ok(seen("idle")),
-            capture: () => ok("pane"),
-            remove: () => ok(undefined),
+            observe: async () => ok(seen("idle")),
+            capture: async () => ok("pane"),
+            remove: async () => ok(undefined),
         });
         const fakes = trackers([], {
             linear: [task("linear", "DOT-121", ["taken", "external-review", "AFK"])],
@@ -1812,9 +1817,9 @@ describe("reconcile: a proposal attempt returned to the grill", () => {
         await marker(PROPOSAL, PROPOSAL);
         const fakes = trackers([], { linear: [task("linear", "DOT-121", labels)] });
         const sessions = fakeSessions({
-            observe: () => ok(seen("idle")),
-            capture: () => ok("pane"),
-            remove: () => ok(undefined),
+            observe: async () => ok(seen("idle")),
+            capture: async () => ok("pane"),
+            remove: async () => ok(undefined),
         });
         return reconcileStep.run(context({ sessions, trackers: fakes }));
     }

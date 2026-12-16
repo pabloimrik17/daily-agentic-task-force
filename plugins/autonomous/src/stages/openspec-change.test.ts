@@ -284,8 +284,8 @@ describe("readBranchChange", () => {
 // Wrap-up reads the branch's change as ready to merge's prerequisites do: one change, active or
 // archived, and its unchecked tasks refuse nothing.
 describe("wrapUpChangeCheck", () => {
-    function check() {
-        const defaultBranch: PullRequests["defaultBranch"] = () =>
+    async function check() {
+        const defaultBranch: PullRequests["defaultBranch"] = async () =>
             Promise.resolve({ ok: true, value: "main" });
         const env = stageEnv({ repository: clone, branch: "feature/work" });
         return wrapUpChangeCheck(

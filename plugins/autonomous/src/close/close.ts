@@ -176,7 +176,7 @@ async function confirmComment({
 }: Closing): Promise<string | null> {
     const header = closeHeader(request.attempt, request.as);
     const back = await readUntil(
-        () => tracker.readComments(record.task.id),
+        async () => tracker.readComments(record.task.id),
         (comments) => hasHeader(comments, header),
     );
     if (!back.ok) {
@@ -219,7 +219,7 @@ async function closeTask(closing: Closing): Promise<string | null> {
 
 async function confirmClosed({ record, tracker, report }: Closing): Promise<string | null> {
     const back = await readUntil(
-        () => tracker.readTask(record.task.id),
+        async () => tracker.readTask(record.task.id),
         (read) => read.closed,
     );
     if (!back.ok) {

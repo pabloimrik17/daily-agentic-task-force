@@ -35,7 +35,7 @@ function reply(args: string[]): ExecResult {
 describe("rexManager with a binary written with a tilde", () => {
     it("hands Rex the home-expanded path, as AoE's shell does", async () => {
         const calls: string[][] = [];
-        const exec: Exec = (args) => {
+        const exec: Exec = async (args) => {
             calls.push(args);
             return Promise.resolve(reply(args));
         };

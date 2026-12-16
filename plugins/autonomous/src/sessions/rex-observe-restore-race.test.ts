@@ -24,7 +24,7 @@ const RESTORED = { last_exit: null, child: LOGIN, foreground: RESUMED, home: "~"
 function resumingBetweenReads(): Exec {
     let reported = false;
     const json = (value: unknown): ExecResult => ({ ok: true, stdout: JSON.stringify(value) });
-    return (args: string[]) => {
+    return async (args: string[]) => {
         const method = args.at(-1);
         if (method === "process") {
             return Promise.resolve(json(reported ? RESTORED : RESTORING));

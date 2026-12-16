@@ -26,7 +26,7 @@ describe("sleep", () => {
 
     it("splits a wait longer than one timer takes, and waits all of it", async () => {
         const delays: number[] = [];
-        const wait = sleepWith((ms) => {
+        const wait = sleepWith(async (ms) => {
             delays.push(ms);
             return Promise.resolve();
         });
@@ -38,7 +38,7 @@ describe("sleep", () => {
 
     it("gives a wait that one timer takes to one timer", async () => {
         const delays: number[] = [];
-        const wait = sleepWith((ms) => {
+        const wait = sleepWith(async (ms) => {
             delays.push(ms);
             return Promise.resolve();
         });

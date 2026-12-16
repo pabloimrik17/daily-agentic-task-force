@@ -18,7 +18,7 @@ function rexServer(): Exec & { methods: string[] } {
     const sessions: { session_id: string; label: string }[] = [];
     const methods: string[] = [];
     const json = (value: unknown): ExecResult => ({ ok: true, stdout: JSON.stringify(value) });
-    const exec = (args: string[]) => {
+    const exec = async (args: string[]) => {
         const command = args.slice(3, 6).join(" ");
         if (command === "ls --json") {
             return Promise.resolve(json({ sessions }));

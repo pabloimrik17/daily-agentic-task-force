@@ -531,7 +531,7 @@ describe("guards: An unchecked task does not refuse an HITL task", () => {
         const made = await stateWithWorkspace(TASK);
         kept.push(made.state, made.workspace);
         const tools = workTools();
-        const git: typeof tools.git = (args) =>
+        const git: typeof tools.git = async (args) =>
             args[2] === "diff" ? Promise.resolve({ ok: true, stdout: "" }) : tools.git(args);
 
         const reasons = await guardsOnLeaving(

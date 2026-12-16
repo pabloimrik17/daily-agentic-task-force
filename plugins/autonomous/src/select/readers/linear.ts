@@ -156,7 +156,7 @@ export function linearWorkReader(exec: Exec, _config: LinearConfig): WorkReader 
             }
             return { ok: true, value: tasks };
         },
-        detail: (task) =>
+        detail: async (task) =>
             runJson(
                 exec,
                 `linear issue view ${task.id}`,

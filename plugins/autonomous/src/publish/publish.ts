@@ -172,7 +172,7 @@ async function firstPlan(publishing: Publishing): Promise<Result<Planned[]>> {
             entries: findings.entries,
             threads,
             bots: deps.config.review.external.bots,
-            autonomy: () => autonomyOf(publishing),
+            autonomy: async () => autonomyOf(publishing),
         })),
     ];
     return faults.length === 0
@@ -312,7 +312,7 @@ async function replan(
     const { deps, port, pullRequest, report } = publishing;
     const opened = before.filter(opensThread);
     const threads = await readUntil(
-        () => port.threads(pullRequest.number),
+        async () => port.threads(pullRequest.number),
         (read) => showsOpened(publishing, opened, read),
         deps.wait,
     );
@@ -466,7 +466,7 @@ async function readBack(
     threaded: readonly Threaded[],
 ): Promise<Result<ReviewThread[]>> {
     const back = await readUntil(
-        () => port.threads(pullRequest.number),
+        async () => port.threads(pullRequest.number),
         (threads) => misplaced(findings.attempt, threaded, threads).length === 0,
         deps.wait,
     );

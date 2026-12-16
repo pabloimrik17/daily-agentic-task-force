@@ -130,7 +130,7 @@ export function fakeClaude(answers: Record<string, ExecResult | ExecResult[]>): 
             Array.isArray(answer) ? [...answer] : [answer],
         ]),
     );
-    const exec: Exec = (args) => {
+    const exec: Exec = async (args) => {
         const key = args.join(" ");
         calls.push(key);
         const queue = queues.get(key) ?? [];

@@ -76,7 +76,7 @@ const SPEC: SessionSpec = {
 
 function fakeExec(handler: (args: string[]) => ExecResult): Exec & { calls: string[][] } {
     const calls: string[][] = [];
-    const exec = (args: string[]) => {
+    const exec = async (args: string[]) => {
         calls.push(args);
         return Promise.resolve(handler(args));
     };
@@ -363,7 +363,7 @@ describe("aoeManager", () => {
 
         afterEach(async () => {
             await Promise.all(
-                directories.splice(0).map((dir) => rm(dir, { recursive: true, force: true })),
+                directories.splice(0).map(async (dir) => rm(dir, { recursive: true, force: true })),
             );
         });
 

@@ -22,7 +22,7 @@ function worktree(): string {
 }
 
 function recorder(result: ExecResult, calls: string[][]): Exec {
-    return (args) => {
+    return async (args) => {
         calls.push(args);
         return Promise.resolve(result);
     };

@@ -261,7 +261,7 @@ export function aoeManager(exec: Exec, profile: string | null): SessionManager {
         }
         return group;
     };
-    const take = (project: string): Promise<Result<string>> => {
+    const take = async (project: string): Promise<Result<string>> => {
         const group = placed.get(project);
         placed.delete(project);
         return group === undefined
@@ -271,14 +271,15 @@ export function aoeManager(exec: Exec, profile: string | null): SessionManager {
     return {
         placement: place,
         create: async (spec) => create(exec, profile, spec, await take(spec.project)),
-        start: (id) =>
+        start: async (id) =>
             run(exec, `aoe session start ${id}`, argv(profile, ["session", "start"], [id])),
-        observe: (id) => show(exec, profile, id),
-        find: (query) => find(exec, profile, query),
-        capture: (id, lines) => capture(exec, profile, id, lines),
+        observe: async (id) => show(exec, profile, id),
+        find: async (query) => find(exec, profile, query),
+        capture: async (id, lines) => capture(exec, profile, id, lines),
         // `--purge`: AoE's trash keeps a removed session listed as `error`. Never
         // `--delete-worktree`: the workspace belongs to the workspace manager.
-        remove: (id) => run(exec, `aoe remove ${id}`, argv(profile, ["remove"], [id, "--purge"])),
+        remove: async (id) =>
+            run(exec, `aoe remove ${id}`, argv(profile, ["remove"], [id, "--purge"])),
     };
 }
 

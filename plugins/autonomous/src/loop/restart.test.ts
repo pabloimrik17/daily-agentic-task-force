@@ -71,7 +71,7 @@ function harness(
     const io: RestartIo = {
         state: dir,
         now: () => NOW,
-        wait: (ms) => {
+        wait: async (ms) => {
             waits.push(ms);
             onWait(waits.length);
             return Promise.resolve();
@@ -83,7 +83,7 @@ function harness(
             rmSync(LOCK(dir), { force: true });
         },
         given: NONE,
-        updateCheck: () => {
+        updateCheck: async () => {
             checks.push(1);
             return Promise.resolve(result);
         },

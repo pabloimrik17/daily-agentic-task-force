@@ -51,7 +51,8 @@ export function hookedTimeoutMs(deadline: number, now: number): number {
 
 function hookedGit(): Exec {
     const deadline = performance.timeOrigin + HOOKED_BUDGET_MS;
-    return (args, input) => execCommand("git", hookedTimeoutMs(deadline, Date.now()))(args, input);
+    return async (args, input) =>
+        execCommand("git", hookedTimeoutMs(deadline, Date.now()))(args, input);
 }
 
 interface GitHubExecs {
@@ -450,7 +451,7 @@ async function listThreads(gh: Exec, pullNumber: number): Promise<Result<ReviewT
     const label = `gh api graphql reviewThreads ${pullNumber}`;
     const variables = pullRequestVariables(pullNumber);
     const listed = await collect(
-        (after) =>
+        async (after) =>
             graphql(gh, label, THREADS_QUERY, [...variables, ...cursor(after)], readThreadPage),
         null,
     );
@@ -468,18 +469,18 @@ async function listThreads(gh: Exec, pullNumber: number): Promise<Result<ReviewT
     return { ok: true, value: threads };
 }
 
-function restOfComments(
+async function restOfComments(
     gh: Exec,
     thread: string,
     after: string | null,
 ): Promise<Result<ThreadComment[]>> {
     if (after === null) {
-        return Promise.resolve({ ok: true, value: [] });
+        return { ok: true, value: [] };
     }
     const label = `gh api graphql comments ${thread}`;
     const variables = text("thread", thread);
     return collect(
-        (page) =>
+        async (page) =>
             graphql(gh, label, COMMENTS_QUERY, [...variables, ...cursor(page)], readCommentPage),
         after,
     );
@@ -529,7 +530,7 @@ async function addThreads(
     return { ok: true, value: undefined };
 }
 
-function submitReview(gh: Exec, review: string, body: string): Promise<Result<PostedReview>> {
+async function submitReview(gh: Exec, review: string, body: string): Promise<Result<PostedReview>> {
     const label = `gh api graphql submitPullRequestReview ${review}`;
     const variables = [...text("review", review), ...text("body", body)];
     return graphql(gh, label, SUBMIT_REVIEW_MUTATION, variables, (data) => {
@@ -653,11 +654,11 @@ function readReviewPage(data: Json): Page<Review> {
     return readPage(pullRequestOf(data).reviews, path, readReview);
 }
 
-function listReviews(gh: Exec, pullNumber: number): Promise<Result<Review[]>> {
+async function listReviews(gh: Exec, pullNumber: number): Promise<Result<Review[]>> {
     const label = `gh api graphql reviews ${pullNumber}`;
     const variables = pullRequestVariables(pullNumber);
     return collect(
-        (after) =>
+        async (after) =>
             graphql(gh, label, REVIEWS_QUERY, [...variables, ...cursor(after)], readReviewPage),
         null,
     );
@@ -697,7 +698,7 @@ function readCheckRunPage(page: number): (json: unknown) => Page<CheckRun> {
     };
 }
 
-function listCheckRuns(gh: Exec, sha: string): Promise<Result<CheckRun[]>> {
+async function listCheckRuns(gh: Exec, sha: string): Promise<Result<CheckRun[]>> {
     const label = `gh api commits/${sha}/check-runs`;
     return collect(async (after) => {
         const page = after === null ? 1 : Number(after);
@@ -733,7 +734,7 @@ function readCheckSuitePage(page: number): (json: unknown) => Page<CheckSuite> {
     };
 }
 
-function listCheckSuites(gh: Exec, sha: string): Promise<Result<CheckSuite[]>> {
+async function listCheckSuites(gh: Exec, sha: string): Promise<Result<CheckSuite[]>> {
     const label = `gh api commits/${sha}/check-suites`;
     return collect(async (after) => {
         const page = after === null ? 1 : Number(after);
@@ -765,7 +766,7 @@ async function readPullRequestState(
 ): Promise<Result<PullRequestState>> {
     const label = `gh api graphql state ${pullNumber}`;
     const variables = pullRequestVariables(pullNumber);
-    const read = () => graphql(gh, label, STATE_QUERY, variables, readState);
+    const read = async () => graphql(gh, label, STATE_QUERY, variables, readState);
     if (settle === null) {
         return read();
     }
@@ -780,16 +781,16 @@ async function readPullRequestState(
 
 function externalReview(gh: Exec, wait: Wait | undefined): ExternalReviewMethods {
     return {
-        state: (pullNumber, options) =>
+        state: async (pullNumber, options) =>
             readPullRequestState(
                 gh,
                 pullNumber,
                 options?.settleMergeState === true ? { wait } : null,
             ),
-        ready: (pullNumber) =>
+        ready: async (pullNumber) =>
             runVoid(gh, `gh pr ready ${pullNumber}`, ["pr", "ready", String(pullNumber)]),
         // No `--delete-branch`, `--auto` or `--admin`: the head is the commit the human saw.
-        merge: (pullNumber, { method, head }) =>
+        merge: async (pullNumber, { method, head }) =>
             runVoid(gh, `gh pr merge ${pullNumber}`, [
                 "pr",
                 "merge",
@@ -798,11 +799,11 @@ function externalReview(gh: Exec, wait: Wait | undefined): ExternalReviewMethods
                 "--match-head-commit",
                 head,
             ]),
-        checkRuns: (sha) => listCheckRuns(gh, sha),
-        checkSuites: (sha) => listCheckSuites(gh, sha),
-        reviews: (pullNumber) => listReviews(gh, pullNumber),
+        checkRuns: async (sha) => listCheckRuns(gh, sha),
+        checkSuites: async (sha) => listCheckSuites(gh, sha),
+        reviews: async (pullNumber) => listReviews(gh, pullNumber),
         // The review is named by its node id alone, so the pull request number is not sent.
-        dismiss: (_pullNumber, review, message) =>
+        dismiss: async (_pullNumber, review, message) =>
             graphql(
                 gh,
                 `gh api graphql dismissPullRequestReview ${review}`,
@@ -819,7 +820,7 @@ type ReviewThreadMethods = Pick<
 >;
 
 function reviewThreads(gh: Exec): ReviewThreadMethods {
-    const onThread = (mutation: string, query: string, thread: string, body: string[] = []) =>
+    const onThread = async (mutation: string, query: string, thread: string, body: string[] = []) =>
         graphql(
             gh,
             `gh api graphql ${mutation} ${thread}`,
@@ -828,8 +829,8 @@ function reviewThreads(gh: Exec): ReviewThreadMethods {
             ignoreData,
         );
     return {
-        threads: (pullNumber) => listThreads(gh, pullNumber),
-        pendingReview: (pullNumber) =>
+        threads: async (pullNumber) => listThreads(gh, pullNumber),
+        pendingReview: async (pullNumber) =>
             graphql(
                 gh,
                 `gh api graphql pendingReview ${pullNumber}`,
@@ -837,11 +838,11 @@ function reviewThreads(gh: Exec): ReviewThreadMethods {
                 pullRequestVariables(pullNumber),
                 readPendingReview,
             ),
-        review: (pullNumber, body, threads) => postReview(gh, pullNumber, body, threads),
-        reply: (thread, body) =>
+        review: async (pullNumber, body, threads) => postReview(gh, pullNumber, body, threads),
+        reply: async (thread, body) =>
             onThread("addPullRequestReviewThreadReply", REPLY_MUTATION, thread, text("body", body)),
-        resolve: (thread) => onThread("resolveReviewThread", RESOLVE_MUTATION, thread),
-        unresolve: (thread) => onThread("unresolveReviewThread", UNRESOLVE_MUTATION, thread),
+        resolve: async (thread) => onThread("resolveReviewThread", RESOLVE_MUTATION, thread),
+        unresolve: async (thread) => onThread("unresolveReviewThread", UNRESOLVE_MUTATION, thread),
     };
 }
 
@@ -925,7 +926,7 @@ type QaCommentMethods = Pick<
 
 function qaComment(gh: Exec): QaCommentMethods {
     return {
-        commentAttached(pullNumber, file, attachments) {
+        async commentAttached(pullNumber, file, attachments) {
             const files = attachments.flatMap((attachment) => ["--attach", attachment]);
             const args = ["pr", "comment", String(pullNumber), "--body-file", file, ...files];
             return runVoid(gh, `gh ${args.join(" ")}`, args);
@@ -940,7 +941,7 @@ function qaComment(gh: Exec): QaCommentMethods {
             const out = await run(gh, label, args);
             return out.ok ? parseJson(label, out.value, readCommentRecords) : out;
         },
-        ownerPlan: () => readOwnerPlan(gh),
+        ownerPlan: async () => readOwnerPlan(gh),
     };
 }
 
@@ -991,12 +992,12 @@ export function gitHubPullRequests(execs: GitHubExecs, directory: string): PullR
             const out = await run(git, label, [...args, `origin/${base}..HEAD`]);
             return out.ok ? { ok: true, value: shortIds(out.value) } : out;
         },
-        emptyCommit(message) {
+        async emptyCommit(message) {
             // `--only` with no path keeps whatever is staged out of the commit.
             const args = [...inDirectory, "commit", "--only", "--allow-empty", "-m", message];
             return runVoid(hooked, "git commit --allow-empty", args);
         },
-        push(branch) {
+        async push(branch) {
             const args = [...inDirectory, "push", "-u", "origin", branch];
             return runVoid(hooked, `git push -u origin ${branch}`, args);
         },
@@ -1006,7 +1007,7 @@ export function gitHubPullRequests(execs: GitHubExecs, directory: string): PullR
             const out = await run(gh, label, [...args, "--title", title, "--body-file", bodyFile]);
             return out.ok ? parseCreated(label, out.value, title) : out;
         },
-        edit(pullNumber, change) {
+        async edit(pullNumber, change) {
             const title = change.title === undefined ? [] : ["--title", change.title];
             const args = [
                 "pr",
@@ -1018,11 +1019,11 @@ export function gitHubPullRequests(execs: GitHubExecs, directory: string): PullR
             ];
             return runVoid(gh, `gh pr edit ${pullNumber}`, args);
         },
-        addLabels(pullNumber, labels) {
+        async addLabels(pullNumber, labels) {
             const args = ["pr", "edit", String(pullNumber), "--add-label", labels.join(",")];
             return runVoid(gh, `gh ${args.join(" ")}`, args);
         },
-        comment(pullNumber, file) {
+        async comment(pullNumber, file) {
             const args = ["pr", "comment", String(pullNumber), "--body-file", file];
             return runVoid(gh, `gh pr comment ${pullNumber}`, args);
         },

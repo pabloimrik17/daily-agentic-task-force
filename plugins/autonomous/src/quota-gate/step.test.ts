@@ -172,7 +172,9 @@ describe("quota gate decision: not evaluable from the account data", () => {
 
     it("is not evaluable when OpenUsage cannot be read", async () => {
         const result = await quotaGateStep.run(
-            context(() => Promise.resolve({ ok: false, error: "openusage CLI not found on PATH" })),
+            context(async () =>
+                Promise.resolve({ ok: false, error: "openusage CLI not found on PATH" }),
+            ),
         );
         expect(result.outcome).toBe("not-evaluable");
         expect(result.reasons).toEqual(["openusage CLI not found on PATH"]);
@@ -337,7 +339,7 @@ describe("quota gate decision: windows past their reset time", () => {
 });
 
 describe("quota gate decision: output after a non-zero exit", () => {
-    const run = (stdout: string, stderr: string, code = 4) =>
+    const run = async (stdout: string, stderr: string, code = 4) =>
         quotaGateStep.run(context(exitExec(stdout, stderr, code)));
 
     it("is not evaluable when nothing was fetched yet, naming the exit and stderr", async () => {
@@ -381,7 +383,7 @@ describe("quota gate step: the active account", () => {
     });
 
     it("is not evaluable when the login cannot be read, still listing the accounts", async () => {
-        const result = await gate(limits({ [ACCOUNT]: capacity(), [WORK]: capacity() }), () =>
+        const result = await gate(limits({ [ACCOUNT]: capacity(), [WORK]: capacity() }), async () =>
             Promise.resolve({ ok: false, error: "claude CLI not found on PATH" }),
         );
         expect(result.outcome).toBe("not-evaluable");

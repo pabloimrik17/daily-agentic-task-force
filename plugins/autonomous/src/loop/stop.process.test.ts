@@ -48,7 +48,7 @@ afterEach(() => {
 });
 
 // Resolves when the child has taken the lock and installed its signal handlers.
-function startLoop(env: NodeJS.ProcessEnv): Promise<void> {
+async function startLoop(env: NodeJS.ProcessEnv): Promise<void> {
     const child = spawn("bun", ["-e", LOOP], { env, stdio: ["ignore", "pipe", "inherit"] });
     children.push(child);
     return new Promise((resolve, reject) => {

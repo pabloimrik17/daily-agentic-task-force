@@ -44,7 +44,7 @@ const AVAILABLE: Answers = {
 // and one with no answer is not on the PATH.
 function execFor(answers: Answers): PlanDependencies["exec"] {
     return (command): Exec =>
-        (args, input) => {
+        async (args, input) => {
             calls.push(`${command} ${args.join(" ")}`);
             if (command === "git") {
                 return isolatedGit(["-C", clone, ...args], input);
@@ -69,7 +69,7 @@ function dependencies(
         tmpdir: temporary,
         now: () => NOW,
         exists: (path) => path === join(clone, "package.json"),
-        fallowPlugin: () => Promise.resolve(true),
+        fallowPlugin: async () => Promise.resolve(true),
         review: shippedReview(),
         briefsDir: BRIEFS_DIR,
         ...overrides,
@@ -338,7 +338,10 @@ describe("buildPlan", () => {
 
     it("Run for a stage inside the repository: the directory is not a change of the tree", async () => {
         commit({ "small.ts": lines(10) });
-        const clean = await treeFingerprint((args) => isolatedGit(["-C", clone, ...args]), clone);
+        const clean = await treeFingerprint(
+            async (args) => isolatedGit(["-C", clone, ...args]),
+            clone,
+        );
         const named = join(clone, "review-out");
         mkdirSync(named);
         writeFileSync(join(named, "earlier.json"), "{}\n"); // left over from an earlier run
@@ -376,8 +379,8 @@ describe("buildPlan", () => {
             [],
         ]);
         const report = await collect(named, {
-            git: (args, input) => isolatedGit(["-C", clone, ...args], input),
-            plannotator: () => Promise.resolve({ ok: true, stdout: "" }),
+            git: async (args, input) => isolatedGit(["-C", clone, ...args], input),
+            plannotator: async () => Promise.resolve({ ok: true, stdout: "" }),
         });
         expect(
             report.ok && report.value.reviewers.find((entry) => entry.reviewer === "walkthrough"),

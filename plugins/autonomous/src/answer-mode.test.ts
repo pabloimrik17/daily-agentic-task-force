@@ -22,7 +22,7 @@ function handler(id: string, status: AnswerStatus = "applied") {
     const calls: Answer[][] = [];
     const made: AnswerHandler = {
         id,
-        answer: (answers) => {
+        answer: async (answers) => {
             calls.push([...answers]);
             return Promise.resolve(answers.map((given) => recordOf(given, status)).reverse());
         },
@@ -68,7 +68,7 @@ describe("applyAnswers routing", () => {
         const seen: AnswerContext[] = [];
         const spy: AnswerHandler = {
             id: "transition",
-            answer: (answers, ctx) => {
+            answer: async (answers, ctx) => {
                 seen.push(ctx);
                 return Promise.resolve(answers.map((given) => recordOf(given, "applied")));
             },
@@ -130,7 +130,10 @@ describe("applyAnswers routing", () => {
     });
 
     it("throws when a handler returns no record for an answer", async () => {
-        const silent: AnswerHandler = { id: "label-triage", answer: () => Promise.resolve([]) };
+        const silent: AnswerHandler = {
+            id: "label-triage",
+            answer: async () => Promise.resolve([]),
+        };
 
         await expect(
             applyAnswers([silent], [answer("label-triage:1", "HITL")], CTX, STARTED),
@@ -141,13 +144,13 @@ describe("applyAnswers routing", () => {
 describe("answeringSteps", () => {
     const step = (id: string, answers?: Step["answer"]): Step => ({
         id,
-        run: () => Promise.reject(new Error(`${id} ran`)),
+        run: async () => Promise.reject(new Error(`${id} ran`)),
         render: () => "",
         ...(answers !== undefined && { answer: answers }),
     });
 
     it("keeps only the steps that take answers, in step order", () => {
-        const takes = () => Promise.resolve([]);
+        const takes = async () => Promise.resolve([]);
         const handlers = answeringSteps([
             step("reconcile"),
             step("label-triage", takes),
@@ -160,7 +163,7 @@ describe("answeringSteps", () => {
 
     it("yields handlers that route like any other", async () => {
         const [handled] = answeringSteps([
-            step("label-triage", (answers) =>
+            step("label-triage", async (answers) =>
                 Promise.resolve(answers.map((given) => recordOf(given, "applied"))),
             ),
         ]);

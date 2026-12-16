@@ -103,7 +103,7 @@ function configFile(runner: Partial<AutonomousConfig["runner"]> = {}): string {
 const unexpected = (name: string) => () => {
     throw new Error(`${name} was not expected`);
 };
-const failing = () => Promise.resolve({ ok: false as const, error: "unused" });
+const failing = async () => Promise.resolve({ ok: false as const, error: "unused" });
 const inertContext: ContextReader = { source: "linear", read: failing };
 const inertPullRequests = new Proxy({} as PullRequests, { get: () => failing });
 
@@ -133,7 +133,7 @@ function dependencies(stateDir: string, overrides: Partial<MainDependencies> = {
         plannotatorIn: () => failing,
         stdout: (text) => out.push(text),
         stderr: (text) => err.push(text),
-        wait: () => Promise.reject(new Error("wait was not expected")),
+        wait: async () => Promise.reject(new Error("wait was not expected")),
         stopSignal: () => new AbortController().signal,
         signalLoop: unexpected("signalLoop"),
         claude: failing,
@@ -171,7 +171,7 @@ function probe(
 ): Step {
     return {
         id,
-        run: (ctx) => {
+        run: async (ctx) => {
             ran.push(id);
             seen.push(ctx);
             return Promise.resolve({ step: id, tier: "code", outcome, reasons: [id], data: null });
@@ -183,7 +183,7 @@ function probe(
 function fixed(result: StepResult): Step {
     return {
         id: result.step,
-        run: () => Promise.resolve(result),
+        run: async () => Promise.resolve(result),
         render: () => `[${result.step}]`,
     };
 }
@@ -426,7 +426,7 @@ describe("main --loop --task: a merged task", () => {
         // The first iteration finds the attempt busy, the second finalises it.
         const reconcile: Step = {
             id: "reconcile",
-            run: () => {
+            run: async () => {
                 iteration += 1;
                 return Promise.resolve(reconciled([iteration === 1 ? running : finalised]));
             },
@@ -434,7 +434,7 @@ describe("main --loop --task: a merged task", () => {
         };
         const { d } = dependencies(stateDir, {
             steps: [reconcile, fixed(launchWaited(reason, { waited: "not-open" }))],
-            wait: () => Promise.resolve(),
+            wait: async () => Promise.resolve(),
         });
 
         expect(await main(["--loop", "--apply", "--task", TASK], d)).toBe(0);
@@ -456,7 +456,7 @@ describe("main --loop --task: task loops beside the loop", () => {
             steps: [probe("reconcile", [])],
             ...loop.overrides,
         });
-        return { run: () => main(["--loop", "--apply", "--task", ref], d), err };
+        return { run: async () => main(["--loop", "--apply", "--task", ref], d), err };
     };
 
     it("Beside the loop: starts while the loop is alive, and leaves the loop's files untouched", async () => {
@@ -684,14 +684,16 @@ describe("main --loop --task with the real steps", () => {
         });
         const sessions = fakeSessions({
             calls,
-            observe: () => Promise.resolve({ ok: true, value: observed }),
-            placement: () => Promise.resolve({ ok: true, value: "Dotfiles" }),
-            create: () => Promise.resolve({ ok: true, value: { id: SESSION, group: "Dotfiles" } }),
-            start: () => Promise.resolve({ ok: true, value: undefined }),
+            observe: async () => Promise.resolve({ ok: true, value: observed }),
+            placement: async () => Promise.resolve({ ok: true, value: "Dotfiles" }),
+            create: async () =>
+                Promise.resolve({ ok: true, value: { id: SESSION, group: "Dotfiles" } }),
+            start: async () => Promise.resolve({ ok: true, value: undefined }),
         });
         const worktree = state();
         const workspace = fakeWorkspace({
-            prepare: () => Promise.resolve({ ok: true, value: { path: worktree, created: true } }),
+            prepare: async () =>
+                Promise.resolve({ ok: true, value: { path: worktree, created: true } }),
         });
         const work: WorkTask = workTask("linear", "DOT-120", labels, { project: "Dotfiles" });
         return {
@@ -1036,7 +1038,7 @@ describe("main --loop --task with the real steps", () => {
                     decisionThread("f2", replied ? "defer out of scope" : undefined),
                 ],
             }));
-            const loop = looped(2, (waits) => {
+            const loop = looped(2, async (waits) => {
                 replied = waits >= 1;
                 return Promise.resolve();
             });

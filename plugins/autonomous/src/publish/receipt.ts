@@ -107,7 +107,7 @@ export async function readReceiptFile<T>(
 }
 
 // Null when the directory holds no receipt: the attempt was never published.
-export function readPublishReceipt(dir: string): Promise<Result<PublishReceipt | null>> {
+export async function readPublishReceipt(dir: string): Promise<Result<PublishReceipt | null>> {
     return readReceiptFile(join(dir, PUBLISH_RECEIPT_FILE), PUBLISH_RECEIPT_SCHEMA, parseReceipt);
 }
 

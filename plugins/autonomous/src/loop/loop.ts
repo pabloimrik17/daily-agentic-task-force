@@ -110,7 +110,7 @@ function stepObserver(io: LoopIo, memory: LoopMemory): StepObserver {
                 io.stdout(line);
             }
         },
-        ended: (step, outcome, ms) =>
+        ended: async (step, outcome, ms) =>
             appendLog(io.state, stepEndedLogLine(io.now(), step, outcome, ms, io.json)),
     };
 }

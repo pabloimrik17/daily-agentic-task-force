@@ -234,7 +234,7 @@ describe("The wrap-up stage", () => {
             ...base,
             pullRequests: {
                 ...base.pullRequests,
-                commentRecords: () => Promise.resolve({ ok: true as const, value: [] }),
+                commentRecords: async () => Promise.resolve({ ok: true as const, value: [] }),
             },
         };
         const ctx = selectedLaunch({
@@ -999,7 +999,7 @@ describe("An ended wrap-up round completes its attempt", () => {
         });
         const sessions = fakeSessions({
             calls,
-            observe: () =>
+            observe: async () =>
                 Promise.resolve({
                     ok: true,
                     value: {
@@ -1010,8 +1010,8 @@ describe("An ended wrap-up round completes its attempt", () => {
                         agentSessionId: null,
                     },
                 }),
-            capture: () => Promise.resolve({ ok: true, value: "pane" }),
-            remove: () => Promise.resolve({ ok: true, value: undefined }),
+            capture: async () => Promise.resolve({ ok: true, value: "pane" }),
+            remove: async () => Promise.resolve({ ok: true, value: undefined }),
         });
 
         const result = await reconcileStep.run({

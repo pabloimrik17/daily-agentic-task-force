@@ -62,7 +62,7 @@ export function repositoryChecks(repositories: readonly string[]): RepositoryChe
     const checked = new Map<string, Promise<RepositoryPrerequisites>>();
     return {
         repositories,
-        prerequisites(stage, repository) {
+        async prerequisites(stage, repository) {
             const key = JSON.stringify([stage, repository]);
             const known = checked.get(key) ?? checkRepository(stage, repository);
             checked.set(key, known);
@@ -71,7 +71,10 @@ export function repositoryChecks(repositories: readonly string[]): RepositoryChe
     };
 }
 
-function checkRepository(stage: StageName, repository: string): Promise<RepositoryPrerequisites> {
+async function checkRepository(
+    stage: StageName,
+    repository: string,
+): Promise<RepositoryPrerequisites> {
     const found = isStageId(stage) ? STAGES.get(stage) : undefined;
     return found?.repositoryPrerequisites?.(repository) ?? Promise.resolve(HOLDS);
 }

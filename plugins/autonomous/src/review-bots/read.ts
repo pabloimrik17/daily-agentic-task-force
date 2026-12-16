@@ -121,7 +121,7 @@ async function readRound<T>(
     return { ok: true, value: { ...round, report } };
 }
 
-export function readExternalReview(
+export async function readExternalReview(
     pullRequests: PullRequests,
     number: number,
     config: ExternalReviewConfig,
@@ -130,7 +130,7 @@ export function readExternalReview(
     return readRound(pullRequests, number, config, now, buildReport);
 }
 
-export function readWrapUp(
+export async function readWrapUp(
     pullRequests: PullRequests,
     number: number,
     config: ExternalReviewConfig,

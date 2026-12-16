@@ -32,14 +32,14 @@ async function notices(...reports: RunReport[]): Promise<string[]> {
         state: dir,
         json: false,
         now: () => NOW,
-        wait: () => {
+        wait: async () => {
             if (count >= reports.length) {
                 controller.abort("received SIGTERM");
             }
             return Promise.resolve();
         },
         stopSignal: () => controller.signal,
-        iterate: () => Promise.resolve(reports[count++] ?? report("wait", [])),
+        iterate: async () => Promise.resolve(reports[count++] ?? report("wait", [])),
         render: () => "",
         intervalMs: () => 600_000,
         formatTime: (date) => date.toISOString().slice(11, 16),
@@ -48,8 +48,8 @@ async function notices(...reports: RunReport[]): Promise<string[]> {
         args: [],
         version: RUNNING,
         updateMinutes: () => 1,
-        updateCheck: () => Promise.resolve({ ran: true, check: updateResult("skipped") }),
-        orphanedAt: () => Promise.resolve(null),
+        updateCheck: async () => Promise.resolve({ ran: true, check: updateResult("skipped") }),
+        orphanedAt: async () => Promise.resolve(null),
     };
     await runLoop(io);
     return afterStart(readFileSync(join(dir, "loop.notices"), "utf8").split("\n").filter(Boolean));

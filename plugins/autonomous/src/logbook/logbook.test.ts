@@ -101,36 +101,36 @@ function fakePort(script: PortScript = {}): FakePort {
     const calls: string[] = [];
     const stored = [...(script.comments ?? [])];
     let lag = { reads: 0, shows: [...stored] };
-    const act = <T>(method: keyof PullRequests, args: unknown[], work: () => T) => {
+    const act = async <T>(method: keyof PullRequests, args: unknown[], work: () => T) => {
         calls.push([method, ...args.map(String)].join(" "));
         const error = script.failures?.[method];
         const result: Result<T> =
             error === undefined ? { ok: true, value: work() } : { ok: false, error };
         return Promise.resolve(result);
     };
-    const refuse = (method: keyof PullRequests) => () =>
+    const refuse = (method: keyof PullRequests) => async () =>
         act(method, [], () => {
             throw new Error(`${method} was not expected`);
         });
     const port: PullRequests = {
-        defaultBranch: () => act("defaultBranch", [], () => "main"),
-        find: (branch) =>
+        defaultBranch: async () => act("defaultBranch", [], () => "main"),
+        find: async (branch) =>
             act("find", [branch], () => (script.open === undefined ? OPEN : script.open)),
         findAny: refuse("findAny"),
         ahead: refuse("ahead"),
-        commitsSince: (base, since) =>
+        commitsSince: async (base, since) =>
             act("commitsSince", [base, since], () => script.commits ?? []),
         emptyCommit: refuse("emptyCommit"),
         addLabels: refuse("addLabels"),
         push: refuse("push"),
         open: refuse("open"),
         edit: refuse("edit"),
-        comment: (number, file) =>
+        comment: async (number, file) =>
             act("comment", [number, file], () => {
                 lag = { reads: script.lag ?? 0, shows: [...stored] };
                 stored.push(readFileSync(file, "utf8"));
             }),
-        comments: (number) =>
+        comments: async (number) =>
             act("comments", [number], () => {
                 if (lag.reads <= 0) {
                     return [...stored];
@@ -207,7 +207,7 @@ async function arrange(options: Arrangement = {}) {
             return fake.port;
         },
         home: HOME,
-        wait: (ms) => {
+        wait: async (ms) => {
             waits.push(ms);
             return Promise.resolve();
         },
@@ -216,7 +216,7 @@ async function arrange(options: Arrangement = {}) {
         dir,
         fake,
         waits,
-        run: (id: AttemptId = attempt.id) => runLog(id, dependencies, STARTED),
+        run: async (id: AttemptId = attempt.id) => runLog(id, dependencies, STARTED),
     };
 }
 

@@ -33,7 +33,7 @@ function temporary(prefix: string): string {
 const unused = (): never => {
     throw new Error("unused");
 };
-const refused = () => Promise.resolve({ ok: false as const, error: "unused" });
+const refused = async () => Promise.resolve({ ok: false as const, error: "unused" });
 
 function checkDependencies(
     overrides: Partial<MainDependencies> & Pick<MainDependencies, "claude" | "copyDir" | "env">,
@@ -60,7 +60,7 @@ function checkDependencies(
         plannotatorIn: () => refused,
         stdout: (t) => out.push(t),
         stderr: (t) => err.push(t),
-        wait: () => Promise.resolve(),
+        wait: async () => Promise.resolve(),
         stopSignal: () => new AbortController().signal,
         signalLoop: () => {},
         ...overrides,
@@ -79,7 +79,7 @@ describe("a loop started from a copy with a pending hold", () => {
         const ran: string[] = [];
         const launch: Step = {
             id: "launch",
-            run: () => {
+            run: async () => {
                 ran.push("launch");
                 return Promise.resolve({
                     step: "launch",
@@ -101,7 +101,7 @@ describe("a loop started from a copy with a pending hold", () => {
                 AUTONOMOUS_STATE: stateDir,
                 HOME: join(stateDir, "absent-home"),
             },
-            wait: () => {
+            wait: async () => {
                 controller.abort("received SIGTERM");
                 return Promise.resolve();
             },

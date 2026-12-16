@@ -168,7 +168,7 @@ export async function validateGuide(
     }
     const checked = await checkGuide(
         { guide: join(dir, GUIDE), patch: join(dir, PATCH), html: join(dir, HTML) },
-        () => changedFiles(plan.subject, dependencies.git),
+        async () => changedFiles(plan.subject, dependencies.git),
         dependencies.plannotator,
     );
     return checked.ok

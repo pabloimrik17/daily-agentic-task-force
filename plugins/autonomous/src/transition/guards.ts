@@ -289,7 +289,7 @@ export async function workspaceOf(state: string, ref: TaskRef): Promise<Result<A
 // Only wrap-up archives: a task leaving it has its change read
 // active or archived, and an unchecked task does not refuse it, but a change every task of which is
 // checked must be archived. The other stages need one active change.
-function changeReason(
+async function changeReason(
     from: TransitionStage,
     workspace: AttemptWorkspace,
     tools: GuardTools,

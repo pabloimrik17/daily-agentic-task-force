@@ -109,7 +109,7 @@ function readers(calls: string[], setup: Setup): StageEnv["readers"] {
         checkRuns: { ok: true, value: setup.checkRuns ?? ALL_PASSED },
     });
     const comments = setup.comments ?? { ok: true, value: [] };
-    const commentRecords = (number: number) => {
+    const commentRecords = async (number: number) => {
         calls.push(`commentRecords:${number}`);
         return Promise.resolve(comments);
     };

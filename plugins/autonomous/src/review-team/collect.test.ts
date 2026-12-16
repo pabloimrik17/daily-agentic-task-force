@@ -31,7 +31,7 @@ let head: string;
 let fingerprint: string;
 let calls: string[];
 
-const git: Exec = (args, input) => isolatedGit(["-C", repository, ...args], input);
+const git: Exec = async (args, input) => isolatedGit(["-C", repository, ...args], input);
 
 function run(...args: string[]): void {
     gitSync(["-C", repository, ...args]);
@@ -59,7 +59,7 @@ async function revParse(ref: string): Promise<string> {
 }
 
 // A `plannotator` that accepts every guide, logging each call.
-const plannotator: Exec = (args) => {
+const plannotator: Exec = async (args) => {
     calls.push(`plannotator ${args.slice(0, 2).join(" ")}`);
     return Promise.resolve({ ok: true, stdout: "Exported\n" });
 };

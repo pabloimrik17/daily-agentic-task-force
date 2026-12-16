@@ -149,12 +149,12 @@ function attach(body: string, path: string, url: string): string {
 // to an uploaded asset, as gh does.
 export function fakeQaPort(log: string[], script: PortScript): PullRequests {
     const comments = structuredClone(script.comments ?? []);
-    const ok = <T>(name: string, value: T) => {
+    const ok = async <T>(name: string, value: T) => {
         log.push(name);
         return Promise.resolve({ ok: true as const, value });
     };
     // The call fails with the error when one is given.
-    const okUnless = <T>(name: string, error: string | undefined, value: () => T) => {
+    const okUnless = async <T>(name: string, error: string | undefined, value: () => T) => {
         if (error === undefined) {
             return ok(name, value());
         }
@@ -163,12 +163,12 @@ export function fakeQaPort(log: string[], script: PortScript): PullRequests {
     };
     const owner: OwnerPlan = { owner: "o", plan: script.plan === undefined ? "pro" : script.plan };
     const methods: Partial<PullRequests> = {
-        find: () =>
+        find: async () =>
             ok(
                 "find",
                 script.pullRequest === false ? null : { number: 7, url: PR_URL, title: "t" },
             ),
-        checkAttach: () => {
+        checkAttach: async () => {
             log.push("checkAttach");
             return Promise.resolve(
                 script.gh === undefined || script.gh === null
@@ -176,10 +176,10 @@ export function fakeQaPort(log: string[], script: PortScript): PullRequests {
                     : { ok: false as const, error: script.gh },
             );
         },
-        ownerPlan: () => okUnless("ownerPlan", script.ownerError, () => owner),
-        commentRecords: () =>
+        ownerPlan: async () => okUnless("ownerPlan", script.ownerError, () => owner),
+        commentRecords: async () =>
             okUnless("commentRecords", script.recordsError, () => structuredClone(comments)),
-        commentAttached: (_number, file, attachments) => {
+        commentAttached: async (_number, file, attachments) => {
             log.push(`commentAttached ${attachments.length}`);
             if (script.postError !== undefined) {
                 return Promise.resolve({ ok: false as const, error: script.postError });
@@ -202,7 +202,7 @@ export function fakeQaPort(log: string[], script: PortScript): PullRequests {
 
 // A workspace whose branch is pushed, unless `ahead` says how many commits its remote lacks.
 export function pushedGit(calls: string[], ahead = 0) {
-    return (args: string[]): Promise<ExecResult> => {
+    return async (args: string[]): Promise<ExecResult> => {
         calls.push(args[2] ?? "");
         const answers: Record<string, string> = {
             fetch: "",

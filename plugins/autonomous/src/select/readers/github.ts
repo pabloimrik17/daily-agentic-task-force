@@ -188,7 +188,7 @@ export function githubWorkReader(exec: Exec, config: GithubConfig): WorkReader {
             tasks.push(...closed.value.filter(leftToFinish).map(unfinishedTask));
             return { ok: true, value: tasks };
         },
-        detail(task) {
+        async detail(task) {
             const { repository, number: issue } = splitId(task.id);
             return runJson(
                 exec,

@@ -35,7 +35,7 @@ export async function startFiles(state: string): Promise<void> {
     await writeFile(stuckPath(state), "");
 }
 
-export function appendLog(state: string, entry: string): Promise<void> {
+export async function appendLog(state: string, entry: string): Promise<void> {
     return appendFile(logPath(state), `${entry}\n`);
 }
 
@@ -93,7 +93,7 @@ export interface StuckEntry {
 // once, and no task was excluded for it.
 export const UNREAD_ONCE = "unreadable-once";
 
-export function appendStuck(state: string, entry: StuckEntry): Promise<void> {
+export async function appendStuck(state: string, entry: StuckEntry): Promise<void> {
     return appendFile(stuckPath(state), `${JSON.stringify(entry)}\n`);
 }
 

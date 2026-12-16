@@ -26,12 +26,12 @@ async function heldPid(): Promise<unknown> {
     return (JSON.parse(await readFile(file, "utf8")) as { pid: unknown }).pid;
 }
 
-function writeLock(pid: number): Promise<void> {
+async function writeLock(pid: number): Promise<void> {
     return writeFile(file, JSON.stringify({ pid, startedAt: "2026-10-17T11:00:00.000Z" }));
 }
 
 // Sets the lock's mtime to `ageMs` before NOW, the clock acquire compares against.
-function setAge(ageMs: number): Promise<void> {
+async function setAge(ageMs: number): Promise<void> {
     const mtime = new Date(NOW.getTime() - ageMs);
     return utimes(file, mtime, mtime);
 }

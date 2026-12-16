@@ -31,7 +31,7 @@ function readOnly(inner: Trackers, writes: string[]): Trackers {
     const guard = (source: Source) => {
         const tracker = { ...inner[source] };
         for (const method of WRITES) {
-            tracker[method] = () => {
+            tracker[method] = async () => {
                 writes.push(`${source}:${method}`);
                 return Promise.reject(new Error(`${method} is a write`));
             };

@@ -266,7 +266,7 @@ async function postEntry(logging: Logging): Promise<string | null> {
 
 async function confirmEntry({ deps, record, port, pullRequest }: Logging): Promise<string | null> {
     const back = await readUntil(
-        () => port.comments(pullRequest.number),
+        async () => port.comments(pullRequest.number),
         (comments) => hasEntry(comments, record.id),
         deps.wait,
     );

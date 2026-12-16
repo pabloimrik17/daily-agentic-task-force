@@ -360,7 +360,7 @@ async function confirm(publishing: Publishing): Promise<string[]> {
                 parseQaMarker(body)?.digest === digest,
         );
     const back = await readUntil(
-        () => port.commentRecords(pullRequest.number),
+        async () => port.commentRecords(pullRequest.number),
         (comments) => isCurrent(comments) !== undefined,
         deps.wait,
     );

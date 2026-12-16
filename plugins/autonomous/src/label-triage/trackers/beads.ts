@@ -142,7 +142,7 @@ export function beadsTracker(exec: Exec, config: BeadsConfig): Tracker {
         labelScopes: [],
         createsLabels: false,
 
-        listTasks: (): Promise<TrackerResult<TrackerTask[]>> =>
+        listTasks: async (): Promise<TrackerResult<TrackerTask[]>> =>
             runJson(
                 exec,
                 "bd list --json",
@@ -150,21 +150,21 @@ export function beadsTracker(exec: Exec, config: BeadsConfig): Tracker {
                 (value) => parseTasks(value, statuses),
             ),
 
-        readTask: (id: string): Promise<TrackerResult<TrackerTask>> =>
+        readTask: async (id: string): Promise<TrackerResult<TrackerTask>> =>
             runJson(exec, `bd show ${id} --json`, ["-C", dir, "show", id, "--json"], parseTask),
 
-        addLabel: (id: string, label: string): Promise<TrackerResult<void>> =>
+        addLabel: async (id: string, label: string): Promise<TrackerResult<void>> =>
             run(exec, `bd label add ${id} ${label}`, ["-C", dir, "label", "add", id, label]),
 
-        removeLabel: (id: string, label: string): Promise<TrackerResult<void>> =>
+        removeLabel: async (id: string, label: string): Promise<TrackerResult<void>> =>
             run(exec, `bd label remove ${id} ${label}`, ["-C", dir, "label", "remove", id, label]),
 
-        closeTask: (id: string): Promise<TrackerResult<void>> => closeAs(exec, dir, id, null),
+        closeTask: async (id: string): Promise<TrackerResult<void>> => closeAs(exec, dir, id, null),
 
-        cancelTask: (id: string, reason: string): Promise<TrackerResult<void>> =>
+        cancelTask: async (id: string, reason: string): Promise<TrackerResult<void>> =>
             closeAs(exec, dir, id, reason),
 
-        listLabels: (): Promise<TrackerResult<TrackerLabel[]>> =>
+        listLabels: async (): Promise<TrackerResult<TrackerLabel[]>> =>
             runJson(
                 exec,
                 "bd label list-all --json",
@@ -172,7 +172,7 @@ export function beadsTracker(exec: Exec, config: BeadsConfig): Tracker {
                 parseLabels,
             ),
 
-        updateDescription: (id: string, file: string): Promise<TrackerResult<void>> =>
+        updateDescription: async (id: string, file: string): Promise<TrackerResult<void>> =>
             run(exec, `bd update ${id} --body-file ${file}`, [
                 "-C",
                 dir,
@@ -182,7 +182,7 @@ export function beadsTracker(exec: Exec, config: BeadsConfig): Tracker {
                 file,
             ]),
 
-        addComment: (id: string, file: string): Promise<TrackerResult<void>> =>
+        addComment: async (id: string, file: string): Promise<TrackerResult<void>> =>
             run(exec, `bd comments add ${id} -f ${file}`, [
                 "-C",
                 dir,
@@ -193,7 +193,7 @@ export function beadsTracker(exec: Exec, config: BeadsConfig): Tracker {
                 file,
             ]),
 
-        readComments: (id: string): Promise<TrackerResult<string[]>> =>
+        readComments: async (id: string): Promise<TrackerResult<string[]>> =>
             runJson(
                 exec,
                 `bd comments ${id} --json`,
@@ -201,22 +201,28 @@ export function beadsTracker(exec: Exec, config: BeadsConfig): Tracker {
                 parseComments,
             ),
 
-        createLabel: (): Promise<TrackerResult<void>> =>
-            Promise.resolve({
-                ok: false,
-                error: "Beads needs no label creation: labels exist by use",
-            }),
+        // eslint-disable-next-line @typescript-eslint/require-await -- a Tracker method is async; this one answers without calling the tracker
+        createLabel: async (): Promise<TrackerResult<void>> => ({
+            ok: false,
+            error: "Beads needs no label creation: labels exist by use",
+        }),
 
-        recolourLabel: (): Promise<TrackerResult<void>> =>
-            Promise.resolve({ ok: false, error: "Beads has no label colours" }),
+        // eslint-disable-next-line @typescript-eslint/require-await -- a Tracker method is async; this one answers without calling the tracker
+        recolourLabel: async (): Promise<TrackerResult<void>> => ({
+            ok: false,
+            error: "Beads has no label colours",
+        }),
 
-        listStateScopes: (): Promise<TrackerResult<string[]>> =>
-            Promise.resolve({ ok: true, value: ["beads"] }),
+        // eslint-disable-next-line @typescript-eslint/require-await -- a Tracker method is async; this one answers without calling the tracker
+        listStateScopes: async (): Promise<TrackerResult<string[]>> => ({
+            ok: true,
+            value: ["beads"],
+        }),
 
-        readStates: (): Promise<TrackerResult<TrackerState[]>> =>
+        readStates: async (): Promise<TrackerResult<TrackerState[]>> =>
             runJson(exec, "bd statuses --json", ["-C", dir, "statuses", "--json"], parseStatuses),
 
-        writeState: (id: string, state: string): Promise<TrackerResult<void>> =>
+        writeState: async (id: string, state: string): Promise<TrackerResult<void>> =>
             run(exec, `bd update ${id} --status ${state}`, [
                 "-C",
                 dir,
@@ -226,7 +232,7 @@ export function beadsTracker(exec: Exec, config: BeadsConfig): Tracker {
                 state,
             ]),
 
-        readGitAutomation: (): Promise<TrackerResult<string[]>> =>
-            Promise.resolve({ ok: true, value: [] }),
+        // eslint-disable-next-line @typescript-eslint/require-await -- a Tracker method is async; this one answers without calling the tracker
+        readGitAutomation: async (): Promise<TrackerResult<string[]>> => ({ ok: true, value: [] }),
     };
 }

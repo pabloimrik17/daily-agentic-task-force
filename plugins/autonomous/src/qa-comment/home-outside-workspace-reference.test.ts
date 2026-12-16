@@ -45,9 +45,9 @@ async function setup(qa: QaRecord, files: Record<string, number>) {
         pullRequests: () => port,
         git: pushedGit([]),
         home: HOME_OF_STATE,
-        wait: () => Promise.resolve(),
+        wait: async () => Promise.resolve(),
     };
-    const run = () => runQaComment(id, dependencies, STARTED);
+    const run = async () => runQaComment(id, dependencies, STARTED);
     return { id, dir, state, run, log };
 }
 

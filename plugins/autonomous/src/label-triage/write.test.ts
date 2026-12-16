@@ -32,8 +32,8 @@ function fakeTracker(
         source,
         labelScopes: [],
         createsLabels: labels !== undefined,
-        listTasks: () => Promise.resolve({ ok: true, value: [] }),
-        removeLabel: (id, name) => {
+        listTasks: async () => Promise.resolve({ ok: true, value: [] }),
+        removeLabel: async (id, name) => {
             calls.push(`${source}:removeLabel:${id}:${name}`);
             const state = states.get(id);
             const result = state?.removeLabelResult ?? { ok: true, value: undefined };
@@ -42,7 +42,7 @@ function fakeTracker(
             }
             return Promise.resolve(result);
         },
-        addLabel: (id, label) => {
+        addLabel: async (id, label) => {
             calls.push(`${source}:addLabel:${id}:${label}`);
             const state = states.get(id);
             const result = state?.addLabelResult?.(label) ?? { ok: true, value: undefined };
@@ -51,7 +51,7 @@ function fakeTracker(
             }
             return Promise.resolve(result);
         },
-        readTask: (id) => {
+        readTask: async (id) => {
             calls.push(`${source}:readTask:${id}`);
             const state = states.get(id);
             if (state?.readTaskResult !== undefined) {
@@ -71,7 +71,7 @@ function fakeTracker(
                 },
             });
         },
-        listLabels: () => {
+        listLabels: async () => {
             calls.push(`${source}:listLabels`);
             return Promise.resolve(
                 typeof labels === "string"
@@ -79,8 +79,9 @@ function fakeTracker(
                     : { ok: true, value: labels ?? [] },
             );
         },
-        createLabel: () => Promise.reject(new Error("triage never creates a label")),
-        recolourLabel: () => Promise.resolve({ ok: false, error: "Beads has no label colours" }),
+        createLabel: async () => Promise.reject(new Error("triage never creates a label")),
+        recolourLabel: async () =>
+            Promise.resolve({ ok: false, error: "Beads has no label colours" }),
         ...inertDocumentMethods,
         ...inertStateMethods,
     };

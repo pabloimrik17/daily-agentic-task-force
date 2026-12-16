@@ -292,7 +292,7 @@ function parseComments(value: unknown): AuthoredComment[] {
     return authoredComments(array(value, "$"), "$", keys, commentAuthor);
 }
 
-export function readAuthoredComments(
+export async function readAuthoredComments(
     exec: Exec,
     id: string,
 ): Promise<TrackerResult<AuthoredComment[]>> {
@@ -374,7 +374,7 @@ export function linearTracker(exec: Exec, _config: LinearConfig): Tracker {
         labelScopes: ["workspace"],
         createsLabels: true,
 
-        listTasks: (): Promise<TrackerResult<TrackerTask[]>> =>
+        listTasks: async (): Promise<TrackerResult<TrackerTask[]>> =>
             runJson(
                 exec,
                 "linear issue query --all-teams",
@@ -383,9 +383,9 @@ export function linearTracker(exec: Exec, _config: LinearConfig): Tracker {
                 mapExecError,
             ),
 
-        readTask: (id: string): Promise<TrackerResult<TrackerTask>> => readTask(exec, id),
+        readTask: async (id: string): Promise<TrackerResult<TrackerTask>> => readTask(exec, id),
 
-        addLabel: (id: string, label: string): Promise<TrackerResult<void>> =>
+        addLabel: async (id: string, label: string): Promise<TrackerResult<void>> =>
             run(
                 exec,
                 `linear issue update ${id} --add-label ${label}`,
@@ -394,7 +394,7 @@ export function linearTracker(exec: Exec, _config: LinearConfig): Tracker {
             ),
 
         // Fails when the issue does not carry the label.
-        removeLabel: (id: string, label: string): Promise<TrackerResult<void>> =>
+        removeLabel: async (id: string, label: string): Promise<TrackerResult<void>> =>
             run(
                 exec,
                 `linear issue update ${id} --remove-label ${label}`,
@@ -402,12 +402,13 @@ export function linearTracker(exec: Exec, _config: LinearConfig): Tracker {
                 mapExecError,
             ),
 
-        closeTask: (id: string): Promise<TrackerResult<void>> => closeAs(exec, id, "completed"),
+        closeTask: async (id: string): Promise<TrackerResult<void>> =>
+            closeAs(exec, id, "completed"),
 
-        cancelTask: (id: string, _reason: string): Promise<TrackerResult<void>> =>
+        cancelTask: async (id: string, _reason: string): Promise<TrackerResult<void>> =>
             closeAs(exec, id, "canceled"),
 
-        updateDescription: (id: string, file: string): Promise<TrackerResult<void>> =>
+        updateDescription: async (id: string, file: string): Promise<TrackerResult<void>> =>
             run(
                 exec,
                 `linear issue update ${id} --description-file ${file}`,
@@ -415,7 +416,7 @@ export function linearTracker(exec: Exec, _config: LinearConfig): Tracker {
                 mapExecError,
             ),
 
-        addComment: (id: string, file: string): Promise<TrackerResult<void>> =>
+        addComment: async (id: string, file: string): Promise<TrackerResult<void>> =>
             run(
                 exec,
                 `linear issue comment add ${id} --body-file ${file}`,
@@ -423,9 +424,10 @@ export function linearTracker(exec: Exec, _config: LinearConfig): Tracker {
                 mapExecError,
             ),
 
-        readComments: (id: string): Promise<TrackerResult<string[]>> => readComments(exec, id),
+        readComments: async (id: string): Promise<TrackerResult<string[]>> =>
+            readComments(exec, id),
 
-        listLabels: (): Promise<TrackerResult<TrackerLabel[]>> =>
+        listLabels: async (): Promise<TrackerResult<TrackerLabel[]>> =>
             runJson(
                 exec,
                 "linear label list --all",
@@ -434,12 +436,16 @@ export function linearTracker(exec: Exec, _config: LinearConfig): Tracker {
                 mapExecError,
             ),
 
-        createLabel(scope: string, name: string, colour: string): Promise<TrackerResult<void>> {
+        async createLabel(
+            scope: string,
+            name: string,
+            colour: string,
+        ): Promise<TrackerResult<void>> {
             if (scope !== "workspace") {
-                return Promise.resolve({
+                return {
                     ok: false,
                     error: `linear label create: Linear labels are only created at workspace level, got scope "${scope}"`,
-                });
+                };
             }
             return run(
                 exec,
@@ -449,10 +455,10 @@ export function linearTracker(exec: Exec, _config: LinearConfig): Tracker {
             );
         },
 
-        recolourLabel: (label: TrackerLabel, colour: string): Promise<TrackerResult<void>> =>
+        recolourLabel: async (label: TrackerLabel, colour: string): Promise<TrackerResult<void>> =>
             recolour(exec, label, colour),
 
-        listStateScopes: (): Promise<TrackerResult<string[]>> =>
+        listStateScopes: async (): Promise<TrackerResult<string[]>> =>
             runJson(
                 exec,
                 "linear team list",
@@ -461,7 +467,7 @@ export function linearTracker(exec: Exec, _config: LinearConfig): Tracker {
                 mapExecError,
             ),
 
-        readStates: (scope: string): Promise<TrackerResult<TrackerState[]>> =>
+        readStates: async (scope: string): Promise<TrackerResult<TrackerState[]>> =>
             runJson(
                 exec,
                 `linear api teams --variable key=${scope}`,
@@ -470,7 +476,7 @@ export function linearTracker(exec: Exec, _config: LinearConfig): Tracker {
                 mapExecError,
             ),
 
-        writeState: (id: string, state: string): Promise<TrackerResult<void>> =>
+        writeState: async (id: string, state: string): Promise<TrackerResult<void>> =>
             run(
                 exec,
                 `linear issue update ${id} --state ${state}`,
@@ -478,7 +484,7 @@ export function linearTracker(exec: Exec, _config: LinearConfig): Tracker {
                 mapExecError,
             ),
 
-        readGitAutomation: (scope: string): Promise<TrackerResult<string[]>> =>
+        readGitAutomation: async (scope: string): Promise<TrackerResult<string[]>> =>
             runJson(
                 exec,
                 `linear api gitAutomationStates --variable key=${scope}`,

@@ -325,7 +325,7 @@ describe("Ready to merge prerequisites", () => {
         const readers = loggingReaders([], PULL_REQUEST);
         const pullRequests = {
             ...readers.pullRequests,
-            defaultBranch: () =>
+            defaultBranch: async () =>
                 Promise.resolve({ ok: false as const, error: "gh failed: HTTP 502" }),
         };
         const { ready } = await prerequisites(repository_, {
@@ -340,7 +340,7 @@ describe("Ready to merge prerequisites", () => {
 
     it("is unreadable when the change's tasks.md cannot be shown", async () => {
         const readers = loggingReaders([], PULL_REQUEST);
-        const git: StageEnv["readers"]["git"] = (args) =>
+        const git: StageEnv["readers"]["git"] = async (args) =>
             args[2] === "show"
                 ? Promise.resolve({ ok: false, error: "git failed: fatal: bad object" })
                 : readers.git(args);

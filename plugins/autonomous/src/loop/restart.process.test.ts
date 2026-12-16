@@ -68,7 +68,7 @@ async function environment(): Promise<{ state: string; env: NodeJS.ProcessEnv }>
     };
 }
 
-function holdLoop(env: NodeJS.ProcessEnv): Promise<void> {
+async function holdLoop(env: NodeJS.ProcessEnv): Promise<void> {
     const child: ChildProcess = spawn("bun", ["-e", FIXTURE], {
         env,
         stdio: ["ignore", "pipe", "inherit"],

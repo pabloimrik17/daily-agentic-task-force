@@ -45,7 +45,7 @@ function harness(
     const io: StopIo = {
         state: dir,
         now: () => NOW,
-        wait: (ms) => {
+        wait: async (ms) => {
             waits.push(ms);
             onWait(waits.length);
             return Promise.resolve();

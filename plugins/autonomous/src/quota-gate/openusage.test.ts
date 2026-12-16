@@ -93,7 +93,7 @@ describe("readOpenUsage", () => {
     });
 
     it("reports a CLI failure", async () => {
-        const result = await readOpenUsage(() =>
+        const result = await readOpenUsage(async () =>
             Promise.resolve({ ok: false, error: "openusage CLI not found on PATH" }),
         );
         expect(result).toEqual({ ok: false, error: "openusage CLI not found on PATH" });
@@ -101,12 +101,14 @@ describe("readOpenUsage", () => {
 
     it("returns a failure without exit output unchanged", async () => {
         const failure = { ok: false as const, error: "openusage timed out after 120 s" };
-        const result = await readOpenUsage(() => Promise.resolve(failure));
+        const result = await readOpenUsage(async () => Promise.resolve(failure));
         expect(result).toEqual({ ok: false, error: "openusage timed out after 120 s" });
     });
 
     it("reports invalid JSON", async () => {
-        const result = await readOpenUsage(() => Promise.resolve({ ok: true, stdout: "not json" }));
+        const result = await readOpenUsage(async () =>
+            Promise.resolve({ ok: true, stdout: "not json" }),
+        );
         expect(result.ok).toBe(false);
         expect(!result.ok && result.error).toMatch(/^openusage output is not valid JSON/);
     });
@@ -249,9 +251,12 @@ describe("openUsageSource", () => {
     });
 
     it.each([
-        ["a CLI failure", () => Promise.resolve({ ok: false as const, error: "boom" })],
+        ["a CLI failure", async () => Promise.resolve({ ok: false as const, error: "boom" })],
         ["output after a non-zero exit", exitExec(JSON.stringify(valid), nothingFetchedStderr)],
-        ["output that is not JSON", () => Promise.resolve({ ok: true as const, stdout: "{" })],
+        [
+            "output that is not JSON",
+            async () => Promise.resolve({ ok: true as const, stdout: "{" }),
+        ],
         ["a contract violation", fakeExec({ ...valid, schema: "openusage.limits.v3" })],
     ])("keeps the reason of %s", async (_name, exec) => {
         expect(await openUsageSource(exec).read()).toEqual(await readOpenUsage(exec));

@@ -187,7 +187,7 @@ function inWriteOrder(derivations: readonly Derivation[]): Derivation[] {
 const UNCHECKED: TrackerResult<LabelCheck> = { ok: true, value: () => true };
 
 // Labels are listed only for a source with something to add; a removal needs no listing.
-function checkFor(tracker: Tracker, plan: SourcePlan): Promise<TrackerResult<LabelCheck>> {
+async function checkFor(tracker: Tracker, plan: SourcePlan): Promise<TrackerResult<LabelCheck>> {
     return plan.derivations.length + plan.toMark.length === 0
         ? Promise.resolve(UNCHECKED)
         : labelCheckFor(tracker);
@@ -451,7 +451,7 @@ async function removeMark(
         return markRecord(task, "failed", `${removed.error} (labels [${before.join(", ")}])`);
     }
     const read = await readUntil(
-        () => tracker.readTask(task.id),
+        async () => tracker.readTask(task.id),
         (found) => !isMarked(found.labels),
     );
     if (!read.ok) {
@@ -484,7 +484,7 @@ async function writeOne(
     }
     const expected = [...before, ...derivation.labels];
     const read = await readUntil(
-        () => tracker.readTask(derivation.taskId),
+        async () => tracker.readTask(derivation.taskId),
         (task) => hasAll(task.labels, expected),
     );
     if (!read.ok) {

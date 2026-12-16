@@ -67,7 +67,7 @@ describe("decidedFaults: an adopted thread of an untrusted author", () => {
             entries: [entry],
             threads: [ADOPTED],
             bots: [],
-            autonomy: () => Promise.resolve({ ok: true, value: "AFK" }),
+            autonomy: async () => Promise.resolve({ ok: true, value: "AFK" }),
         });
         expect(faults).toEqual([]);
     });

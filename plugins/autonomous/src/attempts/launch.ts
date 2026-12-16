@@ -280,7 +280,7 @@ async function readUnit(
     const checked = await selectCandidates([task], {
         config,
         labelledThisRun: labelledThisRun(ctx.results),
-        detail: (listed) => reader.detail(listed),
+        detail: async (listed) => reader.detail(listed),
         stage: ctx.args.stage,
         named: ctx.args.task !== undefined,
         ...slots(ctx),
@@ -478,7 +478,7 @@ interface Launching {
 type Action = (launching: Launching) => Promise<Result<void>>;
 
 const SEQUENCE: [name: string, action: Action][] = [
-    ["write the pending record", (l) => save(l, l.record)],
+    ["write the pending record", async (l) => save(l, l.record)],
     ["add taken", takeTask],
     ["write the prompt", writePrompt],
     ["create the session", createSession],

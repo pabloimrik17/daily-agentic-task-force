@@ -93,7 +93,7 @@ function temporary(prefix: string): string {
 }
 
 afterEach(async () => {
-    await Promise.all(made.map((dir) => rm(dir, { recursive: true, force: true })));
+    await Promise.all(made.map(async (dir) => rm(dir, { recursive: true, force: true })));
     made = [];
 });
 
@@ -179,17 +179,17 @@ function readers(
 ): StageEnv["readers"] {
     const context: ContextReader = {
         source: "linear",
-        read: ({ id }) => {
+        read: async ({ id }) => {
             calls.push(`context:${id}`);
             return Promise.resolve({ ok: true, value: NO_CONTEXT });
         },
     };
     const pullRequests: Partial<PullRequests> = {
-        find: (branch) => {
+        find: async (branch) => {
             calls.push(`find:${branch}`);
             return Promise.resolve({ ok: true, value: pullRequest });
         },
-        defaultBranch: () => {
+        defaultBranch: async () => {
             calls.push("defaultBranch");
             return Promise.resolve({ ok: true, value: "main" });
         },
@@ -197,11 +197,11 @@ function readers(
     return {
         context,
         pullRequests: pullRequests as PullRequests,
-        openspec: (args) => {
+        openspec: async (args) => {
             calls.push(`openspec ${args.join(" ")}`);
             return Promise.resolve({ ok: true, stdout: "2.0.0\n" });
         },
-        git: (args) => {
+        git: async (args) => {
             calls.push(`git ${args.slice(2, 3).join(" ")}`);
             return isolatedGit(args);
         },
@@ -394,23 +394,23 @@ describe("The implementation stage", () => {
                     resolverOf(
                         fakeSessions({
                             calls,
-                            placement: () => Promise.resolve({ ok: true, value: "Dotfiles" }),
-                            create: (spec) => {
+                            placement: async () => Promise.resolve({ ok: true, value: "Dotfiles" }),
+                            create: async (spec) => {
                                 specs.push(spec);
                                 return Promise.resolve({
                                     ok: true,
                                     value: { id: "5f0c1d2e3a4b5c6d", group: "Dotfiles" },
                                 });
                             },
-                            start: () => Promise.resolve({ ok: true, value: undefined }),
+                            start: async () => Promise.resolve({ ok: true, value: undefined }),
                         }),
                     ),
                 workspace: () =>
                     fakeWorkspace({
-                        prepare: () =>
+                        prepare: async () =>
                             Promise.resolve({ ok: true, value: { path: worktree, created: true } }),
                     }),
-                naming: () => Promise.resolve({ ok: false, error: "no naming in this test" }),
+                naming: async () => Promise.resolve({ ok: false, error: "no naming in this test" }),
                 context: () => ({
                     beads: read.context,
                     github: read.context,
@@ -587,7 +587,7 @@ describe("The change to implement", () => {
         const read = readers([]);
         const pullRequests = {
             ...read.pullRequests,
-            defaultBranch: () =>
+            defaultBranch: async () =>
                 Promise.resolve({ ok: false as const, error: "gh failed: HTTP 502" }),
         };
 

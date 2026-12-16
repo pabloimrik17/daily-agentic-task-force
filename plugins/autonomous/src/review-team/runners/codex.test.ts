@@ -13,7 +13,7 @@ import { parseCodexReview, runCodex } from "./codex.ts";
 import type { RunContext } from "./shared.ts";
 
 const directories = temporaryDirectories("review-codex");
-afterEach(() => directories.removeAll());
+afterEach(async () => directories.removeAll());
 
 const fixture = (name: string) =>
     readFileSync(new URL(`../fixtures/codex/${name}`, import.meta.url), "utf8");
@@ -170,7 +170,7 @@ describe("the recorded run", () => {
 
         await runCodex(ctx);
 
-        const raw = (name: string) => readFile(join(ctx.dir, "raw", name), "utf8");
+        const raw = async (name: string) => readFile(join(ctx.dir, "raw", name), "utf8");
         expect(await raw("codex.version.txt")).toBe(VERSION);
         expect(await raw("codex.stdout.txt")).toBe("");
         expect(await raw("codex.stderr.txt")).toBe("");

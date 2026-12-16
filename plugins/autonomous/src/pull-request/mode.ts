@@ -203,12 +203,11 @@ async function reuse(opening: Opening): Promise<string | null> {
     return null;
 }
 
-function requireTitle(opening: Opening): Promise<string | null> {
-    return Promise.resolve(
-        opening.title === undefined
-            ? "a title is required to open the pull request: pass --title"
-            : null,
-    );
+// eslint-disable-next-line @typescript-eslint/require-await -- the opening checks are async; this one has nothing to await
+async function requireTitle(opening: Opening): Promise<string | null> {
+    return opening.title === undefined
+        ? "a title is required to open the pull request: pass --title"
+        : null;
 }
 
 async function countAhead(opening: Opening): Promise<string | null> {

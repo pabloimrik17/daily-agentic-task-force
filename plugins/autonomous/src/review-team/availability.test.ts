@@ -15,7 +15,7 @@ const OK: ExecResult = { ok: true, stdout: "" };
 // An exec factory answering by command name; a command with no answer is not on the PATH.
 function fakeExec(answers: Answers, calls: string[][] = []): AvailabilityDependencies["exec"] {
     return (command): Exec =>
-        (args) => {
+        async (args) => {
             calls.push([command, ...args]);
             return Promise.resolve(
                 answers[command] ?? { ok: false, error: `${command} CLI not found on PATH` },
@@ -32,7 +32,7 @@ function dependencies(
         exists: () => false,
         home: "/home/u",
         repoRoot: "/work/repo",
-        fallowPlugin: () => Promise.resolve(true),
+        fallowPlugin: async () => Promise.resolve(true),
         ...overrides,
     };
 }
@@ -177,7 +177,7 @@ describe("checkAvailability", () => {
             const result = await checkAvailability(
                 "fallow-review",
                 dependencies(
-                    { exists: withPackage, fallowPlugin: () => Promise.resolve(false) },
+                    { exists: withPackage, fallowPlugin: async () => Promise.resolve(false) },
                     { fallow: OK },
                 ),
             );

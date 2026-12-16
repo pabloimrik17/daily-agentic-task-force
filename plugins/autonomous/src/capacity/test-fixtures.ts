@@ -60,7 +60,7 @@ interface Options {
 
 // Limits of the shipped defaults (1 grill, 2 work) unless the options say otherwise.
 export function capacityContext(options: Options = {}): RunContext {
-    const base = context(() => Promise.reject(new Error("capacity reads no OpenUsage")), {
+    const base = context(async () => Promise.reject(new Error("capacity reads no OpenUsage")), {
         ...options.args,
     });
     return {
