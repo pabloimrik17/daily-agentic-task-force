@@ -311,15 +311,22 @@ export default defineConfig(
             "unicorn/prefer-dispose": "error",
             "unicorn/prefer-error-is-error": "error",
             "unicorn/prefer-export-from": ["error", { checkUsedVariables: false }],
+            // Revisit when Node has `Map#getOrInsertComputed()`.
+            "unicorn/prefer-get-or-insert-computed": "off",
             "unicorn/prefer-import-meta-properties": "error",
             // Revisit when TypeScript includes it.
             "unicorn/prefer-iterator-concat": "off",
+            // Revisit when Node has `Iterator.zip()`.
+            "unicorn/prefer-iterator-zip": "off",
             "unicorn/prefer-json-import": "error",
             "unicorn/prefer-regexp-escape": "error",
             "unicorn/prefer-short-arrow-method": "error",
-            "unicorn/prefer-temporal": "error",
-            "unicorn/prefer-uint8array-base64": "error",
-            "unicorn/prefer-uint8array-hex": "error",
+            // Revisit when Node has `Temporal`.
+            "unicorn/prefer-temporal": "off",
+            // Revisit when Node has `Uint8Array#toBase64()`.
+            "unicorn/prefer-uint8array-base64": "off",
+            // Revisit when Node has `Uint8Array#toHex()`.
+            "unicorn/prefer-uint8array-hex": "off",
             // Revisit when it reads types.
             "unicorn/require-array-sort-compare": "off",
             "unicorn/require-post-message-target-origin": "error",
