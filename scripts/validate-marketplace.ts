@@ -44,7 +44,7 @@ function readJsonObject(absolutePath: string): ReadResult {
     try {
         parsed = JSON.parse(raw);
     } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
+        const detail = Error.isError(error) ? error.message : String(error);
         return { ok: false, error: `is not valid JSON (${detail})` };
     }
 

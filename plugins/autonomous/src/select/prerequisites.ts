@@ -33,7 +33,7 @@ export interface PrerequisiteEnv {
     remembered: Remembered; // empty outside an iteration of the loop
 }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 type Checked = { kind: "hold" } | { kind: "failed" | "unreadable"; reason: string };
 

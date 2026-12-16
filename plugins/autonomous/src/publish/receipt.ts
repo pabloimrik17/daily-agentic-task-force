@@ -47,7 +47,7 @@ export function digestOf(bytes: string | Uint8Array): string {
     return createHash("sha256").update(bytes).digest("hex");
 }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 function parseReceipt(input: unknown): PublishReceipt {
     const root = object(input, "$");

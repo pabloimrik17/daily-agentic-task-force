@@ -42,7 +42,7 @@ function machineRoots(): Map<string, string> {
 
 const byLength = (a: string, b: string): number => b.length - a.length;
 
-const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escapeRegExp = (text: string): string => RegExp.escape(text);
 
 // Names the home directory as `~` and the temp directory as `$TMPDIR`, wherever a root starts a
 // path (never inside one, so `/home/x/tmp` is left alone). A path outside home, temp, the

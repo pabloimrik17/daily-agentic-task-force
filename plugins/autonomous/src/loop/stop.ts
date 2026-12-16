@@ -49,7 +49,7 @@ function send(pid: number, io: StopIo): number | undefined {
         if ((error as NodeJS.ErrnoException).code === "ESRCH") {
             return notRunning(io);
         }
-        const message = error instanceof Error ? error.message : String(error);
+        const message = Error.isError(error) ? error.message : String(error);
         return failed(io, `cannot stop the loop (pid ${pid}): ${message}`);
     }
 }

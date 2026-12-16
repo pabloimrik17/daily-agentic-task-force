@@ -715,9 +715,7 @@ const finalStep = (ctx: StepContext): StepOutput => {
 const lift =
     (step: (ctx: StepContext, args: readonly string[]) => StepOutput): Step =>
     (ctx, args) =>
-        new Promise((resolve) => {
-            resolve(step(ctx, args));
-        });
+        Promise.try(() => step(ctx, args));
 
 export const watchlistSteps: StepTable = {
     "watchlist-plan": { step: planStep },

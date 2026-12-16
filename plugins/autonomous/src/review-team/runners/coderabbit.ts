@@ -25,7 +25,7 @@ const ISSUE_SEVERITIES = new Set(["critical", "major"]);
 const SUGGESTED_FIX = /<details>\s*<summary>\s*Suggested fix\s*<\/summary>([\s\S]*?)<\/details>/i;
 
 function messageOf(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
+    return Error.isError(error) ? error.message : String(error);
 }
 
 function readLines(stdout: string): Numbered[] {

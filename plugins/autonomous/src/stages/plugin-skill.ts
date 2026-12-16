@@ -20,7 +20,7 @@ const PLUGIN_ROOT_VARIABLE = "${CLAUDE_PLUGIN_ROOT}";
 const PLUGIN_ROOT = join(import.meta.dirname, "..", "..");
 
 function messageOf(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
+    return Error.isError(error) ? error.message : String(error);
 }
 
 export interface PluginSkillOptions {

@@ -61,7 +61,7 @@ const NOTHING_REMOVED = `; ${FROM} was not removed`;
 
 const CUT_SHORT = `; ${FROM} may remain beside ${TO}, running return mode again completes the return`;
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 function blank(attempt: AttemptId, startedAt: Date): ReturnReport {
     return {

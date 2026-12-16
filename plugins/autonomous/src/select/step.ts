@@ -161,7 +161,7 @@ function waitReasons(excluded: readonly Excluded[]): string[] {
 
 type Tasks = Extract<Awaited<ReturnType<typeof readTasks>>, { ok: true }>["value"];
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 // `loop.stuck` is read only in a loop iteration: it belongs to the running loop (design D6).
 async function readChecks(

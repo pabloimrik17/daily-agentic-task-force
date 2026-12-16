@@ -313,7 +313,7 @@ export function parseRecord(input: unknown): AttemptRecord {
 }
 
 function messageOf(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
+    return Error.isError(error) ? error.message : String(error);
 }
 
 // An Error whose message names the file, for unreadable, non-JSON or non-matching content.

@@ -59,7 +59,7 @@ type LogStep = (logging: Logging) => Promise<string | null>;
 
 const STEPS: readonly LogStep[] = [buildHeader, postEntry, confirmEntry, writeReceipt];
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 export async function runLog(
     attempt: AttemptId,

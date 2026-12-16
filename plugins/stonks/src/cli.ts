@@ -115,7 +115,7 @@ export async function runCli(argv: readonly string[], ctx: StepContext, io: Io):
     try {
         output = await step(ctx, args);
     } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = Error.isError(error) ? error.message : String(error);
         io.stderr(error instanceof UsageError ? `${message}\n${USAGE}\n` : `${message}\n`);
         return 1;
     }

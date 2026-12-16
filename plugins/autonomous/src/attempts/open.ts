@@ -8,7 +8,7 @@ export interface OpenAttempt {
     dir: string;
 }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 export async function readOpenAttempt(
     state: string,

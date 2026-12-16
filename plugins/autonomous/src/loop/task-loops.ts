@@ -135,7 +135,7 @@ async function lookSafely(dir: string): Promise<Seen> {
     try {
         return await look(dir);
     } catch (error) {
-        return { unreadable: `${dir}: ${error instanceof Error ? error.message : String(error)}` };
+        return { unreadable: `${dir}: ${Error.isError(error) ? error.message : String(error)}` };
     }
 }
 
@@ -147,7 +147,7 @@ export async function liveTaskLoops(state: string): Promise<TaskLoops> {
     try {
         directories = await listDirectories(join(state, TASK_LOOPS));
     } catch (error) {
-        found.unreadable.push(error instanceof Error ? error.message : String(error));
+        found.unreadable.push(Error.isError(error) ? error.message : String(error));
         return found;
     }
     for (const dir of directories) {

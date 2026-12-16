@@ -196,7 +196,7 @@ export async function main(argv: readonly string[], dependencies: MainDeps): Pro
         return await dispatch(parsed.args, steps, dependencies);
     } catch (error) {
         dependencies.stderr(
-            `autonomous run failed: ${error instanceof Error ? error.message : String(error)}`,
+            `autonomous run failed: ${Error.isError(error) ? error.message : String(error)}`,
         );
         return USAGE_EXIT_CODE;
     }

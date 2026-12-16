@@ -55,7 +55,7 @@ interface TaskCount {
     total: number;
 }
 
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const message = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 // The reasons that stop a task leaving the stage; none for a stage the table does not guard. An
 // unchecked task is one only for an AFK task: the approval question of a HITL task lists it

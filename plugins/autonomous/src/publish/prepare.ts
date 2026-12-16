@@ -54,7 +54,7 @@ export interface Prepared extends Attempt, FinalDiff {
     threads: ReviewThread[];
 }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 const PUBLISHED_STAGES: readonly string[] = ["code-review", "qa", "external-review", "wrap-up"];
 

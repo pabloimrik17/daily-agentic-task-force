@@ -57,7 +57,7 @@ describe("liveTaskLoops with a loop lock that cannot be read", () => {
         await writeLoopArgs(broken, ["--loop", "--apply", "--task", "linear:DOT-120"]);
         make(join(broken, "loop.lock"));
         const found = await liveTaskLoops(state).catch((error: unknown) => ({
-            threw: error instanceof Error ? error.message : String(error),
+            threw: Error.isError(error) ? error.message : String(error),
         }));
         expect(found).not.toHaveProperty("threw");
         expect(found).toMatchObject({

@@ -31,7 +31,7 @@ export interface MergeEntry {
     already: boolean; // read merged before the answer: the run merged nothing and knows no method
 }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 const note = (error: string) => `the logbook entry of the merge was not published: ${error}`;
 

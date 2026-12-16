@@ -158,7 +158,7 @@ export function parseCodexReview(text: string, repositoryRoot_: string): Result<
             },
         };
     } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
+        const detail = Error.isError(error) ? error.message : String(error);
         return { ok: false, error: detail };
     }
 }
