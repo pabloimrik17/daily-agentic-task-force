@@ -67,6 +67,7 @@ const TEST_FILES = [
     `**/*.{test,spec,integration,integration-platform,browser,harness,mock,stories,test-d,spike}.${CODE}`,
     `**/{__tests__,__spikes__,mock,mocks,test,tests,e2e,testing,fixtures}/**/*.${CODE}`,
     `**/vitest-*setup*.${CODE}`,
+    `**/*-fixtures.${CODE}`,
 ];
 
 export default defineConfig(
@@ -358,6 +359,8 @@ export default defineConfig(
             "unicorn/no-top-level-assignment-in-function": "off",
             "unicorn/no-unnecessary-default-arguments": "off",
             "unicorn/no-unused-properties": "off",
+            // Revisit when it lets an async function return a promise.
+            "unicorn/no-useless-promise-resolve-reject": "off",
             "unicorn/prefer-dom-node-html-methods": "off",
             "unicorn/require-css-escape": "off",
         },

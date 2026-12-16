@@ -2208,9 +2208,6 @@
     }
   },
   "plugins/autonomous/src/loop/test-fixtures.ts": {
-    "@typescript-eslint/no-magic-numbers": {
-      "count": 2
-    },
     "@typescript-eslint/no-shadow": {
       "count": 1
     },
@@ -2884,9 +2881,6 @@
     }
   },
   "plugins/autonomous/src/publish/test-fixtures.ts": {
-    "@typescript-eslint/no-magic-numbers": {
-      "count": 1
-    },
     "unicorn/prefer-options-parameter": {
       "count": 1
     }
@@ -3309,9 +3303,6 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 3
     },
-    "@typescript-eslint/no-magic-numbers": {
-      "count": 1
-    },
     "@typescript-eslint/promise-function-async": {
       "count": 8
     },
@@ -3339,9 +3330,6 @@
   "plugins/autonomous/src/quota-gate/iteration-fixtures.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 3
-    },
-    "@typescript-eslint/no-magic-numbers": {
-      "count": 2
     },
     "@typescript-eslint/promise-function-async": {
       "count": 1
@@ -3441,9 +3429,6 @@
   "plugins/autonomous/src/quota-gate/test-fixtures.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 16
-    },
-    "@typescript-eslint/no-magic-numbers": {
-      "count": 11
     },
     "@typescript-eslint/promise-function-async": {
       "count": 9
@@ -3588,14 +3573,6 @@
     },
     "no-nested-ternary": {
       "count": 1
-    }
-  },
-  "plugins/autonomous/src/review-bots/test-fixtures.ts": {
-    "@typescript-eslint/no-magic-numbers": {
-      "count": 1
-    },
-    "unicorn/no-top-level-assignment-in-function": {
-      "count": 2
     }
   },
   "plugins/autonomous/src/review-bots/wrap-up-report-f2.test.ts": {
@@ -4636,9 +4613,6 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 9
     },
-    "@typescript-eslint/no-magic-numbers": {
-      "count": 2
-    },
     "@typescript-eslint/no-use-before-define": {
       "count": 2
     },
@@ -5264,9 +5238,6 @@
     "@typescript-eslint/no-empty-function": {
       "count": 1
     },
-    "@typescript-eslint/no-magic-numbers": {
-      "count": 2
-    },
     "@typescript-eslint/promise-function-async": {
       "count": 24
     },
@@ -5274,9 +5245,6 @@
       "count": 1
     },
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/max-nested-calls": {
       "count": 1
     },
     "unicorn/name-replacements": {
@@ -5720,9 +5688,6 @@
   "plugins/autonomous/src/transition/test-fixtures.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 2
-    },
-    "@typescript-eslint/no-magic-numbers": {
-      "count": 4
     },
     "@typescript-eslint/no-use-before-define": {
       "count": 5
