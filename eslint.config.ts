@@ -279,7 +279,8 @@ export default defineConfig(
             "unicorn/empty-brace-spaces": "off",
             "unicorn/filename-case": "error",
             "unicorn/id-match": "error",
-            "unicorn/iteration-fallback-style": "error",
+            // Revisit when we want one style for optional loop sources.
+            "unicorn/iteration-fallback-style": "off",
             "unicorn/name-replacements": ["error", { replacements: NAME_REPLACEMENTS }],
             "unicorn/no-array-front-mutation": "error",
             // Revisit when oxfmt re-indents comments without asterisks.
