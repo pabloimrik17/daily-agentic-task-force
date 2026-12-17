@@ -112,6 +112,7 @@ function entryDigest(root: string, name: string): string {
         return `link\0${name}\0${readlinkSync(path)}`;
     }
     if (stat.isFile()) {
+        // eslint-disable-next-line no-bitwise -- file permission bits are a bit mask
         const mode = (stat.mode & 0o111) === 0 ? "-" : "x";
         const contents = createHash("sha256").update(readFileSync(path)).digest("hex");
         return `file\0${name}\0${mode}\0${contents}`;

@@ -380,15 +380,6 @@ export default defineConfig(
         ],
         rules: { "unicorn/no-barrel-files": "off" },
     },
-    {
-        files: [
-            "plugins/autonomous/src/review-team/subject.ts",
-            "plugins/autonomous/src/state-mapping/save.ts",
-            "plugins/stonks/src/capture.test.ts",
-            "plugins/stonks/src/state.test.ts",
-        ],
-        rules: { "no-bitwise": "off" },
-    },
     // .js, .jsx, .mjs and .cjs are outside the TypeScript project; type-checked rules
     // would trip the parser rather than lint them.
     {
@@ -432,13 +423,6 @@ export default defineConfig(
     // `claude plugin eval --help`); a `.yml` name would not be picked up.
     {
         files: ["plugins/*/evals/**/case.yaml"],
-        rules: {
-            "yml/file-extension": "off",
-        },
-    },
-    // actionlint reads `.github/actionlint.yaml`, the name the other repositories use too.
-    {
-        files: [".github/actionlint.yaml"],
         rules: {
             "yml/file-extension": "off",
         },

@@ -65,6 +65,7 @@ function replaceFile(path: string, text: string): void {
         `.${basename(path)}.${randomBytes(6).toString("hex")}.tmp`,
     );
     try {
+        // eslint-disable-next-line no-bitwise -- file permission bits are a bit mask
         writeFileSync(temporary, text, { mode: statSync(path).mode & 0o777 });
         renameSync(temporary, path);
     } catch (error) {

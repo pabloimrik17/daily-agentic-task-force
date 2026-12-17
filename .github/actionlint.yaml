@@ -1,3 +1,4 @@
+# eslint-disable yml/file-extension -- the other repositories name this file actionlint.yaml too
 # actionlint reads this file. Each ignore entry is an Accepted finding, recorded
 # with the reason it stays.
 paths:
