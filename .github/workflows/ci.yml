@@ -28,7 +28,6 @@ jobs:
                   fetch-depth: 0
                   persist-credentials: false
 
-            # The Secret scan stays before "CVE scan scope": that step's depth-1 fetch cuts the clone's history at the base commit.
             - name: Cache mise downloads
               uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
@@ -45,6 +44,7 @@ jobs:
             - name: Check mise.lock against mise.toml
               run: mise lock --check
 
+            # The Secret scan stays before "CVE scan scope": that step's depth-1 fetch cuts the clone's history at the base commit.
             - name: 🔍 Secret scan
               run: gitleaks git --redact -v --no-banner --ignore-gitleaks-allow --log-opts="--remerge-diff HEAD"
 
