@@ -7,6 +7,7 @@
 - [x] 1.3 In `ci.yml`, add the step "Check mise.lock against mise.toml" (`run: mise lock --check`) right after "Install mise and the pinned tools" in the `main` job, with a one-line comment: offline, and it fails on any lock platform, not only linux-x64. Verify: `mise x -- actionlint -pyflakes=` and `mise x -- zizmor --offline .` report nothing new, and `mise lock --check` passes locally.
 - [x] 1.4 Add the Renovate rule to `renovate.json` `packageRules`: `matchManagers: ["github-actions"]`, `matchDepNames: ["jdx/mise"]`, `enabled: false`, with a `description` saying CI follows the mise frozen on the hosts and is moved by hand. Verify: the Renovate validator in pre-commit passes.
 - [x] 1.5 Update the docs: one sentence in the README CI-installs paragraph and one in the CI paragraph of `AGENTS.md`, saying the `main` check runs `mise lock --check` and fails on a pin without a complete lock entry. Verify: `bun run lint:markdownlint` and `bunx oxfmt --check --no-error-on-unmatched-pattern README.md AGENTS.md` pass.
+- [x] 1.6 In `.husky/pre-commit` and `.husky/pre-push`, run `mise lock --check` and `mise install` right after the mise presence check, and resolve Gitleaks with `mise which gitleaks` instead of `mise x`. In `mise.toml`, set `[tool_config] locked = true`. Verify: `rg -n "mise lock --check|mise install|mise which" .husky` lists all three in both hooks, and `rg -n "locked" mise.toml` finds `locked = true`.
 
 ## 2. Lock format 5 and the new minimum
 
