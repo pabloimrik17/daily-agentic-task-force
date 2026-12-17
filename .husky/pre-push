@@ -1,6 +1,7 @@
 command -v mise >/dev/null 2>&1 || { echo "pre-push: install mise (https://mise.jdx.dev/getting-started.html) to run the git hooks"; exit 1; }
 mise lock --check || exit 1
 mise install || exit 1
+# By path, so the Secret scan never falls back to PATH; after the install above, mise x is safe for the other tools.
 gitleaks_bin="$(mise which gitleaks)" || exit 1
 "$gitleaks_bin" git --redact -v --no-banner --ignore-gitleaks-allow --log-opts="--remerge-diff HEAD --not --remotes"
 # osv-scanner only reports, and only when the lockfile changed against the merge base; CI decides.
