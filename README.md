@@ -189,7 +189,9 @@ Commits and pushes are gated by husky. Branches must match
 `main`, `develop`, or `<feature|fix|hotfix|chore|renovate>/<name>`.
 
 - **pre-commit** stops on its first line, before any other check, with a
-  one-line hint to install mise when `mise` is not on your PATH. Then it checks
+  one-line hint to install mise when `mise` is not on your PATH. Next it runs
+  `mise lock --check` and `mise install` on the working tree's `mise.toml` and
+  `mise.lock`, not the staged copies; a failure blocks the commit. Then it checks
   only what is staged: `validate-branch-name`, then
   `lint-staged` (oxfmt, ESLint on staged TypeScript and YAML, markdownlint, the Renovate
   validator when `renovate.json` is staged, `fallow audit`, and `zizmor --offline`
@@ -201,7 +203,9 @@ Commits and pushes are gated by husky. Branches must match
   rebase. CI enforces the branch name on pull requests.
 - **commit-msg** runs `commitlint`.
 - **pre-push** stops on its first line with the same hint when `mise` is not on
-  your PATH. Then it runs, in order: gitleaks over the commits on `HEAD` that no
+  your PATH. Next it runs `mise lock --check` and `mise install` on the working
+  tree's `mise.toml` and `mise.lock`; a failure blocks the push. Then it runs, in
+  order: gitleaks over the commits on `HEAD` that no
   remote has yet, including the diffs of merge commits and ignoring inline
   `gitleaks:allow` comments; osv-scanner on
   `bun.lock` (dev dependencies included), only when `bun.lock` changed against
