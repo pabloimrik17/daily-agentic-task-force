@@ -684,11 +684,6 @@
       "count": 2
     }
   },
-  "plugins/autonomous/src/context/test-fixtures.ts": {
-    "@typescript-eslint/explicit-function-return-type": {
-      "count": 2
-    }
-  },
   "plugins/autonomous/src/exec.test.ts": {
     "@typescript-eslint/no-deprecated": {
       "count": 4
