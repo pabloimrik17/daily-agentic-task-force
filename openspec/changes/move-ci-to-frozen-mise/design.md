@@ -45,6 +45,7 @@ Made without a human (AFK) and open to review:
 - The `matchManagers`/`matchDepNames` pair matches what PR #136 reports (dependency `jdx/mise`, type `uses-with`). The Renovate validator in pre-commit, and the closing of #136, confirm it.
 - Implementation deviation (agent's decision, AFK): task 3.2 and the post-merge clause of 3.1 moved to the workflow follow-up. Renovate reads `packageRules` from the base branch, so the rule acts only after merge, and closing #136 by hand is an outside write this stage must not make (it also makes Renovate ignore that version). The Pullfrog and Workflow audit report workflows run the new pin only after merge.
 - The rule's manager/dependency pair was checked against the Dependency Dashboard (issue #11) on 2026-12-12: `jdx/mise` is listed under the `github-actions` manager in all four files, so the pair matches.
+- Verification deviation (agent's decision, AFK): the `cve-gate` spec says `main` "installs no scanner" on a source-only pull request. Since `ci.yml` dropped `install_args`, `main` installs every tool of `mise.toml`, osv-scanner included, on every run. The change modifies that scenario to say only that `main` runs no CVE scan. The scan itself is still skipped.
 
 ## Risks / Trade-offs
 

@@ -21,6 +21,7 @@ None.
 
 ### Modified Capabilities
 
+- `cve-gate`: the source-only scenario of the pull request scan no longer says `main` installs no scanner, since it installs every pinned tool.
 - `security-tooling`: the minimum mise version follows the lock format (2026.11.15 for format 5). Every CI step runs one mise version, the hosts' frozen one, which Renovate does not move. The `main` job checks `mise.lock` against `mise.toml`.
 
 ## Impact
