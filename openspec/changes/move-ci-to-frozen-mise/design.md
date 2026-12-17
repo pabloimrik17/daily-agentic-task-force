@@ -47,6 +47,7 @@ Made without a human (AFK) and open to review:
 - The rule's manager/dependency pair was checked against the Dependency Dashboard (issue #11) on 2026-12-12: `jdx/mise` is listed under the `github-actions` manager in all four files, so the pair matches.
 - Alignment at verification (agent's decision, AFK): the artifacts were brought up to the hook, cache and `tool_config` work of commit 74e8a44, which goes beyond the task's three steps. That work was done and committed, and artifacts that leave it out would misstate what the pull request changes.
 - Verification deviation (agent's decision, AFK): the `cve-gate` spec says `main` "installs no scanner" on a source-only pull request. Since `ci.yml` dropped `install_args`, `main` installs every tool of `mise.toml`, osv-scanner included, on every run. The change modifies that scenario to say only that `main` runs no CVE scan. The scan itself is still skipped.
+- Correction at verification (agent's decision, AFK): the scenario "Pin bumped without a lock update" said the `main` check fails at the lock check. The install step runs first and `mise install --locked` already fails on a pin without a lock entry ("gitleaks@8.30.0 is not in the lockfile"), so the lock check never runs. The scenario now says the check fails at the locked install, before the lock check. The lock check still catches a missing platform entry, which the install does not look at.
 
 ## Risks / Trade-offs
 
