@@ -8,9 +8,8 @@
     "type": "module",
     "scripts": {
         "prepare": "husky",
-        "lint:eslint": "eslint .",
-        "lint:eslint:fix": "eslint . --fix",
-        "lint:eslint:prune": "eslint . --prune-suppressions",
+        "lint:eslint": "eslint . --max-warnings 40 --prune-suppressions",
+        "lint:eslint:fix": "eslint . --fix --max-warnings 40 --prune-suppressions",
         "lint:fallow": "fallow dead-code --fail-on-issues",
         "lint:knip": "knip --max-issues 60 && knip --cycles --max-issues 1",
         "lint:knip:production": "knip --production --max-issues 60",

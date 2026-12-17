@@ -67,7 +67,6 @@ version and no changelog — only plugins are versioned.
 | --------------------------- | ------------------------------------------------------------------ |
 | `bun run lint:oxfmt`        | Formatting (`:fix` to apply)                                       |
 | `bun run lint:eslint`       | ESLint, including type-aware rules                                 |
-| `bun run lint:eslint:prune` | Removes fixed hits from `eslint-suppressions.json`                 |
 | `bun run lint:markdownlint` | Markdown                                                           |
 | `bun run lint:knip`         | Unused files, exports and dependencies; more than one import cycle |
 | `bun run lint:fallow`       | Dead code, full repository                                         |
@@ -75,7 +74,7 @@ version and no changelog — only plugins are versioned.
 | `bun run typecheck`         | TypeScript                                                         |
 | `bun run test`              | Vitest, across repo scripts and every plugin workspace             |
 
-`eslint-suppressions.json` records the hits that were already there when a rule was turned on, as a count per rule and file. One more hit in that file shows every hit of that rule there, old ones too, and `--fix` corrects none of them: look for the one you added. After fixing a recorded hit, lint fails until you run `bun run lint:eslint:prune` from the repository root and commit the file.
+`eslint-suppressions.json` records the hits that were already there when a rule was turned on, as a count per rule and file. One more hit in that file shows every hit of that rule there, old ones too, and `--fix` corrects none of them: look for the one you added. When you fix a recorded hit, `bun run lint:eslint`, `bun run lint:eslint:fix` and the pre-commit hook lower its count by themselves. The hook leaves the file modified and unstaged: commit it afterwards.
 
 Type-aware linting is real here: the root `tsconfig.json` includes every
 `.ts`, `.tsx`, `.mts` and `.cts` file with no exclusions for config files, so a

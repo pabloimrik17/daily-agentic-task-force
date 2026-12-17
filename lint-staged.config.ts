@@ -8,6 +8,9 @@ const FALLOW_FILES = /\.(?:ts|js|cjs|mjs|json|jsonc|md)$/;
 const RENOVATE_FILES = /(?:^|\/)renovate\.json$/;
 const WORKFLOW_FILES = /^\.github\/workflows\/[^/]+\.ya?ml$/;
 
+/** Written by .husky/pre-commit. lint-staged stages every tracked file a task changes, so ESLint lowers the counts in this copy. */
+const SUPPRESSIONS_COPY = "node_modules/.cache/eslint-suppressions.json";
+
 function toRelativePath(filename: string): string {
     return path.relative(process.cwd(), filename).replaceAll("\\", "/");
 }
@@ -42,7 +45,11 @@ export default defineConfig({
     "**/*": [
         "oxfmt --no-error-on-unmatched-pattern",
         (filenames: readonly string[]): string[] =>
-            forStaged(ESLINT_FILES, "eslint --fix --no-warn-ignored", filenames),
+            forStaged(
+                ESLINT_FILES,
+                `eslint --fix --max-warnings 40 --prune-suppressions --suppressions-location ${SUPPRESSIONS_COPY} --no-warn-ignored`,
+                filenames,
+            ),
         (filenames: readonly string[]): string[] =>
             forStaged(MARKDOWN_FILES, "markdownlint --config .markdownlint.jsonc --fix", filenames),
         "oxfmt --no-error-on-unmatched-pattern",
