@@ -7,19 +7,19 @@
 // label-triage, "An answer removes the mark").
 
 import type { Answer } from "../args.ts";
-import { type TaskKey, taskKey } from "../attempts/record.ts";
-import { type Group, isValidDecision, TRIAGE_LABEL } from "../label-contract/contract.ts";
+import { taskKey, type TaskKey } from "../attempts/record.ts";
+import { isValidDecision, TRIAGE_LABEL, type Group } from "../label-contract/contract.ts";
 import { detect, type Detection, type GroupState } from "../label-contract/detect.ts";
 import type { AnswerContext, AnswerRecord, AnswerStatus } from "../runner.ts";
 import { violation } from "./decide.ts";
 import { parseQuestionId } from "./question-id.ts";
-import { type Derivation, recordsForAutonomy } from "./rules.ts";
+import { recordsForAutonomy, type Derivation } from "./rules.ts";
 import type { TrackerTask } from "./trackers/tracker.ts";
 import {
     applyDerivations,
     followStages,
-    type MarkRecord,
     READ_BACK_MISMATCH,
+    type MarkRecord,
     type TriageRecord,
     type WriteFailure,
 } from "./write.ts";
@@ -47,10 +47,12 @@ export async function answerLabelTriage(
     const derivations: Derivation[] = [];
     const tasks = new Map<TaskKey, TrackerTask>();
     for (const entry of checked) {
-        if ("derivations" in entry) {
-            derivations.push(...entry.derivations);
-            tasks.set(taskKey(entry.task.source, entry.task.id), entry.task);
+        if (!("derivations" in entry)) {
+            continue;
         }
+
+        derivations.push(...entry.derivations);
+        tasks.set(taskKey(entry.task.source, entry.task.id), entry.task);
     }
     const written = await applyDerivations(derivations, tasks, ctx.trackers, true);
     const records = await followStages(ctx.config, ctx.trackers, written.records);

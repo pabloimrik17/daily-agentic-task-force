@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { type TaskKey, taskKey } from "../attempts/record.ts";
+import { taskKey, type TaskKey } from "../attempts/record.ts";
 import type { Derivation } from "./rules.ts";
 import { inertDocumentMethods, inertStateMethods } from "./test-fixtures.ts";
 import type {
     Tracker,
     TrackerLabel,
     TrackerResult,
-    TrackerTask,
     Trackers,
+    TrackerTask,
 } from "./trackers/tracker.ts";
 import { applyDerivations, labelCheckFor, missingLabelDetail } from "./write.ts";
 
@@ -32,8 +32,8 @@ function fakeTracker(
         source,
         labelScopes: [],
         createsLabels: labels !== undefined,
-        listTasks: () => Promise.resolve({ ok: true, value: [] }),
-        removeLabel: (id, name) => {
+        listTasks: async () => Promise.resolve({ ok: true, value: [] }),
+        removeLabel: async (id, name) => {
             calls.push(`${source}:removeLabel:${id}:${name}`);
             const state = states.get(id);
             const result = state?.removeLabelResult ?? { ok: true, value: undefined };
@@ -42,7 +42,7 @@ function fakeTracker(
             }
             return Promise.resolve(result);
         },
-        addLabel: (id, label) => {
+        addLabel: async (id, label) => {
             calls.push(`${source}:addLabel:${id}:${label}`);
             const state = states.get(id);
             const result = state?.addLabelResult?.(label) ?? { ok: true, value: undefined };
@@ -51,7 +51,7 @@ function fakeTracker(
             }
             return Promise.resolve(result);
         },
-        readTask: (id) => {
+        readTask: async (id) => {
             calls.push(`${source}:readTask:${id}`);
             const state = states.get(id);
             if (state?.readTaskResult !== undefined) {
@@ -71,7 +71,7 @@ function fakeTracker(
                 },
             });
         },
-        listLabels: () => {
+        listLabels: async () => {
             calls.push(`${source}:listLabels`);
             return Promise.resolve(
                 typeof labels === "string"
@@ -79,8 +79,9 @@ function fakeTracker(
                     : { ok: true, value: labels ?? [] },
             );
         },
-        createLabel: () => Promise.reject(new Error("triage never creates a label")),
-        recolourLabel: () => Promise.resolve({ ok: false, error: "Beads has no label colours" }),
+        createLabel: async () => Promise.reject(new Error("triage never creates a label")),
+        recolourLabel: async () =>
+            Promise.resolve({ ok: false, error: "Beads has no label colours" }),
         ...inertDocumentMethods,
         ...inertStateMethods,
     };
@@ -487,7 +488,7 @@ describe("applyDerivations", () => {
             "beads:addLabel:bd-1:work",
             "beads:readTask:bd-1",
             "linear:addLabel:lin-1:personal",
-            ...Array<string>(6).fill("linear:readTask:lin-1"),
+            ...new Array<string>(6).fill("linear:readTask:lin-1"),
         ]);
     });
 
@@ -1475,7 +1476,7 @@ describe("applyDerivations: A failed removal of the mark", () => {
         expect(written.failures).toEqual([]);
         expect(calls).toEqual([
             "linear:removeLabel:DOT-1:triage-me",
-            ...Array<string>(6).fill("linear:readTask:DOT-1"),
+            ...new Array<string>(6).fill("linear:readTask:DOT-1"),
             "linear:removeLabel:DOT-2:triage-me",
             "linear:readTask:DOT-2",
         ]);

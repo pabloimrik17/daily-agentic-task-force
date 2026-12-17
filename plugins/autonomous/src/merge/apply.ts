@@ -41,7 +41,7 @@ interface Merged {
 
 const failed = (error: string): { ok: false; error: string } => ({ ok: false, error });
 
-export function answerMerge(answering: MergeAnswering): Promise<Settlement> {
+export async function answerMerge(answering: MergeAnswering): Promise<Settlement> {
     const head = answeredHead(answering.value);
     return head === null ? answerLater(answering) : merging(answering, head);
 }
@@ -121,7 +121,7 @@ async function mergeAt(
         return failed(`merging pull request #${number} by ${method}: ${merge.error}`);
     }
     const back = await readUntil(
-        () => pullRequests.state(number),
+        async () => pullRequests.state(number),
         ({ state }) => state === "MERGED",
         wait,
     );

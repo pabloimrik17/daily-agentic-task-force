@@ -48,15 +48,15 @@ const lines = (text: string) => text.split("\n").filter((line) => line !== "");
 
 async function branchLag({ repository, branch, readers }: StageEnv): Promise<Found> {
     const ref = `refs/heads/${branch}`;
-    const refs = await gitRead(readers.git, repository, [
+    const references = await gitRead(readers.git, repository, [
         "for-each-ref",
         "--format=%(refname)",
         ref,
     ]);
-    if (!refs.ok) {
-        return refs;
+    if (!references.ok) {
+        return references;
     }
-    if (!lines(refs.value).includes(ref)) {
+    if (!lines(references.value).includes(ref)) {
         return NOTHING;
     }
     const base = await readers.pullRequests.defaultBranch();

@@ -1,11 +1,11 @@
-import { mkdir, readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { acquireLock, acquireLoopLock, loopIsAlive, readLoopLock } from "./lock.ts";
 import { taskLoopDir } from "../loop/task-loops.ts";
-import { tempState } from "./test-fixtures.ts";
+import { tempState as temporaryState } from "./test-fixtures.ts";
 
 const DEAD = 2 ** 22;
 const NOW = new Date("2026-10-17T12:00:00.000Z");
@@ -14,7 +14,7 @@ let state: string;
 let file: string;
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
     file = join(state, "run.lock");
 });
 
@@ -26,12 +26,12 @@ async function heldPid(): Promise<unknown> {
     return (JSON.parse(await readFile(file, "utf8")) as { pid: unknown }).pid;
 }
 
-function writeLock(pid: number): Promise<void> {
+async function writeLock(pid: number): Promise<void> {
     return writeFile(file, JSON.stringify({ pid, startedAt: "2026-10-17T11:00:00.000Z" }));
 }
 
 // Sets the lock's mtime to `ageMs` before NOW, the clock acquire compares against.
-function setAge(ageMs: number): Promise<void> {
+async function setAge(ageMs: number): Promise<void> {
     const mtime = new Date(NOW.getTime() - ageMs);
     return utimes(file, mtime, mtime);
 }
@@ -80,7 +80,7 @@ describe("acquireLock", () => {
 
     it("reports a fresh empty lock as held", async () => {
         await writeFile(file, "");
-        await setAge(1_000);
+        await setAge(1000);
         expect(await acquireLock(state, 4242, NOW)).toEqual({
             ok: false,
             error: `another run holds ${file}`,
@@ -90,7 +90,7 @@ describe("acquireLock", () => {
 
     it("reports a fresh unparsable lock as held", async () => {
         await writeFile(file, "not json");
-        await setAge(1_000);
+        await setAge(1000);
         expect((await acquireLock(state, 4242, NOW)).ok).toBe(false);
         expect(await readFile(file, "utf8")).toBe("not json");
     });

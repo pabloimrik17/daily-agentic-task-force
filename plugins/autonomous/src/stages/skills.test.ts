@@ -273,8 +273,18 @@ describe("loadSkills — frontmatter", () => {
 describe("loadSkills — a registry that cannot be read", () => {
     it.each([
         ["is missing", () => undefined],
-        ["is not JSON", () => writeFileAt(registryFile(), "{not json")],
-        ["is malformed", () => writeFileAt(registryFile(), JSON.stringify({ version: 2 }))],
+        [
+            "is not JSON",
+            () => {
+                writeFileAt(registryFile(), "{not json");
+            },
+        ],
+        [
+            "is malformed",
+            () => {
+                writeFileAt(registryFile(), JSON.stringify({ version: 2 }));
+            },
+        ],
     ])("Plugin registry cannot be read: unreadable when it %s", async (_, arrange) => {
         arrange();
 
@@ -300,10 +310,12 @@ describe("loadSkills — reasons", () => {
         const result = await loadSkills(home, PLUGIN, ["handoff"]);
 
         expect(result.ok).toBe(false);
-        if (!result.ok) {
-            expect(result.error).toContain(registryFile());
-            expect(result.error).toContain("cannot read the plugin registry");
+        if (result.ok) {
+            return;
         }
+
+        expect(result.error).toContain(registryFile());
+        expect(result.error).toContain("cannot read the plugin registry");
     });
 
     it("names the registry file when it is not JSON", async () => {
@@ -312,10 +324,12 @@ describe("loadSkills — reasons", () => {
         const result = await loadSkills(home, PLUGIN, ["handoff"]);
 
         expect(result.ok).toBe(false);
-        if (!result.ok) {
-            expect(result.error).toContain(registryFile());
-            expect(result.error).toContain("is not valid JSON");
+        if (result.ok) {
+            return;
         }
+
+        expect(result.error).toContain(registryFile());
+        expect(result.error).toContain("is not valid JSON");
     });
 
     it("names the registry file and the field when the shape is wrong", async () => {
@@ -324,11 +338,13 @@ describe("loadSkills — reasons", () => {
         const result = await loadSkills(home, PLUGIN, ["handoff"]);
 
         expect(result.ok).toBe(false);
-        if (!result.ok) {
-            expect(result.error).toContain(registryFile());
-            expect(result.error).toContain("is malformed");
-            expect(result.error).toContain("$.plugins must be an object");
+        if (result.ok) {
+            return;
         }
+
+        expect(result.error).toContain(registryFile());
+        expect(result.error).toContain("is malformed");
+        expect(result.error).toContain("$.plugins must be an object");
     });
 
     it("names the field of an entry without an install path", async () => {
@@ -337,10 +353,12 @@ describe("loadSkills — reasons", () => {
         const result = await loadSkills(home, PLUGIN, ["handoff"]);
 
         expect(result.ok).toBe(false);
-        if (!result.ok) {
-            expect(result.error).toContain(registryFile());
-            expect(result.error).toContain("installPath must be a string");
+        if (result.ok) {
+            return;
         }
+
+        expect(result.error).toContain(registryFile());
+        expect(result.error).toContain("installPath must be a string");
     });
 
     it("names the plugin and the registry when the plugin has no entry", async () => {
@@ -349,11 +367,13 @@ describe("loadSkills — reasons", () => {
         const result = await loadSkills(home, PLUGIN, ["handoff"]);
 
         expect(result.ok).toBe(false);
-        if (!result.ok) {
-            expect(result.error).toContain(PLUGIN);
-            expect(result.error).toContain(registryFile());
-            expect(result.error).toContain("not installed");
+        if (result.ok) {
+            return;
         }
+
+        expect(result.error).toContain(PLUGIN);
+        expect(result.error).toContain(registryFile());
+        expect(result.error).toContain("not installed");
     });
 
     it("names the plugin when its entry list is empty", async () => {
@@ -399,9 +419,11 @@ describe("loadSkills — reasons", () => {
         const result = await loadSkills(home, PLUGIN, ["handoff", "grill-with-docs"]);
 
         expect(result.ok).toBe(false);
-        if (!result.ok) {
-            expect(result.error).toContain("handoff");
-            expect(result.error).not.toContain("grill-with-docs");
+        if (result.ok) {
+            return;
         }
+
+        expect(result.error).toContain("handoff");
+        expect(result.error).not.toContain("grill-with-docs");
     });
 });

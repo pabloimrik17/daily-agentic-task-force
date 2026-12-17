@@ -34,7 +34,7 @@ const TABLE_HEAD = [
 ];
 
 function cell(text: string): string {
-    return text.replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ");
+    return text.replaceAll("|", "\\|").replaceAll(/\s*\n\s*/g, " ");
 }
 
 function tickerLink(links: Record<string, string>, ticker: string): string {
@@ -56,20 +56,24 @@ function findingRow(report: Report, finding: Finding): string {
 function movementLine(movement: Movement, links: Record<string, string>): string {
     const ticker = tickerLink(links, movement.ticker);
     switch (movement.kind) {
-        case "fill":
+        case "fill": {
             return `- fill ${movement.quantity} ${ticker}`;
-        case "triggered-sell":
+        }
+        case "triggered-sell": {
             return `- triggered sell ${movement.quantity} ${ticker}`;
-        case "new-order":
+        }
+        case "new-order": {
             return `- new ${movement.side ?? ""} order ${movement.quantity} ${ticker}`.replace(
                 "  ",
                 " ",
             );
-        case "cancelled-order":
+        }
+        case "cancelled-order": {
             return `- cancelled ${movement.side ?? ""} order ${movement.quantity} ${ticker}`.replace(
                 "  ",
                 " ",
             );
+        }
     }
 }
 
@@ -104,14 +108,13 @@ function findingsBlock(
     agrees: string,
     cap: boolean,
 ): string {
-    if (findings.length === 0) {
-        return `## ${title}\n\n${agrees}`;
-    }
-    return block(
-        [`## ${title}`, "", ...TABLE_HEAD],
-        findings.map((f) => findingRow(report, f)),
-        cap,
-    );
+    return findings.length === 0
+        ? `## ${title}\n\n${agrees}`
+        : block(
+              [`## ${title}`, "", ...TABLE_HEAD],
+              findings.map((f) => findingRow(report, f)),
+              cap,
+          );
 }
 
 function alertsBlock(report: Report, cap: boolean): string {

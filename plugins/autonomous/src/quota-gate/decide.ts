@@ -1,5 +1,5 @@
 import type { StepOutcome } from "../runner.ts";
-import { type Projection, project } from "./project.ts";
+import { project, type Projection } from "./project.ts";
 import {
     EVALUATED_WINDOWS,
     type QuotaAccount,

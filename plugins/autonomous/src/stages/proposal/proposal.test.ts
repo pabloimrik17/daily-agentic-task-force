@@ -26,7 +26,7 @@ import {
     fakeSessions,
     fakeWorkspace,
     resolverOf,
-    tempState,
+    tempState as temporaryState,
 } from "../../attempts/test-fixtures.ts";
 import type { ContextReader, TaskContext } from "../../context/types.ts";
 import type { Exec } from "../../exec.ts";
@@ -103,7 +103,9 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-    await Promise.all([home, repository].map((dir) => rm(dir, { recursive: true, force: true })));
+    await Promise.all(
+        [home, repository].map(async (dir) => rm(dir, { recursive: true, force: true })),
+    );
 });
 
 function writeFileAt(file: string, content: string): void {
@@ -137,26 +139,32 @@ const COMMAND = "/opsx:propose";
 // 2.0 only the skill, under `.agents/skills/` and linked from `.claude/skills/`.
 type Form = "skill" | "linked skill" | "command";
 
-const FORMS: Record<Form, (repo: string) => void> = {
-    skill: (repo) => {
-        writeFileAt(join(repo, ".claude", "skills", "openspec-propose", "SKILL.md"), "Propose.");
-    },
-    "linked skill": (repo) => {
-        writeFileAt(join(repo, ".agents", "skills", "openspec-propose", "SKILL.md"), "Propose.");
-        mkdirSync(join(repo, ".claude", "skills"), { recursive: true });
-        symlinkSync(
-            join("..", "..", ".agents", "skills", "openspec-propose"),
-            join(repo, ".claude", "skills", "openspec-propose"),
+const FORMS: Record<Form, (repository_: string) => void> = {
+    skill: (repository_) => {
+        writeFileAt(
+            join(repository_, ".claude", "skills", "openspec-propose", "SKILL.md"),
+            "Propose.",
         );
     },
-    command: (repo) => {
-        writeFileAt(join(repo, ".claude", "commands", "opsx", "propose.md"), "Propose.");
+    "linked skill": (repository_) => {
+        writeFileAt(
+            join(repository_, ".agents", "skills", "openspec-propose", "SKILL.md"),
+            "Propose.",
+        );
+        mkdirSync(join(repository_, ".claude", "skills"), { recursive: true });
+        symlinkSync(
+            join("..", "..", ".agents", "skills", "openspec-propose"),
+            join(repository_, ".claude", "skills", "openspec-propose"),
+        );
+    },
+    command: (repository_) => {
+        writeFileAt(join(repository_, ".claude", "commands", "opsx", "propose.md"), "Propose.");
     },
 };
 
-function provide(repo: string, forms: readonly Form[]): void {
+function provide(repository_: string, forms: readonly Form[]): void {
     for (const form of forms) {
-        FORMS[form](repo);
+        FORMS[form](repository_);
     }
 }
 
@@ -175,21 +183,22 @@ interface Reads {
 function lagReaders(calls: string[], reads: Reads): Partial<PullRequests> {
     const found = reads.pullRequest ?? { ok: true, value: null };
     return {
-        findAny: (branch) => {
+        findAny: async (branch) => {
             calls.push(`findAny:${branch}`);
             if (!found.ok || found.value === null) {
                 return Promise.resolve(found.ok ? { ok: true, value: null } : found);
             }
             return Promise.resolve({ ok: true, value: { ...found.value, state: "OPEN" } });
         },
-        state: () => Promise.resolve({ ok: true, value: { draft: true } as PullRequestState }),
-        defaultBranch: () => Promise.resolve({ ok: true, value: "main" }),
+        state: async () =>
+            Promise.resolve({ ok: true, value: { draft: true } as PullRequestState }),
+        defaultBranch: async () => Promise.resolve({ ok: true, value: "main" }),
     };
 }
 
 const quietGit =
     (calls: string[]): Exec =>
-    (args) => {
+    async (args) => {
         calls.push(`git ${args[2] ?? ""}`);
         return Promise.resolve({ ok: true, stdout: "" });
     };
@@ -197,16 +206,16 @@ const quietGit =
 function readers(calls: string[], reads: Reads = {}): StageEnv["readers"] {
     const context: ContextReader = {
         source: "linear",
-        read: (read) => {
+        read: async (read) => {
             calls.push(`context:${read.id}`);
             return Promise.resolve(reads.context ?? { ok: true, value: EMPTY });
         },
     };
-    const find: PullRequests["find"] = (branch) => {
+    const find: PullRequests["find"] = async (branch) => {
         calls.push(`find:${branch}`);
         return Promise.resolve(reads.pullRequest ?? { ok: true, value: null });
     };
-    const openspec: Exec = (args) => {
+    const openspec: Exec = async (args) => {
         calls.push(`openspec ${args.join(" ")}`);
         return Promise.resolve(reads.openspec ?? { ok: true, stdout: "1.0.0\n" });
     };
@@ -299,9 +308,7 @@ function input(options: PromptOptions = {}): StagePromptInput {
             [CONTEXT_KEY]: JSON.stringify(context),
             [WORKFLOW_KEY]: workflow,
             [LAST_DEFINITION_KEY]: JSON.stringify(definition),
-            ...(pullRequest === undefined
-                ? {}
-                : { [PULL_REQUEST_KEY]: JSON.stringify(pullRequest) }),
+            ...(pullRequest !== undefined && { [PULL_REQUEST_KEY]: JSON.stringify(pullRequest) }),
         },
     };
 }
@@ -310,7 +317,7 @@ const prompt = (options: PromptOptions = {}) => proposalStage.prompt(input(optio
 
 // The text of one numbered section, up to the next one or the result marker.
 function section(text: string, title: string): string {
-    const start = text.search(new RegExp(`^### \\d+\\. ${title}$`, "m"));
+    const start = text.search(new RegExp(String.raw`^### \d+\. ${title}$`, "m"));
     expect(start, title).toBeGreaterThanOrEqual(0);
     const rest = text.slice(start + 1);
     const end = rest.search(/^(?:### \d+\. |## Result marker)/m);
@@ -349,7 +356,7 @@ describe("launch: a proposal unit", () => {
     let worktree: string;
 
     beforeEach(() => {
-        state = tempState();
+        state = temporaryState();
         root = mkdtempSync(join(tmpdir(), "proposal-root-"));
         mkdirSync(join(root, "dotfiles", ".git"), { recursive: true });
         mkdirSync(join(root, "dotfiles", "openspec"));
@@ -359,7 +366,7 @@ describe("launch: a proposal unit", () => {
 
     afterEach(async () => {
         await Promise.all(
-            [state, root, worktree].map((dir) => rm(dir, { recursive: true, force: true })),
+            [state, root, worktree].map(async (dir) => rm(dir, { recursive: true, force: true })),
         );
     });
 
@@ -394,7 +401,7 @@ describe("launch: a proposal unit", () => {
         },
     };
 
-    const naming: Exec = () =>
+    const naming: Exec = async () =>
         Promise.resolve({
             ok: true,
             stdout: JSON.stringify({
@@ -410,18 +417,19 @@ describe("launch: a proposal unit", () => {
         const specs: SessionSpec[] = [];
         const sessions = fakeSessions({
             calls,
-            placement: () => Promise.resolve({ ok: true, value: "Dotfiles" }),
-            create: (spec) => {
+            placement: async () => Promise.resolve({ ok: true, value: "Dotfiles" }),
+            create: async (spec) => {
                 specs.push(spec);
                 return Promise.resolve({
                     ok: true,
                     value: { id: "5f0c1d2e3a4b5c6d", group: "Dotfiles" },
                 });
             },
-            start: () => Promise.resolve({ ok: true, value: undefined }),
+            start: async () => Promise.resolve({ ok: true, value: undefined }),
         });
         const workspace = fakeWorkspace({
-            prepare: () => Promise.resolve({ ok: true, value: { path: worktree, created: true } }),
+            prepare: async () =>
+                Promise.resolve({ ok: true, value: { path: worktree, created: true } }),
         });
         const base = selectContext({
             calls,

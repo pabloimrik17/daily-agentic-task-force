@@ -11,7 +11,7 @@ export function normaliseTicker(raw: string): string {
     const trimmed = raw.trim();
     const colon = trimmed.lastIndexOf(":");
     const symbol = colon === -1 ? trimmed : trimmed.slice(colon + 1);
-    return symbol.trim().toUpperCase().replace(CLASS_SEPARATORS, ".");
+    return symbol.trim().toUpperCase().replaceAll(CLASS_SEPARATORS, ".");
 }
 
 /** Splits `EXCHANGE:TICKER`; null when there is no exchange part. */
@@ -34,7 +34,7 @@ export function sameQuantity(a: number, b: number): boolean {
 
 /** Prices are compared after rounding to four decimals (design D16). */
 export function roundPrice(price: number): number {
-    return Math.round(price * 10000) / 10000;
+    return Math.round(price * 10_000) / 10_000;
 }
 
 export function samePrice(a: number, b: number): boolean {

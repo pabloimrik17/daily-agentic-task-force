@@ -7,11 +7,11 @@ import type { ContractLabel, SourceRules } from "../config.ts";
 import type { TrackerTask } from "../label-triage/trackers/tracker.ts";
 import {
     GROUPS,
-    type Group,
     isContractLabel,
     isValidGroup,
     optionsFor,
     TRIAGE_LABEL,
+    type Group,
 } from "./contract.ts";
 
 export interface Evidence {

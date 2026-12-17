@@ -49,7 +49,7 @@ function send(pid: number, io: StopIo): number | undefined {
         if ((error as NodeJS.ErrnoException).code === "ESRCH") {
             return notRunning(io);
         }
-        const message = error instanceof Error ? error.message : String(error);
+        const message = Error.isError(error) ? error.message : String(error);
         return failed(io, `cannot stop the loop (pid ${pid}): ${message}`);
     }
 }
@@ -76,11 +76,14 @@ async function stopOwner(pid: number, io: StopIo): Promise<number> {
 export async function stopLoop(io: StopIo): Promise<number> {
     const lock = await readLoopLock(io.state);
     switch (lock.kind) {
-        case "alive":
+        case "alive": {
             return stopOwner(lock.pid, io);
-        case "ownerless":
+        }
+        case "ownerless": {
             return ownerless(io);
-        default:
+        }
+        default: {
             return notRunning(io);
+        }
     }
 }

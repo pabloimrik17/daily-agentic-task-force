@@ -21,8 +21,13 @@ import { guideAvailability } from "../review-team/availability.ts";
 import { decidedFaults } from "./decided.ts";
 import { continuingReply, decisionReply, firstComment, reviewBody, stateReply } from "./format.ts";
 import { parseMarkers, threadMarker } from "./markers.ts";
-import { type Planned, planEntries, showsState, wantsResolved } from "./plan.ts";
-import { type PrepareDeps, prepare, type Prepared, findAttempt } from "./prepare.ts";
+import { planEntries, showsState, wantsResolved, type Planned } from "./plan.ts";
+import {
+    findAttempt,
+    prepare,
+    type Prepared,
+    type PrepareDeps as PrepareDependencies,
+} from "./prepare.ts";
 import { scenarioLead, unaccountedForQa } from "./qa.ts";
 import { settleQuietRound } from "./quiet.ts";
 import { PUBLISH_RECEIPT_SCHEMA, readPublishReceipt, writePublishReceipt } from "./receipt.ts";
@@ -34,7 +39,7 @@ import type {
     WalkthroughOutcome,
 } from "./walkthrough.ts";
 
-export interface PublishDeps extends PrepareDeps {
+export interface PublishDeps extends PrepareDependencies {
     plannotatorIn: (directory: string) => Exec; // `plannotator guide import` reads git there
     walkthrough: (
         input: WalkthroughInput,
@@ -59,11 +64,11 @@ const urlOf = (thread: ReviewThread) => thread.comments[0]?.url ?? "";
 
 export async function runPublish(
     attempt: AttemptId,
-    deps: PublishDeps,
+    dependencies: PublishDeps,
     startedAt: Date,
 ): Promise<PublishReport> {
     const report = blankPublish(attempt, startedAt);
-    const failure = await publishLocked(attempt, deps, report);
+    const failure = await publishLocked(attempt, dependencies, report);
     if (failure !== null) {
         report.reasons.push(failure);
         return report;
@@ -77,10 +82,10 @@ export async function runPublish(
 // twice, and none publishes a record another has already replaced.
 async function publishLocked(
     attempt: AttemptId,
-    deps: PublishDeps,
+    dependencies: PublishDeps,
     report: PublishReport,
 ): Promise<string | null> {
-    const found = await findAttempt(attempt, deps, report);
+    const found = await findAttempt(attempt, dependencies, report);
     if (!found.ok) {
         return found.error;
     }
@@ -90,8 +95,10 @@ async function publishLocked(
         return lock.error;
     }
     try {
-        const prepared = await prepare(found.value, deps, report);
-        return prepared.ok ? await publish({ ...prepared.value, deps, report }) : prepared.error;
+        const prepared = await prepare(found.value, dependencies, report);
+        return prepared.ok
+            ? await publish({ ...prepared.value, deps: dependencies, report })
+            : prepared.error;
     } finally {
         await lock.release();
     }
@@ -165,7 +172,7 @@ async function firstPlan(publishing: Publishing): Promise<Result<Planned[]>> {
             entries: findings.entries,
             threads,
             bots: deps.config.review.external.bots,
-            autonomy: () => autonomyOf(publishing),
+            autonomy: async () => autonomyOf(publishing),
         })),
     ];
     return faults.length === 0
@@ -228,7 +235,7 @@ async function postReview(
             ? [{ item, anchor: item.target.anchor }]
             : [],
     );
-    const unanchored = fresh.filter((item) => !anchored.some((a) => a.item === item));
+    const unanchored = fresh.filter((item) => anchored.every((a) => a.item !== item));
     if (anchored.length === 0) {
         noteUnanchored(publishing, round, planned, unanchored);
         return { ok: true, value: false };
@@ -305,7 +312,7 @@ async function replan(
     const { deps, port, pullRequest, report } = publishing;
     const opened = before.filter(opensThread);
     const threads = await readUntil(
-        () => port.threads(pullRequest.number),
+        async () => port.threads(pullRequest.number),
         (read) => showsOpened(publishing, opened, read),
         deps.wait,
     );
@@ -459,7 +466,7 @@ async function readBack(
     threaded: readonly Threaded[],
 ): Promise<Result<ReviewThread[]>> {
     const back = await readUntil(
-        () => port.threads(pullRequest.number),
+        async () => port.threads(pullRequest.number),
         (threads) => misplaced(findings.attempt, threaded, threads).length === 0,
         deps.wait,
     );
@@ -493,7 +500,7 @@ async function finish(
         findingsDigest: digest,
         walkthroughDigest: outcome.outcome === "none" ? null : outcome.digest,
         publishedAt: report.startedAt,
-        ...(findings.quiet === true ? { quiet: true as const } : {}),
+        ...(findings.quiet === true && { quiet: true as const }),
     });
     if (!written.ok) {
         return written.error;

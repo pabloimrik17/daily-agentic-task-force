@@ -11,8 +11,8 @@ import type { HandoffQuestion } from "../runner.ts";
 import type { PullRequests } from "../pull-request/port.ts";
 import { readBranchChange } from "../stages/openspec-change.ts";
 import type { ReadyToMergeContext } from "../stages/ready-to-merge/read.ts";
-import { type GuardTools, workspaceOf } from "../transition/guards.ts";
-import { type MergeGuards, mergeGuards } from "./guards.ts";
+import { workspaceOf, type GuardTools } from "../transition/guards.ts";
+import { mergeGuards, type MergeGuards } from "./guards.ts";
 import { LATER, mergeValue } from "./value.ts";
 
 interface AskedTask {

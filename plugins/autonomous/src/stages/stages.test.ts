@@ -5,8 +5,8 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { launchStep } from "../attempts/launch.ts";
-import { ATTEMPT_SCHEMA, type AttemptRecord, parseAttemptId } from "../attempts/record.ts";
-import { tempState } from "../attempts/test-fixtures.ts";
+import { ATTEMPT_SCHEMA, parseAttemptId, type AttemptRecord } from "../attempts/record.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { workTask } from "../select/test-fixtures.ts";
 import type { SessionSpec } from "../sessions/manager.ts";
 import { codeReviewStage } from "./code-review/stage.ts";
@@ -17,7 +17,7 @@ import { proposalStage } from "./proposal/stage.ts";
 import { qaStage } from "./qa/stage.ts";
 import { readyToMergeStage } from "./ready-to-merge/stage.ts";
 import { expectedMarker } from "./prompt.ts";
-import { STAGES, stageFor } from "./registry.ts";
+import { stageFor, STAGES } from "./registry.ts";
 import { isStageId, STAGE_IDS, type StagePromptInput } from "./stage.ts";
 import { selectedLaunch, stageEnv } from "./test-fixtures.ts";
 import { testStage } from "./test.ts";
@@ -185,7 +185,7 @@ describe("prerequisites that cannot be read", () => {
     let home: string;
 
     beforeEach(() => {
-        state = tempState();
+        state = temporaryState();
         root = mkdtempSync(join(tmpdir(), "stages-root-"));
         home = mkdtempSync(join(tmpdir(), "stages-home-"));
         mkdirSync(join(root, "dotfiles", ".git"), { recursive: true });
@@ -193,7 +193,7 @@ describe("prerequisites that cannot be read", () => {
 
     afterEach(async () => {
         await Promise.all(
-            [state, root, home].map((dir) => rm(dir, { recursive: true, force: true })),
+            [state, root, home].map(async (dir) => rm(dir, { recursive: true, force: true })),
         );
     });
 
@@ -259,14 +259,14 @@ describe("repository prerequisites of a stage", () => {
         let root: string;
 
         beforeEach(() => {
-            state = tempState();
+            state = temporaryState();
             root = mkdtempSync(join(tmpdir(), "stages-root-"));
             mkdirSync(join(root, "dotfiles", ".git"), { recursive: true });
         });
 
         afterEach(async () => {
             await Promise.all(
-                [state, root].map((dir) => rm(dir, { recursive: true, force: true })),
+                [state, root].map(async (dir) => rm(dir, { recursive: true, force: true })),
             );
         });
 
@@ -302,7 +302,7 @@ describe("repository prerequisites of a stage", () => {
             });
             expect(readdirSync(state)).toEqual([]);
             expect(readdirSync(repository)).toEqual([".git"]);
-            expect(calls.filter((call) => /addLabel/.test(call))).toEqual([]);
+            expect(calls.filter((call) => call.includes("addLabel"))).toEqual([]);
             expect(specs).toEqual([]);
         });
     });

@@ -7,7 +7,6 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { rawDir, readActiveRun, resolveStateDir, writePrivate } from "./state.ts";
 
@@ -74,7 +73,7 @@ function candidates(response: unknown): unknown[] {
 function findEnvelope(
     response: unknown,
     runId: string,
-): { name: string; envelope: Record<string, unknown> } | CaptureResult {
+): CaptureResult | { name: string; envelope: Record<string, unknown> } {
     let sawEnvelope = false;
     for (const candidate of candidates(response)) {
         if (!isObject(candidate) || typeof candidate.stonks !== "string") {
@@ -137,7 +136,7 @@ export function capture(
     return { written: path, reason: "captured" };
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (process.argv[1] === import.meta.filename) {
     try {
         capture(readFileSync(0, "utf8"), { env: process.env, now: new Date() });
     } catch {

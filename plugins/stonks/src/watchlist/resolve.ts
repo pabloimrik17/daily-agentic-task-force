@@ -14,10 +14,9 @@ export type Selection =
 export function target(ticker: string, listings: Listings): Target {
     const symbol = normaliseTicker(ticker);
     const learnt = listings[symbol] === undefined ? null : parseListing(listings[symbol].symbol);
-    if (learnt !== null && isUsPrimary(learnt.exchange)) {
-        return { kind: "known", listing: learnt };
-    }
-    return { kind: "any-us", ticker: symbol };
+    return learnt !== null && isUsPrimary(learnt.exchange)
+        ? { kind: "known", listing: learnt }
+        : { kind: "any-us", ticker: symbol };
 }
 
 /** The learnt name, else the Cartera Viva card's name, else null: Claude chooses the term. */
@@ -32,15 +31,14 @@ export function searchTerm(
         return learnt;
     }
     const card = carteraViva.find((c) => normaliseTicker(c.ticker) === symbol);
-    return card?.name != null && card.name !== "" ? card.name : null;
+    return card?.name == null || card.name === "" ? null : card.name;
 }
 
 /** A Nasdaq slug without a tier matches any Nasdaq tier. */
 export function sameExchange(a: string, b: string): boolean {
-    if (a === b) {
-        return true;
-    }
-    return (a === "Nasdaq" && b.startsWith("Nasdaq")) || (b === "Nasdaq" && a.startsWith("Nasdaq"));
+    return a === b
+        ? true
+        : (a === "Nasdaq" && b.startsWith("Nasdaq")) || (b === "Nasdaq" && a.startsWith("Nasdaq"));
 }
 
 export function select(rows: DropdownRow[], wanted: Target): Selection {

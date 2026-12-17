@@ -3,11 +3,11 @@ import type { Tracker, TrackerResult } from "../label-triage/trackers/tracker.ts
 import { proposeMapping } from "./propose.ts";
 import {
     isMappedSource,
-    type MappedSource,
     offeredStates,
     savedMapping,
     scopeName,
     stateDigest,
+    type MappedSource,
 } from "./scope.ts";
 
 export interface MappingEntry {

@@ -7,7 +7,7 @@ import { basename } from "node:path";
 
 import { comparableName, humanise } from "../comparable-name.ts";
 import { expandHome } from "../config.ts";
-import { type Exec, execCommand } from "../exec.ts";
+import { execCommand, type Exec } from "../exec.ts";
 import { run, runJson } from "../label-triage/trackers/cli-json.ts";
 import { sleep, type Wait } from "../loop/signals.ts";
 import type { Result } from "../result.ts";
@@ -15,13 +15,13 @@ import {
     array,
     boolean,
     choice,
-    type Json,
     number,
     object,
     optional,
     ParseError,
     string,
     stringArray,
+    type Json,
 } from "../validate.ts";
 import type {
     ListedSession,
@@ -41,7 +41,7 @@ interface Agent {
 
 // The time `start` reads while it waits for the agent; tests pass one that does not sleep.
 interface Clock {
-    now(): number;
+    now: () => number;
     sleep: Wait;
 }
 
@@ -139,7 +139,7 @@ function parseSessions(value: unknown): RexSession[] {
     });
 }
 
-function listSessions(exec: Exec): Promise<Result<RexSession[]>> {
+async function listSessions(exec: Exec): Promise<Result<RexSession[]>> {
     return runJson(exec, "rex ls --json", argv("ls", "--json"), parseSessions);
 }
 
@@ -148,20 +148,21 @@ function listSessions(exec: Exec): Promise<Result<RexSession[]>> {
 function pickSession(sessions: readonly RexSession[], project: string): Labelled | undefined {
     const names = [project, humanise(project)];
     // A name with no ASCII letter or digit normalises to "", and so would any other such label.
-    const targets = names.map((name) => comparableName(name)).filter((target) => target !== "");
+    const targets = new Set(
+        names.map((name) => comparableName(name)).filter((target) => target !== ""),
+    );
     return sessions.find(
         (session): session is Labelled =>
             session.label !== null &&
-            (names.includes(session.label) || targets.includes(comparableName(session.label))),
+            (names.includes(session.label) || targets.has(comparableName(session.label))),
     );
 }
 
 async function placement(exec: Exec, project: string): Promise<Result<string>> {
     const listed = await listSessions(exec);
-    if (!listed.ok) {
-        return listed;
-    }
-    return { ok: true, value: pickSession(listed.value, project)?.label ?? humanise(project) };
+    return listed.ok
+        ? { ok: true, value: pickSession(listed.value, project)?.label ?? humanise(project) }
+        : listed;
 }
 
 // Rex runs the command without a shell, so a `~` in the binary is expanded here, as AoE's shell does.
@@ -225,7 +226,7 @@ async function apiCall(
 }
 
 // A tab in an existing Rex session; the person's active tab stays active.
-function newWindow(exec: Exec, session: string, spec: SessionSpec): Promise<Result<string>> {
+async function newWindow(exec: Exec, session: string, spec: SessionSpec): Promise<Result<string>> {
     return apiCall(
         exec,
         "session.new_window",
@@ -241,7 +242,7 @@ function newWindow(exec: Exec, session: string, spec: SessionSpec): Promise<Resu
 }
 
 // A new Rex session with the tab as its first window; `session.create` takes no `focus`.
-function newSession(exec: Exec, label: string, spec: SessionSpec): Promise<Result<string>> {
+async function newSession(exec: Exec, label: string, spec: SessionSpec): Promise<Result<string>> {
     return apiCall(
         exec,
         "session.create",
@@ -254,7 +255,7 @@ function newSession(exec: Exec, label: string, spec: SessionSpec): Promise<Resul
     );
 }
 
-function inspect(exec: Exec, id: string): Promise<Result<void>> {
+async function inspect(exec: Exec, id: string): Promise<Result<void>> {
     return run(exec, `rex block inspect ${id}`, blockArgv(["block", "inspect"], id, id));
 }
 
@@ -342,7 +343,7 @@ function parseResume(value: unknown): string | null {
     return at === -1 ? null : (resume[at + 1] ?? null);
 }
 
-function blockCall<T>(
+async function blockCall<T>(
     exec: Exec,
     id: string,
     method: string,
@@ -383,7 +384,7 @@ async function read(exec: Exec, id: string): Promise<Result<Readings>> {
 
 // A record owned by another process than the foreground one may come from an agent that
 // resumed after `process` was read, as Rex restores a terminal: the foreground is read again.
-function recheck(
+async function recheck(
     exec: Exec,
     id: string,
     program: Process,
@@ -535,13 +536,13 @@ async function remove(exec: Exec, id: string): Promise<Result<void>> {
 
 export function rexManager(exec: Exec, agent: Agent, clock: Clock = CLOCK): SessionManager {
     return {
-        placement: (project) => placement(exec, project),
-        create: (spec) => create(exec, spec),
-        start: (id) => start(exec, agent, clock, id),
-        observe: (id) => observe(exec, agent, id),
-        find: (query) => find(exec, query),
-        capture: (id, lines) => capture(exec, id, lines),
-        remove: (id) => remove(exec, id),
+        placement: async (project) => placement(exec, project),
+        create: async (spec) => create(exec, spec),
+        start: async (id) => start(exec, agent, clock, id),
+        observe: async (id) => observe(exec, agent, id),
+        find: async (query) => find(exec, query),
+        capture: async (id, lines) => capture(exec, id, lines),
+        remove: async (id) => remove(exec, id),
     };
 }
 

@@ -1,5 +1,5 @@
 import type { LaunchData } from "../attempts/launch.ts";
-import type { ReconciledAttempt, ReconcileData } from "../attempts/reconcile.ts";
+import type { ReconcileData, ReconciledAttempt } from "../attempts/reconcile.ts";
 import type { AttemptId } from "../attempts/record.ts";
 import type { Scope } from "../config.ts";
 import type { RunReport } from "../report.ts";
@@ -104,10 +104,8 @@ export function selected(
 
 // Every loop's notices open with its start line, at whatever time the test's clock gives; the
 // lines after it are what an iteration test reads.
-const STARTED = / ▷ loop started · first iteration running$/;
-
 export function afterStart(lines: readonly string[]): string[] {
-    if (!STARTED.test(lines[0] ?? "")) {
+    if (!(lines[0] ?? "").endsWith(" ▷ loop started · first iteration running")) {
         throw new Error(`the notices do not open with the start line: ${lines[0]}`);
     }
     return lines.slice(1);

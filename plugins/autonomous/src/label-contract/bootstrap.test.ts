@@ -4,9 +4,9 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
-    type AutonomousConfig,
     CONFIG_SCHEMA,
     shippedReview,
+    type AutonomousConfig,
     type Source,
     type StageMapping,
 } from "../config.ts";
@@ -47,7 +47,7 @@ function fake(
         automation?: Record<string, TrackerResult<string[]>>;
     } = {},
 ): Fake {
-    const unused = () => Promise.reject(new Error("not used by the bootstrap"));
+    const unused = async () => Promise.reject(new Error("not used by the bootstrap"));
     const result: Fake = {
         listed: 0,
         created: [],
@@ -63,24 +63,25 @@ function fake(
             removeLabel: unused,
             ...inertDocumentMethods,
             ...inertStateMethods,
-            listStateScopes: () => Promise.resolve(options.stateScopes ?? { ok: true, value: [] }),
-            readStates: (scope) =>
+            listStateScopes: async () =>
+                Promise.resolve(options.stateScopes ?? { ok: true, value: [] }),
+            readStates: async (scope) =>
                 Promise.resolve(options.states?.[scope] ?? { ok: true, value: [] }),
-            readGitAutomation: (scope) => {
+            readGitAutomation: async (scope) => {
                 result.automationRead.push(scope);
                 return Promise.resolve(options.automation?.[scope] ?? { ok: true, value: [] });
             },
-            listLabels: () => {
+            listLabels: async () => {
                 result.listed++;
                 return Promise.resolve(options.labels ?? { ok: true, value: [] });
             },
-            createLabel: (scope, name, colour) => {
+            createLabel: async (scope, name, colour) => {
                 result.created.push([scope, name, colour]);
                 return Promise.resolve(
                     options.create?.(scope, name) ?? { ok: true, value: undefined },
                 );
             },
-            recolourLabel: (label, colour) => {
+            recolourLabel: async (label, colour) => {
                 result.recoloured.push([label, colour]);
                 return Promise.resolve(
                     options.recolour?.(label, colour) ?? { ok: true, value: undefined },
@@ -116,12 +117,12 @@ function config(
         sources: {
             linear: {
                 enabled: enabled.linear ?? true,
-                ...(states.linear === undefined ? {} : { states: states.linear }),
+                ...(states.linear !== undefined && { states: states.linear }),
             },
             beads: {
                 enabled: enabled.beads ?? true,
                 directory: "/repo",
-                ...(states.beads === undefined ? {} : { states: states.beads }),
+                ...(states.beads !== undefined && { states: states.beads }),
             },
             github: { enabled: enabled.github ?? true, repos: ["owner/repo"] },
         },
@@ -269,8 +270,8 @@ describe("bootstrapLabels", () => {
             ["wrap-up", "#64748b"],
             ["ready-to-merge", "#15803d"],
         ] as const;
-        const present = everyWorkspaceLabelExcept("").filter(
-            ({ name }) => !declared.some(([label]) => label === name),
+        const present = everyWorkspaceLabelExcept("").filter(({ name }) =>
+            declared.every(([label]) => label !== name),
         );
         const linear = fake("linear", {
             labelScopes: ["workspace"],
@@ -449,7 +450,7 @@ describe("bootstrapLabels", () => {
         expect(linear.recoloured).toEqual([]);
         expect(report.sources[0]?.labels).toHaveLength(17);
         expect(report.sources[0]?.labels.map((label) => label.status)).toEqual(
-            Array(17).fill("present"),
+            new Array(17).fill("present"),
         );
     });
 
@@ -789,7 +790,7 @@ describe("bootstrapLabels", () => {
         expect(linear.recoloured).toEqual([]);
         expect(report.sources[0]?.labels.every((label) => label.note === null)).toBe(true);
         expect(report.sources[0]?.labels.map((label) => label.status)).toEqual(
-            Array(17).fill("present"),
+            new Array(17).fill("present"),
         );
     });
 
@@ -813,7 +814,7 @@ describe("bootstrapLabels", () => {
         );
         expect(linear.recoloured).toEqual([]);
         expect(report.sources[0]?.labels.map((label) => label.status)).toEqual(
-            Array(17).fill("present"),
+            new Array(17).fill("present"),
         );
     });
 
@@ -1230,7 +1231,7 @@ function teams(
             DOT: { ok: true, value: DOT_STATES },
             MON: options.mon ?? { ok: true, value: MON_STATES },
         },
-        ...(options.automation === undefined ? {} : { automation: options.automation }),
+        ...(options.automation !== undefined && { automation: options.automation }),
     });
 }
 

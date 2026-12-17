@@ -100,7 +100,7 @@ async function reclaim(file: string, observed: Seen): Promise<boolean> {
         await rm(aside, { force: true });
         return true;
     }
-    await rename(aside, file).catch(() => rm(aside, { force: true }));
+    await rename(aside, file).catch(async () => rm(aside, { force: true }));
     return false;
 }
 
@@ -150,27 +150,27 @@ export async function acquireLockAt(
     file: string,
     pid: number = process.pid,
     now: Date = new Date(),
-    holder: string = "run",
+    holder = "run",
 ): Promise<LockResult> {
     try {
         return await acquire(file, pid, now, holder);
     } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = Error.isError(error) ? error.message : String(error);
         return { ok: false, error: `cannot take ${file}: ${message}` };
     }
 }
 
-export function acquireLock(state: string, pid?: number, now?: Date): Promise<LockResult> {
+export async function acquireLock(state: string, pid?: number, now?: Date): Promise<LockResult> {
     return acquireLockAt(lockFile(state, RUN_LOCK), pid, now);
 }
 
 // `holder` names who holds it in a refusal: a task loop is "task loop of <source>:<id>" (design D2
 // of add-task-loop).
-export function acquireLoopLock(
+export async function acquireLoopLock(
     state: string,
     pid?: number,
     now?: Date,
-    holder: string = "loop",
+    holder = "loop",
 ): Promise<LockResult> {
     return acquireLockAt(lockFile(state, LOOP_LOCK), pid, now, holder);
 }

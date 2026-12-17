@@ -9,20 +9,20 @@ import type { Severity } from "../review-team/types.ts";
 import { locationOf } from "../stages/code-review/threads.ts";
 import {
     adoptedIn,
-    type Decided,
     decidedIn,
-    type IsBot,
+    optionOf,
     threadsWithoutReply,
     trustedComment,
-    optionOf,
+    type Decided,
+    type IsBot,
 } from "./decisions.ts";
-import { bareLogin, botOf, type RoundStage, roundReply } from "./identify.ts";
+import { bareLogin, botOf, roundReply, type RoundStage } from "./identify.ts";
 import {
-    type CheckFinding,
     failedCheck,
     fixedRounds,
     linkOf,
     quoted,
+    type CheckFinding,
     type QuotedComment,
     type ReportInput,
     type ReviewBody,
@@ -94,9 +94,9 @@ export interface WrapUpInput extends ReportInput {
     mergeState: string;
 }
 
-const CONFLICTING = ["DIRTY", "BEHIND"];
+const CONFLICTING = new Set(["DIRTY", "BEHIND"]);
 
-const UNDECIDED = ["PENDING", "COMMENTED"];
+const UNDECIDED = new Set(["PENDING", "COMMENTED"]);
 
 // The answers that account for a finding, as the quiet round reads them (publish/quiet.ts): fixed,
 // refuted, dismissed, settled, or deferred to a created task. Blocked and asked do not.
@@ -228,10 +228,9 @@ function adoptedSubject(thread: ReviewThread, adoption: ThreadComment, ctx: Cont
 // request for changes stands: the round did its part and the person reviews again. Selection reads
 // the same report (select/person-review.ts).
 function answeredFor({ starter, statement, later }: Subject, ctx: Context): boolean {
-    if (starter.kind !== "human") {
-        return answered(later);
-    }
-    return ctx.requesting.has(bareLogin(statement.author)) && answered(later, ["wrap-up"]);
+    return starter.kind === "human"
+        ? ctx.requesting.has(bareLogin(statement.author)) && answered(later, ["wrap-up"])
+        : answered(later);
 }
 
 function sortOpen(thread: ReviewThread, subject: Subject, ctx: Context, sorted: Sorted): void {
@@ -281,7 +280,7 @@ function trustedSubject(thread: ReviewThread, first: ThreadComment, ctx: Context
 // The reply that adopted the thread is carried out as its finding, not as a decision.
 function decisionOf(thread: ReviewThread, subject: Subject | null, isBot: IsBot): Decided | null {
     const decided = decidedIn(thread, isBot);
-    return decided !== null && decided.reply.url !== subject?.statement.url ? decided : null;
+    return decided === null || decided.reply.url === subject?.statement.url ? null : decided;
 }
 
 function sortUnresolved(
@@ -348,7 +347,7 @@ function botRequests(input: ReportInput): ReviewBody[] {
 // Each author's latest review that decides, as GitHub's latestOpinionatedReviews reads them.
 function latestReviews(reviews: readonly Review[]): Review[] {
     const latest = new Map<string, Review>();
-    for (const review of reviews.filter(({ state }) => !UNDECIDED.includes(state))) {
+    for (const review of reviews.filter(({ state }) => !UNDECIDED.has(state))) {
         latest.set(bareLogin(review.author), review);
     }
     return [...latest.values()];
@@ -372,7 +371,7 @@ export function buildWrapUpReport(input: WrapUpInput): WrapUpReport {
         sortThread(thread, { bots: input.bots, isBot, waiting, requesting }, sorted);
     }
     const failedChecks = input.checks.failed.map(failedCheck);
-    const conflict = CONFLICTING.includes(input.mergeState) ? input.mergeState : null;
+    const conflict = CONFLICTING.has(input.mergeState) ? input.mergeState : null;
     const open =
         conflict !== null ||
         [sorted.findings, failedChecks, sorted.decisions, sorted.waiting, sorted.leftOut].some(

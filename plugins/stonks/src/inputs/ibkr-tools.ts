@@ -43,13 +43,13 @@ const IBKR_PREFIX = "mcp__ibkr__";
 
 // Claude Code's own tools for a server that awaits login. They stand in for
 // the server's catalog until the user authenticates, and are not IBKR's.
-const CLIENT_LOGIN_TOOLS: readonly string[] = [
+const CLIENT_LOGIN_TOOLS: ReadonlySet<string> = new Set([
     "mcp__ibkr__authenticate",
     "mcp__ibkr__complete_authentication",
-];
+]);
 
 const isServerTool = (name: string): boolean =>
-    name.startsWith(IBKR_PREFIX) && !CLIENT_LOGIN_TOOLS.includes(name);
+    name.startsWith(IBKR_PREFIX) && !CLIENT_LOGIN_TOOLS.has(name);
 
 /** The `ibkr` tools among `names` that are not in the known set; unique and sorted. */
 export function unknownIbkrTools(names: readonly string[]): string[] {
@@ -59,7 +59,7 @@ export function unknownIbkrTools(names: readonly string[]): string[] {
 
 /** The session showed the client's login tools alone: the server's catalog is not visible yet. */
 export function awaitsLogin(names: readonly string[]): boolean {
-    return names.some((name) => CLIENT_LOGIN_TOOLS.includes(name)) && !names.some(isServerTool);
+    return names.some((name) => CLIENT_LOGIN_TOOLS.has(name)) && !names.some(isServerTool);
 }
 
 export function ibkrToolWarnings(names: readonly string[]): string[] {

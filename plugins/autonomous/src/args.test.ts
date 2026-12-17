@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseArgs, type RunArgs, USAGE } from "./args.ts";
+import { parseArgs, USAGE, type RunArgs } from "./args.ts";
 import { withoutImplementation } from "./stages/test-fixtures.ts";
 
 const DEFAULTS: RunArgs = {
@@ -1543,7 +1543,7 @@ describe("parseArgs --session-manager", () => {
         for (const line of [...accepting, ...lines.filter((l) => l.includes("--restart-loop"))]) {
             expect(line).toContain("--session-manager <rex|aoe>");
         }
-        expect(lines.filter((l) => l.includes("--update-check")).join()).not.toContain(
+        expect(lines.filter((l) => l.includes("--update-check")).join(",")).not.toContain(
             "--session-manager",
         );
     });

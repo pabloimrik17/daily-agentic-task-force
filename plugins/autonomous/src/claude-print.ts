@@ -3,7 +3,7 @@
 // envelope is checked here. The caller validates the payload it gets back.
 
 import type { Exec } from "./exec.ts";
-import { boolean, type Json, object, ParseError, string } from "./validate.ts";
+import { boolean, object, ParseError, string, type Json } from "./validate.ts";
 
 export const PRINT_TIMEOUT_MS = 300_000;
 

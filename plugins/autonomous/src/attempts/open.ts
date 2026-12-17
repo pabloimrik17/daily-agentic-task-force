@@ -1,6 +1,6 @@
 import type { AutonomousConfig } from "../config.ts";
 import type { Result } from "../result.ts";
-import { type AttemptId, type AttemptRecord, holdsTask } from "./record.ts";
+import { holdsTask, type AttemptId, type AttemptRecord } from "./record.ts";
 import { attemptDir, readRecord, recordPath } from "./state.ts";
 
 export interface OpenAttempt {
@@ -8,7 +8,7 @@ export interface OpenAttempt {
     dir: string;
 }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 export async function readOpenAttempt(
     state: string,

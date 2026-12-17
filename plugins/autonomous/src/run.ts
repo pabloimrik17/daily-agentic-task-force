@@ -7,15 +7,15 @@ import {
     renderAnswersText,
     unconfiguredAnswers,
 } from "./answer-mode.ts";
-import { type MappingAnswer, parseArgs, type RunArgs, USAGE } from "./args.ts";
+import { parseArgs, USAGE, type MappingAnswer, type RunArgs } from "./args.ts";
 import {
     DISCARD_SCHEMA,
     discardAttempt,
-    type DiscardReport,
     renderDiscardJson,
     renderDiscardText,
     unconfiguredDiscard,
     withDefaults,
+    type DiscardReport,
 } from "./attempts/discard.ts";
 import { launchStep } from "./attempts/launch.ts";
 import { acquireLock, type LockResult } from "./attempts/lock.ts";
@@ -26,15 +26,15 @@ import { PRINT_TIMEOUT_MS } from "./claude-print.ts";
 import { capacityStep } from "./capacity/step.ts";
 import { runClose } from "./close/close.ts";
 import {
-    type CloseRequest,
     renderCloseJson,
     renderCloseText,
     unconfiguredClose,
+    type CloseRequest,
 } from "./close/report.ts";
-import { type ConfigLoad, loadConfig } from "./config.ts";
+import { loadConfig, type ConfigLoad } from "./config.ts";
 import { cliContext } from "./context/cli.ts";
 import type { ContextReaderFactory } from "./context/types.ts";
-import { CLI_TIMEOUT_MS, type Exec, execCommand } from "./exec.ts";
+import { CLI_TIMEOUT_MS, execCommand, type Exec } from "./exec.ts";
 import {
     bootstrapLabels,
     renderBootstrapJson,
@@ -55,12 +55,12 @@ import { cliTrackers } from "./label-triage/trackers/cli.ts";
 import type { TrackerFactory } from "./label-triage/trackers/tracker.ts";
 import { intervalMs, updateCheckMinutes } from "./loop/interval.ts";
 import { loopFlags } from "./loop/loop-args.ts";
-import { type LoopIo, type LoopUpdate, runLoop } from "./loop/loop.ts";
+import { runLoop, type LoopIo, type LoopUpdate } from "./loop/loop.ts";
 import { RESTART_POLL_MS, restartLoop, type RestartIo } from "./loop/restart.ts";
 import { sleep, stopOnSignals, type Wait } from "./loop/signals.ts";
 import { observeSteps } from "./loop/step-observer.ts";
 import { stopLoop } from "./loop/stop.ts";
-import { taskLoopEnd, type TaskLoopMemory, taskLoopWaitMs } from "./loop/task-loop-end.ts";
+import { taskLoopEnd, taskLoopWaitMs, type TaskLoopMemory } from "./loop/task-loop-end.ts";
 import { loopDir, taskLoopDir } from "./loop/task-loops.ts";
 import { localeFromEnv, timeFormatter } from "./loop/time.ts";
 import { waitForNotices } from "./loop/wait-notices.ts";
@@ -91,11 +91,11 @@ import {
     exitCodeFor,
     renderJson,
     renderText,
-    type RunReport,
     runUpdate,
     USAGE_EXIT_CODE,
+    type RunReport,
 } from "./report.ts";
-import { type RunContext, runSteps, type Step } from "./runner.ts";
+import { runSteps, type RunContext, type Step } from "./runner.ts";
 import { claudeSelection } from "./select/compare.ts";
 import { cliWork } from "./select/readers/cli.ts";
 import { selectStep } from "./select/step.ts";
@@ -184,19 +184,19 @@ export interface MainDeps {
     steps?: readonly Step[];
 }
 
-export async function main(argv: readonly string[], deps: MainDeps): Promise<number> {
+export async function main(argv: readonly string[], dependencies: MainDeps): Promise<number> {
     const parsed = parseArgs(argv);
     if (!parsed.ok) {
-        deps.stderr(`${parsed.error}\n${USAGE}`);
+        dependencies.stderr(`${parsed.error}\n${USAGE}`);
         return USAGE_EXIT_CODE;
     }
 
-    const steps = deps.steps ?? STEPS;
+    const steps = dependencies.steps ?? STEPS;
     try {
-        return await dispatch(parsed.args, steps, deps);
+        return await dispatch(parsed.args, steps, dependencies);
     } catch (error) {
-        deps.stderr(
-            `autonomous run failed: ${error instanceof Error ? error.message : String(error)}`,
+        dependencies.stderr(
+            `autonomous run failed: ${Error.isError(error) ? error.message : String(error)}`,
         );
         return USAGE_EXIT_CODE;
     }
@@ -205,71 +205,83 @@ export async function main(argv: readonly string[], deps: MainDeps): Promise<num
 // Without --apply, --loop is one dry iteration: a run with the limits enforced.
 const looping = (args: RunArgs) => args.loop && args.apply;
 
-function dispatch(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
+async function dispatch(
+    args: RunArgs,
+    steps: readonly Step[],
+    dependencies: MainDeps,
+): Promise<number> {
     if (args.bootstrapLabels) {
-        return runBootstrap(args, deps);
+        return runBootstrap(args, dependencies);
     }
     if (args.triageQuestions) {
-        return runTriageQuestionsMode(args, deps);
+        return runTriageQuestionsMode(args, dependencies);
     }
     if (args.transition !== undefined) {
-        return runTransitionMode(args.transition, args, deps);
+        return runTransitionMode(args.transition, args, dependencies);
     }
     if (args.persist !== undefined) {
-        return runPersistMode(args.persist, args, deps);
+        return runPersistMode(args.persist, args, dependencies);
     }
     if (args.pullRequest !== undefined) {
-        return runPullRequestMode(args.pullRequest, args, deps);
+        return runPullRequestMode(args.pullRequest, args, dependencies);
     }
     if (args.log !== undefined) {
-        return runLogMode(args.log, args, deps);
+        return runLogMode(args.log, args, dependencies);
     }
     if (args.publish !== undefined) {
-        return runPublishMode(args.publish, args, deps);
+        return runPublishMode(args.publish, args, dependencies);
     }
-    return dispatchRest(args, steps, deps);
+    return dispatchRest(args, steps, dependencies);
 }
 
-function dispatchRest(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
+async function dispatchRest(
+    args: RunArgs,
+    steps: readonly Step[],
+    dependencies: MainDeps,
+): Promise<number> {
     if (args.stateMappings !== undefined) {
-        return runStateMappingMode(args.stateMappings, args, deps);
+        return runStateMappingMode(args.stateMappings, args, dependencies);
     }
     if (args.qaComment !== undefined) {
-        return runQaCommentMode(args.qaComment, args, deps);
+        return runQaCommentMode(args.qaComment, args, dependencies);
     }
     if (args.return !== undefined) {
-        return runReturnMode(args.return, args, deps);
+        return runReturnMode(args.return, args, dependencies);
     }
     const close = closeRequest(args);
     if (close !== null) {
-        return runCloseMode(close, args, deps);
+        return runCloseMode(close, args, dependencies);
     }
     if (args.answers.length > 0) {
-        return runAnswers(args, steps, deps);
+        return runAnswers(args, steps, dependencies);
     }
     if (args.discard !== undefined) {
-        return runDiscard(args, deps);
+        return runDiscard(args, dependencies);
     }
     if (args.updateCheck) {
-        return runUpdateCheckMode(args, deps);
+        return runUpdateCheckMode(args, dependencies);
     }
-    return dispatchLoop(args, steps, deps);
+    return dispatchLoop(args, steps, dependencies);
 }
 
-function dispatchLoop(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
+async function dispatchLoop(
+    args: RunArgs,
+    steps: readonly Step[],
+    dependencies: MainDeps,
+): Promise<number> {
     if (args.notices !== undefined) {
-        return runNoticesMode(args.notices, args.task, deps);
+        return runNoticesMode(args.notices, args.task, dependencies);
     }
     if (args.stopLoop) {
-        return runStopLoopMode(args.task, deps);
+        return runStopLoopMode(args.task, dependencies);
     }
     if (args.restartLoop) {
-        return runRestartLoopMode(args, deps);
+        return runRestartLoopMode(args, dependencies);
     }
     if (looping(args)) {
-        return runLoopMode(args, steps, deps);
+        return runLoopMode(args, steps, dependencies);
     }
-    return runPipeline(args, steps, deps);
+    return runPipeline(args, steps, dependencies);
 }
 
 // Design D12: one run at a time reads or writes attempts.
@@ -302,35 +314,34 @@ interface CheckBounds {
 // --apply installs, so it holds the run lock, unless its caller already holds it. An off or
 // refused check still reports the pending holds of its root (design D8).
 async function updateCheck(
-    deps: MainDeps,
+    dependencies: MainDeps,
     options: UpdateCheckOptions,
     locked = false,
-    refused = (error: string) => skippedCheck(deps.copyDir, error),
-    within: CheckBounds = { acquire: acquireLock, claude: deps.claude },
+    refused = async (error: string) => skippedCheck(dependencies.copyDir, error),
+    within: CheckBounds = { acquire: acquireLock, claude: dependencies.claude },
 ): Promise<UpdateCheck> {
-    const state = resolveStateDir(deps.env);
-    if (updateCheckMinutes(loadConfig(deps.env)) === 0) {
-        return withRootHolds(await offCheck(deps.copyDir), state, options);
+    const state = resolveStateDir(dependencies.env);
+    if (updateCheckMinutes(loadConfig(dependencies.env)) === 0) {
+        return withRootHolds(await offCheck(dependencies.copyDir), state, options);
     }
-    const check = () =>
+    const check = async () =>
         checkForUpdate(
             {
                 claude: within.claude,
                 timeToInstall: within.timeToInstall,
-                copyDir: deps.copyDir,
+                copyDir: dependencies.copyDir,
                 state,
             },
             options,
         );
-    if (!options.apply || locked) {
-        return check();
-    }
-    return withLock(
-        state,
-        check,
-        async (error) => withRootHolds(await refused(error), state, options),
-        within.acquire,
-    );
+    return !options.apply || locked
+        ? check()
+        : withLock(
+              state,
+              check,
+              async (error) => withRootHolds(await refused(error), state, options),
+              within.acquire,
+          );
 }
 
 const APPLY_CHECK: UpdateCheckOptions = { apply: true, accept: [] };
@@ -344,55 +355,75 @@ const INSTALL_MIN_MS = 30_000;
 
 // Design D5: polls from the first refusal on, as a restart waits for the loop; the last try is at
 // the full wait, by the polls or by the clock, and its refusal is the one reported.
-async function lockWhenFree(state: string, deps: MainDeps, until: number): Promise<LockResult> {
+async function lockWhenFree(
+    state: string,
+    dependencies: MainDeps,
+    until: number,
+): Promise<LockResult> {
     for (let waited = 0; ; waited += RESTART_POLL_MS) {
         const lock = await acquireLock(state);
-        if (lock.ok || waited >= UPDATE_CHECK_LOCK_WAIT_MS || deps.now().getTime() >= until) {
+        if (
+            lock.ok ||
+            waited >= UPDATE_CHECK_LOCK_WAIT_MS ||
+            dependencies.now().getTime() >= until
+        ) {
             return lock;
         }
-        await deps.wait(RESTART_POLL_MS);
+        await dependencies.wait(RESTART_POLL_MS);
     }
 }
 
 // Each call gets what is left before the deadline, at most CLI_TIMEOUT_MS; none runs after it.
-function claudeBefore(deps: MainDeps, deadline: number): Exec {
-    return (args, input) => {
-        const left = deadline - deps.now().getTime();
+function claudeBefore(dependencies: MainDeps, deadline: number): Exec {
+    return async (args, input) => {
+        const left = deadline - dependencies.now().getTime();
         if (left <= 0) {
-            return Promise.resolve({
+            return {
                 ok: false,
                 error: "claude not run: the update check's 9 minutes ran out",
-            });
+            };
         }
-        const within = deps.claudeWithin?.(Math.min(left, CLI_TIMEOUT_MS)) ?? deps.claude;
+        const within =
+            dependencies.claudeWithin?.(Math.min(left, CLI_TIMEOUT_MS)) ?? dependencies.claude;
         return within(args, input);
     };
 }
 
-function deadlineBounds(deps: MainDeps): CheckBounds {
-    const started = deps.now().getTime();
+function deadlineBounds(dependencies: MainDeps): CheckBounds {
+    const started = dependencies.now().getTime();
     const deadline = started + UPDATE_CHECK_DEADLINE_MS;
     return {
-        acquire: (state) => lockWhenFree(state, deps, started + UPDATE_CHECK_LOCK_WAIT_MS),
-        claude: claudeBefore(deps, deadline),
-        timeToInstall: () => deadline - deps.now().getTime() >= INSTALL_MIN_MS,
+        acquire: async (state) =>
+            lockWhenFree(state, dependencies, started + UPDATE_CHECK_LOCK_WAIT_MS),
+        claude: claudeBefore(dependencies, deadline),
+        timeToInstall: () => deadline - dependencies.now().getTime() >= INSTALL_MIN_MS,
     };
 }
 
 // Spec update-check, "The update check mode": exits 0 whatever the check found. It waits for the
 // run lock, so a check asked during an iteration still runs and carries the installed copy's hold,
 // and it ends before the Bash tool's timeout.
-async function runUpdateCheckMode(args: RunArgs, deps: MainDeps): Promise<number> {
+async function runUpdateCheckMode(args: RunArgs, dependencies: MainDeps): Promise<number> {
     const options = { apply: args.apply, accept: args.acceptHold ?? [] };
-    const check = await updateCheck(deps, options, false, undefined, deadlineBounds(deps));
-    deps.stdout(args.json ? renderUpdateJson(check) : renderUpdateText(check));
+    const check = await updateCheck(
+        dependencies,
+        options,
+        false,
+        undefined,
+        deadlineBounds(dependencies),
+    );
+    dependencies.stdout(args.json ? renderUpdateJson(check) : renderUpdateText(check));
     return 0;
 }
 
 // Design D3: the start check runs in the pipeline mode only, in the run's lock section.
-async function runPipeline(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
-    const report = await pipelineReport(args, steps, deps, true);
-    deps.stdout(args.json ? renderJson(report) : renderText(report, steps));
+async function runPipeline(
+    args: RunArgs,
+    steps: readonly Step[],
+    dependencies: MainDeps,
+): Promise<number> {
+    const report = await pipelineReport(args, steps, dependencies, true);
+    dependencies.stdout(args.json ? renderJson(report) : renderText(report, steps));
     return exitCodeFor(report.outcome);
 }
 
@@ -400,23 +431,23 @@ async function runPipeline(args: RunArgs, steps: readonly Step[], deps: MainDeps
 async function pipelineReport(
     args: RunArgs,
     steps: readonly Step[],
-    deps: MainDeps,
+    dependencies: MainDeps,
     checked = false,
 ): Promise<RunReport> {
-    const startedAt = deps.now();
-    const load = loadConfig(deps.env);
+    const startedAt = dependencies.now();
+    const load = loadConfig(dependencies.env);
     const defaulted = load.ok ? load.defaulted : [];
-    const state = resolveStateDir(deps.env);
+    const state = resolveStateDir(dependencies.env);
     const uncheckedUpdate = checked ? { update: null } : {};
     return withLock(
         state,
         async () => {
             const check = checked
-                ? await updateCheck(deps, { apply: args.apply, accept: [] }, true)
+                ? await updateCheck(dependencies, { apply: args.apply, accept: [] }, true)
                 : null;
             const run = await runSteps(
                 stepsFor(args, steps),
-                context(args, startedAt, load, state, deps),
+                context(args, startedAt, load, state, dependencies),
             );
             const report = buildReport(startedAt, run, args, defaulted);
             return check === null ? report : { ...report, update: runUpdate(check) };
@@ -433,66 +464,77 @@ async function pipelineReport(
 }
 
 // Design D5: a check that finds the run lock held did not run, and the loop tries again.
-function loopUpdateCheck(deps: MainDeps): Promise<LoopUpdate> {
+async function loopUpdateCheck(dependencies: MainDeps): Promise<LoopUpdate> {
     return withLock<LoopUpdate>(
-        resolveStateDir(deps.env),
-        async () => ({ ran: true, check: await updateCheck(deps, APPLY_CHECK, true) }),
+        resolveStateDir(dependencies.env),
+        async () => ({ ran: true, check: await updateCheck(dependencies, APPLY_CHECK, true) }),
         (reason) => ({ ran: false, reason }),
     );
 }
 
 // Design D8: the held text of the holds the loop's own copy declares and this machine has not
 // accepted, else null; a file read, as for an off check.
-async function startHold(deps: MainDeps): Promise<string | null> {
-    const own = await offCheck(deps.copyDir);
-    const check = await withRootHolds(own, resolveStateDir(deps.env), { apply: false, accept: [] });
+async function startHold(dependencies: MainDeps): Promise<string | null> {
+    const own = await offCheck(dependencies.copyDir);
+    const check = await withRootHolds(own, resolveStateDir(dependencies.env), {
+        apply: false,
+        accept: [],
+    });
     return check.holds.length > 0 ? rootHeldLine(check) : null;
 }
 
 // Design D5: every iteration is a run with the limits enforced and no handoff, and no update
 // check: the loop runs its own between iterations. Design D8: a copy with a pending hold runs no
 // iteration, so a start whose update check timed out cannot pass it.
-async function runLoopMode(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
-    const held = await startHold(deps);
+async function runLoopMode(
+    args: RunArgs,
+    steps: readonly Step[],
+    dependencies: MainDeps,
+): Promise<number> {
+    const held = await startHold(dependencies);
     if (held !== null) {
-        deps.stderr(held);
-        deps.stderr("loop not started: run /autonomous:loop --apply to answer its hold");
+        dependencies.stderr(held);
+        dependencies.stderr("loop not started: run /autonomous:loop --apply to answer its hold");
         return exitCodeFor("not-evaluable");
     }
     const iterationArgs = { ...args, noHandoff: true };
-    const version = await readRunningVersion(deps.copyDir);
+    const version = await readRunningVersion(dependencies.copyDir);
     const io: LoopIo = {
-        state: resolveStateDir(deps.env),
+        state: resolveStateDir(dependencies.env),
         json: args.json,
-        now: deps.now,
-        wait: deps.wait,
-        stopSignal: deps.stopSignal,
-        iterate: (observer) =>
-            pipelineReport(iterationArgs, observeSteps(steps, observer, deps.now), deps),
+        now: dependencies.now,
+        wait: dependencies.wait,
+        stopSignal: dependencies.stopSignal,
+        iterate: async (observer) =>
+            pipelineReport(
+                iterationArgs,
+                observeSteps(steps, observer, dependencies.now),
+                dependencies,
+            ),
         render: (report) => renderText(report, steps),
-        intervalMs: () => intervalMs(args, loadConfig(deps.env)),
-        formatTime: timeFormatter(localeFromEnv(deps.env)),
-        stdout: deps.stdout,
-        stderr: deps.stderr,
+        intervalMs: () => intervalMs(args, loadConfig(dependencies.env)),
+        formatTime: timeFormatter(localeFromEnv(dependencies.env)),
+        stdout: dependencies.stdout,
+        stderr: dependencies.stderr,
         args: loopFlags(args),
-        root: deps.copyDir,
+        root: dependencies.copyDir,
         version: version.ok ? version.value : null,
-        updateMinutes: () => updateCheckMinutes(loadConfig(deps.env)),
-        updateCheck: () => loopUpdateCheck(deps),
-        orphanedAt: () => readOrphanedAt(deps.copyDir),
+        updateMinutes: () => updateCheckMinutes(loadConfig(dependencies.env)),
+        updateCheck: async () => loopUpdateCheck(dependencies),
+        orphanedAt: async () => readOrphanedAt(dependencies.copyDir),
     };
-    return runLoop(args.task === undefined ? io : taskLoopIo(io, args.task, deps));
+    return runLoop(args.task === undefined ? io : taskLoopIo(io, args.task, dependencies));
 }
 
 // Design D1 of add-task-loop: a task loop is the loop's driver with the loop files in its own
 // directory, its iterations against the shared state directory, the reason its task can no longer
 // advance (D3, with D4's memory, one per process), a minute's wait after a held run lock (D6) and
 // a holder named after its task.
-function taskLoopIo(io: LoopIo, task: TaskRef, deps: MainDeps): LoopIo {
+function taskLoopIo(io: LoopIo, task: TaskRef, dependencies: MainDeps): LoopIo {
     const memory: TaskLoopMemory = { unreadable: false };
     return {
         ...io,
-        state: taskLoopDir(resolveStateDir(deps.env), task),
+        state: taskLoopDir(resolveStateDir(dependencies.env), task),
         ended: (report) => taskLoopEnd(report, task, memory),
         waitAfter: (report) => taskLoopWaitMs(report, io.intervalMs()),
         holder: `task loop of ${task.source}:${task.id}`,
@@ -501,59 +543,66 @@ function taskLoopIo(io: LoopIo, task: TaskRef, deps: MainDeps): LoopIo {
 
 // Design D8: reads only the loop's files, so it needs no configuration and takes no lock. With a
 // task, the files of that task's task loop (design D2 of add-task-loop).
-function runNoticesMode(seen: number, task: TaskRef | undefined, deps: MainDeps): Promise<number> {
+async function runNoticesMode(
+    seen: number,
+    task: TaskRef | undefined,
+    dependencies: MainDeps,
+): Promise<number> {
     return waitForNotices(seen, {
-        state: loopDir(resolveStateDir(deps.env), task),
-        now: deps.now,
-        wait: deps.wait,
-        stdout: deps.stdout,
+        state: loopDir(resolveStateDir(dependencies.env), task),
+        now: dependencies.now,
+        wait: dependencies.wait,
+        stdout: dependencies.stdout,
     });
 }
 
 // Spec autonomous-loop, "Stopping the loop" (design D7): reads only the loop's files and
 // signals its owner, so it needs no configuration and takes no lock. With a task, only that
 // task's task loop is signalled (spec task-loop, "Stopping a task loop").
-function runStopLoopMode(task: TaskRef | undefined, deps: MainDeps): Promise<number> {
+async function runStopLoopMode(task: TaskRef | undefined, dependencies: MainDeps): Promise<number> {
     return stopLoop({
-        state: loopDir(resolveStateDir(deps.env), task),
-        now: deps.now,
-        wait: deps.wait,
-        stdout: deps.stdout,
-        stderr: deps.stderr,
-        signal: deps.signalLoop,
+        state: loopDir(resolveStateDir(dependencies.env), task),
+        now: dependencies.now,
+        wait: dependencies.wait,
+        stdout: dependencies.stdout,
+        stderr: dependencies.stderr,
+        signal: dependencies.signalLoop,
     });
 }
 
 // Spec autonomous-loop, "Restarting the loop" (design D9): like --stop-loop it reads the loop's
 // files and signals the owner; its update check holds the run lock. With a task, it restarts that
 // task's task loop from its own directory and recorded arguments (design D8 of add-task-loop).
-function runRestartLoopMode(args: RunArgs, deps: MainDeps): Promise<number> {
+async function runRestartLoopMode(args: RunArgs, dependencies: MainDeps): Promise<number> {
     const { apply, force, json, grills, parallel, interval, sessionManager, task } = args;
-    const state = resolveStateDir(deps.env);
+    const state = resolveStateDir(dependencies.env);
     return restartLoop({
         state: loopDir(state, task),
         stateDir: state,
-        now: deps.now,
-        wait: deps.wait,
-        stdout: deps.stdout,
-        stderr: deps.stderr,
-        signal: deps.signalLoop,
+        now: dependencies.now,
+        wait: dependencies.wait,
+        stdout: dependencies.stdout,
+        stderr: dependencies.stderr,
+        signal: dependencies.signalLoop,
         given: { apply, force, json, grills, parallel, interval, sessionManager, task },
-        ...restartChecks(deps),
+        ...restartChecks(dependencies),
     });
 }
 
 // Design D9: a check that found the run lock held, during an iteration, runs again once the
 // loop has ended, so the start line names the installed copy.
-function restartChecks(deps: MainDeps): Pick<RestartIo, "updateCheck" | "recheck" | "recheckDue"> {
+function restartChecks(
+    dependencies: MainDeps,
+): Pick<RestartIo, "updateCheck" | "recheck" | "recheckDue"> {
     let lockHeld = false;
-    const refused = (error: string) => {
+    const refused = async (error: string) => {
         lockHeld = true;
-        return skippedCheck(deps.copyDir, error);
+        return skippedCheck(dependencies.copyDir, error);
     };
     return {
-        updateCheck: () => updateCheck(deps, APPLY_CHECK, false, refused),
-        recheck: () => (lockHeld ? updateCheck(deps, APPLY_CHECK) : Promise.resolve(null)),
+        updateCheck: async () => updateCheck(dependencies, APPLY_CHECK, false, refused),
+        recheck: async () =>
+            lockHeld ? updateCheck(dependencies, APPLY_CHECK) : Promise.resolve(null),
         recheckDue: () => lockHeld,
     };
 }
@@ -567,7 +616,7 @@ function context(
     now: Date,
     config: ConfigLoad,
     state: string,
-    deps: MainDeps,
+    dependencies: MainDeps,
 ): RunContext {
     return {
         args,
@@ -575,22 +624,22 @@ function context(
         config,
         results: [],
         io: {
-            quota: deps.quota,
-            login: deps.login,
-            trackers: deps.trackers,
-            judgement: deps.judgement,
-            chezmoi: deps.chezmoi,
-            work: deps.work,
-            selection: deps.selection,
-            sessions: deps.sessions,
-            workspace: deps.workspace,
-            naming: deps.naming,
-            context: deps.context,
-            pullRequests: deps.pullRequests,
-            openspec: deps.openspec,
-            git: deps.git,
+            quota: dependencies.quota,
+            login: dependencies.login,
+            trackers: dependencies.trackers,
+            judgement: dependencies.judgement,
+            chezmoi: dependencies.chezmoi,
+            work: dependencies.work,
+            selection: dependencies.selection,
+            sessions: dependencies.sessions,
+            workspace: dependencies.workspace,
+            naming: dependencies.naming,
+            context: dependencies.context,
+            pullRequests: dependencies.pullRequests,
+            openspec: dependencies.openspec,
+            git: dependencies.git,
             state,
-            home: deps.env.HOME ?? homedir(),
+            home: dependencies.env.HOME ?? homedir(),
         },
     };
 }
@@ -598,40 +647,40 @@ function context(
 // For a mode that runs no step; null once a load failure has been printed.
 function modeConfig(
     args: RunArgs,
-    deps: MainDeps,
+    dependencies: MainDeps,
     unconfigured: (path: string, error: string) => string,
 ): Extract<ConfigLoad, { ok: true }> | null {
-    const load = loadConfig(deps.env);
+    const load = loadConfig(dependencies.env);
     if (load.ok) {
         return load;
     }
-    deps.stderr(load.error);
+    dependencies.stderr(load.error);
     if (args.json) {
-        deps.stdout(unconfigured(load.path, load.error));
+        dependencies.stdout(unconfigured(load.path, load.error));
     }
     return null;
 }
 
 // Design D9: the bootstrap needs the configuration and the trackers but none of
 // the step machinery, and it is not gated by quota.
-async function runBootstrap(args: RunArgs, deps: MainDeps): Promise<number> {
-    const load = modeConfig(args, deps, (path, error) =>
-        renderBootstrapJson(unconfiguredBootstrap(path, error, deps.now())),
+async function runBootstrap(args: RunArgs, dependencies: MainDeps): Promise<number> {
+    const load = modeConfig(args, dependencies, (path, error) =>
+        renderBootstrapJson(unconfiguredBootstrap(path, error, dependencies.now())),
     );
     if (load === null) {
         return exitCodeFor("not-evaluable");
     }
     const { config } = load;
-    const report = await bootstrapLabels(deps.trackers(config), config, deps.now());
-    deps.stdout(args.json ? renderBootstrapJson(report) : renderBootstrapText(report));
+    const report = await bootstrapLabels(dependencies.trackers(config), config, dependencies.now());
+    dependencies.stdout(args.json ? renderBootstrapJson(report) : renderBootstrapText(report));
     return exitCodeFor(report.outcome);
 }
 
 // Design D7: like the bootstrap it needs the configuration and the trackers; it reads no
 // attempt and writes nothing, so it takes no lock, and it asks for no quota.
-async function runTriageQuestionsMode(args: RunArgs, deps: MainDeps): Promise<number> {
-    const startedAt = deps.now();
-    const load = modeConfig(args, deps, (path, error) =>
+async function runTriageQuestionsMode(args: RunArgs, dependencies: MainDeps): Promise<number> {
+    const startedAt = dependencies.now();
+    const load = modeConfig(args, dependencies, (path, error) =>
         renderTriageQuestionsJson(unconfiguredTriageQuestions(path, error, startedAt)),
     );
     if (load === null) {
@@ -639,37 +688,43 @@ async function runTriageQuestionsMode(args: RunArgs, deps: MainDeps): Promise<nu
     }
     const { config } = load;
     const report = await runTriageQuestions(
-        { config, trackers: deps.trackers(config), task: args.task },
+        { config, trackers: dependencies.trackers(config), task: args.task },
         startedAt,
     );
-    deps.stdout(args.json ? renderTriageQuestionsJson(report) : renderTriageQuestionsText(report));
+    dependencies.stdout(
+        args.json ? renderTriageQuestionsJson(report) : renderTriageQuestionsText(report),
+    );
     return exitCodeFor(report.outcome);
 }
 
 // Handoff design D3: answer mode, like the bootstrap, needs the configuration
 // and the trackers but runs no step, no quota gate and no judgement.
-async function runAnswers(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
-    const startedAt = deps.now();
-    const load = modeConfig(args, deps, (path, error) =>
+async function runAnswers(
+    args: RunArgs,
+    steps: readonly Step[],
+    dependencies: MainDeps,
+): Promise<number> {
+    const startedAt = dependencies.now();
+    const load = modeConfig(args, dependencies, (path, error) =>
         renderAnswersJson(unconfiguredAnswers(path, error, startedAt)),
     );
     if (load === null) {
         return exitCodeFor("not-evaluable");
     }
     const { config } = load;
-    const ctx = { config, trackers: deps.trackers(config) };
+    const ctx = { config, trackers: dependencies.trackers(config) };
     const tools = {
-        git: deps.git,
-        openspecIn: deps.openspecIn,
-        pullRequests: deps.pullRequests,
+        git: dependencies.git,
+        openspecIn: dependencies.openspecIn,
+        pullRequests: dependencies.pullRequests,
         bots: config.review.external.bots,
     };
     const handlers = [
         ...answeringSteps(steps),
-        transitionHandler(resolveStateDir(deps.env), tools),
+        transitionHandler(resolveStateDir(dependencies.env), tools),
     ];
     const report = await applyAnswers(handlers, args.answers, ctx, startedAt);
-    deps.stdout(args.json ? renderAnswersJson(report) : renderAnswersText(report));
+    dependencies.stdout(args.json ? renderAnswersJson(report) : renderAnswersText(report));
     return exitCodeFor(report.outcome);
 }
 
@@ -678,71 +733,81 @@ async function runAnswers(args: RunArgs, steps: readonly Step[], deps: MainDeps)
 async function runStateMappingMode(
     answers: readonly MappingAnswer[],
     args: RunArgs,
-    deps: MainDeps,
+    dependencies: MainDeps,
 ): Promise<number> {
-    const startedAt = deps.now();
-    const load = modeConfig(args, deps, (path, error) =>
+    const startedAt = dependencies.now();
+    const load = modeConfig(args, dependencies, (path, error) =>
         renderStateMappingsJson(unconfiguredStateMappings(path, error, startedAt)),
     );
     if (load === null) {
         return exitCodeFor("not-evaluable");
     }
     const { config, path } = load;
-    const mappingDeps = {
+    const mappingDependencies = {
         config,
-        trackers: deps.trackers(config),
+        trackers: dependencies.trackers(config),
         path,
-        home: deps.env.HOME ?? homedir(),
+        home: dependencies.env.HOME ?? homedir(),
     };
-    const report = await applyStateMappings(answers, mappingDeps, startedAt);
-    deps.stdout(args.json ? renderStateMappingsJson(report) : renderStateMappingsText(report));
+    const report = await applyStateMappings(answers, mappingDependencies, startedAt);
+    dependencies.stdout(
+        args.json ? renderStateMappingsJson(report) : renderStateMappingsText(report),
+    );
     return exitCodeFor(report.outcome);
 }
 
 // Like answer mode, transition mode runs no step and takes no run lock: it and its answer only
 // read the attempts, to find a grill-me attempt still waiting for its persistence receipt.
-async function runTransitionMode(ref: TaskRef, args: RunArgs, deps: MainDeps): Promise<number> {
-    const startedAt = deps.now();
-    const load = modeConfig(args, deps, (path, error) =>
+async function runTransitionMode(
+    ref: TaskRef,
+    args: RunArgs,
+    dependencies: MainDeps,
+): Promise<number> {
+    const startedAt = dependencies.now();
+    const load = modeConfig(args, dependencies, (path, error) =>
         renderTransitionJson(unconfiguredTransition(path, error, startedAt)),
     );
     if (load === null) {
         return exitCodeFor("not-evaluable");
     }
     const { config } = load;
-    const transitionDeps = {
+    const transitionDependencies = {
         config,
-        trackers: deps.trackers(config),
-        state: resolveStateDir(deps.env),
-        git: deps.git,
-        openspecIn: deps.openspecIn,
-        pullRequests: deps.pullRequests,
+        trackers: dependencies.trackers(config),
+        state: resolveStateDir(dependencies.env),
+        git: dependencies.git,
+        openspecIn: dependencies.openspecIn,
+        pullRequests: dependencies.pullRequests,
         bots: config.review.external.bots,
     };
-    const report = await runTransition(ref, transitionDeps, startedAt, args.from);
-    deps.stdout(args.json ? renderTransitionJson(report) : renderTransitionText(report));
+    const report = await runTransition(ref, transitionDependencies, startedAt, args.from);
+    dependencies.stdout(args.json ? renderTransitionJson(report) : renderTransitionText(report));
     return exitCodeFor(report.outcome);
 }
 
 // Persist mode runs no step and takes no run lock. It writes a new file beside the
 // attempt record, never the record, and a periodic run holding the lock must not fail the
 // session of the human waiting on it.
-async function runPersistMode(attempt: AttemptId, args: RunArgs, deps: MainDeps): Promise<number> {
-    const startedAt = deps.now();
-    const load = modeConfig(args, deps, (path, error) =>
+async function runPersistMode(
+    attempt: AttemptId,
+    args: RunArgs,
+    dependencies: MainDeps,
+): Promise<number> {
+    const startedAt = dependencies.now();
+    const load = modeConfig(args, dependencies, (path, error) =>
         renderPersistJson(unconfiguredPersist(attempt, path, error, startedAt)),
     );
     if (load === null) {
         return exitCodeFor("not-evaluable");
     }
     const { config } = load;
-    const persistDeps = {
+    const persistDependencies = {
         config,
-        trackers: deps.trackers(config),
-        state: resolveStateDir(deps.env),
+        trackers: dependencies.trackers(config),
+        state: resolveStateDir(dependencies.env),
     };
-    const report = await runPersist(attempt, persistDeps, startedAt);
-    deps.stdout(args.json ? renderPersistJson(report) : renderPersistText(report));
+    const report = await runPersist(attempt, persistDependencies, startedAt);
+    dependencies.stdout(args.json ? renderPersistJson(report) : renderPersistText(report));
     return exitCodeFor(report.outcome);
 }
 
@@ -750,71 +815,79 @@ async function runPersistMode(attempt: AttemptId, args: RunArgs, deps: MainDeps)
 async function runPullRequestMode(
     attempt: AttemptId,
     args: RunArgs,
-    deps: MainDeps,
+    dependencies: MainDeps,
 ): Promise<number> {
-    const startedAt = deps.now();
-    const load = modeConfig(args, deps, (path, error) =>
+    const startedAt = dependencies.now();
+    const load = modeConfig(args, dependencies, (path, error) =>
         renderPullRequestJson(unconfiguredPullRequest(attempt, path, error, startedAt)),
     );
     if (load === null) {
         return exitCodeFor("not-evaluable");
     }
     const { config } = load;
-    const pullRequestDeps = {
+    const pullRequestDependencies = {
         config,
-        state: resolveStateDir(deps.env),
-        work: deps.work(config),
-        pullRequests: deps.pullRequests,
+        state: resolveStateDir(dependencies.env),
+        work: dependencies.work(config),
+        pullRequests: dependencies.pullRequests,
     };
-    const report = await runPullRequest(attempt, args.title, pullRequestDeps, startedAt);
-    deps.stdout(args.json ? renderPullRequestJson(report) : renderPullRequestText(report));
+    const report = await runPullRequest(attempt, args.title, pullRequestDependencies, startedAt);
+    dependencies.stdout(args.json ? renderPullRequestJson(report) : renderPullRequestText(report));
     return exitCodeFor(report.outcome);
 }
 
 // No run lock: it writes only the entry and its receipt beside the attempt record, never the
 // record.
-async function runLogMode(attempt: AttemptId, args: RunArgs, deps: MainDeps): Promise<number> {
-    const startedAt = deps.now();
-    const load = modeConfig(args, deps, (path, error) =>
+async function runLogMode(
+    attempt: AttemptId,
+    args: RunArgs,
+    dependencies: MainDeps,
+): Promise<number> {
+    const startedAt = dependencies.now();
+    const load = modeConfig(args, dependencies, (path, error) =>
         renderLogJson(unconfiguredLog(attempt, path, error, startedAt)),
     );
     if (load === null) {
         return exitCodeFor("not-evaluable");
     }
     const { config } = load;
-    const logDeps = {
+    const logDependencies = {
         config,
-        state: resolveStateDir(deps.env),
-        trackers: deps.trackers(config),
-        pullRequests: deps.pullRequests,
-        home: deps.env.HOME ?? homedir(),
+        state: resolveStateDir(dependencies.env),
+        trackers: dependencies.trackers(config),
+        pullRequests: dependencies.pullRequests,
+        home: dependencies.env.HOME ?? homedir(),
     };
-    const report = await runLog(attempt, logDeps, startedAt);
-    deps.stdout(args.json ? renderLogJson(report) : renderLogText(report));
+    const report = await runLog(attempt, logDependencies, startedAt);
+    dependencies.stdout(args.json ? renderLogJson(report) : renderLogText(report));
     return exitCodeFor(report.outcome);
 }
 
 // Design D6 of add-code-review-stage: no run lock, as persist and log modes; it writes only the
 // receipt and the walkthrough beside the attempt record, never the record.
-async function runPublishMode(attempt: AttemptId, args: RunArgs, deps: MainDeps): Promise<number> {
-    const startedAt = deps.now();
-    const load = modeConfig(args, deps, (path, error) =>
+async function runPublishMode(
+    attempt: AttemptId,
+    args: RunArgs,
+    dependencies: MainDeps,
+): Promise<number> {
+    const startedAt = dependencies.now();
+    const load = modeConfig(args, dependencies, (path, error) =>
         renderPublishJson(unconfiguredPublish(attempt, path, error, startedAt)),
     );
     if (load === null) {
         return exitCodeFor("not-evaluable");
     }
-    const publishDeps = {
+    const publishDependencies = {
         config: load.config,
-        state: resolveStateDir(deps.env),
-        trackers: deps.trackers(load.config),
-        pullRequests: deps.pullRequests,
-        git: deps.git,
-        plannotatorIn: deps.plannotatorIn,
+        state: resolveStateDir(dependencies.env),
+        trackers: dependencies.trackers(load.config),
+        pullRequests: dependencies.pullRequests,
+        git: dependencies.git,
+        plannotatorIn: dependencies.plannotatorIn,
         walkthrough: updateWalkthrough,
     };
-    const report = await runPublish(attempt, publishDeps, startedAt);
-    deps.stdout(args.json ? renderPublishJson(report) : renderPublishText(report));
+    const report = await runPublish(attempt, publishDependencies, startedAt);
+    dependencies.stdout(args.json ? renderPublishJson(report) : renderPublishText(report));
     return exitCodeFor(report.outcome);
 }
 
@@ -823,104 +896,115 @@ async function runPublishMode(attempt: AttemptId, args: RunArgs, deps: MainDeps)
 async function runQaCommentMode(
     attempt: AttemptId,
     args: RunArgs,
-    deps: MainDeps,
+    dependencies: MainDeps,
 ): Promise<number> {
-    const startedAt = deps.now();
-    const load = modeConfig(args, deps, (path, error) =>
+    const startedAt = dependencies.now();
+    const load = modeConfig(args, dependencies, (path, error) =>
         renderQaCommentJson(unconfiguredQaComment(attempt, path, error, startedAt)),
     );
     if (load === null) {
         return exitCodeFor("not-evaluable");
     }
-    const qaCommentDeps = {
+    const qaCommentDependencies = {
         config: load.config,
-        state: resolveStateDir(deps.env),
-        pullRequests: deps.pullRequests,
-        git: deps.git,
-        home: deps.env.HOME ?? homedir(),
+        state: resolveStateDir(dependencies.env),
+        pullRequests: dependencies.pullRequests,
+        git: dependencies.git,
+        home: dependencies.env.HOME ?? homedir(),
     };
-    const report = await runQaComment(attempt, qaCommentDeps, startedAt);
-    deps.stdout(args.json ? renderQaCommentJson(report) : renderQaCommentText(report));
+    const report = await runQaComment(attempt, qaCommentDependencies, startedAt);
+    dependencies.stdout(args.json ? renderQaCommentJson(report) : renderQaCommentText(report));
     return exitCodeFor(report.outcome);
 }
 
 // No run lock, as transition mode: it writes only the task's
 // stage labels and the transition record beside the attempt record, never the record.
-async function runReturnMode(attempt: AttemptId, args: RunArgs, deps: MainDeps): Promise<number> {
-    const startedAt = deps.now();
-    const load = modeConfig(args, deps, (path, error) =>
+async function runReturnMode(
+    attempt: AttemptId,
+    args: RunArgs,
+    dependencies: MainDeps,
+): Promise<number> {
+    const startedAt = dependencies.now();
+    const load = modeConfig(args, dependencies, (path, error) =>
         renderReturnJson(unconfiguredReturn(attempt, path, error, startedAt)),
     );
     if (load === null) {
         return exitCodeFor("not-evaluable");
     }
     const { config } = load;
-    const returnDeps = {
+    const returnDependencies = {
         config,
-        trackers: deps.trackers(config),
-        state: resolveStateDir(deps.env),
-        now: deps.now,
+        trackers: dependencies.trackers(config),
+        state: resolveStateDir(dependencies.env),
+        now: dependencies.now,
     };
-    const report = await runReturn(attempt, returnDeps, startedAt);
-    deps.stdout(args.json ? renderReturnJson(report) : renderReturnText(report));
+    const report = await runReturn(attempt, returnDependencies, startedAt);
+    dependencies.stdout(args.json ? renderReturnJson(report) : renderReturnText(report));
     return exitCodeFor(report.outcome);
 }
 
 // The usage checks make --as and --reason present with --close.
 function closeRequest(args: RunArgs): CloseRequest | null {
     const { close, as, reason, link } = args;
-    if (close === undefined || as === undefined || reason === undefined) {
-        return null;
-    }
-    return { attempt: close, as, reason, link };
+    return close === undefined || as === undefined || reason === undefined
+        ? null
+        : { attempt: close, as, reason, link };
 }
 
 // No run lock, as persist mode: it writes only the comment's
 // body beside the attempt record, never the record.
-async function runCloseMode(close: CloseRequest, args: RunArgs, deps: MainDeps): Promise<number> {
-    const startedAt = deps.now();
-    const load = modeConfig(args, deps, (path, error) =>
+async function runCloseMode(
+    close: CloseRequest,
+    args: RunArgs,
+    dependencies: MainDeps,
+): Promise<number> {
+    const startedAt = dependencies.now();
+    const load = modeConfig(args, dependencies, (path, error) =>
         renderCloseJson(unconfiguredClose(close, path, error, startedAt)),
     );
     if (load === null) {
         return exitCodeFor("not-evaluable");
     }
     const { config } = load;
-    const closeDeps = { config, trackers: deps.trackers(config), state: resolveStateDir(deps.env) };
-    const report = await runClose(close, closeDeps, startedAt);
-    deps.stdout(args.json ? renderCloseJson(report) : renderCloseText(report));
+    const closeDependencies = {
+        config,
+        trackers: dependencies.trackers(config),
+        state: resolveStateDir(dependencies.env),
+    };
+    const report = await runClose(close, closeDependencies, startedAt);
+    dependencies.stdout(args.json ? renderCloseJson(report) : renderCloseText(report));
     return exitCodeFor(report.outcome);
 }
 
 // Design D11: discard mode, like answer mode, runs no step; unlike it, it
 // rewrites an attempt, so it holds the run lock.
-async function runDiscard(args: RunArgs, deps: MainDeps): Promise<number> {
-    const startedAt = deps.now();
-    const load = modeConfig(args, deps, (path, error) =>
+async function runDiscard(args: RunArgs, dependencies: MainDeps): Promise<number> {
+    const startedAt = dependencies.now();
+    const load = modeConfig(args, dependencies, (path, error) =>
         renderDiscardJson(unconfiguredDiscard(path, error, startedAt)),
     );
     if (load === null) {
         return exitCodeFor("not-evaluable");
     }
     const { config, defaulted } = load;
-    const state = resolveStateDir(deps.env);
+    const state = resolveStateDir(dependencies.env);
     const print = (done: DiscardReport) => {
         const report = withDefaults(done, defaulted);
-        deps.stdout(args.json ? renderDiscardJson(report) : renderDiscardText(report));
+        dependencies.stdout(args.json ? renderDiscardJson(report) : renderDiscardText(report));
         return exitCodeFor(report.outcome);
     };
     return withLock(
         state,
         async () => {
-            const discardDeps = {
+            const discardDependencies = {
                 state,
-                sessions: deps.sessions(config),
-                workspace: deps.workspace(config),
-                trackers: deps.trackers(config),
-                now: deps.now,
-                pullRequests: deps.pullRequests,
+                sessions: dependencies.sessions(config),
+                workspace: dependencies.workspace(config),
+                trackers: dependencies.trackers(config),
+                now: dependencies.now,
+                pullRequests: dependencies.pullRequests,
             };
-            return print(await discardAttempt(args, discardDeps, startedAt));
+            return print(await discardAttempt(args, discardDependencies, startedAt));
         },
         (error) => print(lockedDiscard(error, startedAt)),
     );

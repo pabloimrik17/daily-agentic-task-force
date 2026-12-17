@@ -7,9 +7,9 @@ import { vi } from "vitest";
 
 import type { RunArgs } from "../args.ts";
 import type { AutonomousConfig, ConfigLoad, Source } from "../config.ts";
-import { type AttemptRecord, type TaskRef } from "../attempts/record.ts";
+import type { AttemptRecord, TaskRef } from "../attempts/record.ts";
 import { attemptDir, writeRecord } from "../attempts/state.ts";
-import { record as attemptRecord, tempState } from "../attempts/test-fixtures.ts";
+import { record as attemptRecord, tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { Exec } from "../exec.ts";
 import { config, task, trackers, triageContext } from "../label-triage/test-fixtures.ts";
 import type { Trackers } from "../label-triage/trackers/tracker.ts";
@@ -66,7 +66,7 @@ function located(listed: WorkTask): WorkTask {
 export interface SelectWorkspace {
     root: string;
     state: string;
-    remove(): Promise<void>;
+    remove: () => Promise<void>;
 }
 
 export function selectWorkspace(): SelectWorkspace {
@@ -79,7 +79,7 @@ export function selectWorkspace(): SelectWorkspace {
         state,
         remove: async () => {
             await Promise.all(
-                [root, state].map((dir) => rm(dir, { recursive: true, force: true })),
+                [root, state].map(async (dir) => rm(dir, { recursive: true, force: true })),
             );
         },
     };
@@ -117,7 +117,7 @@ export function fakeReader(
 ): WorkReader {
     return {
         source,
-        list: () => {
+        list: async () => {
             calls.push(`${source}:list`);
             return Promise.resolve(
                 typeof tasks === "string"
@@ -125,7 +125,7 @@ export function fakeReader(
                     : { ok: true, value: tasks },
             );
         },
-        detail: (listed) => {
+        detail: async (listed) => {
             calls.push(`${source}:detail:${listed.id}`);
             const error = options.detailErrors?.[listed.id];
             return Promise.resolve(
@@ -153,7 +153,7 @@ export function locatedReader(
 
 // `chezmoi data` printing `data` as JSON, or failing with `data` when it is a string.
 export function fakeChezmoi(data: Record<string, unknown> | string, calls: string[]): Exec {
-    return (args) => {
+    return async (args) => {
         calls.push(`chezmoi ${args.join(" ")}`);
         return Promise.resolve(
             typeof data === "string"
@@ -167,7 +167,7 @@ export function fakeSelection(
     answer: (request: SelectionRequest) => Awaited<ReturnType<SelectionExec>>,
 ): SelectionExec & { requests: SelectionRequest[] } {
     const requests: SelectionRequest[] = [];
-    const exec = (request: SelectionRequest) => {
+    const exec = async (request: SelectionRequest) => {
         requests.push(request);
         return Promise.resolve(answer(request));
     };
@@ -218,7 +218,7 @@ export function fakePullRequests(
 ): PullRequestsFactory {
     let draft = facts.draft ?? false;
     let readyAt: string | null = null;
-    const answer = <T>(call: string, value: Result<T>): Promise<Result<T>> => {
+    const answer = async <T>(call: string, value: Result<T>): Promise<Result<T>> => {
         calls.push(call);
         return Promise.resolve(value);
     };
@@ -231,15 +231,15 @@ export function fakePullRequests(
     };
     const found = facts.found === undefined ? PULL_REQUEST : facts.found;
     const port: Partial<PullRequests> = {
-        find: (branch) =>
+        find: async (branch) =>
             answer(
                 `pr find ${branch}`,
                 typeof found === "string"
                     ? { ok: false, error: found }
                     : { ok: true, value: found },
             ),
-        findAny: (branch) => answer(`pr findAny ${branch}`, anyOf(facts.any, found)),
-        state: (number) =>
+        findAny: async (branch) => answer(`pr findAny ${branch}`, anyOf(facts.any, found)),
+        state: async (number) =>
             answer(
                 `pr state ${number}`,
                 failed(
@@ -248,13 +248,13 @@ export function fakePullRequests(
                         draft,
                         readyAt,
                         head: { sha: HEAD, committedAt: COMMITTED },
-                        ...(facts.mergeState === undefined
-                            ? {}
-                            : { mergeStateStatus: facts.mergeState }),
+                        ...(facts.mergeState !== undefined && {
+                            mergeStateStatus: facts.mergeState,
+                        }),
                     }),
                 ),
             ),
-        ready: (number) => {
+        ready: async (number) => {
             if (facts.readyError !== undefined) {
                 return answer(`pr ready ${number}`, { ok: false, error: facts.readyError });
             }
@@ -262,11 +262,13 @@ export function fakePullRequests(
             readyAt = NOW.toISOString();
             return answer(`pr ready ${number}`, { ok: true, value: undefined });
         },
-        checkRuns: (sha) =>
+        checkRuns: async (sha) =>
             answer(`pr checkRuns ${sha}`, failed("checkRuns", facts.checkRuns ?? [])),
-        checkSuites: (sha) => answer(`pr checkSuites ${sha}`, { ok: true, value: [] }),
-        threads: (number) => answer(`pr threads ${number}`, failed("threads", facts.threads ?? [])),
-        reviews: (number) => answer(`pr reviews ${number}`, failed("reviews", facts.reviews ?? [])),
+        checkSuites: async (sha) => answer(`pr checkSuites ${sha}`, { ok: true, value: [] }),
+        threads: async (number) =>
+            answer(`pr threads ${number}`, failed("threads", facts.threads ?? [])),
+        reviews: async (number) =>
+            answer(`pr reviews ${number}`, failed("reviews", facts.reviews ?? [])),
     };
     return () => port as PullRequests;
 }
@@ -290,14 +292,14 @@ export function selectContext(options: {
     const base = triageContext({
         trackers: options.trackers ?? trackers(options.calls, {}),
         ...configOf(options.config, options.workspace),
-        ...(options.args === undefined ? {} : { args: options.args }),
+        ...(options.args !== undefined && { args: options.args }),
     });
     return {
         ...base,
         results: options.results ?? [],
         io: {
             ...base.io,
-            ...(options.workspace === undefined ? {} : inertStageReaders(options.workspace)),
+            ...(options.workspace !== undefined && inertStageReaders(options.workspace)),
             chezmoi: options.chezmoi ?? fakeChezmoi({ machineType: "personal" }, options.calls),
             work: () => {
                 options.calls.push("work");
@@ -306,9 +308,9 @@ export function selectContext(options: {
             selection:
                 options.selection ??
                 fakeSelection(() => ({ ok: false, error: "selection was not expected" })),
-            ...(options.pullRequests === undefined ? {} : { pullRequests: options.pullRequests }),
-            ...(options.state === undefined ? {} : { state: options.state }),
-            ...(options.git === undefined ? {} : { git: options.git }),
+            ...(options.pullRequests !== undefined && { pullRequests: options.pullRequests }),
+            ...(options.state !== undefined && { state: options.state }),
+            ...(options.git !== undefined && { git: options.git }),
         },
     };
 }
@@ -319,7 +321,7 @@ export async function readyToMergeState(
     ref: TaskRef,
     options: { laterAt?: Date; path?: string; stage?: AttemptRecord["stage"] } = {},
 ): Promise<string> {
-    const state = tempState();
+    const state = temporaryState();
     const stage = options.stage ?? "ready-to-merge";
     const id = `${ref.source}:${ref.id}:${stage}:1` as const;
     const base = attemptRecord();
@@ -349,17 +351,17 @@ export function closingTrackers(calls: string[], id: string, labels: string[]): 
         ...base,
         linear: {
             ...base.linear,
-            readTask: () =>
+            readTask: async () =>
                 Promise.resolve({
                     ok: true,
                     value: task("linear", id, state.labels, { closed: state.closed }),
                 }),
-            closeTask: () => {
+            closeTask: async () => {
                 calls.push(`linear:closeTask:${id}`);
                 state.closed = true;
                 return Promise.resolve({ ok: true, value: undefined });
             },
-            removeLabel: (_id, label) => {
+            removeLabel: async (_id, label) => {
                 calls.push(`linear:removeLabel:${id}:${label}`);
                 state.labels = state.labels.filter((name) => name !== label);
                 return Promise.resolve({ ok: true, value: undefined });
@@ -383,7 +385,8 @@ function configOf(
 
 // A stage environment needs these readers; with the prerequisites mocked, none is read.
 function inertStageReaders({ state }: SelectWorkspace): Partial<RunContext["io"]> {
-    const unread = () => Promise.reject(new Error("select's mocked prerequisites read nothing"));
+    const unread = async () =>
+        Promise.reject(new Error("select's mocked prerequisites read nothing"));
     const reader = (source: Source) => ({ source, read: unread });
     return {
         state,

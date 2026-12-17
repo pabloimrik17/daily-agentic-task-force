@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Exec, ExecResult } from "../exec.ts";
 import { workTask } from "../select/test-fixtures.ts";
-import { fallbackName, NAMING_TIMEOUT_MS, nameSession } from "./naming.ts";
+import { fallbackName, nameSession, NAMING_TIMEOUT_MS } from "./naming.ts";
 
 const SETTINGS = { model: "haiku", effort: "low" };
 
@@ -17,7 +17,7 @@ function fakeExec(
     handler: () => ExecResult,
 ): Exec & { calls: { args: string[]; input: string | undefined }[] } {
     const calls: { args: string[]; input: string | undefined }[] = [];
-    const exec = (args: string[], input?: string) => {
+    const exec = async (args: string[], input?: string) => {
         calls.push({ args, input });
         return Promise.resolve(handler());
     };

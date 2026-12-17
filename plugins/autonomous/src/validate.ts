@@ -3,7 +3,9 @@
 // available at runtime. A missing required field, a mistyped field or an
 // unknown field is an error naming its path, never a default.
 
-export class ParseError extends Error {}
+export class ParseError extends Error {
+    override name = "ParseError";
+}
 
 export type Json = Record<string, unknown>;
 

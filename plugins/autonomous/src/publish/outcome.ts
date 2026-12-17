@@ -44,25 +44,30 @@ type Placement = Pick<Published, "state" | "status" | "for">;
 function placement(entry: FindingEntry): Placement | null {
     const { publication } = entry;
     switch (publication.state) {
-        case "fixed":
+        case "fixed": {
             return { state: "resolved", status: `fixed in ${publication.commit}` };
-        case "deferred":
+        }
+        case "deferred": {
             return "followUp" in publication
                 ? { state: "resolved", status: `deferred to ${publication.followUp}` }
                 : {
                       state: "open",
                       status: `deferred: follow-up proposed, "${publication.proposedTitle}"`,
                   };
-        case "passed-on":
+        }
+        case "passed-on": {
             return {
                 state: "open",
                 status: `passed on to ${stageName(publication.stage)} #${publication.stage}`,
                 for: publication.stage,
             };
-        case "blocked":
+        }
+        case "blocked": {
             return { state: "open", status: `blocked: ${publication.reason.trim()}` };
-        default:
+        }
+        default: {
             return null;
+        }
     }
 }
 

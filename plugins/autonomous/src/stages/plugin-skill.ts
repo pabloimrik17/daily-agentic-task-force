@@ -5,8 +5,7 @@
 // plugin's").
 
 import { readFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 import { stripFrontmatter } from "./skills.ts";
 import type { ReadResult } from "./stage.ts";
@@ -18,10 +17,10 @@ export const QA_SKILL = "qa";
 // What a skill invocation would resolve, and a body pasted into a prompt does not.
 const PLUGIN_ROOT_VARIABLE = "${CLAUDE_PLUGIN_ROOT}";
 
-const PLUGIN_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const PLUGIN_ROOT = join(import.meta.dirname, "..", "..");
 
 function messageOf(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
+    return Error.isError(error) ? error.message : String(error);
 }
 
 export interface PluginSkillOptions {

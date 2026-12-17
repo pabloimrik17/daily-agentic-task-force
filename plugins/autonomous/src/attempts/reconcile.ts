@@ -7,7 +7,7 @@ import { basename } from "node:path";
 
 import { isStageLabel, type StageLabel } from "../label-contract/contract.ts";
 import { plural } from "../label-triage/render.ts";
-import type { TrackerTask, Trackers } from "../label-triage/trackers/tracker.ts";
+import type { Trackers, TrackerTask } from "../label-triage/trackers/tracker.ts";
 import type { Exec } from "../exec.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
@@ -22,17 +22,17 @@ import type { Stage, StageId } from "../stages/stage.ts";
 import { exists, isCurrentFindings } from "../transition/receipt.ts";
 import { inTaskLoop, liveTaskLoops } from "../loop/task-loops.ts";
 import {
-    type AttemptId,
-    type AttemptRecord,
-    type AttemptSession,
-    type AttemptState,
     holdsTask,
     isTaskRecord,
     OPEN_STATES,
     taskKey,
+    type AttemptId,
+    type AttemptRecord,
+    type AttemptSession,
+    type AttemptState,
 } from "./record.ts";
 import { renderReconcile } from "./reconcile-render.ts";
-import { type MarkerOutcome, readMarker } from "./result.ts";
+import { readMarker, type MarkerOutcome } from "./result.ts";
 import {
     attemptDir,
     capturePath,
@@ -127,7 +127,7 @@ function result(
 }
 
 function messageOf(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
+    return Error.isError(error) ? error.message : String(error);
 }
 
 export const reconcileStep: Step<ReconcileData> = {
@@ -197,12 +197,12 @@ function carriedIds(
         .filter((record) => record.named === true && holdsTask(record))
         .map(({ id }) => id);
     return {
-        ...(leftOpen.length === 0 ? {} : { leftOpen: [...leftOpen] }),
-        ...(named.length === 0 ? {} : { named }),
+        ...(leftOpen.length > 0 && { leftOpen: [...leftOpen] }),
+        ...(named.length > 0 && { named }),
     };
 }
 
-function reconcile(r: Reconciler, record: AttemptRecord): Promise<Reconciled> {
+async function reconcile(r: Reconciler, record: AttemptRecord): Promise<Reconciled> {
     if (record.state === "pending") {
         return reconcilePending(r, record);
     }
@@ -215,9 +215,7 @@ function reconcile(r: Reconciler, record: AttemptRecord): Promise<Reconciled> {
     if (record.state === "completed" && record.cleanup !== null) {
         return reconcileCleanup(r, record, record.cleanup.error);
     }
-    return Promise.resolve(
-        reported(record, record, { action: "none", detail: retainedReason(record) }),
-    );
+    return reported(record, record, { action: "none", detail: retainedReason(record) });
 }
 
 // A retained record keeps its reason, so a later iteration still reports it.
@@ -245,7 +243,7 @@ function reported(
     return {
         attempt: {
             id: before.id,
-            ...(before.session === null ? {} : { manager: before.session.manager }),
+            ...(before.session !== null && { manager: before.session.manager }),
             before: before.state,
             state: after.state,
             session: null,
@@ -293,10 +291,9 @@ interface RecordedSession {
 
 function recordedSession(r: Reconciler, record: AttemptRecord): RecordedSession | null {
     const { session } = record;
-    if (session === null || session.id === null) {
-        return null;
-    }
-    return { id: session.id, sessions: r.sessions(session.manager) };
+    return session === null || session.id === null
+        ? null
+        : { id: session.id, sessions: r.sessions(session.manager) };
 }
 
 const noSession = (record: AttemptRecord) => `record in state ${record.state} names no session`;
@@ -539,13 +536,12 @@ async function observeRecorded(
         return { ok: false, failure: failed(record, noSession(record)) };
     }
     const seen = await recorded.sessions.observe(recorded.id);
-    if (!seen.ok) {
-        return { ok: false, failure: failed(record, seen.error) };
-    }
-    return { ok: true, ...recorded, observed: seen.value };
+    return seen.ok
+        ? { ok: true, ...recorded, observed: seen.value }
+        : { ok: false, failure: failed(record, seen.error) };
 }
 
-function removeUnlessGone({ id, sessions, observed }: Seen): Promise<Result<void>> {
+async function removeUnlessGone({ id, sessions, observed }: Seen): Promise<Result<void>> {
     return observed.state === "gone"
         ? Promise.resolve({ ok: true, value: undefined })
         : sessions.remove(id);
@@ -693,14 +689,14 @@ async function removeMergedWorkspace(
 
 // Written before the session is removed, so a crash after the removal still
 // leaves the pointer; a gone session reports no id and the earlier one stays.
-function saveConversation(
+async function saveConversation(
     r: Reconciler,
     record: AttemptRecord,
     observed: Observed,
 ): Promise<AttemptRecord> {
     const { session } = record;
     if (session === null) {
-        return Promise.resolve(record);
+        return record;
     }
     const agentSessionId = observed.agentSessionId ?? session.agentSessionId;
     return save(r, record, { session: { ...session, agentSessionId } });
@@ -708,10 +704,13 @@ function saveConversation(
 
 async function releaseTaken(r: Reconciler, record: AttemptRecord): Promise<AttemptRecord> {
     const removed = await removeTaken(r.trackers[record.task.source], record.task.id);
-    if (!removed.ok) {
-        return save(r, record, { cleanup: { pending: true, error: removed.error } });
-    }
-    return save(r, record, { cleanup: null, taken: { ...record.taken, removed: r.at } });
+    return save(
+        r,
+        record,
+        removed.ok
+            ? { cleanup: null, taken: { ...record.taken, removed: r.at } }
+            : { cleanup: { pending: true, error: removed.error } },
+    );
 }
 
 async function reconcileCleanup(
@@ -738,13 +737,17 @@ async function reconcileCleanup(
     }
     const after = await releaseTaken(r, record);
     const kept = await removeOwedWorkspace(r, record, seen.observed);
-    return after.cleanup === null
-        ? reported(record, after, { session, action: "cleanup-cleared", detail: joined(kept) })
-        : reported(record, after, {
-              session,
-              action: "cleanup-pending",
-              detail: joined([after.cleanup.error, ...kept]),
-          });
+    return reported(
+        record,
+        after,
+        after.cleanup === null
+            ? { session, action: "cleanup-cleared", detail: joined(kept) }
+            : {
+                  session,
+                  action: "cleanup-pending",
+                  detail: joined([after.cleanup.error, ...kept]),
+              },
+    );
 }
 
 // A merge whose session removal failed at its finalisation still owes its workspace, removed once
@@ -780,10 +783,9 @@ function summarise(
         errors: done.flatMap((entry) => (entry.error === null ? [] : [entry.error])),
         ...carried,
     };
-    if (data.errors.length > 0) {
-        return result("not-evaluable", data.errors, data);
-    }
-    return result("advance", counts(data, ctx.args.apply), data);
+    return data.errors.length > 0
+        ? result("not-evaluable", data.errors, data)
+        : result("advance", counts(data, ctx.args.apply), data);
 }
 
 // The third element is what a dry run says instead.

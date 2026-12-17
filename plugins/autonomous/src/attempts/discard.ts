@@ -17,11 +17,11 @@ import { stageFor } from "../stages/registry.ts";
 import type { WorkspaceManager } from "../workspace/manager.ts";
 import { acquireLockAt } from "./lock.ts";
 import {
-    type AttemptId,
-    type AttemptRecord,
     holdsTask,
     parseAttemptId,
     parseTaskRef,
+    type AttemptId,
+    type AttemptRecord,
     type TaskRef,
 } from "./record.ts";
 import {
@@ -80,7 +80,7 @@ type DiscardStep = (discarding: Discarding) => Promise<string | null>;
 const CAPTURE_LINES = 200;
 const DISCARD_ENTRY_FILE = "logbook-discard.md";
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 const unresolved = (reason: string, found: AttemptId[] = []): Resolved => ({
     ok: false,
@@ -104,11 +104,11 @@ function blank(startedAt: Date): DiscardReport {
 
 export async function discardAttempt(
     args: RunArgs,
-    deps: DiscardDeps,
+    dependencies: DiscardDeps,
     startedAt: Date,
 ): Promise<DiscardReport> {
     const report = blank(startedAt);
-    const target = await resolve(args.discard ?? "", deps.state);
+    const target = await resolve(args.discard ?? "", dependencies.state);
     if (!target.ok) {
         return { ...report, found: target.found, reasons: [target.reason] };
     }
@@ -117,7 +117,7 @@ export async function discardAttempt(
     report.task = { source: record.task.source, id: record.task.id };
     const discarding = {
         record,
-        deps,
+        deps: dependencies,
         report,
         releaseWorkspace: args.releaseWorkspace,
         conversation: null,
@@ -155,10 +155,9 @@ async function resolve(value: string, state: string): Promise<Resolved> {
         return byAttempt(parsed.id, state);
     }
     const ref = parseTaskRef(value);
-    if (ref !== null) {
-        return byTask(ref, value, state);
-    }
-    return unresolved(`not an attempt or task reference: ${value}`);
+    return ref === null
+        ? unresolved(`not an attempt or task reference: ${value}`)
+        : byTask(ref, value, state);
 }
 
 async function byAttempt(id: AttemptId, state: string): Promise<Resolved> {

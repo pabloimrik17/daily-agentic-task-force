@@ -22,7 +22,7 @@ const observed = {
                     unit: "percent",
                     used: 35,
                     utilization: 0.35,
-                    windowSeconds: 604800,
+                    windowSeconds: 604_800,
                 },
                 rateLimitResets: {
                     available: 2,
@@ -38,7 +38,7 @@ const observed = {
                     unit: "percent",
                     used: 0,
                     utilization: 0,
-                    windowSeconds: 18000,
+                    windowSeconds: 18_000,
                 },
                 weekly: {
                     kind: "consumption",
@@ -48,7 +48,7 @@ const observed = {
                     unit: "percent",
                     used: 32,
                     utilization: 0.32,
-                    windowSeconds: 604800,
+                    windowSeconds: 604_800,
                 },
             },
             stale: false,
@@ -67,7 +67,7 @@ describe("parseLimits", () => {
                 used: 35,
                 limit: 100,
                 resetsAt: "2026-11-20T07:00:00.000Z",
-                windowSeconds: 604800,
+                windowSeconds: 604_800,
             },
             rateLimitResets: { kind: "balance", unit: "resets", available: 2 },
             session: {
@@ -76,7 +76,7 @@ describe("parseLimits", () => {
                 used: 0,
                 limit: 100,
                 resetsAt: "2026-11-15T19:20:00.000Z",
-                windowSeconds: 18000,
+                windowSeconds: 18_000,
             },
             weekly: {
                 kind: "consumption",
@@ -84,7 +84,7 @@ describe("parseLimits", () => {
                 used: 32,
                 limit: 100,
                 resetsAt: "2026-11-20T07:00:00.000Z",
-                windowSeconds: 604800,
+                windowSeconds: 604_800,
             },
         });
     });

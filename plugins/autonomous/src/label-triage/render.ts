@@ -1,9 +1,9 @@
-import { GROUPS, type Group, TRIAGE_LABEL } from "../label-contract/contract.ts";
+import { GROUPS, TRIAGE_LABEL, type Group } from "../label-contract/contract.ts";
 import type { StepResult } from "../runner.ts";
 import type { LabelTriageData, SourceCounts } from "./step.ts";
 import {
-    type MarkRecord,
     READ_BACK_MISMATCH,
+    type MarkRecord,
     type TriageRecord,
     type WriteFailure,
 } from "./write.ts";

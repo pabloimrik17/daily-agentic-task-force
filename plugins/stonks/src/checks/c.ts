@@ -173,7 +173,7 @@ function compareTrails(
         ];
     }
     const percents = trailing.map((order) => order.trailPercent);
-    if (percents.some((percent) => percent === null)) {
+    if (percents.includes(null)) {
         return [
             notEvaluableTrail(
                 ticker,

@@ -15,10 +15,10 @@ const configured: ConfigLoad = {
 function input(
     source: CheckInput["source"],
     labels: string[] = [],
-    repo?: string,
+    repository?: string,
     type?: string,
 ): CheckInput {
-    return { source, labels, ...(repo ? { repo } : {}), ...(type ? { type } : {}) };
+    return { source, labels, ...(repository && { repo: repository }), ...(type && { type }) };
 }
 
 function judged(group: JudgedGroup["group"], labels: string[], confidence: number): JudgedGroup {
@@ -57,8 +57,8 @@ describe("Helper reports the state of each group", () => {
     it("uses the GitHub structural rule in a configured repository, in any letter case", () => {
         const load = { ...configured, config: config() };
         if (load.ok) load.config.sources.github.scope = "personal";
-        for (const repo of ["owner/repo", "Owner/Repo"]) {
-            expect(prepare(input("github", [], repo), load)).toEqual([
+        for (const repository of ["owner/repo", "Owner/Repo"]) {
+            expect(prepare(input("github", [], repository), load)).toEqual([
                 "scope: derived personal (every github task is personal)",
                 "autonomy: judge (AFK, HITL, grill-me)",
                 "stage: follows autonomy",
@@ -408,13 +408,16 @@ describe("Helper returns the tracker's bug mark", () => {
     it.each([
         ["beads", undefined, "bug", "--type bug"],
         ["github", REPO, "bug", "--type Bug"],
-    ] as const)("matches a named bug type in any case on %s", (source, repo, mark, expected) => {
-        for (const type of [mark, "Bug", "BUG"]) {
-            expect(bugLines(check(input(source, [], repo, type), configured, []))).toEqual([
-                `bug: ${expected}`,
-            ]);
-        }
-    });
+    ] as const)(
+        "matches a named bug type in any case on %s",
+        (source, repository, mark, expected) => {
+            for (const type of [mark, "Bug", "BUG"]) {
+                expect(
+                    bugLines(check(input(source, [], repository, type), configured, [])),
+                ).toEqual([`bug: ${expected}`]);
+            }
+        },
+    );
 
     it("applies a judgement exactly at the threshold", () => {
         expect(bugLines(check(input("beads"), configured, [], bug(0.95)))).toEqual([

@@ -5,13 +5,13 @@
 import { findingThreads } from "../code-review/threads.ts";
 import { ADVERSARIAL_REVIEW_KEY } from "../code-review/prompt.ts";
 import {
-    type Check,
     changeCheck,
     checkAll,
     leftStage,
     openspecChecks,
     openspecRepository,
     pluginSkillCheck,
+    type Check,
 } from "../openspec-stage.ts";
 import { ADVERSARIAL_REVIEW_SKILL } from "../plugin-skill.ts";
 import { opusHighArgs, type Stage } from "../stage.ts";

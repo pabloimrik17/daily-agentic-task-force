@@ -12,7 +12,7 @@ import { envelope, LISTING_LINKS } from "./envelope.ts";
  * and header, in document order.
  * The collector and the row actions share it so that an index means one row.
  */
-const ROWS = String.raw`var rows = [];
+const ROWS = `var rows = [];
     var anchors = document.querySelectorAll('${LISTING_LINKS}');
     for (var r = 0; r < anchors.length; r++) {
         if (anchors[r].closest("footer, nav, header")) {
@@ -81,7 +81,7 @@ export function watchlistRowMenuAction(runId: string, index: number, path: strin
     return envelope(
         "watchlist-row-menu",
         runId,
-        String.raw`(function () {
+        `(function () {
     ${ROWS}
     var row = rows[${JSON.stringify(index)}];
     if (!row) {
@@ -123,7 +123,7 @@ export function removeFromMenuAction(runId: string): string {
     return envelope(
         "remove-from-menu",
         runId,
-        String.raw`(function () {
+        `(function () {
     var candidates = document.querySelectorAll("[role=menu] [role=menuitem]");
     var item = null;
     for (var i = 0; i < candidates.length && item === null; i++) {

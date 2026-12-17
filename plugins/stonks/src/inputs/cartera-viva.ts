@@ -13,7 +13,7 @@
 import type { CarteraVivaCard, CarteraVivaRead, TraderTrailing } from "../domain.ts";
 import { normaliseTicker } from "../ticker.ts";
 import { array, object, stringArray } from "../validate.ts";
-import { guard, type ReadResult, unreadable, validateEnvelope } from "./envelope.ts";
+import { guard, unreadable, validateEnvelope, type ReadResult } from "./envelope.ts";
 
 const TICKER = /^[A-Z][A-Z0-9]{0,5}(?:[./-][A-Z0-9]{1,2})?$/;
 const LABELS = new Set(["PM", "ACTUAL", "OBJETIVO"]);
@@ -27,10 +27,9 @@ type CardResult = { ok: true; card: CarteraVivaCard } | { ok: false; message: st
 
 /** `1.234,56` → 1234.56; null for anything else. */
 function esNumber(text: string | undefined): number | null {
-    if (text === undefined || !ES_NUMBER.test(text)) {
-        return null;
-    }
-    return Number(text.replaceAll(".", "").replace(",", "."));
+    return text === undefined || !ES_NUMBER.test(text)
+        ? null
+        : Number(text.replaceAll(".", "").replace(",", "."));
 }
 
 function trailingOf(lines: string[]): TraderTrailing | null {
@@ -63,10 +62,9 @@ function parseCard(lines: string[], index: number): CardResult {
         return { ok: false, message: `Cartera Viva card ${ticker} shows no average price` };
     }
     const trailing = trailingOf(lines);
-    if (trailing === null) {
-        return { ok: false, message: `Cartera Viva card ${ticker} shows no known trailing line` };
-    }
-    return { ok: true, card: { ticker, averagePrice, trailing, name: nameOf(lines, tickerAt) } };
+    return trailing === null
+        ? { ok: false, message: `Cartera Viva card ${ticker} shows no known trailing line` }
+        : { ok: true, card: { ticker, averagePrice, trailing, name: nameOf(lines, tickerAt) } };
 }
 
 /** The page checks: the right page, loaded, with its counter. */
@@ -107,11 +105,10 @@ export function parseCarteraViva(envelope: unknown, runId: string): ReadResult<C
             cards.push(card.card);
         }
         const shown = Number(COUNTER.exec(String(data.counter))?.[1]);
-        if (cards.length !== shown) {
-            return unreadable(
-                `Cartera Viva shows ${shown} positions but ${cards.length} cards were read`,
-            );
-        }
-        return { ok: true, value: { cards } };
+        return cards.length === shown
+            ? { ok: true, value: { cards } }
+            : unreadable(
+                  `Cartera Viva shows ${shown} positions but ${cards.length} cards were read`,
+              );
     });
 }

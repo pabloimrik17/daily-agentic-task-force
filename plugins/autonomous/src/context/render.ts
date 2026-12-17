@@ -35,7 +35,7 @@ function quoted(body: string): string {
 }
 
 function comment({ author, body }: AuthoredComment, index: number): string {
-    const by = author === null ? "author unknown" : `by ${author.replace(/\s+/g, " ").trim()}`;
+    const by = author === null ? "author unknown" : `by ${author.replaceAll(/\s+/g, " ").trim()}`;
     return `##### Comment ${index + 1}, ${by}\n\n${quoted(body)}`;
 }
 

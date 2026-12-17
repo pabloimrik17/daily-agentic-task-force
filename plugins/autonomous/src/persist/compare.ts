@@ -16,7 +16,7 @@ export function sameBytes(written: string | null, read: string | null): boolean 
 }
 
 const textOf = (description: string | null) =>
-    (description ?? "").replace(LINK, "$1").match(LETTER_OR_DIGIT)?.join("") ?? "";
+    (description ?? "").replaceAll(LINK, "$1").match(LETTER_OR_DIGIT)?.join("") ?? "";
 
 export function sameText(written: string | null, read: string | null): boolean {
     return textOf(written) === textOf(read);

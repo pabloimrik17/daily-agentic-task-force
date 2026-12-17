@@ -4,7 +4,7 @@
 
 import { stat } from "node:fs/promises";
 
-import { type Exec, execCommand } from "../exec.ts";
+import { execCommand, type Exec } from "../exec.ts";
 import type { Result } from "../result.ts";
 import type { WorkspaceManager, WorkspaceManagerFactory } from "./manager.ts";
 
@@ -16,7 +16,7 @@ interface Prepared {
 }
 
 // The actions that reuse an existing worktree.
-const REUSED_ACTIONS: readonly unknown[] = ["existing", "already_at"];
+const REUSED_ACTIONS: ReadonlySet<unknown> = new Set(["existing", "already_at"]);
 
 // The one JSON object `wt switch --format=json` prints: `path`, and `action`:
 // "created" for a new branch, "existing" when the branch's worktree is elsewhere, and
@@ -37,7 +37,7 @@ function parseSwitch(stdout: string): Result<Prepared> {
     if (typeof path !== "string" || path === "") {
         return { ok: false, error: "wt switch: output has no path" };
     }
-    if (action !== "created" && !REUSED_ACTIONS.includes(action)) {
+    if (action !== "created" && !REUSED_ACTIONS.has(action)) {
         return { ok: false, error: `wt switch: unexpected action ${JSON.stringify(action)}` };
     }
     return { ok: true, value: { path, created: action === "created" } };

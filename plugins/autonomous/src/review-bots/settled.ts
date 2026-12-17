@@ -2,8 +2,8 @@
 // missing.
 
 import type { PullRequestState, ReviewThread } from "../pull-request/port.ts";
-import { type BotStatus, MINUTE_MS, type PullRequestChecks } from "./classify.ts";
-import { type RoundStage, roundReply } from "./identify.ts";
+import { MINUTE_MS, type BotStatus, type PullRequestChecks } from "./classify.ts";
+import { roundReply, type RoundStage } from "./identify.ts";
 
 export interface Settled {
     settled: boolean;

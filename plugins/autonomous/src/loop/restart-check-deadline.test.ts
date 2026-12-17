@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { CLI_TIMEOUT_MS } from "../exec.ts";
 import { RESTART_WAIT_MS, restartLoop, type RestartIo } from "./restart.ts";
 import { NOW, updateResult } from "./test-fixtures.ts";
@@ -37,7 +37,7 @@ function fakeClock() {
 }
 
 function liveLoop(): { dir: string; lock: string } {
-    const dir = tempState();
+    const dir = temporaryState();
     STATES.push(dir);
     const lock = join(dir, "loop.lock");
     writeFileSync(lock, JSON.stringify({ pid: process.pid, startedAt: NOW.toISOString() }));
@@ -55,7 +55,7 @@ describe("restartLoop deadline with a second check", () => {
         const io: RestartIo = {
             state: dir,
             now: clock.now,
-            wait: (ms) => {
+            wait: async (ms) => {
                 clock.advance(ms);
                 if (clock.elapsed() >= endsAt) {
                     rmSync(lock, { force: true });
@@ -67,9 +67,9 @@ describe("restartLoop deadline with a second check", () => {
             signal: () => undefined,
             given: GIVEN,
             // The iteration holds the run lock: the first check is refused at once.
-            updateCheck: () => Promise.resolve(updateResult("skipped")),
+            updateCheck: async () => Promise.resolve(updateResult("skipped")),
             // A slow marketplace fetch: the refresh and the update each use one CLI timeout.
-            recheck: () => {
+            recheck: async () => {
                 clock.advance(2 * CLI_TIMEOUT_MS);
                 return Promise.resolve(updateResult("installed"));
             },

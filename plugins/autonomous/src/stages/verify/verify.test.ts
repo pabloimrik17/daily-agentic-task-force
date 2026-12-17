@@ -1,6 +1,5 @@
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -14,7 +13,7 @@ import {
     resultPath,
     stageSummaryPath,
 } from "../../attempts/state.ts";
-import { tempState } from "../../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../../attempts/test-fixtures.ts";
 import { emptyContext } from "../../context/shared.ts";
 import type { TaskContext } from "../../context/types.ts";
 import { task } from "../../label-triage/test-fixtures.ts";
@@ -29,9 +28,9 @@ import {
     inOrder,
     installHandoff,
     loggingReaders,
-    promptSection as section,
     provideWorkflow,
     repositoryAdding,
+    promptSection as section,
     selectedLaunch,
     temporaryDirectories,
     type WorkflowForm,
@@ -47,12 +46,12 @@ vi.mock("../plugin-skill.ts", async (importOriginal) => {
     const actual = await importOriginal<typeof import("../plugin-skill.ts")>();
     return {
         ...actual,
-        loadPluginSkill: (name: string) => actual.loadPluginSkill(name, skillRoot.value),
+        loadPluginSkill: async (name: string) => actual.loadPluginSkill(name, skillRoot.value),
     };
 });
 
 const SOURCE_SKILL = join(
-    dirname(fileURLToPath(import.meta.url)),
+    import.meta.dirname,
     "..",
     "..",
     "..",
@@ -88,11 +87,11 @@ const TASK = workTask("linear", "DOT-121", ["personal", "AFK", "verify"], {
     description: "Read the blockers GitHub reports.",
 });
 
-const dirs = temporaryDirectories("verify");
+const directories = temporaryDirectories("verify");
 
 afterEach(async () => {
     skillRoot.value = undefined;
-    await dirs.removeAll();
+    await directories.removeAll();
 });
 
 type Forms = Partial<Record<"verify" | "update", WorkflowForm>>;
@@ -103,20 +102,23 @@ function provide(repository: string, forms: Forms): void {
     }
 }
 
-function repository(directory = dirs.make("repo"), files = changeFiles(CHANGE)): string {
-    return repositoryAdding({ directory, origin: dirs.make("origin"), branch: BRANCH }, files);
+function repository(directory = directories.make("repo"), files = changeFiles(CHANGE)): string {
+    return repositoryAdding(
+        { directory, origin: directories.make("origin"), branch: BRANCH },
+        files,
+    );
 }
 
 function stageEnv(
-    repo: string,
+    repository_: string,
     read: StageEnv["readers"],
     overrides: Partial<StageEnv> = {},
 ): StageEnv {
     return {
         tool: "claude",
-        home: installHandoff(dirs.make("home"), HANDOFF_BODY),
+        home: installHandoff(directories.make("home"), HANDOFF_BODY),
         task: TASK,
-        repository: repo,
+        repository: repository_,
         branch: BRANCH,
         readers: read,
         ...overrides,
@@ -131,15 +133,15 @@ interface Setup {
 
 // The prerequisites of a task in a prepared repository, with the calls they made.
 async function prerequisites(setup: Setup = {}) {
-    const repo = repository();
-    provide(repo, setup.forms ?? { verify: "skill", update: "skill" });
+    const repository_ = repository();
+    provide(repository_, setup.forms ?? { verify: "skill", update: "skill" });
     const calls: string[] = [];
     const read = loggingReaders(
         calls,
         setup.pullRequest === undefined ? PULL_REQUEST : setup.pullRequest,
     );
-    const ready = await verifyStage.prerequisites(stageEnv(repo, read, setup.env));
-    return { ready, calls, repository: repo };
+    const ready = await verifyStage.prerequisites(stageEnv(repository_, read, setup.env));
+    return { ready, calls, repository: repository_ };
 }
 
 const reasonOf = (ready: StagePrerequisites) => (ready.ok ? "" : ready.reason);
@@ -220,12 +222,12 @@ describe("The verification stage", () => {
     });
 
     it("Selected verify unit: launches the attempt with opus at high effort", async () => {
-        const root = dirs.make("root");
-        const repo = join(root, "dotfiles");
-        mkdirSync(repo);
-        repository(repo);
-        provide(repo, { verify: "skill", update: "skill" });
-        const state = dirs.track(tempState());
+        const root = directories.make("root");
+        const repository_ = join(root, "dotfiles");
+        mkdirSync(repository_);
+        repository(repository_);
+        provide(repository_, { verify: "skill", update: "skill" });
+        const state = directories.track(temporaryState());
         const calls: string[] = [];
         const specs: SessionSpec[] = [];
         const ctx = selectedLaunch({
@@ -235,8 +237,8 @@ describe("The verification stage", () => {
             autonomy: "AFK",
             root,
             state,
-            home: installHandoff(dirs.make("home"), HANDOFF_BODY),
-            worktree: dirs.make("worktree"),
+            home: installHandoff(directories.make("home"), HANDOFF_BODY),
+            worktree: directories.make("worktree"),
             readers: loggingReaders(calls, PULL_REQUEST),
             specs,
         });
@@ -307,11 +309,11 @@ describe("Verification prerequisites", () => {
 
 describe("The OpenSpec workflows the verification needs", () => {
     it("Repository on OpenSpec 2: finds both workflows as skills, and the prompt names the skills", async () => {
-        const { ready, repository: repo } = await prerequisites({
+        const { ready, repository: repository_ } = await prerequisites({
             forms: { verify: "linked skill", update: "linked skill" },
         });
 
-        expect(readdirSync(join(repo, ".claude"))).toEqual(["skills"]);
+        expect(readdirSync(join(repository_, ".claude"))).toEqual(["skills"]);
         const context = contextOf(ready);
         expect(
             [context[VERIFY_WORKFLOW_KEY], context[UPDATE_WORKFLOW_KEY]],
@@ -326,12 +328,12 @@ describe("The OpenSpec workflows the verification needs", () => {
 
     it("names the command /opsx:verify when the repository has only the command, and prefers the skill when it has both", async () => {
         const command = await prerequisites({ forms: { verify: "command", update: "skill" } });
-        const repo = repository();
-        provide(repo, { verify: "command", update: "command" });
-        provide(repo, { verify: "skill", update: "skill" });
+        const repository_ = repository();
+        provide(repository_, { verify: "command", update: "command" });
+        provide(repository_, { verify: "skill", update: "skill" });
 
         const both = await verifyStage.prerequisites(
-            stageEnv(repo, loggingReaders([], PULL_REQUEST)),
+            stageEnv(repository_, loggingReaders([], PULL_REQUEST)),
         );
 
         expect(contextOf(command.ready)[VERIFY_WORKFLOW_KEY], reasonOf(command.ready)).toBe(
@@ -341,20 +343,20 @@ describe("The OpenSpec workflows the verification needs", () => {
     });
 
     it("Verify workflow missing: fails naming both forms and telling the human to update OpenSpec, and creates no file", async () => {
-        const repo = repository();
-        provide(repo, { update: "skill" });
-        const before = readdirSync(repo, { recursive: true });
+        const repository_ = repository();
+        provide(repository_, { update: "skill" });
+        const before = readdirSync(repository_, { recursive: true });
         const calls: string[] = [];
 
         const ready = await verifyStage.prerequisites(
-            stageEnv(repo, loggingReaders(calls, PULL_REQUEST)),
+            stageEnv(repository_, loggingReaders(calls, PULL_REQUEST)),
         );
 
         expect(ready).toEqual({
             ok: false,
-            reason: `the repository ${repo} provides neither the skill openspec-verify-change (${join(repo, ".claude", "skills", "openspec-verify-change", "SKILL.md")}) nor the command /opsx:verify (${join(repo, ".claude", "commands", "opsx", "verify.md")}): update OpenSpec in that repository`,
+            reason: `the repository ${repository_} provides neither the skill openspec-verify-change (${join(repository_, ".claude", "skills", "openspec-verify-change", "SKILL.md")}) nor the command /opsx:verify (${join(repository_, ".claude", "commands", "opsx", "verify.md")}): update OpenSpec in that repository`,
         });
-        expect(readdirSync(repo, { recursive: true })).toEqual(before);
+        expect(readdirSync(repository_, { recursive: true })).toEqual(before);
         expect(calls).toEqual([]);
     });
 });
@@ -375,7 +377,7 @@ describe("The adversarial review is the running plugin's", () => {
     });
 
     it("Skill file missing: fails naming that path", async () => {
-        skillRoot.value = dirs.make("plugin");
+        skillRoot.value = directories.make("plugin");
 
         const { ready } = await prerequisites();
 

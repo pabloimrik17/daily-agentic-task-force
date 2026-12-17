@@ -74,7 +74,7 @@ describe("buildSelectionPrompt", () => {
 
     it("serializes all candidate fields, including blocks, as JSON", () => {
         const prompt = buildSelectionPrompt(request());
-        const json = prompt.split("Candidates:\n\n")[1]!;
+        const json = prompt.split("Candidates:\n\n", 2)[1]!;
 
         expect(JSON.parse(json)).toEqual([
             {
@@ -120,7 +120,7 @@ describe("buildSelectionPrompt", () => {
                 }),
             ],
         });
-        const shown = JSON.parse(prompt.split("Candidates:\n\n")[1]!) as { labels: string[] }[];
+        const shown = JSON.parse(prompt.split("Candidates:\n\n", 2)[1]!) as { labels: string[] }[];
 
         expect(shown.flatMap((entry) => entry.labels)).not.toContain("bug");
     });

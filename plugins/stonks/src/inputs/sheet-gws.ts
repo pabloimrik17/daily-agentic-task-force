@@ -50,19 +50,21 @@ export function buildArgs(location: SheetLocation): string[] {
     return ["gws", "sheets", "spreadsheets", "values", "get", "--params", JSON.stringify(params)];
 }
 
-const defaultRunner: Runner = (argv) =>
+const defaultRunner: Runner = async (argv) =>
     new Promise((resolve) => {
-        const [command, ...args] = argv;
+        const [command = "", ...args] = argv;
         let stdout = "";
         let stderr = "";
         let settled = false;
         const settle = (result: RunnerResult): void => {
-            if (!settled) {
-                settled = true;
-                resolve(result);
+            if (settled) {
+                return;
             }
+
+            settled = true;
+            resolve(result);
         };
-        const child = spawn(command ?? "", args, {
+        const child = spawn(command, args, {
             stdio: ["ignore", "pipe", "pipe"],
             timeout: GWS_TIMEOUT_MS,
         });
@@ -96,15 +98,14 @@ export async function readSheetValues(
 ): Promise<SheetRead> {
     const result = await runner(buildArgs(location));
     if (result.spawnError !== undefined) {
-        if (result.spawnError.code === "ENOENT") {
-            return fail(
-                "gws-missing",
-                "gws is not on PATH; install the Google Workspace CLI to read the tracking sheet",
-            );
-        }
-        return fail("gws-failed", `gws could not be started: ${result.spawnError.message}`);
+        return result.spawnError.code === "ENOENT"
+            ? fail(
+                  "gws-missing",
+                  "gws is not on PATH; install the Google Workspace CLI to read the tracking sheet",
+              )
+            : fail("gws-failed", `gws could not be started: ${result.spawnError.message}`);
     }
-    const detail = `${result.stderr.replace(KEYRING_LINE, "")}\n${result.stdout}`.trim();
+    const detail = `${result.stderr.replaceAll(KEYRING_LINE, "")}\n${result.stdout}`.trim();
     if (result.code !== 0) {
         if (AUTH_HINT.test(detail)) {
             return fail(
@@ -125,8 +126,7 @@ export async function readSheetValues(
         typeof parsed === "object" && parsed !== null
             ? (parsed as { values?: unknown }).values
             : undefined;
-    if (!Array.isArray(values) || !values.every((row) => Array.isArray(row))) {
-        return fail("gws-bad-output", "gws output has no `values` array of rows");
-    }
-    return { ok: true, values: values as unknown[][] };
+    return Array.isArray(values) && values.every((row) => Array.isArray(row))
+        ? { ok: true, values: values as unknown[][] }
+        : fail("gws-bad-output", "gws output has no `values` array of rows");
 }

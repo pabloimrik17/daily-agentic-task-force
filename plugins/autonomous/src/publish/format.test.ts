@@ -10,7 +10,7 @@ import {
     titleOf,
 } from "./format.ts";
 import { parseMarkers, threadMarker } from "./markers.ts";
-import { outcomeOf, type Published, publicationOf } from "./outcome.ts";
+import { outcomeOf, publicationOf, type Published } from "./outcome.ts";
 import type { RecordEntry } from "./record.ts";
 import { ATTEMPT, doubt, finding } from "./test-fixtures.ts";
 

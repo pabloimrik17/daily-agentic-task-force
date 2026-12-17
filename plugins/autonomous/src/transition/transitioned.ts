@@ -1,17 +1,17 @@
 import { readFile } from "node:fs/promises";
 
-import { type AttemptRecord, holdsTask, isTaskRecord, type TaskRef } from "../attempts/record.ts";
+import { holdsTask, isTaskRecord, type AttemptRecord, type TaskRef } from "../attempts/record.ts";
 import { attemptDir, listRecords, transitionedPath, writeJsonAtomic } from "../attempts/state.ts";
 import type { Result } from "../result.ts";
 import type { StageId } from "../stages/stage.ts";
 import {
-    type Json,
     object,
     optional,
     ParseError,
     rejectUnknownKeys,
     string,
     stringArray,
+    type Json,
 } from "../validate.ts";
 
 export const TRANSITIONED_SCHEMA = "autonomous.transitioned.v1";
@@ -28,7 +28,7 @@ export interface Transitioned {
     by?: TransitionedBy;
 }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 export async function writeTransitioned(
     dir: string,
@@ -40,7 +40,7 @@ export async function writeTransitioned(
         schema: TRANSITIONED_SCHEMA,
         answer: [...answer],
         at: at.toISOString(),
-        ...(by === undefined ? {} : { by }),
+        ...(by !== undefined && { by }),
     };
     await writeJsonAtomic(transitionedPath(dir), written);
 }
@@ -92,7 +92,7 @@ function parseTransitioned(input: unknown): Transitioned {
         schema: TRANSITIONED_SCHEMA,
         answer: stringArray(root, "answer", "$"),
         at: string(root, "at", "$"),
-        ...(by === undefined ? {} : { by }),
+        ...(by !== undefined && { by }),
     };
 }
 

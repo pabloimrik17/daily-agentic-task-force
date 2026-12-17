@@ -76,7 +76,7 @@ const SPEC: SessionSpec = {
 
 function fakeExec(handler: (args: string[]) => ExecResult): Exec & { calls: string[][] } {
     const calls: string[][] = [];
-    const exec = (args: string[]) => {
+    const exec = async (args: string[]) => {
         calls.push(args);
         return Promise.resolve(handler(args));
     };
@@ -359,17 +359,17 @@ describe("aoeManager", () => {
     });
 
     describe("find", () => {
-        const dirs: string[] = [];
+        const directories: string[] = [];
 
         afterEach(async () => {
             await Promise.all(
-                dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })),
+                directories.splice(0).map(async (dir) => rm(dir, { recursive: true, force: true })),
             );
         });
 
         it("matches entries by realpath on both sides and by title", async () => {
             const root = await mkdtemp(join(tmpdir(), "aoe-test-"));
-            dirs.push(root);
+            directories.push(root);
             const real = join(root, "repo");
             await mkdir(real);
             const link = join(root, "link");

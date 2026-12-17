@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { project } from "./project.ts";
 import { NOW } from "./test-fixtures.ts";
 
-const HOUR = 3_600;
+const HOUR = 3600;
 const DAY = 86_400;
 
 // A window of `windowSeconds` that started `elapsedSeconds` before NOW.

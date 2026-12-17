@@ -9,13 +9,13 @@ import {
     array,
     boolean,
     choice,
-    type Json,
     number,
     object,
     optional,
     ParseError,
     string,
     stringArray,
+    type Json,
 } from "../validate.ts";
 import { QA_EVIDENCE_DIR } from "./receipt.ts";
 
@@ -343,7 +343,7 @@ const SCENARIO_READERS: Readers = {
             : undefined,
 };
 
-const NEEDS_EVIDENCE: readonly Verdict[] = ["passed", "flaky", "failed", "pre-existing"];
+const NEEDS_EVIDENCE: ReadonlySet<Verdict> = new Set(["passed", "flaky", "failed", "pre-existing"]);
 
 type ScenarioRule = (scenario: QaScenario, path: string) => string | undefined;
 
@@ -352,7 +352,7 @@ type ScenarioRule = (scenario: QaScenario, path: string) => string | undefined;
 // counts its repeats and proposes a follow-up task. No other verdict carries either mark.
 const FLAKY_RULES: readonly ScenarioRule[] = [
     (scenario, path) =>
-        scenario.verdict === "flaky" && !scenario.evidence.some(({ failing }) => failing === true)
+        scenario.verdict === "flaky" && scenario.evidence.every(({ failing }) => failing !== true)
             ? `${path}.evidence holds no capture of the failing run: a flaky scenario keeps at least one, marked "failing": true`
             : undefined,
     (scenario, path) =>
@@ -368,14 +368,14 @@ const FLAKY_RULES: readonly ScenarioRule[] = [
             ? `${path}.finding.followUp is required for a flaky scenario: name the proposed follow-up task`
             : undefined,
     (scenario, path) =>
-        scenario.verdict !== "flaky" && scenario.repeats !== undefined
-            ? `${path}.repeats is only for a flaky scenario, and this one is ${scenario.verdict}`
-            : undefined,
+        scenario.verdict === "flaky" || scenario.repeats === undefined
+            ? undefined
+            : `${path}.repeats is only for a flaky scenario, and this one is ${scenario.verdict}`,
     (scenario, path) => {
         const marked = scenario.evidence.findIndex(({ failing }) => failing !== undefined);
-        return scenario.verdict !== "flaky" && marked !== -1
-            ? `${path}.evidence[${marked}].failing is only for a flaky scenario's failing run, and this one is ${scenario.verdict}`
-            : undefined;
+        return scenario.verdict === "flaky" || marked === -1
+            ? undefined
+            : `${path}.evidence[${marked}].failing is only for a flaky scenario's failing run, and this one is ${scenario.verdict}`;
     },
 ];
 
@@ -384,7 +384,7 @@ const FLAKY_RULES: readonly ScenarioRule[] = [
 // (spec qa-stage, "Findings split by where they fail").
 const SCENARIO_RULES: readonly ScenarioRule[] = [
     (scenario, path) =>
-        NEEDS_EVIDENCE.includes(scenario.verdict) && scenario.evidence.length === 0
+        NEEDS_EVIDENCE.has(scenario.verdict) && scenario.evidence.length === 0
             ? `${path}.verdict is ${scenario.verdict} with no QA evidence: a verdict without evidence counts as not run`
             : undefined,
     (scenario, path) =>
@@ -401,11 +401,11 @@ const SCENARIO_RULES: readonly ScenarioRule[] = [
             : undefined,
     ...FLAKY_RULES,
     (scenario, path) =>
-        NEEDS_EVIDENCE.includes(scenario.verdict) && scenario.ranOn.length === 0
+        NEEDS_EVIDENCE.has(scenario.verdict) && scenario.ranOn.length === 0
             ? `${path}.ranOn must name each commit a scenario that is ${scenario.verdict} ran on`
             : undefined,
     (scenario, path) =>
-        !NEEDS_EVIDENCE.includes(scenario.verdict) && scenario.ranOn.length > 0
+        !NEEDS_EVIDENCE.has(scenario.verdict) && scenario.ranOn.length > 0
             ? `${path}.ranOn must be empty: a scenario that is ${scenario.verdict} ran on no commit`
             : undefined,
 ];
@@ -517,6 +517,7 @@ const SKIP_READERS: Readers = {
     reason: (parent, path) => choice(parent, "reason", path, SKIP_REASONS),
     justification: (parent, path, faults) =>
         items(parent, "justification", path, (value, at) =>
+            // eslint-disable-next-line @typescript-eslint/no-confusing-void-expression -- items() keeps the value readAs returns; T is only inferred as void
             readAs(
                 value,
                 at,
@@ -581,7 +582,7 @@ function replayFaults(parent: Json, scenarios: readonly QaScenario[]): string[] 
                   "$.replays is required for a replay: name the QA comment it replays and the commit that comment tested",
               ]),
         ...scenarios
-            .filter(({ changedBy }) => (changedBy ?? []).length === 0)
+            .filter(({ changedBy = [] }) => changedBy.length === 0)
             .map(
                 ({ id }) =>
                     `$.scenarios[${id}].changedBy is required for a replayed scenario: name the later commits that changed its behaviour`,

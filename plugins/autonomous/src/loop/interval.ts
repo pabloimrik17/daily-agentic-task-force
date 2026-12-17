@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 
 import type { RunArgs } from "../args.ts";
-import { type ConfigLoad, DEFAULTS_PATH } from "../config.ts";
+import { DEFAULTS_PATH, type ConfigLoad } from "../config.ts";
 import { resolveRunnerSettings } from "../runner-settings.ts";
 import { number, object } from "../validate.ts";
 

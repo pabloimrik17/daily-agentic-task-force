@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { decideGate } from "../checks/gate.ts";
-import { type CheckInputs, runChecks } from "../checks/index.ts";
+import { runChecks, type CheckInputs } from "../checks/index.ts";
 import type { Finding, Report } from "../domain.ts";
 import { withRepeatCounts } from "./counters.ts";
 import { tickerLinks } from "./links.ts";

@@ -30,7 +30,9 @@ afterEach(() => {
 // accepted.
 async function environment(): Promise<{ state: string; env: NodeJS.ProcessEnv }> {
     const state = mkdtempSync(join(tmpdir(), "autonomous-closed-stdout-"));
-    cleanup.push(() => rmSync(state, { recursive: true, force: true }));
+    cleanup.push(() => {
+        rmSync(state, { recursive: true, force: true });
+    });
     const configPath = join(state, "config.json");
     const base = config();
     writeFileSync(

@@ -7,8 +7,8 @@ import {
     renderTriageQuestionsText,
     runTriageQuestions,
     TRIAGE_QUESTIONS_SCHEMA,
-    type TriageQuestionsReport,
     unconfiguredTriageQuestions,
+    type TriageQuestionsReport,
 } from "./questions-mode.ts";
 import { config, task, trackers } from "./test-fixtures.ts";
 import type { Trackers } from "./trackers/tracker.ts";
@@ -31,7 +31,7 @@ function readOnly(inner: Trackers, writes: string[]): Trackers {
     const guard = (source: Source) => {
         const tracker = { ...inner[source] };
         for (const method of WRITES) {
-            tracker[method] = () => {
+            tracker[method] = async () => {
                 writes.push(`${source}:${method}`);
                 return Promise.reject(new Error(`${method} is a write`));
             };
@@ -43,13 +43,13 @@ function readOnly(inner: Trackers, writes: string[]): Trackers {
 
 async function run(
     listings: Parameters<typeof trackers>[1],
-    cfg = config(),
+    config_ = config(),
     options: Parameters<typeof trackers>[2] = {},
 ) {
     const calls: string[] = [];
     const writes: string[] = [];
     const report = await runTriageQuestions(
-        { config: cfg, trackers: readOnly(trackers(calls, listings, options), writes) },
+        { config: config_, trackers: readOnly(trackers(calls, listings, options), writes) },
         NOW,
     );
     return { report, calls, writes };
@@ -167,22 +167,22 @@ describe("runTriageQuestions", () => {
         const { report } = await run({ github: [task("github", "gh-1", ["triage-me"])] });
         expect(report.questions.map((q) => q.id)).toHaveLength(2);
         expect(new Set(report.questions.map((q) => q.id)).size).toBe(2);
-        expect(report.questions.map((q) => q.question.split("\n")[0])).toEqual([
+        expect(report.questions.map((q) => q.question.split("\n", 1)[0])).toEqual([
             'github gh-1 "Task gh-1": which scope label?',
             'github gh-1 "Task gh-1": which autonomy label?',
         ]);
     });
 
     it("asks a group that conflicting rule evidence leaves undecided, with the contract's reason", async () => {
-        const cfg = config();
-        cfg.sources.linear = {
+        const config_ = config();
+        config_.sources.linear = {
             enabled: true,
             scope: "personal",
             aliases: { work: ["nazaries"] },
         };
         const { report } = await run(
             { linear: [task("linear", "DOT-1", ["triage-me", "nazaries", "AFK", "proposal"])] },
-            cfg,
+            config_,
         );
         expect(report.questions).toHaveLength(1);
         expect(report.questions[0]?.question).toContain("invalid under the contract");
@@ -271,12 +271,12 @@ describe("runTriageQuestions of one task", () => {
     async function runTask(
         listings: Parameters<typeof trackers>[1],
         task: { source: Source; id: string } = DOT,
-        cfg = config(),
+        config_ = config(),
     ) {
         const calls: string[] = [];
         const writes: string[] = [];
         const report = await runTriageQuestions(
-            { config: cfg, trackers: readOnly(trackers(calls, listings), writes), task },
+            { config: config_, trackers: readOnly(trackers(calls, listings), writes), task },
             NOW,
         );
         return { report, calls, writes };
@@ -321,14 +321,14 @@ describe("runTriageQuestions of one task", () => {
 
     it("Task of a disabled source: lists no question and reads no source", async () => {
         const base = config();
-        const cfg = {
+        const config_ = {
             ...base,
             sources: { ...base.sources, linear: { enabled: false, scope: "personal" as const } },
         };
         const { report, calls } = await runTask(
             { linear: [task("linear", "DOT-120", ["triage-me", "work", "proposal"])] },
             DOT,
-            cfg,
+            config_,
         );
         expect(report).toMatchObject({ outcome: "advance", marked: 0, questions: [] });
         expect(calls.filter((call) => call.endsWith(":listTasks"))).toEqual([]);

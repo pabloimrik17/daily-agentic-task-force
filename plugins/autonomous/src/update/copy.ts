@@ -4,17 +4,16 @@
 import { realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import type { Result } from "../result.ts";
 import { object, ParseError, string } from "../validate.ts";
 
-export const OWN_COPY_DIR = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+export const OWN_COPY_DIR = resolve(import.meta.dirname, "..", "..");
 
 const ORPHANED_FILE = ".orphaned_at";
 
 export function errorText(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
+    return Error.isError(error) ? error.message : String(error);
 }
 
 export async function readRunningVersion(copyDir: string): Promise<Result<string>> {

@@ -4,7 +4,12 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { reconcileStep } from "../attempts/reconcile.ts";
 import { writeRecord } from "../attempts/state.ts";
-import { fakeSessions, record, resolverOf, tempState } from "../attempts/test-fixtures.ts";
+import {
+    fakeSessions,
+    record,
+    resolverOf,
+    tempState as temporaryState,
+} from "../attempts/test-fixtures.ts";
 import { task, trackers, triageContext } from "../label-triage/test-fixtures.ts";
 import type { RunContext } from "../runner.ts";
 import { taskLoopEnd } from "./task-loop-end.ts";
@@ -35,7 +40,7 @@ function context(dir: string): RunContext {
 
 describe("A15: the stop line of an attempt retained in an earlier iteration", () => {
     it("names the reason the record keeps (design D3: needs you: <attempt> retained: <reason>)", async () => {
-        state = tempState();
+        state = temporaryState();
         await writeRecord(
             state,
             record({

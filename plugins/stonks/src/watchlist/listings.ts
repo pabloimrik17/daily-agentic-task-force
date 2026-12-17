@@ -15,11 +15,11 @@ interface LearntListing {
 /** Keyed by normalised ticker. */
 export type Listings = Record<string, LearntListing>;
 
-const US_PRIMARY_EXCHANGES = ["NYSE", "NasdaqGS", "NasdaqGM", "NasdaqCM"];
+const US_PRIMARY_EXCHANGES = new Set(["NYSE", "NasdaqGS", "NasdaqGM", "NasdaqCM"]);
 
 /** A Nasdaq slug carries no tier (design D9), so a bare `Nasdaq` also counts as US primary. */
 export function isUsPrimary(exchange: string): boolean {
-    return exchange === "Nasdaq" || US_PRIMARY_EXCHANGES.includes(exchange);
+    return exchange === "Nasdaq" || US_PRIMARY_EXCHANGES.has(exchange);
 }
 
 export function parseListings(text: string): { listings: Listings; warning: string | null } {

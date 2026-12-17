@@ -25,7 +25,7 @@ const RESULT_SUFFIX = "-search-result";
  * shown, as `{ label, symbol, target }`, where `target` is the element a
  * selection clicks. A listing carries its company's name.
  */
-const ROWS = String.raw`var rows = [];
+const ROWS = `var rows = [];
     var results = document.querySelectorAll('[data-cy-id$="${RESULT_SUFFIX}"]');
     for (var r = 0; r < results.length; r++) {
         if (!visible(results[r])) {
@@ -44,7 +44,7 @@ const ROWS = String.raw`var rows = [];
     }`;
 
 /** Defines `searchBox()`: the Add stock search box, outside header and navigation. */
-const SEARCH_BOX = String.raw`var searchBox = function () {
+const SEARCH_BOX = `var searchBox = function () {
         var inputs = document.querySelectorAll("input[type=search]");
         for (var i = 0; i < inputs.length; i++) {
             if (!inputs[i].closest("header, nav")) {
@@ -64,7 +64,7 @@ export function repositionAddPanelAction(runId: string): string {
     return envelope(
         "reposition-add-panel",
         runId,
-        String.raw`(function () {
+        `(function () {
     ${SEARCH_BOX}
     var input = searchBox();
     if (input === null) {
@@ -115,7 +115,7 @@ export function dropdownCollector(runId: string): string {
     return envelope(
         "dropdown",
         runId,
-        String.raw`(function () {
+        `(function () {
     ${ROWS}
     return {
         rows: rows.map(function (row, index) {
@@ -150,7 +150,7 @@ export function clickRowAction(runId: string, index: number, listing: string): s
     return envelope(
         "click-row",
         runId,
-        String.raw`(function () {
+        `(function () {
     ${ROWS}
     ${LISTING_OF}
     var row = rows[${JSON.stringify(index)}];

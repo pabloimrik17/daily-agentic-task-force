@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { pullRequestChecks } from "../../review-bots/classify.ts";
-import { ALL_PASSED, CONFIG, HEAD, comment, thread } from "../../review-bots/test-fixtures.ts";
+import { ALL_PASSED, comment, CONFIG, HEAD, thread } from "../../review-bots/test-fixtures.ts";
 import { buildWrapUpReport } from "../../review-bots/wrap-up-report.ts";
 import { wrapUpReportLines } from "./report.ts";
 

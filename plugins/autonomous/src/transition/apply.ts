@@ -4,7 +4,7 @@
 
 import type { TaskRef } from "../attempts/record.ts";
 import type { AutonomousConfig } from "../config.ts";
-import { type AutonomyLabel, isAutonomyLabel } from "../label-contract/contract.ts";
+import { isAutonomyLabel, type AutonomyLabel } from "../label-contract/contract.ts";
 import type { Tracker, TrackerResult } from "../label-triage/trackers/tracker.ts";
 import { labelCheckFor, missingLabelDetail, READ_BACK_MISMATCH } from "../label-triage/write.ts";
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
@@ -29,7 +29,11 @@ export interface Applying {
 }
 
 // `notes`: what an applied transition left undone, such as a pull request it did not mark ready.
-export type Settlement = { status: AnswerStatus; detail: string; notes?: string[] };
+export interface Settlement {
+    status: AnswerStatus;
+    detail: string;
+    notes?: string[];
+}
 
 interface Moving {
     tracker: Tracker;
@@ -45,13 +49,12 @@ interface Moving {
     notes: string[];
 }
 
-type Phase = (moving: Moving) => Promise<string | null>;
-
 const NOTHING_REMOVED = "; nothing was removed";
 
 export const list = (labels: readonly string[]) => `[${labels.join(", ")}]`;
 
 export async function applyTransition(applying: Applying): Promise<Settlement> {
+    type Phase = (moving: Moving) => Promise<string | null>;
     const moving = plan(applying);
     const phases: Phase[] = [checkLabels, markPhase, addPhase, removePhase];
     for (const phase of phases) {
@@ -177,7 +180,7 @@ async function readBack(moving: Moving, removed: readonly string[]): Promise<str
     const { before, added, wait } = moving;
     const expected = new Set([...before, ...added].filter((label) => !removed.includes(label)));
     const read = await readUntil(
-        () => readLabels(moving),
+        async () => readLabels(moving),
         (labels) => sameLabels(labels, expected),
         wait,
     );
@@ -195,7 +198,7 @@ async function readBack(moving: Moving, removed: readonly string[]): Promise<str
 
 function sameLabels(labels: readonly string[], expected: ReadonlySet<string>): boolean {
     const found = new Set(labels);
-    return found.size === expected.size && [...expected].every((label) => found.has(label));
+    return found.size === expected.size && expected.isSubsetOf(found);
 }
 
 function appliedDetail({ ref, added, removed, notes }: Moving): string {

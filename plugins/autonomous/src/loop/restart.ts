@@ -99,7 +99,7 @@ function send(pid: number, io: RestartIo): number | undefined {
         io.signal(pid);
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
-            const message = error instanceof Error ? error.message : String(error);
+            const message = Error.isError(error) ? error.message : String(error);
             return failed(io, `cannot restart the loop (pid ${pid}): ${message}`);
         }
     }
@@ -222,10 +222,9 @@ async function startAfterStop(
         return startPrevious(check, flags, io);
     }
     const again = await checkAgain(io);
-    if (again !== null && waitsForYou(again)) {
-        return startPrevious(check, flags, io);
-    }
-    return startFrom(again ?? check, flags, io);
+    return again !== null && waitsForYou(again)
+        ? startPrevious(check, flags, io)
+        : startFrom(again ?? check, flags, io);
 }
 
 async function restartOwner(pid: number, io: RestartIo): Promise<number> {
@@ -243,11 +242,14 @@ async function restartOwner(pid: number, io: RestartIo): Promise<number> {
 export async function restartLoop(io: RestartIo): Promise<number> {
     const lock = await readLoopLock(io.state);
     switch (lock.kind) {
-        case "alive":
+        case "alive": {
             return restartOwner(lock.pid, io);
-        case "ownerless":
+        }
+        case "ownerless": {
             return ownerless(io);
-        default:
+        }
+        default: {
             return notRunning(io);
+        }
     }
 }

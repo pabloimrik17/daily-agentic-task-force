@@ -28,10 +28,9 @@ export function resolveStateDir(env: Record<string, string | undefined>): string
         return override;
     }
     const xdg = env.XDG_STATE_HOME;
-    if (xdg !== undefined && xdg !== "") {
-        return join(xdg, "stonks");
-    }
-    return join(env.HOME ?? homedir(), ".local", "state", "stonks");
+    return xdg === undefined || xdg === ""
+        ? join(env.HOME ?? homedir(), ".local", "state", "stonks")
+        : join(xdg, "stonks");
 }
 
 export const activePath = (stateDir: string): string => join(stateDir, "active.json");
@@ -80,7 +79,7 @@ export function writePrivate(path: string, text: string): void {
 function compactUtc(now: Date): string {
     return now
         .toISOString()
-        .replace(/[-:]/g, "")
+        .replaceAll(/[-:]/g, "")
         .replace(/\.\d+Z$/, "Z");
 }
 
@@ -124,10 +123,9 @@ export function readActiveRun(options: { stateDir: string; now: Date }): ActiveR
         return null;
     }
     const started = Date.parse(startedAt);
-    if (Number.isNaN(started) || options.now.getTime() - started > RUN_EXPIRY_MS) {
-        return null;
-    }
-    return { runId, startedAt, mode };
+    return Number.isNaN(started) || options.now.getTime() - started > RUN_EXPIRY_MS
+        ? null
+        : { runId, startedAt, mode };
 }
 
 export function endRun(stateDir: string): void {

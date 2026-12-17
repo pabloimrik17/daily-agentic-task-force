@@ -102,6 +102,14 @@ jobs:
             - name: 🔍 Lint
               run: bun run lint:eslint
 
+            # lint:eslint lowers the recorded counts of fixed hits; the branch must commit them.
+            - name: 🔍 Recorded ESLint counts committed
+              run: |
+                  git diff --exit-code -- '*eslint-suppressions.json' || {
+                      echo "::error::Lint lowered recorded counts that this branch does not commit: run bun run lint:eslint and commit eslint-suppressions.json."
+                      exit 1
+                  }
+
             # Type-aware ESLint rules and vitest do not report type errors.
             - name: 🔍 Type check
               run: bun run typecheck

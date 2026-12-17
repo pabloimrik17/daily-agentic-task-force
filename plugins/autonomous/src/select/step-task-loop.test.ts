@@ -23,8 +23,8 @@ import {
     readyToMergeState,
     selectContext,
     selectWorkspace,
-    type SelectWorkspace,
     workTask,
+    type SelectWorkspace,
 } from "./test-fixtures.ts";
 import type { SelectData, StageName, WorkTask } from "./types.ts";
 
@@ -81,7 +81,7 @@ async function taskLoop(
     return dir;
 }
 
-function run(tasks: WorkTask[], args: Parameters<typeof selectContext>[0]["args"] = {}) {
+async function run(tasks: WorkTask[], args: Parameters<typeof selectContext>[0]["args"] = {}) {
     const calls: string[] = [];
     return selectStep.run(
         selectContext({ workspace, calls, readers: [locatedReader("linear", tasks, calls)], args }),

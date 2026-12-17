@@ -9,7 +9,7 @@ import type { Settled } from "../../review-bots/settled.ts";
 import type { ExternalReviewConfig } from "../../review-bots/types.ts";
 import type { PullRequests } from "../../pull-request/port.ts";
 import type { Result } from "../../result.ts";
-import { type Check, contextValue, requiredPullRequest } from "../openspec-stage.ts";
+import { contextValue, requiredPullRequest, type Check } from "../openspec-stage.ts";
 import type { ReadResult, StageContext, StageEnv } from "../stage.ts";
 
 export const EXTERNAL_REVIEW_KEY = "externalReview";

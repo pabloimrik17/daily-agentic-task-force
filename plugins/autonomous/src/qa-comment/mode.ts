@@ -25,8 +25,8 @@ import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
 import { stageFor } from "../stages/registry.ts";
 import type { StageId } from "../stages/stage.ts";
-import { destinationOf, type QaAttachment, qaAttachments, qaCommentBody } from "./format.ts";
-import { checkLimits, IMAGE_LIMIT_BYTES, type LimitFile, videoLimitFor } from "./limits.ts";
+import { destinationOf, qaAttachments, qaCommentBody, type QaAttachment } from "./format.ts";
+import { checkLimits, IMAGE_LIMIT_BYTES, videoLimitFor, type LimitFile } from "./limits.ts";
 import { parseQaMarker } from "./marker.ts";
 import {
     QA_EVIDENCE_DIR,
@@ -36,11 +36,11 @@ import {
     readQaReceipt,
     writeQaReceipt,
 } from "./receipt.ts";
-import { type QaEvidence, type QaRecord, parseQaRecord } from "./record.ts";
+import { parseQaRecord, type QaEvidence, type QaRecord } from "./record.ts";
 import { blankQaComment, type QaCommentReport } from "./report.ts";
 
 // The stages whose attempts publish a QA comment: a QA's, and a wrap-up's replay.
-const QA_STAGES: readonly StageId[] = ["qa", "wrap-up"];
+const QA_STAGES: ReadonlySet<StageId> = new Set(["qa", "wrap-up"]);
 
 const BODY_FILE = "qa-comment.md";
 
@@ -76,7 +76,7 @@ interface Publishing extends Ready {
     report: QaCommentReport;
 }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 const refused = (...reasons: string[]): { ok: false; reasons: string[] } => ({
     ok: false,
@@ -85,13 +85,13 @@ const refused = (...reasons: string[]): { ok: false; reasons: string[] } => ({
 
 export async function runQaComment(
     attempt: AttemptId,
-    deps: QaCommentDeps,
+    dependencies: QaCommentDeps,
     startedAt: Date,
 ): Promise<QaCommentReport> {
     const report = blankQaComment(attempt, startedAt);
-    const checked = await check(attempt, deps, report);
+    const checked = await check(attempt, dependencies, report);
     const failures = checked.ok
-        ? await publishLocked({ ...checked.value, deps, report })
+        ? await publishLocked({ ...checked.value, deps: dependencies, report })
         : checked.reasons;
     if (failures.length > 0) {
         report.reasons.push(...failures);
@@ -104,16 +104,16 @@ export async function runQaComment(
 // The branch must be pushed because the comment names the commit tested.
 async function check(
     attempt: AttemptId,
-    deps: QaCommentDeps,
+    dependencies: QaCommentDeps,
     report: QaCommentReport,
 ): Promise<Checked<Ready>> {
-    const found = await readOpenAttempt(deps.state, attempt, deps.config);
+    const found = await readOpenAttempt(dependencies.state, attempt, dependencies.config);
     if (!found.ok) {
         return refused(found.error);
     }
     const { record, dir } = found.value;
     report.task = { ...record.task };
-    if (!QA_STAGES.includes(record.stage)) {
+    if (!QA_STAGES.has(record.stage)) {
         return refused(
             `attempt ${attempt} belongs to the ${record.stage} stage; QA comment mode publishes qa and wrap-up attempts only`,
         );
@@ -123,8 +123,8 @@ async function check(
         return read;
     }
     report.commit = read.value.qa.commit;
-    const port = deps.pullRequests(record.workspace.path);
-    const open = await openPullRequest(port, record, deps.git, report);
+    const port = dependencies.pullRequests(record.workspace.path);
+    const open = await openPullRequest(port, record, dependencies.git, report);
     return open.ok
         ? { ok: true, value: { record, dir, ...read.value, port, pullRequest: open.value } }
         : open;
@@ -313,7 +313,7 @@ async function videoLimit(
     { port, report }: Publishing,
     attachments: readonly QaAttachment[],
 ): Promise<Result<number>> {
-    if (!attachments.some(({ kind }) => kind === "video")) {
+    if (attachments.every(({ kind }) => kind !== "video")) {
         return { ok: true, value: IMAGE_LIMIT_BYTES };
     }
     const owner = await port.ownerPlan();
@@ -360,7 +360,7 @@ async function confirm(publishing: Publishing): Promise<string[]> {
                 parseQaMarker(body)?.digest === digest,
         );
     const back = await readUntil(
-        () => port.commentRecords(pullRequest.number),
+        async () => port.commentRecords(pullRequest.number),
         (comments) => isCurrent(comments) !== undefined,
         deps.wait,
     );
@@ -408,7 +408,7 @@ function missingAttachments(publishing: Publishing, body: string): string[] {
                 `the QA comment read back still references ${path} instead of an uploaded asset, so the evidence of scenario ${scenario} is missing`,
         );
     }
-    const assets = new Set(body.match(ASSET) ?? []).size;
+    const assets = new Set(body.match(ASSET)).size;
     if (assets >= expected.length) {
         return [];
     }

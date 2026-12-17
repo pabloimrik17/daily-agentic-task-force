@@ -103,12 +103,12 @@ function renderExcluded(excluded: readonly Excluded[]): string[] {
 }
 
 // The exclusions whose detail follows the task's title in the report.
-const NAMED_DETAIL: readonly Exclusion[] = [
+const NAMED_DETAIL: ReadonlySet<Exclusion> = new Set([
     "merged",
     "task-loop",
     "waiting-for-replies",
     "waiting-for-review",
-];
+]);
 
 // What follows a task's title: the wait of external review, when an asked-later wait ends, how a
 // merged task was or was not finished, or the task loop that follows it.
@@ -116,7 +116,7 @@ function explanation(task: Excluded): string {
     if (task.until !== undefined) {
         return ` → waits until ${timeFormatter()(new Date(task.until))}`;
     }
-    return NAMED_DETAIL.includes(task.reason) && task.detail !== null
+    return NAMED_DETAIL.has(task.reason) && task.detail !== null
         ? ` → ${task.detail}`
         : waitLine(task);
 }

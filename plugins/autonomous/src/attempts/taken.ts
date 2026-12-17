@@ -22,7 +22,7 @@ async function confirmed(
         return { ok: false, error: write.error, labels: null };
     }
     const read = await readUntil(
-        () => tracker.readTask(id),
+        async () => tracker.readTask(id),
         (task) => contradicts(task.labels) === null,
     );
     if (!read.ok) {

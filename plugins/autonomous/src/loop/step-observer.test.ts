@@ -4,25 +4,25 @@ import { writeFile } from "node:fs/promises";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { attemptDir, listRecords, recordPath, writeRecord } from "../attempts/state.ts";
-import { record, tempState } from "../attempts/test-fixtures.ts";
+import { record, tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import type { AttemptRecord, AttemptState } from "../attempts/record.ts";
 import { trackers, triageContext } from "../label-triage/test-fixtures.ts";
 import type { RunArgs } from "../args.ts";
-import { type RunContext, runSteps, type Step, type StepOutcome } from "../runner.ts";
+import { runSteps, type RunContext, type Step, type StepOutcome } from "../runner.ts";
 import type { SelectData } from "../select/types.ts";
 import { stageFor } from "../stages/registry.ts";
 import {
-    type ObservedOutcome,
     observeSteps,
+    stepFact,
+    type ObservedOutcome,
     type StepFact,
     type StepObserver,
-    stepFact,
 } from "./step-observer.ts";
 
 let state: string;
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
 });
 
 afterEach(() => {
@@ -79,11 +79,11 @@ type Event =
 
 function recorder(events: unknown[]): StepObserver {
     return {
-        started(step, fact) {
+        async started(step, fact) {
             events.push({ at: "started", step, fact } satisfies Event);
             return Promise.resolve();
         },
-        ended(step, outcome, ms) {
+        async ended(step, outcome, ms) {
             events.push({ at: "ended", step, outcome, ms } satisfies Event);
             return Promise.resolve();
         },
@@ -102,7 +102,7 @@ describe("observeSteps", () => {
         const time = clock();
         const step: Step = {
             id: "capacity",
-            run() {
+            async run() {
                 events.push("ran");
                 time.advance(7400);
                 return Promise.resolve(stepResult("capacity", "wait"));
@@ -119,10 +119,10 @@ describe("observeSteps", () => {
     });
 
     it("keeps the id, the render and the other fields of the step", () => {
-        const answer = () => Promise.resolve([]);
+        const answer = async () => Promise.resolve([]);
         const step: Step = {
             id: "label-triage",
-            run: () => Promise.resolve(stepResult("label-triage")),
+            run: async () => Promise.resolve(stepResult("label-triage")),
             render: () => "rendered",
             answer,
         };
@@ -138,7 +138,7 @@ describe("observeSteps", () => {
         const failure = new Error("boom");
         const step: Step = {
             id: "quota-gate",
-            run() {
+            async run() {
                 time.advance(300);
                 return Promise.reject(failure);
             },
@@ -156,7 +156,7 @@ describe("observeSteps", () => {
         const events: unknown[] = [];
         const make = (id: string, outcome: StepOutcome): Step => ({
             id,
-            run: () => Promise.resolve(stepResult(id, outcome)),
+            run: async () => Promise.resolve(stepResult(id, outcome)),
             render: () => id,
         });
         const steps = [make("one", "advance"), make("two", "wait"), make("three", "advance")];
@@ -174,7 +174,7 @@ describe("observeSteps", () => {
         await given("DOT-1", ["started"]);
         const step: Step = {
             id: "reconcile",
-            run: () => Promise.resolve(stepResult("reconcile")),
+            run: async () => Promise.resolve(stepResult("reconcile")),
             render: () => "",
         };
         const [observed] = observeSteps([step], recorder(events), clock().now);
@@ -207,7 +207,7 @@ describe("stepFact", () => {
         await given("DOT-1", ["pending", "created"]);
         expect((await stepFact("reconcile", contextOf()))?.text).toBe("2 open attempts");
         rmSync(state, { recursive: true, force: true });
-        state = tempState();
+        state = temporaryState();
         expect((await stepFact("reconcile", contextOf()))?.text).toBe("0 open attempts");
     });
 

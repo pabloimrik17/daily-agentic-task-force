@@ -17,13 +17,13 @@ const GITLINK = "160000,1111111111111111111111111111111111111111,vendor/lib";
 describe("the lagging stage label with diff.ignoreSubmodules=all configured", () => {
     const directories = temporaryDirectories("lagging-er-f5");
 
-    afterEach(() => directories.removeAll());
+    afterEach(async () => directories.removeAll());
 
     function environment(repository: string) {
         const base = stageEnv();
         const pullRequests = {
-            defaultBranch: () => Promise.resolve({ ok: true, value: "main" }),
-            findAny: () => Promise.resolve({ ok: true, value: null }),
+            defaultBranch: async () => Promise.resolve({ ok: true, value: "main" }),
+            findAny: async () => Promise.resolve({ ok: true, value: null }),
         } as unknown as PullRequests;
         return stageEnv({
             repository,

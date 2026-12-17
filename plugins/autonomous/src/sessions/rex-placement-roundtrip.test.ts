@@ -10,7 +10,7 @@ import { rexManager } from "./rex.ts";
 const BLOCK = "block:01a246da-cfd9-77cc-a0b4-d98242775d10";
 const RUNNING = {
     last_exit: null,
-    foreground: { pid: 28403, name: "claude", path: "~/.local/bin/claude" },
+    foreground: { pid: 28_403, name: "claude", path: "~/.local/bin/claude" },
     home: "~",
 };
 
@@ -18,7 +18,7 @@ function rexServer(): Exec & { methods: string[] } {
     const sessions: { session_id: string; label: string }[] = [];
     const methods: string[] = [];
     const json = (value: unknown): ExecResult => ({ ok: true, stdout: JSON.stringify(value) });
-    const exec = (args: string[]) => {
+    const exec = async (args: string[]) => {
         const command = args.slice(3, 6).join(" ");
         if (command === "ls --json") {
             return Promise.resolve(json({ sessions }));
@@ -36,10 +36,9 @@ function rexServer(): Exec & { methods: string[] } {
             methods.push("session.new_window");
             return Promise.resolve(json({ block_ids: [BLOCK] }));
         }
-        if (args.at(-1) === "process") {
-            return Promise.resolve(json(RUNNING));
-        }
-        return Promise.resolve<ExecResult>({ ok: true, stdout: "" });
+        return args.at(-1) === "process"
+            ? Promise.resolve(json(RUNNING))
+            : Promise.resolve<ExecResult>({ ok: true, stdout: "" });
     };
     return Object.assign(exec, { methods });
 }

@@ -6,14 +6,14 @@
 // source keeps writing. The marks follow the same path; a removal of `triage-me`
 // that fails stops nothing.
 
-import { type TaskKey, taskKey } from "../attempts/record.ts";
+import { taskKey, type TaskKey } from "../attempts/record.ts";
 import type { AutonomousConfig, Source } from "../config.ts";
-import { type Group, TRIAGE_LABEL } from "../label-contract/contract.ts";
+import { TRIAGE_LABEL, type Group } from "../label-contract/contract.ts";
 import { isCompleteLabelSet, isMarked } from "../label-contract/detect.ts";
 import { READ_BACK_TRIES, readUntil } from "../read-back.ts";
 import { followStage } from "../state-mapping/follow.ts";
 import type { Derivation } from "./rules.ts";
-import type { Tracker, TrackerResult, TrackerTask, Trackers } from "./trackers/tracker.ts";
+import type { Tracker, TrackerResult, Trackers, TrackerTask } from "./trackers/tracker.ts";
 
 type RecordStatus = "applied" | "proposed" | "asked" | "failed";
 
@@ -187,7 +187,7 @@ function inWriteOrder(derivations: readonly Derivation[]): Derivation[] {
 const UNCHECKED: TrackerResult<LabelCheck> = { ok: true, value: () => true };
 
 // Labels are listed only for a source with something to add; a removal needs no listing.
-function checkFor(tracker: Tracker, plan: SourcePlan): Promise<TrackerResult<LabelCheck>> {
+async function checkFor(tracker: Tracker, plan: SourcePlan): Promise<TrackerResult<LabelCheck>> {
     return plan.derivations.length + plan.toMark.length === 0
         ? Promise.resolve(UNCHECKED)
         : labelCheckFor(tracker);
@@ -268,10 +268,7 @@ async function writeChecked(
         return { ok: false, error: check.error, after: null };
     }
     const missing = missingDetailOf(check.value, target);
-    if (missing !== null) {
-        return { ok: false, missing };
-    }
-    return writeOne(tracker, target, before);
+    return missing === null ? writeOne(tracker, target, before) : { ok: false, missing };
 }
 
 function missingDetailOf(check: LabelCheck, target: WriteTarget): string | null {
@@ -454,7 +451,7 @@ async function removeMark(
         return markRecord(task, "failed", `${removed.error} (labels [${before.join(", ")}])`);
     }
     const read = await readUntil(
-        () => tracker.readTask(task.id),
+        async () => tracker.readTask(task.id),
         (found) => !isMarked(found.labels),
     );
     if (!read.ok) {
@@ -487,7 +484,7 @@ async function writeOne(
     }
     const expected = [...before, ...derivation.labels];
     const read = await readUntil(
-        () => tracker.readTask(derivation.taskId),
+        async () => tracker.readTask(derivation.taskId),
         (task) => hasAll(task.labels, expected),
     );
     if (!read.ok) {

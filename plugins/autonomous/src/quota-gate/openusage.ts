@@ -1,5 +1,5 @@
 import { CLI_TIMEOUT_MS, execCommand, type Exec } from "../exec.ts";
-import { type OpenUsageLimits, type OpenUsageProvider, parseLimits } from "./parse.ts";
+import { parseLimits, type OpenUsageLimits, type OpenUsageProvider } from "./parse.ts";
 import type { QuotaAccount, QuotaSource } from "./source.ts";
 
 export type OpenUsageExec = Exec;

@@ -121,10 +121,7 @@ export function parseTaskRef(value: string): TaskRef | null {
     }
     const source = value.slice(0, colon);
     const id = value.slice(colon + 1);
-    if (!isSource(source) || id === "") {
-        return null;
-    }
-    return { source, id };
+    return !isSource(source) || id === "" ? null : { source, id };
 }
 
 // `<source>:<task>:<stage>:<n>`; null when the value is a task reference or malformed.

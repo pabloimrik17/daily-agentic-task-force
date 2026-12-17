@@ -14,16 +14,16 @@ const TIERS: ReviewConfig["tiers"] = {
 };
 
 const directories = temporaryDirectories("review-measure");
-let repo: string;
+let repository: string;
 
-const git: Exec = (args) => isolatedGit(["-C", repo, ...args]);
+const git: Exec = async (args) => isolatedGit(["-C", repository, ...args]);
 
 const lines = (count: number, tag = "line") =>
     Array.from({ length: count }, (_, n) => `${tag} ${n}\n`).join("");
 
 function put(path: string, content: string | Buffer): void {
-    mkdirSync(dirname(join(repo, path)), { recursive: true });
-    writeFileSync(join(repo, path), content);
+    mkdirSync(dirname(join(repository, path)), { recursive: true });
+    writeFileSync(join(repository, path), content);
 }
 
 // Commits `files` on `main`, then `change` on a branch, and measures the branch's diff.
@@ -34,18 +34,18 @@ async function measureChange(
     for (const [path, content] of Object.entries(files)) {
         put(path, content);
     }
-    gitSync(["-C", repo, "add", "-A"]);
-    gitSync(["-C", repo, "commit", "-q", "-m", "base"]);
-    gitSync(["-C", repo, "checkout", "-q", "-b", "work"]);
+    gitSync(["-C", repository, "add", "-A"]);
+    gitSync(["-C", repository, "commit", "-q", "-m", "base"]);
+    gitSync(["-C", repository, "checkout", "-q", "-b", "work"]);
     change();
-    gitSync(["-C", repo, "add", "-A"]);
-    gitSync(["-C", repo, "commit", "-q", "-m", "work"]);
+    gitSync(["-C", repository, "add", "-A"]);
+    gitSync(["-C", repository, "commit", "-q", "-m", "work"]);
     return measureDiff(git, "main", "HEAD");
 }
 
 beforeEach(() => {
-    repo = directories.make("repo");
-    gitSync(["-C", repo, "init", "-q", "-b", "main"]);
+    repository = directories.make("repo");
+    gitSync(["-C", repository, "init", "-q", "-b", "main"]);
 });
 
 afterEach(async () => {
@@ -118,8 +118,8 @@ describe("measureDiff", () => {
     it("counts a renamed file once, by its changed lines", async () => {
         const measure = await measureChange(
             () => {
-                mkdirSync(join(repo, "src"));
-                gitSync(["-C", repo, "mv", "old name.ts", "src/new name.ts"]);
+                mkdirSync(join(repository, "src"));
+                gitSync(["-C", repository, "mv", "old name.ts", "src/new name.ts"]);
                 put("src/new name.ts", `${lines(30)}added\n`);
                 put("other.ts", lines(2));
             },
@@ -132,7 +132,7 @@ describe("measureDiff", () => {
     it("counts a renamed lockfile as left out, by its new name", async () => {
         const measure = await measureChange(
             () => {
-                gitSync(["-C", repo, "mv", "deps.txt", "bun.lock"]);
+                gitSync(["-C", repository, "mv", "deps.txt", "bun.lock"]);
             },
             { "deps.txt": lines(30) },
         );
@@ -195,7 +195,7 @@ describe("chooseTier", () => {
     });
 
     it.each([undefined, "", "   "])("refuses a raise with the reason %j", (reason) => {
-        const choice = chooseTier("S", { tier: "M", ...(reason === undefined ? {} : { reason }) });
+        const choice = chooseTier("S", { tier: "M", ...(reason !== undefined && { reason }) });
 
         expect(choice).toEqual({
             ok: false,

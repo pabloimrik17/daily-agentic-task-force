@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import type {
+    ActiveOrder,
     CheckId,
     Entry,
     Estado,
-    IbkrRead,
     Finding,
+    IbkrRead,
     Position,
-    ActiveOrder,
 } from "../domain.ts";
 import { finding } from "./findings.ts";
 import { decideGate } from "./gate.ts";

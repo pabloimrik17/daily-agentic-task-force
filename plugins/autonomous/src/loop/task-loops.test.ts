@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { writeLoopArgs } from "./files.ts";
 import { DEAD, NOW } from "./test-fixtures.ts";
 import { inTaskLoop, liveTaskLoops, loopDir, taskLoopDir, taskLoopKey } from "./task-loops.ts";
@@ -16,7 +16,7 @@ afterAll(() => {
 });
 
 function state(): string {
-    const dir = tempState();
+    const dir = temporaryState();
     STATES.push(dir);
     return dir;
 }

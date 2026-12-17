@@ -6,7 +6,10 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import type { CloseAs } from "../args.ts";
 import { attemptId } from "../attempts/record.ts";
 import { attemptDir, writeRecord } from "../attempts/state.ts";
-import { record as startedAttempt, tempState } from "../attempts/test-fixtures.ts";
+import {
+    record as startedAttempt,
+    tempState as temporaryState,
+} from "../attempts/test-fixtures.ts";
 import type { Source } from "../config.ts";
 import { config, task, trackers } from "../label-triage/test-fixtures.ts";
 import type { Tracker, TrackerResult, Trackers } from "../label-triage/trackers/tracker.ts";
@@ -14,10 +17,10 @@ import { exitCodeFor } from "../report.ts";
 import type { StageId } from "../stages/stage.ts";
 import { runClose } from "./close.ts";
 import {
-    type CloseRequest,
     renderCloseJson,
     renderCloseText,
     unconfiguredClose,
+    type CloseRequest,
 } from "./report.ts";
 
 const STARTED = new Date("2026-12-05T10:00:00.000Z");
@@ -78,7 +81,11 @@ function fakeTask(source: Source, script: TaskScript = {}): FakeTask {
         closed: script.closed ?? false,
         closedAs: null as "done" | "cancelled" | null,
     };
-    const act = <T>(method: Method, call: string, work: () => T): Promise<TrackerResult<T>> => {
+    const act = async <T>(
+        method: Method,
+        call: string,
+        work: () => T,
+    ): Promise<TrackerResult<T>> => {
         calls.push(call);
         const count = (counts.get(method) ?? 0) + 1;
         counts.set(method, count);
@@ -99,23 +106,24 @@ function fakeTask(source: Source, script: TaskScript = {}): FakeTask {
     };
     const tracker: Tracker = {
         ...trackers([], {})[source],
-        readTask: (id) =>
+        readTask: async (id) =>
             act("readTask", `readTask ${id}`, () =>
                 task(source, id, [...stored.labels], {
                     title: "Drop the flag",
                     closed: stored.closed,
                 }),
             ),
-        readComments: (id) => act("readComments", `readComments ${id}`, () => [...stored.comments]),
-        addComment: (id, file) =>
+        readComments: async (id) =>
+            act("readComments", `readComments ${id}`, () => [...stored.comments]),
+        addComment: async (id, file) =>
             act("addComment", `addComment ${id}`, () => {
                 const body = readFileSync(file, "utf8");
                 if (script.dropComment !== true) {
                     stored.comments.push(body);
                 }
             }),
-        closeTask: (id) => act("closeTask", `closeTask ${id}`, close("done")),
-        cancelTask: (id, reason) =>
+        closeTask: async (id) => act("closeTask", `closeTask ${id}`, close("done")),
+        cancelTask: async (id, reason) =>
             act("cancelTask", `cancelTask ${id} ${reason}`, close("cancelled")),
     };
     return {
@@ -142,7 +150,7 @@ interface Arrange {
 
 async function arrange(options: Arrange = {}, script: TaskScript = {}) {
     const { source = "linear", taskId = "DOT-121", stage = "grill-me" } = options;
-    const state = tempState();
+    const state = temporaryState();
     STATES.push(state);
     const ref = { source, id: taskId };
     const id = attemptId(ref, stage, 1);
@@ -153,7 +161,7 @@ async function arrange(options: Arrange = {}, script: TaskScript = {}) {
         );
     }
     const fake = fakeTask(source, script);
-    const deps = { config: config(), trackers: trackersWith(fake), state };
+    const dependencies = { config: config(), trackers: trackersWith(fake), state };
     const request: CloseRequest = {
         attempt: id,
         as: options.as ?? "cancelled",
@@ -165,8 +173,8 @@ async function arrange(options: Arrange = {}, script: TaskScript = {}) {
         state,
         fake,
         request,
-        run: (again: Partial<CloseRequest> = {}) =>
-            lagged(runClose({ ...request, ...again }, deps, STARTED)),
+        run: async (again: Partial<CloseRequest> = {}) =>
+            lagged(runClose({ ...request, ...again }, dependencies, STARTED)),
     };
 }
 

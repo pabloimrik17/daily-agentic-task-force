@@ -3,7 +3,7 @@
 
 import { parseAttemptId } from "../attempts/record.ts";
 import type { CheckRun, Review, ReviewThread, ThreadComment } from "../pull-request/port.ts";
-import { type Marker, parseMarkers, threadMarker } from "../publish/markers.ts";
+import { parseMarkers, threadMarker, type Marker } from "../publish/markers.ts";
 import type { Severity } from "../review-team/types.ts";
 import { locationOf } from "../stages/code-review/threads.ts";
 import type { PullRequestChecks } from "./classify.ts";
@@ -130,7 +130,7 @@ function accountedReason(thread: ReviewThread, byBot: boolean): AccountedThread[
         return "answered";
     }
     const last = thread.comments.at(-1);
-    return last !== undefined && externalReviewReply(last.body) !== null ? "answered" : null;
+    return last === undefined || externalReviewReply(last.body) === null ? null : "answered";
 }
 
 // A thread nobody marked: a review bot's or a human reviewer's. It is accounted for when it is

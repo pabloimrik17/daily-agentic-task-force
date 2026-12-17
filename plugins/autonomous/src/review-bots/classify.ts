@@ -29,7 +29,7 @@ const FAILED = new Set(["failure", "timed_out", "cancelled", "action_required", 
 
 // A run with no start time is still queued, so it is newer than any run that started.
 function startOf(run: CheckRun): number {
-    return run.startedAt === null ? Number.POSITIVE_INFINITY : Date.parse(run.startedAt);
+    return run.startedAt === null ? Infinity : Date.parse(run.startedAt);
 }
 
 function latestRun(runs: readonly CheckRun[], name: string): CheckRun | null {

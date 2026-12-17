@@ -10,19 +10,19 @@ import {
     array,
     boolean,
     choice,
-    type Json,
     object,
     optional,
     ParseError,
     rejectUnknownKeys,
     string,
+    type Json,
 } from "../validate.ts";
 import { engine, measure, nonEmpty, security, subject, tierChoice, toResult } from "./schema.ts";
 import {
-    type Plan,
     PLAN_SCHEMA,
-    type PlannedReviewer,
     REVIEWER_IDS,
+    type Plan,
+    type PlannedReviewer,
     type SkippedReviewer,
 } from "./types.ts";
 
@@ -34,8 +34,8 @@ export function readJson(path: string): Result<unknown> {
     }
 }
 
-function withOptional<K extends string, V>(key: K, value: V | undefined): { [P in K]?: V } {
-    return (value === undefined ? {} : { [key]: value }) as { [P in K]?: V };
+function withOptional<K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> {
+    return (value === undefined ? {} : { [key]: value }) as Partial<Record<K, V>>;
 }
 
 // The plan names files of the report directory: never absolute, never outside it.

@@ -2,15 +2,15 @@ import type { GithubConfig } from "../../config.ts";
 import type { Exec } from "../../exec.ts";
 import { parseError, runJson } from "../../label-triage/trackers/cli-json.ts";
 import {
-    withinListCap,
     LIST_FIELDS,
     LIST_LIMIT,
     listedIssue,
     listIssues,
+    withinListCap,
 } from "../../label-triage/trackers/github.ts";
 import type { TrackerResult, TrackerTask } from "../../label-triage/trackers/tracker.ts";
 import { leftToFinish, MERGE_LABEL } from "../../merge/finish.ts";
-import { array, type Json, number, object, ParseError, string } from "../../validate.ts";
+import { array, number, object, ParseError, string, type Json } from "../../validate.ts";
 import type { TaskLink, WorkReader, WorkTask } from "../types.ts";
 
 const READER_FIELDS = `${LIST_FIELDS},blockedBy,blocking`;
@@ -70,8 +70,9 @@ function taskUrl(root: Json, repository: string, issue: string): string {
 // gh gives null for an issue without a type.
 function isBugType(root: Json): boolean {
     const value = root.issueType;
-    if (value === undefined || value === null) return false;
-    return string(object(value, "$.issueType"), "name", "$.issueType") === BUG_TYPE;
+    return value === undefined || value === null
+        ? false
+        : string(object(value, "$.issueType"), "name", "$.issueType") === BUG_TYPE;
 }
 
 function parseDetail(value: unknown, task: WorkTask, repository: string, issue: string): WorkTask {
@@ -114,16 +115,16 @@ function openIds(entry: Json, key: string, path: string, id: string): string[] {
     });
 }
 
-function parseListing(repo: string, items: unknown[]): WorkTask[] {
+function parseListing(repository: string, items: unknown[]): WorkTask[] {
     return items.map((item, index) => {
         const path = `$[${index}]`;
         const entry = object(item, path);
-        const task = listedIssue(repo, entry, path);
+        const task = listedIssue(repository, entry, path);
         return {
             ...task,
             priority: null,
             project: null,
-            repository: repo,
+            repository: repository,
             bug: false,
             blockedBy: openIds(entry, "blockedBy", path, task.id),
             children: null,
@@ -149,9 +150,9 @@ function unfinishedTask(task: TrackerTask): WorkTask {
     };
 }
 
-async function listRepository(exec: Exec, repo: string): Promise<TrackerResult<WorkTask[]>> {
-    const command = `gh issue list --repo ${repo} --state open --json ${READER_FIELDS}`;
-    const args = ["issue", "list", "--repo", repo, "--state", "open", "--limit", LIST_LIMIT];
+async function listRepository(exec: Exec, repository: string): Promise<TrackerResult<WorkTask[]>> {
+    const command = `gh issue list --repo ${repository} --state open --json ${READER_FIELDS}`;
+    const args = ["issue", "list", "--repo", repository, "--state", "open", "--limit", LIST_LIMIT];
     const listed = withinListCap(
         command,
         await runJson(exec, command, [...args, "--json", READER_FIELDS], (value) =>
@@ -160,7 +161,7 @@ async function listRepository(exec: Exec, repo: string): Promise<TrackerResult<W
     );
     if (!listed.ok) return listed;
     try {
-        return { ok: true, value: parseListing(repo, listed.value) };
+        return { ok: true, value: parseListing(repository, listed.value) };
     } catch (error) {
         return { ok: false, error: parseError(command, error) };
     }
@@ -171,8 +172,8 @@ export function githubWorkReader(exec: Exec, config: GithubConfig): WorkReader {
         source: "github",
         async list() {
             const tasks: WorkTask[] = [];
-            for (const repo of config.repos) {
-                const result = await listRepository(exec, repo);
+            for (const repository of config.repos) {
+                const result = await listRepository(exec, repository);
                 if (!result.ok) return result;
                 tasks.push(...result.value);
             }
@@ -187,7 +188,7 @@ export function githubWorkReader(exec: Exec, config: GithubConfig): WorkReader {
             tasks.push(...closed.value.filter(leftToFinish).map(unfinishedTask));
             return { ok: true, value: tasks };
         },
-        detail(task) {
+        async detail(task) {
             const { repository, number: issue } = splitId(task.id);
             return runJson(
                 exec,

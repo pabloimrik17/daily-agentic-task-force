@@ -6,7 +6,7 @@ import type { RunReport } from "../report.ts";
 import type { StepResult } from "../runner.ts";
 import type { Excluded, Exclusion } from "../select/types.ts";
 import { stopNotice } from "./notices.ts";
-import { type TaskLoopMemory, taskLoopEnd, taskLoopWaitMs } from "./task-loop-end.ts";
+import { taskLoopEnd, taskLoopWaitMs, type TaskLoopMemory } from "./task-loop-end.ts";
 import { attempt, launched, launchWaited, reconciled, report, stopStep } from "./test-fixtures.ts";
 
 const TASK = { source: "linear" as const, id: "DOT-120" };

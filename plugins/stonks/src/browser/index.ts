@@ -57,7 +57,7 @@ function lookup(
     try {
         return { ok: true, source: (registry[name] as Source)(runId, args) };
     } catch (error) {
-        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+        return { ok: false, error: Error.isError(error) ? error.message : String(error) };
     }
 }
 

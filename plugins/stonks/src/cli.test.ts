@@ -9,7 +9,7 @@ import { EXAMPLE_PATH } from "./config.ts";
 import { CONFIG_SCHEMA, type Directive } from "./domain.ts";
 import { runCli, stdinSteps, type StepContext } from "./cli.ts";
 import type { RunnerResult } from "./inputs/sheet-gws.ts";
-import { activePath, readActiveRun, rawDir, reportPath, writePrivate } from "./state.ts";
+import { activePath, rawDir, readActiveRun, reportPath, writePrivate } from "./state.ts";
 
 let dir: string;
 let stateDir: string;
@@ -194,7 +194,7 @@ describe("phase1 through the CLI", () => {
         const sheet: RunnerResult = { code: 0, stdout: JSON.stringify({ values }), stderr: "" };
         const result = await run(["phase1"], {
             ...ctx(),
-            sheetRunner: () => Promise.resolve(sheet),
+            sheetRunner: async () => Promise.resolve(sheet),
         });
         expect(result.code).toBe(0);
         expect(result.stdout.startsWith("# Stonks · phase 1")).toBe(true);

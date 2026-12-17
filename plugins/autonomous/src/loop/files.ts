@@ -35,7 +35,7 @@ export async function startFiles(state: string): Promise<void> {
     await writeFile(stuckPath(state), "");
 }
 
-export function appendLog(state: string, entry: string): Promise<void> {
+export async function appendLog(state: string, entry: string): Promise<void> {
     return appendFile(logPath(state), `${entry}\n`);
 }
 
@@ -82,13 +82,18 @@ export async function readNotices(state: string, since: Date | null = null): Pro
 // A task that cannot launch, one JSON object per line; `task` is `<source>:<id>`. The scope is part
 // of the identity: a task that moves into another scope with the same reason is a new entry.
 // A damaged line is skipped, so at worst a notice is told again or a prerequisite is checked again.
-export type StuckEntry = { task: string; exclusion: string; detail: string; scope?: Scope | null };
+export interface StuckEntry {
+    task: string;
+    exclusion: string;
+    detail: string;
+    scope?: Scope | null;
+}
 
 // The exclusion of an entry that is only a memory: the task's prerequisites could not be read
 // once, and no task was excluded for it.
 export const UNREAD_ONCE = "unreadable-once";
 
-export function appendStuck(state: string, entry: StuckEntry): Promise<void> {
+export async function appendStuck(state: string, entry: StuckEntry): Promise<void> {
     return appendFile(stuckPath(state), `${JSON.stringify(entry)}\n`);
 }
 

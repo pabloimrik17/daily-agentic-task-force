@@ -16,7 +16,7 @@ import { hideMachinePaths } from "../report.ts";
 import { SEVERITY_TABLES } from "../severity.ts";
 import { insideRepository } from "../subject.ts";
 import type { DroppedEntry, RawFinding, RawItem, ReviewerFile } from "../types.ts";
-import { REVIEW_TIMEOUT_MS, type RunContext, runTimed, saveRaw, type Verdict } from "./shared.ts";
+import { REVIEW_TIMEOUT_MS, runTimed, saveRaw, type RunContext, type Verdict } from "./shared.ts";
 
 const SHORT_TIMEOUT_MS = 30_000;
 const LAST_MESSAGE = "codex.last-message.txt";
@@ -35,10 +35,9 @@ interface Entry {
 }
 
 function continuesParagraph(line: string, entry: Entry | undefined): boolean {
-    if (entry === undefined) {
-        return false;
-    }
-    return /^\s+\S/.test(line) || (line.trim() === "" && entry.body.length > 0);
+    return entry === undefined
+        ? false
+        : /^\s+\S/.test(line) || (line.trim() === "" && entry.body.length > 0);
 }
 
 // The lines before the first entry are the summary; the rest split at each line that opens an
@@ -64,12 +63,12 @@ function paragraphOf(body: string[]): { statement: string; evidence: string } {
         .map((line) => line.slice(indent).trimEnd())
         .join("\n")
         .trim();
-    return { statement: evidence.split(/\n\s*\n/)[0] ?? evidence, evidence };
+    return { statement: evidence.split(/\n\s*\n/, 1)[0] ?? evidence, evidence };
 }
 
 // The path relative to the repository, or undefined when it is not inside it.
-function repositoryPath(path: string, repoRoot: string): string | undefined {
-    const inside = isAbsolute(path) ? insideRepository(repoRoot, path) : undefined;
+function repositoryPath(path: string, repositoryRoot_: string): string | undefined {
+    const inside = isAbsolute(path) ? insideRepository(repositoryRoot_, path) : undefined;
     // Only Windows separates with `\`; on POSIX it is part of a file name.
     return inside?.split(sep).join("/");
 }
@@ -102,9 +101,9 @@ function readHeader({ header, body }: Entry): Header {
 
 type Parsed = { finding: RawFinding } | { dropped: DroppedEntry };
 
-function toFinding(entry: Entry, repoRoot: string): Parsed {
+function toFinding(entry: Entry, repositoryRoot_: string): Parsed {
     const { priority, title, path, start, end } = readHeader(entry);
-    const file = repositoryPath(path, repoRoot);
+    const file = repositoryPath(path, repositoryRoot_);
     if (file === undefined) {
         // Codex's text names the machine's user through home and temp paths: hide those.
         return {
@@ -148,9 +147,9 @@ export interface CodexReview {
 }
 
 // Codex's review reports no doubts. A message with no entry line is a review with no findings.
-export function parseCodexReview(text: string, repoRoot: string): Result<CodexReview> {
+export function parseCodexReview(text: string, repositoryRoot_: string): Result<CodexReview> {
     try {
-        const parsed = splitEntries(text).map((entry) => toFinding(entry, repoRoot));
+        const parsed = splitEntries(text).map((entry) => toFinding(entry, repositoryRoot_));
         return {
             ok: true,
             value: {
@@ -159,7 +158,7 @@ export function parseCodexReview(text: string, repoRoot: string): Result<CodexRe
             },
         };
     } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
+        const detail = Error.isError(error) ? error.message : String(error);
         return { ok: false, error: detail };
     }
 }
@@ -243,6 +242,6 @@ async function review(ctx: RunContext): Promise<Verdict> {
         : verdictOfFailure(result);
 }
 
-export function runCodex(ctx: RunContext): Promise<ReviewerFile> {
-    return runTimed(ctx, "codex", () => review(ctx));
+export async function runCodex(ctx: RunContext): Promise<ReviewerFile> {
+    return runTimed(ctx, "codex", async () => review(ctx));
 }

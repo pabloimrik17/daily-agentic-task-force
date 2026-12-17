@@ -36,35 +36,35 @@ export interface Tracker {
     source: Source;
     labelScopes: readonly string[]; // scopes the bootstrap must process: beads [], github the configured repos, linear ["workspace"]
     createsLabels: boolean; // beads false (labels exist by use), github true, linear true
-    listTasks(): Promise<TrackerResult<TrackerTask[]>>; // only open tasks (per source: see beads.ts, github.ts, linear.ts)
-    readTask(id: string): Promise<TrackerResult<TrackerTask>>;
-    addLabel(id: string, label: string): Promise<TrackerResult<void>>;
+    listTasks: () => Promise<TrackerResult<TrackerTask[]>>; // only open tasks (per source: see beads.ts, github.ts, linear.ts)
+    readTask: (id: string) => Promise<TrackerResult<TrackerTask>>;
+    addLabel: (id: string, label: string) => Promise<TrackerResult<void>>;
     // Three callers: the stage sessions remove `taken`; the transition removes the stage
     // it leaves and the autonomy it replaces; label triage removes `triage-me` and only
     // that. Removing a label the task does not carry is tracker-defined: read the task first.
-    removeLabel(id: string, label: string): Promise<TrackerResult<void>>;
+    removeLabel: (id: string, label: string) => Promise<TrackerResult<void>>;
     // Closes the task as done; a task that is already closed succeeds.
-    closeTask(id: string): Promise<TrackerResult<void>>;
+    closeTask: (id: string) => Promise<TrackerResult<void>>;
     // Closes the task as cancelled, with the reason where the tracker keeps one (beads); a task
     // that is already closed succeeds. Linear moves it to the team's canceled state.
-    cancelTask(id: string, reason: string): Promise<TrackerResult<void>>;
-    updateDescription(id: string, file: string): Promise<TrackerResult<void>>; // file: path of the new description
-    addComment(id: string, file: string): Promise<TrackerResult<void>>; // file: path of the comment body
-    readComments(id: string): Promise<TrackerResult<string[]>>; // comment bodies, oldest first
-    listLabels(): Promise<TrackerResult<TrackerLabel[]>>; // all scopes at once
-    createLabel(scope: string, name: string, colour: string): Promise<TrackerResult<void>>; // beads: { ok: false, error: "Beads needs no label creation: labels exist by use" }
+    cancelTask: (id: string, reason: string) => Promise<TrackerResult<void>>;
+    updateDescription: (id: string, file: string) => Promise<TrackerResult<void>>; // file: path of the new description
+    addComment: (id: string, file: string) => Promise<TrackerResult<void>>; // file: path of the comment body
+    readComments: (id: string) => Promise<TrackerResult<string[]>>; // comment bodies, oldest first
+    listLabels: () => Promise<TrackerResult<TrackerLabel[]>>; // all scopes at once
+    createLabel: (scope: string, name: string, colour: string) => Promise<TrackerResult<void>>; // beads: { ok: false, error: "Beads needs no label creation: labels exist by use" }
     // Bootstrap only. Linear needs `label.id`; beads always refuses.
-    recolourLabel(label: TrackerLabel, colour: string): Promise<TrackerResult<void>>;
+    recolourLabel: (label: TrackerLabel, colour: string) => Promise<TrackerResult<void>>;
     // Where states are scoped: linear the team keys, beads ["beads"], github none.
-    listStateScopes(): Promise<TrackerResult<string[]>>;
+    listStateScopes: () => Promise<TrackerResult<string[]>>;
     // The scope's states in the tracker's order, read from the scope itself, never from a task.
     // Beads ignores the scope; github refuses.
-    readStates(scope: string): Promise<TrackerResult<TrackerState[]>>;
-    // Unconditional: no read of the task's state before or after. Github refuses.
-    writeState(id: string, state: string): Promise<TrackerResult<void>>;
+    readStates: (scope: string) => Promise<TrackerResult<TrackerState[]>>;
+    // Unconditional: no read of the task's state before or after. GitHub refuses.
+    writeState: (id: string, state: string) => Promise<TrackerResult<void>>;
     // Names of the states the scope's Git automation moves issues to (linear, one team per call);
     // beads and github have none.
-    readGitAutomation(scope: string): Promise<TrackerResult<string[]>>;
+    readGitAutomation: (scope: string) => Promise<TrackerResult<string[]>>;
 }
 
 export interface Trackers {

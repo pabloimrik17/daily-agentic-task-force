@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { UPDATE_SCHEMA, type UpdateCheck } from "../update/types.ts";
 import { writeLoopArgs } from "./files.ts";
 import type { LoopFlags } from "./loop-args.ts";
@@ -55,7 +55,7 @@ function setup(
     given: Partial<LoopFlags> = {},
     task: NonNullable<LoopFlags["task"]> | "none" = DOT,
 ) {
-    const state = tempState();
+    const state = temporaryState();
     STATES.push(state);
     loopLock(state, process.pid);
     const at = task === "none" ? state : taskLoopDir(state, task);
@@ -65,7 +65,7 @@ function setup(
     const io: RestartIo = {
         state: at,
         now: () => NOW,
-        wait: () => Promise.resolve(),
+        wait: async () => Promise.resolve(),
         stdout: (text) => out.push(text),
         stderr: (text) => err.push(text),
         signal: (pid) => {
@@ -73,7 +73,7 @@ function setup(
             rmSync(LOCK(at), { force: true });
         },
         given: { ...GIVEN, task: task === "none" ? undefined : task, ...given },
-        updateCheck: () => Promise.resolve(current),
+        updateCheck: async () => Promise.resolve(current),
     };
     return { state, at, io, out, err, signals };
 }
@@ -123,7 +123,12 @@ describe("restartLoop of a task loop", () => {
 
     it.each([
         ["no task loop directory", () => undefined],
-        ["a dead owner", (at: string) => loopLock(at, DEAD)],
+        [
+            "a dead owner",
+            (at: string) => {
+                loopLock(at, DEAD);
+            },
+        ],
     ])("prints not running with the task's start line and exits 2 with %s", async (_name, make) => {
         const h = setup();
         make(h.at);

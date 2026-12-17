@@ -1,5 +1,5 @@
 import type { WorkTask } from "../select/types.ts";
-import { type AttemptId, type AttemptRecord, type AttemptState, holdsTask } from "./record.ts";
+import { holdsTask, type AttemptId, type AttemptRecord, type AttemptState } from "./record.ts";
 
 export interface HoldingAttempt {
     id: AttemptId;

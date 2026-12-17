@@ -2,10 +2,10 @@ import { writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 
 import {
-    type AttemptId,
     attemptId,
-    type AttemptState,
+    type AttemptId,
     type AttemptRecord,
+    type AttemptState,
 } from "../attempts/record.ts";
 import { attemptDir, definitionPath, stageSummaryPath, writeRecord } from "../attempts/state.ts";
 import { record as startedAttempt } from "../attempts/test-fixtures.ts";
@@ -124,7 +124,7 @@ export function fakeDocuments(source: Source, script: DocumentScript = {}): Fake
     };
     const tracker: Tracker = {
         ...trackers([], {})[source],
-        readTask: (id) =>
+        readTask: async (id) =>
             Promise.resolve(
                 act("readTask", id, () =>
                     task(source, id, ["grill-me"], {
@@ -133,7 +133,7 @@ export function fakeDocuments(source: Source, script: DocumentScript = {}): Fake
                     }),
                 ),
             ),
-        updateDescription: (id, file) =>
+        updateDescription: async (id, file) =>
             Promise.resolve(
                 act("updateDescription", id, () => {
                     const given = readFileSync(file, "utf8");
@@ -144,7 +144,7 @@ export function fakeDocuments(source: Source, script: DocumentScript = {}): Fake
                     stored.description = script.store === undefined ? given : script.store(given);
                 }),
             ),
-        addComment: (id, file) =>
+        addComment: async (id, file) =>
             Promise.resolve(
                 act("addComment", id, () => {
                     const body = readFileSync(file, "utf8");
@@ -157,7 +157,7 @@ export function fakeDocuments(source: Source, script: DocumentScript = {}): Fake
                     }
                 }),
             ),
-        readComments: (id) =>
+        readComments: async (id) =>
             Promise.resolve(
                 act("readComments", id, () => [...through(lags.comments, stored.comments)]),
             ),

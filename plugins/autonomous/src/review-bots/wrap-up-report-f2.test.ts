@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ReviewThread, ThreadComment } from "../pull-request/port.ts";
 import { renderMarker } from "../publish/markers.ts";
 import { pullRequestChecks } from "./classify.ts";
-import { ALL_PASSED, CONFIG, FIRST_LINES, HEAD, comment, thread } from "./test-fixtures.ts";
+import { ALL_PASSED, comment, CONFIG, FIRST_LINES, HEAD, thread } from "./test-fixtures.ts";
 import { buildWrapUpReport } from "./wrap-up-report.ts";
 
 function report(threads: ReviewThread[]) {

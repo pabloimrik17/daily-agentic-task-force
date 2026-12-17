@@ -43,13 +43,13 @@ export interface SessionQuery {
 }
 
 export interface SessionManager {
-    placement(project: string): Promise<Result<string>>; // the group the session would land in; read-only
-    create(spec: SessionSpec): Promise<Result<{ id: string; group: string }>>; // in Rex the agent already starts here
-    start(id: string): Promise<Result<void>>;
-    observe(id: string): Promise<Result<Observed>>; // a missing session is `gone`, not an error
-    find(query: SessionQuery): Promise<Result<ListedSession[]>>; // recovery candidates, already narrowed
-    capture(id: string, lines: number): Promise<Result<string>>;
-    remove(id: string): Promise<Result<void>>; // permanent, workspace kept
+    placement: (project: string) => Promise<Result<string>>; // the group the session would land in; read-only
+    create: (spec: SessionSpec) => Promise<Result<{ id: string; group: string }>>; // in Rex the agent already starts here
+    start: (id: string) => Promise<Result<void>>;
+    observe: (id: string) => Promise<Result<Observed>>; // a missing session is `gone`, not an error
+    find: (query: SessionQuery) => Promise<Result<ListedSession[]>>; // recovery candidates, already narrowed
+    capture: (id: string, lines: number) => Promise<Result<string>>;
+    remove: (id: string) => Promise<Result<void>>; // permanent, workspace kept
 }
 
 export type SessionManagerFactory = (config: AutonomousConfig) => SessionManager; // real: one adapter over execs

@@ -9,7 +9,7 @@ import { basename, join } from "node:path";
 
 import type { Exec } from "../exec.ts";
 import type { Result } from "../result.ts";
-import { array, object, optional, stringArray, string } from "../validate.ts";
+import { array, object, optional, string, stringArray } from "../validate.ts";
 import { readJson } from "./plan-file.ts";
 import { toResult } from "./schema.ts";
 import type { Plan, Subject, WalkthroughGuide } from "./types.ts";
@@ -18,7 +18,7 @@ const GUIDE = "walkthrough.json";
 const PATCH = "walkthrough.patch";
 const HTML = "walkthrough.html";
 
-interface GuideDeps {
+interface GuideDependencies {
     git: Exec;
     plannotator: Exec;
 }
@@ -156,20 +156,20 @@ export async function checkGuide(
 export async function validateGuide(
     dir: string,
     plan: Plan,
-    deps: GuideDeps,
+    dependencies: GuideDependencies,
 ): Promise<WalkthroughGuide> {
     const absent = ABSENCES.map((check) => check(dir, plan)).find((reason) => reason !== undefined);
     if (absent !== undefined) {
         return { guide: null, reason: absent };
     }
-    const patch = await writePatch(dir, plan.subject, deps.git);
+    const patch = await writePatch(dir, plan.subject, dependencies.git);
     if (!patch.ok) {
         return { guide: null, reason: patch.error };
     }
     const checked = await checkGuide(
         { guide: join(dir, GUIDE), patch: join(dir, PATCH), html: join(dir, HTML) },
-        () => changedFiles(plan.subject, deps.git),
-        deps.plannotator,
+        async () => changedFiles(plan.subject, dependencies.git),
+        dependencies.plannotator,
     );
     return checked.ok
         ? { guide: GUIDE, patch: PATCH, html: HTML }

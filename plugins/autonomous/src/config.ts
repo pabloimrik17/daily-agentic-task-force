@@ -8,24 +8,23 @@
 
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 import {
-    type ContractLabel,
     isContractLabel,
-    isUngroupedLabel,
     isScope,
     isStageLabel,
+    isUngroupedLabel,
+    type ContractLabel,
     type Scope,
     type StageLabel,
 } from "./label-contract/contract.ts";
 import type { ExternalReviewConfig, ReviewBot } from "./review-bots/types.ts";
 import {
     REVIEWER_IDS,
+    TIERS,
     type ReviewConfig,
     type ReviewerId,
-    TIERS,
     type TeamRow,
     type TierThreshold,
 } from "./review-team/types.ts";
@@ -35,7 +34,6 @@ import type { SessionManagerName } from "./sessions/names.ts";
 import {
     array,
     boolean,
-    type Json,
     number,
     object,
     optional,
@@ -43,21 +41,14 @@ import {
     rejectUnknownKeys,
     string,
     stringArray,
+    type Json,
 } from "./validate.ts";
 
 export const CONFIG_SCHEMA = "autonomous.config.v1";
 
-export const EXAMPLE_PATH = join(
-    dirname(fileURLToPath(import.meta.url)),
-    "..",
-    "config.example.json",
-);
+export const EXAMPLE_PATH = join(import.meta.dirname, "..", "config.example.json");
 
-export const DEFAULTS_PATH = join(
-    dirname(fileURLToPath(import.meta.url)),
-    "..",
-    "config.defaults.json",
-);
+export const DEFAULTS_PATH = join(import.meta.dirname, "..", "config.defaults.json");
 
 export type { ContractLabel, Scope };
 export type Source = "linear" | "beads" | "github";
@@ -214,10 +205,9 @@ export function loadConfig(
         return { ok: false, path, error: `${path}: ${(error as Error).message}` };
     }
     const parsed = parseConfig(json, SHIPPED_DEFAULTS, env.HOME ?? homedir());
-    if (!parsed.ok) {
-        return { ok: false, path, error: `${path}: ${parsed.error}` };
-    }
-    return { ok: true, path, config: parsed.value, defaulted: parsed.defaulted };
+    return parsed.ok
+        ? { ok: true, path, config: parsed.value, defaulted: parsed.defaulted }
+        : { ok: false, path, error: `${path}: ${parsed.error}` };
 }
 
 function config(
@@ -295,10 +285,12 @@ function fill(
     rejectUnknownKeys(given, keys, path);
     const filled: Json = { ...given };
     for (const key of keys) {
-        if (!(key in given)) {
-            filled[key] = shipped[key];
-            defaulted.push(`${label}.${key}`);
+        if (key in given) {
+            continue;
         }
+
+        filled[key] = shipped[key];
+        defaulted.push(`${label}.${key}`);
     }
     return filled;
 }
@@ -366,10 +358,10 @@ function optionalConfig(
     };
 }
 
-const SESSION_TOOLS: readonly string[] = ["claude", "codex"];
+const SESSION_TOOLS: ReadonlySet<string> = new Set(["claude", "codex"]);
 
 function isSessionTool(value: string): value is SessionTool {
-    return SESSION_TOOLS.includes(value);
+    return SESSION_TOOLS.has(value);
 }
 
 function nullableString(entry: Json, key: string, path: string): string | null {
@@ -480,8 +472,8 @@ function sourceRules(entry: Json, path: string): SourceRules {
     const aliases = optional(entry, "aliases", path, aliasesValue);
     return {
         enabled,
-        ...(scope === undefined ? {} : { scope }),
-        ...(aliases === undefined ? {} : { aliases }),
+        ...(scope !== undefined && { scope }),
+        ...(aliases !== undefined && { aliases }),
     };
 }
 
@@ -539,9 +531,9 @@ function linearStates(
 ): Readonly<Record<string, StageMapping>> {
     const teams = object(parent[key], `${path}.${key}`);
     return Object.fromEntries(
-        Object.keys(teams).map((team) => [
+        Object.entries(teams).map(([team, value]) => [
             team,
-            stageMapping(teams[team], `${path}.${key}.${team}`),
+            stageMapping(value, `${path}.${key}.${team}`),
         ]),
     );
 }
@@ -561,7 +553,7 @@ function beadsStates(parent: Json, key: string, path: string): StageMapping {
 function linearConfig(entry: Json, path: string): LinearConfig {
     rejectUnknownKeys(entry, ["enabled", "scope", "aliases", "states"], path);
     const states = optional(entry, "states", path, linearStates);
-    return { ...sourceRules(entry, path), ...(states === undefined ? {} : { states }) };
+    return { ...sourceRules(entry, path), ...(states !== undefined && { states }) };
 }
 
 function beadsConfig(entry: Json, path: string): BeadsConfig {
@@ -572,7 +564,7 @@ function beadsConfig(entry: Json, path: string): BeadsConfig {
     if (directory === "") {
         throw new ParseError(`${path}.directory must not be empty`);
     }
-    return { ...rules, directory, ...(states === undefined ? {} : { states }) };
+    return { ...rules, directory, ...(states !== undefined && { states }) };
 }
 
 const REPO = /^[^/\s]+\/[^/\s]+$/;
@@ -581,7 +573,7 @@ function githubConfig(entry: Json, path: string): GithubConfig {
     rejectUnknownKeys(entry, ["enabled", "scope", "aliases", "repos"], path);
     const rules = sourceRules(entry, path);
     const repos = stringArray(entry, "repos", path);
-    const invalid = repos.findIndex((repo) => !REPO.test(repo));
+    const invalid = repos.findIndex((repository) => !REPO.test(repository));
     if (invalid !== -1) {
         throw new ParseError(`${path}.repos[${invalid}] must be "owner/name"`);
     }
@@ -770,9 +762,9 @@ function teamRow(entry: Json, path: string): TeamRow {
     );
     return {
         reviewer,
-        ...(model === undefined ? {} : { model }),
-        ...(effort === undefined ? {} : { effort }),
-        ...(level === undefined ? {} : { level }),
+        ...(model !== undefined && { model }),
+        ...(effort !== undefined && { effort }),
+        ...(level !== undefined && { level }),
     };
 }
 
@@ -783,15 +775,15 @@ function securityConfig(entry: Json, path: string): ReviewConfig["security"] {
     return {
         pathPatterns: patterns(entry, "pathPatterns", path),
         linePatterns: patterns(entry, "linePatterns", path),
-        ...(model === undefined ? {} : { model }),
-        ...(effort === undefined ? {} : { effort }),
+        ...(model !== undefined && { model }),
+        ...(effort !== undefined && { effort }),
     };
 }
 
 // An empty source matches everything, so it would put the security reviewer on every review.
 function patterns(entry: Json, key: string, path: string): string[] {
     const sources = stringArray(entry, key, path);
-    sources.forEach((source, index) => {
+    for (const [index, source] of sources.entries()) {
         if (source === "") {
             throw new ParseError(`${path}.${key}[${index}] must not be empty`);
         }
@@ -800,7 +792,7 @@ function patterns(entry: Json, key: string, path: string): string[] {
         } catch {
             throw new ParseError(`${path}.${key}[${index}] must be a valid regular expression`);
         }
-    });
+    }
     return sources;
 }
 

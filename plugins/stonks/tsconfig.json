@@ -6,6 +6,6 @@
     // engine writes this file itself when a plugin with a hooks module has
     // none, so it is kept under version control (design D17).
     "extends": "../../tsconfig.json",
-    "include": ["**/*.ts"],
+    "include": ["**/*.ts", "**/*.tsx", "**/*.mts", "**/*.cts"],
     "exclude": ["node_modules", ".claude-plugin/types", "mod"]
 }

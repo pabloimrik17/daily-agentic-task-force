@@ -26,17 +26,17 @@ import {
     closingTrackers,
     fakeChezmoi,
     fakePullRequests,
-    locatedReader,
-    fakeSelection,
-    type PullRequestFacts,
-    selectContext,
-    workTask,
-    holdPrerequisites,
-    selectWorkspace,
-    type SelectWorkspace,
     fakeReader,
+    fakeSelection,
+    holdPrerequisites,
+    locatedReader,
     readyToMergeState,
     REPOSITORY,
+    selectContext,
+    selectWorkspace,
+    workTask,
+    type PullRequestFacts,
+    type SelectWorkspace,
 } from "./test-fixtures.ts";
 
 let workspace: SelectWorkspace;
@@ -706,7 +706,7 @@ describe("select: JSON data", () => {
 const prerequisitesFailing = (stage: Stage, failing: readonly string[]) =>
     vi
         .spyOn(stage, "prerequisites")
-        .mockImplementation(({ task }) =>
+        .mockImplementation(async ({ task }) =>
             Promise.resolve(
                 failing.includes(task.id)
                     ? { ok: false, reason: `${task.id} lacks a skill` }
@@ -720,7 +720,7 @@ const UNREADABLE =
 const prerequisitesUnreadable = (ids: readonly string[]) =>
     vi
         .spyOn(grillMeStage, "prerequisites")
-        .mockImplementation(({ task }) =>
+        .mockImplementation(async ({ task }) =>
             Promise.resolve(
                 ids.includes(task.id)
                     ? { ok: false, reason: UNREADABLE, unreadable: true }
@@ -1085,7 +1085,7 @@ describe("select: the chosen task's prerequisites", () => {
 });
 
 describe("select: prerequisites that failed earlier in the loop", () => {
-    const remember = (id: string) =>
+    const remember = async (id: string) =>
         appendStuck(workspace.state, {
             task: `linear:${id}`,
             exclusion: "prerequisites",
@@ -1170,7 +1170,7 @@ describe("select: prerequisites that failed earlier in the loop", () => {
 });
 
 describe("select: prerequisites that could not be read earlier in the loop", () => {
-    const remember = (exclusion: string) =>
+    const remember = async (exclusion: string) =>
         appendStuck(workspace.state, { task: "linear:DOT-120", exclusion, detail: UNREADABLE });
     const looping = (calls: string[], selection = pickDot120()) =>
         selectContext({
