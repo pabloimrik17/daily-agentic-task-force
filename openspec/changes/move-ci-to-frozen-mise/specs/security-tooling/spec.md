@@ -75,7 +75,7 @@ The `main` job of `ci.yml` SHALL run `mise lock --check` after installing mise, 
 #### Scenario: Pin bumped without a lock update
 
 - **WHEN** a pull request changes the gitleaks version in `mise.toml` and leaves `mise.lock` as it is
-- **THEN** the `main` check fails at the lock check
+- **THEN** the `main` check fails at the locked install, before the lock check
 
 #### Scenario: Missing lock platform
 
