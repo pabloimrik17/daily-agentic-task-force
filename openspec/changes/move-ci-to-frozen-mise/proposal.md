@@ -26,7 +26,7 @@ None.
 
 ## Impact
 
-- Files: `.github/workflows/ci.yml`, `.github/workflows/pullfrog.yml`, `.github/workflows/workflow-audit.yml`, `.github/actions/osv-scan/action.yml`, `renovate.json`, `mise.toml`, `mise.lock`, `README.md`, `AGENTS.md`.
+- Files: `.github/workflows/ci.yml`, `.github/workflows/pullfrog.yml`, `.github/workflows/workflow-audit.yml`, `.github/actions/osv-scan/action.yml`, `.husky/pre-commit`, `.husky/pre-push`, `renovate.json`, `mise.toml`, `mise.lock`, `README.md`, `AGENTS.md`.
 - Contributors need mise 2026.11.15 or newer to commit and push. Both maintainer Macs run 2026.12.5.
 - The pull request changes `ci.yml`, `mise.toml` and `mise.lock`, so the CVE gate scans on it. This is expected.
 - No plugin changes, so no release.
