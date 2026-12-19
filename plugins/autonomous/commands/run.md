@@ -255,10 +255,14 @@ task that is complete.
     Add `--json` when the user gave `--json`, and nothing else. Relay the
     script's stdout and stderr verbatim, in a code block, followed by its exit
     code: 0 pushed, nothing to push or no remote, 3 the push failed (a warning:
-    the answers are on this machine only). When the Bash tool stops it at the
-    timeout, say in one line that the answers may be only on this machine and
-    never run it again. Never run it for a `--transition` report: a transition
-    answer is no triage answer. Then end the command, writing nothing after it.
+    the answers are on this machine only). When it reaches the Bash tool's
+    timeout, say in one line that the answers may be only on this machine, and
+    never run it again. Claude Code stops it at the timeout, or moves it to the
+    background, where it would go on after the command: if the Bash result says
+    it was moved to the background, stop that task with the TaskStop tool,
+    passing the ID the result gives, before you end the command. Never run it
+    for a `--transition` report: a transition answer is no triage answer. Then
+    end the command, writing nothing after it.
 
 ## The mapping round
 

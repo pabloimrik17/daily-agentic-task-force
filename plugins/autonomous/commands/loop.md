@@ -148,8 +148,12 @@ installing, and carries the update line. Then end the command.
     - Show its output in a code block and go to step 3, whatever its exit code.
       Exit code 3 is a warning: the answers are on this machine only. It does
       not stop the loop.
-    - The Bash tool stops it at the timeout: say in one line that the answers
-      may be only on this machine, never run it again, and go to step 3.
+    - It reaches the Bash tool's timeout: say in one line that the answers may
+      be only on this machine, and never run it again. Claude Code stops it at
+      the timeout, or moves it to the background, where it would go on beside
+      the loop: if the Bash result says it was moved to the background, stop
+      that task with the TaskStop tool, passing the ID the result gives, before
+      you go to step 3.
 
     Then go to step 3.
 

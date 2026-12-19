@@ -85,9 +85,12 @@ theirs. It is a usage error in the other modes.
     once, whatever happened in the rounds, a round answered `Later` included:
     `bun "${CLAUDE_PLUGIN_ROOT}/src/run.ts" --apply --triage-push --json`, in the
     foreground, with the Bash tool's `timeout` set to `600000`. Show its output
-    in a code block and go to step 4, whatever its exit code. When the Bash tool
-    stops it at the timeout, say in one line that the answers may be only on
-    this machine, never run it again, and go to step 4.
+    in a code block and go to step 4, whatever its exit code. When it reaches
+    the Bash tool's timeout, say in one line that the answers may be only on
+    this machine, and never run it again. Claude Code stops it at the timeout,
+    or moves it to the background, where it would go on beside the loop: if the
+    Bash result says it was moved to the background, stop that task with the
+    TaskStop tool, passing the ID the result gives, before you go to step 4.
 
 4. Start the `start:` line's command, as printed, in the background (Bash
    `run_in_background`), once. If it exits at once with code 1 or 3, show its

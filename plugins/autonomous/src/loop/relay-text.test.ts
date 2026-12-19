@@ -64,3 +64,28 @@ describe.each(["loop.md", "loop-restart.md"])("The relay of %s writes only the n
         expect(text).not.toContain("Say nothing while no notice arrives");
     });
 });
+
+// Claude Code does not always stop a Bash call at its timeout: it may move the call to the
+// background and let it run on, so a held triage push would end beside the loop. The commands
+// therefore stop that task before they go on.
+describe.each(["loop.md", "loop-restart.md", "run.md"])(
+    "The triage push of %s at the Bash tool's timeout",
+    (name) => {
+        const text = commandText(name);
+
+        it("says its line and stops a push moved to the background before it goes on", () => {
+            expect(text).toContain(
+                "say in one line that the answers may be only on this machine, and never run it again.",
+            );
+            expect(text).toContain(
+                "if the Bash result says it was moved to the background, stop that task with the TaskStop tool, passing the ID the result gives, before you",
+            );
+        });
+
+        it("no longer assumes the Bash tool stops the push", () => {
+            expect(text).not.toMatch(
+                /stops it at the timeout[:,] say in one line that the answers/,
+            );
+        });
+    },
+);
