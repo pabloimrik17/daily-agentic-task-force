@@ -65,7 +65,7 @@ export async function runTriageQuestions(
     }
     const read = await readDetections(config, deps.trackers);
     if (!read.ok) {
-        return notEvaluable(read.error, startedAt);
+        return notEvaluable(read.error, startedAt, skipped);
     }
     const marked = read.value.filter(
         (detection) => detection.marked && isTask(detection, deps.task),
@@ -127,14 +127,18 @@ export function unconfiguredTriageQuestions(
     return notEvaluable(error.includes(path) ? error : `${path}: ${error}`, startedAt);
 }
 
-function notEvaluable(reason: string, startedAt: Date): TriageQuestionsReport {
+function notEvaluable(
+    reason: string,
+    startedAt: Date,
+    skipped: SkippedSource[] = [],
+): TriageQuestionsReport {
     return {
         schema: TRIAGE_QUESTIONS_SCHEMA,
         startedAt: startedAt.toISOString(),
         outcome: "not-evaluable",
         marked: 0,
         questions: [],
-        skipped: [],
+        skipped,
         reasons: [reason],
     };
 }

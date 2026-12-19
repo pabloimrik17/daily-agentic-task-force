@@ -563,3 +563,30 @@ describe("runTriageQuestions pulls Beads first", () => {
         });
     });
 });
+
+it("a Beads skip reason survives when another source then fails", async () => {
+    const state = await mkdtemp(join(tmpdir(), "refute-b-"));
+    try {
+        const calls: string[] = [];
+        const report = await runTriageQuestions(
+            {
+                config: config(),
+                trackers: trackers(calls, {
+                    beads: [task("beads", "bd-1", ["triage-me", "work", "proposal"])],
+                    linear: "linear is down",
+                }),
+                state,
+                beadsSync: fakeBeadsSync(calls, {
+                    pull: { ok: false, kind: "pull", error: "bd dolt pull: exit 1: unreachable" },
+                }),
+            },
+            NOW,
+        );
+        expect(report.outcome).toBe("not-evaluable");
+        expect(report.skipped).toEqual([
+            { source: "beads", reason: "the pull failed: bd dolt pull: exit 1: unreachable" },
+        ]);
+    } finally {
+        await rm(state, { recursive: true, force: true });
+    }
+});
