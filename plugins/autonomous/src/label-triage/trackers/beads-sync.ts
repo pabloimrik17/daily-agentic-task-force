@@ -4,6 +4,8 @@
 //
 // Every call runs with the Beads directory as its working directory and no `-C` (design D2).
 
+import { existsSync } from "node:fs";
+
 import type { BeadsConfig } from "../../config.ts";
 import { CLI_TIMEOUT_MS, type Exec, execCommand } from "../../exec.ts";
 import { array, number, object } from "../../validate.ts";
@@ -167,5 +169,15 @@ async function unresolvedConflict(exec: Exec): Promise<PullResult> {
         : { ok: true };
 }
 
+// A spawn in a working directory that does not exist fails as a missing binary would, so a
+// failed call in a missing Beads directory names the directory instead.
 export const cliBeadsSync: BeadsSyncFactory = (config) =>
-    beadsSync(({ timeoutMs, ...options }) => execCommand("bd", timeoutMs, options), config);
+    beadsSync(({ timeoutMs, ...options }) => {
+        const exec = execCommand("bd", timeoutMs, options);
+        return async (args, input) => {
+            const result = await exec(args, input);
+            return result.ok || existsSync(options.cwd)
+                ? result
+                : { ok: false, error: `the Beads directory ${options.cwd} does not exist` };
+        };
+    }, config);

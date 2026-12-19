@@ -342,4 +342,39 @@ describe("beadsSync with the real exec", () => {
             rmSync(bin, { recursive: true, force: true });
         }
     });
+
+    // A spawn whose working directory does not exist fails with ENOENT, as a missing binary does.
+    it("names a Beads directory that does not exist, not a missing bd", async () => {
+        const bin = mkdtempSync(join(tmpdir(), "fake-bd-"));
+        writeFileSync(join(bin, "bd"), `#!/bin/sh\necho '[]'\n`, { mode: 0o755 });
+        const missing = join(bin, "missing", ".beads");
+        const saved = process.env.PATH;
+        process.env.PATH = `${bin}:${saved ?? ""}`;
+        try {
+            const sync = cliBeadsSync({ enabled: true, directory: missing });
+            expect(await sync.remotes()).toEqual({
+                ok: false,
+                error: `bd dolt remote list --json: the Beads directory ${missing} does not exist`,
+            });
+        } finally {
+            process.env.PATH = saved;
+            rmSync(bin, { recursive: true, force: true });
+        }
+    });
+
+    it("still reports a bd that is not on PATH as missing", async () => {
+        const directory = mkdtempSync(join(tmpdir(), "beads-dir-"));
+        const saved = process.env.PATH;
+        process.env.PATH = directory;
+        try {
+            const sync = cliBeadsSync({ enabled: true, directory });
+            expect(await sync.remotes()).toEqual({
+                ok: false,
+                error: "bd dolt remote list --json: bd CLI not found on PATH",
+            });
+        } finally {
+            process.env.PATH = saved;
+            rmSync(directory, { recursive: true, force: true });
+        }
+    });
 });
