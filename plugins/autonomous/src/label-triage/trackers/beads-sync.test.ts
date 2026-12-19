@@ -16,6 +16,8 @@ import {
     type SyncExecFactory,
     type SyncExecOptions,
 } from "./beads-sync.ts";
+import { runTriagePush } from "../triage-push.ts";
+import { setUnpushed } from "../unpushed.ts";
 import conflictsNone from "./fixtures/beads-conflicts-none.json";
 import remotes from "./fixtures/beads-remotes.json";
 
@@ -313,6 +315,26 @@ describe("beadsSync.push", () => {
             behind: false,
             error: "bd dolt push --no-adopt: bd timed out after 225 s",
         });
+    });
+
+    it("a remote removed after the listing is a no remote, not a push that completed", async () => {
+        const state = mkdtempSync(join(tmpdir(), "autonomous-no-remote-race-"));
+        try {
+            await setUnpushed(state, new Date("2026-10-17T09:00:00Z"));
+            const { sync } = fake(
+                byCommand({
+                    "dolt remote list --json": json(remotes),
+                    [PUSH]: ok("No remote is configured \u2014 skipping.\n"),
+                }),
+            );
+            const report = await runTriagePush(
+                { state, beads: () => ({ ok: true, sync }) },
+                new Date("2026-10-17T09:00:00Z"),
+            );
+            expect(report.outcome).toBe("no remote");
+        } finally {
+            rmSync(state, { recursive: true, force: true });
+        }
     });
 });
 

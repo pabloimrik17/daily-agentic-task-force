@@ -101,7 +101,7 @@ async function push(beads: BeadsSource, report: Report): Promise<TriagePushRepor
     }
     const first = await sync.push();
     if (first.ok) {
-        return report("pushed");
+        return pushedOrNoRemote(first, report, false);
     }
     if (!first.behind) {
         return report("failed", false, first.error);
@@ -112,7 +112,18 @@ async function push(beads: BeadsSource, report: Report): Promise<TriagePushRepor
     }
     // The second push is the last, whatever it answers.
     const second = await sync.push();
-    return second.ok ? report("pushed", true) : report("failed", true, second.error);
+    return second.ok
+        ? pushedOrNoRemote(second, report, true)
+        : report("failed", true, second.error);
+}
+
+// bd exits 0 without pushing when the database has no remote, so a success is not always a push.
+function pushedOrNoRemote(
+    result: { noRemote?: true },
+    report: Report,
+    retried: boolean,
+): TriagePushReport {
+    return report(result.noRemote ? "no remote" : "pushed", retried);
 }
 
 export function renderTriagePushJson(report: TriagePushReport): string {

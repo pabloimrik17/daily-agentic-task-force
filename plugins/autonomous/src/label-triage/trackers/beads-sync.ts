@@ -27,6 +27,9 @@ const FSCK_TIMEOUT = "180s";
 // bd 1.3.4 words a push that is behind the remote as "Updates were rejected".
 const REJECTED = /updates were rejected/i;
 
+// bd 1.3.4 exits 0 when a push finds no remote, saying so on stdout (design A6).
+const NO_REMOTE = /no remote is configured/i;
+
 // bd 1.3.4 aborts a pull that collides on the same field of an issue with exit 1 and "merge
 // conflicts in issues require operator resolution"; the conflict list is then empty, because the
 // working set was restored. When an earlier merge left a conflict in the working set, it refuses
@@ -40,7 +43,8 @@ export type PullResult =
     | { ok: false; kind: "pull" | "conflict"; error: string };
 
 export type PushResult =
-    | { ok: true }
+    // `noRemote`: bd exited 0 without pushing, because the database has no remote.
+    | { ok: true; noRemote?: true }
     // `behind`: the remote has changes the local database lacks, so a pull and a retry can help.
     | { ok: false; behind: boolean; error: string };
 
@@ -127,7 +131,7 @@ export function beadsSync(execFor: SyncExecFactory, config: BeadsConfig): BeadsS
             });
             const result = await exec(["dolt", "push", "--no-adopt", ...remoteArgs]);
             if (result.ok) {
-                return { ok: true };
+                return NO_REMOTE.test(result.stdout) ? { ok: true, noRemote: true } : { ok: true };
             }
             const said = `${result.error}\n${result.exit?.stdout ?? ""}`;
             return {
