@@ -16,7 +16,15 @@ See proposal.md for the motivation. The terms Host, Host inventory and Dispatch,
 - `rex api call session.new_block '{"session_id":…,"flavor":"com.superlogical.terminal.shell","options":{"command":["sh","-c","…"]}}'` creates a terminal block that `session.list_blocks` reports with `"placement":"detached"`: it is in no window.
 - `rex wait -s <session> <block> --for 20s` returns the command's exit status (7 in the test). Without `-s` it looks only in the caller's own session and reports the block as not found.
 - `rex capture -s <session> -b <block> --trim` read 3,000 lines; a 3,000-character JSON line came back soft-wrapped and was whole only with `--unwrap`. One block closed as soon as its command exited and could no longer be captured, while another stayed: reading the screen races the block's end.
-- Not checked: whether the Rex app shows a session that has no window in its session list. Task 1.2 checks it, and `-S <label>` and `rex cp`, on a real host before any code.
+- Not checked locally: whether the Rex app shows a session that has no window in its session list, `-S <label>` and `rex cp`. Task 1.2 checked them on a real host (next section).
+
+### Spike on a real host (task 1.2, 2026-12-19)
+
+- `rex -S <label>` reached the host. A session created with no window, and a terminal block created in it with `session.new_block`, sat in no window (`placement: detached`).
+- The command's output, error output and exit code, written to files, came back whole with `rex -S <label> cp`, a 3,000-character line included. `rex cp` resolves host paths relative to the host's home, so the work directory is `~/.cache/autonomous-hosts/<id>`, not the host's temporary directory.
+- A block whose shell exits 0 closes by itself, so `wait` then reports "not found": the `code` file is the only authority. `block.close` and `wait` need `-s <session>`.
+- The Rex app on that host shows no window with a new block, but a session with no window does show in the app's session list. The person decided that each call creates its own temporary session and removes it (D1).
+- The plain `sh` Rex runs does not read the person's shell startup files: `bun`, installed in `~/.bun/bin`, was not on its `PATH`, while `claude` and `chezmoi` were. The person decided that the contract's commands add `~/.bun/bin` to the `PATH` (D1).
 
 ## Goals / Non-Goals
 
@@ -36,10 +44,11 @@ See proposal.md for the motivation. The terms Host, Host inventory and Dispatch,
 
 `hosts/rex.ts` implements `HostContract { run(label, argv, limitMs), copyTo(label, local, remote, limitMs), copyFrom(label, remote, local, limitMs) }`. `run`:
 
-1. Finds the session labelled `autonomous-hosts` on the host (`rex -S <label> api call session.list`), or creates it with no window.
-2. Creates a detached shell block whose command is `sh -c '<argv quoted> >"$d/out" 2>"$d/err"; echo $? >"$d/code"'`, with `$d` a fresh directory under the host's temporary directory named after a random id.
-3. `rex -S <label> wait -s <session> <block> --for <limit>` only blocks until the command ends; its status is not used, since a block that closed before `wait` attached reports "not found" (status 3).
-4. `rex -S <label> cp :<d>/out`, `err` and `code` back to the loop's scratch directory (the `-S` form, since a label can hold a space), then removes `$d` on the host with a second detached block, and closes the first block (a block already gone counts as closed). A missing `code` file is a failed call.
+1. Creates a temporary session on the host with no window (`rex -S <label> api call session.create`), labelled `⌂ autonomous · desde <the loop's machine>`. The session exists only for this call.
+2. Creates a detached shell block in it whose command is `sh -c 'PATH="$HOME/.bun/bin:$PATH"; <argv quoted> >"$d/out" 2>"$d/err"; echo $? >"$d/code"'`, with `$d` a fresh directory `~/.cache/autonomous-hosts/<random id>` (`rex cp` resolves host paths relative to the host's home, so the directory cannot be under the temporary directory). The `PATH` prepend is there because Rex's plain `sh` does not read the person's shell startup files.
+3. `rex -S <label> wait -s <session> <block> --for <limit>` only blocks until the command ends; its status is not used, since a block that closed before `wait` attached reports "not found". `wait` and `block.close` both need `-s <session>`.
+4. `rex -S <label> cp :<d>/out`, `err` and `code` back to the loop's scratch directory (the `-S` form, since a label can hold a space), then removes `$d` on the host with a second detached block. A missing `code` file is a failed call.
+5. Removes the session with `rex -S <label> kill`, on every path: success, failure, time limit and abort. That closes the blocks in it, so no block is closed one by one. No session stays on the host.
 
 Files rather than `capture` or `wait`'s status: the spike showed that a block can close before it is read, and that a long line needs `--unwrap`. `rex cp` copies atomically. Rex's global `--timeout` (10 s) bounds each connection; `--for` bounds the wait. Rex's own failure to connect is reported as unreachable (spec host-contract, "An unreachable host").
 
@@ -49,7 +58,7 @@ Alternatives: `rex run --focus=false` (rejected: it still places a block in a wi
 
 `run.ts` gains `--host-status`, which prints one JSON object `{ schema: "autonomous.host-status.v1", version, login, scope, quota }`, each check as `{ ok: true, … }` or `{ ok: false, reason }`, and `quota` as `{ outcome, reason }`. It reuses `readLogin`, `readMachineScope` and the quota gate's account selection and decision unchanged. It takes no run lock, so a person's own run on the host never blocks the inventory. The loop reads the object with a strict validator; a `schema` other than v1 is `version unreadable`.
 
-The inventory runs the status mode of the target copy on the host: `bun <installPath>/src/run.ts --host-status`, with `installPath` from the host's `claude plugin list --json` after the install step. `bun` comes from the login shell's environment, which Rex's shell block reads.
+The inventory runs the status mode of the target copy on the host: `bun <installPath>/src/run.ts --host-status`, with `installPath` from the host's `claude plugin list --json` after the install step. Rex's plain `sh` does not read the login shell's startup files, so `bun` is found because the host contract's command prepends `~/.bun/bin` to the `PATH` (D1).
 
 ### D3. The target version comes from the update check's outcome
 
@@ -91,11 +100,20 @@ The checks run in the order of the spec (reach, install, status answer, login, s
 
 ## Risks / Trade-offs
 
-- [The spike ran on the local server only: `-S <label>`, `rex cp` from a host and the app's view of a windowless session are untested] → task 1.2 repeats the spike on a real host before any code; if the session shows in the app, the session gets a label that says what it is, and the decision goes to the person.
+- [The spike ran on the local server only] → done in task 1.2 on a real host (see "Spike on a real host"). The app shows a windowless session in its session list, so each call uses a temporary session that it removes, labelled with the loop's machine.
+- [A loop killed between creating the temporary session and removing it leaves that session on the host] → accepted: it has no window and holds no running command beyond its call's limit; its label says what it is.
+- [DOT-271: dispatched work sessions] → the person's idea, for that task only: they keep the repository's name, with an emoji that marks a loop on another machine as their launcher. Nothing here depends on it.
 - [A release published between the loop machine's check and a host's refresh leaves that host out until the next check, up to `runner.updateCheckMinutes`] → accepted: the next inventory brings it in; running ahead would be worse.
 - [The inventory delays the first iteration by up to 5 minutes when a host hangs] → bounded by the deadline; with no hosts nothing changes.
 - [`claude plugin update` on a host while a person works there] → it installs without restarting the person's session, as on the loop's machine.
 - [A host with the plugin from another marketplace] → out with `plugin install failed`, naming the marketplace the loop expects.
+
+## Deviations during implementation
+
+- **Temporary session per call, removed with `rex kill`** (person, 2026-12-19). Design D1 first had one standing `autonomous-hosts` session. The Rex app lists a session with no window, so a standing session would show on the host. Each call now owns its session and removes it.
+- **Work directory under the host's home** (agent, forced by `rex cp`). `rex cp` resolves host paths relative to the home, so the directory is `~/.cache/autonomous-hosts/<id>`, not under the temporary directory.
+- **`~/.bun/bin` on the `PATH`** (person, 2026-12-19). Rex's plain `sh` does not read the shell startup files, so D2's assumption that `bun` comes from the login shell was wrong. The command prepends the directory.
+- **QA with one host** (person, 2026-12-19). Only one other machine is reachable through Rex, so task 7.2 runs with it; one step lists it under both of its Rex labels to see two probes run at once. Probing two distinct hosts in parallel is covered by the tests.
 
 ## Migration Plan
 

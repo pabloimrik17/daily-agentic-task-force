@@ -2,7 +2,7 @@
 
 ### Requirement: The host contract
 
-The plugin SHALL reach a host other than the local host only through the host contract, which offers three operations on a host named by its Rex label: run a command and return its exit code and its answer; copy a file from the loop's machine to the host; copy a file from the host to the loop's machine. The host contract SHALL be separate from the session manager's contract and SHALL NOT create, observe or remove sessions. Its Rex implementation SHALL address a host as `rex -S <label>`.
+The plugin SHALL reach a host other than the local host only through the host contract, which offers three operations on a host named by its Rex label: run a command and return its exit code and its answer; copy a file from the loop's machine to the host, or back. The host contract SHALL be separate from the session manager's contract and SHALL NOT create, observe or remove the sessions that contract launches. Its Rex implementation SHALL address a host as `rex -S <label>`.
 
 #### Scenario: Command on a host
 
@@ -16,21 +16,35 @@ The plugin SHALL reach a host other than the local host only through the host co
 
 ### Requirement: No visible block on a host
 
-A command run through the host contract SHALL run in a Rex terminal block that is never placed in a window, in one Rex session the plugin keeps on that host for this use and creates when it is missing. The host contract SHALL close that block once it has read the command's result, whatever the result.
+A command run through the host contract SHALL run in a Rex terminal block that is never placed in a window, in a temporary Rex session that the host contract creates for that call, with no window, labelled `⌂ autonomous · desde <the loop's machine>`. The host contract SHALL remove that session, and with it the block, when the call ends, on every path: success, failure and time limit. No session the host contract created SHALL stay on the host.
 
 #### Scenario: Probe of a host
 
 - **WHEN** the inventory probes the host `studio`
 - **THEN** no window of any Rex session on `studio` gains a block, and no block the probe created is left open after it
 
-#### Scenario: Session missing on the host
+#### Scenario: Temporary session created for the call
 
-- **WHEN** the plugin's Rex session does not exist on `studio`
-- **THEN** the host contract creates it, with no window, and runs the command there
+- **WHEN** the host contract runs a command on `studio` from the machine `mac-mini`
+- **THEN** it creates a session on `studio` with no window, labelled `⌂ autonomous · desde mac-mini`, and runs the command in a block of that session
+
+#### Scenario: Session removed when the call ends
+
+- **WHEN** a command on `studio` ends with exit code 0, ends with exit code 1, or hits its time limit
+- **THEN** the host contract removes the session it created, and the host's session list holds no session the host contract created
+
+### Requirement: The command finds bun
+
+A command run through the host contract SHALL find `bun` in `~/.bun/bin` of the host's home directory when the `PATH` of the shell Rex starts lacks it, by adding that directory to the `PATH` of the command.
+
+#### Scenario: Shell without bun on its PATH
+
+- **WHEN** the host contract runs `bun --version` on `studio` and Rex's shell there does not have `~/.bun/bin` on its `PATH`
+- **THEN** the command finds `bun` and returns its version with exit code 0
 
 ### Requirement: The answer of a command
 
-The host contract SHALL return the command's exit code, standard output and standard error, which it keeps in files on the host and copies back, never read from the terminal's screen or from Rex's report of the block's end. A command whose exit code file is missing once its block has ended SHALL fail with a reason that says so. The host contract SHALL remove those files from the host once it has copied them.
+The host contract SHALL return the command's exit code, standard output and standard error, which it keeps in files on the host and copies back, never read from the terminal's screen or from Rex's report of the block's end. A command whose exit code file is missing once its block has ended SHALL fail with a reason that says so. The host contract SHALL keep those files under `~/.cache/autonomous-hosts/` in the host's home and remove them once copied.
 
 #### Scenario: Long answer
 
