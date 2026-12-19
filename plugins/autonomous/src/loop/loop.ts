@@ -235,10 +235,9 @@ function announcement(check: UpdateCheck, memory: LoopMemory, at: Date, time: st
 interface CheckNotices {
     details: string[];
     announced: string[]; // the restart or held line, recorded after every detail line
-    hosts?: string[]; // the inventory's lines, recorded after the check's
 }
 
-const NO_CHECK: Required<CheckNotices> = { details: [], announced: [], hosts: [] };
+const NO_CHECK: CheckNotices = { details: [], announced: [] };
 
 function checkNotices(
     check: UpdateCheck,
@@ -335,7 +334,9 @@ async function iteration(io: LoopIo, stop: AbortSignal, memory: LoopMemory): Pro
     const times = { ended: time, next: io.formatTime(new Date(ended.getTime() + next.waitMs)) };
     // A stop asked during the check or the inventory records none of their lines: a restart line
     // would have the relay start the stopping loop again. The next start checks anew.
-    const told = stop.aborted ? NO_CHECK : { ...updates, hosts };
+    const told: CheckNotices & { hosts: string[] } = stop.aborted
+        ? { ...NO_CHECK, hosts: [] }
+        : { ...updates, hosts };
     const last = [...told.details, ...noLoopLines(report, memory)];
     const lines = iterationNotices(report, stuck.notices, times, last);
     await tell(io, [...lines, ...told.announced, ...told.hosts]);
