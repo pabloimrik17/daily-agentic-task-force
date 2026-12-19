@@ -27,7 +27,7 @@
 ## 6. The loop
 
 - [ ] 6.1 Make the inventory in `loop/loop.ts` after the start line and before the first iteration, and after each update check between iterations, only when `hosts` is not empty; keep it in the loop's memory; abort it on a stop and record nothing then (design D7). Verify with loop tests on fakes: one test per scenario of "When the inventory is made", "The inventory lives in the loop's memory", "A stop during the inventory" and the MODIFIED "Update check between iterations" and "Start line", and a test that with `"hosts": []` the loop runs no host contract call and its notices are unchanged.
-- [ ] 6.2 Render the inventory lines in `loop/notices.ts` with the `⌂` symbol, at the start in their own record and after an update check in the iteration's record, to the notices, standard output and log. Verify with `notices.test.ts`: one test per scenario of "Inventory lines", "When the inventory lines are recorded" and the MODIFIED "Notice symbols", and no escape character in any line.
+- [x] 6.2 Render the inventory lines in `loop/notices.ts` with the `⌂` symbol, at the start in their own record and after an update check in the iteration's record, to the notices, standard output and log. Verify with `notices.test.ts`: one test per scenario of "Inventory lines", "When the inventory lines are recorded" and the MODIFIED "Notice symbols", and no escape character in any line.
 
 ## 7. Documentation and QA
 
