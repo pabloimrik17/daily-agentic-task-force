@@ -129,6 +129,7 @@ Decided during the implementation, where the design left a gap:
 - **A13. The report's `skipped` list is always present**, empty when nothing was left out, so the commands read one shape. The loop's prompts read it from the JSON report, so they show one line per entry rather than the text form's `skipped:` line.
 - **A14. The push runs even when no question was asked.** The design says the commands run it "whatever happened in the rounds"; with no record it answers `nothing to push` and calls no `bd`.
 - **A15. `commands/run.md` gains a step 7** for the triage push, after answer mode, instead of rewording steps 3 to 6.
+- **A16. Deltas added in verification.** The triage push and the Beads pull that `--no-handoff` skips contradicted four main requirements that had no MODIFIED delta: three in `autonomous-run` and one in `autonomous-loop`. Commit 037ef7d adds a MODIFIED delta for each and changes only the spec files, so the code is unchanged.
 
 ## Risks / Trade-offs
 

@@ -27,7 +27,8 @@ The triage phase reads and writes Beads only in the local Dolt database. With mo
 
 ### Modified Capabilities
 
-- `autonomous-run`: "Triage questions mode" now pulls Beads before it reads the tasks. "Triage questions flags and exit code" now exits 0 when only the Beads questions were skipped because the sync failed.
+- `autonomous-run`: "Triage questions mode" now pulls Beads before it reads the tasks. "Triage questions flags and exit code" now exits 0 when only the Beads questions were skipped because the sync failed. "The command does not reinterpret the report" now allows the triage push after answer mode. "Single handoff round" now runs the triage push once after answer mode, before it ends. "No-handoff flag" now also skips the Beads pull and the clearing of the record of unpushed answers.
+- `autonomous-loop`: "The command relays only notices" now lets the triage push join the update check and the rounds as the only other things the command does before the loop starts, and the restart runs it after its own rounds unless given `--no-handoff`.
 
 ## Impact
 
