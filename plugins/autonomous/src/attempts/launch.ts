@@ -14,6 +14,7 @@ import { labelledThisRun, selectCandidates } from "../select/candidates.ts";
 import { slots, stageWaitChecks } from "../select/step.ts";
 import type { Excluded, Exclusion, SelectData, WorkReader, WorkTask } from "../select/types.ts";
 import {
+    ADVICE_TIMEOUT_MS,
     type AdviceInputs,
     adviceArgs,
     adviseSession,
@@ -265,37 +266,75 @@ async function adviceFor(
     if (tool !== "claude" || !isAdvisedStage(stage.id)) {
         return { advice: null, agentArgs: [] };
     }
+    // Narrowed here, for the closures below.
+    const stageId = stage.id;
     // Neither a disabled nor a pinned advice asks the judgement, so neither measures its inputs.
-    const { model, effort, pin } = config.advice.stages[stage.id];
+    const { model, effort, pin } = config.advice.stages[stageId];
     const settled = !config.advice.enabled || pin;
     let inputs = NO_INPUTS;
-    try {
+    // The advice never blocks a launch: a read or a call that throws, or the advice running past
+    // its time limit, falls back as a failed judgement does.
+    const fallback = (error: string): Pick<Plan, "advice" | "agentArgs"> => ({
+        advice: { model, effort, origin: "fallback", reason: null, error, inputs },
+        agentArgs: adviceArgs({ model, effort }),
+    });
+    const advise = async (): Promise<Pick<Plan, "advice" | "agentArgs">> => {
         if (!settled) {
-            inputs = await readAdviceInputs({
-                stage: stage.id,
-                repository: repository.path,
-                branch,
-                change: context[CHANGE_KEY] ?? null,
-                defaultBranch: () => ctx.io.pullRequests(repository.path).defaultBranch(),
-                git: ctx.io.git,
-            });
+            inputs = await within(
+                readAdviceInputs({
+                    stage: stageId,
+                    repository: repository.path,
+                    branch,
+                    change: context[CHANGE_KEY] ?? null,
+                    defaultBranch: () => ctx.io.pullRequests(repository.path).defaultBranch(),
+                    git: ctx.io.git,
+                }),
+                ADVICE_INPUTS_MS,
+                () => ({
+                    ...NO_INPUTS,
+                    errors: [
+                        `reading the advice inputs timed out after ${seconds(ADVICE_INPUTS_MS)} s`,
+                    ],
+                }),
+            );
         }
         const { advice, agentArgs } = await adviseSession({
-            stage: stage.id,
+            stage: stageId,
             task,
             config: config.advice,
             inputs,
             exec: ctx.io.advice,
         });
         return { advice: { ...advice, inputs }, agentArgs };
+    };
+    try {
+        return await within(advise(), ADVICE_TIMEOUT_MS, () =>
+            fallback(`the advice timed out after ${seconds(ADVICE_TIMEOUT_MS)} s`),
+        );
     } catch (error) {
-        // The advice never blocks a launch: a read or a call that throws falls back as a failed
-        // judgement does.
-        const advice = { model, effort, origin: "fallback" as const, reason: null };
-        return {
-            advice: { ...advice, error: messageOf(error), inputs },
-            agentArgs: adviceArgs({ model, effort }),
-        };
+        return fallback(messageOf(error));
+    }
+}
+
+// Design D5: the input reads and the judgement together stay within the judgement's own limit.
+// The reads get a small share of it, so one that stalls is judged as unknown (D6) with time left.
+const ADVICE_INPUTS_MS = 15_000;
+
+const seconds = (ms: number): number => ms / 1_000;
+
+// `work`'s outcome, or `late()` once `ms` pass. Work that loses the race is not cancelled: its
+// child process runs on to its own limit.
+async function within<T>(work: Promise<T>, ms: number, late: () => T): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const expired = new Promise<T>((done) => {
+        timer = setTimeout(() => {
+            done(late());
+        }, ms);
+    });
+    try {
+        return await Promise.race([work, expired]);
+    } finally {
+        clearTimeout(timer);
     }
 }
 
