@@ -76,8 +76,8 @@ if (HANDOFF === undefined) throw new Error("the recorded stdout has no handoff l
 const block = (stdout: string, info = ""): string => `${FENCE}${info}\n${stdout}\n${FENCE}`;
 const relay = (stdout: string = STDOUT): string => `${block(stdout)}\n\nExit code: 2`;
 
-// Reads one value of a grader's front matter: a single-quoted, double-quoted or
-// plain scalar on one line, which is all the regex graders use.
+// Reads every field of a grader's front matter, each a single-quoted,
+// double-quoted or plain scalar on one line, which is all the regex graders use.
 function frontMatter(file: string): Record<string, string> {
     const text = readFileSync(
         join(import.meta.dirname, "run-nobody-to-ask", "graders", file),
