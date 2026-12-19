@@ -12,7 +12,7 @@
 ## 3. Integration
 
 - [x] 3.1 Check that no other place asserts the shipped work slot limit: `grep -rn "parallel" plugins/autonomous --include=*.json --include=*.ts --include=*.md` and read each hit that is not an input or an example. Verify the grep finds no remaining shipped default of 2.
-- [ ] 3.2 Run the repository checks and verify each passes: `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run lint:marketplace`, `bun run typecheck`, `bun run test`, and `openspec validate raise-default-work-slots --strict`.
+- [x] 3.2 Run the repository checks and verify each passes: `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run lint:marketplace`, `bun run typecheck`, `bun run test`, and `openspec validate raise-default-work-slots --strict`.
 
 ## Workflow follow-up
 
