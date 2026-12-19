@@ -262,6 +262,12 @@ function withinDeadline(probe: Probe, work: Promise<Probed>): Promise<Probed> {
     });
 }
 
+// The state of a host held out for its status schema, or null when the host is not held out.
+export function stickyState(sticky: StickyHosts, label: string): HostState | null {
+    const schema = sticky.get(label.toLowerCase());
+    return schema === undefined ? null : otherSchema(label, schema);
+}
+
 function probeHost(input: InventoryInput, label: string): Promise<Probed> {
     const schema = input.sticky.get(label.toLowerCase());
     if (schema !== undefined) {

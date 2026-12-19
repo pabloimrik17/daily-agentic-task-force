@@ -9,6 +9,7 @@ import {
     type HostState,
     makeInventory,
     type StickyHosts,
+    stickyState,
     untilStopped,
 } from "../hosts/inventory.ts";
 import { targetVersion } from "../hosts/target-version.ts";
@@ -70,13 +71,21 @@ async function installSource(
 }
 
 // With no target or marketplace to follow, no host can pass its install check, so none is called.
-function noneInstalled(listed: readonly { label: string }[], why: string): HostState[] {
-    return listed.map(({ label }) => ({
-        label,
-        state: "out",
-        reason: "plugin install failed",
-        detail: why,
-    }));
+// A host held out for its status schema stays so.
+function noneInstalled(
+    listed: readonly { label: string }[],
+    sticky: StickyHosts,
+    why: string,
+): HostState[] {
+    return listed.map(
+        ({ label }): HostState =>
+            stickyState(sticky, label) ?? {
+                label,
+                state: "out",
+                reason: "plugin install failed",
+                detail: why,
+            },
+    );
 }
 
 // The hosts' states, or null when no host is listed or a stop ended the inventory: the loop then
@@ -97,7 +106,7 @@ export async function takeInventory(
         return null;
     }
     if (!source.ok) {
-        memory.hostInventory = noneInstalled(listed, source.why);
+        memory.hostInventory = noneInstalled(listed, memory.sticky, source.why);
         return memory.hostInventory;
     }
     const { target, marketplace } = source;
