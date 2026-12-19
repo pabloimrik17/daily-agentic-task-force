@@ -469,6 +469,12 @@ A session of the session manager whose id is recorded in an attempt. The runner
 acts only on managed sessions; a session made by hand is never touched, even
 when it shares a workspace path with an attempt.
 
+**Session advice**:
+The choice, made when a stage's session is launched, of the model and the
+effort that session runs with for its task, with where the choice came from
+and why. A stage's own model and effort are its fallback.
+_Avoid_: tier, level, profile
+
 **Slot**:
 The unit of capacity for managed sessions. An open attempt occupies one, until
 it is finalised or discarded, when selection chose its task; an attempt of a
