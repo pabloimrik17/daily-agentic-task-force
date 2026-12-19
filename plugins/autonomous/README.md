@@ -183,6 +183,11 @@ records why a task for after the merge stays an ordinary checkbox.
 - With Rex, Claude Code must already trust the workspace root: see
   [Trust of the workspace](#trust-of-the-workspace).
 - `wt` (worktrunk) on `PATH`, verified against 0.77.0. It prepares and releases the workspaces.
+- A host listed in [`hosts`](#optional-blocks) needs Rex reachable from the
+  loop's machine, the plugin installed at user scope from the same marketplace
+  as the loop's own install, `bun`, `chezmoi`, OpenUsage and a Claude login. The
+  loop installs no tool and adds no marketplace on a host. See
+  [The host inventory](#the-host-inventory).
 - The QA tools, optional, and checked by the QA session itself once its QA plan
   says which it needs; they never fail the stage's prerequisites (see [QA
   tools](#qa-tools)). The declared list starts with what works today:
@@ -230,6 +235,7 @@ adding the Linear CLI there is tracked as DOT-82 sub-issue 7.
 /autonomous:loop-stop [--task <source>:<id>]
 /autonomous:loop-restart [--no-handoff] [--next <m>] [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>] [--session-manager <rex|aoe>] [--task <source>:<id>]
 bun src/run.ts --update-check [--apply] [--accept-hold <id>[,<id>]...] [--json]
+bun src/run.ts --host-status
 bun src/run.ts --restart-loop [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>] [--session-manager <rex|aoe>] [--task <source>:<id>]
 bun src/run.ts --stop-loop [--task <source>:<id>]
 bun src/run.ts --notices <n> [--task <source>:<id>]
@@ -275,6 +281,7 @@ step runner.
 | `--stop-loop`                       | Stop the live loop: send its process one termination signal and wait up to 10 seconds. Only combines with `--task`, which stops only that [task loop](#the-task-loop). Run by `/autonomous:loop-stop`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `--update-check`                    | [The update check](#the-update-check) as a mode of its own: run one check, print its outcome line, then `root:` and a directory, and exit with 0 whatever the outcome. Only combines with `--apply`, `--json` and `--accept-hold`. Run by `/autonomous:loop --apply` and `/autonomous:loop-restart`. Turned off by `runner.updateCheckMinutes: 0`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `--accept-hold <id>[,<id>]...`      | With `--update-check`, accept the [update holds](#update-holds) with those ids that are pending, and record them in the state directory. Requires `--update-check` and `--apply`. Given once, with no empty id. A command passes it only on a person's answer                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `--host-status`                     | [The host status mode](#the-host-status-mode): print one JSON object with the plugin version, the Claude login, the machine scope and the quota gate's outcome of this machine, and exit with 0. Combines with no other flag. Run on each listed host by the [host inventory](#the-host-inventory)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `--restart-loop`                    | [Restart the live loop](#restarting-it) on the installed version, with the arguments it recorded. Only combines with `--apply`, `--force`, `--json`, `--grills`, `--parallel`, `--interval`, `--session-manager` and `--task`; each of those given replaces the recorded one, and `--task` restarts only that [task loop](#the-task-loop). Run by `/autonomous:loop-restart`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 The script can also be run directly, which is what a shell should branch on:
@@ -713,7 +720,8 @@ before its wait: after the first iteration of the loop, then once
 runs one during an iteration. With `runner.updateCheckMinutes` at `0` it runs
 none. Its lines join the iteration's record, after the iteration's own lines. A
 check that finds the run lock held is skipped and tried again after the next
-iteration.
+iteration. When [hosts](#the-host-inventory) are listed, the loop makes the host
+inventory after each check, and its lines join that record after the check's.
 
 When the check finds an installed version other than the one the loop runs, and
 no hold, the loop records a restart line and keeps iterating on its own version:
@@ -772,6 +780,195 @@ is only the loop's own sighting, so the line is hedged:
 ```
 
 A loop nobody restarts therefore ends with a stop line that says why, not with a runner error.
+
+### The host inventory
+
+The loop keeps a list of which hosts can take work now. A host is a machine that
+Rex reaches, named by its label in [`hosts`](#optional-blocks). The loop's own
+machine is the local host: it is implicit and never listed. The inventory only
+records the state of each listed host in the loop's memory; nothing dispatches
+a session to a host yet.
+
+With no `hosts` block, or `[]`, the loop makes no inventory, calls no host and
+records no host line.
+
+#### What a host needs
+
+The loop prepares no host. It installs no tool, adds no marketplace, installs
+the plugin nowhere it is missing and never logs in to Claude. A listed host
+needs:
+
+- Rex reachable from the loop's machine, by its label;
+- the plugin installed at user scope, from the same marketplace as the loop's
+  own install;
+- `bun`, `chezmoi` and the [`openusage`](https://github.com/robinebers/openusage)
+  CLI;
+- a Claude login.
+
+The plain `sh` Rex runs on a host does not read the person's shell startup
+files, so `bun` may not be on its `PATH`. Every command the loop runs on a host
+adds `~/.bun/bin` to the `PATH` first.
+
+#### When it runs
+
+The loop's process makes the inventory when it starts, before the first step
+of its first iteration, and after each [update check](#updating-and-restarting)
+between iterations, after that check's lines. It never makes it during an
+iteration or per task. A dry `/autonomous:loop` (without `--apply`), a
+[task loop](#the-task-loop) and every mode of `/autonomous:run` make none. With
+`runner.updateCheckMinutes` at `0` the loop makes it only when it starts. A
+stop request during an inventory ends it without waiting for the hosts, and the
+loop records none of its lines.
+
+The first update check runs after the first iteration, so a loop with hosts
+makes two inventories within minutes of its start. The second finds every host
+already on the target version and only reads them.
+
+The inventory probes every listed host at once, so it takes about as long as
+its slowest host, not the sum. Each host's probe ends within 5 minutes: when its
+limit passes, the step it was on fails and gives the host's reason.
+
+#### Reaching a host
+
+The loop reaches a host only through its own host contract, separate from the
+[session manager](#session-managers). It offers three operations on a host named
+by its Rex label, each with a time limit: run a command and read its exit code
+and output, copy a file to the host, and copy a file from it. It addresses the
+host as `rex -S <label>`.
+
+Each command runs in a Rex terminal block that is in no window, in a temporary
+Rex session created for that call and labelled `⌂ autonomous · desde <the loop's
+machine>`. The loop removes the session with `rex kill` when the call ends,
+whatever the result, so no session stays on a host. No window of any Rex session
+on the host gains a block. The command's exit code, standard output and
+standard error go to files that the loop copies back; it never reads the
+terminal's screen. Those files are under `~/.cache/autonomous-hosts/` in the
+host's home directory and are removed after each call. A call that does not end within its limit fails with a reason that names
+the host, the operation and the limit.
+
+#### The target version
+
+The inventory brings every listed host to the target version:
+
+| When                                                            | Target                                                           |
+| --------------------------------------------------------------- | ---------------------------------------------------------------- |
+| The loop starts                                                 | The version of the copy the loop runs                            |
+| After a check that reports `current` or `installed`             | The version the check reports as installed on the loop's machine |
+| After a check that reports `held`, `skipped`, `failed` or `off` | The version of the copy the loop runs                            |
+
+A release that waits for an [update hold](#update-holds) never reaches a host,
+and a released one reaches the hosts at the check that installs it on the loop's
+machine. The loop keeps running its own version until it restarts, so a host
+that is already on a newer version may answer with a status the loop cannot read
+(see below). Holds are never asked or recorded for a host, and a host's own
+accepted holds are neither read nor changed.
+
+To bring a host to the target, the inventory reads the host's user-scope install
+of the plugin from the marketplace of the loop's own install. When its version
+is the target, it installs nothing. Otherwise it refreshes the marketplace on
+the host and runs `claude plugin update` at user scope, never with `-y` or
+`--accept-command`, only when the refreshed marketplace offers the target
+version. `claude plugin update` cannot name a version, so a marketplace that
+offers another one leaves the host out. A loop that does not run from an
+installed copy, such as one started from a checkout, installs nothing on any
+host: a host passes only when it already has the target version installed, from
+any marketplace.
+
+#### Testing a branch
+
+`AUTONOMOUS_HOST_RUNNER` is for testing a branch before its release. Set it in
+the loop's environment to a path on the hosts, where `~` is the host's home
+directory, such as `~/src/autonomous/plugins/autonomous/src/run.ts`. Each host
+must have a checkout of the branch at that path. The inventory then installs
+nothing on any host, passes every host's install check and runs
+`--host-status` from that file on each host. Its line says the hosts run from
+that path. A host with no file there is out with `version unreadable`. The
+shipped commands never set the variable.
+
+#### The reasons a host is left out
+
+A host goes through these checks in this order and stops at the first that
+fails. That failure is the host's one reason:
+
+| Reason                  | The check that failed                                                                                       |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `unreachable`           | Rex cannot reach the host, or its Rex server does not answer                                                |
+| `plugin install failed` | The plugin could not be brought to the target version (see above)                                           |
+| `version unreadable`    | The host's status command failed, printed no valid object, or answered with a schema the loop does not read |
+| `not logged in`         | The host's Claude login has no email address                                                                |
+| `scope unreadable`      | The host's machine scope cannot be read, so no task could be dispatched to it safely                        |
+| `no quota`              | The host's quota gate does not advance: `wait`, or `not-evaluable`, with the gate's reason                  |
+
+A host that passes every check is in, with its version, its scope and its
+account. A host that is out carries one reason and its detail as one plain line.
+An `unreachable` host's detail is Rex's own message.
+
+#### How long a host stays out
+
+A host that is out stays out until the next inventory, which probes it again.
+One case lasts longer: a host whose status answer carries a schema the loop does
+not read, such as `autonomous.host-status.v2` from a release newer than the
+loop's. It stays out until the loop's process ends. Later inventories do not
+probe it and report it again as `version unreadable`; a restarted loop probes it
+again. A failed status command is not that case: the next inventory probes it
+again.
+
+The inventory lives only in the memory of the loop's process. Nothing of it is
+written to the state directory or to a tracker, and a restarted loop makes it
+again at its start.
+
+#### Inventory lines
+
+After each inventory the loop records one line, then one detail line per listed
+host in the order of `hosts`, indented by two spaces. A host that is in has
+`⌂`; a host that is out has `⚠`:
+
+```text
+10:37 ▷ loop started · host inventory running
+10:38 ⌂ hosts: 1 of 2 in
+  ⌂ studio in · autonomous 3.9.0 · work · person@example.com
+  ⚠ laptop out: unreachable: <Rex's message>
+10:38 ⋯ reconcile · 0 open attempts
+```
+
+The time of these lines is when the inventory ended. At the start they are a
+record of their own after the start line. After an update check they join that
+iteration's record, after the check's lines. They also go to the loop's standard
+output and to `loop.log`, as every notice does. When the hosts run from
+`AUTONOMOUS_HOST_RUNNER`, the first line ends with `· running from <path>`.
+
+#### The host status mode
+
+```bash
+bun plugins/autonomous/src/run.ts --host-status
+```
+
+It prints one JSON object that a machine reports about itself, and exits with 0
+whatever the login, scope and quota it reports. The inventory runs it on each
+host, from the target copy there. It combines with no other flag.
+
+```json
+{
+    "schema": "autonomous.host-status.v1",
+    "version": "3.9.0",
+    "login": { "ok": true, "email": "person@example.com" },
+    "scope": { "ok": true, "scope": "work" },
+    "quota": { "outcome": "advance", "reason": "" }
+}
+```
+
+- `version` is the plugin version of the copy that runs.
+- `login` is the Claude login as the [quota gate](#the-active-account) reads it:
+  `{ "ok": true, "email": … }`, or `{ "ok": false, "reason": … }`.
+- `scope` is the machine scope as `select` reads it from `chezmoi data`
+  (`personal` or `work`), or `{ "ok": false, "reason": … }`.
+- `quota` is the [quota gate's](#the-quota-gate) outcome for the active account
+  (`advance`, `wait` or `not-evaluable`) with its first reason.
+
+The mode takes no run lock, runs no update check, reads no tracker and writes
+nothing to the state directory, so a person's own run on the host never blocks
+it. The loop reads the object strictly: any other `schema` is `version
+unreadable`.
 
 ### Notices
 
@@ -833,8 +1030,10 @@ line:
 A session that waits for the person produces no line. The summary line and the
 detail lines of an iteration are recorded in one write, the summary line first;
 each start or step line is recorded in its own write.
-The lines of an update check join that write, after the others (see
-[Updating and restarting](#updating-and-restarting)).
+The lines of an update check join that write, after the others, and an
+inventory's lines after the check's (see
+[Updating and restarting](#updating-and-restarting) and
+[Inventory lines](#inventory-lines)).
 
 When the loop stops it records one line, with no next time:
 `<time> ■ loop stopped: received SIGINT`, `<time> ■ loop stopped: received SIGTERM`
@@ -851,6 +1050,7 @@ that ends by itself records `<time> ■ loop stopped: <source>:<id> <why>`.
 | `■`    | The loop stopped                                                               |
 | `↻`    | An update check the person need not act on: a restart line, or a skipped check |
 | `⏭`    | The tasks that carry `no-loop`                                                 |
+| `⌂`    | The host inventory, and a host that is in it                                   |
 | `▷`    | The loop started                                                               |
 | `⋯`    | A step of the first iteration started                                          |
 
@@ -897,8 +1097,11 @@ bun plugins/autonomous/src/run.ts --notices 0
 ### Start and step lines
 
 The loop records a start line when it starts, before its first iteration:
-`<time> ▷ loop started · first iteration running`. A loop that does not get the
-loop lock records none.
+`<time> ▷ loop started · first iteration running`. When hosts are listed it
+reads `<time> ▷ loop started · host inventory running`, since the
+[inventory](#the-host-inventory) runs before the first iteration, and its lines
+follow before the first step line. A loop that does not get the loop lock
+records none.
 
 While the first iteration of the process runs, each step records a line when it
 starts, in its own write, so the relay can show it while the step runs:
@@ -3713,7 +3916,7 @@ guided review keep them, and so does each finding's thread on GitHub.
 Per-user settings live outside the plugin, in one JSON file validated as
 strictly as the OpenUsage document: a missing file, a missing required field,
 a mistyped field or an unknown field is an error naming the path, never a
-default. The one exception is the six [optional blocks](#optional-blocks)
+default. The one exception is the [optional blocks](#optional-blocks)
 below, whose missing keys take a shipped default. No credentials are stored in
 it.
 
@@ -3938,12 +4141,16 @@ look only. A value below 1 or not an integer is rejected with the key's path,
 `obsolescence.fullJudgementAfterDays`. Like every optional block it follows ADR
 0003, and a run that used the default lists the key under `defaults:`.
 
-The `hosts` block is a list of the Rex host labels the loop may use, such as
-`[{ "label": "studio" }]`. The default `[]` keeps today's behaviour. Each entry
+The `hosts` block is a list of the Rex host labels the loop keeps an
+[inventory](#the-host-inventory) of, such as `[{ "label": "studio" }]`. The
+local host is implicit and is never listed. The default `[]` keeps today's
+behaviour: no inventory, no call to a host and no host line. Each entry
 has only `label`, a non-empty string, and a label appears once, compared
 without regard to case. A list in the file replaces the shipped one whole, and
 a run that used the default lists `hosts` under `defaults:`. A bad entry is
-rejected with its path, for example `hosts[1].label`.
+rejected with its path, for example `hosts[1].label`. Only a host listed here is
+ever probed, whatever `rex hosts` lists. Nothing dispatches a session to a host
+yet: the inventory only records which hosts could take work.
 
 A limit of 0 is valid: that kind of slot is then always full. A negative or
 fractional limit, or an interval below 1 or not an integer, is rejected with
