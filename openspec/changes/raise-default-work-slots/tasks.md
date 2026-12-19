@@ -7,7 +7,7 @@
 
 ## 2. Documentation
 
-- [ ] 2.1 In `plugins/autonomous/README.md`, set `"parallel": 3` in the example configuration block and `3` in the `runner.parallel` row of the defaults table. Leave the notice and capacity report examples as they are (design A2). Verify with `bun run lint:markdownlint` and `bunx oxfmt --check --no-error-on-unmatched-pattern plugins/autonomous/README.md`.
+- [x] 2.1 In `plugins/autonomous/README.md`, set `"parallel": 3` in the example configuration block and `3` in the `runner.parallel` row of the defaults table. Leave the notice and capacity report examples as they are (design A2). Verify with `bun run lint:markdownlint` and `bunx oxfmt --check --no-error-on-unmatched-pattern plugins/autonomous/README.md`.
 
 ## 3. Integration
 
