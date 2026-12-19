@@ -89,3 +89,22 @@ describe.each(["loop.md", "loop-restart.md", "run.md"])(
         });
     },
 );
+
+// In /autonomous:run the triage push of step 7 follows answer mode at once, and the agent wrote
+// no message between the calls: answer mode's output, and a --triage-questions report, reached
+// the person only as tool output. The command's last message, written after its last call,
+// therefore carries every output of the three runs.
+describe("The last message of run.md after the triage push", () => {
+    const text = commandText("run.md");
+
+    it("relays, in order, every output of the command's three runs", () => {
+        expect(text).toContain(
+            "Then end the command with one last message, written after its last tool call. It relays every output of this command's three runs, in the order they ran: step 1's report, answer mode's output and the triage push's output, each verbatim in its own code block followed by its exit code, whether or not an earlier message showed it.",
+        );
+        expect(text).toContain("Write nothing else in that message, and nothing after it.");
+    });
+
+    it("no longer ends with the push's output alone", () => {
+        expect(text).not.toContain("end the command, writing nothing after it.");
+    });
+});

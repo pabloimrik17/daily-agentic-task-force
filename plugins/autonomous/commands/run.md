@@ -252,17 +252,23 @@ task that is complete.
     bun "${CLAUDE_PLUGIN_ROOT}/src/run.ts" --apply --triage-push
     ```
 
-    Add `--json` when the user gave `--json`, and nothing else. Relay the
-    script's stdout and stderr verbatim, in a code block, followed by its exit
-    code: 0 pushed, nothing to push or no remote, 3 the push failed (a warning:
-    the answers are on this machine only). When it reaches the Bash tool's
+    Add `--json` when the user gave `--json`, and nothing else. Its exit code:
+    0 pushed, nothing to push or no remote, 3 the push failed (a warning: the
+    answers are on this machine only). When it reaches the Bash tool's
     timeout, say in one line that the answers may be only on this machine, and
     never run it again. Claude Code stops it at the timeout, or moves it to the
     background, where it would go on after the command: if the Bash result says
     it was moved to the background, stop that task with the TaskStop tool,
     passing the ID the result gives, before you end the command. Never run it
-    for a `--transition` report: a transition answer is no triage answer. Then
-    end the command, writing nothing after it.
+    for a `--transition` report: a transition answer is no triage answer.
+
+    Then end the command with one last message, written after its last tool
+    call. It relays every output of this command's three runs, in the order
+    they ran: step 1's report, answer mode's output and the triage push's
+    output, each verbatim in its own code block followed by its exit code,
+    whether or not an earlier message showed it. When the push reached the
+    timeout, its one line stands in place of its code block. Write nothing
+    else in that message, and nothing after it.
 
 ## The mapping round
 
