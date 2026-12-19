@@ -20,7 +20,7 @@
 
 ## 5. The inventory
 
-- [ ] 5.1 Add the target version rule (design D3) as a pure function of the update check and the running version. Verify with one test per scenario of "The target version", plus `skipped`, `failed` and `off` checks whose `installed` is null.
+- [x] 5.1 Add the target version rule (design D3) as a pure function of the update check and the running version. Verify with one test per scenario of "The target version", plus `skipped`, `failed` and `off` checks whose `installed` is null.
 - [ ] 5.2 Make the plugin install of `update/install.ts` run on a host: an `Exec` bound to the host contract and the marketplace manifest read through a port that `copyFrom` serves (design D4). Verify that `update/install.test.ts` and `check.test.ts` pass unchanged, and with one test per scenario of "Bringing a host to the target version" and "The inventory prepares no host" on a fake host contract.
 - [ ] 5.3 Add `hosts/inventory.ts`: one probe per host run in parallel, each with a 5-minute deadline and per-call limits, the checks in the spec's order giving one reason each, hosts out for an unknown status schema kept out for the process, no install from a loop that does not run from an installed copy, and `AUTONOMOUS_HOST_RUNNER` replacing the install step and the status runner (design D4, D5, D6). Verify with `inventory.test.ts` on a fake host contract with controlled delays and a fake clock: three hosts of 2, 3 and 40 seconds end at 40 ("Hosts are probed in parallel"), a hanging host ends at the deadline, and one test per scenario of "Listed hosts", "The reasons a host is left out", "A host in the inventory", "How long a host stays out", "A loop that does not run from an installed copy" and "Host runner from a checkout, for tests".
 
