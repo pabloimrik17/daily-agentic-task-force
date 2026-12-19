@@ -59,3 +59,40 @@ With `--triage-questions`, the run SHALL read the open tasks of every enabled so
 
 - **WHEN** the run is invoked with `--triage-questions`, the Beads pull fails and Linear is read
 - **THEN** the report gives the Beads reason, lists the Linear questions, and the process exits with code 0
+
+### Requirement: The command does not reinterpret the report
+
+The command SHALL relay the runner's output as-is and act only on a `handoff`, the mapping questions the report carries, or the triage push that follows answer mode; otherwise it takes no further action. When no answer is kept or it cannot ask, it SHALL end after the first report. Outside the mapping round it SHALL NOT ask a second round, compose a question, retry an answer, or pass an answer the user did not give.
+
+#### Scenario: Report without handoff
+
+- **WHEN** the runner finishes without a `handoff`
+- **THEN** the agent shows the report and ends the command
+
+#### Scenario: Nobody to ask
+
+- **WHEN** the report carries a handoff and the session cannot ask the user
+- **THEN** the agent shows the report and ends the command without running the answer mode
+
+### Requirement: Single handoff round
+
+When the report carries a `handoff` and the agent can ask the user, the agent SHALL run a single round. It SHALL ask every question of the handoff in one round, with the header, question text, option labels and descriptions, and multi-choice setting as given, never rewording, reordering or adding to them. When at least one answer was kept, it SHALL run the runner once with `--apply`, the kept answers, and `--json` when the user gave it, and relay its output as-is. It SHALL then run the triage push once and end.
+
+#### Scenario: Handoff answered
+
+- **WHEN** the report carries a handoff with two questions and the user picks an option for each
+- **THEN** the agent runs the runner once in answer mode with both answers, relays that report, runs the triage push once and ends
+
+### Requirement: No-handoff flag
+
+The run SHALL accept `--no-handoff`, which prevents the report from carrying a `handoff` and changes nothing else about the run, except that the `label-triage` step does not pull Beads and does not clear the record of unpushed answers. It is meant for invocations with no human present, such as a `/loop`. The flag MAY be combined with every run flag, and SHALL NOT be combined with `--bootstrap-labels`, `--answer` or `--transition`.
+
+#### Scenario: Loop invocation
+
+- **WHEN** `/loop` runs `/autonomous:run --apply --no-handoff`
+- **THEN** the steps run and write as with `--apply`, and no question is asked
+
+#### Scenario: Transition without a handoff
+
+- **WHEN** the run is invoked with `--apply --transition linear:DOT-110 --no-handoff`
+- **THEN** the run prints a usage message and exits with code 1
