@@ -7,7 +7,7 @@ The hosts the loop may dispatch to SHALL be the local host, which is never liste
 #### Scenario: No hosts block
 
 - **WHEN** the configuration has no `hosts` block, or `"hosts": []`
-- **THEN** the loop makes no host inventory, runs no host contract operation and records no host line, and behaves exactly as before this change
+- **THEN** the loop makes no host inventory, runs no host contract operation and records no host line, and behaves as before this change, except that, like any block the configuration leaves out, an absent `hosts` is named among the defaulted blocks on the report's defaults line
 
 #### Scenario: Host known to Rex but not listed
 
