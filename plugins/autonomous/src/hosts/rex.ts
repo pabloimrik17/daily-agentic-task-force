@@ -302,6 +302,13 @@ async function settle(
     }
     const answer = await readAnswer(local);
     if (answer.code !== undefined) {
+        if (!copied.ok) {
+            return copied.failure;
+        }
+        const missing = RESULT_FILES.filter((file) => answer[file] === undefined);
+        if (missing.length > 0) {
+            return failed(op, `rex cp did not copy back ${missing.join(", ")}`);
+        }
         return outcome(op, { ...answer, code: answer.code });
     }
     if (left(op) <= 0) {

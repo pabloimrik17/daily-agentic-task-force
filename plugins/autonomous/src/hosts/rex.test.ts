@@ -432,6 +432,17 @@ describe("rexHostContract", () => {
             expect(reasonOf(result)).toContain("host-a: run claude: the exit code file is missing");
         });
 
+        it("fails when the exit code file came back without the output file", async () => {
+            const host = server({ files: { err: "", code: "0\n" } });
+
+            const result = await contract(host).run(LABEL, PROBE, 60_000);
+
+            expect(result).toEqual({
+                kind: "error",
+                reason: "host-a: run claude: rex cp did not copy back out",
+            });
+        });
+
         it("fails when the exit code file holds no exit code", async () => {
             const host = server({ files: { out: "", err: "", code: "\n" } });
 
