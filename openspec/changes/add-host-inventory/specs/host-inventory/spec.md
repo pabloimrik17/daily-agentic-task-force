@@ -112,6 +112,20 @@ A loop that does not run from an installed copy SHALL install nothing on any hos
 - **WHEN** the loop runs from a repository checkout whose plugin version is 3.9.0, and a host has 3.8.0 installed
 - **THEN** the inventory installs nothing and leaves the host out with `plugin install failed`, saying the loop does not run from an installed copy
 
+### Requirement: Host runner from a checkout, for tests
+
+When the environment variable `AUTONOMOUS_HOST_RUNNER` is set in the loop's process, the inventory SHALL install nothing on any host and SHALL run the host status mode on each host from the step runner at that path, a path on the host where `~` is the host's home directory. It SHALL then pass every host's install check, and SHALL say on the inventory line that the hosts run from that path. The variable is meant for testing a branch before its release; the shipped commands never set it.
+
+#### Scenario: QA of a branch
+
+- **WHEN** the loop runs with `AUTONOMOUS_HOST_RUNNER` set to `~/src/autonomous/plugins/autonomous/src/run.ts`, and each listed host has that checkout
+- **THEN** the inventory installs nothing, runs `--host-status` from that file on each host, and its line says the hosts run from that path
+
+#### Scenario: Path missing on a host
+
+- **WHEN** `AUTONOMOUS_HOST_RUNNER` is set and one host has no file at that path
+- **THEN** that host is out with `version unreadable` and the command's message, and the next inventory probes it again
+
 ### Requirement: The inventory prepares no host
 
 The inventory SHALL never add a marketplace on a host, install the plugin where it is missing, or install a version other than the target. A host it cannot bring to the target version SHALL be left out with `plugin install failed`.

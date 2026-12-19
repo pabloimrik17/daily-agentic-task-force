@@ -69,6 +69,8 @@ Alternative rejected: copying the loop's installed plugin directory to the host'
 
 A loop that does not run from an installed copy has no marketplace to follow and installs nothing on a host, as it installs nothing on its own machine (spec autonomous-loop, "A loop that does not run from an installed copy"); a host then passes only when it already has the target version.
 
+For QA before a release, `AUTONOMOUS_HOST_RUNNER` names the step runner of a branch checkout that a person made on every host, at the same path relative to each host's home. With it, the inventory skips the install step and runs `bun <path> --host-status` there. An environment variable rather than a `hosts` key keeps the configuration to `label` only, as the grill decided, and keeps a test switch out of the shipped defaults. The person chose branch checkouts for the QA (proposal review, 2026-12-19).
+
 ### D5. One reason per host, in a fixed order
 
 The checks run in the order of the spec (reach, install, status answer, login, scope, quota) and the first failure gives the reason. Reach is the first host contract call (`claude plugin list --json`): a Rex connection failure or a time limit there is `unreachable`; a failure at any later call is the reason of the step it belongs to. A status command that fails or prints no valid object is `version unreadable` too, but only a valid object with another `schema` keeps the host out until restart (`stickyUnreadable` in the loop's memory); a failed status is probed again at the next inventory.
