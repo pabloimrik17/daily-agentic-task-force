@@ -263,7 +263,7 @@ function withinDeadline(probe: Probe, work: Promise<Probed>): Promise<Probed> {
 }
 
 function probeHost(input: InventoryInput, label: string): Promise<Probed> {
-    const schema = input.sticky.get(label);
+    const schema = input.sticky.get(label.toLowerCase());
     if (schema !== undefined) {
         return Promise.resolve({ state: otherSchema(label, schema), schema });
     }
@@ -287,7 +287,7 @@ function untilStopped<T>(work: Promise<T>, signal: AbortSignal): Promise<T | nul
 function withSchemas(sticky: StickyHosts, probed: readonly Probed[]): StickyHosts {
     const next = new Map(sticky);
     for (const { state, schema } of probed) {
-        if (schema !== null) next.set(state.label, schema);
+        if (schema !== null) next.set(state.label.toLowerCase(), schema);
     }
     return next;
 }
