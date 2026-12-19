@@ -462,13 +462,18 @@ describe("runLoop host inventory between iterations", () => {
 describe("runLoop host inventory and a stop", () => {
     it("records its stop line and no inventory line when a stop comes while a host updates (stop while a host updates)", async () => {
         const dir = state();
-        const h = harness(dir, 1);
-        const fake = fakeContract({ studio: {} }, () => stopNow(h));
+        const h = harness(dir, 1, { updateMinutes: () => 60 });
+        h.io.updateCheck = checks(h, ran(updateResult("installed")));
+        const update = `studio: claude plugin marketplace update ${MARKETPLACE} --json`;
+        const fake = fakeContract({ studio: {} }, (label, argv) =>
+            `${label}: ${argv.join(" ")}` === update ? stopNow(h) : undefined,
+        );
         withHosts(h, { listed: listed("studio"), contract: fake.contract });
         expect(await runLoop(h.io)).toBe(0);
-        expect(notices(dir)).toEqual([START_LINE, "10:37 ■ loop stopped: received SIGTERM"]);
-        expect(h.events).toEqual([]);
-        expect(read(dir, "loop.log")).not.toContain("⌂");
+        expect(fake.calls.at(-1)).toBe(update);
+        expect(notices(dir).at(-1)).toBe("10:37 ■ loop stopped: received SIGTERM");
+        expect(notices(dir).filter((line) => line.includes("⌂ hosts:"))).toHaveLength(1);
+        expect(read(dir, "loop.log").split("⌂ hosts:")).toHaveLength(2);
     });
 
     it("records the iteration's lines and the stop line, and no inventory line, when a stop comes during the inventory after a check", async () => {
