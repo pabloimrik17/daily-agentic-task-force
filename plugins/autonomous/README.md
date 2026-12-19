@@ -5130,6 +5130,7 @@ directory, nested by source, task, stage and attempt number:
 <state>/attempts/<source>/<task id>/<stage>/<n>/
     record.json    the attempt record, schema autonomous.attempt.v1
     launch.json    whether the launch was named, schema autonomous.launch.v1
+    advice.json    the session advice: model, effort, origin, reason, error and inputs; none for a stage without advice
     prompt.md      what the agent is asked to do
     result.json    the result marker, written by the agent
     capture.txt    the last lines of the session, when one was taken
