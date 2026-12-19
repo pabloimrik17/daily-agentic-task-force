@@ -3,7 +3,7 @@
 // the plugin, validated strictly. A missing file, a missing required field, a
 // mistyped field or an unknown field is an error naming the path, never a
 // default. The one exception is the optional `sessions`, `workspace`,
-// `naming`, `runner`, `review`, `merge` and `obsolescence` blocks: a key absent from the file takes the shipped
+// `naming`, `runner`, `review`, `merge`, `obsolescence` and `advice` blocks: a key absent from the file takes the shipped
 // default, and the load records which keys did (design D13; review-team design D12).
 
 import { readFileSync } from "node:fs";
@@ -129,6 +129,26 @@ export interface RunnerConfig {
     updateCheckMinutes: number; // time between two update checks of the loop; 0 turns them off
 }
 
+const ADVISED_STAGES = [
+    "grill-me",
+    "proposal",
+    "implement",
+    "verify",
+    "code-review",
+    "qa",
+    "external-review",
+    "wrap-up",
+    "ready-to-merge",
+] as const;
+
+type AdvisedStage = (typeof ADVISED_STAGES)[number];
+
+interface AdviceConfig {
+    enabled: boolean; // false turns the advice off: every session keeps its stage's default pair
+    judge: SelectionConfig; // the model and effort of the judgement call
+    stages: Record<AdvisedStage, { model: string; effort: string; pin: boolean }>;
+}
+
 export interface AutonomousConfig {
     schema: "autonomous.config.v1";
     sources: { linear: LinearConfig; beads: BeadsConfig; github: GithubConfig };
@@ -141,6 +161,7 @@ export interface AutonomousConfig {
     review: ReviewConfig;
     merge: MergeConfig;
     obsolescence: ObsolescenceConfig;
+    advice: AdviceConfig;
 }
 
 // The shipped values of the optional blocks, as the JSON file holds them.
@@ -152,6 +173,7 @@ interface ConfigDefaults {
     review: Json;
     merge: Json;
     obsolescence: Json;
+    advice: Json;
 }
 
 // `missing` marks the failure of a file that does not exist, for the one consumer that
@@ -240,6 +262,7 @@ function config(
             "review",
             "merge",
             "obsolescence",
+            "advice",
         ],
         "$",
     );
@@ -280,6 +303,8 @@ const MERGE_KEYS = ["method", "askAgainIterations"];
 const OBSOLESCENCE_KEYS = ["fullJudgementAfterDays"];
 const MERGE_METHODS: readonly string[] = ["merge", "squash", "rebase"];
 const REVIEW_KEYS = ["tiers", "team", "security", "external"];
+const ADVICE_KEYS = ["enabled", "judge", "stages"];
+const ADVICE_STAGE_KEYS = ["model", "effort", "pin"];
 const EXTERNAL_KEYS = ["waitMinutes", "runMinutes", "answerWaitMinutes", "rounds", "bots"];
 
 // Design D13. The filled values are validated afterwards, by the caller. `label` names the
@@ -335,13 +360,61 @@ function overlayExternal(root: Json, review: Json, defaults: ConfigDefaults, def
     return { ...review, external: filled };
 }
 
+// `advice.stages` fills stage by stage and each stage key by key, so a file may set
+// `advice.stages.implement.pin` alone (design D3). An absent stage is defaulted whole.
+function overlayAdviceStages(advice: Json, defaults: ConfigDefaults, defaulted: string[]): Json {
+    const shipped = object(object(defaults.advice, "$.advice").stages, "$.advice.stages");
+    const path = "$.advice.stages";
+    const given = object(advice.stages, path);
+    rejectUnknownKeys(given, ADVISED_STAGES, path);
+    const filled: Json = {};
+    for (const stage of ADVISED_STAGES) {
+        if (stage in given) {
+            filled[stage] = fill(
+                object(given[stage], `${path}.${stage}`),
+                `${path}.${stage}`,
+                ADVICE_STAGE_KEYS,
+                object(shipped[stage], `${path}.${stage}`),
+                `advice.stages.${stage}`,
+                defaulted,
+            );
+        } else {
+            filled[stage] = shipped[stage];
+            defaulted.push(`advice.stages.${stage}`);
+        }
+    }
+    return { ...advice, stages: filled };
+}
+
+function overlayAdvice(root: Json, defaults: ConfigDefaults, defaulted: string[]): Json {
+    const given = "advice" in root ? object(root.advice, "$.advice") : {};
+    const filled = overlay(root, "advice", ADVICE_KEYS, defaults, defaulted);
+    return "stages" in given ? overlayAdviceStages(filled, defaults, defaulted) : filled;
+}
+
+function adviceConfig(entry: Json, path: string): AdviceConfig {
+    const enabled = boolean(entry, "enabled", path);
+    const judge = modelSettings(object(entry.judge, `${path}.judge`), `${path}.judge`);
+    const given = object(entry.stages, `${path}.stages`);
+    const stages = {} as AdviceConfig["stages"];
+    for (const stage of ADVISED_STAGES) {
+        const stagePath = `${path}.stages.${stage}`;
+        const value = object(given[stage], stagePath);
+        stages[stage] = {
+            ...modelSettings(value, stagePath),
+            pin: boolean(value, "pin", stagePath),
+        };
+    }
+    return { enabled, judge, stages };
+}
+
 function optionalConfig(
     root: Json,
     defaults: ConfigDefaults,
     home: string,
 ): Pick<
     AutonomousConfig,
-    "sessions" | "workspace" | "naming" | "runner" | "review" | "merge" | "obsolescence"
+    "sessions" | "workspace" | "naming" | "runner" | "review" | "merge" | "obsolescence" | "advice"
 > & {
     defaulted: string[];
 } {
@@ -354,6 +427,7 @@ function optionalConfig(
     const external = "review" in root ? overlayExternal(root, review, defaults, defaulted) : review;
     const merge = overlay(root, "merge", MERGE_KEYS, defaults, defaulted);
     const obsolescence = overlay(root, "obsolescence", OBSOLESCENCE_KEYS, defaults, defaulted);
+    const advice = overlayAdvice(root, defaults, defaulted);
     return {
         sessions: sessionsConfig(sessions, "$.sessions"),
         workspace: workspaceConfig(workspace, "$.workspace", home),
@@ -362,6 +436,7 @@ function optionalConfig(
         review: reviewConfig(external, "$.review"),
         merge: mergeConfig(merge, "$.merge"),
         obsolescence: obsolescenceConfig(obsolescence, "$.obsolescence"),
+        advice: adviceConfig(advice, "$.advice"),
         defaulted,
     };
 }
@@ -455,7 +530,16 @@ function readDefaults(): ConfigDefaults {
         const root = object(JSON.parse(readFileSync(DEFAULTS_PATH, "utf8")), "$");
         rejectUnknownKeys(
             root,
-            ["sessions", "workspace", "naming", "runner", "review", "merge", "obsolescence"],
+            [
+                "sessions",
+                "workspace",
+                "naming",
+                "runner",
+                "review",
+                "merge",
+                "obsolescence",
+                "advice",
+            ],
             "$",
         );
         const defaults = {
@@ -466,6 +550,7 @@ function readDefaults(): ConfigDefaults {
             review: object(root.review, "$.review"),
             merge: object(root.merge, "$.merge"),
             obsolescence: object(root.obsolescence, "$.obsolescence"),
+            advice: object(root.advice, "$.advice"),
         };
         optionalConfig({}, defaults, "/");
         return defaults;
@@ -807,6 +892,11 @@ function patterns(entry: Json, key: string, path: string): string[] {
 // The shipped `review` block, for a run with no configuration file.
 export function shippedReview(): ReviewConfig {
     return reviewConfig(SHIPPED_DEFAULTS.review, "$.review");
+}
+
+// The shipped `advice` block, for a fixture that needs a whole configuration.
+export function shippedAdvice(): AdviceConfig {
+    return adviceConfig(SHIPPED_DEFAULTS.advice, "$.advice");
 }
 
 // Last, so every constant the validators read is initialised first.

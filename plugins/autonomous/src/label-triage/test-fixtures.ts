@@ -3,6 +3,7 @@ import {
     type AutonomousConfig,
     CONFIG_SCHEMA,
     type ConfigLoad,
+    shippedAdvice,
     shippedReview,
     type Source,
 } from "../config.ts";
@@ -39,6 +40,7 @@ export function config(): AutonomousConfig {
         naming: { model: "haiku", effort: "low" },
         runner: { grills: 1, parallel: 2, merges: 2, intervalMinutes: 10, updateCheckMinutes: 60 },
         review: shippedReview(),
+        advice: shippedAdvice(),
         merge: { method: "squash", askAgainIterations: 10 },
     };
 }

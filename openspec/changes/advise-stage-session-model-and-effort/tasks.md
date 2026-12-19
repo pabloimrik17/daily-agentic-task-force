@@ -8,9 +8,9 @@
 
 ## 2. Configuration: the `advice` block (design D3)
 
-- [ ] 2.1 Add the `advice` block to `config.defaults.json` with today's pairs (eight stages `opus`/`high`, ready-to-merge `sonnet`/`low`), `enabled: true`, `judge` `sonnet`/`medium` and every `pin: false`. Add a test that pins these shipped pairs, so the release changes no session's pair while the advice is off. Verify: the test passes.
-- [ ] 2.2 Parse the block in `config.ts`: block-level keys fill as `overlay` does, `stages` fills stage by stage and key by key as `review.external` does, and a stage key outside the advised stages is rejected. Test: a block omitted, `advice.stages.implement.pin` set alone, `advice.stages.test` rejected, `advice.judge.effort: "fast"` rejected, and the `defaulted` list. Verify: `bun run test` for `config.test.ts`.
-- [ ] 2.3 Add the block to `config.example.json`. Add `advice.*` rows to the README's table of shipped defaults, in the order `config-readme-order.test.ts` checks, and add `advice` to the list of optional blocks. Verify: `config-readme-order.test.ts` passes.
+- [x] 2.1 Add the `advice` block to `config.defaults.json` with today's pairs (eight stages `opus`/`high`, ready-to-merge `sonnet`/`low`), `enabled: true`, `judge` `sonnet`/`medium` and every `pin: false`. Add a test that pins these shipped pairs, so the release changes no session's pair while the advice is off. Verify: the test passes.
+- [x] 2.2 Parse the block in `config.ts`: block-level keys fill as `overlay` does, `stages` fills stage by stage and key by key as `review.external` does, and a stage key outside the advised stages is rejected. Test: a block omitted, `advice.stages.implement.pin` set alone, `advice.stages.test` rejected, `advice.judge.effort: "fast"` rejected, and the `defaulted` list. Verify: `bun run test` for `config.test.ts`.
+- [x] 2.3 Add the block to `config.example.json`. Add `advice.*` rows to the README's table of shipped defaults, in the order `config-readme-order.test.ts` checks, and add `advice` to the list of optional blocks. Verify: `config-readme-order.test.ts` passes.
 
 ## 3. The judgement (design D5, D6)
 

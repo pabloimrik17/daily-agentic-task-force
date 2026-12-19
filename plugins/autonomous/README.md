@@ -3848,7 +3848,7 @@ judged labels, and `/autonomous:run` is not evaluable.
 
 ### Optional blocks
 
-`sessions`, `workspace`, `naming`, `runner`, `review`, `merge` and `obsolescence` are optional. The plugin ships
+`sessions`, `workspace`, `naming`, `runner`, `review`, `merge`, `obsolescence` and `advice` are optional. The plugin ships
 `plugins/autonomous/config.defaults.json`, and a key missing from the user's
 file, or a whole missing block, takes the shipped value for that key. A
 mistyped or unknown key is still an error naming its path, so a file written
@@ -3876,6 +3876,9 @@ blocks have defaults while `selection` stayed required. The shipped defaults:
 | `merge.method`                        | `squash`             | How the ready to merge stage merges a pull request: `squash`, `merge` or `rebase`                                                                                                          |
 | `merge.askAgainIterations`            | `10`                 | The iterations of the loop a task waits after the answer `Later` before it is asked again: an integer of 1 or more                                                                         |
 | `obsolescence.fullJudgementAfterDays` | `30`                 | The age in days of a task's [last definition](GLOSSARY.md) above which the [obsolescence check](#the-obsolescence-check-in-the-grill) also makes a full judgement: an integer of 1 or more |
+| `advice.enabled`                      | `true`               | Whether a launch advises each session's model and effort; `false` keeps the default pair                                                                                                   |
+| `advice.judge`                        | `sonnet`, `medium`   | The `model` and `effort` of the judgement's `claude -p` call                                                                                                                               |
+| `advice.stages`                       | see below            | The default `model` and `effort` of each advised stage, and its `pin`                                                                                                                      |
 
 When a run used a default, the text report's header gains a third line,
 `defaults: sessions.tool, sessions.manager, naming.model`, listing the dotted keys in the order
@@ -3936,6 +3939,17 @@ look](GLOSSARY.md). A task exactly at the threshold gets the quick
 look only. A value below 1 or not an integer is rejected with the key's path,
 `obsolescence.fullJudgementAfterDays`. Like every optional block it follows ADR
 0003, and a run that used the default lists the key under `defaults:`.
+
+The `advice` block configures the advice of each stage session's model and effort.
+Its keys `enabled`, `judge` and `stages` overlay one by one, and `stages` then
+overlays stage by stage and each stage key by key, so a file may set
+`advice.stages.implement.pin` alone. A key under `advice.stages` that is not an
+advised stage, `test` included, is rejected with its path, and so is a `model`
+that is empty or an `effort` outside `low` to `max`. `pin` keeps a stage at its
+own default pair. Shipped, `grill-me`, `proposal`, `implement`, `verify`,
+`code-review`, `qa`, `external-review` and `wrap-up` are `opus` and `high`,
+`ready-to-merge` is `sonnet` and `low`, and every `pin` is `false`. A run that used a default lists each key under `defaults:`,
+for example `advice.stages.implement.model`.
 
 A limit of 0 is valid: that kind of slot is then always full. A negative or
 fractional limit, or an interval below 1 or not an integer, is rejected with
