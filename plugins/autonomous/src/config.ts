@@ -392,9 +392,19 @@ function overlayAdvice(root: Json, defaults: ConfigDefaults, defaulted: string[]
     return "stages" in given ? overlayAdviceStages(filled, defaults, defaulted) : filled;
 }
 
+// The judge needs both keys. When `model` is missing and `effort` is present but invalid, the
+// invalid key is the one to name, so `effort` is checked first against a stand-in model.
+function adviceJudge(entry: Json, path: string): SelectionConfig {
+    rejectUnknownKeys(entry, ["model", "effort"], path);
+    if ("effort" in entry && !("model" in entry)) {
+        modelSettings({ ...entry, model: "-" }, path);
+    }
+    return modelSettings(entry, path);
+}
+
 function adviceConfig(entry: Json, path: string): AdviceConfig {
     const enabled = boolean(entry, "enabled", path);
-    const judge = selectionConfig(object(entry.judge, `${path}.judge`), `${path}.judge`);
+    const judge = adviceJudge(object(entry.judge, `${path}.judge`), `${path}.judge`);
     const given = object(entry.stages, `${path}.stages`);
     const stages = {} as AdviceConfig["stages"];
     for (const stage of ADVISED_STAGES) {
