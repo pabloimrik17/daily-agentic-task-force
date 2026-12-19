@@ -56,6 +56,7 @@ export interface RunArgs {
     updateCheck: boolean; // combinable with --apply, --json and --accept-hold
     acceptHold: string[] | undefined; // hold ids; only with --update-check --apply
     restartLoop: boolean; // combinable with --apply, --force, --json, --task and the loop limits
+    hostStatus?: boolean; // combinable with no other flag
     stateMappings?: MappingAnswer[] | undefined; // only with --apply and --json
     // Optional, so the argument sets built before return and close mode existed stay whole.
     return?: AttemptId | undefined;
@@ -89,6 +90,7 @@ export const USAGE = [
     "       bun plugins/autonomous/src/run.ts --notices <n> [--task <source>:<id>]",
     "       bun plugins/autonomous/src/run.ts --stop-loop [--task <source>:<id>]",
     "       bun plugins/autonomous/src/run.ts --update-check [--apply [--accept-hold <id>[,<id>]...]] [--json]",
+    "       bun plugins/autonomous/src/run.ts --host-status",
     "       bun plugins/autonomous/src/run.ts --restart-loop [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>] [--session-manager <rex|aoe>] [--task <source>:<id>]",
 ].join("\n");
 
@@ -110,6 +112,7 @@ const SWITCHES = new Map<string, (args: RunArgs) => void>([
     ["--stop-loop", (args) => (args.stopLoop = true)],
     ["--update-check", (args) => (args.updateCheck = true)],
     ["--restart-loop", (args) => (args.restartLoop = true)],
+    ["--host-status", (args) => (args.hostStatus = true)],
 ]);
 
 // Flags that take the next argument as their value.
@@ -171,6 +174,7 @@ export function parseArgs(argv: readonly string[]): ParseArgsResult {
         updateCheck: false,
         acceptHold: undefined,
         restartLoop: false,
+        hostStatus: false,
         stateMappings: undefined,
         return: undefined,
         close: undefined,
@@ -612,8 +616,20 @@ const otherThanMapping = (args: RunArgs) =>
         args.stopLoop,
     ].some(Boolean);
 
+// Whether the flag was given: a switch turned on, a value read, or a list that is not empty.
+const given = (value: unknown) =>
+    value !== undefined && value !== false && !(Array.isArray(value) && value.length === 0);
+
+// Any flag but --host-status, which takes none.
+const otherThanHostStatus = (args: RunArgs) =>
+    Object.entries(args).some(([flag, value]) => flag !== "hostStatus" && given(value));
+
 // Flag combinations that are usage errors, checked in order.
 const COMBINATIONS: readonly (readonly [(args: RunArgs) => boolean, string])[] = [
+    [
+        (args) => args.hostStatus === true && otherThanHostStatus(args),
+        "--host-status cannot be combined with any other flag",
+    ],
     [
         (args) => args.stopLoop && (args.json || args.triageQuestions || otherThanJson(args)),
         "--stop-loop can only be combined with --task",

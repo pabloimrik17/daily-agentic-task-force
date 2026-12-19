@@ -41,6 +41,7 @@ import {
     renderBootstrapText,
     unconfiguredBootstrap,
 } from "./label-contract/bootstrap.ts";
+import { readHostStatus } from "./hosts/host-status.ts";
 import { claudeJudgement, type JudgementExec } from "./label-triage/judgement.ts";
 import {
     renderTriageQuestionsJson,
@@ -253,6 +254,9 @@ function dispatchRest(args: RunArgs, steps: readonly Step[], deps: MainDeps): Pr
     if (args.updateCheck) {
         return runUpdateCheckMode(args, deps);
     }
+    if (args.hostStatus === true) {
+        return runHostStatusMode(deps);
+    }
     return dispatchLoop(args, steps, deps);
 }
 
@@ -386,6 +390,26 @@ async function runUpdateCheckMode(args: RunArgs, deps: MainDeps): Promise<number
     const options = { apply: args.apply, accept: args.acceptHold ?? [] };
     const check = await updateCheck(deps, options, false, undefined, deadlineBounds(deps));
     deps.stdout(args.json ? renderUpdateJson(check) : renderUpdateText(check));
+    return 0;
+}
+
+// Spec host-inventory, "The host status mode": one JSON object about this machine, exit 0 whatever
+// it reports. It takes no run lock, runs no update check, reads no tracker and writes no state.
+// A copy whose own version cannot be read has no object to print, so it fails like a crashed run.
+async function runHostStatusMode(deps: MainDeps): Promise<number> {
+    const version = await readRunningVersion(deps.copyDir);
+    if (!version.ok) {
+        deps.stderr(`host status: the plugin version could not be read: ${version.error}`);
+        return USAGE_EXIT_CODE;
+    }
+    const status = await readHostStatus({
+        version: version.value,
+        login: deps.login,
+        chezmoi: deps.chezmoi,
+        quota: deps.quota,
+        now: deps.now(),
+    });
+    deps.stdout(JSON.stringify(status));
     return 0;
 }
 

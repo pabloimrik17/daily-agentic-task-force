@@ -32,6 +32,7 @@ const DEFAULTS: RunArgs = {
     updateCheck: false,
     acceptHold: undefined,
     restartLoop: false,
+    hostStatus: false,
 };
 
 const REQUIRE_LOOP = "--grills, --parallel and --interval require --loop or --restart-loop";
@@ -1624,5 +1625,43 @@ describe("parseArgs --state-mapping", () => {
         expect(USAGE).toContain(
             "/autonomous:run --apply --state-mapping <id>=<answer> [--state-mapping <id>=<answer>]... [--json]",
         );
+    });
+});
+
+describe("parseArgs --host-status", () => {
+    const HOST_STATUS_ALONE = "--host-status cannot be combined with any other flag";
+
+    it("reads --host-status alone", () => {
+        expect(parseArgs(["--host-status"])).toEqual(accepted({ hostStatus: true }));
+    });
+
+    it.each([
+        [["--host-status", "--json"]],
+        [["--host-status", "--apply"]],
+        [["--host-status", "--force"]],
+        [["--host-status", "--loop"]],
+        [["--host-status", "--parallel", "2"]],
+        [["--host-status", "--session-manager", "rex"]],
+        [["--host-status", "--update-check"]],
+        [["--update-check", "--apply", "--host-status"]],
+        [["--host-status", "--restart-loop"]],
+        [["--host-status", "--stop-loop"]],
+        [["--host-status", "--notices", "0"]],
+        [["--host-status", "--triage-questions"]],
+        [["--host-status", "--bootstrap-labels"]],
+        [["--host-status", "--no-handoff"]],
+        [["--host-status", "--task", "linear:DOT-120"]],
+        [["--host-status", "--task", "linear:DOT-120", "--stage", "grill-me"]],
+        [["--host-status", "--apply", "--answer", "a:b=HITL"]],
+        [["--host-status", "--apply", "--discard", "beads:X-1"]],
+        [["--host-status", "--apply", "--transition", "linear:DOT-121"]],
+        [["--host-status", "--apply", "--persist", "linear:DOT-121:grill-me:1"]],
+        [["--host-status", "--apply", "--close", "linear:DOT-121:qa:1"]],
+    ])("rejects %j", (argv) => {
+        expect(parseArgs(argv)).toEqual({ ok: false, error: HOST_STATUS_ALONE });
+    });
+
+    it("names the mode in the usage text", () => {
+        expect(USAGE).toContain("run.ts --host-status");
     });
 });

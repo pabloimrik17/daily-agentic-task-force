@@ -16,7 +16,7 @@
 
 ## 4. The host status mode
 
-- [ ] 4.1 Add `--host-status` to `args.ts` and `run.ts`: one JSON object `autonomous.host-status.v1` with version, login, scope and quota, built from `readLogin`, `readMachineScope` and the quota gate's selection and decision; no run lock, no tracker, no state write; exit 0 once printed (design D2). Verify with a `host-status.test.ts` on fakes: one test per scenario of "The host status mode" and "The host status mode changes nothing", and a strict parser of the answer, shared with the inventory, that rejects any other schema.
+- [x] 4.1 Add `--host-status` to `args.ts` and `run.ts`: one JSON object `autonomous.host-status.v1` with version, login, scope and quota, built from `readLogin`, `readMachineScope` and the quota gate's selection and decision; no run lock, no tracker, no state write; exit 0 once printed (design D2). Verify with a `host-status.test.ts` on fakes: one test per scenario of "The host status mode" and "The host status mode changes nothing", and a strict parser of the answer, shared with the inventory, that rejects any other schema.
 
 ## 5. The inventory
 
