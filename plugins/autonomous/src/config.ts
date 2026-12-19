@@ -394,7 +394,7 @@ function overlayAdvice(root: Json, defaults: ConfigDefaults, defaulted: string[]
 
 function adviceConfig(entry: Json, path: string): AdviceConfig {
     const enabled = boolean(entry, "enabled", path);
-    const judge = modelSettings(object(entry.judge, `${path}.judge`), `${path}.judge`);
+    const judge = selectionConfig(object(entry.judge, `${path}.judge`), `${path}.judge`);
     const given = object(entry.stages, `${path}.stages`);
     const stages = {} as AdviceConfig["stages"];
     for (const stage of ADVISED_STAGES) {
