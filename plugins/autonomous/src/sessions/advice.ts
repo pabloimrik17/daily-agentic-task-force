@@ -133,7 +133,6 @@ type Answer =
     | { ok: true; model: string; effort: string; reason: string }
     | { ok: false; error: string };
 
-// One line, at most `REASON_MAX` characters; empty when nothing is left.
 function normaliseReason(reason: string): string {
     return [...reason.replace(/\s+/g, " ").trim()].slice(0, REASON_MAX).join("").trim();
 }
@@ -174,7 +173,7 @@ function adviceArgs(advice: Pick<SessionAdvice, "model" | "effort">): string[] {
     return ["--model", advice.model, "--effort", advice.effort];
 }
 
-// Design D4: `disabled`, else `pinned` (neither calls `claude`), else the judgement.
+// Design D4: `disabled` and `pinned` never call `claude`.
 export async function adviseSession(
     request: AdviceRequest,
 ): Promise<{ advice: SessionAdvice; agentArgs: string[] }> {
