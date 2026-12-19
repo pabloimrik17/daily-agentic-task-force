@@ -63,7 +63,8 @@ interface Host {
     create?: ExecResult; // a `session.create` reply that replaces the server's own
     kill?: ExecResult;
     wait?: (block: string) => ExecResult;
-    copy?: ExecResult; // a `rex cp` reply that replaces the server's own
+    copy?: ExecResult | (() => ExecResult); // a `rex cp` reply that replaces the server's own
+    block?: (index: number) => ExecResult | undefined; // a `session.new_block` reply, by the block's order
     close?: (block: string) => ExecResult;
 }
 
@@ -104,7 +105,7 @@ function server(host: Host = {}) {
     let next = 0;
     async function copy(args: string[]): Promise<ExecResult> {
         if (host.copy !== undefined) {
-            return host.copy;
+            return typeof host.copy === "function" ? host.copy() : host.copy;
         }
         const files = host.files ?? {};
         if (files.code === undefined) {
@@ -127,9 +128,9 @@ function server(host: Host = {}) {
             return host.create ?? json({ session_id: id });
         },
         "session.new_block": () => {
-            const block = blocks[next % blocks.length]!;
+            const index = next;
             next += 1;
-            return json({ block_id: block });
+            return host.block?.(index) ?? json({ block_id: blocks[index % blocks.length]! });
         },
         "block.close": (args) => {
             const { block_id: block } = payload(args) as { block_id: string };
@@ -513,6 +514,118 @@ describe("rexHostContract", () => {
 
             expect(result.kind).toBe("timed-out");
             expect(closed(host.calls)).toEqual([BLOCK, RM_BLOCK]);
+        });
+
+        it("reports a host that becomes unreachable during the wait as unreachable, without copying", async () => {
+            const host = server({
+                files: { out: "ok\n", err: "", code: "0\n" },
+                wait: (block) => (block === BLOCK ? UNREACHABLE : WAIT_NOT_FOUND),
+            });
+
+            const result = await contract(host).run(LABEL, PROBE, 60_000);
+
+            expect(result.kind).toBe("unreachable");
+            expect(reasonOf(result)).toMatch(
+                /^host-a could not be reached: connecting to Rex server: /,
+            );
+            expect(host.calls.some((args) => words(args)[0] === "cp")).toBe(false);
+            expect(killed(host.calls)).toEqual([SESSION]);
+        });
+
+        it("reports a host that becomes unreachable during the copy back as unreachable", async () => {
+            const host = server({ copy: UNREACHABLE });
+
+            const result = await contract(host).run(LABEL, PROBE, 60_000);
+
+            expect(result.kind).toBe("unreachable");
+            expect(reasonOf(result)).toMatch(
+                /^host-a could not be reached: connecting to Rex server: /,
+            );
+            expect(killed(host.calls)).toEqual([SESSION]);
+        });
+
+        it("reports a copy back that does not end within the limit as timed out", async () => {
+            const time = clock();
+            const host = server({
+                copy: () => {
+                    time.advance(60_000);
+                    return { ok: false, error: "rex timed out after 60 s" };
+                },
+            });
+
+            const result = await contract(host, time).run(LABEL, PROBE, 60_000);
+
+            expect(result).toEqual({
+                kind: "timed-out",
+                reason: "host-a: run claude did not end within its limit of 60 s",
+            });
+            expect(killed(host.calls)).toEqual([SESSION]);
+        });
+
+        it("reports a removal block that cannot be created, even with an answer", async () => {
+            const host = server({
+                files: { out: "ok\n", err: "", code: "0\n" },
+                block: (index) =>
+                    index === 1
+                        ? { ok: false, error: "rex failed: Error: 500 internal" }
+                        : undefined,
+            });
+
+            const result = await contract(host).run(LABEL, PROBE, 60_000);
+
+            expect(result).toEqual({
+                kind: "error",
+                reason: "host-a: run claude: rex api call session.new_block: 500 internal",
+            });
+            expect(killed(host.calls)).toEqual([SESSION]);
+        });
+
+        it("reports a host that cannot be reached to create the removal block as unreachable", async () => {
+            const host = server({
+                files: { out: "ok\n", err: "", code: "0\n" },
+                block: (index) => (index === 1 ? UNREACHABLE : undefined),
+            });
+
+            const result = await contract(host).run(LABEL, PROBE, 60_000);
+
+            expect(result.kind).toBe("unreachable");
+        });
+
+        it("reports a host that cannot be reached to wait for the removal as unreachable, even with an answer", async () => {
+            const host = server({
+                files: { out: "ok\n", err: "", code: "0\n" },
+                wait: (block) => (block === RM_BLOCK ? UNREACHABLE : WAIT_NOT_FOUND),
+            });
+
+            const result = await contract(host).run(LABEL, PROBE, 60_000);
+
+            expect(result.kind).toBe("unreachable");
+            expect(killed(host.calls)).toEqual([SESSION]);
+        });
+
+        it("reports a removal wait that fails for another reason, even with an answer", async () => {
+            const host = server({
+                files: { out: "ok\n", err: "", code: "0\n" },
+                wait: (block) =>
+                    block === RM_BLOCK
+                        ? { ok: false, error: "rex failed: Error: 500 internal" }
+                        : WAIT_NOT_FOUND,
+            });
+
+            const result = await contract(host).run(LABEL, PROBE, 60_000);
+
+            expect(result).toEqual({
+                kind: "error",
+                reason: "host-a: run claude: rex wait: 500 internal",
+            });
+        });
+
+        it("counts a removal block already gone at its wait as removed", async () => {
+            const host = server({ files: { out: "ok\n", err: "", code: "0\n" } });
+
+            const result = await contract(host).run(LABEL, PROBE, 60_000);
+
+            expect(result).toEqual({ kind: "succeeded", stdout: "ok\n", stderr: "" });
         });
     });
 
