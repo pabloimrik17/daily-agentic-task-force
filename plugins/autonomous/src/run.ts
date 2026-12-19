@@ -41,6 +41,10 @@ import {
     renderBootstrapText,
     unconfiguredBootstrap,
 } from "./label-contract/bootstrap.ts";
+import type { HostContract } from "./hosts/contract.ts";
+import { readHostStatus } from "./hosts/host-status.ts";
+import { hostRunner } from "./hosts/inventory.ts";
+import { rexHostContract } from "./hosts/rex.ts";
 import { claudeJudgement, type JudgementExec } from "./label-triage/judgement.ts";
 import {
     renderTriageQuestionsJson,
@@ -53,6 +57,7 @@ import { runLog } from "./logbook/logbook.ts";
 import { renderLogJson, renderLogText, unconfiguredLog } from "./logbook/report.ts";
 import { cliTrackers } from "./label-triage/trackers/cli.ts";
 import type { TrackerFactory } from "./label-triage/trackers/tracker.ts";
+import { type LoopHosts, ownMarketplace } from "./loop/host-inventory.ts";
 import { intervalMs, updateCheckMinutes } from "./loop/interval.ts";
 import { loopFlags } from "./loop/loop-args.ts";
 import { type LoopIo, type LoopUpdate, runLoop } from "./loop/loop.ts";
@@ -181,6 +186,7 @@ export interface MainDeps {
     claude: Exec; // the update check's `claude plugin` calls, with their output kept on a non-zero exit
     claudeWithin?: (timeoutMs: number) => Exec; // the same calls with their own timeout, for --update-check's deadline; absent, `claude`
     copyDir: string; // the plugin directory of the copy that runs
+    hostContract?: HostContract; // the host inventory's calls on the listed hosts; absent, the loop makes no inventory
     steps?: readonly Step[];
 }
 
@@ -252,6 +258,9 @@ function dispatchRest(args: RunArgs, steps: readonly Step[], deps: MainDeps): Pr
     }
     if (args.updateCheck) {
         return runUpdateCheckMode(args, deps);
+    }
+    if (args.hostStatus === true) {
+        return runHostStatusMode(deps);
     }
     return dispatchLoop(args, steps, deps);
 }
@@ -389,6 +398,26 @@ async function runUpdateCheckMode(args: RunArgs, deps: MainDeps): Promise<number
     return 0;
 }
 
+// Spec host-inventory, "The host status mode": one JSON object about this machine, exit 0 whatever
+// it reports. It takes no run lock, runs no update check, reads no tracker and writes no state.
+// A copy whose own version cannot be read has no object to print, so it fails like a crashed run.
+async function runHostStatusMode(deps: MainDeps): Promise<number> {
+    const version = await readRunningVersion(deps.copyDir);
+    if (!version.ok) {
+        deps.stderr(`host status: the plugin version could not be read: ${version.error}`);
+        return USAGE_EXIT_CODE;
+    }
+    const status = await readHostStatus({
+        version: version.value,
+        login: deps.login,
+        chezmoi: deps.chezmoi,
+        quota: deps.quota,
+        now: deps.now(),
+    });
+    deps.stdout(JSON.stringify(status));
+    return 0;
+}
+
 // Design D3: the start check runs in the pipeline mode only, in the run's lock section.
 async function runPipeline(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
     const report = await pipelineReport(args, steps, deps, true);
@@ -481,7 +510,30 @@ async function runLoopMode(args: RunArgs, steps: readonly Step[], deps: MainDeps
         updateCheck: () => loopUpdateCheck(deps),
         orphanedAt: () => readOrphanedAt(deps.copyDir),
     };
-    return runLoop(args.task === undefined ? io : taskLoopIo(io, args.task, deps));
+    return runLoop(
+        args.task === undefined
+            ? { ...io, hosts: loopHosts(deps) }
+            : taskLoopIo(io, args.task, deps),
+    );
+}
+
+// Design D7 of add-host-inventory: the listed hosts are read at each inventory, and a
+// configuration that does not load lists none, as the shipped default does. The marketplace is
+// the one the update check follows.
+function loopHosts(deps: MainDeps): LoopHosts | undefined {
+    const contract = deps.hostContract;
+    if (contract === undefined) {
+        return undefined;
+    }
+    return {
+        listed: () => {
+            const load = loadConfig(deps.env);
+            return load.ok ? load.config.hosts : [];
+        },
+        marketplace: () => ownMarketplace(deps.claude, deps.copyDir),
+        runner: hostRunner(deps.env),
+        contract,
+    };
 }
 
 // Design D1 of add-task-loop: a task loop is the loop's driver with the loop files in its own
@@ -986,5 +1038,6 @@ if (import.meta.main) {
         claude: execCommand("claude", CLI_TIMEOUT_MS, { keepOutputOnExit: true }),
         claudeWithin: (ms) => execCommand("claude", ms, { keepOutputOnExit: true }),
         copyDir: OWN_COPY_DIR,
+        hostContract: rexHostContract((ms) => execCommand("rex", ms)),
     });
 }

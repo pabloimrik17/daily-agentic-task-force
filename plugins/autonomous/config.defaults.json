@@ -82,5 +82,6 @@
         }
     },
     "merge": { "method": "squash", "askAgainIterations": 10 },
-    "obsolescence": { "fullJudgementAfterDays": 30 }
+    "obsolescence": { "fullJudgementAfterDays": 30 },
+    "hosts": []
 }

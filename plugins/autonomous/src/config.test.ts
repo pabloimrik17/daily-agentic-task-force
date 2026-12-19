@@ -62,6 +62,7 @@ const valid = () => ({
     review: structuredClone(REVIEW),
     merge: { method: "squash", askAgainIterations: 10 },
     obsolescence: { fullJudgementAfterDays: 30 },
+    hosts: [],
 });
 
 const withoutOptional = (): Record<string, unknown> => {
@@ -73,6 +74,7 @@ const withoutOptional = (): Record<string, unknown> => {
     delete input.review;
     delete input.merge;
     delete input.obsolescence;
+    delete input.hosts;
     return input;
 };
 
@@ -96,6 +98,7 @@ const ALL_DEFAULTED = [
     "merge.method",
     "merge.askAgainIterations",
     "obsolescence.fullJudgementAfterDays",
+    "hosts",
 ];
 const MISMATCH = "configuration does not match autonomous.config.v1: ";
 
@@ -435,6 +438,7 @@ describe("optional blocks", () => {
             },
             merge: { method: "squash", askAgainIterations: 10 },
             obsolescence: { fullJudgementAfterDays: 30 },
+            hosts: [],
             review: {
                 tiers: { S: { maxLines: 150, maxFiles: 5 }, M: { maxLines: 600, maxFiles: 20 } },
                 team: {
@@ -555,6 +559,7 @@ describe("optional blocks", () => {
             review: REVIEW,
             merge: { method: "rebase", askAgainIterations: 3 },
             obsolescence: { fullJudgementAfterDays: 7 },
+            hosts: [{ label: "shipped" }],
         };
         const result = parseConfig(withoutOptional(), defaults);
         expect(result.ok && result.value.sessions).toEqual({
@@ -1079,6 +1084,64 @@ describe("the obsolescence block", () => {
     it("rejects an unknown obsolescence key", () => {
         const result = parseConfig({ ...valid(), obsolescence: { extra: true } });
         expect(result.ok === false && result.error).toContain("$.obsolescence");
+    });
+});
+
+describe("the hosts block", () => {
+    const withHosts = (hosts: unknown) => parseConfig({ ...valid(), hosts });
+
+    it("Hosts block omitted: takes [] and lists the key", () => {
+        const result = parseConfig(withoutOptional(), undefined, "/home/me");
+        expect(result.ok && result.value.hosts).toEqual([]);
+        expect(result.ok && result.defaulted.filter((key) => key.startsWith("hosts"))).toEqual([
+            "hosts",
+        ]);
+    });
+
+    it("Two hosts: accepts them in that order and does not list the key as defaulted", () => {
+        const result = withHosts([{ label: "studio" }, { label: "laptop" }]);
+        expect(result.ok && result.value.hosts).toEqual([{ label: "studio" }, { label: "laptop" }]);
+        expect(result.ok && result.defaulted).toEqual([]);
+    });
+
+    it("replaces the shipped list whole", () => {
+        const result = parseConfig(
+            { ...withoutOptional(), hosts: [{ label: "studio" }] },
+            undefined,
+            "/home/me",
+        );
+        expect(result.ok && result.value.hosts).toEqual([{ label: "studio" }]);
+    });
+
+    it("Unknown key in an entry: rejects hosts[0].enabled", () => {
+        const result = withHosts([{ label: "studio", enabled: true }]);
+        expect(result).toEqual({
+            ok: false,
+            error: `${MISMATCH}$.hosts[0].enabled is not a recognised field`,
+        });
+    });
+
+    it("Repeated label: rejects hosts[1].label ignoring case", () => {
+        const result = withHosts([{ label: "studio" }, { label: "Studio" }]);
+        expect(result.ok === false && result.error).toContain("$.hosts[1].label");
+    });
+
+    it("Empty label: rejects hosts[0].label", () => {
+        const result = withHosts([{ label: "" }]);
+        expect(result).toEqual({
+            ok: false,
+            error: `${MISMATCH}$.hosts[0].label must not be empty`,
+        });
+    });
+
+    it("rejects an entry that is not an object, a missing or non-string label, a non-array", () => {
+        expect(withHosts(["studio"]).ok).toBe(false);
+        expect(withHosts([{}])).toEqual({
+            ok: false,
+            error: `${MISMATCH}$.hosts[0].label must be a string`,
+        });
+        expect(withHosts([{ label: 3 }]).ok).toBe(false);
+        expect(withHosts({ label: "studio" }).ok).toBe(false);
     });
 });
 

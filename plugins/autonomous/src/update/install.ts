@@ -18,6 +18,12 @@ export interface UserInstall {
     installPath: string;
 }
 
+// Reads a file of the machine `claude` runs on: the local disk by default, a host's through the
+// host contract (design D4).
+export type ReadFile = (file: string) => Promise<string>;
+
+const readLocalFile: ReadFile = (file) => readFile(file, "utf8");
+
 export interface Versions {
     installed: CopyVersion;
     offered: string | null; // without --apply only
@@ -138,7 +144,7 @@ async function refreshMarketplace(claude: Exec, id: string): Promise<Result<null
 }
 
 // Never `-y` or `--accept-command`: a command the marketplace declares fails the update.
-async function updatePlugin(claude: Exec, id: string): Promise<Result<null>> {
+export async function updatePlugin(claude: Exec, id: string): Promise<Result<null>> {
     const step = "plugin update";
     const run = await runResult(claude, step, [
         "plugin",
@@ -193,10 +199,14 @@ function installLocation(stdout: string, marketplace: string): string {
     return string(entries[index] as Json, "installLocation", `$[${index}]`);
 }
 
-async function readManifestVersion(location: string, plugin: string): Promise<Result<string>> {
+async function readManifestVersion(
+    location: string,
+    plugin: string,
+    read: ReadFile,
+): Promise<Result<string>> {
     const file = join(location, ".claude-plugin", "marketplace.json");
     try {
-        const manifest = object(JSON.parse(await readFile(file, "utf8")), "$");
+        const manifest = object(JSON.parse(await read(file)), "$");
         const plugins = array(manifest.plugins, "$.plugins").map((value, index) =>
             object(value, `$.plugins[${index}]`),
         );
@@ -214,7 +224,7 @@ async function readManifestVersion(location: string, plugin: string): Promise<Re
 }
 
 // The offered version, read from the refreshed marketplace without installing anything.
-async function readOffered(claude: Exec, id: string): Promise<Result<string>> {
+async function readOffered(claude: Exec, id: string, read: ReadFile): Promise<Result<string>> {
     const listed = await claude(["plugin", "marketplace", "list", "--json"]);
     if (!listed.ok) {
         return fail("marketplace list", listed.error);
@@ -222,7 +232,7 @@ async function readOffered(claude: Exec, id: string): Promise<Result<string>> {
     const location = parse("marketplace list", () =>
         installLocation(listed.stdout, marketplaceOf(id)),
     );
-    return location.ok ? readManifestVersion(location.value, pluginOf(id)) : location;
+    return location.ok ? readManifestVersion(location.value, pluginOf(id), read) : location;
 }
 
 // With `apply`: refresh, update, list again. Without: refresh, then read what is offered.
@@ -231,13 +241,14 @@ export async function readVersions(
     install: UserInstall,
     apply: boolean,
     timeToInstall: () => boolean = () => true,
+    read: ReadFile = readLocalFile,
 ): Promise<Result<Versions>> {
     const refreshed = await refreshMarketplace(claude, install.id);
     if (!refreshed.ok) {
         return refreshed;
     }
     if (!apply) {
-        const offered = await readOffered(claude, install.id);
+        const offered = await readOffered(claude, install.id, read);
         const installed = { version: install.version, directory: install.installPath };
         return offered.ok ? { ok: true, value: { installed, offered: offered.value } } : offered;
     }
