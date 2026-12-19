@@ -37,6 +37,13 @@ describe("targetVersion", () => {
         expect(targetVersion(null, "3.9.0")).toBe("3.9.0");
     });
 
+    it.each(["current", "installed"] as const)(
+        "is the running version after a %s check that read no install",
+        (outcome) => {
+            expect(targetVersion(check(outcome, null), "3.8.0")).toBe("3.8.0");
+        },
+    );
+
     it.each(["skipped", "failed", "off"] as const)(
         "is the running version after a %s check that read no install",
         (outcome) => {
