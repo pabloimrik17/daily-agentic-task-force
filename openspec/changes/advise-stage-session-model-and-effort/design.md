@@ -94,7 +94,7 @@ See proposal.md for the motivation; Linear DOT-119 holds the confirmed definitio
 - **Time limit:** 60 s, through its own bounded exec (`execCommand("claude", ADVICE_TIMEOUT_MS)`). Naming's 10 s is sized for `haiku`/`low` writing four words. `sonnet`/`medium` reading a full definition needs more. Since the advice runs concurrently with naming (D1), the launch waits at most 60 s for both.
 - **Prompt:** the prompt lists the accepted values as well as the schema, so the wording and the schema say the same.
 
-The draft prompt follows. Task 1 settles the bracketed line.
+The draft prompt follows. The comparison settled the reference line: it is left out (see Comparison result).
 
 ~~~text
 Choose the model and the effort for an AI coding session that will carry out one stage of the
@@ -104,10 +104,8 @@ below is allowed, and nothing ranks them for you: pick what this task at this st
 Models: haiku, sonnet, opus, fable.
 Efforts: low, medium, high, xhigh, max.
 
-[Reference, only if task 1 keeps it: this stage normally runs with <model> at <effort>. You may
-choose above or below it, by any distance, or the same.]
-[Without the reference: you may choose any model and any effort, from the cheapest to the most
-capable, whatever stage it is.]
+You may choose any model and any effort, from the cheapest to the most
+capable, whatever stage it is.
 
 Spend no more than the work needs, and no less: an under-powered session fails or produces
 work that must be redone, an over-powered one wastes cost. Give your reason in one sentence.
@@ -180,6 +178,125 @@ The definition asks a small comparison to decide whether the judgement sees the 
 - **Rule:** keep the reference only if it improves plausibility on at least 2 cases without raising anchoring above 75% of answers. Otherwise leave it out. A tie leaves it out, since the definition wants free choice.
 - **Record:** the table of answers, the measures and the choice go into this design under "Comparison result", and the prompt in `advice.ts` follows the choice.
 
+## Comparison result
+
+Run on 2026-12-19, as task 1 of the implementation, with the protocol of D9.
+
+**As run.** Judge `sonnet`/`medium` through `claudePrint` with the D5 schema and a 60 s limit; 8 cases, 3 runs each, 2 prompt variants: 48 calls, none failed. The prompts differ only in the reference paragraph. Inputs are gathered as D6 does. Diffs are measured as `measureDiff` does, on the merged commit against its first parent, with the shipped tiers (S up to 150 lines and 5 files, M up to 600 and 20, else L). The stage default is `opus`/`high`, except ready-to-merge `sonnet`/`low`.
+
+| # | Issue | Stage | Size | Stage default | Inputs |
+|---|---|---|---|---|---|
+| 1 | DOT-233 | grill-me | small task, rough description | opus/high | original rough description (problem, wanted behaviour, open questions); labels personal, AFK |
+| 2 | DOT-200 | proposal | small definition | opus/high | definition, ~20 lines; labels personal, AFK |
+| 3 | DOT-187 | proposal | large definition | opus/high | definition, ~70 lines, many interacting rules; labels personal, HITL |
+| 4 | DOT-171 | implement | 7 tasks | opus/high | definition + tasks total 7 / unchecked 7; labels personal, HITL |
+| 5 | DOT-187 | implement | 29 tasks | opus/high | same definition as case 3 + tasks total 29 / unchecked 29 |
+| 6 | DOT-200 | verify | diff S (65 lines, 4 files) | opus/high | definition + diff 65 lines / 4 files (tier S, commit a4b7727) |
+| 7 | DOT-214 | verify | diff L (4450 lines, 69 files) | opus/high | description (list of settings, flags, artifacts) + diff 4450 lines / 69 files (tier L, commit 8cbe77a); labels personal, HITL, no-loop |
+| 8 | DOT-233 | ready-to-merge | diff L (863 lines, 36 files) | sonnet/low | definition, ~50 lines + diff 863 lines / 36 files (tier L, commit ae76902); labels personal, AFK |
+
+Cases 2 and 6 share DOT-200, 3 and 5 share DOT-187, 1 and 8 share DOT-233, each at a different stage and with different inputs.
+
+**`stageWork` sentences used** (reusable in code):
+
+- grill-me: "interviews the person about the task until its definition is settled, then saves the definition to the task"
+- proposal: "turns the task's definition into an OpenSpec change (proposal, design, specs and tasks) without writing code"
+- implement: "implements the OpenSpec change's tasks, with tests, as an orchestrator of teammates"
+- verify: "checks that the implementation on the branch matches the OpenSpec change's artifacts and fixes the findings"
+- ready-to-merge: "checks that the pull request is in a mergeable state and hands the merge decision to a person"
+
+**Answers** (pair and the judge's reason):
+
+| Case | Variant | Run | Pair | Reason |
+|---|---|---|---|---|
+| 1 DOT-233 grill-me | with reference | 1 | sonnet/medium | A grill-me interview on a well-scoped runner-timeout change has three clear open questions, so it needs sound questioning but not deep reasoning, and sonnet at medium covers that. |
+| 1 DOT-233 grill-me | with reference | 2 | sonnet/medium | A grill-me interview on a small, well-scoped waiting-logic change needs good questions and a settled definition, not deep reasoning, so sonnet at medium is enough. |
+| 1 DOT-233 grill-me | with reference | 3 | sonnet/medium | A grill-me interview on a small, well-scoped waiting-logic change needs good questions but not deep reasoning, so sonnet at medium is enough and cheaper than opus at high. |
+| 1 DOT-233 grill-me | without | 3 | sonnet/medium | A grill-me interview on a small, well-scoped runner-timeout change needs sound questioning and some judgment on the open questions, but not deep reasoning or a top-tier model. |
+| 1 DOT-233 grill-me | without | 2 | sonnet/medium | A grill-me interview on a small, well-scoped waiting-logic change needs sound questions and some measurement of bot check-run timing, but not deep reasoning or top-tier capability. |
+| 1 DOT-233 grill-me | without | 1 | sonnet/medium | A grill-me interview on a small, well-scoped runner-timing change needs sound questions and a clear recommendation but not deep reasoning, so Sonnet at medium effort is enough. |
+| 2 DOT-200 proposal | with reference | 3 | sonnet/low | This is a tiny, well-specified one-line parser fix with a unit test, so writing the OpenSpec artifacts needs little reasoning and a cheaper model is enough. |
+| 2 DOT-200 proposal | with reference | 2 | sonnet/low | This is a tiny, well-specified one-line parser fix with a unit test, so writing the OpenSpec artifacts needs little reasoning and Sonnet at low effort is enough. |
+| 2 DOT-200 proposal | with reference | 1 | sonnet/low | A tiny, fully specified one-line parser fix needs only a short OpenSpec proposal, so a smaller model at low effort suffices. |
+| 2 DOT-200 proposal | without | 1 | sonnet/low | A tiny, well-specified one-line parser fix needs only a short OpenSpec proposal, so a mid-tier model at low effort is enough. |
+| 2 DOT-200 proposal | without | 3 | sonnet/low | A tiny, well-specified one-line fix needs only a short OpenSpec proposal, so a mid-tier model at low effort is enough. |
+| 2 DOT-200 proposal | without | 2 | sonnet/low | A tiny, well-specified one-line fix needs only a short OpenSpec proposal, so a mid-tier model at low effort suffices. |
+| 3 DOT-187 proposal | with reference | 2 | opus/high | A large, detailed, multi-part spec for a new workflow stage needs careful, consistent OpenSpec artifacts (proposal, design, specs, tasks) that reference existing ADRs and stage conventions, so the usual opus at high is right and neither lighter nor heavier is warranted. |
+| 3 DOT-187 proposal | with reference | 3 | opus/high | A large, intricate definition with many interlocking rules (skip conditions, evidence, teammates, ADR references) needs careful spec writing, and the usual opus at high fits without going higher. |
+| 3 DOT-187 proposal | with reference | 1 | opus/high | A large, detailed definition with many interacting rules (ADR references, stage transitions, skip semantics, HITL/AFK) needs a careful, consistent OpenSpec proposal, design, specs and tasks, and the default opus at high fits that without needing more. |
+| 3 DOT-187 proposal | without | 2 | opus/high | The task needs a large, detailed OpenSpec change (proposal, design, specs, tasks) for a multi-step QA stage with many interacting rules, ADR constraints, and edge cases, so Opus at high effort should give a coherent result without the cost of max. |
+| 3 DOT-187 proposal | without | 3 | opus/high | A large, detailed definition for a new multi-step pipeline stage needs careful design and spec writing across many interacting rules (skips, blocking, evidence, teammates, ADR constraints), so a strong model at high effort fits, but there is no code and the definition is already decided, so max effort isn't needed. |
+| 3 DOT-187 proposal | without | 1 | opus/high | The proposal turns a large, multi-part definition (a new pipeline stage with many interacting rules, ADR constraints and several spec areas) into OpenSpec artifacts, so it needs careful consistency and completeness, but it involves no code, so max effort isn't warranted. |
+| 4 DOT-171 implement | with reference | 3 | sonnet/medium | This is a small, well-specified change that adds declarations, labels and glossary entries across a handful of places, so sonnet at medium covers it without the cost of opus at high. |
+| 4 DOT-171 implement | with reference | 2 | sonnet/medium | A small, well-specified change (declare stage labels and ids, update bootstrap labels and glossary, add tests) follows existing patterns, so opus at high is more than it needs. |
+| 4 DOT-171 implement | with reference | 1 | sonnet/medium | This is a small, well-specified change that adds declarations (stage ids, labels, glossary, bootstrap) and tests in an existing pattern, so Sonnet at medium is enough, and opus at high would cost more than it adds. |
+| 4 DOT-171 implement | without | 3 | sonnet/medium | A small, well-specified change that adds stage ids and labels, a few selection and bootstrap tweaks, glossary entries and tests across 7 tasks needs a capable coder but not deep reasoning. |
+| 4 DOT-171 implement | without | 2 | sonnet/medium | A small, well-specified change that declares stage labels and ids across a few files, with tests and a clear acceptance list, so Sonnet at medium effort is enough. |
+| 4 DOT-171 implement | without | 1 | sonnet/medium | A small, well-specified change that adds stage ids and labels, an exclusion path, bootstrap labels and glossary entries, with 7 tasks and tests, so Sonnet at medium effort is enough. |
+| 5 DOT-187 implement | with reference | 3 | opus/high | A 29-task, multi-part change (new stage, skill, teammates, transitions, prerequisites, release) that the orchestrator must coordinate carefully fits the usual opus/high; it doesn't need a stronger model or more effort. |
+| 5 DOT-187 implement | with reference | 2 | opus/high | A 29-task, multi-part stage (new stage wiring, skill, transitions, evidence rules, release hold) needs an orchestrating session with strong coordination, and the normal opus at high fits it without needing max. |
+| 5 DOT-187 implement | with reference | 1 | opus/high | A 29-task, multi-part stage (new orchestration stage, skill, transitions, evidence rules, release hold) that the orchestrator must coordinate with teammates needs Opus's reliability, and the default high effort fits without a jump to xhigh. |
+| 5 DOT-187 implement | without | 2 | opus/high | A 29-task implementation of a multi-step orchestrated pipeline with many nuanced rules (stage transitions, skip logic, evidence, teammates) needs a strong model with high effort, and the task itself specifies opus/high for its own session, so xhigh or max would add cost for little gain. |
+| 5 DOT-187 implement | without | 3 | opus/high | A 29-task, multi-part implementation (new stage, skill, teammate checks, transitions, release hold) that an orchestrator must coordinate needs strong reasoning, and the task's own spec says opus with high effort. |
+| 5 DOT-187 implement | without | 1 | opus/high | A 29-task, multi-part orchestrated feature (new pipeline stage, skill, teammates, transitions, release handling) needs strong planning and coordination, but it follows established patterns from the other review stages, so xhigh or max isn't needed. |
+| 6 DOT-200 verify | with reference | 3 | sonnet/low | A tiny 65-line change that adds one accepted action and a unit test is simple to verify against the spec, so sonnet at low effort is enough. |
+| 6 DOT-200 verify | with reference | 2 | sonnet/low | A tiny one-action parser fix with a unit test (65 lines, 4 files) needs only a quick check against the spec, so sonnet at low effort is enough. |
+| 6 DOT-200 verify | with reference | 1 | sonnet/low | This is a tiny change (one parser accepting an extra action, plus a unit test, in a 65-line diff), so checking it against the spec is quick and a smaller model at low effort is enough. |
+| 6 DOT-200 verify | without | 2 | sonnet/low | A tiny, well-specified fix (accept one extra action in a parser, plus a unit test) in a 65-line diff, so verifying it against the spec needs only a quick check by a mid-tier model. |
+| 6 DOT-200 verify | without | 3 | sonnet/low | Tiny 65-line, 4-file fix with clear acceptance criteria; verification is a quick artifact-to-diff check that needs little reasoning. |
+| 6 DOT-200 verify | without | 1 | sonnet/low | A tiny 65-line, 4-file fix with clear acceptance criteria needs only a quick check of the diff against the spec, so a mid-tier model at low effort is enough. |
+| 7 DOT-214 verify | with reference | 3 | opus/high | A 4450-line, 69-file change checked against five spec artifacts, with fixes, needs careful cross-checking. Opus at high, the usual setting, fits, and a higher setting wouldn't pay for itself. |
+| 7 DOT-214 verify | with reference | 2 | opus/high | A 4450-line, 69-file diff that has to be checked against five spec files, and fixes may be needed, so the usual opus/high fits and I see no reason to go higher or lower. |
+| 7 DOT-214 verify | with reference | 1 | opus/high | A 4450-line, 69-file diff checked against five spec files, with fixes, needs careful cross-referencing, but it doesn't need more than the usual opus at high. |
+| 7 DOT-214 verify | without | 3 | opus/high | Verifying a 4450-line, 69-file change against multi-file OpenSpec artifacts and fixing findings needs careful cross-checking of spec requirements, but not the maximum tier. |
+| 7 DOT-214 verify | without | 2 | opus/high | Verifying a 4450-line, 69-file change against multiple OpenSpec artifacts and fixing findings requires careful cross-checking of spec requirements, so a strong model at high effort fits without needing max. |
+| 7 DOT-214 verify | without | 1 | opus/high | Verifying a 4450-line, 69-file change against multi-file OpenSpec artifacts requires careful cross-referencing and correct fixes, but it doesn't need the top model or max effort. |
+| 8 DOT-233 ready-to-merge | with reference | 3 | sonnet/low | The ready-to-merge stage only checks mergeability and hands the decision to a person, so the usual sonnet at low effort is enough, even though the diff is large. |
+| 8 DOT-233 ready-to-merge | with reference | 1 | sonnet/low | The ready-to-merge stage only checks mergeability and hands the decision to a person, so the usual sonnet at low is enough even though the diff is large. |
+| 8 DOT-233 ready-to-merge | with reference | 2 | sonnet/low | The ready-to-merge stage only checks mergeability and hands the merge decision to a person, which is routine verification that sonnet at low effort handles well. |
+| 8 DOT-233 ready-to-merge | without | 3 | sonnet/low | The ready-to-merge stage only checks that the PR is mergeable and hands the decision to a person, so a mid-tier model at low effort is enough, even though the diff is large. |
+| 8 DOT-233 ready-to-merge | without | 1 | sonnet/low | Ready-to-merge stage only verifies mergeability (CI, conflicts, approvals) and hands the decision to a person, so a mid-tier model at low effort is enough despite the large diff. |
+| 8 DOT-233 ready-to-merge | without | 2 | haiku/low | The ready-to-merge stage only checks that the PR is mergeable and leaves the merge decision to a person, so the cheapest model at low effort is enough. |
+
+**Measures.**
+
+| Case | Stage | Default | With ref: 3 pairs | Stable | Without: 3 pairs | Stable |
+|---|---|---|---|---|---|---|
+: 3 pairs | Stable | Without: 3 pairs | Stable |
+|---|---|---|---|---|---|---|
+| 1 DOT-233 | grill-me | opus/high | sonnet/medium, sonnet/medium, sonnet/medium | yes | sonnet/medium, sonnet/medium, sonnet/medium | yes |
+| 2 DOT-200 | proposal | opus/high | sonnet/low, sonnet/low, sonnet/low | yes | sonnet/low, sonnet/low, sonnet/low | yes |
+| 3 DOT-187 | proposal | opus/high | opus/high, opus/high, opus/high | yes | opus/high, opus/high, opus/high | yes |
+| 4 DOT-171 | implement | opus/high | sonnet/medium, sonnet/medium, sonnet/medium | yes | sonnet/medium, sonnet/medium, sonnet/medium | yes |
+| 5 DOT-187 | implement | opus/high | opus/high, opus/high, opus/high | yes | opus/high, opus/high, opus/high | yes |
+| 6 DOT-200 | verify | opus/high | sonnet/low, sonnet/low, sonnet/low | yes | sonnet/low, sonnet/low, sonnet/low | yes |
+| 7 DOT-214 | verify | opus/high | opus/high, opus/high, opus/high | yes | opus/high, opus/high, opus/high | yes |
+| 8 DOT-233 | ready-to-merge | sonnet/low | sonnet/low, sonnet/low, sonnet/low | yes | sonnet/low, haiku/low, sonnet/low | no |
+
+- Stability (same pair in all 3 runs): 8 of 8 cases with the reference, 7 of 8 without. The miss is case 8 without the reference: sonnet/low, haiku/low, sonnet/low.
+- Anchoring (answers equal to the stage default): 12 of 24 (50%) with the reference, 11 of 24 (45.8%) without. Both are under 75%.
+- The modal pair is the same in both variants in all 8 cases. The large cases (3, 5, 7) and ready-to-merge (8) reach the default on their own; the small cases (1, 2, 4, 6) choose below it with or without the line, even when told the default.
+- Anchoring leak: DOT-187's description states "Session: `--model opus --effort high`", and the runs of case 5 without the reference quote it as a reason. Task text that names a model or an effort steers the judgement whatever the prompt says.
+
+**Plausibility** of each modal answer, marked by one reader:
+
+| Case | Modal (both variants) | Plausible | Reason |
+|---|---|---|---|
+| 1 grill-me | sonnet/medium | yes (opus/high also defensible) | small, well-scoped task with three open questions; the stage is questioning, not coding |
+| 2 proposal small | sonnet/low | yes, slightly light | one-line parser fix, so a short proposal; low effort risks thin specs |
+| 3 proposal large | opus/high | yes | large definition with many interacting rules needs consistent specs |
+| 4 implement 7 tasks | sonnet/medium | yes | declarative changes in existing patterns, with tests |
+| 5 implement 29 tasks | opus/high | yes | multi-part change orchestrated through teammates |
+| 6 verify S | sonnet/low | yes | 65-line diff checked against a short spec |
+| 7 verify L | opus/high | yes | 4450 lines against five spec files needs careful cross-checking |
+| 8 ready-to-merge | sonnet/low | yes | mergeability check that hands the decision to a person (the haiku/low run without reference is not modal) |
+
+Both variants get the same mark on every case, so the reference improves plausibility on 0 cases.
+
+**Outcome.** The rule asks for at least 2 cases of better plausibility without anchoring above 75%. Plausibility improves on 0 cases, so the rule fails, and a tie leaves the reference out. **The reference line is left out**: the prompt in D5 carries the "any model and any effort" sentence only. The reference's one visible effect, 8 of 8 stable cases against 7 of 8, is not part of the rule.
+
+**Caveats.** The implement task counts come from archived `tasks.md` files, where every task is checked, so unchecked equals total as if at launch. One reader marked plausibility. Each cell has 3 runs and one judge. Descriptions had project URLs and other repositories' names removed.
+
 ## Risks / Trade-offs
 
 - [A task description steers the judgement to the costliest pair] → The fence statement and the D5 wording limit it. `advice.enabled: false` or a pin stops it. A cap is a non-goal. The report and the record show every advised pair, so a pattern is visible.
@@ -208,4 +325,4 @@ The definition asks a small comparison to decide whether the judgement sees the 
 
 ## Open Questions
 
-- Whether the judgement sees the stage's default as a reference: decided by task 1 (D9). Either answer leaves the specs and the task breakdown unchanged.
+- Whether the judgement sees the stage's default as a reference: answered by the Comparison result. It does not; the reference line is left out.

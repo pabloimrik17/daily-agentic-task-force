@@ -2,9 +2,9 @@
 
 ## 1. The reference comparison (design D9)
 
-- [ ] 1.1 Gather the 8 cases of D9 from this repository's tracker history and build each case's judgement input as D6 does. Keep the inputs in the comparison's scratch files, outside the repository. Verify: 8 inputs cover the D9 mix of stages and sizes.
-- [ ] 1.2 Run both prompt variants of D5, 3 times per case, on `sonnet`/`medium` through the `claude -p` call of `claude-print.ts`. Tabulate the answers, the stability, the anchoring and the plausibility of each case. Verify: 48 answers recorded.
-- [ ] 1.3 Apply D9's rule. Write the table, the measures and the choice into `design.md` under "Comparison result", and settle the bracketed line of the D5 prompt. Verify: `design.md` names the choice and the prompt in it has no bracket left.
+- [x] 1.1 Gather the 8 cases of D9 from this repository's tracker history and build each case's judgement input as D6 does. Keep the inputs in the comparison's scratch files, outside the repository. Verify: 8 inputs cover the D9 mix of stages and sizes.
+- [x] 1.2 Run both prompt variants of D5, 3 times per case, on `sonnet`/`medium` through the `claude -p` call of `claude-print.ts`. Tabulate the answers, the stability, the anchoring and the plausibility of each case. Verify: 48 answers recorded.
+- [x] 1.3 Apply D9's rule. Write the table, the measures and the choice into `design.md` under "Comparison result", and settle the bracketed line of the D5 prompt. Verify: `design.md` names the choice and the prompt in it has no bracket left.
 
 ## 2. Configuration: the `advice` block (design D3)
 
