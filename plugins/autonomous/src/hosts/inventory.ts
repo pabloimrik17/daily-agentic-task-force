@@ -173,8 +173,16 @@ async function statusCommand(probe: Probe): Promise<string[] | HostState> {
     return out(probe.label, reason, installed.reason);
 }
 
-function judge(label: string, status: HostStatus): HostState {
+// `wanted` is null in runner mode, where nothing is installed and the host answers from a checkout.
+function judge(label: string, status: HostStatus, wanted: string | null): HostState {
     const { login, scope, quota } = status;
+    if (wanted !== null && status.version !== wanted) {
+        return out(
+            label,
+            "plugin install failed",
+            `--host-status: ${status.version} reported, ${wanted} wanted`,
+        );
+    }
     if (!login.ok) return out(label, "not logged in", login.reason);
     if (!scope.ok) return out(label, "scope unreadable", scope.reason);
     if (quota.outcome !== "advance") return out(label, "no quota", quota.reason || quota.outcome);
@@ -189,14 +197,14 @@ function otherSchema(label: string, schema: string): HostState {
     );
 }
 
-function readAnswer(label: string, stdout: string): Probed {
+function readAnswer(label: string, stdout: string, wanted: string | null): Probed {
     const parsed = parseHostStatus(stdout);
     if (parsed.kind === "other-schema") {
         return { state: otherSchema(label, parsed.schema), schema: parsed.schema };
     }
     const state =
         parsed.kind === "status"
-            ? judge(label, parsed.status)
+            ? judge(label, parsed.status, wanted)
             : out(label, "version unreadable", `--host-status: ${parsed.error}`);
     return { state, schema: null };
 }
@@ -218,7 +226,8 @@ async function readStatus(probe: Probe, argv: string[]): Promise<Probed> {
     probe.step = "version unreadable";
     const result = await probe.contract.run(probe.label, argv, probe.limits.read());
     if (result.kind === "succeeded") {
-        return readAnswer(probe.label, result.stdout);
+        const wanted = probe.input.runner === null ? probe.input.target : null;
+        return readAnswer(probe.label, result.stdout, wanted);
     }
     return {
         state: out(probe.label, statusReason(probe, result), statusFailure(result)),
