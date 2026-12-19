@@ -19,7 +19,7 @@ export interface UserInstall {
 }
 
 // Reads a file of the machine `claude` runs on: the local disk by default, a host's through the
-// host contract (design D4).
+// host contract.
 export type ReadFile = (file: string) => Promise<string>;
 
 const readLocalFile: ReadFile = (file) => readFile(file, "utf8");

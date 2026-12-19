@@ -1,7 +1,5 @@
-// Bringing one host to the target version (spec host-inventory, "Bringing a host to the target
-// version"; design D4): the update check's own `claude plugin` calls, run on the host through the
-// host contract, with the marketplace manifest copied back from the host. The loop never adds a
-// marketplace or installs the plugin on a host, and never installs a version other than the target.
+// The loop never adds a marketplace or installs the plugin on a host, and never installs a version
+// other than the target.
 
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -19,8 +17,7 @@ import type { HostContract, HostFailure, HostRunResult } from "./contract.ts";
 
 const PLUGIN = "autonomous";
 
-// What one call may take, asked at each call so the caller can cap it by what is left of its
-// deadline (design D6).
+// Asked at each call, so the caller can cap a call by what is left of its deadline.
 export interface HostLimits {
     read: () => number; // a listing, or a file copied back
     change: () => number; // the marketplace refresh and the update
@@ -28,7 +25,7 @@ export interface HostLimits {
 
 type HostInstall =
     | { kind: "ready"; version: string; installPath: string }
-    | { kind: "unreachable"; reason: string } // the first call got no answer from the host
+    | { kind: "unreachable"; reason: string }
     | { kind: "install-failed"; reason: string };
 
 // `claude` on a host, as an `Exec`. An `Exec` result has no room for why the host gave no
@@ -38,7 +35,6 @@ interface HostClaude {
     failure: () => HostFailure | null;
 }
 
-// The refresh and the update change the host; every other call only reads.
 function limitFor(args: readonly string[], limits: HostLimits): number {
     return args.slice(0, 3).includes("update") ? limits.change() : limits.read();
 }
@@ -77,7 +73,6 @@ export function hostClaude(contract: HostContract, label: string, limits: HostLi
     return { exec, failure: () => last };
 }
 
-// The manifest port of `readVersions`, served by copying the file back from the host.
 function hostFileReader(contract: HostContract, label: string, limits: HostLimits): ReadFile {
     return async (file) => {
         const dir = await mkdtemp(join(tmpdir(), "autonomous-host-file-"));
@@ -102,7 +97,7 @@ function ready(install: UserInstall): HostInstall {
     return { kind: "ready", version: install.version, installPath: install.installPath };
 }
 
-// Design D5: reaching the host is its first call; a connection failure or a time limit there is
+// Reaching the host is its first call: a connection failure or a time limit there is
 // `unreachable`, and anything else the install step's own failure.
 function firstCallFailed(failure: HostFailure | null, error: string): HostInstall {
     return failure !== null && failure.kind !== "error"
@@ -123,7 +118,6 @@ function notInstalled(installs: readonly UserInstall[], marketplace: string): Ho
     );
 }
 
-// The update, and the install read again: the host passes only when it is then the target.
 async function updateAndRead(
     claude: Exec,
     install: UserInstall,
@@ -169,9 +163,8 @@ function installsFound(installs: readonly UserInstall[]): string {
         : `it has ${installs.map((install) => `${install.version} from ${marketplaceOf(install)}`).join(", ")}`;
 }
 
-// A loop that does not run from an installed copy has no marketplace to follow (spec
-// host-inventory, "A loop that does not run from an installed copy"): it installs nothing, and the
-// host passes only when one of its user-scope installs of the plugin, from any marketplace, is
+// A loop that does not run from an installed copy has no marketplace to follow: it installs
+// nothing, and the host passes only when one of its user-scope installs, from any marketplace, is
 // already the target.
 function alreadyAtTarget(installs: readonly UserInstall[], target: string): HostInstall {
     const install = installs.find((entry) => entry.version === target);
@@ -182,8 +175,6 @@ function alreadyAtTarget(installs: readonly UserInstall[], target: string): Host
           );
 }
 
-// The host's user-scope install of the plugin from `marketplace`, the one the loop's own install
-// comes from, at `target` once this returns ready. With no marketplace, nothing is installed.
 export async function bringHostToTarget(
     contract: HostContract,
     label: string,

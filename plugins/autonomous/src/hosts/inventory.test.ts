@@ -32,7 +32,7 @@ const EMAIL = "person@example.com";
 const RUNNER = "~/src/autonomous/plugins/autonomous/src/run.ts";
 const RUNNER_ARGV = `sh -c exec bun "$HOME/$1" --host-status sh src/autonomous/plugins/autonomous/src/run.ts`;
 
-// An answer of a fake host, after `delay` seconds; Infinity never answers, whatever the limit.
+// A `delay` of Infinity never answers, whatever the limit.
 interface Answer {
     result: HostRunResult;
     delay?: number;
@@ -67,7 +67,6 @@ function status(fields: Record<string, unknown> = {}, delay?: number): Answer {
     return ok(JSON.stringify(answer), delay);
 }
 
-// The key of a call: the status command by its flag, any other by its words after `claude`.
 function keyOf(argv: readonly string[]): string {
     return argv.some((word) => word.includes(STATUS)) ? STATUS : argv.slice(1).join(" ");
 }
@@ -158,7 +157,6 @@ async function atTarget(answer: Answer = status(), delay?: number): Promise<Answ
     return { [LIST]: ok(await pluginList(home, "3.9.0"), delay), [STATUS]: answer };
 }
 
-// The answers of a host with `from` installed that the update brings to the offered 3.9.0.
 async function behind(from: string, answer: Answer = status()): Promise<Answers> {
     await writeMarketplace(home, "3.9.0");
     return {

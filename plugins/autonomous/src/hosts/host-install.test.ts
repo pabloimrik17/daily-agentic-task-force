@@ -38,9 +38,8 @@ function ok(stdout: string): HostRunResult {
     return { kind: "succeeded", stdout, stderr: "" };
 }
 
-// A host whose `claude` answers from a table keyed on the joined argv after `claude`; a list
-// answers successive calls in order, and an unexpected call fails. The host's files are the
-// temporary home, so copying a file back copies it from there.
+// A list answers successive calls in order, and an unexpected call fails. The host's files are the
+// temporary home.
 function fakeHost(answers: Record<string, HostRunResult | HostRunResult[]>, copied?: CopyResult) {
     const calls: string[] = [];
     const limits: number[] = [];
@@ -78,8 +77,6 @@ function fakeHost(answers: Record<string, HostRunResult | HostRunResult[]>, copi
     return { contract, calls, limits };
 }
 
-// The answers of a host with `from` installed, whose refreshed marketplace offers `offered`, and
-// with `after` installed once updated.
 async function behind(from: string, offered: string, after = offered) {
     await writeMarketplace(home, offered);
     return {

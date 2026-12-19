@@ -1,17 +1,15 @@
-// The host contract (spec host-contract; design D1): the only way the plugin reaches a host other
-// than the local one, named by its Rex label. It is separate from the session manager's contract
-// and never creates, observes or removes the loop's sessions. Every operation is bounded by a
-// limit its caller sets.
+// The only way the plugin reaches a host other than the local one, named by its Rex label. It never
+// creates, observes or removes the loop's sessions.
 
-// Why an operation gave no answer. Each reason names the host.
+// Each reason names the host.
 export type HostFailure =
-    | { kind: "unreachable"; reason: string } // Rex could not reach the host or its server
+    | { kind: "unreachable"; reason: string }
     | { kind: "timed-out"; reason: string } // names the operation and the caller's limit
-    | { kind: "error"; reason: string }; // any other failure, such as a missing exit code file
+    | { kind: "error"; reason: string };
 
 export type HostRunResult =
-    | { kind: "succeeded"; stdout: string; stderr: string } // the command exited 0
-    | { kind: "failed"; code: number; stdout: string; stderr: string } // it exited non-zero
+    | { kind: "succeeded"; stdout: string; stderr: string }
+    | { kind: "failed"; code: number; stdout: string; stderr: string }
     | HostFailure;
 
 export type CopyResult = { kind: "succeeded" } | HostFailure;

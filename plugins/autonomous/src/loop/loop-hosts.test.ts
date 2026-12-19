@@ -27,8 +27,6 @@ const START_LINE = "10:37 ▷ loop started · host inventory running";
 // A held check leaves the target at the version the loop runs, which the fake hosts have.
 const HELD = `⚠ update 2.7.0 → 2.8.0 waits for you: the QA stage needs a person to set it up · /autonomous:loop-restart when ready`;
 
-// A fake host: on `version` and reachable unless said otherwise, and answering its status with
-// `schema`. Its status call takes `statusMs` of the loop's clock.
 interface FakeHost {
     version?: string;
     unreachable?: boolean;
@@ -73,7 +71,7 @@ function answer(label: string, host: FakeHost | undefined, argv: readonly string
     return { kind: "error", reason: `unexpected call ${argv.join(" ")}` };
 }
 
-// Every call is recorded as `<label>: <argv>`. `during` replaces a call's answer, to stop the loop while it runs, for one.
+// `during` replaces one call's answer, to stop the loop while it runs.
 function fakeContract(
     hosts: Record<string, FakeHost>,
     during?: (label: string, argv: readonly string[]) => Promise<HostRunResult> | undefined,
@@ -149,7 +147,6 @@ function harness(dir: string, iterations: number, overrides: Partial<LoopIo> = {
     return { io, controller, clock, events };
 }
 
-// The loop's hosts: none listed, the loop's install from MARKETPLACE, no runner, unless given.
 function withHosts(h: Harness, hosts: Partial<LoopHosts>): void {
     h.io.hosts = {
         listed: () => [],
@@ -165,7 +162,6 @@ const listed =
     () =>
         labels.map((label) => ({ label }));
 
-// The contract's calls go to the events as `<label> probed`, once per host and inventory.
 function probing(h: Harness, hosts: Record<string, FakeHost>, statusMs = 0) {
     const fake = fakeContract(hosts, (label, argv) => {
         if (isStatus(argv) || hosts[label]?.unreachable === true) {

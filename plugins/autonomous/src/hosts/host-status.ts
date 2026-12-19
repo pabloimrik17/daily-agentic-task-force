@@ -1,8 +1,6 @@
-// The answer of `--host-status` (spec host-inventory, "The host status mode"): what one machine
-// reports about itself, and the strict reader of that answer that the host inventory shares.
 // The reader accepts the one schema it knows. A valid object with another `schema` is reported
-// apart from a malformed answer, since the inventory keeps only the first kind of host out
-// until the loop restarts (design D5).
+// apart from a malformed answer, since the inventory keeps only the first kind of host out until
+// the loop restarts.
 
 import type { Scope } from "../config.ts";
 import type { Exec } from "../exec.ts";
@@ -29,14 +27,12 @@ const OUTCOMES: readonly StepOutcome[] = ["advance", "wait", "not-evaluable"];
 
 export interface HostStatus {
     schema: typeof HOST_STATUS_SCHEMA;
-    version: string; // the plugin version of the copy that ran
+    version: string;
     login: { ok: true; email: string } | { ok: false; reason: string };
     scope: { ok: true; scope: Scope } | { ok: false; reason: string };
-    // The quota gate's outcome for the active account, with its first reason.
     quota: { outcome: StepOutcome; reason: string };
 }
 
-// What the status reads: the same ports as the pipeline's quota gate and machine scope.
 interface HostStatusSources {
     version: string;
     login: Exec;
@@ -45,8 +41,8 @@ interface HostStatusSources {
     now: Date;
 }
 
-// The quota gate's decision for the account the login names, as the gate's step reaches it: the
-// quota source first, then the login, then the account selection, then the account's windows.
+// In the order the quota gate's step reaches it: the quota source, the login, the account
+// selection, then the account's windows.
 async function readQuota(
     sources: HostStatusSources,
     login: HostStatus["login"],
@@ -87,9 +83,7 @@ function failed(reason: string): { ok: false; reason: string } {
 
 type HostStatusParse =
     | { kind: "status"; status: HostStatus }
-    // A valid JSON object whose `schema` is another string, such as a later release's.
     | { kind: "other-schema"; schema: string }
-    // Anything else: not JSON, not an object, no `schema`, or fields that do not fit v1.
     | { kind: "invalid"; error: string };
 
 export function parseHostStatus(text: string): HostStatusParse {
@@ -123,7 +117,6 @@ function statusOf(root: Json): HostStatus {
     };
 }
 
-// A check is `{ ok: true, <value> }` or `{ ok: false, reason }`, and nothing else.
 function checkOf(root: Json, name: string, value: string): Json {
     const path = `$.${name}`;
     const check = object(root[name], path);

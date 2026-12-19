@@ -1,7 +1,5 @@
-// The Rex implementation of the host contract (design D1). A command runs in a terminal block
-// that is in no window, in a windowless session of its own that the call creates on the host and
-// kills at the end, and answers through files that `rex cp` copies back. Never the screen, never
-// `rex wait`'s status: a block can close before it is read, and a long line wraps on screen.
+// A command answers through files that `rex cp` copies back, never through the screen or `rex
+// wait`'s status: a block can close before it is read, and a long line wraps on screen.
 
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -14,7 +12,6 @@ import { shellQuote } from "../shell-quote.ts";
 import { object, string } from "../validate.ts";
 import type { CopyResult, HostContract, HostFailure, HostRunResult } from "./contract.ts";
 
-// An exec bounded by the time a call may take; tests pass one that ignores it.
 type RexExec = (timeoutMs: number) => Exec;
 
 interface Clock {
@@ -42,18 +39,16 @@ const UNREACHABLE = /connecting to Rex server/;
 // A block or session already gone answers 404 not_found.
 const GONE = /\b404\b|\bnot_found\b|\bnot found\b/;
 
-// The environment every command's script starts with: the plain `sh` of a Rex block lacks the
-// login shell's PATH, where `bun` lives.
+// The plain `sh` of a Rex block lacks the login shell's PATH, where `bun` lives.
 export const PRELUDE = 'PATH="$HOME/.bun/bin:$PATH"; export PATH;';
 
 interface Deps {
     exec: RexExec;
     clock: Clock;
     newId: () => string;
-    machine: string; // the loop's own machine, named in the label of the sessions it creates
+    machine: string;
 }
 
-// One operation on one host, and the deadline its caller's limit sets.
 interface Operation {
     deps: Deps;
     label: string;
@@ -82,7 +77,6 @@ function rexArgv(label: string, args: readonly string[]): string[] {
     return ["--autostart=false", "--color", "never", "-S", label, ...args];
 }
 
-// Rex's message as one plain line, without the exec helper's prefix.
 function plain(error: string): string {
     return error
         .replace(/^rex failed: /, "")
@@ -129,7 +123,6 @@ async function call(
     return { ok: false, error, failure };
 }
 
-// A call within the caller's limit; none is made once it has passed.
 function bounded(
     op: Operation,
     command: string,
@@ -166,7 +159,6 @@ function parseBlockId(value: unknown): string {
     return string(object(value, "$"), "block_id", "$");
 }
 
-// The session a call runs in: created with no window, labelled with the machine it comes from.
 async function createSession(op: Operation): Promise<Got<string>> {
     const create = "rex api call session.create";
     const label = `⌂ autonomous · desde ${op.deps.machine}`;
@@ -203,8 +195,6 @@ function waitFor(op: Operation, sessionId: string, block: string): Promise<Step>
     return bounded(op, "rex wait", waitArgs(sessionId, block, left(op)), WAIT_MARGIN_MS);
 }
 
-// Closes a block, as the fallback when the session could not be killed. One already gone counts
-// as closed.
 async function close(op: Operation, sessionId: string, block: string): Promise<Got<void>> {
     const payload = JSON.stringify({ block_id: block });
     const step = await call(
@@ -282,8 +272,7 @@ function detail(step: Step, command: string): string {
     return step.ok || step.error === "" ? "" : ` (${command}: ${plain(step.error)})`;
 }
 
-// The command's answer, from the files copied back. With no exit code, a limit that has passed
-// means the command had not ended.
+// With no exit code, a limit that has passed means the command had not ended.
 async function settle(
     op: Operation,
     sessionId: string,
@@ -318,14 +307,12 @@ async function settle(
     return failed(op, `the exit code file is missing${why}`);
 }
 
-// What a run answered, and the cleanup failure that may replace it.
 interface Worked {
     result: HostRunResult;
     leftover: HostFailure | undefined;
 }
 
-// The command's block and the removal of its work directory, in a session already created. Every
-// block it creates is added to `blocks`.
+// Every block it creates is added to `blocks`.
 async function work(
     op: Operation,
     sessionId: string,
@@ -353,8 +340,6 @@ async function work(
     }
 }
 
-// The session killed, which ends every block in it. A session already gone is removed. When the
-// kill fails the blocks are closed one by one, unless the host cannot be reached.
 async function killSession(
     op: Operation,
     sessionId: string,
@@ -407,7 +392,6 @@ async function copy(
     return step.ok ? { kind: "succeeded" } : step.failure;
 }
 
-// The machine's name up to the first dot.
 function shortHostname(): string {
     return hostname().split(".")[0] ?? "";
 }

@@ -8,7 +8,7 @@
 // written together at its end. The standard output repeats every notice and gets a step line for
 // every step of every iteration (change report-loop-activity, design D3, D6). With hosts listed,
 // the host inventory's lines follow the start line in a record of their own, and the update
-// check's lines in the iteration's record (change add-host-inventory, design D7).
+// check's lines in the iteration's record.
 
 import { acquireLoopLock } from "../attempts/lock.ts";
 import { exitCodeFor, type RunReport } from "../report.ts";
@@ -76,7 +76,7 @@ export interface LoopIo {
     ended?: (report: RunReport) => string | null;
     waitAfter?: (report: RunReport) => number;
     holder?: string;
-    hosts?: LoopHosts; // design D7 of add-host-inventory: only a loop with --apply and no task
+    hosts?: LoopHosts;
 }
 
 const MINUTE_MS = 60_000;

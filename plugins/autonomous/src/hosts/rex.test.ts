@@ -72,7 +72,6 @@ function json(value: unknown): ExecResult {
     return { ok: true, stdout: JSON.stringify(value) };
 }
 
-// The words after the global flags and `-S <label>`, with a session flag left out.
 function words(args: string[]): string[] {
     return args
         .slice(GLOBAL.length)
@@ -192,7 +191,6 @@ function created(calls: string[][]): string[] {
         .map((args) => (payload(args) as { label: string }).label);
 }
 
-// The sessions killed, in order.
 function killed(calls: string[][]): string[] {
     return calls.filter((args) => words(args)[0] === "kill").map((args) => args.at(-1)!);
 }

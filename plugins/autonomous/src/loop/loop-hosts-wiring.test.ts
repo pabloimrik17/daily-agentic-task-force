@@ -1,6 +1,3 @@
-// The host inventory as `--loop --apply` wires it (change add-host-inventory, design D7): the
-// hosts of the configuration and the host contract reach the loop, and a task loop makes none.
-
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

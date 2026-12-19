@@ -1,7 +1,4 @@
-// The host inventory (spec host-inventory; design D4 to D6): every listed host probed at once,
-// each within 5 minutes, through the checks in the spec's order, and in or out with one reason.
-// It writes nothing anywhere: the loop keeps what it returns in its memory, the hosts kept out for
-// a status schema it cannot read among it.
+// It writes nothing anywhere: the loop keeps what it returns in its memory.
 
 import type { Scope } from "../config.ts";
 import { errorText } from "../update/copy.ts";
@@ -14,7 +11,7 @@ const PROBE_MS = 300_000;
 const READ_MS = 30_000; // a listing, a file copied back, the status command
 const CHANGE_MS = 180_000; // the marketplace refresh and the update
 
-// The one reason a host is out, in the order its checks run (spec "The reasons a host is left out").
+// In the order its checks run.
 type OutReason =
     | "unreachable"
     | "plugin install failed"
@@ -30,7 +27,6 @@ export type HostState =
 // The hosts kept out until the loop's process ends, each with the status schema it answered.
 export type StickyHosts = ReadonlyMap<string, string>;
 
-// A stop aborts the probes, and the inventory then has nothing for the loop to record.
 export type Inventory =
     | { kind: "done"; hosts: HostState[]; sticky: StickyHosts } // hosts in configuration order
     | { kind: "aborted" };
@@ -43,7 +39,7 @@ const CLOCK: Clock = { now: () => Date.now() };
 
 export interface InventoryInput {
     hosts: readonly { label: string }[];
-    target: string; // the version every host is brought to (design D3)
+    target: string;
     marketplace: string | null; // of the loop's own install; null when it runs from no installed copy
     sticky: StickyHosts; // as the previous inventory of this process returned it
     runner: string | null; // AUTONOMOUS_HOST_RUNNER, a step runner path on each host
@@ -71,7 +67,7 @@ interface Probe {
     contract: HostContract; // bounded by the stop and the deadline
     limits: HostLimits;
     reached: boolean; // a call got an answer from the host
-    step: OutReason; // the reason of the step the probe is on
+    step: OutReason;
 }
 
 function out(label: string, reason: OutReason, detail: string): HostState {
@@ -82,7 +78,6 @@ function left(probe: Probe): number {
     return probe.deadline - probe.clock.now();
 }
 
-// Design D5: a failure before the host answered anything is `unreachable`, a later one the step's.
 function reasonNow(probe: Probe): OutReason {
     return probe.reached ? probe.step : "unreachable";
 }
@@ -101,7 +96,6 @@ function isAnswer(result: HostRunResult | CopyResult): boolean {
     return result.kind === "succeeded" || result.kind === "failed";
 }
 
-// No call starts after a stop or once the deadline has passed.
 async function guarded<T extends HostRunResult | CopyResult>(
     probe: Probe,
     call: () => Promise<T>,
@@ -153,7 +147,6 @@ function runnerCommand(path: string): string[] {
         : ["sh", "-c", 'exec bun "$HOME/$1" --host-status', "sh", relative];
 }
 
-// The status command of the target copy, or the host out at reach or install.
 async function statusCommand(probe: Probe): Promise<string[] | HostState> {
     if (probe.input.runner !== null) {
         return runnerCommand(probe.input.runner);
@@ -216,7 +209,7 @@ function statusFailure(result: Exclude<HostRunResult, { kind: "succeeded" }>): s
 }
 
 // In runner mode the status command is the host's first call, so a connection failure or a time
-// limit there is `unreachable` (design D5).
+// limit there is `unreachable`.
 function statusReason(probe: Probe, result: HostRunResult): OutReason {
     const noAnswer = result.kind === "unreachable" || result.kind === "timed-out";
     return noAnswer && !probe.reached ? "unreachable" : "version unreadable";
@@ -262,7 +255,6 @@ function withinDeadline(probe: Probe, work: Promise<Probed>): Promise<Probed> {
     });
 }
 
-// The state of a host held out for its status schema, or null when the host is not held out.
 export function stickyState(sticky: StickyHosts, label: string): HostState | null {
     const schema = sticky.get(label.toLowerCase());
     return schema === undefined ? null : otherSchema(label, schema);

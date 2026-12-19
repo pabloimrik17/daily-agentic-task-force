@@ -273,8 +273,6 @@ export function stopNotice(time: string, reason: string): string {
     return oneLine(`${time} ■ loop stopped: ${reason}`);
 }
 
-// With hosts listed, the inventory runs before the first iteration (spec autonomous-loop, "Start
-// line").
 export function startNotice(time: string, hosts = false): string {
     const running = hosts ? "host inventory running" : "first iteration running";
     return oneLine(`${time} ▷ loop started · ${running}`);
@@ -294,9 +292,6 @@ export function startLogLine(at: Date, json: boolean): string {
         : oneLine(`${utc(at)} ▷ loop started`);
 }
 
-// The host inventory (spec host-inventory, "Inventory lines"; change add-host-inventory, design
-// D7): one line, then one detail line per host in configuration order. `runner` is
-// AUTONOMOUS_HOST_RUNNER, the path the hosts run from, named on the line when it is set.
 function inventoryHeader(hosts: readonly HostState[], runner: string | null): string {
     const count = hosts.filter(({ state }) => state === "in").length;
     const from = runner === null ? "" : ` · running from ${runner}`;
@@ -327,7 +322,6 @@ export function inventoryNotices(
     return [`${time} ${inventoryHeader(hosts, runner)}`, ...hosts.map(hostLine)].map(oneLine);
 }
 
-// One log entry: the same lines in UTC, or one JSON object with every host's state.
 export function inventoryLogEntry(
     at: Date,
     hosts: readonly HostState[],

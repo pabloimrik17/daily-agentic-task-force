@@ -1,7 +1,5 @@
-// The loop's host inventory (spec host-inventory, "When the inventory is made", "The inventory
-// lives in the loop's memory", "A stop during the inventory"; change add-host-inventory, design
-// D3, D7): made when the loop starts and after each update check it runs, only when hosts are
-// listed. What it found is kept in the loop's memory alone; nothing reads it yet.
+// Made when the loop starts and after each update check it runs, only when hosts are listed. What
+// it found is kept in the loop's memory alone.
 
 import type { Exec } from "../exec.ts";
 import type { HostContract } from "../hosts/contract.ts";
@@ -128,7 +126,6 @@ export async function takeInventory(
     return inventory.hosts;
 }
 
-// The loop asks only whether hosts are listed, for its start line.
 export function hostsListed(hosts: LoopHosts | undefined): boolean {
     return (hosts?.listed().length ?? 0) > 0;
 }
