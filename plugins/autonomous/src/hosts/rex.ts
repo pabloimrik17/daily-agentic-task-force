@@ -1,17 +1,17 @@
 // The Rex implementation of the host contract (design D1). A command runs in a terminal block
-// that is in no window, in one windowless session kept on the host, and answers through files
-// that `rex cp` copies back. Never the screen, never `rex wait`'s status: a block can close
-// before it is read, and a long line wraps on screen.
+// that is in no window, in a windowless session of its own that the call creates on the host and
+// kills at the end, and answers through files that `rex cp` copies back. Never the screen, never
+// `rex wait`'s status: a block can close before it is read, and a long line wraps on screen.
 
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { Exec } from "../exec.ts";
 import { parseError } from "../label-triage/trackers/cli-json.ts";
 import { shellQuote } from "../shell-quote.ts";
-import { array, object, string } from "../validate.ts";
+import { object, string } from "../validate.ts";
 import type { CopyResult, HostContract, HostFailure, RunResult } from "./contract.ts";
 
 // An exec bounded by the time a call may take; tests pass one that ignores it.
@@ -22,8 +22,6 @@ interface Clock {
 }
 
 const CLOCK: Clock = { now: () => Date.now() };
-
-const SESSION_LABEL = "autonomous-hosts";
 
 const TERMINAL = "com.superlogical.terminal.shell";
 
@@ -41,8 +39,8 @@ const CLEANUP_MS = 10_000;
 // A refused, unknown or silent host: Rex exits 4 with this text.
 const UNREACHABLE = /connecting to Rex server/;
 
-// A block already closed answers 404 not_found.
-const GONE = /\b404\b|\bnot_found\b/;
+// A block or session already gone answers 404 not_found.
+const GONE = /\b404\b|\bnot_found\b|\bnot found\b/;
 
 // The environment every command's script starts with: the plain `sh` of a Rex block lacks the
 // login shell's PATH, where `bun` lives.
@@ -52,6 +50,7 @@ interface Deps {
     exec: RexExec;
     clock: Clock;
     newId: () => string;
+    machine: string; // the loop's own machine, named in the label of the sessions it creates
 }
 
 // One operation on one host, and the deadline its caller's limit sets.
@@ -159,18 +158,6 @@ function parsed<T>(
     }
 }
 
-function parseSessionId(value: unknown): string | undefined {
-    const sessions = array(object(value, "$").sessions, "$.sessions");
-    for (const [index, item] of sessions.entries()) {
-        const path = `$.sessions[${index}]`;
-        const entry = object(item, path);
-        if (entry.label === SESSION_LABEL) {
-            return string(entry, "session_id", path);
-        }
-    }
-    return undefined;
-}
-
 function parseCreated(value: unknown): string {
     return string(object(value, "$"), "session_id", "$");
 }
@@ -179,20 +166,11 @@ function parseBlockId(value: unknown): string {
     return string(object(value, "$"), "block_id", "$");
 }
 
-// The plugin's session on the host, created with no window when it is missing.
-async function session(op: Operation): Promise<Got<string>> {
-    const list = "rex api call session.list";
-    const found = parsed(
-        op,
-        list,
-        await bounded(op, list, ["api", "call", "session.list"]),
-        parseSessionId,
-    );
-    if (!found.ok || found.value !== undefined) {
-        return found as Got<string>;
-    }
+// The session a call runs in: created with no window, labelled with the machine it comes from.
+async function createSession(op: Operation): Promise<Got<string>> {
     const create = "rex api call session.create";
-    const payload = JSON.stringify({ label: SESSION_LABEL, initial_windows: [] });
+    const label = `⌂ autonomous · desde ${op.deps.machine}`;
+    const payload = JSON.stringify({ label, initial_windows: [] });
     return parsed(
         op,
         create,
@@ -225,8 +203,9 @@ function waitFor(op: Operation, sessionId: string, block: string): Promise<Step>
     return bounded(op, "rex wait", waitArgs(sessionId, block, left(op)), WAIT_MARGIN_MS);
 }
 
-// Whether the block was still open. One already gone counts as closed.
-async function close(op: Operation, sessionId: string, block: string): Promise<Got<boolean>> {
+// Closes a block, as the fallback when the session could not be killed. One already gone counts
+// as closed.
+async function close(op: Operation, sessionId: string, block: string): Promise<Got<void>> {
     const payload = JSON.stringify({ block_id: block });
     const step = await call(
         op,
@@ -235,14 +214,16 @@ async function close(op: Operation, sessionId: string, block: string): Promise<G
         CLEANUP_MS,
         true,
     );
-    if (step.ok) {
-        return { ok: true, value: true };
-    }
-    return GONE.test(step.error) ? { ok: true, value: false } : step;
+    return step.ok || GONE.test(step.error) ? { ok: true, value: undefined } : step;
 }
 
-// A second detached block removes the work directory; it is closed like the first.
-async function removeDir(op: Operation, sessionId: string, dir: string): Promise<Got<void>> {
+// A second detached block removes the work directory; the session's end closes it.
+async function removeDir(
+    op: Operation,
+    sessionId: string,
+    dir: string,
+    blocks: string[],
+): Promise<Got<void>> {
     const made = parsed(
         op,
         NEW_BLOCK,
@@ -258,6 +239,7 @@ async function removeDir(op: Operation, sessionId: string, dir: string): Promise
     if (!made.ok) {
         return made;
     }
+    blocks.push(made.value);
     const waited = await call(
         op,
         "rex wait",
@@ -265,11 +247,9 @@ async function removeDir(op: Operation, sessionId: string, dir: string): Promise
         CLEANUP_MS + WAIT_MARGIN_MS,
         true,
     );
-    if (!waited.ok && waited.failure.kind === "unreachable") {
-        return waited;
-    }
-    const closed = await close(op, sessionId, made.value);
-    return closed.ok ? { ok: true, value: undefined } : closed;
+    return !waited.ok && waited.failure.kind === "unreachable"
+        ? waited
+        : { ok: true, value: undefined };
 }
 
 async function readLocal(path: string): Promise<string | undefined> {
@@ -304,55 +284,85 @@ function detail(step: Step, command: string): string {
     return step.ok || step.error === "" ? "" : ` (${command}: ${plain(step.error)})`;
 }
 
-// The command's answer, from the files copied back, and whether its block is already closed.
+// The command's answer, from the files copied back. With no exit code, a limit that has passed
+// means the command had not ended.
 async function settle(
     op: Operation,
     sessionId: string,
     block: string,
     dir: string,
     local: string,
-): Promise<{ result: RunResult; closed: boolean }> {
+): Promise<RunResult> {
     const waited = await waitFor(op, sessionId, block);
     if (!waited.ok && waited.failure.kind === "unreachable") {
-        return { result: waited.failure, closed: false };
+        return waited.failure;
     }
     const sources = RESULT_FILES.map((file) => `:${dir}/${file}`);
     const copied = await bounded(op, "rex cp", ["cp", ...sources, `${local}/`]);
     if (!copied.ok && copied.failure.kind !== "error") {
-        return { result: copied.failure, closed: false };
+        return copied.failure;
     }
     const answer = await readAnswer(local);
     if (answer.code !== undefined) {
-        return { result: outcome(op, { ...answer, code: answer.code }), closed: false };
+        return outcome(op, { ...answer, code: answer.code });
     }
-    // No exit code: a block still open means the command had not ended.
-    const closed = await close(op, sessionId, block);
-    if (!closed.ok) {
-        return { result: closed.failure, closed: false };
-    }
-    if (closed.value && left(op) <= 0) {
-        return { result: timedOut(op), closed: true };
+    if (left(op) <= 0) {
+        return timedOut(op);
     }
     const why = `${detail(waited, "rex wait")}${detail(copied, "rex cp")}`;
-    return { result: failed(op, `the exit code file is missing${why}`), closed: true };
+    return failed(op, `the exit code file is missing${why}`);
 }
 
-// The block closed and the work directory removed, whatever the answer was.
-async function cleanUp(
+// What a run answered, and the cleanup failure that may replace it.
+interface Worked {
+    result: RunResult;
+    leftover: HostFailure | undefined;
+}
+
+// The command's block and the removal of its work directory, in a session already created. Every
+// block it creates is added to `blocks`.
+async function work(
     op: Operation,
     sessionId: string,
-    block: string,
-    dir: string,
-    closed: boolean,
-): Promise<HostFailure | undefined> {
-    if (!closed) {
-        const done = await close(op, sessionId, block);
-        if (!done.ok) {
-            return done.failure;
-        }
+    argv: readonly string[],
+    blocks: string[],
+): Promise<Worked> {
+    const dir = `${WORK_ROOT}/${op.deps.newId()}`;
+    const made = parsed(
+        op,
+        NEW_BLOCK,
+        await bounded(op, NEW_BLOCK, newBlockArgs(sessionId, script(argv, dir))),
+        parseBlockId,
+    );
+    if (!made.ok) {
+        return { result: made.failure, leftover: undefined };
     }
-    const removed = await removeDir(op, sessionId, dir);
-    return removed.ok ? undefined : removed.failure;
+    blocks.push(made.value);
+    const local = await mkdtemp(join(tmpdir(), "autonomous-hosts-"));
+    try {
+        const result = await settle(op, sessionId, made.value, dir, local);
+        const removed = await removeDir(op, sessionId, dir, blocks);
+        return { result, leftover: removed.ok ? undefined : removed.failure };
+    } finally {
+        await rm(local, { recursive: true, force: true });
+    }
+}
+
+// The session killed, which ends every block in it. A session already gone is removed. When the
+// kill fails the blocks are closed one by one, unless the host cannot be reached.
+async function killSession(
+    op: Operation,
+    sessionId: string,
+    blocks: readonly string[],
+): Promise<HostFailure | undefined> {
+    const step = await call(op, "rex kill", ["kill", sessionId], CLEANUP_MS, true);
+    if (step.ok || GONE.test(step.error)) {
+        return undefined;
+    }
+    if (step.failure.kind !== "unreachable") {
+        await Promise.all(blocks.map((block) => close(op, sessionId, block)));
+    }
+    return step.failure;
 }
 
 async function run(
@@ -362,31 +372,22 @@ async function run(
     limitMs: number,
 ): Promise<RunResult> {
     const op = operation(deps, label, `run ${argv[0] ?? ""}`.trim(), limitMs);
-    const opened = await session(op);
-    if (!opened.ok) {
-        return opened.failure;
+    const created = await createSession(op);
+    if (!created.ok) {
+        return created.failure;
     }
-    const sessionId = opened.value;
-    const dir = `${WORK_ROOT}/${deps.newId()}`;
-    const made = parsed(
-        op,
-        NEW_BLOCK,
-        await bounded(op, NEW_BLOCK, newBlockArgs(sessionId, script(argv, dir))),
-        parseBlockId,
-    );
-    if (!made.ok) {
-        return made.failure;
-    }
-    const local = await mkdtemp(join(tmpdir(), "autonomous-hosts-"));
+    const blocks: string[] = [];
+    let worked: Worked;
+    let killed: HostFailure | undefined;
     try {
-        const { result, closed } = await settle(op, sessionId, made.value, dir, local);
-        const leftover = await cleanUp(op, sessionId, made.value, dir, closed);
-        // A cleanup failure replaces an answer, never another failure.
-        const answered = result.kind === "succeeded" || result.kind === "failed";
-        return answered && leftover !== undefined ? leftover : result;
+        worked = await work(op, created.value, argv, blocks);
     } finally {
-        await rm(local, { recursive: true, force: true });
+        killed = await killSession(op, created.value, blocks);
     }
+    const leftover = worked.leftover ?? killed;
+    // A cleanup failure replaces an answer, never another failure.
+    const answered = worked.result.kind === "succeeded" || worked.result.kind === "failed";
+    return answered && leftover !== undefined ? leftover : worked.result;
 }
 
 async function copy(
@@ -401,12 +402,18 @@ async function copy(
     return step.ok ? { kind: "succeeded" } : step.failure;
 }
 
+// The machine's name up to the first dot.
+function shortHostname(): string {
+    return hostname().split(".")[0] ?? "";
+}
+
 export function rexHostContract(
     exec: RexExec,
     clock: Clock = CLOCK,
     newId: () => string = randomUUID,
+    machine: string = shortHostname(),
 ): HostContract {
-    const deps: Deps = { exec, clock, newId };
+    const deps: Deps = { exec, clock, newId, machine };
     return {
         run: (label, argv, limitMs) => run(deps, label, argv, limitMs),
         copyTo: (label, local, remote, limitMs) =>
