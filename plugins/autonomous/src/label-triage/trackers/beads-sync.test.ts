@@ -217,6 +217,28 @@ describe("beadsSync.pull", () => {
     });
 });
 
+describe("beadsSync with a remote not named origin", () => {
+    // bd 1.3.4 pulls from and pushes to `origin` unless `--remote` names another one, and with a
+    // single remote named `backup` both fail with "remote 'origin' not found"; with
+    // `--remote backup` both succeed.
+    it("pulls from and pushes to the database's only remote", async () => {
+        const { sync, calls } = fake((args) =>
+            args[1] === "remote"
+                ? json([{ name: "backup", url: "file:///r" }])
+                : json(conflictsNone),
+        );
+        expect(await sync.remotes()).toEqual({ ok: true, value: true });
+        await sync.pull();
+        await sync.push();
+        expect(calls.map((call) => call.args.join(" "))).toEqual([
+            "dolt remote list --json",
+            "dolt pull --remote backup",
+            "conflicts list --json",
+            "dolt push --no-adopt --remote backup",
+        ]);
+    });
+});
+
 describe("beadsSync.push", () => {
     it("pushes with no adoption, in the Beads directory, with the push limit and the integrity check's", async () => {
         const { sync, calls } = fake(byCommand({ [PUSH]: ok("Push complete.") }));

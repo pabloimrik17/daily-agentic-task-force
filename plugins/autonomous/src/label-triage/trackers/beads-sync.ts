@@ -66,9 +66,14 @@ export function beadsSync(execFor: SyncExecFactory, config: BeadsConfig): BeadsS
     const cwd = config.directory;
     // An inherited BEADS_DIR would redirect bd away from cwd's database; bd treats an empty one as unset.
     const env = { BEADS_DIR: "" };
+    // bd pulls from and pushes to `origin` unless told a remote. When the listing shows one remote
+    // with another name, that name goes in `--remote`; with no listing yet, or several remotes and
+    // none named `origin`, the commands stay bare.
+    let remoteArgs: string[] = [];
 
     return {
         async remotes(): Promise<TrackerResult<boolean>> {
+            remoteArgs = [];
             const command = "bd dolt remote list --json";
             const result = await execFor({ timeoutMs: REMOTE_LIST_TIMEOUT_MS, cwd, env })([
                 "dolt",
@@ -84,7 +89,10 @@ export function beadsSync(execFor: SyncExecFactory, config: BeadsConfig): BeadsS
                 return parsed;
             }
             try {
-                return { ok: true, value: array(parsed.value, "$").length > 0 };
+                const remotes = array(parsed.value, "$");
+                const only = remotes.length === 1 ? nameOf(remotes[0]) : undefined;
+                remoteArgs = only === undefined || only === "origin" ? [] : ["--remote", only];
+                return { ok: true, value: remotes.length > 0 };
             } catch (error) {
                 return { ok: false, error: parseError(command, error) };
             }
@@ -94,6 +102,7 @@ export function beadsSync(execFor: SyncExecFactory, config: BeadsConfig): BeadsS
             const pulled = await execFor({ timeoutMs, cwd, env, keepOutputOnExit: true })([
                 "dolt",
                 "pull",
+                ...remoteArgs,
             ]);
             if (!pulled.ok) {
                 const said = `${pulled.error}\n${pulled.exit?.stdout ?? ""}`;
@@ -113,7 +122,7 @@ export function beadsSync(execFor: SyncExecFactory, config: BeadsConfig): BeadsS
                 env: { ...env, BEADS_FSCK_TIMEOUT: FSCK_TIMEOUT },
                 keepOutputOnExit: true,
             });
-            const result = await exec(["dolt", "push", "--no-adopt"]);
+            const result = await exec(["dolt", "push", "--no-adopt", ...remoteArgs]);
             if (result.ok) {
                 return { ok: true };
             }
@@ -125,6 +134,12 @@ export function beadsSync(execFor: SyncExecFactory, config: BeadsConfig): BeadsS
             };
         },
     };
+}
+
+// The name of a listed remote; an entry without a string name leaves the commands bare.
+function nameOf(remote: unknown): string | undefined {
+    const name = (remote as { name?: unknown } | null)?.name;
+    return typeof name === "string" ? name : undefined;
 }
 
 // A count above 0, a failed check and output that does not parse all count as a conflict:
