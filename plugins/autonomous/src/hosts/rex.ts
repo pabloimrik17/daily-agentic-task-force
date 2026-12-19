@@ -247,9 +247,7 @@ async function removeDir(
         CLEANUP_MS + WAIT_MARGIN_MS,
         true,
     );
-    return !waited.ok && waited.failure.kind === "unreachable"
-        ? waited
-        : { ok: true, value: undefined };
+    return waited.ok || GONE.test(waited.error) ? { ok: true, value: undefined } : waited;
 }
 
 async function readLocal(path: string): Promise<string | undefined> {
