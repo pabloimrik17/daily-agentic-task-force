@@ -118,6 +118,7 @@ The checks run in the order of the spec (reach, install, status answer, login, s
 - **A long detail is cut at 160 characters in the inventory lines** (agent, found in the QA; kept by the person in the quick look, 2026-12-19). A host left out because its status command failed carried the whole usage text, and an unreachable one every endpoint Rex tried, which buried the report. The text lines cut the detail and end it with `…`; the JSON form of `loop.log` keeps it whole. The spec's line format is unchanged otherwise.
 - **QA substitutions** (agent). Task 7.2 asked to take the host offline and to remove its checkout. The QA used a label that resolves to no machine for `unreachable`, and a runner path with no checkout for `version unreadable`, so the person's machine was left alone. A name lookup that fails is not the same as a known host that is asleep; the time limit of a silent host is covered by the tests.
 - **A merge of `main` instead of a rebase** (agent, task 1.1). The branch's commits were already pushed, and the stage forbids rewriting them; `main` had gained only a release commit.
+- **The relay requirement gets a MODIFIED delta** (agent; the human approved it in verification). The inventory lines also reach the command's relay, so "The command relays only notices" no longer held as written for a loop with hosts listed. Its quiet-day scenario now splits in two, with and without hosts.
 
 ## Migration Plan
 
