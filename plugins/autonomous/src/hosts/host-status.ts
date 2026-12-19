@@ -27,7 +27,7 @@ export const HOST_STATUS_SCHEMA = "autonomous.host-status.v1";
 
 const OUTCOMES: readonly StepOutcome[] = ["advance", "wait", "not-evaluable"];
 
-interface HostStatus {
+export interface HostStatus {
     schema: typeof HOST_STATUS_SCHEMA;
     version: string; // the plugin version of the copy that ran
     login: { ok: true; email: string } | { ok: false; reason: string };

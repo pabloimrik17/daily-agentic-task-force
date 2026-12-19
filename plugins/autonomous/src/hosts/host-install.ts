@@ -21,7 +21,7 @@ const PLUGIN = "autonomous";
 
 // What one call may take, asked at each call so the caller can cap it by what is left of its
 // deadline (design D6).
-interface HostLimits {
+export interface HostLimits {
     read: () => number; // a listing, or a file copied back
     change: () => number; // the marketplace refresh and the update
 }
@@ -110,8 +110,12 @@ function firstCallFailed(failure: HostFailure | null, error: string): HostInstal
         : failed(error);
 }
 
+function marketplaceOf(install: UserInstall): string {
+    return install.id.slice(install.id.indexOf("@") + 1);
+}
+
 function notInstalled(installs: readonly UserInstall[], marketplace: string): HostInstall {
-    const others = installs.map((install) => install.id.slice(install.id.indexOf("@") + 1));
+    const others = installs.map(marketplaceOf);
     return failed(
         others.length === 0
             ? `${PLUGIN} is not installed from the marketplace ${marketplace} there`
@@ -159,12 +163,31 @@ async function updateToTarget(
         : failed(`the marketplace offers ${offered ?? "nothing"}, ${target} wanted`);
 }
 
+function installsFound(installs: readonly UserInstall[]): string {
+    return installs.length === 0
+        ? `${PLUGIN} is not installed there`
+        : `it has ${installs.map((install) => `${install.version} from ${marketplaceOf(install)}`).join(", ")}`;
+}
+
+// A loop that does not run from an installed copy has no marketplace to follow (spec
+// host-inventory, "A loop that does not run from an installed copy"): it installs nothing, and the
+// host passes only when one of its user-scope installs of the plugin, from any marketplace, is
+// already the target.
+function alreadyAtTarget(installs: readonly UserInstall[], target: string): HostInstall {
+    const install = installs.find((entry) => entry.version === target);
+    return install !== undefined
+        ? ready(install)
+        : failed(
+              `the loop does not run from an installed copy, so it installs nothing: ${installsFound(installs)}, ${target} wanted`,
+          );
+}
+
 // The host's user-scope install of the plugin from `marketplace`, the one the loop's own install
-// comes from, at `target` once this returns ready.
+// comes from, at `target` once this returns ready. With no marketplace, nothing is installed.
 export async function bringHostToTarget(
     contract: HostContract,
     label: string,
-    marketplace: string,
+    marketplace: string | null,
     target: string,
     limits: HostLimits,
 ): Promise<HostInstall> {
@@ -172,6 +195,9 @@ export async function bringHostToTarget(
     const listed = await readUserInstalls(claude.exec);
     if (!listed.ok) {
         return firstCallFailed(claude.failure(), listed.error);
+    }
+    if (marketplace === null) {
+        return alreadyAtTarget(listed.value, target);
     }
     const install = listed.value.find((entry) => entry.id === `${PLUGIN}@${marketplace}`);
     if (install === undefined) {
