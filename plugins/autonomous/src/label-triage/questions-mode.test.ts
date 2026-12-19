@@ -562,11 +562,8 @@ describe("runTriageQuestions pulls Beads first", () => {
             expect(await readUnpushed(state)).toBe(false);
         });
     });
-});
 
-it("a Beads skip reason survives when another source then fails", async () => {
-    const state = await mkdtemp(join(tmpdir(), "refute-b-"));
-    try {
+    it("a Beads skip reason survives when another source then fails", async () => {
         const calls: string[] = [];
         const report = await runTriageQuestions(
             {
@@ -586,7 +583,5 @@ it("a Beads skip reason survives when another source then fails", async () => {
         expect(report.skipped).toEqual([
             { source: "beads", reason: "the pull failed: bd dolt pull: exit 1: unreachable" },
         ]);
-    } finally {
-        await rm(state, { recursive: true, force: true });
-    }
+    });
 });
