@@ -64,11 +64,13 @@ export type SyncExecFactory = (options: SyncExecOptions) => Exec;
 
 export function beadsSync(execFor: SyncExecFactory, config: BeadsConfig): BeadsSync {
     const cwd = config.directory;
+    // An inherited BEADS_DIR would redirect bd away from cwd's database; bd treats an empty one as unset.
+    const env = { BEADS_DIR: "" };
 
     return {
         async remotes(): Promise<TrackerResult<boolean>> {
             const command = "bd dolt remote list --json";
-            const result = await execFor({ timeoutMs: REMOTE_LIST_TIMEOUT_MS, cwd })([
+            const result = await execFor({ timeoutMs: REMOTE_LIST_TIMEOUT_MS, cwd, env })([
                 "dolt",
                 "remote",
                 "list",
@@ -89,7 +91,7 @@ export function beadsSync(execFor: SyncExecFactory, config: BeadsConfig): BeadsS
         },
 
         async pull(timeoutMs = CLI_TIMEOUT_MS): Promise<PullResult> {
-            const pulled = await execFor({ timeoutMs, cwd, keepOutputOnExit: true })([
+            const pulled = await execFor({ timeoutMs, cwd, env, keepOutputOnExit: true })([
                 "dolt",
                 "pull",
             ]);
@@ -101,14 +103,14 @@ export function beadsSync(execFor: SyncExecFactory, config: BeadsConfig): BeadsS
                     error: `bd dolt pull: ${pulled.error}`,
                 };
             }
-            return unresolvedConflict(execFor({ timeoutMs: CONFLICTS_TIMEOUT_MS, cwd }));
+            return unresolvedConflict(execFor({ timeoutMs: CONFLICTS_TIMEOUT_MS, cwd, env }));
         },
 
         async push(): Promise<PushResult> {
             const exec = execFor({
                 timeoutMs: PUSH_TIMEOUT_MS,
                 cwd,
-                env: { BEADS_FSCK_TIMEOUT: FSCK_TIMEOUT },
+                env: { ...env, BEADS_FSCK_TIMEOUT: FSCK_TIMEOUT },
                 keepOutputOnExit: true,
             });
             const result = await exec(["dolt", "push", "--no-adopt"]);

@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import type { BeadsConfig } from "../../config.ts";
@@ -5,6 +9,7 @@ import type { ExecResult } from "../../exec.ts";
 import {
     type BeadsSync,
     beadsSync,
+    cliBeadsSync,
     type PullResult,
     type PushResult,
     RETRY_PULL_TIMEOUT_MS,
@@ -54,7 +59,7 @@ describe("beadsSync.remotes", () => {
         expect(await sync.remotes()).toEqual({ ok: true, value: false });
         expect(calls).toEqual([
             {
-                options: { timeoutMs: 30_000, cwd: "/repo/.beads" },
+                options: { timeoutMs: 30_000, cwd: "/repo/.beads", env: { BEADS_DIR: "" } },
                 args: ["dolt", "remote", "list", "--json"],
             },
         ]);
@@ -96,11 +101,16 @@ describe("beadsSync.pull", () => {
         expect(pulled).toEqual({ ok: true });
         expect(calls).toEqual([
             {
-                options: { timeoutMs: 120_000, cwd: "/repo/.beads", keepOutputOnExit: true },
+                options: {
+                    timeoutMs: 120_000,
+                    cwd: "/repo/.beads",
+                    env: { BEADS_DIR: "" },
+                    keepOutputOnExit: true,
+                },
                 args: ["dolt", "pull"],
             },
             {
-                options: { timeoutMs: 30_000, cwd: "/repo/.beads" },
+                options: { timeoutMs: 30_000, cwd: "/repo/.beads", env: { BEADS_DIR: "" } },
                 args: ["conflicts", "list", "--json"],
             },
         ]);
@@ -217,7 +227,7 @@ describe("beadsSync.push", () => {
                 options: {
                     timeoutMs: 225_000,
                     cwd: "/repo/.beads",
-                    env: { BEADS_FSCK_TIMEOUT: "180s" },
+                    env: { BEADS_DIR: "", BEADS_FSCK_TIMEOUT: "180s" },
                     keepOutputOnExit: true,
                 },
                 args: ["dolt", "push", "--no-adopt"],
@@ -264,5 +274,33 @@ describe("beadsSync.push", () => {
             behind: false,
             error: "bd dolt push --no-adopt: bd timed out after 225 s",
         });
+    });
+});
+
+describe("beadsSync with the real exec", () => {
+    // bd 1.3.4 picks the database from BEADS_DIR over the working directory, while the tracker's
+    // `-C <directory>` overrides BEADS_DIR (repro/f1-real-bd.sh). The fake bd mimics that rule.
+    it("asks the configured database, not one an inherited BEADS_DIR names", async () => {
+        const bin = mkdtempSync(join(tmpdir(), "fake-bd-"));
+        writeFileSync(
+            join(bin, "bd"),
+            `#!/bin/sh\nif [ -n "$BEADS_DIR" ]; then echo '[]'; else echo '[{"name":"origin"}]'; fi\n`,
+            { mode: 0o755 },
+        );
+        const saved = { path: process.env.PATH, beadsDir: process.env.BEADS_DIR };
+        process.env.PATH = `${bin}:${saved.path ?? ""}`;
+        process.env.BEADS_DIR = "/another/repo/.beads";
+        try {
+            const sync = cliBeadsSync({ enabled: true, directory: bin });
+            expect(await sync.remotes()).toEqual({ ok: true, value: true });
+        } finally {
+            process.env.PATH = saved.path;
+            if (saved.beadsDir === undefined) {
+                delete process.env.BEADS_DIR;
+            } else {
+                process.env.BEADS_DIR = saved.beadsDir;
+            }
+            rmSync(bin, { recursive: true, force: true });
+        }
     });
 });
