@@ -97,9 +97,10 @@ installing, and carries the update line. Then end the command.
     - The Bash tool stops it at the timeout: say in one line that the triage
       questions could not be read in time, and go to step 3 without asking
       anything. Never run it again.
-    - The report's `skipped` list is not empty: show it before the first
-      round, in a code block, one line per entry that names the source and its
-      reason. Ask the other sources' questions as usual.
+    - The report's `skipped` list is not empty: the run has already printed
+      one `skipped: <source>: <reason>` line per entry on stderr, above the
+      report, so the person sees it before the first round. Ask the other
+      sources' questions as usual.
     - No question in the report's `questions`: run the triage push (below),
       then go to step 3.
     - Otherwise take the report's full `questions` list, not only its

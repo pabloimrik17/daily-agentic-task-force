@@ -44,6 +44,7 @@ import {
 import { claudeJudgement, type JudgementExec } from "./label-triage/judgement.ts";
 import {
     renderTriageQuestionsJson,
+    renderTriageQuestionsSkipped,
     renderTriageQuestionsText,
     runTriageQuestions,
     unconfiguredTriageQuestions,
@@ -662,6 +663,9 @@ async function runTriageQuestionsMode(args: RunArgs, deps: MainDeps): Promise<nu
         },
         startedAt,
     );
+    for (const line of renderTriageQuestionsSkipped(report)) {
+        deps.stderr(line);
+    }
     deps.stdout(args.json ? renderTriageQuestionsJson(report) : renderTriageQuestionsText(report));
     return exitCodeFor(report.outcome);
 }

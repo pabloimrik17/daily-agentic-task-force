@@ -4302,6 +4302,27 @@ describe("main passes the Beads sync to the triage phase", () => {
         expect(trackerCalls).not.toContain("beads:listTasks");
     });
 
+    // The agent's Bash preview shows only a command's first lines, and the JSON document fills
+    // them, so a skipped source goes to stderr, ahead of the document.
+    it("--triage-questions writes each skipped source to stderr before the report", async () => {
+        const { d } = syncDeps({ ok: false, kind: "pull", error: "bd dolt pull:\nexit 1" });
+        const order: string[] = [];
+        d.stdout = (text) => order.push(`stdout: ${text.slice(0, 1)}`);
+        d.stderr = (text) => order.push(`stderr: ${text}`);
+        expect(await main(["--triage-questions", "--json"], d)).toBe(0);
+        expect(order).toEqual([
+            "stderr: skipped: beads: the pull failed: bd dolt pull: exit 1",
+            "stdout: {",
+        ]);
+    });
+
+    it("--triage-questions writes nothing to stderr when no source is skipped", async () => {
+        const { d, out, err } = syncDeps({ ok: true });
+        expect(await main(["--triage-questions", "--json"], d)).toBe(0);
+        expect(err).toEqual([]);
+        expect(out).toHaveLength(1);
+    });
+
     // A step that only looks at what the run's context carries.
     function probe(seen: (string | undefined)[]): Step {
         return {

@@ -209,6 +209,15 @@ export function renderTriageQuestionsText(report: TriageQuestionsReport): string
     ].join("\n");
 }
 
+// For stderr, written before the report: an agent's Bash preview shows only a command's first
+// lines, which the JSON document fills, so this is what puts a skipped source in front of the
+// person before the first question. One line per source.
+export function renderTriageQuestionsSkipped(report: TriageQuestionsReport): string[] {
+    return report.skipped.map(
+        ({ source, reason }) => `skipped: ${source}: ${reason.replaceAll(/\s*\n\s*/g, " ")}`,
+    );
+}
+
 // One line, whatever the sources and however many lines a reason has.
 function skippedLine(skipped: readonly SkippedSource[]): string[] {
     if (skipped.length === 0) {

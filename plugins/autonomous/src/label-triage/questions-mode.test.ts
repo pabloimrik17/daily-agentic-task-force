@@ -8,6 +8,7 @@ import type { Source } from "../config.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
 import {
     renderTriageQuestionsJson,
+    renderTriageQuestionsSkipped,
     renderTriageQuestionsText,
     runTriageQuestions,
     TRIAGE_QUESTIONS_SCHEMA,
@@ -239,6 +240,18 @@ describe("renderers", () => {
         expect(parsed.schema).toBe("autonomous.triage-questions.v1");
         expect(parsed.questions).toHaveLength(6);
         expect(parsed.handoff?.remaining).toBe(2);
+    });
+
+    it("renders one stderr line per skipped source, each on one line, and none when none is skipped", async () => {
+        const { report } = await run({});
+        expect(renderTriageQuestionsSkipped(report)).toEqual([]);
+        const skipped: TriageQuestionsReport = {
+            ...report,
+            skipped: [{ source: "beads", reason: "the pull failed: bd dolt pull:\n  exit 1" }],
+        };
+        expect(renderTriageQuestionsSkipped(skipped)).toEqual([
+            "skipped: beads: the pull failed: bd dolt pull: exit 1",
+        ]);
     });
 
     it("omits the handoff key from the JSON when there is no question", async () => {
