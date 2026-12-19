@@ -8544,7 +8544,12 @@ launch and kept in `advice.json` in the attempt's directory, beside the record;
 and its schema id stays `autonomous.attempt.v1`. A loop still on an older
 version reads every record and ignores the advice files, so it works as before.
 To roll back, revert the release: the previous version ignores the advice files
-left behind. An advice file names the time of its record's first state, so one
+left behind. Before you run the previous version, remove the `advice` block from
+your configuration, or restore your earlier configuration. The previous version
+rejects any unknown root key, and `advice` is one, so launch and reconcile
+cannot run with the block in place. Setting `advice.enabled: false` does not
+help, because the check is by key. A configuration without the block needs
+nothing. An advice file names the time of its record's first state, so one
 left beside a record the previous version wrote is not read as that record's
 after rolling forward.
 
