@@ -20,7 +20,7 @@ Task: linear:DOT-114
 
 Unchanged: the runner's report and its format, the exit codes, the questions and answers of a handoff, the loop's notice batches (`/autonomous:loop --apply`), `/autonomous:loop-stop` and `/autonomous:loop-restart`. No breaking change: a patch release of the `autonomous` plugin.
 
-**Deviation from the task's definition:** the definition expects the repaired run to end `outcome: advance` with exit 0. It ends `outcome: wait` with exit 2 (design D1).
+**Amended definition:** the definition first expected the repaired run to end `outcome: advance` with exit 0. It ends `outcome: wait` with exit 2 (design D1), and after the first QA the definition was amended to expect that. The same amendment set a provisional Sonnet bar of 6 of 10 runs, down from 9 of 10 (design D7).
 
 **Non-goals:** the relay of the loop's notice batches; showing the report through a hook (`systemMessage`) or any route outside the model's reply; changing the runner's report; stopping the relay and relying on the Bash output Claude Code shows.
 

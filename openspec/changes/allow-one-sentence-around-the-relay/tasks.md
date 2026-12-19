@@ -15,8 +15,14 @@
 ## 3. Evidence and integration
 
 - [x] 3.1 Run one live batch first, `claude plugin eval plugins/autonomous --case run-nobody-to-ask --runs 1 --ablation none --scaffold --allow-tools 'Bash(*)' --model claude-sonnet-5 --no-publish --trust-plugin --keep-temp`. Compare its grader verdicts with what 1.3's test says of the same reply, read from the kept trace (design Risks: regex dialect). Verify the run is evaluable: the trace's Bash result shows `outcome: wait` and exit 2.
-- [x] 3.2 Run the measured batches (design D7): `--runs 10 --model claude-sonnet-5` and `--runs 5 --model claude-opus-5-5`, with `-j 3` and a `--max-cost-usd` of 10. Record every batch, any wording change between them, each run's grader outcomes, the costs and one kept reply in `openspec/changes/allow-one-sentence-around-the-relay/evidence/eval-runs.md`. Verify at least 9 of 10 and 5 of 5 pass. If not, change only the prompt's wording (2.1, 2.2) and run again.
+- [x] 3.2 Run the measured batches (design D7): `--runs 10 --model claude-sonnet-5` and `--runs 5 --model claude-opus-5-5`, with `-j 3` and a `--max-cost-usd` of 10. Record every batch, any wording change between them, each run's grader outcomes, the costs and one kept reply in `openspec/changes/allow-one-sentence-around-the-relay/evidence/eval-runs.md`. Verify at least 9 of 10 and 5 of 5 pass (the bar then; see 4.2). If not, change only the prompt's wording (2.1, 2.2) and run again.
 - [x] 3.3 Run the repository checks and verify each passes: `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run typecheck`, `bun run test`, and `openspec validate allow-one-sentence-around-the-relay --strict`.
+
+## 4. After the first QA
+
+- [ ] 4.1 In The relay of `plugins/autonomous/commands/run.md`, say that every relay holds the block, the answer run of step 6 included, and tie the example sentence to step 2 under `claude -p`. In the README's handoff section, replace "nothing more is written" with the one-sentence allowance. Verify with the answer run of 4.2: no reply lacks the block.
+- [ ] 4.2 With the amended definition (`wait`/exit 2, Sonnet at least 6 of 10, Opus 5 of 5), run the measured batches of 3.2 again on the current graders and prompt, and a batch of 10 Sonnet runs of `/autonomous:run --apply --answer 'label-triage:beads:eval-1:scope=work'` on the case's scaffold. Record them in `evidence/eval-runs.md` beside the earlier batches. Verify at least 6 of 10 and 5 of 5 pass, and that every answer reply holds the block.
+- [ ] 4.3 Run the checks of 3.3 again and verify each passes.
 
 ## Workflow follow-up
 

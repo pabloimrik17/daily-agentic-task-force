@@ -33,7 +33,7 @@ The definition expects `outcome: advance` and exit 0. With `--apply`, `advance` 
 - the selection's and the naming's `claude -p` calls, which the harness's shim cannot run;
 - a session manager that creates a session.
 
-A stand-in for each would make the case test the launch, not the relay. A real one would open sessions from inside an eval. The run that reaches its handoff with every step evaluable ends `outcome: wait`, exit 2. It is the outcome a person meets most often, a run that hands off its questions and has nothing to launch. The case expects it, and the graders pin it. This is a deviation from the task's definition.
+A stand-in for each would make the case test the launch, not the relay. A real one would open sessions from inside an eval. The run that reaches its handoff with every step evaluable ends `outcome: wait`, exit 2. It is the outcome a person meets most often, a run that hands off its questions and has nothing to launch. The case expects it, and the graders pin it. The task's definition first asked for `advance`; after the first QA, on 2026-12-19, it was amended to `wait`/exit 2.
 
 Alternative considered: stand-ins for the selection, naming and session manager. Rejected: it grows the fixture well past the relay, and any change to launch would break the case.
 
@@ -84,18 +84,17 @@ Pass rates are measured after the prompt and the case are changed, with `--ablat
 - `--runs 10 --model claude-sonnet-5`;
 - `--runs 5 --model claude-opus-5-5`.
 
-The target is at least 9 of 10 and 5 of 5. The results go to `openspec/changes/allow-one-sentence-around-the-relay/evidence/eval-runs.md`, with each run's grader outcomes and cost, and one kept reply quoted, because `evals/results/` is ignored by git. If a target is missed, the implementation changes the prompt's wording, never the graders' strictness, and records every batch.
+The target is at least 6 of 10 and 5 of 5. It was 9 of 10 until the first QA: with the graders as code review tightened them, Sonnet passed 8 of 10 and then 6 of 10, and most failures were the `handoff:` line retyped wrong. Rewording the prompt does not fix a retyped line, so the task's definition was amended on 2026-12-19 to a provisional 6 of 10. DOT-279 is to stop relaying the `handoff:` JSON to the person and raise the bar again. Until then, a Sonnet run whose block differs from the runner's stdout counts against that bar and nothing else. The results go to `openspec/changes/allow-one-sentence-around-the-relay/evidence/eval-runs.md`, with each run's grader outcomes and cost, and one kept reply quoted, because `evals/results/` is ignored by git. If a target is missed, the implementation changes the prompt's wording, never the graders' strictness, and records every batch.
 
 ## Risks / Trade-offs
 
 - [The literal `handoff:` line goes stale when `label-triage` changes its question text] → `handoff-line` fails at once and names itself. The README says to refresh the literal from a scratch run of the scaffold, and the D6 fixture with it.
-- [The model writes a sentence and a label ("…. Full report:") despite the example] → `one-sentence` fails and the pass rate drops under 9 of 10. D7 says to change the wording, not the grader.
+- [The model writes a sentence and a label ("…. Full report:") despite the example] → `one-sentence` fails and the pass rate drops under the target. D7 says to change the wording, not the grader.
 - [The eval runner's `flags` or regex dialect differ from JavaScript `RegExp`] → the first live run of D7 would show every pattern grader failing on a relay the D6 test passes. Compare the two before the measured batches.
 - [Cost] → about USD 0.15 per Sonnet run and more per Opus run. 15 runs fit a `--max-cost-usd` of 10.
 
 ## Assumptions
 
-- `wait`/exit 2 stands in for the definition's `advance`/exit 0 (D1).
 - "One short sentence" is measured as in D4: one line of at most 200 characters with no sentence boundary inside.
 - The Opus model for the 5 runs is `claude-opus-5-5`, the latest Opus. The definition names only "Opus".
 - The eval runner builds regex graders as JavaScript `new RegExp(pattern, flags)`. The D7 runs confirm it.
@@ -106,6 +105,7 @@ The target is at least 9 of 10 and 5 of 5. The results go to `openspec/changes/a
 
 ## Deviations during implementation
 
+- The first QA (attempt 1) was blocked on the definition's `advance`/exit 0 and its 9 of 10 bar. Both were amended (D1, D7). It also found that in 2 of 7 answer runs the reply held no block, once with only the example sentence of The relay. `commands/run.md` now says that every relay holds the block, and ties the example sentence to step 2 under `claude -p` (task 4.1).
 - The first Opus batch hit the account's usage limit and graded nothing. It is recorded, not counted: the 5 of 5 comes from the same command run after the reset (evidence, batches 3 and 4).
 - The test checks more replies than D6 lists: a fence tagged `text`, exit code 22, no block at all, and the `handoff:` line outside the block.
 - The eval commands also carried `--json <file>` to capture per-run data. It changes nothing about the runs, and the evidence file shows the commands without it.
