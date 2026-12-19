@@ -4415,9 +4415,13 @@ directory, never from the repository, so `bd` reads only the scaffolded
 database. Check
 that the report shows `update check off`, ends `outcome: wait` and exits 2.
 Copy its `handoff:` line, escaped as a regex literal, into the pattern of
-`graders/handoff-line.md`, and the whole stdout into the test's fixture. Run
-`bun run test` to confirm. The runs that built the case are recorded in
-`openspec/changes/archive/2026-10-04-add-interactive-handoff/evidence/interactive-check.md`.
+`graders/handoff-line.md`, writing each apostrophe as `\x27` so the pattern
+does not depend on how the front matter's quotes are read, and the whole stdout
+into the test's fixture. Run `bun run test` to confirm. The runs that built the
+case are recorded in
+`openspec/changes/archive/2026-10-04-add-interactive-handoff/evidence/interactive-check.md`,
+and the runs of its current graders in the `evidence/eval-runs.md` of the
+OpenSpec change `allow-one-sentence-around-the-relay`.
 
 The two adversarial review cases scaffold a working `git` ahead of the macOS
 `xcrun` shim at `/usr/bin/git`, which cannot write its cache in the eval

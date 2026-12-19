@@ -106,4 +106,7 @@ The target is at least 9 of 10 and 5 of 5. The results go to `openspec/changes/a
 
 ## Deviations during implementation
 
+- The first Opus batch hit the account's usage limit and graded nothing. It is recorded, not counted: the 5 of 5 comes from the same command run after the reset (evidence, batches 3 and 4).
+- The test checks more replies than D6 lists: a fence tagged `text`, exit code 22, no block at all, and the `handoff:` line outside the block.
+- The eval commands also carried `--json <file>` to capture per-run data. It changes nothing about the runs, and the evidence file shows the commands without it.
 - `plugins/autonomous/src/label-contract/bootstrap.test.ts` pins two sentences of `run.md`'s relay wording. The rewrite of task 2.1 removed them, so the test now pins their replacements in The relay and The mapping round. This touches `src/` despite the Non-Goals, but only a test of the prompt's text, no runtime code.
