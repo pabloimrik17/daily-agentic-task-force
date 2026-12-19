@@ -38,8 +38,10 @@ request, or answers in the threads of an external review or wrap-up attempt's re
 [Publish mode](#publish-mode)). `--qa-comment` runs no step either: it publishes
 a QA attempt's QA comment, or a wrap-up attempt's replay, with its evidence, on its pull request (see [QA
 comment mode](#qa-comment-mode)). A third, `--triage-questions`, runs no
-step and writes nothing: it lists the questions of the tasks marked `triage-me`
-(see [Triage questions mode](#triage-questions-mode)).
+step and writes no task: it lists the questions of the tasks marked `triage-me`
+(see [Triage questions mode](#triage-questions-mode)). A fourth, `--apply
+--triage-push`, runs no step either: it pushes the Beads answers a triage phase
+saved (see [Beads sync around the triage phase](#beads-sync-around-the-triage-phase)).
 
 **The contracts are provisional.** The step contract, the run report and the
 runner shape are a first iteration and are expected to change as further steps
@@ -215,6 +217,7 @@ adding the Linear CLI there is tracked as DOT-82 sub-issue 7.
 /autonomous:run --bootstrap-labels [--json]
 /autonomous:run --apply --state-mapping <id>=<answer> [--state-mapping <id>=<answer>]... [--json]
 /autonomous:run --triage-questions [--task <source>:<id>] [--json]
+/autonomous:run --apply --triage-push [--json]
 /autonomous:run --apply --answer <id>=<value>[,<value>]... [--json]
 /autonomous:run --apply --discard <attempt-id|source:id> [--release-workspace] [--json]
 /autonomous:run --apply --transition <source>:<task> [--from <stage>] [--json]
@@ -242,13 +245,14 @@ step runner.
 | Flag                                | Effect                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--force`                           | Accepted, and does nothing: OpenUsage 0.8 prints what its app last fetched and refreshes on its own schedule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `--json`                            | Print one `autonomous.run.v2` JSON document instead of the text report; with `--update-check`, one `autonomous.update.v1` document; with `--bootstrap-labels`, one `autonomous.bootstrap.v1` document; with `--answer`, one `autonomous.answers.v1` document; with `--discard`, one `autonomous.discard.v1` document; with `--transition`, one `autonomous.transition.v1` document; with `--persist`, one `autonomous.persist.v1` document; with `--pull-request`, one `autonomous.pull-request.v1` document; with `--log`, one `autonomous.log.v1` document; with `--publish`, one `autonomous.publish.v1` document; with `--qa-comment`, one `autonomous.qa-comment.v1` document; with `--triage-questions`, one `autonomous.triage-questions.v1` document                                                                                                         |
-| `--apply`                           | Let steps write. Without it a run has no side effects beyond the CLIs' own caches and the run lock. Required by `--answer`, `--discard`, `--transition`, `--persist`, `--pull-request`, `--log`, `--publish` and `--qa-comment`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `--json`                            | Print one `autonomous.run.v2` JSON document instead of the text report; with `--update-check`, one `autonomous.update.v1` document; with `--bootstrap-labels`, one `autonomous.bootstrap.v1` document; with `--answer`, one `autonomous.answers.v1` document; with `--discard`, one `autonomous.discard.v1` document; with `--transition`, one `autonomous.transition.v1` document; with `--persist`, one `autonomous.persist.v1` document; with `--pull-request`, one `autonomous.pull-request.v1` document; with `--log`, one `autonomous.log.v1` document; with `--publish`, one `autonomous.publish.v1` document; with `--qa-comment`, one `autonomous.qa-comment.v1` document; with `--triage-questions`, one `autonomous.triage-questions.v1` document; with `--triage-push`, one `autonomous.triage-push.v1` document                                         |
+| `--apply`                           | Let steps write. Without it a run has no side effects beyond the CLIs' own caches and the run lock. Required by `--answer`, `--discard`, `--transition`, `--persist`, `--pull-request`, `--log`, `--publish`, `--qa-comment` and `--triage-push`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `--no-handoff`                      | Emit no handoff; the questions stay in the step's report. For runs with no human present; the unattended way is the [loop](#the-loop). Not combined with `--bootstrap-labels`, `--answer`, `--transition` or `--persist`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `--answer <id>=<value>[,<value>]`   | [Answer mode](#answer-mode): apply the answer to the question `<id>` and exit, running no step. Repeat it once per question. Only combines with `--apply` and `--json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `--bootstrap-labels`                | Run only the label bootstrap and exit. Only combines with `--json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `--state-mapping <id>=<answer>`     | [State mapping mode](#state-mapping): save the answer to a mapping question of the bootstrap and exit, running no step. Repeat it once per answer. Requires `--apply`. Only combines with `--apply` and `--json`. A repeated `<id>` or a value without `=` is a usage error                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `--triage-questions`                | [Triage questions mode](#triage-questions-mode): read the tasks marked `triage-me` and list their questions, running no step and writing nothing. Only combines with `--json` and `--task`; with `--task`, it lists only that task's questions                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `--triage-questions`                | [Triage questions mode](#triage-questions-mode): pull Beads when it has a remote, read the tasks marked `triage-me` and list their questions, running no step and writing no task. Only combines with `--json` and `--task`; with `--task`, it lists only that task's questions                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `--triage-push`                     | [Beads sync around the triage phase](#beads-sync-around-the-triage-phase): push the Beads database once, when the phase saved an answer to a Beads task. Needs `--apply`; only combines with `--json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `--task <source>:<id>`              | Give that task to `launch` instead of running `label-triage` and `select`. `<source>` is `linear`, `beads` or `github`, split at the first `:`. Given once. Not combined with `--bootstrap-labels`, `--answer`, `--discard`, `--transition` or `--persist`. Also combines with `--loop`, `--restart-loop`, `--stop-loop`, `--notices` and `--triage-questions`, where it names a [task loop](#the-task-loop). See [The supplied task](#the-supplied-task)                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `--stage <stage>`                   | The stage `launch` runs for the supplied task. Requires `--task`. Given once. Its name is checked when the arguments are parsed: a stage that is not registered is a usage error (exit 1) that names the registered stages. With `--loop` or `--restart-loop` it is a usage error too                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `--discard <attempt-id\|source:id>` | [Discard mode](#discard-mode): discard that attempt, or the one open attempt of that task, and exit, running no step. Requires `--apply`. Only combines with `--apply`, `--json` and `--release-workspace`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -328,11 +332,19 @@ For `/autonomous:run --apply --state-mapping <id>=<answer>... [--json]`:
 
 For `/autonomous:run --triage-questions [--json]`:
 
-| Code | Outcome                                                                        |
-| ---- | ------------------------------------------------------------------------------ |
-| 0    | `advance` — every enabled source was read                                      |
-| 3    | `not-evaluable` — a source or the configuration could not be read; no question |
-| 1    | Invalid arguments or a failure of the runner itself                            |
+| Code | Outcome                                                                                                       |
+| ---- | ------------------------------------------------------------------------------------------------------------- |
+| 0    | `advance` — every enabled source was read, or only Beads was left out because its pull failed (see `skipped`) |
+| 3    | `not-evaluable` — a source or the configuration could not be read; no question                                |
+| 1    | Invalid arguments or a failure of the runner itself                                                           |
+
+For `/autonomous:run --apply --triage-push [--json]`:
+
+| Code | Outcome                                                                                         |
+| ---- | ----------------------------------------------------------------------------------------------- |
+| 0    | The answers were pushed, there was nothing to push, or the Beads database has no remote         |
+| 3    | The push failed; the answers are saved on this machine only                                     |
+| 1    | Invalid arguments (`--triage-push` without `--apply`, or with another flag) or a runner failure |
 
 For `/autonomous:run --apply --answer <id>=<value>[,<value>]... [--json]`:
 
@@ -582,7 +594,7 @@ hold also carries `held`, `autonomous <version> waits for you: <reasons>` for
 the copy at its root, shown before its own line.
 
 The check runs in no other mode: not in answer, discard, bootstrap-labels,
-triage-questions, transition, persist, pull-request, log or publish mode, and not
+triage-questions, triage-push, transition, persist, pull-request, log or publish mode, and not
 in an iteration of the loop, which runs its own between iterations. A dry
 `/autonomous:loop` shows `update available` in its report when the marketplace
 offers another version.
@@ -664,6 +676,16 @@ with the question tool in the list's order, in rounds of at most 4, passing each
 question as `/autonomous:run` does (see [The round](#the-round)). After each
 round it applies that round's answers in answer mode, shows its output and asks
 the next round. It composes nothing: every question comes from the report.
+
+When the report's `skipped` list is not empty, the command shows it before the
+first round: it names each source left out and why (see [Beads sync around the
+triage phase](#beads-sync-around-the-triage-phase)). When the asking ends, the
+command runs `/autonomous:run --apply --triage-push --json` once, whatever
+happened in the rounds, a round answered `Later` included. It shows the output
+and starts the loop whatever the exit code. It runs no triage push when
+`--triage-questions` exited with code 3 or timed out. When the Bash tool stops
+the triage push at its timeout, the command says in one line that the answers
+may be only on this machine, never runs it again, and starts the loop.
 
 It starts the loop when no question is left, or as soon as every question of a
 round is answered `Later`: nothing is written for that round and the remaining
@@ -1000,7 +1022,7 @@ command does these in order:
    `start:` line. It waits for the loop to end until 9 minutes after it began,
    its own update check included. Any exit code other than 0 ends the command.
 3. Unless given `--no-handoff`, it asks the questions of the marked tasks, now
-   that the loop has ended (see
+   that the loop has ended, and runs the triage push when the asking ends (see
    [Questions before the loop starts](#questions-before-the-loop-starts)).
 4. It runs the `start:` line's command as a background task and relays the
    notices as `/autonomous:loop --apply` does. When that process exits at once
@@ -1351,8 +1373,10 @@ Triage questions mode lists the questions of every task that carries
 does (see [Questions of marked tasks](#questions-of-marked-tasks)). A marked
 task with a question that its source lists without a description (Linear) is
 read for it; when that read fails, the question is listed without one. It runs no
-step, requests no judgement, needs no quota and takes no lock, and it writes
-nothing. It only combines with `--json` and `--task`: any other flag is a usage error
+step, requests no judgement, needs no quota and takes no lock, and it writes no
+task. Before it reads Beads it pulls the Beads database from its remote, when it
+has one (see [Beads sync around the triage phase](#beads-sync-around-the-triage-phase)).
+It only combines with `--json` and `--task`: any other flag is a usage error
 (exit 1). With `--task <source>:<id>` it reads only that task's source and
 lists only that task's questions: its questions when it carries `triage-me`,
 and none otherwise, a task that is not open included. `/autonomous:loop --apply
@@ -1362,22 +1386,104 @@ The report carries the count of marked tasks read, every question in the order
 of the step, and a `handoff` of at most 4 questions with `remaining`, in the
 form of [The handoff](#the-handoff). The handoff is emitted without `--apply`
 and is absent when there is no question. With no marked task, the text report
-says `no marked task`. The answers are applied by
+says `no marked task`. When a source was left out, the text report has one
+`skipped:` line that names each source and its reason. The answers are applied by
 [answer mode](#answer-mode): `--apply --answer <id>=<value>`.
 
 With `--json` the report is one JSON document identified by
 `schema: "autonomous.triage-questions.v1"`:
-`{ schema, startedAt, outcome, marked, questions, handoff?, reasons }`.
+`{ schema, startedAt, outcome, marked, questions, handoff?, skipped, reasons }`.
 `outcome` is `advance` or `not-evaluable`, `marked` is the count of marked tasks
-read, `questions` holds every question and `reasons` the error when the report
-is not evaluable. The exit code is 0 when every enabled source was read. It is 3
-when a source or the configuration could not be read: the report then gives the
-reason and prints no question.
+read, `questions` holds every question, `skipped` holds a `{ source, reason }`
+for each source left out (only Beads, after a failed sync) and `reasons` the
+error when the report is not evaluable. The exit code is 0 when every enabled
+source was read, and when only Beads was left out. It is 3 when a source or the
+configuration could not be read: the report then gives the reason and prints no
+question.
 
 `/autonomous:run --triage-questions` runs the script once, relays its output,
 and asks the questions of its handoff as it does for a run's handoff (see
-[The round](#the-round)). `/autonomous:loop --apply` runs the mode before it
-starts the loop (see [Starting it](#starting-it)).
+[The round](#the-round)). It then runs the triage push once, after answer mode.
+`/autonomous:loop --apply` runs the mode before it starts the loop (see
+[Starting it](#starting-it)).
+
+## Beads sync around the triage phase
+
+The Beads database can have a remote that other machines share. A triage phase
+keeps it in step with one pull at its start and one push at its end. The
+[triage phase](GLOSSARY.md) is the time in which the person is asked the
+questions, from reading which tasks to ask about to saving the last answer. The
+sync covers it and nothing else: an iteration of the loop or of a task loop, a
+run with `--no-handoff`, a run with `--task` and a run without `--apply` neither
+pull nor push Beads for the triage phase.
+
+**The pull.** Before it lists the Beads tasks, the phase pulls the database and
+checks that no conflict is unresolved. It does this once per phase, never per
+round, in three places: `--triage-questions`, and so `/autonomous:loop --apply`,
+`/autonomous:loop-restart` and `/autonomous:run --triage-questions`; and the
+`label-triage` step of `/autonomous:run --apply`, when it can hand off
+questions. It runs no `bd` sync command when Beads is not enabled, or when
+`--task` names a task of another source. A pull brings in only what the remote
+already holds, which is why `--triage-questions` keeps running without
+`--apply`.
+
+**The record.** Answer mode writes `triage-unpushed.json` in the state directory
+when it applies at least one triage answer to a Beads task. Transition answers
+and answers to other sources do not write it. The start of each phase deletes it,
+so a phase that saved nothing never pushes.
+
+**The push.** The command that asked the questions runs
+`--apply --triage-push --json` once, when its asking ends. The mode runs no
+step, needs no quota and takes no lock. The outcome is one of:
+
+| Outcome           | When                                                               | Exit |
+| ----------------- | ------------------------------------------------------------------ | ---- |
+| `nothing to push` | No record: nothing was saved to Beads. No `bd` call is made        | 0    |
+| `no remote`       | The database has no remote. The record is deleted, with no warning | 0    |
+| `pushed`          | The push succeeded, at the first try or the second                 | 0    |
+| `failed`          | The push failed                                                    | 3    |
+
+The report also says whether the push was retried (`retried`) and, for a
+failure, the reason. It is one JSON document identified by
+`schema: "autonomous.triage-push.v1"`. `--triage-push` requires `--apply` and
+combines only with `--json`: any other flag is a usage error (exit 1). The push
+deletes the record, whether it succeeded or failed.
+
+When the push is rejected because the remote has changes the database lacks, the
+mode pulls, checks for conflicts and pushes once more. It never retries a second
+time. Any other push error fails at once, with no retry.
+
+**No remote.** A database with no remote is neither pulled nor pushed. The phase
+shows no warning, asks the Beads questions as usual and configures no remote.
+
+**Failure cases.**
+
+- The pull fails, the remote cannot be listed, or a conflict is unresolved after
+  the pull: the phase asks no Beads question and gives the reason in the report's
+  `skipped` list. It still asks the questions of the other sources, and the loop
+  or task loop still starts. In a run with a handoff, the `label-triage` step
+  still triages the Beads tasks it read; only their questions leave the handoff,
+  and the step's reasons say why. The runner never resolves a conflict.
+- The push fails, twice rejected or for another reason: the report says the
+  answers are saved on this machine only and another machine may ask the same
+  questions, and the exit code is 3. The command shows the warning and still
+  starts the loop.
+- The command's time limit stops the push: the command says the answers may be
+  only on this machine, does not run the push again and starts the loop.
+
+After a failed or stopped push, or an interrupted phase, the answers stay in the
+local Beads database. They go out with the next push of that database, from any
+source, as nothing in the phase pushes them again.
+
+**Time limits.** Each push has a limit longer than the 120 s of the CLI calls,
+because bd checks the database's integrity before it pushes. The whole triage
+push, retry included, ends within the 600 s a command gives one invocation.
+
+**Risk: two triage phases at once.** Two phases on one machine, such as a loop
+start and a task loop start in two terminals, share the record. The later phase's
+pull can delete the earlier phase's record, and its answers then wait for the
+next push. This only delays the push. Closing the terminal in the middle of a
+phase has the same effect.
 
 ## Answer mode
 
