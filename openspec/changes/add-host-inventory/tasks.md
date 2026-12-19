@@ -8,7 +8,7 @@
 
 ## 2. Configuration
 
-- [ ] 2.1 Add the `hosts` block to `config.ts` (a top-level array, only `label`, non-empty, unique ignoring case, a user list replacing the default whole) and `"hosts": []` to `config.defaults.json` (design D8). Verify with `config.test.ts`: one test per scenario of the label-contract requirements "Hosts setting", "Invalid hosts setting" and the MODIFIED "Optional configuration blocks with shipped defaults" (`Hosts block omitted`), and `config-readme-order.test.ts` passing once 6.1 is done.
+- [x] 2.1 Add the `hosts` block to `config.ts` (a top-level array, only `label`, non-empty, unique ignoring case, a user list replacing the default whole) and `"hosts": []` to `config.defaults.json` (design D8). Verify with `config.test.ts`: one test per scenario of the label-contract requirements "Hosts setting", "Invalid hosts setting" and the MODIFIED "Optional configuration blocks with shipped defaults" (`Hosts block omitted`), and `config-readme-order.test.ts` passing once 6.1 is done.
 
 ## 3. The host contract
 

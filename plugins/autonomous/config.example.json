@@ -120,5 +120,6 @@
     },
     "obsolescence": {
         "fullJudgementAfterDays": 30
-    }
+    },
+    "hosts": [{ "label": "studio" }]
 }

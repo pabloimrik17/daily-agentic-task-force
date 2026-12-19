@@ -3,7 +3,7 @@
 // the plugin, validated strictly. A missing file, a missing required field, a
 // mistyped field or an unknown field is an error naming the path, never a
 // default. The one exception is the optional `sessions`, `workspace`,
-// `naming`, `runner`, `review`, `merge` and `obsolescence` blocks: a key absent from the file takes the shipped
+// `naming`, `runner`, `review`, `merge`, `obsolescence` and `hosts` blocks: a key absent from the file takes the shipped
 // default, and the load records which keys did (design D13; review-team design D12).
 
 import { readFileSync } from "node:fs";
@@ -121,6 +121,10 @@ interface ObsolescenceConfig {
     fullJudgementAfterDays: number;
 }
 
+interface HostConfig {
+    label: string; // a Rex host label; unique ignoring case
+}
+
 export interface RunnerConfig {
     grills: number; // grill slots: open attempts at the grill-me stage
     parallel: number; // work slots: open attempts at any stage other than grill-me and ready-to-merge
@@ -141,6 +145,7 @@ export interface AutonomousConfig {
     review: ReviewConfig;
     merge: MergeConfig;
     obsolescence: ObsolescenceConfig;
+    hosts: readonly HostConfig[]; // the hosts the loop may dispatch to; empty by default
 }
 
 // The shipped values of the optional blocks, as the JSON file holds them.
@@ -152,6 +157,7 @@ interface ConfigDefaults {
     review: Json;
     merge: Json;
     obsolescence: Json;
+    hosts: unknown;
 }
 
 // `missing` marks the failure of a file that does not exist, for the one consumer that
@@ -240,6 +246,7 @@ function config(
             "review",
             "merge",
             "obsolescence",
+            "hosts",
         ],
         "$",
     );
@@ -305,7 +312,7 @@ function fill(
 
 function overlay(
     root: Json,
-    block: keyof ConfigDefaults,
+    block: Exclude<keyof ConfigDefaults, "hosts">,
     keys: readonly string[],
     defaults: ConfigDefaults,
     defaulted: string[],
@@ -341,7 +348,7 @@ function optionalConfig(
     home: string,
 ): Pick<
     AutonomousConfig,
-    "sessions" | "workspace" | "naming" | "runner" | "review" | "merge" | "obsolescence"
+    "sessions" | "workspace" | "naming" | "runner" | "review" | "merge" | "obsolescence" | "hosts"
 > & {
     defaulted: string[];
 } {
@@ -354,6 +361,12 @@ function optionalConfig(
     const external = "review" in root ? overlayExternal(root, review, defaults, defaulted) : review;
     const merge = overlay(root, "merge", MERGE_KEYS, defaults, defaulted);
     const obsolescence = overlay(root, "obsolescence", OBSOLESCENCE_KEYS, defaults, defaulted);
+    // An array does not overlay key by key: a list in the file replaces the shipped one whole.
+    let hosts = root.hosts;
+    if (!("hosts" in root)) {
+        hosts = defaults.hosts;
+        defaulted.push("hosts");
+    }
     return {
         sessions: sessionsConfig(sessions, "$.sessions"),
         workspace: workspaceConfig(workspace, "$.workspace", home),
@@ -362,6 +375,7 @@ function optionalConfig(
         review: reviewConfig(external, "$.review"),
         merge: mergeConfig(merge, "$.merge"),
         obsolescence: obsolescenceConfig(obsolescence, "$.obsolescence"),
+        hosts: hostsConfig(hosts, "$.hosts"),
         defaulted,
     };
 }
@@ -441,6 +455,28 @@ function obsolescenceConfig(entry: Json, path: string): ObsolescenceConfig {
     return { fullJudgementAfterDays: integerAtLeast(entry, "fullJudgementAfterDays", path, 1) };
 }
 
+function hostsConfig(value: unknown, path: string): HostConfig[] {
+    const seen = new Map<string, number>();
+    return array(value, path).map((raw, index) => {
+        const entryPath = `${path}[${index}]`;
+        const entry = object(raw, entryPath);
+        rejectUnknownKeys(entry, ["label"], entryPath);
+        const label = string(entry, "label", entryPath);
+        if (label === "") {
+            throw new ParseError(`${entryPath}.label must not be empty`);
+        }
+        const key = label.toLowerCase();
+        const first = seen.get(key);
+        if (first !== undefined) {
+            throw new ParseError(
+                `${entryPath}.label repeats ${label} (already at ${path}[${first}].label)`,
+            );
+        }
+        seen.set(key, index);
+        return { label };
+    });
+}
+
 export function expandHome(value: string, home: string): string {
     if (value === "~") {
         return home;
@@ -455,7 +491,16 @@ function readDefaults(): ConfigDefaults {
         const root = object(JSON.parse(readFileSync(DEFAULTS_PATH, "utf8")), "$");
         rejectUnknownKeys(
             root,
-            ["sessions", "workspace", "naming", "runner", "review", "merge", "obsolescence"],
+            [
+                "sessions",
+                "workspace",
+                "naming",
+                "runner",
+                "review",
+                "merge",
+                "obsolescence",
+                "hosts",
+            ],
             "$",
         );
         const defaults = {
@@ -466,6 +511,7 @@ function readDefaults(): ConfigDefaults {
             review: object(root.review, "$.review"),
             merge: object(root.merge, "$.merge"),
             obsolescence: object(root.obsolescence, "$.obsolescence"),
+            hosts: array(root.hosts, "$.hosts"),
         };
         optionalConfig({}, defaults, "/");
         return defaults;

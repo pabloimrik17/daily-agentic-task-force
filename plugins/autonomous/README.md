@@ -3848,7 +3848,7 @@ judged labels, and `/autonomous:run` is not evaluable.
 
 ### Optional blocks
 
-`sessions`, `workspace`, `naming`, `runner`, `review`, `merge` and `obsolescence` are optional. The plugin ships
+`sessions`, `workspace`, `naming`, `runner`, `review`, `merge`, `obsolescence` and `hosts` are optional. The plugin ships
 `plugins/autonomous/config.defaults.json`, and a key missing from the user's
 file, or a whole missing block, takes the shipped value for that key. A
 mistyped or unknown key is still an error naming its path, so a file written
@@ -3876,6 +3876,7 @@ blocks have defaults while `selection` stayed required. The shipped defaults:
 | `merge.method`                        | `squash`             | How the ready to merge stage merges a pull request: `squash`, `merge` or `rebase`                                                                                                          |
 | `merge.askAgainIterations`            | `10`                 | The iterations of the loop a task waits after the answer `Later` before it is asked again: an integer of 1 or more                                                                         |
 | `obsolescence.fullJudgementAfterDays` | `30`                 | The age in days of a task's [last definition](GLOSSARY.md) above which the [obsolescence check](#the-obsolescence-check-in-the-grill) also makes a full judgement: an integer of 1 or more |
+| `hosts`                               | `[]`                 | The Rex hosts the loop may use: a list of entries with only `label`. `[]` keeps today's behaviour                                                                                          |
 
 When a run used a default, the text report's header gains a third line,
 `defaults: sessions.tool, sessions.manager, naming.model`, listing the dotted keys in the order
@@ -3936,6 +3937,13 @@ look](GLOSSARY.md). A task exactly at the threshold gets the quick
 look only. A value below 1 or not an integer is rejected with the key's path,
 `obsolescence.fullJudgementAfterDays`. Like every optional block it follows ADR
 0003, and a run that used the default lists the key under `defaults:`.
+
+The `hosts` block is a list of the Rex host labels the loop may use, such as
+`[{ "label": "studio" }]`. The default `[]` keeps today's behaviour. Each entry
+has only `label`, a non-empty string, and a label appears once, compared
+without regard to case. A list in the file replaces the shipped one whole, and
+a run that used the default lists `hosts` under `defaults:`. A bad entry is
+rejected with its path, for example `hosts[1].label`.
 
 A limit of 0 is valid: that kind of slot is then always full. A negative or
 fractional limit, or an interval below 1 or not an integer, is rejected with
