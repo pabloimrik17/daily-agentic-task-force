@@ -199,7 +199,7 @@ A host left out SHALL stay out until the next inventory, which probes it again. 
 
 ### Requirement: The inventory lives in the loop's memory
 
-The inventory SHALL be kept only in the memory of the loop's process. Nothing of it SHALL be written to the state directory or to any tracker, and a restarted loop SHALL make it again at its start.
+The inventory SHALL be kept only in the memory of the loop's process and SHALL never be read back from disk. No state file and no tracker SHALL hold it; only its report reaches `loop.log`, as its lines or, with JSON output, as one record holding each host's state, as the requirement "When the inventory lines are recorded" says. A restarted loop SHALL make the inventory again at its start.
 
 #### Scenario: Restart
 

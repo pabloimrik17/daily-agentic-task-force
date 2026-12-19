@@ -119,6 +119,7 @@ The checks run in the order of the spec (reach, install, status answer, login, s
 - **QA substitutions** (agent). Task 7.2 asked to take the host offline and to remove its checkout. The QA used a label that resolves to no machine for `unreachable`, and a runner path with no checkout for `version unreadable`, so the person's machine was left alone. A name lookup that fails is not the same as a known host that is asleep; the time limit of a silent host is covered by the tests.
 - **A merge of `main` instead of a rebase** (agent, task 1.1). The branch's commits were already pushed, and the stage forbids rewriting them; `main` had gained only a release commit.
 - **The relay requirement gets a MODIFIED delta** (agent; the human approved it in verification). The inventory lines also reach the command's relay, so "The command relays only notices" no longer held as written for a loop with hosts listed. Its quiet-day scenario now splits in two, with and without hosts.
+- **The memory-only requirement allows the log lines** (agent; the human approved it in verification). "The inventory lives in the loop's memory" said nothing of it is written to the state directory, while "When the inventory lines are recorded" sends its lines to `loop.log`, in the state directory. The memory requirement now says the inventory is never read back from disk and no state file holds it, and that only its report reaches `loop.log`, as its lines or, with JSON output, as one record holding each host's state.
 
 ## Migration Plan
 
