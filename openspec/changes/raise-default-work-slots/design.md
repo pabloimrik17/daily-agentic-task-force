@@ -46,6 +46,11 @@ The "Shipped defaults" scenario of `slot-limits` and the "Runner settings" requi
 - A2. The README's notice example (`work slots 2/2`) and capacity report example (`work slots 1/2  limit from file`) are example values and stay.
 - A3. The test fixtures and argument tests listed in D2 as inputs stay at 2, although the grill's list of files named some of them.
 - A4. Adding the "File over default" scenario (D4) is part of the spec change, not a new requirement.
+- A5. (implement stage) `src/capacity/render.test.ts`, "names flag for a limit given as a flag and default for a shipped default", keeps `work slots 0/2  limit from default`. Its limit of 2 comes from the test's own context fixture, and only the source label "default" comes from the `defaulted` list it supplies, so it asserts how a defaulted limit is rendered, not the shipped number. It passes with the new default.
+
+## Deviations found while implementing
+
+- V1. Tasks 1.1 and 1.2 say to verify with `bun run test` in `plugins/autonomous`. That package defines no `test` script, so the command fails with "script not found". The tests ran from the repository root instead, with `bun run test -- plugins/autonomous` and then the full `bun run test`, which covers every plugin workspace.
 
 ## Risks / Trade-offs
 
