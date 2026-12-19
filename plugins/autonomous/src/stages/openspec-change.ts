@@ -182,13 +182,31 @@ async function readTasks(
 }
 
 // The task counts of the change directory `dir` as it is on `ref`. A change without a tasks.md
-// is a failed read, not 0 of 0: the advice reports its task count as unknown, where the readers
-// below treat the missing file as no unchecked task.
+// is a failed read, not 0 of 0, and so is a tasks.md that is not a file (a directory has no text to
+// count): the advice reports its task count as unknown, where the readers below treat the missing
+// file as no unchecked task.
 export async function readTaskCounts(
     git: Exec,
     lookup: Pick<ChangeLookup, "directory" | "ref">,
     dir: string,
 ): Promise<ReadResult<{ total: number; unchecked: number }>> {
+    // An entry line is `<mode> <type> <sha>\t<path>`; a read that fails is left to `readTasks`.
+    const entry = await git([
+        "-C",
+        lookup.directory,
+        "ls-tree",
+        lookup.ref,
+        "--",
+        `${dir}/tasks.md`,
+    ]);
+    const type = entry.ok ? entry.stdout.trim().split(/\s+/)[1] : undefined;
+    if (type !== undefined && type !== "blob") {
+        return {
+            ok: false,
+            error: `reading ${dir}/tasks.md on ${lookup.ref}: it is a ${type}, not a file`,
+            unreadable: true,
+        };
+    }
     const tasks = await readTasks(git, lookup, dir);
     if (!tasks.ok) {
         return tasks;
