@@ -1,3 +1,4 @@
+import { chmodSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1836,5 +1837,15 @@ describe("label triage: the pull of a run that hands off questions", () => {
         expect(syncCalls(calls)).toEqual([]);
         expect(questionIds(result)).toHaveLength(2);
         expect(await readUnpushed(state)).toBe(false);
+    });
+
+    it("a record that cannot be removed does not stop the questions of the other sources", async () => {
+        chmodSync(state, 0o555);
+        try {
+            const { result } = await runWith({ apply: true }, {});
+            expect(questionIds(result)).toContain("label-triage:github:owner/repo#1:scope");
+        } finally {
+            chmodSync(state, 0o755);
+        }
     });
 });

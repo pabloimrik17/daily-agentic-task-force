@@ -218,16 +218,29 @@ export async function pullForTriage(sync: BeadsSync | undefined): Promise<string
         : `the pull failed: ${pulled.error}`;
 }
 
+// The clear that starts a triage phase: null when the record is gone, or the reason it is not.
+// A record that cannot be removed leaves out the Beads questions, as a failed pull does, and
+// stops nothing else. Shared with the triage questions mode.
+export async function clearForTriage(state: string): Promise<string | null> {
+    try {
+        await clearUnpushed(state);
+        return null;
+    } catch (error) {
+        return `could not clear the record of unpushed answers: ${error instanceof Error ? error.message : String(error)}`;
+    }
+}
+
 // Design D4: only a run that can hand off questions starts a triage phase: it clears the record
 // of unpushed answers and pulls Beads. Returns why the Beads questions must be left out, if so.
 async function startTriagePhase(ctx: RunContext, config: AutonomousConfig): Promise<string | null> {
     if (!ctx.args.apply || ctx.args.noHandoff) {
         return null;
     }
-    await clearUnpushed(ctx.io.state);
-    return config.sources.beads.enabled
-        ? pullForTriage(ctx.io.beadsSync?.(config.sources.beads))
-        : null;
+    const notCleared = await clearForTriage(ctx.io.state);
+    if (!config.sources.beads.enabled) {
+        return null;
+    }
+    return notCleared ?? pullForTriage(ctx.io.beadsSync?.(config.sources.beads));
 }
 
 // A failed pull leaves the Beads tasks triaged as usual; only their questions are not asked.

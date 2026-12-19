@@ -2,8 +2,8 @@
 // report"): the questions of the marked tasks, composed as the label-triage step does, with no
 // judgement, no task written and no lock, so the loop command can ask them all before it starts.
 // It starts a triage phase, so it clears the record of unpushed answers and, when Beads is
-// among the sources read, pulls the Beads database first (spec triage-sync); a pull that fails
-// leaves Beads out of the read and says why in `skipped`.
+// among the sources read, pulls the Beads database first (spec triage-sync); a pull that fails,
+// or a record that cannot be cleared, leaves Beads out of the read and says why in `skipped`.
 // A task listed without its description (Linear) is read for it, so the person does not
 // answer from the title alone. Given a task (spec task-loop, "Questions before a task loop
 // starts"), it reads only that task's source and keeps only that task.
@@ -17,10 +17,9 @@ import { decide, markedRecords } from "./decide.ts";
 import { questionsFor } from "./questions.ts";
 import { plural } from "./render.ts";
 import { type Derivation, deriveByRule } from "./rules.ts";
-import { pullForTriage, readDetections } from "./step.ts";
+import { clearForTriage, pullForTriage, readDetections } from "./step.ts";
 import type { BeadsSync } from "./trackers/beads-sync.ts";
 import type { Trackers } from "./trackers/tracker.ts";
-import { clearUnpushed } from "./unpushed.ts";
 import type { TriageRecord } from "./write.ts";
 
 export const TRIAGE_QUESTIONS_SCHEMA = "autonomous.triage-questions.v1";
@@ -53,11 +52,11 @@ export async function runTriageQuestions(
     deps: TriageQuestionsDeps,
     startedAt: Date,
 ): Promise<TriageQuestionsReport> {
-    await clearUnpushed(deps.state);
+    const notCleared = await clearForTriage(deps.state);
     let config = sourcesOf(deps.config, deps.task);
     const skipped: SkippedSource[] = [];
     if (config.sources.beads.enabled) {
-        const reason = await pullForTriage(deps.beadsSync);
+        const reason = notCleared ?? (await pullForTriage(deps.beadsSync));
         if (reason !== null) {
             skipped.push({ source: "beads", reason });
             config = withoutSource(config, "beads");

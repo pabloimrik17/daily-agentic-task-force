@@ -1,3 +1,4 @@
+import { chmodSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -573,6 +574,28 @@ describe("runTriageQuestions pulls Beads first", () => {
             await setUnpushed(state, NOW);
             await runSync(withBeadsAndLinear, {}, { cfg: withoutBeads() });
             expect(await readUnpushed(state)).toBe(false);
+        });
+
+        it("a record that cannot be removed does not stop the questions of the other sources", async () => {
+            await setUnpushed(state, NOW);
+            chmodSync(state, 0o555);
+            try {
+                const { report } = await runSync(withBeadsAndLinear, {});
+                expect(report.questions.length).toBeGreaterThan(0);
+            } finally {
+                chmodSync(state, 0o755);
+            }
+        });
+
+        it("a record that cannot be removed does not stop a run with Beads not enabled", async () => {
+            await setUnpushed(state, NOW);
+            chmodSync(state, 0o555);
+            try {
+                const { report } = await runSync(withBeadsAndLinear, {}, { cfg: withoutBeads() });
+                expect(report.outcome).toBe("advance");
+            } finally {
+                chmodSync(state, 0o755);
+            }
         });
     });
 
