@@ -1456,6 +1456,11 @@ time. Any other push error fails at once, with no retry.
 **No remote.** A database with no remote is neither pulled nor pushed. The phase
 shows no warning, asks the Beads questions as usual and configures no remote.
 
+**Which remote.** With one remote, of any name, the sync uses it. With several
+remotes, it uses the one named `origin`. A database with several remotes and
+none named `origin` fails every pull, so the phase skips its Beads questions as
+in the first failure case below.
+
 **Failure cases.**
 
 - The pull fails, the remote cannot be listed, or a conflict is unresolved after
