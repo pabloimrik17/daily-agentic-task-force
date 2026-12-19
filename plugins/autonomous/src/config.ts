@@ -386,25 +386,30 @@ function overlayAdviceStages(advice: Json, defaults: ConfigDefaults, defaulted: 
     return { ...advice, stages: filled };
 }
 
+// `advice.judge` fills key by key like a stage entry, so a file may set `model` alone and keep
+// the shipped effort (spec label-contract, "Configuration holds advice settings").
 function overlayAdvice(root: Json, defaults: ConfigDefaults, defaulted: string[]): Json {
     const given = "advice" in root ? object(root.advice, "$.advice") : {};
-    const filled = overlay(root, "advice", ADVICE_KEYS, defaults, defaulted);
-    return "stages" in given ? overlayAdviceStages(filled, defaults, defaulted) : filled;
-}
-
-// The judge needs both keys. When `model` is missing and `effort` is present but invalid, the
-// invalid key is the one to name, so `effort` is checked first against a stand-in model.
-function adviceJudge(entry: Json, path: string): SelectionConfig {
-    rejectUnknownKeys(entry, ["model", "effort"], path);
-    if ("effort" in entry && !("model" in entry)) {
-        modelSettings({ ...entry, model: "-" }, path);
+    let filled = overlay(root, "advice", ADVICE_KEYS, defaults, defaulted);
+    if ("judge" in given) {
+        const path = "$.advice.judge";
+        const shipped = object(object(defaults.advice, "$.advice").judge, path);
+        const judge = fill(
+            object(given.judge, path),
+            path,
+            NAMING_KEYS,
+            shipped,
+            "advice.judge",
+            defaulted,
+        );
+        filled = { ...filled, judge };
     }
-    return modelSettings(entry, path);
+    return "stages" in given ? overlayAdviceStages(filled, defaults, defaulted) : filled;
 }
 
 function adviceConfig(entry: Json, path: string): AdviceConfig {
     const enabled = boolean(entry, "enabled", path);
-    const judge = adviceJudge(object(entry.judge, `${path}.judge`), `${path}.judge`);
+    const judge = selectionConfig(object(entry.judge, `${path}.judge`), `${path}.judge`);
     const given = object(entry.stages, `${path}.stages`);
     const stages = {} as AdviceConfig["stages"];
     for (const stage of ADVISED_STAGES) {

@@ -3942,8 +3942,9 @@ look only. A value below 1 or not an integer is rejected with the key's path,
 0003, and a run that used the default lists the key under `defaults:`.
 
 The `advice` block configures the advice of each stage session's model and effort.
-Its keys `enabled`, `judge` and `stages` overlay one by one, and `stages` then
-overlays stage by stage and each stage key by key, so a file may set
+Its keys `enabled`, `judge` and `stages` overlay one by one, `judge` then
+overlays its `model` and `effort` one by one, and `stages` overlays stage by
+stage and each stage key by key, so a file may set `advice.judge.model` or
 `advice.stages.implement.pin` alone. A key under `advice.stages` that is not an
 advised stage, `test` included, is rejected with its path, and so is a `model`
 that is empty or an `effort` outside `low` to `max`. `pin` keeps a stage at its

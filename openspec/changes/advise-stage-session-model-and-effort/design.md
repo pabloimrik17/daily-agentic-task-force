@@ -323,7 +323,7 @@ Both variants get the same mark on every case, so the reference improves plausib
 
 ## Assumptions (AFK implementation)
 
-- I1. `advice.judge` fills as a whole (both `model` and `effort`), while the stage entries fill key by key: a judge is one pair, a stage's pair and its `pin` are independent.
+- I1. `advice.judge` fills key by key like the stage entries, so a file may set `model` or `effort` alone and the other takes the shipped value, listed under `defaulted`; a present key is still validated strictly. The AFK implementation first filled it as a whole, as one pair; the human settled it in QA on 2026-12-19 in favour of the label-contract rule.
 - I2. The prompt's final wording lives in `sessions/advice.ts`. It adds "Whatever model and effort this stage normally runs with, you may choose above or below them, by any distance, or the same" without naming the default, to satisfy the spec and keep the comparison's choice. Only the task fields are called untrusted, since `stage` and `stageWork` come from code. The fence widens past any run of backticks in the data, so a description cannot close it.
 - I3. Each `stageWork` sentence comes from its stage's prompt. Ready-to-merge's differs from the comparison draft: the session asks the person and relays the answer, and the run does the merge.
 - I4. `reason` is null for `pinned`, `disabled` and `fallback`, and the report shows `(pinned)`, `(disabled)` and `(fallback: <error>)`, because only a judgement has a reason.
