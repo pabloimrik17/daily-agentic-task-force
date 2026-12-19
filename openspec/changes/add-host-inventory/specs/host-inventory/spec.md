@@ -39,7 +39,7 @@ The hosts the loop may dispatch to SHALL be the local host, which is never liste
 
 ### Requirement: When the inventory is made
 
-The loop's process SHALL make the host inventory once when it starts, before the first step of its first iteration, and once after each update check that it runs between iterations, after that check's lines and before its wait. It SHALL never make it during an iteration or per task. A dry iteration (`/autonomous:loop` without `--apply`), a task loop and every mode of `/autonomous:run` other than the loop SHALL make no inventory.
+The loop's process SHALL make the host inventory once when it starts, before the first step of its first iteration, and once after each update check that it runs between iterations, before its wait. It SHALL never make it during an iteration or per task. A dry iteration (`/autonomous:loop` without `--apply`), a task loop and every mode of `/autonomous:run` other than the loop SHALL make no inventory.
 
 #### Scenario: Loop start
 
@@ -49,7 +49,7 @@ The loop's process SHALL make the host inventory once when it starts, before the
 #### Scenario: Update check due
 
 - **WHEN** an iteration ends and the update check after it is due
-- **THEN** the loop runs the update check, records its lines, makes the inventory and records its lines, then waits for the next iteration
+- **THEN** the loop runs the update check, then makes the inventory, then records the iteration's, the check's and the inventory's lines together in one record, in that order, then waits for the next iteration
 
 #### Scenario: Update check not due
 
