@@ -2,8 +2,8 @@
 
 ## 1. The shipped default and its tests
 
-- [ ] 1.1 Set `runner.parallel` to `3` in `plugins/autonomous/config.defaults.json` (design D1), and update the four tests of the shipped default named in design D2 in `plugins/autonomous/src/runner-settings.test.ts` and `plugins/autonomous/src/config.test.ts`. Leave the fixtures and input values D2 lists at 2. Verify with `bun run test` in `plugins/autonomous`, and that a config with no `runner.parallel` resolves to `{ value: 3, source: "default" }`.
-- [ ] 1.2 Set `runner.parallel` to `3` in `plugins/autonomous/config.example.json`. Verify with `bun run test` (the `config.example.json` suite of `src/config.test.ts` parses it) and `bunx oxfmt --check --no-error-on-unmatched-pattern plugins/autonomous/config.example.json`.
+- [x] 1.1 Set `runner.parallel` to `3` in `plugins/autonomous/config.defaults.json` (design D1), and update the four tests of the shipped default named in design D2 in `plugins/autonomous/src/runner-settings.test.ts` and `plugins/autonomous/src/config.test.ts`. Leave the fixtures and input values D2 lists at 2. Verify with `bun run test` in `plugins/autonomous`, and that a config with no `runner.parallel` resolves to `{ value: 3, source: "default" }`.
+- [x] 1.2 Set `runner.parallel` to `3` in `plugins/autonomous/config.example.json`. Verify with `bun run test` (the `config.example.json` suite of `src/config.test.ts` parses it) and `bunx oxfmt --check --no-error-on-unmatched-pattern plugins/autonomous/config.example.json`.
 
 ## 2. Documentation
 
