@@ -660,6 +660,29 @@ describe("rexHostContract", () => {
             expect(host.timeouts[wait]).toBeGreaterThan(60_000);
         });
 
+        it("gives each later call only the time left, and the wait the time left to wait for", async () => {
+            const time = clock();
+            const host = server({ files: { out: "", err: "", code: "0\n" } });
+            const exec = (timeoutMs: number): Exec => {
+                const inner = host.exec(timeoutMs);
+                return (args) => {
+                    time.advance(5_000);
+                    return inner(args);
+                };
+            };
+
+            await rexHostContract(exec, time, () => ID, MACHINE).run(LABEL, PROBE, 60_000);
+
+            const wait = host.calls.findIndex((args) => words(args)[0] === "wait");
+            expect(wait).toBeGreaterThan(1);
+            for (let index = 0; index < wait; index += 1) {
+                expect(host.timeouts[index]).toBe(60_000 - 5_000 * index);
+            }
+            const spent = 5_000 * wait;
+            expect(host.timeouts[wait]).toBe(60_000 - spent + 5_000);
+            expect(host.calls[wait]!.slice(-2)).toEqual(["--for", `${(60_000 - spent) / 1000}s`]);
+        });
+
         it("fails a copy that does not end within its limit", async () => {
             const time = clock();
             const host = server();
