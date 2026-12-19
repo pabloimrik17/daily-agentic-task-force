@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -7,6 +7,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { type AnswerHandler, answeringSteps, applyAnswers } from "./answer-mode.ts";
 import type { Answer } from "./args.ts";
 import { config, trackers } from "./label-triage/test-fixtures.ts";
+import { runTriagePush } from "./label-triage/triage-push.ts";
 import { readUnpushed } from "./label-triage/unpushed.ts";
 import { main, type MainDeps } from "./run.ts";
 import type { AnswerContext, AnswerRecord, AnswerStatus, Step } from "./runner.ts";
@@ -259,5 +260,29 @@ describe("main --answer and the record of unpushed answers", () => {
     it("Beads answer not applied: does not set the record", async () => {
         const result = await answered(["label-triage:beads:B-1:autonomy", "skipped"]);
         expect(result).toEqual({ set: false, err: [] });
+    });
+
+    it("Beads answer applied but the record cannot be written: the warning says the answers will not be pushed", async () => {
+        const state = join(dir, `state-${String(counter + 1)}`);
+        mkdirSync(state);
+        chmodSync(state, 0o500);
+        try {
+            const { set, err } = await answered(["label-triage:beads:B-1:autonomy", "applied"]);
+            expect(set).toBe(false);
+            expect(err).toHaveLength(1);
+            expect(err[0]).toMatch(/this machine|not be pushed|never be pushed/);
+            const report = await runTriagePush(
+                {
+                    state,
+                    beads: () => {
+                        throw new Error("Beads must not be contacted");
+                    },
+                },
+                STARTED,
+            );
+            expect(report.outcome).toBe("nothing to push");
+        } finally {
+            chmodSync(state, 0o700);
+        }
     });
 });

@@ -64,7 +64,7 @@ export async function recordUnpushedAnswers(
         await setUnpushed(state, at);
     } catch (error) {
         warn(
-            `could not record the Beads answers as unpushed: ${error instanceof Error ? error.message : String(error)}`,
+            `could not record the Beads answers as unpushed: ${error instanceof Error ? error.message : String(error)}; the answers are saved on this machine only and will not be pushed by this phase's push (they go out with the next push of any kind); another machine may ask the same questions`,
         );
     }
 }
