@@ -21,8 +21,8 @@ Paths are relative to `plugins/autonomous/` unless they start with `openspec/`. 
 
 ## 4. Triage push mode
 
-- [ ] 4.1 Parse `--triage-push` in `src/args.ts`: it requires `--apply` and combines only with `--json`. Add it to the usage text. Verify with tests in `src/args.test.ts` for the scenarios of "Triage push report and flags".
-- [ ] 4.2 Add the mode (design D6, D8): read the record, check for a remote, push, retry once after a pull when the push is behind, clear the record, and render the text and `autonomous.triage-push.v1` reports with exit 0 or 3. Dispatch it from `src/run.ts` with no lock and no quota. Verify with tests for every row of D6's table, a retry that succeeds, a retry rejected again (no third push), and a retry pull that leaves a conflict.
+- [x] 4.1 Parse `--triage-push` in `src/args.ts`: it requires `--apply` and combines only with `--json`. Add it to the usage text. Verify with tests in `src/args.test.ts` for the scenarios of "Triage push report and flags".
+- [x] 4.2 Add the mode (design D6, D8): read the record, check for a remote, push, retry once after a pull when the push is behind, clear the record, and render the text and `autonomous.triage-push.v1` reports with exit 0 or 3. Dispatch it from `src/run.ts` with no lock and no quota. Verify with tests for every row of D6's table, a retry that succeeds, a retry rejected again (no third push), and a retry pull that leaves a conflict.
 
 ## 5. Commands and docs
 

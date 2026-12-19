@@ -49,6 +49,11 @@ import {
     unconfiguredTriageQuestions,
 } from "./label-triage/questions-mode.ts";
 import { labelTriageStep } from "./label-triage/step.ts";
+import {
+    renderTriagePushJson,
+    renderTriagePushText,
+    runTriagePush,
+} from "./label-triage/triage-push.ts";
 import { recordUnpushedAnswers } from "./label-triage/unpushed.ts";
 import { runLog } from "./logbook/logbook.ts";
 import { renderLogJson, renderLogText, unconfiguredLog } from "./logbook/report.ts";
@@ -215,6 +220,9 @@ function dispatch(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promis
     }
     if (args.triageQuestions) {
         return runTriageQuestionsMode(args, deps);
+    }
+    if (args.triagePush === true) {
+        return runTriagePushMode(args, deps);
     }
     if (args.transition !== undefined) {
         return runTransitionMode(args.transition, args, deps);
@@ -656,6 +664,31 @@ async function runTriageQuestionsMode(args: RunArgs, deps: MainDeps): Promise<nu
     );
     deps.stdout(args.json ? renderTriageQuestionsJson(report) : renderTriageQuestionsText(report));
     return exitCodeFor(report.outcome);
+}
+
+// Design D6: the triage push reads the record of unpushed answers first and the configuration
+// only when there is something to push; it runs no step, takes no lock and asks for no quota.
+// Beads not enabled, or no sync wired, leaves nothing to push to, as a database with no remote.
+async function runTriagePushMode(args: RunArgs, deps: MainDeps): Promise<number> {
+    const report = await runTriagePush(
+        {
+            state: resolveStateDir(deps.env),
+            beads: () => {
+                const load = loadConfig(deps.env);
+                if (!load.ok) {
+                    return { ok: false, error: load.error };
+                }
+                const { beads } = load.config.sources;
+                return {
+                    ok: true,
+                    sync: beads.enabled ? (deps.beadsSync?.(beads) ?? null) : null,
+                };
+            },
+        },
+        deps.now(),
+    );
+    deps.stdout(args.json ? renderTriagePushJson(report) : renderTriagePushText(report));
+    return exitCodeFor(report.outcome === "failed" ? "not-evaluable" : "advance");
 }
 
 // Handoff design D3: answer mode, like the bootstrap, needs the configuration
