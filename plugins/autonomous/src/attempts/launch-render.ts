@@ -33,11 +33,13 @@ function unitFields({ task, stage, input, repository }: LaunchData): Field[] {
 
 function launchFields(data: LaunchData): Field[] {
     const { branch, manager, group, title, workspace, attempt, excluded } = data;
+    const session = data.agentArgs && renderSession(data.agentArgs, data.advice);
     return [
         ["branch", branch],
         ["manager", manager],
         ["group", group],
         ["title", title && renderTitle(title)],
+        ["session", session],
         [
             "workspace",
             workspace && `${workspace.path} (${workspace.created ? "created" : "reused"})`,
@@ -50,6 +52,17 @@ function launchFields(data: LaunchData): Field[] {
 function renderTitle(title: NonNullable<LaunchData["title"]>): string {
     const source = title.error === null ? title.source : `${title.source}: ${title.error}`;
     return `${title.value} (${source})`;
+}
+
+// Design D8: the arguments, then where they came from: the reason of an advised pair, the error of
+// a fallback, the origin alone otherwise; nothing for a stage with no advice.
+function renderSession(agentArgs: string[], advice: LaunchData["advice"]): string {
+    const args = agentArgs.length === 0 ? "no flags" : agentArgs.join(" ");
+    if (advice === null) {
+        return args;
+    }
+    const detail = advice.origin === "fallback" ? advice.error : advice.reason;
+    return `${args} (${advice.origin}${detail === null ? "" : `: ${detail}`})`;
 }
 
 function renderAttempt(attempt: NonNullable<LaunchData["attempt"]>): string {

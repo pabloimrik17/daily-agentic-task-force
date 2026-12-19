@@ -205,6 +205,7 @@ function deps(steps: readonly Step[] | undefined, overrides: Partial<MainDeps> =
             throw new Error("unused");
         },
         naming: () => Promise.resolve({ ok: false, error: "unused" }),
+        advice: () => Promise.resolve({ ok: false, error: "unused" }),
         // Launch builds the stage's readers before its prerequisites, so these are inert.
         pullRequests: () => inertPullRequests,
         context: () => ({ beads: inertContext, github: inertContext, linear: inertContext }),

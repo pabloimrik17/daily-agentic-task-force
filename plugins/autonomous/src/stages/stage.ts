@@ -90,7 +90,9 @@ export interface Stage {
     emoji: string;
     prerequisites(env: StageEnv): Promise<StagePrerequisites>;
     repositoryPrerequisites?(repository: string): Promise<RepositoryPrerequisites>;
-    agentArgs(tool: SessionTool): string[]; // model and effort flags the stage wants
+    // Fixed model and effort flags, for every tool; a stage without them is advised for `claude`
+    // and passes no flags to `codex` (design D2).
+    agentArgs?(tool: SessionTool): string[];
     prompt(input: StagePromptInput): string; // the whole prompt file
     completed(task: TrackerTask): boolean; // the tracker check; reconcile checks the marker
     // The tracker check of an attempt whose marker reports `round-ended`; a stage without it never
@@ -101,12 +103,3 @@ export interface Stage {
     // that outcome.
     deferred?(task: TrackerTask): boolean;
 }
-
-// The model and effort of grill-me and the OpenSpec stages; DOT-119 replaces the fixed model. No
-// codex flags: their prerequisites never let a codex session start.
-const OPUS_HIGH: Record<SessionTool, readonly string[]> = {
-    claude: ["--model", "opus", "--effort", "high"],
-    codex: [],
-};
-
-export const opusHighArgs = (tool: SessionTool): string[] => [...OPUS_HIGH[tool]];

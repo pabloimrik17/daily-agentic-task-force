@@ -200,8 +200,9 @@ on disk and nothing selected, none of them is called.
 Every CLI's output is validated by hand; there are still no runtime
 dependencies. Each call is bounded by a 120 s timeout, except the LLM
 judgement batch and the LLM comparison of the `select` step, which allow
-300 s, and the session naming of `launch`, which allows 10 s. Preparing a
-workspace is bounded by 120 s. A call that exceeds its limit counts as failed.
+300 s, the session naming of `launch`, which allows 10 s, and its session
+advice, which allows 60 s. Preparing a workspace is bounded by 120 s. A call
+that exceeds its limit counts as failed.
 A call given no input reads end of input on stdin, so it never waits for input
 until its limit.
 A missing CLI is installed through the user's dotfiles (`BREW_PACKAGES`);
@@ -3848,7 +3849,7 @@ judged labels, and `/autonomous:run` is not evaluable.
 
 ### Optional blocks
 
-`sessions`, `workspace`, `naming`, `runner`, `review`, `merge` and `obsolescence` are optional. The plugin ships
+`sessions`, `workspace`, `naming`, `runner`, `review`, `merge`, `obsolescence` and `advice` are optional. The plugin ships
 `plugins/autonomous/config.defaults.json`, and a key missing from the user's
 file, or a whole missing block, takes the shipped value for that key. A
 mistyped or unknown key is still an error naming its path, so a file written
@@ -3876,6 +3877,9 @@ blocks have defaults while `selection` stayed required. The shipped defaults:
 | `merge.method`                        | `squash`             | How the ready to merge stage merges a pull request: `squash`, `merge` or `rebase`                                                                                                          |
 | `merge.askAgainIterations`            | `10`                 | The iterations of the loop a task waits after the answer `Later` before it is asked again: an integer of 1 or more                                                                         |
 | `obsolescence.fullJudgementAfterDays` | `30`                 | The age in days of a task's [last definition](GLOSSARY.md) above which the [obsolescence check](#the-obsolescence-check-in-the-grill) also makes a full judgement: an integer of 1 or more |
+| `advice.enabled`                      | `true`               | Whether a launch advises each session's model and effort; `false` keeps the default pair                                                                                                   |
+| `advice.judge`                        | `sonnet`, `medium`   | The `model` and `effort` of the judgement's `claude -p` call                                                                                                                               |
+| `advice.stages`                       | see below            | The default `model` and `effort` of each advised stage, and its `pin`                                                                                                                      |
 
 When a run used a default, the text report's header gains a third line,
 `defaults: sessions.tool, sessions.manager, naming.model`, listing the dotted keys in the order
@@ -3936,6 +3940,17 @@ look](GLOSSARY.md). A task exactly at the threshold gets the quick
 look only. A value below 1 or not an integer is rejected with the key's path,
 `obsolescence.fullJudgementAfterDays`. Like every optional block it follows ADR
 0003, and a run that used the default lists the key under `defaults:`.
+
+The `advice` block configures the advice of each stage session's model and effort.
+Its keys `enabled`, `judge` and `stages` overlay one by one, and `stages` then
+overlays stage by stage and each stage key by key, so a file may set
+`advice.stages.implement.pin` alone. A key under `advice.stages` that is not an
+advised stage, `test` included, is rejected with its path, and so is a `model`
+that is empty or an `effort` outside `low` to `max`. `pin` keeps a stage at its
+own default pair. Shipped, `grill-me`, `proposal`, `implement`, `verify`,
+`code-review`, `qa`, `external-review` and `wrap-up` are `opus` and `high`,
+`ready-to-merge` is `sonnet` and `low`, and every `pin` is `false`. A run that used a default lists each key under `defaults:`,
+for example `advice.stages.implement.model`.
 
 A limit of 0 is valid: that kind of slot is then always full. A negative or
 fractional limit, or an interval below 1 or not an integer, is rejected with
@@ -5115,6 +5130,7 @@ directory, nested by source, task, stage and attempt number:
 <state>/attempts/<source>/<task id>/<stage>/<n>/
     record.json    the attempt record, schema autonomous.attempt.v1
     launch.json    whether the launch was named, schema autonomous.launch.v1
+    advice.json    the session advice: model, effort, origin, reason, error and inputs; none for a stage without advice
     prompt.md      what the agent is asked to do
     result.json    the result marker, written by the agent
     capture.txt    the last lines of the session, when one was taken
@@ -5124,8 +5140,8 @@ Only the `record.json` at the top of an attempt's directory is its record. A
 session's working files there may hold anything, record files included, and the
 runner ignores them.
 
-The record holds the `agentArgs` the attempt's stage declared when it was
-launched, for instance `["--model", "opus", "--effort", "high"]`, so a later
+The record holds the `agentArgs` the launch settled for the attempt's session,
+whether the stage's fixed arguments or its advice's pair, for instance `["--model", "opus", "--effort", "high"]`, so a later
 change to the stage does not change what the attempt reports. A record written
 before the field existed has none: it still parses and reads `agentArgs` as
 `null`, which means not recorded. The schema id stays `autonomous.attempt.v1`.
@@ -5449,6 +5465,59 @@ and the title it would use, and it is `advance`. With no matching Rex session
 or AoE group, the group is the name it would create. It writes nothing and creates
 nothing.
 
+Once the preconditions hold, the step also advises the model and the effort
+of the session it launches. It does so in the dry run too, and concurrently
+with naming, so the launch waits for the slower of the two. The advice has an
+origin, and the first that applies wins:
+
+1. `disabled`: `advice.enabled` is `false`. The stage's default pair is used.
+2. `pinned`: the stage's `advice.stages.<stage>.pin` is `true`. The stage's
+   default pair is used.
+3. `advised`: a `claude -p` call, with `advice.judge`, chose the pair and gave
+   a reason of one line, at most 300 characters.
+4. `fallback`: the call failed, timed out, or answered something that is not
+   one of the accepted models and efforts (`haiku`, `sonnet`, `opus`, `fable`;
+   `low`, `medium`, `high`, `xhigh`, `max`), or reading the inputs threw an error. The
+   stage's default pair is used and the error is kept. The advice never blocks
+   a launch.
+
+`disabled` and `pinned` do not call `claude` and do not read the inputs. The
+configuration keys and the 60 s limit are described under
+[Configuration](#configuration) and the time limits above.
+
+Every stage is advised except `test`, which keeps its fixed arguments, and a
+session whose tool is `codex`, which gets no flags and no advice. The judgement
+receives the stage and what its session does, the task's title, description and
+labels, and two figures:
+
+- At `implement`, the total and the unchecked tasks of the change's `tasks.md`.
+- From `verify` on, the changed lines and files of the branch against the
+  default branch, measured as the review tier measures them.
+
+A figure that cannot be read is given as unknown and the judgement still runs.
+Quota is never an input. The task's fields are given as untrusted data.
+
+The attempt's directory keeps the advice in `advice.json`, beside
+`record.json`: schema `autonomous.advice.v1`, the model, the effort, the origin,
+the reason, the error and the inputs read. It is written before the record and
+bound to it by the record's first state time (`pendingAt`), as `launch.json` is.
+A stage with no advice writes none.
+
+The report shows it in the `session` field:
+
+```text
+--model opus --effort xhigh (advised: <reason>)
+--model opus --effort high (fallback: <error>)
+--model opus --effort high (pinned)
+--model opus --effort high (disabled)
+```
+
+A stage with fixed arguments shows them alone, and a `codex` session shows `no
+flags`. In the dry run a line `session <arguments> from the advice (<origin>)`
+follows the name's. The JSON report carries `advice` (`model`, `effort`,
+`origin`, `reason`, `error`; `null` when there is none) and `agentArgs`. The
+step's tier is `llm` when the title or the advice came from the judgement.
+
 With `--apply` it then does, in this order:
 
 1. Prepare the workspace.
@@ -5640,8 +5709,9 @@ entry on it (see [Pull-request mode](#pull-request-mode) and
 Selected `grill-me` units launch like those of any registered stage, and
 `--task <source>:<id> --stage grill-me` supplies one by hand (see
 [The supplied task](#the-supplied-task)). The session is titled
-`auto 🔥 <name> (<task id>)` and runs with `--model opus --effort high`. The
-model and the effort are fixed for every task.
+`auto 🔥 <name> (<task id>)` and runs with the model and the effort of its session
+advice, `opus` and `high` by default (see
+[The `launch` step](#the-launch-step)).
 
 ### Prerequisites
 
@@ -5909,8 +5979,7 @@ in the stage summary and still writes one proposal.
 Selected `proposal` units launch like those of any registered stage, and
 `--task <source>:<id> --stage proposal` supplies one by hand (see
 [The supplied task](#the-supplied-task)). The session is titled
-`auto 📝 <name> (<task id>)` and runs with `--model opus --effort high`, fixed
-for every task.
+`auto 📝 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default.
 
 ### Proposal prerequisites
 
@@ -6162,8 +6231,7 @@ Selected `implement` units launch like those of any registered stage, and
 [The supplied task](#the-supplied-task)). The `select` step prefers an
 `implement` candidate over every `proposal` and `grill-me` one, and any
 `verify` candidate over it (see [The `select` step](#the-select-step)), and an attempt takes a work slot in the
-loop. The session is titled `auto 🛠️ <name> (<task id>)` and runs with
-`--model opus --effort high`, fixed for every task.
+loop. The session is titled `auto 🛠️ <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default.
 
 ### Implementation prerequisites
 
@@ -6456,8 +6524,7 @@ Selected `verify` units launch like those of any registered stage, and
 [The supplied task](#the-supplied-task)). The `select` step prefers a `verify`
 candidate over every other stage's (see [The `select` step](#the-select-step)),
 and an attempt takes a work slot in the loop. The session is titled
-`auto 🔍 <name> (<task id>)` and runs with `--model opus --effort high`, fixed
-for every task.
+`auto 🔍 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default.
 
 ### Verification prerequisites
 
@@ -6790,8 +6857,7 @@ Selected `code-review` units launch like those of any registered stage, and
 [The supplied task](#the-supplied-task)). The `select` step prefers a
 `code-review` candidate over every other stage's (see
 [The `select` step](#the-select-step)), and an attempt takes a work slot in the
-loop. The session is titled `auto 🧐 <name> (<task id>)` and runs with
-`--model opus --effort high`, fixed for every task.
+loop. The session is titled `auto 🧐 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default.
 
 ### Code review prerequisites
 
@@ -7111,8 +7177,7 @@ Selected `qa` units launch like those of any registered stage, and
 [The supplied task](#the-supplied-task)). The `select` step ranks `qa` between
 `code-review` and `external-review` (see [The `select` step](#the-select-step)),
 and an attempt takes a work slot in the loop. The session is titled
-`auto 🧪 <name> (<task id>)` and runs with `--model opus --effort high`, fixed
-for every task. The orchestrator chooses each teammate's model.
+`auto 🧪 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default. The orchestrator chooses each teammate's model.
 
 ### QA prerequisites
 
@@ -7498,8 +7563,7 @@ wait of selection; the stage's prerequisites then run the same settled check and
 fail with the same reason (see [The supplied task](#the-supplied-task)). The
 `select` step prefers an `external-review` candidate over every other stage's
 (see [The `select` step](#the-select-step)), and an attempt takes a work slot in
-the loop. The session is titled `auto 🤖 <name> (<task id>)` and runs with
-`--model opus --effort high`, fixed for every task.
+the loop. The session is titled `auto 🤖 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default.
 
 ### External review prerequisites
 
@@ -7858,8 +7922,7 @@ Selected `wrap-up` units launch like those of any registered stage, and
 of selection (see [The supplied task](#the-supplied-task)). The `select` step
 prefers a `wrap-up` candidate over every earlier stage's and after none (see
 [The `select` step](#the-select-step)), and an attempt takes a work slot in the
-loop. The session is titled `auto 🎁 <name> (<task id>)` and runs with
-`--model opus --effort high`, fixed for every task. `wrap-up` reads
+loop. The session is titled `auto 🎁 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default. `wrap-up` reads
 `review.external` and has no configuration block of its own.
 
 ### Wrap-up prerequisites
@@ -8245,7 +8308,8 @@ Selected `ready-to-merge` units launch like those of any registered stage, and
 [The `select` step](#the-select-step)), and an attempt takes a merge slot in the
 loop, not a work slot (see [Slots and the `capacity` step](#slots-and-the-capacity-step)).
 The session is titled `auto 🚢 <name> (<task id>)` and runs with
-`--model sonnet --effort low` for `claude` and with no flags for `codex`.
+the model and the effort of its session advice, `sonnet` and `low` by default,
+for `claude` and with no flags for `codex`.
 
 ### Ready to merge prerequisites
 
@@ -8468,6 +8532,18 @@ included; finish or discard one to free its slot. To roll back, revert the
 release: the previous version ignores the launch files left behind. A launch
 file names the time of its record's first state, so one left beside a record the
 previous version wrote is not read as that record's after rolling forward.
+
+### Upgrading to the session advice
+
+The release is a minor one. The advice of each attempt is chosen once at
+launch and kept in `advice.json` in the attempt's directory, beside the record;
+`record.json` gains no key
+and its schema id stays `autonomous.attempt.v1`. A loop still on an older
+version reads every record and ignores the advice files, so it works as before.
+To roll back, revert the release: the previous version ignores the advice files
+left behind. An advice file names the time of its record's first state, so one
+left beside a record the previous version wrote is not read as that record's
+after rolling forward.
 
 ### Upgrading to the no-loop label
 
@@ -9299,6 +9375,7 @@ The `reconcile` and `launch` steps' tiering:
 | records, lock, recovery, observation, proofs, finalisation, retention, cleanup | code                      |
 | preconditions, inference, branch, workspace, `taken`, creation, start          | code                      |
 | session name                                                                   | llm, with a code fallback |
+| session advice                                                                 | llm, with a code fallback |
 | discard                                                                        | code                      |
 
 The `select` step's tiering:

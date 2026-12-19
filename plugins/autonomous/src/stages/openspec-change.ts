@@ -123,10 +123,14 @@ function addedChanges(paths: string): AddedChange[] {
 // `\s*([^\]\s]?)\s*` is split for the linter. `.` stops before a CRLF's `\r`.
 const TASK_LINE = /^\s*(?:[-*+]|\d{1,9}[.)])\s*\[(?:\s*(?:([^\]\s])\s*)?\](?![([])|\s+\])\s*(.*)/;
 
+function isDone(match: RegExpExecArray): boolean {
+    return (match[1] ?? "").toLowerCase() === "x";
+}
+
 function uncheckedTasks(tasks: string): string[] {
     return tasks.split("\n").flatMap((line) => {
         const match = TASK_LINE.exec(line);
-        if (match === null || (match[1] ?? "").toLowerCase() === "x") {
+        if (match === null || isDone(match)) {
             return [];
         }
         // A task without a description is listed as its own line.
@@ -134,14 +138,25 @@ function uncheckedTasks(tasks: string): string[] {
     });
 }
 
-// The change's tasks.md as it is on `ref`, whether the branch adds it or the base already holds
-// it; a change without one has no unchecked task.
-async function changeOf(
+export function countTasks(tasks: string): { total: number; unchecked: number } {
+    let total = 0;
+    let unchecked = 0;
+    for (const line of tasks.split("\n")) {
+        const match = TASK_LINE.exec(line);
+        if (match !== null) {
+            total += 1;
+            unchecked += isDone(match) ? 0 : 1;
+        }
+    }
+    return { total, unchecked };
+}
+
+// The text of `<dir>/tasks.md` as it is on `ref`, or null when the ref has no such file.
+async function readTasks(
     git: Exec,
-    { directory, ref }: ChangeLookup,
-    change: AddedChange,
-): Promise<ReadResult<BranchChange>> {
-    const { name, archived, dir } = change;
+    { directory, ref }: Pick<ChangeLookup, "directory" | "ref">,
+    dir: string,
+): Promise<ReadResult<string | null>> {
     const listed = await git([
         "-C",
         directory,
@@ -152,18 +167,48 @@ async function changeOf(
         `${dir}/tasks.md`,
     ]);
     if (listed.ok && listed.stdout.trim() === "") {
-        return { ok: true, value: { name, archived, dir, unchecked: [] } };
+        return { ok: true, value: null };
     }
     const shown = listed.ok
         ? await git(["-C", directory, "show", `${ref}:${dir}/tasks.md`])
         : listed;
     return shown.ok
-        ? { ok: true, value: { name, archived, dir, unchecked: uncheckedTasks(shown.stdout) } }
+        ? { ok: true, value: shown.stdout }
         : {
               ok: false,
               error: `reading ${dir}/tasks.md on ${ref}: ${shown.error}`,
               unreadable: true,
           };
+}
+
+// The task counts of the change directory `dir` as it is on `ref`; a change without a tasks.md
+// has none.
+export async function readTaskCounts(
+    git: Exec,
+    lookup: Pick<ChangeLookup, "directory" | "ref">,
+    dir: string,
+): Promise<ReadResult<{ total: number; unchecked: number }>> {
+    const tasks = await readTasks(git, lookup, dir);
+    if (!tasks.ok) {
+        return tasks;
+    }
+    return { ok: true, value: countTasks(tasks.value ?? "") };
+}
+
+// The change's tasks.md as it is on `ref`, whether the branch adds it or the base already holds
+// it; a change without one has no unchecked task.
+async function changeOf(
+    git: Exec,
+    lookup: ChangeLookup,
+    change: AddedChange,
+): Promise<ReadResult<BranchChange>> {
+    const { name, archived, dir } = change;
+    const tasks = await readTasks(git, lookup, dir);
+    if (!tasks.ok) {
+        return tasks;
+    }
+    const unchecked = tasks.value === null ? [] : uncheckedTasks(tasks.value);
+    return { ok: true, value: { name, archived, dir, unchecked } };
 }
 
 // The files the branch `ref` adds under `openspec/changes/` since its merge base with

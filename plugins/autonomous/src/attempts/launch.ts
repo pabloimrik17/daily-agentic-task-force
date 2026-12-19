@@ -13,11 +13,20 @@ import { inTaskLoop } from "../loop/task-loops.ts";
 import { labelledThisRun, selectCandidates } from "../select/candidates.ts";
 import { slots, stageWaitChecks } from "../select/step.ts";
 import type { Excluded, Exclusion, SelectData, WorkReader, WorkTask } from "../select/types.ts";
+import {
+    ADVICE_TIMEOUT_MS,
+    type AdviceInputs,
+    adviceArgs,
+    adviseSession,
+    isAdvisedStage,
+} from "../sessions/advice.ts";
+import { readAdviceInputs } from "../sessions/advice-inputs.ts";
 import type { SessionManager } from "../sessions/manager.ts";
 import type { SessionManagerName } from "../sessions/names.ts";
 import { type Naming, nameSession } from "../sessions/naming.ts";
 import { selectedManager } from "../sessions/registry.ts";
 import type { StageLabel } from "../label-contract/contract.ts";
+import { CHANGE_KEY } from "../stages/openspec-stage.ts";
 import { STAGES } from "../stages/registry.ts";
 import {
     isStageId,
@@ -31,6 +40,7 @@ import { exclusionName, renderLaunch } from "./launch-render.ts";
 import { holdingAttempt, holdingReason } from "./open-attempt.ts";
 import {
     ATTEMPT_SCHEMA,
+    type AttemptAdvice,
     type AttemptId,
     type AttemptRecord,
     type AttemptState,
@@ -64,6 +74,8 @@ export interface LaunchData {
     manager: SessionManagerName | null;
     group: string | null; // where the manager places the session; once created, where it landed
     title: { value: string; source: "llm" | "fallback"; error: string | null } | null;
+    advice: Omit<AttemptAdvice, "inputs"> | null; // null for a stage with fixed arguments, or codex
+    agentArgs: string[] | null; // what the session is, or would be, created with
     workspace: { path: string; created: boolean } | null; // --apply only
     attempt: { id: AttemptId; state: AttemptState; session: string | null } | null; // --apply only; the record's last state
     waited?: LaunchWait; // set when a check below stopped the step with `wait`
@@ -90,6 +102,8 @@ const EMPTY: LaunchData = {
     manager: null,
     group: null,
     title: null,
+    advice: null,
+    agentArgs: null,
     workspace: null,
     attempt: null,
 };
@@ -134,10 +148,12 @@ interface Plan {
     manager: SessionManagerName;
     group: string;
     sessions: SessionManager;
+    advice: AttemptAdvice | null; // null for a stage with fixed arguments, or a codex session
+    agentArgs: string[]; // what the record keeps and the session is created with
 }
 
 function tierOf(data: LaunchData): StepResult["tier"] {
-    return data.title?.source === "llm" ? "llm" : "code";
+    return data.title?.source === "llm" || data.advice?.origin === "advised" ? "llm" : "code";
 }
 
 function result(
@@ -209,10 +225,117 @@ async function plan(
         return placed;
     }
     const { task, stage, records } = checked.value;
-    const naming = await nameSession(ctx.io.naming, config.naming, task, stage);
     const branch = branchOf(records, task);
-    Object.assign(data, { branch, title: titleOf(naming) });
-    return pass({ ...checked.value, ...placed.value, branch, naming });
+    // Design D1: the advice runs beside the naming, so a launch waits for the slower of the two.
+    const [naming, advised] = await Promise.all([
+        nameSession(ctx.io.naming, config.naming, task, stage),
+        adviceFor(ctx, config, { ...checked.value, branch }),
+    ]);
+    Object.assign(data, {
+        branch,
+        title: titleOf(naming),
+        advice: reportedAdvice(advised.advice),
+        agentArgs: advised.agentArgs,
+    });
+    return pass({ ...checked.value, ...placed.value, ...advised, branch, naming });
+}
+
+// The report carries the advice without the inputs the record keeps (design D8).
+function reportedAdvice(advice: AttemptAdvice | null): LaunchData["advice"] {
+    if (advice === null) {
+        return null;
+    }
+    const { model, effort, origin, reason, error } = advice;
+    return { model, effort, origin, reason, error };
+}
+
+const NO_INPUTS: AdviceInputs = { tasks: null, diff: null, errors: [] };
+
+// Design D2 and D4: a stage's fixed arguments win; otherwise a `claude` session is advised and a
+// `codex` one gets no flags.
+async function adviceFor(
+    ctx: RunContext,
+    config: AutonomousConfig,
+    planned: Pick<Plan, "task" | "stage" | "context" | "repository" | "branch">,
+): Promise<Pick<Plan, "advice" | "agentArgs">> {
+    const { task, stage, context, repository, branch } = planned;
+    const tool = config.sessions.tool;
+    if (stage.agentArgs !== undefined) {
+        return { advice: null, agentArgs: stage.agentArgs(tool) };
+    }
+    if (tool !== "claude" || !isAdvisedStage(stage.id)) {
+        return { advice: null, agentArgs: [] };
+    }
+    // Narrowed here, for the closures below.
+    const stageId = stage.id;
+    // Neither a disabled nor a pinned advice asks the judgement, so neither measures its inputs.
+    const { model, effort, pin } = config.advice.stages[stageId];
+    const settled = !config.advice.enabled || pin;
+    let inputs = NO_INPUTS;
+    // The advice never blocks a launch: a read or a call that throws, or the advice running past
+    // its time limit, falls back as a failed judgement does.
+    const fallback = (error: string): Pick<Plan, "advice" | "agentArgs"> => ({
+        advice: { model, effort, origin: "fallback", reason: null, error, inputs },
+        agentArgs: adviceArgs({ model, effort }),
+    });
+    const advise = async (): Promise<Pick<Plan, "advice" | "agentArgs">> => {
+        if (!settled) {
+            inputs = await within(
+                readAdviceInputs({
+                    stage: stageId,
+                    repository: repository.path,
+                    branch,
+                    change: context[CHANGE_KEY] ?? null,
+                    defaultBranch: () => ctx.io.pullRequests(repository.path).defaultBranch(),
+                    git: ctx.io.git,
+                }),
+                ADVICE_INPUTS_MS,
+                () => ({
+                    ...NO_INPUTS,
+                    errors: [
+                        `reading the advice inputs timed out after ${seconds(ADVICE_INPUTS_MS)} s`,
+                    ],
+                }),
+            );
+        }
+        const { advice, agentArgs } = await adviseSession({
+            stage: stageId,
+            task,
+            config: config.advice,
+            inputs,
+            exec: ctx.io.advice,
+        });
+        return { advice: { ...advice, inputs }, agentArgs };
+    };
+    try {
+        return await within(advise(), ADVICE_TIMEOUT_MS, () =>
+            fallback(`the advice timed out after ${seconds(ADVICE_TIMEOUT_MS)} s`),
+        );
+    } catch (error) {
+        return fallback(messageOf(error));
+    }
+}
+
+// Design D5: the input reads and the judgement together stay within the judgement's own limit.
+// The reads get a small share of it, so one that stalls is judged as unknown (D6) with time left.
+const ADVICE_INPUTS_MS = 15_000;
+
+const seconds = (ms: number): number => ms / 1_000;
+
+// `work`'s outcome, or `late()` once `ms` pass. Work that loses the race is not cancelled: its
+// child process runs on to its own limit.
+async function within<T>(work: Promise<T>, ms: number, late: () => T): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const expired = new Promise<T>((done) => {
+        timer = setTimeout(() => {
+            done(late());
+        }, ms);
+    });
+    try {
+        return await Promise.race([work, expired]);
+    } finally {
+        clearTimeout(timer);
+    }
 }
 
 // The selected manager places the session from the repository directory's name and creates
@@ -455,12 +578,15 @@ async function inferFor(
         : wait(inferred.reason, "repository");
 }
 
-function dryRun({ task, stage, repository, branch, naming }: Plan): string[] {
+function dryRun({ task, stage, repository, branch, naming, advice, agentArgs }: Plan): string[] {
     return [
         `would launch ${stage.id} for ${task.source}:${task.id} in ${repository.path} on ${branch} as "${naming.title}"`,
         naming.source === "llm"
             ? "name inferred by the LLM"
             : `name from the fallback: ${naming.error}`,
+        ...(advice === null
+            ? []
+            : [`session ${agentArgs.join(" ")} from the advice (${advice.origin})`]),
     ];
 }
 
@@ -565,8 +691,9 @@ function begin(ctx: RunContext, config: AutonomousConfig, plan: Plan, path: stri
         observed: null,
         cleanup: null,
         retained: null,
-        agentArgs: stage.agentArgs(config.sessions.tool),
+        agentArgs: plan.agentArgs,
         named: ctx.args.task !== undefined,
+        advice: plan.advice,
     };
     const tracker = ctx.io.trackers(config)[task.source];
     return {
@@ -626,7 +753,7 @@ async function createSession(launching: Launching): Promise<Result<void>> {
         attempt: record.id,
         tool: session.tool,
         binary,
-        args: plan.stage.agentArgs(session.tool),
+        args: record.agentArgs!, // set by begin()
         instruction: `Read ${promptPath(dir)} and follow it.`,
     });
     if (!created.ok) {
