@@ -129,7 +129,7 @@ export interface RunnerConfig {
     updateCheckMinutes: number; // time between two update checks of the loop; 0 turns them off
 }
 
-const ADVISED_STAGES = [
+export const ADVISED_STAGES = [
     "grill-me",
     "proposal",
     "implement",
@@ -141,9 +141,9 @@ const ADVISED_STAGES = [
     "ready-to-merge",
 ] as const;
 
-type AdvisedStage = (typeof ADVISED_STAGES)[number];
+export type AdvisedStage = (typeof ADVISED_STAGES)[number];
 
-interface AdviceConfig {
+export interface AdviceConfig {
     enabled: boolean; // false turns the advice off: every session keeps its stage's default pair
     judge: SelectionConfig; // the model and effort of the judgement call
     stages: Record<AdvisedStage, { model: string; effort: string; pin: boolean }>;
