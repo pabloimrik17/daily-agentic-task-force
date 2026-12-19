@@ -472,7 +472,8 @@ when it shares a workspace path with an attempt.
 **Session advice**:
 The choice, made when a stage's session is launched, of the model and the
 effort that session runs with for its task, with where the choice came from
-and why. A stage's own model and effort are its fallback.
+and why. The stage's default model and effort, set in the configuration,
+are its fallback.
 _Avoid_: tier, level, profile
 
 **Slot**:
