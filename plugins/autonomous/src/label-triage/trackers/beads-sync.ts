@@ -27,8 +27,9 @@ const REJECTED = /updates were rejected/i;
 
 // bd 1.3.4 aborts a pull that collides on the same field of an issue with exit 1 and "merge
 // conflicts in issues require operator resolution"; the conflict list is then empty, because the
-// working set was restored.
-const MERGE_CONFLICT = /merge conflict/i;
+// working set was restored. When an earlier merge left a conflict in the working set, it refuses
+// the pull before merging anything, with exit 1 and "the table(s) issues are in conflict".
+const MERGE_CONFLICT = /merge conflict|in conflict/i;
 
 export type PullResult =
     | { ok: true }

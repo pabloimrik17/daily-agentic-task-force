@@ -162,6 +162,23 @@ describe("beadsSync.pull", () => {
         },
     );
 
+    // What bd 1.3.4 prints when an earlier merge left a conflict in the working set: it refuses
+    // to pull before merging anything, so the conflict is still there.
+    it("reports a pull refused because the working set holds a conflict as an unresolved conflict", async () => {
+        const refused: ExecResult = {
+            ok: false,
+            error: "bd failed: Error: commit pending before pull: dolt commit: Error 1105: error: the table(s) issues are in conflict: write commit result indeterminate",
+            exit: { code: 1, stdout: "Pulling from Dolt remote...\n" },
+        };
+        const { sync, calls } = fake(byCommand({ [PULL]: refused }));
+        expect(await sync.pull()).toEqual({
+            ok: false,
+            kind: "conflict",
+            error: `bd dolt pull: ${refused.error}`,
+        });
+        expect(calls).toHaveLength(1);
+    });
+
     it("reports a pull that times out as a pull failure", async () => {
         const { sync } = fake(
             byCommand({ [PULL]: { ok: false, error: "bd timed out after 60 s" } }),
