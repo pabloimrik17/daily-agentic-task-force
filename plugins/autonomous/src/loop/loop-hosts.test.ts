@@ -419,6 +419,44 @@ describe("runLoop host inventory between iterations", () => {
         );
         expect(notices(dir).at(-2)).toMatch(/^ {2}⚠ studio out: plugin install failed: /);
     });
+
+    it("asks the host for the version the installed check reports, and no other", async () => {
+        const dir = state();
+        const h = harness(dir, 1, { updateMinutes: () => 60 });
+        h.io.updateCheck = checks(h, ran(updateResult("installed", "2.8.0")));
+        const fake = fakeContract({ studio: {} }, (label, argv) => {
+            const call = argv.join(" ");
+            if (call.endsWith(`marketplace update ${MARKETPLACE} --json`)) {
+                return Promise.resolve({
+                    kind: "succeeded",
+                    stdout: JSON.stringify({ outcome: "ok" }),
+                    stderr: "",
+                });
+            }
+            if (call.endsWith("marketplace list --json")) {
+                return Promise.resolve({
+                    kind: "succeeded",
+                    stdout: JSON.stringify([
+                        { name: MARKETPLACE, installLocation: "/fake/market" },
+                    ]),
+                    stderr: "",
+                });
+            }
+            return undefined;
+        });
+        fake.contract.copyFrom = (_label, _remote, local) => {
+            writeFileSync(
+                local,
+                JSON.stringify({ plugins: [{ name: "autonomous", version: "2.9.0" }] }),
+            );
+            return Promise.resolve({ kind: "succeeded" });
+        };
+        withHosts(h, { listed: listed("studio"), contract: fake.contract });
+        await runLoop(h.io);
+        expect(notices(dir).at(-2)).toBe(
+            "  ⚠ studio out: plugin install failed: the marketplace offers 2.9.0, 2.8.0 wanted",
+        );
+    });
 });
 
 describe("runLoop host inventory and a stop", () => {
