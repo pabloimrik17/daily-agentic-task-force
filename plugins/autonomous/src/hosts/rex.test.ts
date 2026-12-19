@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import type { Exec, ExecResult } from "../exec.ts";
-import type { CopyResult, RunResult } from "./contract.ts";
+import type { CopyResult, HostRunResult } from "./contract.ts";
 import { PRELUDE, rexHostContract } from "./rex.ts";
 
 // Session, block and not-found shapes recorded from Rex on 2026-12-19, ids and host names
@@ -167,7 +167,7 @@ function contract(host: ReturnType<typeof server>, time = clock()) {
     return rexHostContract(host.exec, time, () => ID, MACHINE);
 }
 
-function reasonOf(result: RunResult | CopyResult): string {
+function reasonOf(result: HostRunResult | CopyResult): string {
     return "reason" in result ? result.reason : "";
 }
 

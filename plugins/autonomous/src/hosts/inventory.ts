@@ -6,7 +6,7 @@
 import type { Scope } from "../config.ts";
 import { errorText } from "../update/copy.ts";
 import { oneLine } from "../update/install.ts";
-import type { CopyResult, HostContract, HostFailure, RunResult } from "./contract.ts";
+import type { CopyResult, HostContract, HostFailure, HostRunResult } from "./contract.ts";
 import { bringHostToTarget, type HostLimits } from "./host-install.ts";
 import { type HostStatus, parseHostStatus } from "./host-status.ts";
 
@@ -97,12 +97,12 @@ function refusal(probe: Probe): HostFailure | null {
     return null;
 }
 
-function isAnswer(result: RunResult | CopyResult): boolean {
+function isAnswer(result: HostRunResult | CopyResult): boolean {
     return result.kind === "succeeded" || result.kind === "failed";
 }
 
 // No call starts after a stop or once the deadline has passed.
-async function guarded<T extends RunResult | CopyResult>(
+async function guarded<T extends HostRunResult | CopyResult>(
     probe: Probe,
     call: () => Promise<T>,
 ): Promise<T | HostFailure> {
@@ -201,7 +201,7 @@ function readAnswer(label: string, stdout: string): Probed {
     return { state, schema: null };
 }
 
-function statusFailure(result: Exclude<RunResult, { kind: "succeeded" }>): string {
+function statusFailure(result: Exclude<HostRunResult, { kind: "succeeded" }>): string {
     if (result.kind !== "failed") return result.reason;
     const message = result.stderr.trim() || result.stdout.trim() || `exit code ${result.code}`;
     return `--host-status failed: ${message}`;
@@ -209,7 +209,7 @@ function statusFailure(result: Exclude<RunResult, { kind: "succeeded" }>): strin
 
 // In runner mode the status command is the host's first call, so a connection failure or a time
 // limit there is `unreachable` (design D5).
-function statusReason(probe: Probe, result: RunResult): OutReason {
+function statusReason(probe: Probe, result: HostRunResult): OutReason {
     const noAnswer = result.kind === "unreachable" || result.kind === "timed-out";
     return noAnswer && !probe.reached ? "unreachable" : "version unreadable";
 }

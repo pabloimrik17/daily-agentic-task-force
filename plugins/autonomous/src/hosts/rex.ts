@@ -12,7 +12,7 @@ import type { Exec } from "../exec.ts";
 import { parseError } from "../label-triage/trackers/cli-json.ts";
 import { shellQuote } from "../shell-quote.ts";
 import { object, string } from "../validate.ts";
-import type { CopyResult, HostContract, HostFailure, RunResult } from "./contract.ts";
+import type { CopyResult, HostContract, HostFailure, HostRunResult } from "./contract.ts";
 
 // An exec bounded by the time a call may take; tests pass one that ignores it.
 type RexExec = (timeoutMs: number) => Exec;
@@ -267,7 +267,7 @@ async function readAnswer(local: string): Promise<Answer> {
     return { out, err, code };
 }
 
-function outcome(op: Operation, answer: Answer & { code: string }): RunResult {
+function outcome(op: Operation, answer: Answer & { code: string }): HostRunResult {
     const code = answer.code.trim();
     if (!/^\d+$/.test(code)) {
         return failed(op, `the exit code file holds ${JSON.stringify(code)}, not an exit code`);
@@ -292,7 +292,7 @@ async function settle(
     block: string,
     dir: string,
     local: string,
-): Promise<RunResult> {
+): Promise<HostRunResult> {
     const waited = await waitFor(op, sessionId, block);
     if (!waited.ok && waited.failure.kind === "unreachable") {
         return waited.failure;
@@ -315,7 +315,7 @@ async function settle(
 
 // What a run answered, and the cleanup failure that may replace it.
 interface Worked {
-    result: RunResult;
+    result: HostRunResult;
     leftover: HostFailure | undefined;
 }
 
@@ -370,7 +370,7 @@ async function run(
     label: string,
     argv: readonly string[],
     limitMs: number,
-): Promise<RunResult> {
+): Promise<HostRunResult> {
     const op = operation(deps, label, `run ${argv[0] ?? ""}`.trim(), limitMs);
     const created = await createSession(op);
     if (!created.ok) {

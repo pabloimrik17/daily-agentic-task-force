@@ -15,7 +15,7 @@ import {
     updateLine,
     writeMarketplace,
 } from "../update/fixtures/fake-cache.ts";
-import type { CopyResult, HostContract, RunResult } from "./contract.ts";
+import type { CopyResult, HostContract, HostRunResult } from "./contract.ts";
 import { bringHostToTarget, hostClaude } from "./host-install.ts";
 
 const MARKETPLACE = "daily-agentic-task-force";
@@ -34,14 +34,14 @@ afterEach(async () => {
     await rm(home, { recursive: true, force: true });
 });
 
-function ok(stdout: string): RunResult {
+function ok(stdout: string): HostRunResult {
     return { kind: "succeeded", stdout, stderr: "" };
 }
 
 // A host whose `claude` answers from a table keyed on the joined argv after `claude`; a list
 // answers successive calls in order, and an unexpected call fails. The host's files are the
 // temporary home, so copying a file back copies it from there.
-function fakeHost(answers: Record<string, RunResult | RunResult[]>, copied?: CopyResult) {
+function fakeHost(answers: Record<string, HostRunResult | HostRunResult[]>, copied?: CopyResult) {
     const calls: string[] = [];
     const limits: number[] = [];
     const queues = new Map(
@@ -50,7 +50,7 @@ function fakeHost(answers: Record<string, RunResult | RunResult[]>, copied?: Cop
             Array.isArray(answer) ? [...answer] : [answer],
         ]),
     );
-    const unexpected = (key: string): RunResult => ({
+    const unexpected = (key: string): HostRunResult => ({
         kind: "error",
         reason: `unexpected call ${key}`,
     });
@@ -157,7 +157,12 @@ describe("Bringing a host to the target version", () => {
     it("Host whose marketplace declares a command", async () => {
         const answers = await behind("3.8.0", "3.9.0");
         const declared = updateLine("failed", { shownCommand: "bun install" });
-        const failed: RunResult = { kind: "failed", code: 1, stdout: `${declared}\n`, stderr: "" };
+        const failed: HostRunResult = {
+            kind: "failed",
+            code: 1,
+            stdout: `${declared}\n`,
+            stderr: "",
+        };
         const host = fakeHost({ ...answers, [PLUGIN_UPDATE]: failed });
 
         const result = await bringHostToTarget(
@@ -323,7 +328,12 @@ describe("The inventory prepares no host", () => {
 
 describe("hostClaude", () => {
     it("keeps a non-zero exit's output for its result line", async () => {
-        const failed: RunResult = { kind: "failed", code: 1, stdout: "{}\n", stderr: " boom \n" };
+        const failed: HostRunResult = {
+            kind: "failed",
+            code: 1,
+            stdout: "{}\n",
+            stderr: " boom \n",
+        };
         const host = fakeHost({ [PLUGIN_UPDATE]: failed });
         const claude = hostClaude(host.contract, "host-a", LIMITS);
 
@@ -336,7 +346,7 @@ describe("hostClaude", () => {
     });
 
     it("keeps the host's failure beside the result", async () => {
-        const failure: RunResult = { kind: "unreachable", reason: "host-a is unreachable" };
+        const failure: HostRunResult = { kind: "unreachable", reason: "host-a is unreachable" };
         const host = fakeHost({ [LIST]: failure });
         const claude = hostClaude(host.contract, "host-a", LIMITS);
 

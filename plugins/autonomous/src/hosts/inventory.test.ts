@@ -16,7 +16,7 @@ import {
     updateLine,
     writeMarketplace,
 } from "../update/fixtures/fake-cache.ts";
-import type { CopyResult, HostContract, RunResult } from "./contract.ts";
+import type { CopyResult, HostContract, HostRunResult } from "./contract.ts";
 import {
     type HostState,
     hostRunner,
@@ -34,7 +34,7 @@ const RUNNER_ARGV = `sh -c exec bun "$HOME/$1" --host-status sh src/autonomous/p
 
 // An answer of a fake host, after `delay` seconds; Infinity never answers, whatever the limit.
 interface Answer {
-    result: RunResult;
+    result: HostRunResult;
     delay?: number;
 }
 
@@ -89,7 +89,7 @@ function queuesOf(hosts: Record<string, Answers>): Map<string, Answer[]> {
     );
 }
 
-function timedOut(label: string, limitMs: number): RunResult {
+function timedOut(label: string, limitMs: number): HostRunResult {
     return { kind: "timed-out", reason: `${label}: did not end within ${limitMs / 1000} s` };
 }
 
@@ -105,8 +105,8 @@ function fakeHosts(hosts: Record<string, Answers>) {
         const ms = (answer.delay ?? 0) * 1000;
         if (ms === 0) return Promise.resolve(answer.result);
         waiting += 1;
-        if (ms === Infinity) return new Promise<RunResult>(() => {});
-        return new Promise<RunResult>((resolve) => {
+        if (ms === Infinity) return new Promise<HostRunResult>(() => {});
+        return new Promise<HostRunResult>((resolve) => {
             setTimeout(
                 () => {
                     waiting -= 1;
@@ -411,7 +411,7 @@ describe("The target version", () => {
 
 describe("The reasons a host is left out", () => {
     it("Unreachable host", async () => {
-        const refused: RunResult = {
+        const refused: HostRunResult = {
             kind: "unreachable",
             reason: "host-a: error connecting to Rex server",
         };
@@ -445,7 +445,7 @@ describe("The reasons a host is left out", () => {
     });
 
     it("Status command that fails", async () => {
-        const failed: RunResult = {
+        const failed: HostRunResult = {
             kind: "failed",
             code: 1,
             stdout: "",
@@ -714,7 +714,7 @@ describe("Host runner from a checkout, for tests", () => {
     });
 
     it("Path missing on a host", async () => {
-        const missing: RunResult = {
+        const missing: HostRunResult = {
             kind: "failed",
             code: 1,
             stdout: "",

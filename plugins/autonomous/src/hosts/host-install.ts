@@ -15,7 +15,7 @@ import {
     type UserInstall,
     updatePlugin,
 } from "../update/install.ts";
-import type { HostContract, HostFailure, RunResult } from "./contract.ts";
+import type { HostContract, HostFailure, HostRunResult } from "./contract.ts";
 
 const PLUGIN = "autonomous";
 
@@ -45,7 +45,7 @@ function limitFor(args: readonly string[], limits: HostLimits): number {
 
 // A non-zero exit keeps its output, as the local `claude` does: its last line holds the result.
 const TO_EXEC: {
-    [K in RunResult["kind"]]: (result: Extract<RunResult, { kind: K }>) => ExecResult;
+    [K in HostRunResult["kind"]]: (result: Extract<HostRunResult, { kind: K }>) => ExecResult;
 } = {
     succeeded: (result) => ({ ok: true, stdout: result.stdout }),
     failed: (result) => ({
@@ -58,11 +58,11 @@ const TO_EXEC: {
     error: (result) => ({ ok: false, error: result.reason }),
 };
 
-function toExecResult(result: RunResult): ExecResult {
-    return (TO_EXEC[result.kind] as (result: RunResult) => ExecResult)(result);
+function toExecResult(result: HostRunResult): ExecResult {
+    return (TO_EXEC[result.kind] as (result: HostRunResult) => ExecResult)(result);
 }
 
-function asFailure(result: RunResult): HostFailure | null {
+function asFailure(result: HostRunResult): HostFailure | null {
     return result.kind === "succeeded" || result.kind === "failed" ? null : result;
 }
 

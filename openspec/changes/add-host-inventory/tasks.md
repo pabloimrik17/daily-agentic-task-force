@@ -36,7 +36,7 @@
 
 ## 8. Integration
 
-- [ ] 8.1 Run the full toolchain (`bun run test`, `bun run typecheck`, `bun run lint:eslint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run lint:oxfmt`, `bun run lint:markdownlint`, `bun run lint:marketplace`) and `openspec validate add-host-inventory --strict`. Verify that all pass.
+- [x] 8.1 Run the full toolchain (`bun run test`, `bun run typecheck`, `bun run lint:eslint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run lint:oxfmt`, `bun run lint:markdownlint`, `bun run lint:marketplace`) and `openspec validate add-host-inventory --strict`. Verify that all pass.
 
 ## Workflow follow-up
 

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { tempState } from "../attempts/test-fixtures.ts";
-import type { HostContract, RunResult } from "../hosts/contract.ts";
+import type { HostContract, HostRunResult } from "../hosts/contract.ts";
 import type { UpdateCheck } from "../update/types.ts";
 import { copyPath, fakeClaude, LIST, pluginList, stdout } from "../update/fixtures/fake-cache.ts";
 import { type LoopHosts, ownMarketplace } from "./host-inventory.ts";
@@ -55,11 +55,15 @@ function statusOf(host: FakeHost): string {
 // The status command is the only call that names the flag, in one of its words.
 const isStatus = (argv: readonly string[]) => argv.some((word) => word.includes(STATUS));
 
-function answer(label: string, host: FakeHost | undefined, argv: readonly string[]): RunResult {
+function answer(label: string, host: FakeHost | undefined, argv: readonly string[]): HostRunResult {
     if (host === undefined || host.unreachable === true) {
         return { kind: "unreachable", reason: `${label}: connecting to Rex server failed` };
     }
-    const succeeded = (stdout: string): RunResult => ({ kind: "succeeded", stdout, stderr: "" });
+    const succeeded = (stdout: string): HostRunResult => ({
+        kind: "succeeded",
+        stdout,
+        stderr: "",
+    });
     if (isStatus(argv)) {
         return succeeded(statusOf(host));
     }
@@ -72,7 +76,7 @@ function answer(label: string, host: FakeHost | undefined, argv: readonly string
 // Every call is recorded as `<label>: <argv>`. `during` replaces a call's answer, to stop the loop while it runs, for one.
 function fakeContract(
     hosts: Record<string, FakeHost>,
-    during?: (label: string, argv: readonly string[]) => Promise<RunResult> | undefined,
+    during?: (label: string, argv: readonly string[]) => Promise<HostRunResult> | undefined,
 ) {
     const calls: string[] = [];
     const contract: HostContract = {
@@ -175,9 +179,9 @@ function probing(h: Harness, hosts: Record<string, FakeHost>, statusMs = 0) {
 
 // A stop signalled while a call runs, as a signal handler does, after the call has started; the
 // call never answers.
-function stopNow(h: Harness): Promise<RunResult> {
+function stopNow(h: Harness): Promise<HostRunResult> {
     setTimeout(() => h.controller.abort("received SIGTERM"), 0);
-    return new Promise<RunResult>(() => {});
+    return new Promise<HostRunResult>(() => {});
 }
 
 const ran = (check: UpdateCheck): LoopUpdate => ({ ran: true, check });
