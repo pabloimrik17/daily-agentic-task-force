@@ -133,8 +133,11 @@ type Answer =
     | { ok: true; model: string; effort: string; reason: string }
     | { ok: false; error: string };
 
+// The reason reaches the operator's terminal, so control characters (C0, DEL, C1) are dropped;
+// whitespace ones are left for the collapse below.
 function normaliseReason(reason: string): string {
-    return [...reason.replace(/\s+/g, " ").trim()].slice(0, REASON_MAX).join("").trim();
+    const printable = reason.replace(/[^\P{Cc}\s]/gu, "");
+    return [...printable.replace(/\s+/g, " ").trim()].slice(0, REASON_MAX).join("").trim();
 }
 
 function payload(root: Json): Answer {

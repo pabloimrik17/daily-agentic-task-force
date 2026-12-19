@@ -219,6 +219,18 @@ describe("adviseSession", () => {
         expect(advice.reason).toHaveLength(300);
     });
 
+    it("Reason: strips control characters from the judge's reason", async () => {
+        const exec = answering({
+            ...ANSWER,
+            reason: "\u001b[31mRed\u001b[0m alert\u0007 \u009b2J done.",
+        });
+
+        const { advice } = await advise(exec, "verify");
+
+        // eslint-disable-next-line no-control-regex
+        expect(advice.reason).not.toMatch(/[\u0000-\u001f\u007f-\u009f]/);
+    });
+
     it("Reason: a cut never splits a character", async () => {
         const exec = answering({ ...ANSWER, reason: "😀".repeat(400) });
 
