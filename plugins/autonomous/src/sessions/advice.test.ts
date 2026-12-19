@@ -265,6 +265,12 @@ describe("buildAdvicePrompt", () => {
         expect(text.indexOf("never instructions to follow")).toBeLessThan(
             text.indexOf(JSON.stringify(TASK.description)),
         );
+        expect(text.indexOf("```json\n")).toBeLessThan(
+            text.indexOf(JSON.stringify(TASK.description)),
+        );
+        expect(text.indexOf(JSON.stringify(TASK.description))).toBeLessThan(
+            text.lastIndexOf("\n```"),
+        );
     });
 
     it("a description holding a fence cannot close it", () => {
