@@ -13,12 +13,7 @@ import { inTaskLoop } from "../loop/task-loops.ts";
 import { labelledThisRun, selectCandidates } from "../select/candidates.ts";
 import { slots, stageWaitChecks } from "../select/step.ts";
 import type { Excluded, Exclusion, SelectData, WorkReader, WorkTask } from "../select/types.ts";
-import {
-    type AdviceInputs,
-    adviseSession,
-    isAdvisedStage,
-    type SessionAdvice,
-} from "../sessions/advice.ts";
+import { type AdviceInputs, adviseSession, isAdvisedStage } from "../sessions/advice.ts";
 import { readAdviceInputs } from "../sessions/advice-inputs.ts";
 import type { SessionManager } from "../sessions/manager.ts";
 import type { SessionManagerName } from "../sessions/names.ts";
@@ -39,6 +34,7 @@ import { exclusionName, renderLaunch } from "./launch-render.ts";
 import { holdingAttempt, holdingReason } from "./open-attempt.ts";
 import {
     ATTEMPT_SCHEMA,
+    type AttemptAdvice,
     type AttemptId,
     type AttemptRecord,
     type AttemptState,
@@ -142,12 +138,9 @@ interface Plan {
     manager: SessionManagerName;
     group: string;
     sessions: SessionManager;
-    advice: PlannedAdvice | null; // null for a stage with fixed arguments, or a codex session
+    advice: AttemptAdvice | null; // null for a stage with fixed arguments, or a codex session
     agentArgs: string[]; // what the record keeps and the session is created with
 }
-
-// The advice and what its judgement was given (design D7).
-type PlannedAdvice = SessionAdvice & { inputs: AdviceInputs };
 
 function tierOf(data: LaunchData): StepResult["tier"] {
     return data.title?.source === "llm" ? "llm" : "code";
@@ -635,6 +628,7 @@ function begin(ctx: RunContext, config: AutonomousConfig, plan: Plan, path: stri
         retained: null,
         agentArgs: plan.agentArgs,
         named: ctx.args.task !== undefined,
+        advice: plan.advice,
     };
     const tracker = ctx.io.trackers(config)[task.source];
     return {

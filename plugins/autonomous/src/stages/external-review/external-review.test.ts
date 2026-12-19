@@ -136,6 +136,7 @@ function record(id: AttemptId, attempt: number): AttemptRecord {
         retained: null,
         agentArgs: null,
         named: false,
+        advice: null,
     };
 }
 

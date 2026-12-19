@@ -51,6 +51,7 @@ function attempt(): AttemptRecord {
         retained: null,
         agentArgs: null,
         named: false,
+        advice: null,
     };
 }
 

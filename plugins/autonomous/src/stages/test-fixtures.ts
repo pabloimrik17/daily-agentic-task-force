@@ -452,6 +452,7 @@ export function startedAttempt(
         retained: null,
         agentArgs: null,
         named: false,
+        advice: null,
     };
 }
 

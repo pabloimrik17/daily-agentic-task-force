@@ -17,7 +17,9 @@ export const ADVICE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const
 
 const REASON_MAX = 300;
 
-type AdviceOrigin = "advised" | "pinned" | "fallback" | "disabled";
+export const ADVICE_ORIGINS = ["advised", "pinned", "fallback", "disabled"] as const;
+
+type AdviceOrigin = (typeof ADVICE_ORIGINS)[number];
 
 interface TaskCounts {
     total: number;

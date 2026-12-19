@@ -50,6 +50,7 @@ import { acquireLoopLock } from "./lock.ts";
 import { renderLaunch } from "./launch-render.ts";
 import type { AttemptId, AttemptRecord } from "./record.ts";
 import {
+    advicePath,
     attemptDir,
     promptPath,
     readRecord,
@@ -1336,6 +1337,30 @@ describe("launch: session advice", () => {
         const pair = ["--model", "fable", "--effort", "xhigh"];
         expect(specs.map((spec) => spec.args)).toEqual([pair]);
         expect((await readAttempt(GRILL)).agentArgs).toEqual(pair);
+    });
+
+    it("Advised attempt: the record keeps the advice, its origin, reason and inputs", async () => {
+        const { ctx } = grilling({ advice: advising() });
+
+        await launchStep.run(ctx);
+
+        expect((await readAttempt(GRILL)).advice).toEqual({
+            model: "fable",
+            effort: "xhigh",
+            origin: "advised",
+            reason: "A wide change.",
+            error: null,
+            inputs: { tasks: null, diff: null, errors: [] },
+        });
+    });
+
+    it("a test attempt keeps no advice and writes no advice file", async () => {
+        const { ctx } = setup({ advice: advising() });
+
+        await launchStep.run(ctx);
+
+        expect((await readAttempt()).advice).toBeNull();
+        expect(existsSync(advicePath(attemptDir(state, ATTEMPT)))).toBe(false);
     });
 
     it("Pinned stage: no call, and the stage's configured pair", async () => {

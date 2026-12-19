@@ -175,6 +175,7 @@ function attempt(id: AttemptId, ref: { source: "linear" | "github" | "beads"; id
         retained: null,
         agentArgs: null,
         named: false,
+        advice: null,
     };
     return record;
 }

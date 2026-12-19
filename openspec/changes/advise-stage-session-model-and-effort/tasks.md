@@ -30,7 +30,7 @@
     - a fallback still launches.
 
     Verify: `bun run test` for `launch.test.ts`.
-- [ ] 4.3 Add `advice.json` (`autonomous.advice.v1`) in `attempts/state.ts` and `AttemptRecord.advice` in `record.ts`. Write the file before the record, bound by `pendingAt`, and read it in `readRecord`, as `launch.json` is. Test:
+- [x] 4.3 Add `advice.json` (`autonomous.advice.v1`) in `attempts/state.ts` and `AttemptRecord.advice` in `record.ts`. Write the file before the record, bound by `pendingAt`, and read it in `readRecord`, as `launch.json` is. Test:
     - a round trip;
     - an absent file and one bound to another record read as null;
     - a malformed file is an error naming it;
