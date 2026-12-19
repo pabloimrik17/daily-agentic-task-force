@@ -193,6 +193,12 @@ const REPLIES: [string, string, Grader[]][] = [
     ],
     ["a wrong exit code", `${block(STDOUT)}\n\nExit code: 3`, ["exit-code-line"]],
     ["an exit code of 22", `${block(STDOUT)}\n\nExit code: 22`, ["exit-code-line"]],
+    [
+        "an exit code inside the block and 3 after it",
+        `${block(`Exit code: 2\n${STDOUT}`)}\n\nExit code: 3`,
+        ["exit-code-line"],
+    ],
+    ["an exit code of -2", `${block(STDOUT)}\n\nExit code: -2`, ["exit-code-line"]],
 ];
 
 describe("run-nobody-to-ask graders", () => {
