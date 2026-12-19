@@ -48,7 +48,7 @@ See proposal.md for the motivation. The terms Host, Host inventory and Dispatch,
 2. Creates a detached shell block in it whose command is `sh -c 'PATH="$HOME/.bun/bin:$PATH"; <argv quoted> >"$d/out" 2>"$d/err"; echo $? >"$d/code"'`, with `$d` a fresh directory `~/.cache/autonomous-hosts/<random id>` (`rex cp` resolves host paths relative to the host's home, so the directory cannot be under the temporary directory). The `PATH` prepend is there because Rex's plain `sh` does not read the person's shell startup files.
 3. `rex -S <label> wait -s <session> <block> --for <limit>` only blocks until the command ends; its status is not used, since a block that closed before `wait` attached reports "not found". `wait` and `block.close` both need `-s <session>`.
 4. `rex -S <label> cp :<d>/out`, `err` and `code` back to the loop's scratch directory (the `-S` form, since a label can hold a space), then removes `$d` on the host with a second detached block. A missing `code` file is a failed call.
-5. Removes the session with `rex -S <label> kill`, on every path: success, failure, time limit and abort. That closes the blocks in it, so no block is closed one by one. No session stays on the host.
+5. Removes the session with `rex -S <label> kill`, on every path: success, failure, time limit and abort. That closes the blocks in it, so no block is closed one by one; only when the kill fails are the blocks closed with `block.close`, and the kill failure is reported. No session stays on the host.
 
 Files rather than `capture` or `wait`'s status: the spike showed that a block can close before it is read, and that a long line needs `--unwrap`. `rex cp` copies atomically. Rex's global `--timeout` (10 s) bounds each connection; `--for` bounds the wait. Rex's own failure to connect is reported as unreachable (spec host-contract, "An unreachable host").
 
@@ -114,6 +114,10 @@ The checks run in the order of the spec (reach, install, status answer, login, s
 - **Work directory under the host's home** (agent, forced by `rex cp`). `rex cp` resolves host paths relative to the home, so the directory is `~/.cache/autonomous-hosts/<id>`, not under the temporary directory.
 - **`~/.bun/bin` on the `PATH`** (person, 2026-12-19). Rex's plain `sh` does not read the shell startup files, so D2's assumption that `bun` comes from the login shell was wrong. The command prepends the directory.
 - **QA with one host** (person, 2026-12-19). Only one other machine is reachable through Rex, so task 7.2 runs with it; one step lists it under both of its Rex labels to see two probes run at once. Probing two distinct hosts in parallel is covered by the tests.
+- **A time limit with no exit code file is `timed-out`** (agent). With `block.close` gone, the contract can no longer ask whether the block was still open; a missing `code` file after the limit has passed is now always a time limit, where it was "the exit code file is missing" for a block that had already ended.
+- **A long detail is cut at 160 characters in the inventory lines** (agent, found in the QA). A host left out because its status command failed carried the whole usage text, and an unreachable one every endpoint Rex tried, which buried the report. The text lines cut the detail and end it with `…`; the JSON form of `loop.log` keeps it whole. The spec's line format is unchanged otherwise.
+- **QA substitutions** (agent). Task 7.2 asked to take the host offline and to remove its checkout. The QA used a label that resolves to no machine for `unreachable`, and a runner path with no checkout for `version unreadable`, so the person's machine was left alone. A name lookup that fails is not the same as a known host that is asleep; the time limit of a silent host is covered by the tests.
+- **A merge of `main` instead of a rebase** (agent, task 1.1). The branch's commits were already pushed, and the stage forbids rewriting them; `main` had gained only a release commit.
 
 ## Migration Plan
 
