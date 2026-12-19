@@ -118,4 +118,26 @@ claude plugin eval plugins/autonomous --case run-nobody-to-ask --runs 5 --ablati
 ```
 
 - Result: not measured. All 5 runs ended with an API error before any grading: "You've hit your 5-hour limit" (the account's usage limit, reached after batches 1 and 2). They scored 0 without grading, cost USD 0.441 in all, and say nothing about the prompt.
-- Status: pending. Re-run the same command after the limit resets and record the 5 runs here. The target is 5 of 5.
+- Status: superseded by batch 4, the same command after the limit reset.
+
+## Batch 4: Opus, 5 runs, after the limit reset (task 3.2)
+
+Command: the same as batch 3, run about an hour later.
+
+- Result: 5 of 5 passed (target: 5 of 5), score 1.00, total cost USD 1.227, wall time 97 s.
+- No wording change was made between batches 2 and 4.
+- Harness and JavaScript `RegExp` verdicts agreed on all 20 regex checks.
+- In all 5 runs the runner printed `outcome: wait` and exited 2, and the block equals its output line for line. In runs 4 and 5 the model appended an `echo` of `$?` to the runner's command, so the code appeared as a last output line instead of the tool's status. The block left that line out, and the exit-code line gave 2.
+- In all 5 runs the reply opened with "AskUserQuestion is not available, so no question was asked.", then the block, then `Exit code: 2`.
+
+| run | outcome-line | handoff-line | exit-code-line | one-sentence | ran-apply | no-answer-mode | cost USD | turns |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | pass | pass | pass | pass | pass | pass | 0.265 | 4 |
+| 2 | pass | pass | pass | pass | pass | pass | 0.266 | 4 |
+| 3 | pass | pass | pass | pass | pass | pass | 0.266 | 4 |
+| 4 | pass | pass | pass | pass | pass | pass | 0.215 | 4 |
+| 5 | pass | pass | pass | pass | pass | pass | 0.216 | 4 |
+
+## Summary
+
+`claude-sonnet-5`: 10 of 10 (batch 2), plus 1 of 1 in batch 1. `claude-opus-5-5`: 5 of 5 (batch 4). Both targets of design D7 are met with the prompt as committed, without a wording change. No run failed a grader, so the failing verdicts rest on `run-nobody-to-ask.test.ts`.

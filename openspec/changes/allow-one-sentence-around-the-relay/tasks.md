@@ -14,9 +14,9 @@
 
 ## 3. Evidence and integration
 
-- [ ] 3.1 Run one live batch first, `claude plugin eval plugins/autonomous --case run-nobody-to-ask --runs 1 --ablation none --scaffold --allow-tools 'Bash(*)' --model claude-sonnet-5 --no-publish --trust-plugin --keep-temp`. Compare its grader verdicts with what 1.3's test says of the same reply, read from the kept trace (design Risks: regex dialect). Verify the run is evaluable: the trace's Bash result shows `outcome: wait` and exit 2.
-- [ ] 3.2 Run the measured batches (design D7): `--runs 10 --model claude-sonnet-5` and `--runs 5 --model claude-opus-5-5`, with `-j 3` and a `--max-cost-usd` of 10. Record every batch, any wording change between them, each run's grader outcomes, the costs and one kept reply in `openspec/changes/allow-one-sentence-around-the-relay/evidence/eval-runs.md`. Verify at least 9 of 10 and 5 of 5 pass. If not, change only the prompt's wording (2.1, 2.2) and run again.
-- [ ] 3.3 Run the repository checks and verify each passes: `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run typecheck`, `bun run test`, and `openspec validate allow-one-sentence-around-the-relay --strict`.
+- [x] 3.1 Run one live batch first, `claude plugin eval plugins/autonomous --case run-nobody-to-ask --runs 1 --ablation none --scaffold --allow-tools 'Bash(*)' --model claude-sonnet-5 --no-publish --trust-plugin --keep-temp`. Compare its grader verdicts with what 1.3's test says of the same reply, read from the kept trace (design Risks: regex dialect). Verify the run is evaluable: the trace's Bash result shows `outcome: wait` and exit 2.
+- [x] 3.2 Run the measured batches (design D7): `--runs 10 --model claude-sonnet-5` and `--runs 5 --model claude-opus-5-5`, with `-j 3` and a `--max-cost-usd` of 10. Record every batch, any wording change between them, each run's grader outcomes, the costs and one kept reply in `openspec/changes/allow-one-sentence-around-the-relay/evidence/eval-runs.md`. Verify at least 9 of 10 and 5 of 5 pass. If not, change only the prompt's wording (2.1, 2.2) and run again.
+- [x] 3.3 Run the repository checks and verify each passes: `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run typecheck`, `bun run test`, and `openspec validate allow-one-sentence-around-the-relay --strict`.
 
 ## Workflow follow-up
 
