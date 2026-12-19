@@ -26,11 +26,11 @@ Paths are relative to `plugins/autonomous/` unless they start with `openspec/`. 
 
 ## 5. Commands and docs
 
-- [ ] 5.1 Update `commands/loop.md` step 2 and its constraints (design D6): show the `skipped:` line before the first round, run `--apply --triage-push` once when the asking ends, including after a `Later` round, show its output, and go to step 3 whatever the exit code. Add the one-line message for a push stopped at the timeout. Verify by reading the steps against "Where the triage push runs" in `specs/triage-sync/spec.md`.
-- [ ] 5.2 Update `commands/loop-restart.md` step 3 the same way, never with `--no-handoff`. Verify against the same requirement.
-- [ ] 5.3 Update `commands/run.md` steps 3 to 6: relay the `skipped:` line, and run the triage push once after answer mode for a run's or a `--triage-questions` handoff only. Add `--apply --triage-push` to the argument hint. Verify against "Where the triage push runs".
-- [ ] 5.4 Update `README.md`: the modes list, the flags table (`--triage-push`, the `--json` schema list, the `--triage-questions` row that no longer "writes nothing"), the Triage questions mode section, and a short section on the Beads sync with its failure cases and the risk of two phases at once. Verify with `bun run lint:markdownlint` and the README order test (`src/config-readme-order.test.ts`).
-- [ ] 5.5 Add a glossary entry for the triage push to `GLOSSARY.md`, next to **Triage phase**, with an _Avoid_ line (`mattpocock-skills:domain-modeling`). Verify with `bun run lint:markdownlint`.
+- [x] 5.1 Update `commands/loop.md` step 2 and its constraints (design D6): show the `skipped:` line before the first round, run `--apply --triage-push` once when the asking ends, including after a `Later` round, show its output, and go to step 3 whatever the exit code. Add the one-line message for a push stopped at the timeout. Verify by reading the steps against "Where the triage push runs" in `specs/triage-sync/spec.md`.
+- [x] 5.2 Update `commands/loop-restart.md` step 3 the same way, never with `--no-handoff`. Verify against the same requirement.
+- [x] 5.3 Update `commands/run.md` steps 3 to 6: relay the `skipped:` line, and run the triage push once after answer mode for a run's or a `--triage-questions` handoff only. Add `--apply --triage-push` to the argument hint. Verify against "Where the triage push runs".
+- [x] 5.4 Update `README.md`: the modes list, the flags table (`--triage-push`, the `--json` schema list, the `--triage-questions` row that no longer "writes nothing"), the Triage questions mode section, and a short section on the Beads sync with its failure cases and the risk of two phases at once. Verify with `bun run lint:markdownlint` and the README order test (`src/config-readme-order.test.ts`).
+- [x] 5.5 Add a glossary entry for the triage push to `GLOSSARY.md`, next to **Triage phase**, with an _Avoid_ line (`mattpocock-skills:domain-modeling`). Verify with `bun run lint:markdownlint`.
 
 ## 6. Integration
 

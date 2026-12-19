@@ -721,6 +721,12 @@ comes before a loop or a task loop starts, and at the end of a run that asks
 them. The label triage that every run does without the human is not part of it.
 _Avoid_: triage (alone), label triage
 
+**Triage push**:
+The one push of the Beads database that ends a triage phase, made only when the
+phase saved at least one answer to a Beads task. The pull that opens the phase
+has no name of its own. A failed push warns and never stops the loop.
+_Avoid_: sync (alone), Beads sync, triage sync
+
 **Round**:
 One asking of a handoff's questions, followed by at most one answer mode
 invocation. A run has at most one round. It is not a review round.
