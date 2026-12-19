@@ -582,6 +582,7 @@ function context(
             quota: deps.quota,
             login: deps.login,
             trackers: deps.trackers,
+            beadsSync: deps.beadsSync,
             judgement: deps.judgement,
             chezmoi: deps.chezmoi,
             work: deps.work,
@@ -632,7 +633,8 @@ async function runBootstrap(args: RunArgs, deps: MainDeps): Promise<number> {
 }
 
 // Design D7: like the bootstrap it needs the configuration and the trackers; it reads no
-// attempt and writes nothing, so it takes no lock, and it asks for no quota.
+// attempt and writes no task, so it takes no lock, and it asks for no quota. It starts a triage
+// phase: it clears the record of unpushed answers and pulls Beads.
 async function runTriageQuestionsMode(args: RunArgs, deps: MainDeps): Promise<number> {
     const startedAt = deps.now();
     const load = modeConfig(args, deps, (path, error) =>
@@ -643,7 +645,13 @@ async function runTriageQuestionsMode(args: RunArgs, deps: MainDeps): Promise<nu
     }
     const { config } = load;
     const report = await runTriageQuestions(
-        { config, trackers: deps.trackers(config), task: args.task },
+        {
+            config,
+            trackers: deps.trackers(config),
+            state: resolveStateDir(deps.env),
+            beadsSync: deps.beadsSync?.(config.sources.beads),
+            task: args.task,
+        },
         startedAt,
     );
     deps.stdout(args.json ? renderTriageQuestionsJson(report) : renderTriageQuestionsText(report));
