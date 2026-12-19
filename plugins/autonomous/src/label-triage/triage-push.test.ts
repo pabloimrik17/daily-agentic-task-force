@@ -164,6 +164,48 @@ describe("runTriagePush, the rows of the outcome table", () => {
             chmodSync(state, 0o755);
         }
     });
+
+    it("a record that cannot be removed does not replace the push outcome and its warning", async () => {
+        await setUnpushed(state, AT);
+        chmodSync(state, 0o555);
+        try {
+            const { sync } = fakeSync({ pushes: [refused] });
+            const report = await runTriagePush(depsFor(sync), AT);
+            expect(report).toMatchObject({ outcome: "failed", reason: refused.error });
+            expect(report.warning).toBeDefined();
+        } finally {
+            chmodSync(state, 0o755);
+        }
+    });
+
+    it("a record that cannot be removed does not turn a pushed outcome into a rejection", async () => {
+        await setUnpushed(state, AT);
+        chmodSync(state, 0o555);
+        try {
+            const { sync } = fakeSync();
+            const report = await runTriagePush(depsFor(sync), AT);
+            expect(report.outcome).toBe("pushed");
+        } finally {
+            chmodSync(state, 0o755);
+        }
+    });
+
+    it("a record that cannot be removed is named on stderr, whatever the outcome", async () => {
+        await setUnpushed(state, AT);
+        chmodSync(state, 0o555);
+        try {
+            const lines: string[] = [];
+            const stderr = (text: string) => lines.push(text);
+            await runTriagePush({ ...depsFor(fakeSync().sync), stderr }, AT);
+            await runTriagePush({ ...depsFor(fakeSync({ pushes: [refused] }).sync), stderr }, AT);
+            expect(lines).toEqual([
+                expect.stringContaining("the record of unpushed answers could not be cleared: "),
+                expect.stringContaining("the record of unpushed answers could not be cleared: "),
+            ]);
+        } finally {
+            chmodSync(state, 0o755);
+        }
+    });
 });
 
 describe("runTriagePush, the retry", () => {

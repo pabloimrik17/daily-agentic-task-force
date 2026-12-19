@@ -30,6 +30,7 @@ type BeadsSource = { ok: true; sync: BeadsSync | null } | { ok: false; error: st
 export interface TriagePushDeps {
     state: string;
     beads: () => BeadsSource;
+    stderr?: (text: string) => void;
 }
 
 type Report = (outcome: TriagePushOutcome, retried?: boolean, reason?: string) => TriagePushReport;
@@ -60,10 +61,26 @@ export async function runTriagePush(
         return report("nothing to push");
     }
     // Whatever the push answers, the record is spent: the push is made once for it, never again.
+    let result: TriagePushReport;
+    let uncleared: string | undefined;
     try {
-        return await push(deps.beads(), report);
+        result = await push(deps.beads(), report);
     } finally {
-        await clearUnpushed(deps.state);
+        uncleared = await clearFailure(deps.state);
+    }
+    if (uncleared !== undefined) {
+        // The record left behind is cleared by the next phase start; it never replaces the outcome.
+        deps.stderr?.(`the record of unpushed answers could not be cleared: ${uncleared}`);
+    }
+    return result;
+}
+
+async function clearFailure(state: string): Promise<string | undefined> {
+    try {
+        await clearUnpushed(state);
+        return undefined;
+    } catch (error) {
+        return error instanceof Error ? error.message : String(error);
     }
 }
 

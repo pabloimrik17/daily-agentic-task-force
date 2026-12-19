@@ -688,6 +688,7 @@ async function runTriagePushMode(args: RunArgs, deps: MainDeps): Promise<number>
                     sync: beads.enabled ? (deps.beadsSync?.(beads) ?? null) : null,
                 };
             },
+            stderr: deps.stderr,
         },
         deps.now(),
     );
