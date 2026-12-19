@@ -362,9 +362,10 @@ _Avoid_: stage, run step
 ### Selection
 
 **Machine scope**:
-The scope, `work` or `personal`, that a machine prefers when work is selected
-on it. Work from the other scope is selected only as a visible, justified
-exception.
+The scope, `work` or `personal`, of a machine. The loop's machine prefers its
+own scope when work is selected, and work from the other scope is selected
+only as a visible, justified exception. A `work` task runs only on a host whose
+scope is `work`; a `personal` task may run on any host.
 _Avoid_: machine type, work-first
 
 **Taken task**:
@@ -443,15 +444,22 @@ not fresh, and the other accounts' data is unaffected.
 **Attempt**:
 One launch of a managed session for one stage of one task, identified as
 `<source>:<task>:<stage>:<n>`, where `n` counts the attempts of that task and
-stage from 1. Its record lives in the local state directory, outside every
-tracker and every workspace.
+stage from 1. Its record lives in the state directory of the host its session
+runs on, outside every tracker and every workspace.
 _Avoid_: session
 
+**Dispatched attempt**:
+An attempt the loop launched on a host other than the local host. That host
+keeps the attempt; the loop keeps only which host holds it, asks that host for
+its state, and counts it in its own slots
+([ADR 0018](docs/adr/0018-a-host-keeps-its-dispatched-attempts-and-slots-belong-to-the-loop.md)).
+_Avoid_: remote attempt, proxy attempt
+
 **Attempt's directory**:
-The directory of one attempt in the local state directory, nested by source,
-task, stage and attempt number. It holds what the runner writes for the
-attempt, such as its record, its prompt and its result marker, and any working
-files its session keeps there. Only the record at the directory's own top
+The directory of one attempt in the state directory of the host that holds
+the attempt, nested by source, task, stage and attempt number. It holds what
+the runner writes for the attempt, such as its record, its prompt and its
+result marker, and any working files its session keeps there. Only the record at the directory's own top
 level is the attempt's record; a record file anywhere deeper belongs to the
 session's working files.
 _Avoid_: scratch folder, attempt folder
@@ -468,6 +476,25 @@ _Avoid_: multiplexer, terminal manager
 A session of the session manager whose id is recorded in an attempt. The runner
 acts only on managed sessions; a session made by hand is never touched, even
 when it shares a workspace path with an attempt.
+
+**Host**:
+A machine that runs sessions for the loop, reached by its label. The loop's own
+machine is the local host and always counts; any other host counts only when a
+person lists it. Each host answers for its own Claude account and its own
+machine scope.
+_Avoid_: node, worker, remote, placement
+
+**Dispatch**:
+Choosing the host on which the loop launches the work unit that selection
+chose. Selection decides what to launch; dispatch decides where. A dispatched
+launch occupies a slot of the loop, never one of the host's.
+_Avoid_: placement, scheduling, balancing
+
+**Host inventory**:
+The loop's list of the hosts it may dispatch to now, each other listed host
+with the reason it is left out. It is made when the loop starts and again at
+each update check; a host on which a launch fails stays out until the next.
+_Avoid_: host check, health check
 
 **Slot**:
 The unit of capacity for managed sessions. An open attempt occupies one, until
