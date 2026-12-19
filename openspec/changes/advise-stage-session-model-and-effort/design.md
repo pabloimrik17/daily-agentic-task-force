@@ -262,8 +262,6 @@ Cases 2 and 6 share DOT-200, 3 and 5 share DOT-187, 1 and 8 share DOT-233, each 
 
 | Case | Stage | Default | With ref: 3 pairs | Stable | Without: 3 pairs | Stable |
 |---|---|---|---|---|---|---|
-: 3 pairs | Stable | Without: 3 pairs | Stable |
-|---|---|---|---|---|---|---|
 | 1 DOT-233 | grill-me | opus/high | sonnet/medium, sonnet/medium, sonnet/medium | yes | sonnet/medium, sonnet/medium, sonnet/medium | yes |
 | 2 DOT-200 | proposal | opus/high | sonnet/low, sonnet/low, sonnet/low | yes | sonnet/low, sonnet/low, sonnet/low | yes |
 | 3 DOT-187 | proposal | opus/high | opus/high, opus/high, opus/high | yes | opus/high, opus/high, opus/high | yes |
