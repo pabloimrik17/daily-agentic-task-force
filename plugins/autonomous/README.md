@@ -8535,8 +8535,9 @@ previous version wrote is not read as that record's after rolling forward.
 
 ### Upgrading to the session advice
 
-The release is a minor one. The advice of each attempt is written once at
-launch to `advice.json` in the attempt's directory; `record.json` gains no key
+The release is a minor one. The advice of each attempt is chosen once at
+launch and kept in `advice.json` in the attempt's directory, beside the record;
+`record.json` gains no key
 and its schema id stays `autonomous.attempt.v1`. A loop still on an older
 version reads every record and ignores the advice files, so it works as before.
 To roll back, revert the release: the previous version ignores the advice files
