@@ -20,6 +20,12 @@ describe("advice.judge strictness", () => {
         expect(result.ok).toBe(false);
         expect(result.ok === false && result.error).toContain("$.advice.judge.extra");
     });
+
+    it("is rejected naming advice.judge.effort when the judge sets only that key", () => {
+        const result = parseConfig(input({ effort: "fast" }));
+        expect(result.ok).toBe(false);
+        expect(result.ok === false && result.error).toContain("$.advice.judge.effort");
+    });
 });
 
 describe("advice.judge fills key by key", () => {
