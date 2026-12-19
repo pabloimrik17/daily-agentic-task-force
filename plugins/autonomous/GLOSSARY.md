@@ -714,6 +714,13 @@ settle: an `asked` record, or a conflict between labels already on the task,
 in the report data. Only some of these become questions.
 _Avoid_: asked question, pending question
 
+**Triage phase**:
+The time in which the human is asked the questions about tasks' missing scope or
+autonomy, from reading which tasks to ask about to saving the last answer. It
+comes before a loop or a task loop starts, and at the end of a run that asks
+them. The label triage that every run does without the human is not part of it.
+_Avoid_: triage (alone), label triage
+
 **Round**:
 One asking of a handoff's questions, followed by at most one answer mode
 invocation. A run has at most one round. It is not a review round.
