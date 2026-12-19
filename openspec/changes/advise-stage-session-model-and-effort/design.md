@@ -333,7 +333,7 @@ Both variants get the same mark on every case, so the reference improves plausib
 - I6. Anything thrown while reading the inputs or judging becomes `fallback` with the error, beyond the failures the spec lists, so a launch is never blocked.
 - I7. `advice.json` parses `model` and `effort` as plain strings, because a pinned or default pair comes from configuration, which does not restrict values to the accepted list.
 - I8. The JSON report's `advice` omits the inputs, as D8 lists only `model`, `effort`, `origin`, `reason` and `error`. A codex session's `session` field reads "no flags". The dry run's reason line appears only when there is an advice.
-- I9. The integration check (6.1) ran against an empty state directory, because every task in `implement` had an open attempt.
+- I9. The integration check (6.1) ran against an empty state directory, so that no real state was read or written, and on the task the run selected itself, which was in `proposal`: both tasks in `implement` carried the tracker label `taken` and were excluded. The check is about the report, which every advised stage renders the same way.
 
 ## Open Questions
 
