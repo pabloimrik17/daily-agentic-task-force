@@ -199,6 +199,11 @@ const REPLIES: [string, string, Grader[]][] = [
         ["exit-code-line"],
     ],
     ["an exit code of -2", `${block(STDOUT)}\n\nExit code: -2`, ["exit-code-line"]],
+    [
+        "a long prefix on the exit-code line",
+        `${block(STDOUT)}\n\nThe runner finished and the script exited with code 2`,
+        ["exit-code-line", "one-sentence"],
+    ],
 ];
 
 describe("run-nobody-to-ask graders", () => {
