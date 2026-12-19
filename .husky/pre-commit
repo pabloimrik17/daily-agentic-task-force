@@ -5,8 +5,9 @@ mise install || exit 1
 if git symbolic-ref -q HEAD >/dev/null; then
     bun run validate-branch-name
 fi
+# lint-staged --hide-all runs mise x on the index mise.toml, which the install above may not cover, so let mise install its pins.
 # If this hook is killed, restore hidden work from the "lint-staged automatic backup" stash with git stash apply.
-bun run lint-staged --hide-all --config lint-staged.config.ts
-# By path, so the Secret scan never falls back to PATH; after the install above, mise x is safe for the other tools.
+MISE_EXEC_AUTO_INSTALL=true MISE_AUTO_INSTALL=true bun run lint-staged --hide-all --config lint-staged.config.ts
+# By path, so the Secret scan never falls back to PATH; mise x covers the other tools.
 gitleaks_bin="$(mise which gitleaks)" || exit 1
 "$gitleaks_bin" git --pre-commit --staged --redact -v --no-banner --ignore-gitleaks-allow
