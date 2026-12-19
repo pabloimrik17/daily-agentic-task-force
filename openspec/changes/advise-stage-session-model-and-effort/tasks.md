@@ -41,7 +41,7 @@
 
 ## 5. Docs
 
-- [ ] 5.1 README: describe the session advice under `launch`, with the origins, the inputs, the fallback, `advice.json` and the report field. Add the row `session advice | llm, with a code fallback` to the `reconcile` and `launch` tiering table, and add the release note that earlier versions ignore `advice.json`. Verify: `bun run lint:markdownlint` and `bun run lint:oxfmt` pass.
+- [x] 5.1 README: describe the session advice under `launch`, with the origins, the inputs, the fallback, `advice.json` and the report field. Add the row `session advice | llm, with a code fallback` to the `reconcile` and `launch` tiering table, and add the release note that earlier versions ignore `advice.json`. Verify: `bun run lint:markdownlint` and `bun run lint:oxfmt` pass.
 
 ## 6. Integration
 

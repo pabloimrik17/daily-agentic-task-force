@@ -323,6 +323,18 @@ Both variants get the same mark on every case, so the reference improves plausib
 - A8. `advice` is the block's name, `enabled`, `judge` and `stages.<stage>.{model,effort,pin}` its keys (D3).
 - A9. The definition proposed HITL; the task carries `AFK`, so this proposal was written without a human, and every choice above is open to the human's review.
 
+## Assumptions (AFK implementation)
+
+- I1. `advice.judge` fills as a whole (both `model` and `effort`), while the stage entries fill key by key: a judge is one pair, a stage's pair and its `pin` are independent.
+- I2. The prompt's final wording lives in `sessions/advice.ts`. It adds "Whatever model and effort this stage normally runs with, you may choose above or below them, by any distance, or the same" without naming the default, to satisfy the spec and keep the comparison's choice. Only the task fields are called untrusted, since `stage` and `stageWork` come from code. The fence widens past any run of backticks in the data, so a description cannot close it.
+- I3. Each `stageWork` sentence comes from its stage's prompt. Ready-to-merge's differs from the comparison draft: the session asks the person and relays the answer, and the run does the merge.
+- I4. `reason` is null for `pinned`, `disabled` and `fallback`, and the report shows `(pinned)`, `(disabled)` and `(fallback: <error>)`, because only a judgement has a reason.
+- I5. Disabled and pinned launches skip reading the inputs, since no judgement uses them; their `advice.json` records empty inputs.
+- I6. Anything thrown while reading the inputs or judging becomes `fallback` with the error, beyond the failures the spec lists, so a launch is never blocked.
+- I7. `advice.json` parses `model` and `effort` as plain strings, because a pinned or default pair comes from configuration, which does not restrict values to the accepted list.
+- I8. The JSON report's `advice` omits the inputs, as D8 lists only `model`, `effort`, `origin`, `reason` and `error`. A codex session's `session` field reads "no flags". The dry run's reason line appears only when there is an advice.
+- I9. The integration check (6.1) ran against an empty state directory, because every task in `implement` had an open attempt.
+
 ## Open Questions
 
 - Whether the judgement sees the stage's default as a reference: answered by the Comparison result. It does not; the reference line is left out.

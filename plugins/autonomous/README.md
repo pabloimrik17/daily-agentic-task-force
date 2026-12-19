@@ -5464,6 +5464,59 @@ and the title it would use, and it is `advance`. With no matching Rex session
 or AoE group, the group is the name it would create. It writes nothing and creates
 nothing.
 
+Once the preconditions hold, the step also advises the model and the effort
+of the session it launches. It does so in the dry run too, and concurrently
+with naming, so the launch waits for the slower of the two. The advice has an
+origin, and the first that applies wins:
+
+1. `disabled`: `advice.enabled` is `false`. The stage's default pair is used.
+2. `pinned`: the stage's `advice.stages.<stage>.pin` is `true`. The stage's
+   default pair is used.
+3. `advised`: a `claude -p` call, with `advice.judge`, chose the pair and gave
+   a reason of one line, at most 300 characters.
+4. `fallback`: the call failed, timed out, or answered something that is not
+   one of the accepted models and efforts (`haiku`, `sonnet`, `opus`, `fable`;
+   `low`, `medium`, `high`, `xhigh`, `max`), or reading the inputs failed. The
+   stage's default pair is used and the error is kept. The advice never blocks
+   a launch.
+
+`disabled` and `pinned` do not call `claude` and do not read the inputs. The
+configuration keys and the 60 s limit are described under
+[Configuration](#configuration) and the time limits above.
+
+Every stage is advised except `test`, which keeps its fixed arguments, and a
+session whose tool is `codex`, which gets no flags and no advice. The judgement
+receives the stage and what its session does, the task's title, description and
+labels, and two figures:
+
+- At `implement`, the total and the unchecked tasks of the change's `tasks.md`.
+- From `verify` on, the changed lines and files of the branch against the
+  default branch, measured as the review tier measures them.
+
+A figure that cannot be read is given as unknown and the judgement still runs.
+Quota is never an input. The task's fields are given as untrusted data.
+
+The attempt's directory keeps the advice in `advice.json`, beside
+`record.json`: schema `autonomous.advice.v1`, the model, the effort, the origin,
+the reason, the error and the inputs read. It is written before the record and
+bound to it by the record's first state time (`pendingAt`), as `launch.json` is.
+A stage with no advice writes none.
+
+The report shows it in the `session` field:
+
+```text
+--model opus --effort xhigh (advised: <reason>)
+--model opus --effort high (fallback: <error>)
+--model opus --effort high (pinned)
+--model opus --effort high (disabled)
+```
+
+A stage with fixed arguments shows them alone, and a `codex` session shows `no
+flags`. In the dry run a line `session <arguments> from the advice (<origin>)`
+follows the name's. The JSON report carries `advice` (`model`, `effort`,
+`origin`, `reason`, `error`; `null` when there is none) and `agentArgs`. The
+step's tier is `llm` when the title or the advice came from the judgement.
+
 With `--apply` it then does, in this order:
 
 1. Prepare the workspace.
@@ -8484,6 +8537,17 @@ release: the previous version ignores the launch files left behind. A launch
 file names the time of its record's first state, so one left beside a record the
 previous version wrote is not read as that record's after rolling forward.
 
+### Upgrading to the session advice
+
+The release is a minor one. The advice of each attempt is written once at
+launch to `advice.json` in the attempt's directory; `record.json` gains no key
+and its schema id stays `autonomous.attempt.v1`. A loop still on an older
+version reads every record and ignores the advice files, so it works as before.
+To roll back, revert the release: the previous version ignores the advice files
+left behind. An advice file names the time of its record's first state, so one
+left beside a record the previous version wrote is not read as that record's
+after rolling forward.
+
 ### Upgrading to the no-loop label
 
 The label ships as a minor release, with no update hold: nothing changes until
@@ -9314,6 +9378,7 @@ The `reconcile` and `launch` steps' tiering:
 | records, lock, recovery, observation, proofs, finalisation, retention, cleanup | code                      |
 | preconditions, inference, branch, workspace, `taken`, creation, start          | code                      |
 | session name                                                                   | llm, with a code fallback |
+| session advice                                                                 | llm, with a code fallback |
 | discard                                                                        | code                      |
 
 The `select` step's tiering:
