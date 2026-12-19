@@ -329,8 +329,21 @@ describe("readTaskCounts", () => {
         });
     });
 
-    it("Change without a tasks.md on the ref: no task", async () => {
+    it("Change without a tasks.md on the ref: unreadable, naming the directory and the ref", async () => {
         write("openspec/changes/add-export/proposal.md");
+        commit("propose");
+        push();
+
+        const read = await readTaskCounts(git, lookup(), "openspec/changes/add-export");
+
+        expect(read.ok).toBe(false);
+        expect(!read.ok && read.error).toBe(
+            "no tasks.md in openspec/changes/add-export on feature/work",
+        );
+    });
+
+    it("A tasks.md with no task line: 0 of 0", async () => {
+        write("openspec/changes/add-export/tasks.md", "# Tasks\n");
         commit("propose");
         push();
 

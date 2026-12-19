@@ -181,8 +181,9 @@ async function readTasks(
           };
 }
 
-// The task counts of the change directory `dir` as it is on `ref`; a change without a tasks.md
-// has none.
+// The task counts of the change directory `dir` as it is on `ref`. A change without a tasks.md
+// is a failed read, not 0 of 0: the advice reports its task count as unknown, where the readers
+// below treat the missing file as no unchecked task.
 export async function readTaskCounts(
     git: Exec,
     lookup: Pick<ChangeLookup, "directory" | "ref">,
@@ -192,7 +193,9 @@ export async function readTaskCounts(
     if (!tasks.ok) {
         return tasks;
     }
-    return { ok: true, value: countTasks(tasks.value ?? "") };
+    return tasks.value === null
+        ? { ok: false, error: `no tasks.md in ${dir} on ${lookup.ref}` }
+        : { ok: true, value: countTasks(tasks.value) };
 }
 
 // The change's tasks.md as it is on `ref`, whether the branch adds it or the base already holds

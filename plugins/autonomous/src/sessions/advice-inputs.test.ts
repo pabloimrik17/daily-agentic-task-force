@@ -79,6 +79,19 @@ describe("readAdviceInputs", () => {
         expect(inputs.tasks).toEqual({ total: 3, unchecked: 2 });
     });
 
+    it("Implement: a change with no tasks.md gives unknown tasks and records the error", async () => {
+        run(clone, "rm", "-q", "openspec/changes/add-export/tasks.md");
+        commit("drop the tasks");
+
+        expect(await readAdviceInputs(request({ stage: "implement" }))).toEqual({
+            tasks: null,
+            diff: null,
+            errors: [
+                "reading the task count: no tasks.md in openspec/changes/add-export on feature/work",
+            ],
+        });
+    });
+
     it.each([
         "verify",
         "code-review",

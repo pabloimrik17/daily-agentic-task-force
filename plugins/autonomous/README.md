@@ -5495,7 +5495,9 @@ labels, and two figures:
 - From `verify` on, the changed lines and files of the branch against the
   default branch, measured as the review tier measures them.
 
-A figure that cannot be read is given as unknown and the judgement still runs.
+A figure that cannot be read, such as the task count of a change with no
+`tasks.md`, is given as unknown, its error is kept in `advice.json`, and the
+judgement still runs.
 Quota is never an input. The task's fields are given as untrusted data.
 
 The attempt's directory keeps the advice in `advice.json`, beside
