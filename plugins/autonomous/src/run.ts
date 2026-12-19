@@ -951,6 +951,10 @@ function ignoreClosedReader(error: NodeJS.ErrnoException): void {
     }
 }
 
+export function adviceExec(): Exec {
+    return execCommand("claude", ADVICE_TIMEOUT_MS);
+}
+
 function guardLoopOutput(argv: readonly string[]): void {
     const parsed = parseArgs(argv);
     if (parsed.ok && looping(parsed.args)) {
@@ -974,7 +978,7 @@ if (import.meta.main) {
         sessions: sharedSessionResolver(),
         workspace: worktrunkWorkspace,
         naming: execCommand("claude", NAMING_TIMEOUT_MS),
-        advice: execCommand("claude", ADVICE_TIMEOUT_MS),
+        advice: adviceExec(),
         pullRequests: ghPullRequests,
         context: cliContext,
         openspec: execCommand("openspec"),
