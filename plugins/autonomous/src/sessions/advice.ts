@@ -169,7 +169,7 @@ async function infer(request: AdviceRequest): Promise<Answer> {
 }
 
 // `--model <model> --effort <effort>`: what the record keeps and the session is created with.
-function adviceArgs(advice: Pick<SessionAdvice, "model" | "effort">): string[] {
+export function adviceArgs(advice: Pick<SessionAdvice, "model" | "effort">): string[] {
     return ["--model", advice.model, "--effort", advice.effort];
 }
 

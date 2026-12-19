@@ -13,7 +13,12 @@ import { inTaskLoop } from "../loop/task-loops.ts";
 import { labelledThisRun, selectCandidates } from "../select/candidates.ts";
 import { slots, stageWaitChecks } from "../select/step.ts";
 import type { Excluded, Exclusion, SelectData, WorkReader, WorkTask } from "../select/types.ts";
-import { type AdviceInputs, adviseSession, isAdvisedStage } from "../sessions/advice.ts";
+import {
+    type AdviceInputs,
+    adviceArgs,
+    adviseSession,
+    isAdvisedStage,
+} from "../sessions/advice.ts";
 import { readAdviceInputs } from "../sessions/advice-inputs.ts";
 import type { SessionManager } from "../sessions/manager.ts";
 import type { SessionManagerName } from "../sessions/names.ts";
@@ -289,7 +294,7 @@ async function adviceFor(
         const advice = { model, effort, origin: "fallback" as const, reason: null };
         return {
             advice: { ...advice, error: messageOf(error), inputs },
-            agentArgs: ["--model", model, "--effort", effort],
+            agentArgs: adviceArgs({ model, effort }),
         };
     }
 }
