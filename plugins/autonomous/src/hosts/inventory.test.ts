@@ -753,6 +753,38 @@ describe("Host runner from a checkout, for tests", () => {
         });
     });
 
+    it("a status that times out before any answer is unreachable", async () => {
+        const hosts = fakeHosts({ "host-a": { [STATUS]: { result: timedOut("host-a", 30_000) } } });
+
+        const inventory = await makeInventory(
+            input(hosts.contract, ["host-a"], { runner: RUNNER }),
+        );
+
+        expect(inventory).toMatchObject({
+            hosts: [
+                {
+                    state: "out",
+                    reason: "unreachable",
+                    detail: "host-a: did not end within 30 s",
+                },
+            ],
+        });
+    });
+
+    it("a call that throws before any answer is unreachable", async () => {
+        const contract: HostContract = {
+            run: () => Promise.reject(new Error("the transport broke")),
+            copyTo: () => Promise.resolve({ kind: "error", reason: "no copy to a host here" }),
+            copyFrom: () => Promise.resolve({ kind: "error", reason: "no copy from a host here" }),
+        };
+
+        const inventory = await makeInventory(input(contract, ["host-a"], { runner: RUNNER }));
+
+        expect(inventory).toMatchObject({
+            hosts: [{ state: "out", reason: "unreachable", detail: "the transport broke" }],
+        });
+    });
+
     it("reads the runner from the environment", () => {
         expect(hostRunner({ AUTONOMOUS_HOST_RUNNER: ` ${RUNNER} ` })).toBe(RUNNER);
         expect(hostRunner({ AUTONOMOUS_HOST_RUNNER: "" })).toBeNull();

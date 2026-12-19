@@ -154,6 +154,26 @@ describe("Bringing a host to the target version", () => {
         });
     });
 
+    it("Host whose plugin list fails after the update", async () => {
+        const answers = await behind("3.8.0", "3.9.0");
+        const reason = "run claude on host-a timed out after 30 s";
+        const host = fakeHost({
+            ...answers,
+            [LIST]: [ok(await pluginList(home, "3.8.0")), { kind: "timed-out", reason }],
+        });
+
+        const result = await bringHostToTarget(
+            host.contract,
+            "host-a",
+            MARKETPLACE,
+            "3.9.0",
+            LIMITS,
+        );
+
+        expect(result).toMatchObject({ kind: "install-failed" });
+        expect(host.calls.at(-1)).toBe(claudeCall(LIST));
+    });
+
     it("Host whose marketplace declares a command", async () => {
         const answers = await behind("3.8.0", "3.9.0");
         const declared = updateLine("failed", { shownCommand: "bun install" });
