@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -151,6 +151,18 @@ describe("runTriagePush, the rows of the outcome table", () => {
         );
         expect(report).toMatchObject({ outcome: "failed", reason: "/x/config.json: unreadable" });
         expect(await readUnpushed(state)).toBe(false);
+    });
+
+    it("f5: a record that exists but cannot be checked is not reported as nothing to push", async () => {
+        await setUnpushed(state, AT);
+        chmodSync(state, 0o000);
+        try {
+            const { sync } = fakeSync();
+            const report = await runTriagePush(depsFor(sync), AT);
+            expect(report.outcome).not.toBe("nothing to push");
+        } finally {
+            chmodSync(state, 0o755);
+        }
     });
 });
 

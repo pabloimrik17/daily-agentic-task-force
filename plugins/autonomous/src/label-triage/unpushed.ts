@@ -31,8 +31,12 @@ export async function readUnpushed(state: string): Promise<boolean> {
     try {
         await access(unpushedPath(state));
         return true;
-    } catch {
-        return false;
+    } catch (error) {
+        // Only a missing file means no record: a state directory that cannot be read may hold one.
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return false;
+        }
+        throw error;
     }
 }
 

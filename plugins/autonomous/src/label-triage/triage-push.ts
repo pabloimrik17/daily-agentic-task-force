@@ -45,7 +45,18 @@ export async function runTriagePush(
         retried,
         ...(outcome === "failed" ? { reason, warning: WARNING } : {}),
     });
-    if (!(await readUnpushed(deps.state))) {
+    let unpushed: boolean;
+    try {
+        unpushed = await readUnpushed(deps.state);
+    } catch (error) {
+        // The record cannot be checked, so it cannot be cleared either: it stays for the next push.
+        return report(
+            "failed",
+            false,
+            `could not read the record of unpushed answers: ${error instanceof Error ? error.message : String(error)}`,
+        );
+    }
+    if (!unpushed) {
         return report("nothing to push");
     }
     // Whatever the push answers, the record is spent: the push is made once for it, never again.
