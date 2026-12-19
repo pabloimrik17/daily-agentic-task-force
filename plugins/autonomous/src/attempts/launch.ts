@@ -68,6 +68,8 @@ export interface LaunchData {
     manager: SessionManagerName | null;
     group: string | null; // where the manager places the session; once created, where it landed
     title: { value: string; source: "llm" | "fallback"; error: string | null } | null;
+    advice: Omit<AttemptAdvice, "inputs"> | null; // null for a stage with fixed arguments, or codex
+    agentArgs: string[] | null; // what the session is, or would be, created with
     workspace: { path: string; created: boolean } | null; // --apply only
     attempt: { id: AttemptId; state: AttemptState; session: string | null } | null; // --apply only; the record's last state
     waited?: LaunchWait; // set when a check below stopped the step with `wait`
@@ -94,6 +96,8 @@ const EMPTY: LaunchData = {
     manager: null,
     group: null,
     title: null,
+    advice: null,
+    agentArgs: null,
     workspace: null,
     attempt: null,
 };
@@ -143,7 +147,7 @@ interface Plan {
 }
 
 function tierOf(data: LaunchData): StepResult["tier"] {
-    return data.title?.source === "llm" ? "llm" : "code";
+    return data.title?.source === "llm" || data.advice?.origin === "advised" ? "llm" : "code";
 }
 
 function result(
@@ -221,8 +225,22 @@ async function plan(
         nameSession(ctx.io.naming, config.naming, task, stage),
         adviceFor(ctx, config, { ...checked.value, branch }),
     ]);
-    Object.assign(data, { branch, title: titleOf(naming) });
+    Object.assign(data, {
+        branch,
+        title: titleOf(naming),
+        advice: reportedAdvice(advised.advice),
+        agentArgs: advised.agentArgs,
+    });
     return pass({ ...checked.value, ...placed.value, ...advised, branch, naming });
+}
+
+// The report carries the advice without the inputs the record keeps (design D8).
+function reportedAdvice(advice: AttemptAdvice | null): LaunchData["advice"] {
+    if (advice === null) {
+        return null;
+    }
+    const { model, effort, origin, reason, error } = advice;
+    return { model, effort, origin, reason, error };
 }
 
 const NO_INPUTS: AdviceInputs = { tasks: null, diff: null, errors: [] };
@@ -516,12 +534,15 @@ async function inferFor(
         : wait(inferred.reason, "repository");
 }
 
-function dryRun({ task, stage, repository, branch, naming }: Plan): string[] {
+function dryRun({ task, stage, repository, branch, naming, advice, agentArgs }: Plan): string[] {
     return [
         `would launch ${stage.id} for ${task.source}:${task.id} in ${repository.path} on ${branch} as "${naming.title}"`,
         naming.source === "llm"
             ? "name inferred by the LLM"
             : `name from the fallback: ${naming.error}`,
+        ...(advice === null
+            ? []
+            : [`session ${agentArgs.join(" ")} from the advice (${advice.origin})`]),
     ];
 }
 

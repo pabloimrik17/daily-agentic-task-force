@@ -37,7 +37,7 @@
     - `record.json` holds no advice key, and a record written by this version parses with the earlier key list.
 
     Verify: `bun run test` for `record.test.ts` and `state.test.ts`.
-- [ ] 4.4 Report the advice: `LaunchData.advice` and `agentArgs`, the `session` field in `launch-render.ts`, the dry run's reason line, and `tierOf` returning `llm` when the advice was advised. Test the text and the JSON in the dry run and with `--apply`, for `advised`, `pinned`, `disabled`, `fallback` and no advice. Verify: `bun run test` for `launch.test.ts`.
+- [x] 4.4 Report the advice: `LaunchData.advice` and `agentArgs`, the `session` field in `launch-render.ts`, the dry run's reason line, and `tierOf` returning `llm` when the advice was advised. Test the text and the JSON in the dry run and with `--apply`, for `advised`, `pinned`, `disabled`, `fallback` and no advice. Verify: `bun run test` for `launch.test.ts`.
 
 ## 5. Docs
 

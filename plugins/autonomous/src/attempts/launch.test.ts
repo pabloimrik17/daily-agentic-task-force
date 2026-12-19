@@ -45,7 +45,7 @@ import type { WorkspaceManager } from "../workspace/manager.ts";
 import { stateWithWorkspace } from "../transition/test-fixtures.ts";
 import { renderMarker } from "../publish/markers.ts";
 import { ALL_PASSED, comment, review, thread } from "../review-bots/test-fixtures.ts";
-import { launchStep } from "./launch.ts";
+import { type LaunchData, launchStep } from "./launch.ts";
 import { acquireLoopLock } from "./lock.ts";
 import { renderLaunch } from "./launch-render.ts";
 import type { AttemptId, AttemptRecord } from "./record.ts";
@@ -823,6 +823,8 @@ describe("launch: dry run", () => {
                 manager: "aoe",
                 group: "Dotfiles",
                 title: { value: "auto 🧪 Stage manager (DOT-109)", source: "llm", error: null },
+                advice: null,
+                agentArgs: ["--model", "haiku", "--effort", "low"],
                 workspace: null,
                 attempt: null,
             },
@@ -1579,6 +1581,151 @@ describe("launch: session creation arguments", () => {
     });
 });
 
+describe("launch: the report shows the advice", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    const TIMEOUT = "claude: timed out after 60000 ms";
+    const stages = shippedAdvice().stages;
+
+    interface Case {
+        origin: string;
+        options: () => Setup;
+        advice: LaunchData["advice"];
+        args: string[];
+        session: string;
+        tier: "llm" | "code";
+    }
+
+    const CASES: Case[] = [
+        {
+            origin: "advised",
+            options: () => ({ advice: advising() }),
+            advice: {
+                model: "fable",
+                effort: "xhigh",
+                origin: "advised",
+                reason: "A wide change.",
+                error: null,
+            },
+            args: ["--model", "fable", "--effort", "xhigh"],
+            session: "--model fable --effort xhigh (advised: A wide change.)",
+            tier: "llm",
+        },
+        {
+            origin: "pinned",
+            options: () => ({
+                config: withAdvice({
+                    stages: {
+                        ...stages,
+                        "grill-me": { model: "sonnet", effort: "max", pin: true },
+                    },
+                }),
+            }),
+            advice: { model: "sonnet", effort: "max", origin: "pinned", reason: null, error: null },
+            args: ["--model", "sonnet", "--effort", "max"],
+            session: "--model sonnet --effort max (pinned)",
+            tier: "code",
+        },
+        {
+            origin: "disabled",
+            options: () => ({ config: withAdvice({ enabled: false }) }),
+            advice: {
+                model: "opus",
+                effort: "high",
+                origin: "disabled",
+                reason: null,
+                error: null,
+            },
+            args: ["--model", "opus", "--effort", "high"],
+            session: "--model opus --effort high (disabled)",
+            tier: "code",
+        },
+        {
+            origin: "fallback",
+            options: () => ({ advice: () => Promise.resolve({ ok: false, error: TIMEOUT }) }),
+            advice: {
+                model: "opus",
+                effort: "high",
+                origin: "fallback",
+                reason: null,
+                error: TIMEOUT,
+            },
+            args: ["--model", "opus", "--effort", "high"],
+            session: `--model opus --effort high (fallback: ${TIMEOUT})`,
+            tier: "code",
+        },
+    ];
+
+    // The title falls back, so the tier tells whether the advice came from the LLM.
+    function grillReport(options: Setup, apply: boolean) {
+        vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+        vi.spyOn(grillMeStage, "prompt").mockReturnValue("THE PROMPT");
+        return setup({
+            naming: timingOut,
+            ...options,
+            args: { stage: "grill-me", apply },
+        });
+    }
+
+    describe.each([
+        ["Dry run", false],
+        ["--apply", true],
+    ])("%s", (_, apply) => {
+        it.each(CASES)("shows the $origin advice in the text and the JSON", async (c) => {
+            const { ctx } = grillReport(c.options(), apply);
+
+            const result = await launchStep.run(ctx);
+
+            expect(result.outcome).toBe("advance");
+            expect(result.tier).toBe(c.tier);
+            const json = JSON.parse(JSON.stringify(result)) as { data: LaunchData };
+            expect(json.data.advice).toEqual(c.advice);
+            expect(json.data.agentArgs).toEqual(c.args);
+            expect(renderLaunch(result)).toContain(`\n  session     ${c.session}\n`);
+            if (apply) {
+                expect(result.data.attempt).toMatchObject({ state: "started" });
+            } else {
+                expect(result.reasons[2]).toBe(
+                    `session ${c.args.join(" ")} from the advice (${c.origin})`,
+                );
+                expect(await readdir(state)).toEqual([]);
+            }
+        });
+
+        it("shows the stage's fixed arguments alone when no advice is made", async () => {
+            const { ctx } = setup({ naming: timingOut, args: { apply } });
+
+            const result = await launchStep.run(ctx);
+
+            expect(result.tier).toBe("code");
+            const json = JSON.parse(JSON.stringify(result)) as { data: LaunchData };
+            expect(json.data.advice).toBeNull();
+            expect(json.data.agentArgs).toEqual(["--model", "haiku", "--effort", "low"]);
+            expect(renderLaunch(result)).toContain("\n  session     --model haiku --effort low\n");
+            expect(result.reasons.some((reason) => reason.startsWith("session "))).toBe(false);
+        });
+    });
+
+    it("shows a codex session of an advised stage with no flags", async () => {
+        const { ctx } = grillReport(
+            {
+                config: withAdvice(
+                    {},
+                    { sessions: { tool: "codex", manager: "aoe", profile: null, binary: null } },
+                ),
+            },
+            false,
+        );
+
+        const result = await launchStep.run(ctx);
+
+        expect(result.data).toMatchObject({ advice: null, agentArgs: [] });
+        expect(renderLaunch(result)).toContain("\n  session     no flags\n");
+    });
+});
+
 describe("renderLaunch", () => {
     it("renders a launched attempt", async () => {
         const { ctx } = setup();
@@ -1594,6 +1741,7 @@ describe("renderLaunch", () => {
                 "  manager     aoe",
                 "  group       Dotfiles",
                 "  title       auto 🧪 Stage manager (DOT-109) (llm)",
+                "  session     --model haiku --effort low",
                 `  workspace   ${worktree} (created)`,
                 `  attempt     ${ATTEMPT} started, session ${SESSION}`,
                 "  reasons:",
