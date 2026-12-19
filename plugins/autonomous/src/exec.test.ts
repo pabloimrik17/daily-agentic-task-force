@@ -153,6 +153,24 @@ describe("execCommand", () => {
         });
     });
 
+    it("gives the child the variables of the call over the inherited environment", async () => {
+        process.env.EXEC_TEST_INHERITED = "inherited";
+        process.env.EXEC_TEST_OVERRIDDEN = "outer";
+        try {
+            const exec = execCommand("sh", undefined, {
+                env: { EXEC_TEST_OVERRIDDEN: "inner", EXEC_TEST_ADDED: "added" },
+            });
+            const result = await exec([
+                "-c",
+                'printf "%s,%s,%s" "$EXEC_TEST_INHERITED" "$EXEC_TEST_OVERRIDDEN" "$EXEC_TEST_ADDED"',
+            ]);
+            expect(result).toEqual({ ok: true, stdout: "inherited,inner,added" });
+        } finally {
+            delete process.env.EXEC_TEST_INHERITED;
+            delete process.env.EXEC_TEST_OVERRIDDEN;
+        }
+    });
+
     it("leaves the exit out of a real non-zero exit by default", async () => {
         const exec = execCommand("sh");
         const result = await exec(["-c", "printf '{}'; echo boom >&2; exit 4"]);

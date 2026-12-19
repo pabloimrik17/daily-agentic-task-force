@@ -4,15 +4,15 @@ Paths are relative to `plugins/autonomous/` unless they start with `openspec/`. 
 
 ## 1. Beads sync port
 
-- [ ] 1.1 Add an `env` option to `ExecOptions` in `src/exec.ts`, merged over `process.env` and passed to `execFile`. Verify with a test in `src/exec.test.ts` that a child sees the variable.
-- [ ] 1.2 Add the Beads sync module (design D1 to D3, D7, D8): `remotes()`, `pull()` with its conflict check, and `push()` returning ok, `behind` or an error. All three run with `cwd` set to the Beads directory, use the time limits of D7, and set `BEADS_FSCK_TIMEOUT` for the push (A4). Verify with unit tests on a fake `Exec` and fixtures for each case: `[]` remotes, one remote, pull exit 1, `conflicts` 0, `conflicts` above 0, unparseable conflicts output, push rejected (A6), push timeout.
-- [ ] 1.3 Wire the module into `MainDeps` beside `trackers` in `src/run.ts`, built from the Beads config. Verify that `bun run typecheck` passes and that `knip` reports no unused export.
-- [ ] 1.4 Check A3, A5 and A6 against two copies of a throwaway Beads database with a shared file remote, in a scratch directory outside the repository. A label written by bd must show up in `dolt_log` without `bd dolt commit`, and a push behind the remote must fail with the matched text. Record the result in the change's `design.md`, under its assumptions, and adjust 1.2 if a fact differs.
+- [x] 1.1 Add an `env` option to `ExecOptions` in `src/exec.ts`, merged over `process.env` and passed to `execFile`. Verify with a test in `src/exec.test.ts` that a child sees the variable.
+- [x] 1.2 Add the Beads sync module (design D1 to D3, D7, D8): `remotes()`, `pull()` with its conflict check, and `push()` returning ok, `behind` or an error. All three run with `cwd` set to the Beads directory, use the time limits of D7, and set `BEADS_FSCK_TIMEOUT` for the push (A4). Verify with unit tests on a fake `Exec` and fixtures for each case: `[]` remotes, one remote, pull exit 1, `conflicts` 0, `conflicts` above 0, unparseable conflicts output, push rejected (A6), push timeout.
+- [x] 1.3 Wire the module into `MainDeps` beside `trackers` in `src/run.ts`, built from the Beads config. Verify that `bun run typecheck` passes and that `knip` reports no unused export.
+- [x] 1.4 Check A3, A5 and A6 against two copies of a throwaway Beads database with a shared file remote, in a scratch directory outside the repository. A label written by bd must show up in `dolt_log` without `bd dolt commit`, and a push behind the remote must fail with the matched text. Record the result in the change's `design.md`, under its assumptions, and adjust 1.2 if a fact differs.
 
 ## 2. Record of unpushed answers
 
-- [ ] 2.1 Add the record of D5 (`triage-unpushed.json` in the state directory): set it, clear it, and read it, with an atomic write. Verify with unit tests on a temporary state directory.
-- [ ] 2.2 Make answer mode set the record when at least one label-triage answer on a Beads task ends `applied`, and never for transition answers or other sources. Verify with tests in `src/answer-mode.test.ts` or `src/label-triage/answer.test.ts`, covering the scenarios of "Record of unpushed answers" in `specs/triage-sync/spec.md`.
+- [x] 2.1 Add the record of D5 (`triage-unpushed.json` in the state directory): set it, clear it, and read it, with an atomic write. Verify with unit tests on a temporary state directory.
+- [x] 2.2 Make answer mode set the record when at least one label-triage answer on a Beads task ends `applied`, and never for transition answers or other sources. Verify with tests in `src/answer-mode.test.ts` or `src/label-triage/answer.test.ts`, covering the scenarios of "Record of unpushed answers" in `specs/triage-sync/spec.md`.
 
 ## 3. Pull at the start of the phase
 

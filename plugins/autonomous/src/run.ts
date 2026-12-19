@@ -49,8 +49,10 @@ import {
     unconfiguredTriageQuestions,
 } from "./label-triage/questions-mode.ts";
 import { labelTriageStep } from "./label-triage/step.ts";
+import { recordUnpushedAnswers } from "./label-triage/unpushed.ts";
 import { runLog } from "./logbook/logbook.ts";
 import { renderLogJson, renderLogText, unconfiguredLog } from "./logbook/report.ts";
+import { type BeadsSyncFactory, cliBeadsSync } from "./label-triage/trackers/beads-sync.ts";
 import { cliTrackers } from "./label-triage/trackers/cli.ts";
 import type { TrackerFactory } from "./label-triage/trackers/tracker.ts";
 import { intervalMs, updateCheckMinutes } from "./loop/interval.ts";
@@ -159,6 +161,8 @@ export interface MainDeps {
     quota: QuotaSource;
     login: Exec;
     trackers: TrackerFactory;
+    // The Beads database sync of the triage phase; absent, nothing is pulled or pushed.
+    beadsSync?: BeadsSyncFactory;
     judgement: JudgementExec;
     chezmoi: Exec;
     work: WorkReaderFactory;
@@ -664,11 +668,10 @@ async function runAnswers(args: RunArgs, steps: readonly Step[], deps: MainDeps)
         pullRequests: deps.pullRequests,
         bots: config.review.external.bots,
     };
-    const handlers = [
-        ...answeringSteps(steps),
-        transitionHandler(resolveStateDir(deps.env), tools),
-    ];
+    const state = resolveStateDir(deps.env);
+    const handlers = [...answeringSteps(steps), transitionHandler(state, tools)];
     const report = await applyAnswers(handlers, args.answers, ctx, startedAt);
+    await recordUnpushedAnswers(report.answers, state, deps.now(), deps.stderr);
     deps.stdout(args.json ? renderAnswersJson(report) : renderAnswersText(report));
     return exitCodeFor(report.outcome);
 }
@@ -964,6 +967,7 @@ if (import.meta.main) {
         // Exit 1 is the answer for "no login", so its output is kept.
         login: execCommand("claude", CLI_TIMEOUT_MS, { keepOutputOnExit: true }),
         trackers: cliTrackers,
+        beadsSync: cliBeadsSync,
         judgement: claudeJudgement(execCommand("claude", PRINT_TIMEOUT_MS)),
         chezmoi: execCommand("chezmoi"),
         work: cliWork,
