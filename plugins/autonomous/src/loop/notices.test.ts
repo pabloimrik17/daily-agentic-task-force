@@ -836,6 +836,15 @@ describe("inventory notices", () => {
         expect(outHost).toMatch(/^ {2}⚠ /);
     });
 
+    it("shortens a long detail to 160 characters ending with an ellipsis", () => {
+        const usage = `--host-status failed: unrecognised argument: ${"x".repeat(400)}`;
+        const [, outHost] = inventoryNotices("10:38", [{ ...laptop, detail: usage }], null);
+        const detail = outHost!.slice("  ⚠ laptop out: unreachable: ".length);
+        expect(detail).toHaveLength(160);
+        expect(detail.endsWith("…")).toBe(true);
+        expect(usage.startsWith(detail.slice(0, -1))).toBe(true);
+    });
+
     it("says on the line that the hosts run from AUTONOMOUS_HOST_RUNNER, with its path", () => {
         const runner = "~/src/autonomous/plugins/autonomous/src/run.ts";
         expect(inventoryNotices("10:38", [studio], runner)[0]).toBe(

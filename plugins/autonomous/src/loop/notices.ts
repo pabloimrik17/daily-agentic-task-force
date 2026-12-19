@@ -303,10 +303,20 @@ function inventoryHeader(hosts: readonly HostState[], runner: string | null): st
     return `⌂ hosts: ${count} of ${hosts.length} in${from}`;
 }
 
+// A host's detail can be a whole usage text or a Rex error naming every endpoint it tried: the
+// notice keeps its start, and the JSON log entry keeps it whole.
+const DETAIL_CHARS = 160;
+
+function shortDetail(detail: string): string {
+    return detail.length <= DETAIL_CHARS
+        ? detail
+        : `${detail.slice(0, DETAIL_CHARS - 1).trimEnd()}…`;
+}
+
 function hostLine(host: HostState): string {
     return host.state === "in"
         ? `${DETAIL}⌂ ${host.label} in · autonomous ${host.version} · ${host.scope} · ${host.email}`
-        : `${DETAIL}⚠ ${host.label} out: ${host.reason}: ${host.detail}`;
+        : `${DETAIL}⚠ ${host.label} out: ${host.reason}: ${shortDetail(host.detail)}`;
 }
 
 export function inventoryNotices(

@@ -935,7 +935,8 @@ The time of these lines is when the inventory ended. At the start they are a
 record of their own after the start line. After an update check they join that
 iteration's record, after the check's lines. They also go to the loop's standard
 output and to `loop.log`, as every notice does. When the hosts run from
-`AUTONOMOUS_HOST_RUNNER`, the first line ends with `· running from <path>`.
+`AUTONOMOUS_HOST_RUNNER`, the first line ends with `· running from <path>`. A detail longer than 160 characters, such as a usage text or a Rex error, is
+cut there and ends with `…`; the JSON form of `loop.log` keeps it whole.
 
 #### The host status mode
 
