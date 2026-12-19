@@ -5476,7 +5476,7 @@ origin, and the first that applies wins:
    a reason of one line, at most 300 characters.
 4. `fallback`: the call failed, timed out, or answered something that is not
    one of the accepted models and efforts (`haiku`, `sonnet`, `opus`, `fable`;
-   `low`, `medium`, `high`, `xhigh`, `max`), or reading the inputs failed. The
+   `low`, `medium`, `high`, `xhigh`, `max`), or reading the inputs threw an error. The
    stage's default pair is used and the error is kept. The advice never blocks
    a launch.
 
