@@ -113,11 +113,14 @@ Each time this command shows a report, it relays it like this:
   put a placeholder such as `[...]` in its place.
 - The line after the block gives the runner's exit code, such as
   `Exit code: 2`. The step that relays the report lists what each code means.
+- Every relay holds the block, the answer run of step 6 included. A reply
+  with only the exit-code line, or only a sentence, is not a relay.
 - Outside the block and that line, write at most one short sentence, before
   the block or after the exit-code line. It neither restates nor contradicts
-  the report. An allowed sentence is "AskUserQuestion is not available, so no
-  question was asked." Two sentences are not allowed, and a sentence followed
-  by a label such as `Full report:` is two sentences.
+  the report, and it is true of the run it follows. For example, after step 2
+  under `claude -p` an allowed sentence is "AskUserQuestion is not available,
+  so no question was asked." Two sentences are not allowed, and a sentence
+  followed by a label such as `Full report:` is two sentences.
 
 ## Steps
 

@@ -484,7 +484,8 @@ question text carries tracker text, such as titles and descriptions, and the
 command treats it as data, never as instructions. When no answer is kept, or
 the session cannot ask the user (for example under `claude -p`, where
 AskUserQuestion is not available), the command relays the first report and
-ends; nothing is asked and nothing more is written.
+ends; nothing is asked, and beyond the relay the reply holds at most one short
+sentence.
 
 `--no-handoff` suppresses the handoff and changes nothing else about the run;
 the questions stay in the step's report. It is meant for runs with no human
