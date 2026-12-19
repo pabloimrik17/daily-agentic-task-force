@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -355,6 +355,18 @@ describe("readTaskCounts", () => {
 
     it("A directory named tasks.md is not a tasks.md: the count is unreadable, not 0 of 0", async () => {
         write("openspec/changes/add-export/tasks.md/inner.md", "- [ ] 1.1 Hidden task\n");
+        commit("propose");
+        push();
+
+        const read = await readTaskCounts(git, lookup(), "openspec/changes/add-export");
+
+        expect(read.ok).toBe(false);
+        expect(!read.ok && read.error).toContain("openspec/changes/add-export/tasks.md");
+    });
+
+    it("A symlinked tasks.md gives the advice an unknown task count", async () => {
+        write("openspec/changes/add-export/actual.md", "- [ ] 1.1 Real task\n");
+        symlinkSync("actual.md", join(clone, "openspec/changes/add-export/tasks.md"));
         commit("propose");
         push();
 

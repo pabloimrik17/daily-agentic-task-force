@@ -182,9 +182,9 @@ async function readTasks(
 }
 
 // The task counts of the change directory `dir` as it is on `ref`. A change without a tasks.md
-// is a failed read, not 0 of 0, and so is a tasks.md that is not a file (a directory has no text to
-// count): the advice reports its task count as unknown, where the readers below treat the missing
-// file as no unchecked task.
+// is a failed read, not 0 of 0, and so is a tasks.md that is not a regular file (a directory has no
+// text to count, a symlink's text is its target's name): the advice reports its task count as
+// unknown, where the readers below treat the missing file as no unchecked task.
 export async function readTaskCounts(
     git: Exec,
     lookup: Pick<ChangeLookup, "directory" | "ref">,
@@ -199,11 +199,12 @@ export async function readTaskCounts(
         "--",
         `${dir}/tasks.md`,
     ]);
-    const type = entry.ok ? entry.stdout.trim().split(/\s+/)[1] : undefined;
-    if (type !== undefined && type !== "blob") {
+    const [mode, type] = entry.ok ? entry.stdout.trim().split(/\s+/) : [];
+    const kind = mode === "120000" ? "symlink" : type;
+    if (kind !== undefined && (kind !== "blob" || !["100644", "100755"].includes(mode ?? ""))) {
         return {
             ok: false,
-            error: `reading ${dir}/tasks.md on ${lookup.ref}: it is a ${type}, not a file`,
+            error: `reading ${dir}/tasks.md on ${lookup.ref}: it is a ${kind}, not a file`,
             unreadable: true,
         };
     }
