@@ -1519,6 +1519,46 @@ describe("launch: session advice", () => {
         expect(advice.calls[0]?.input).toContain('"total": 3');
         expect(advice.calls[0]?.input).toContain('"unchecked": 2');
     });
+
+    it("Verify inputs: the diff measured against the default branch's merge base reaches the judgement and the record", async () => {
+        vi.spyOn(readyToMergeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+        vi.spyOn(readyToMergeStage, "prompt").mockReturnValue("THE PROMPT");
+        const advice = advising();
+        const merging = workTask("linear", "DOT-109", ["personal", "AFK", "ready-to-merge"]);
+        const { ctx, readers } = setup({
+            tasks: [merging],
+            args: { stage: "ready-to-merge" },
+            advice,
+        });
+        readers.pullRequests = {
+            defaultBranch: ok("trunk"),
+        } as Partial<PullRequests> as PullRequests;
+        const git: string[][] = [];
+        readers.git = (args) => {
+            git.push(args);
+            return Promise.resolve({
+                ok: true,
+                stdout: args.includes("merge-base") ? "abc123\n" : "5\t2\tsrc/a.ts\0",
+            });
+        };
+        ctx.io.git = readers.git;
+
+        await launchStep.run(ctx);
+
+        const repository = join(root, "dotfiles");
+        const branch = "feature/DOT-109-task-dot-109";
+        expect(git).toEqual([
+            ["-C", repository, "merge-base", "origin/trunk", branch],
+            ["-C", repository, "diff", "--numstat", "-z", "-M", "abc123", branch, "--"],
+        ]);
+        expect(advice.calls[0]?.input).toContain('"lines": 7');
+        expect(advice.calls[0]?.input).toContain('"files": 1');
+        expect((await readAttempt("linear:DOT-109:ready-to-merge:1")).advice?.inputs).toEqual({
+            tasks: null,
+            diff: { lines: 7, files: 1 },
+            errors: [],
+        });
+    });
 });
 
 describe("launch: session creation arguments", () => {
