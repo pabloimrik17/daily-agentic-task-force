@@ -36,13 +36,21 @@ const unused = (): never => {
 };
 const refused = () => Promise.resolve({ ok: false as const, error: "unused" });
 
-// One host listed, and the update checks off, so no test reaches `claude`.
-function configFile(): string {
+// One host listed unless the test says otherwise, and the update checks off, so no test reaches
+// `claude`. "absent" leaves the `hosts` block out of the file; "unreadable" writes no JSON at all.
+type Hosts = AutonomousConfig["hosts"] | "absent" | "unreadable";
+
+function configFile(hosts: Hosts): string {
     const base = config();
     const path = join(temp(), "config.json");
-    const settings: AutonomousConfig = {
-        ...base,
-        hosts: [{ label: "studio" }],
+    if (hosts === "unreadable") {
+        writeFileSync(path, "{ not json");
+        return path;
+    }
+    const { hosts: _listed, ...rest } = base;
+    const settings = {
+        ...rest,
+        ...(hosts === "absent" ? {} : { hosts }),
         workspace: { root: temp() },
         runner: { ...base.runner, updateCheckMinutes: 0 },
     };
@@ -64,10 +72,11 @@ const reconcile: Step = {
 };
 
 // Every host call answers unreachable, so the host runner is the only setting it needs.
-async function loopDeps(stateDir: string) {
+async function loopDeps(stateDir: string, hosts: Hosts = [{ label: "studio" }]) {
     const home = temp();
     await writeCopy(home, "2.7.0");
     const calls: string[] = [];
+    const claudeCalls: string[][] = [];
     const contract: HostContract = {
         run: (label, argv) => {
             calls.push(`${label}: ${argv.join(" ")}`);
@@ -80,7 +89,7 @@ async function loopDeps(stateDir: string) {
     const d: MainDeps = {
         now: () => NOW,
         env: {
-            AUTONOMOUS_CONFIG: configFile(),
+            AUTONOMOUS_CONFIG: configFile(hosts),
             AUTONOMOUS_STATE: stateDir,
             AUTONOMOUS_HOST_RUNNER: RUNNER,
             HOME: join(stateDir, "absent-home"),
@@ -109,12 +118,15 @@ async function loopDeps(stateDir: string) {
         },
         stopSignal: () => controller.signal,
         signalLoop: () => {},
-        claude: refused,
+        claude: (argv) => {
+            claudeCalls.push([...argv]);
+            return refused();
+        },
         copyDir: copyPath(home, "2.7.0"),
         hostContract: contract,
         steps: [reconcile],
     };
-    return { d, calls };
+    return { d, calls, claudeCalls };
 }
 
 const notices = (dir: string) =>
@@ -142,5 +154,29 @@ describe("--loop --apply with a host listed", () => {
         const dir = taskLoopDir(stateDir, { source: "linear", id: "DOT-120" });
         expect(notices(dir)[0]).toMatch(/ ▷ loop started · first iteration running$/);
         expect(notices(dir).some((line) => line.includes("⌂"))).toBe(false);
+    });
+});
+
+describe("--loop --apply with no host listed", () => {
+    it.each([
+        ["no hosts block", "absent" as const],
+        ["hosts: []", [] as const],
+    ])("behaves as a loop without hosts with %s", async (_name, hosts) => {
+        const stateDir = temp();
+        const { d, calls, claudeCalls } = await loopDeps(stateDir, hosts);
+        expect(await main(["--loop", "--apply"], d)).toBe(0);
+        expect(calls).toEqual([]);
+        expect(claudeCalls).toEqual([]);
+        expect(notices(stateDir)[0]).toMatch(/ ▷ loop started · first iteration running$/);
+        expect(notices(stateDir).some((line) => line.includes("⌂"))).toBe(false);
+    });
+
+    it("lists none when the configuration does not load", async () => {
+        const stateDir = temp();
+        const { d, calls } = await loopDeps(stateDir, "unreadable");
+        await main(["--loop", "--apply"], d);
+        expect(calls).toEqual([]);
+        expect(notices(stateDir)[0]).toMatch(/ ▷ loop started · first iteration running$/);
+        expect(notices(stateDir).some((line) => line.includes("⌂"))).toBe(false);
     });
 });
