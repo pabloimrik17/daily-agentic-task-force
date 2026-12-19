@@ -1453,6 +1453,13 @@ describe("launch: session advice", () => {
         });
         expect(specs[0]?.args).toEqual(["--model", "opus", "--effort", "high"]);
         expect((await readAttempt(GRILL)).agentArgs).toEqual(specs[0]?.args);
+        expect((await readAttempt(GRILL)).advice).toMatchObject({
+            model: "opus",
+            effort: "high",
+            origin: "fallback",
+            reason: null,
+            error: "claude: spawn EACCES",
+        });
     });
 
     it("an inputs read that throws falls back without asking the judgement, and the launch goes on", async () => {
@@ -1478,6 +1485,11 @@ describe("launch: session advice", () => {
         expect(await launchStep.run(ctx)).toMatchObject({ outcome: "advance" });
         expect(advice.calls).toEqual([]);
         expect(specs[0]?.args).toEqual(["--model", "opus", "--effort", "high"]);
+        expect((await readAttempt("linear:DOT-109:implement:1")).advice).toMatchObject({
+            origin: "fallback",
+            reason: null,
+            error: "git: not found",
+        });
     });
 
     it("Implement inputs: the judgement is given the change's task counts, read on the branch", async () => {
