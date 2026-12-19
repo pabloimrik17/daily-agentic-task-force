@@ -1799,6 +1799,16 @@ describe("label triage: the pull of a run that hands off questions", () => {
         expect(result.questions).toEqual([]);
     });
 
+    it("a failed pull keeps its skip reason when a source then fails to list", async () => {
+        const { result } = await runWith({ apply: true }, failedPull, {
+            listings: { beads: markedBoth.beads, github: "github is down" },
+        });
+        expect(result.outcome).toBe("not-evaluable");
+        expect(result.reasons).toContain(
+            "beads questions skipped: the pull failed: bd dolt pull: exit 1: unreachable",
+        );
+    });
+
     it("Loop iteration: with --no-handoff no sync call is made and the record is kept", async () => {
         const { result, calls } = await runWith({ apply: true, noHandoff: true }, {});
         expect(syncCalls(calls)).toEqual([]);

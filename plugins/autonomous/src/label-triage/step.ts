@@ -103,7 +103,11 @@ export const labelTriageStep: Step<LabelTriageData> = {
 
         const read = await readDetections(config, trackers);
         if (!read.ok) {
-            return result("not-evaluable", [read.error], EMPTY);
+            return result(
+                "not-evaluable",
+                skipBeadsQuestions(skippedBeads, [], [read.error]).reasons,
+                EMPTY,
+            );
         }
         const detections = read.value;
 
