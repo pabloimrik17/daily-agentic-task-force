@@ -34,8 +34,8 @@ Paths are relative to `plugins/autonomous/` unless they start with `openspec/`. 
 
 ## 6. Integration
 
-- [ ] 6.1 Run `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run typecheck` and `bun run test` from the repository root, and verify that all pass.
-- [ ] 6.2 Walk through the 9 acceptance criteria of linear:DOT-263 with two copies of a throwaway tracker (shared file remote, `AUTONOMOUS_STATE` and the Beads directory pointed at scratch paths): run the questions mode, answer mode and the triage push by hand on each copy. Record each criterion's result in `openspec/changes/sync-beads-around-triage-phase/evidence/acceptance.md`.
+- [x] 6.1 Run `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run typecheck` and `bun run test` from the repository root, and verify that all pass.
+- [x] 6.2 Walk through the 9 acceptance criteria of linear:DOT-263 with two copies of a throwaway tracker (shared file remote, `AUTONOMOUS_STATE` and the Beads directory pointed at scratch paths): run the questions mode, answer mode and the triage push by hand on each copy. Record each criterion's result in `openspec/changes/sync-beads-around-triage-phase/evidence/acceptance.md`.
 
 ## Workflow follow-up
 
