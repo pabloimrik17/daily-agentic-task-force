@@ -2,7 +2,7 @@
 
 ## 1. Before any code
 
-- [ ] 1.1 Rebase on `main`. If pull request #207 has merged, check that this change's wording matches its glossary terms (Host, Host inventory, Dispatch) and ADR 0018; copy every MODIFIED block of this change again from the main specs as they then stand. Verify with `openspec validate add-host-inventory --strict`, and `bun run test`, `bun run typecheck` and `bun run lint:fallow` passing before any code change.
+- [x] 1.1 Rebase on `main`. If pull request #207 has merged, check that this change's wording matches its glossary terms (Host, Host inventory, Dispatch) and ADR 0018; copy every MODIFIED block of this change again from the main specs as they then stand. Verify with `openspec validate add-host-inventory --strict`, and `bun run test`, `bun run typecheck` and `bun run lint:fallow` passing before any code change.
 
 - [ ] 1.2 Repeat the design's Rex spike against one real host, with the person: `rex -S <label>` creating the windowless session and a detached block, the command's output and exit code written to files and copied back with `rex -S <label> cp`, the files removed, and the Rex app on that host checked for any visible block or session. Record the result in design.md D1 (no host label or machine detail) and adjust D1 if a step does not hold.
 
