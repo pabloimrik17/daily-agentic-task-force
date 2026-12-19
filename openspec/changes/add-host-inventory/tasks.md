@@ -12,7 +12,7 @@
 
 ## 3. The host contract
 
-- [ ] 3.1 Add `hosts/contract.ts` (the `HostContract` interface: `run`, `copyTo`, `copyFrom`, each with a limit) and `hosts/rex.ts`, its Rex implementation: the windowless `autonomous-hosts` session found or created, a detached shell block whose output and exit code go to files, `rex wait --for` only to block, `rex cp` back, removal of the files and closing of the block, Rex connection failures reported as unreachable (design D1). Verify with `rex.test.ts` on a fake exec that records every `rex` argv: one test per scenario of the host-contract requirements, including that no argv places a block in a window (`rex run`, `split`, `window new`, `session.move_block` never appear), that the block is closed after a time limit, that `-s <session>` is passed to `wait`, and that a block gone before `wait` still returns the exit code from its file.
+- [x] 3.1 Add `hosts/contract.ts` (the `HostContract` interface: `run`, `copyTo`, `copyFrom`, each with a limit) and `hosts/rex.ts`, its Rex implementation: the windowless `autonomous-hosts` session found or created, a detached shell block whose output and exit code go to files, `rex wait --for` only to block, `rex cp` back, removal of the files and closing of the block, Rex connection failures reported as unreachable (design D1). Verify with `rex.test.ts` on a fake exec that records every `rex` argv: one test per scenario of the host-contract requirements, including that no argv places a block in a window (`rex run`, `split`, `window new`, `session.move_block` never appear), that the block is closed after a time limit, that `-s <session>` is passed to `wait`, and that a block gone before `wait` still returns the exit code from its file.
 
 ## 4. The host status mode
 
