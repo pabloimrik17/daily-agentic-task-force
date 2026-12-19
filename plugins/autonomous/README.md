@@ -5487,7 +5487,9 @@ configuration keys and the 60 s limit are described under
 [Configuration](#configuration) and the time limits above.
 
 Every stage is advised except `test`, which keeps its fixed arguments, and a
-session whose tool is `codex`, which gets no flags and no advice. The judgement
+session whose tool is `codex`, which gets no advice. A `codex` session gets no
+flags unless its stage has fixed arguments: `test` keeps
+`-c model_reasoning_effort=low` for `codex` too. The judgement
 receives the stage and what its session does, the task's title, description and
 labels, and two figures:
 
@@ -5515,8 +5517,8 @@ The report shows it in the `session` field:
 --model opus --effort high (disabled)
 ```
 
-A stage with fixed arguments shows them alone, and a `codex` session shows `no
-flags`. In the dry run a line `session <arguments> from the advice (<origin>)`
+A stage with fixed arguments shows them alone, and a `codex` session whose
+stage has none shows `no flags`. In the dry run a line `session <arguments> from the advice (<origin>)`
 follows the name's. The JSON report carries `advice` (`model`, `effort`,
 `origin`, `reason`, `error`; `null` when there is none) and `agentArgs`. The
 step's tier is `llm` when the title or the advice came from the judgement.
