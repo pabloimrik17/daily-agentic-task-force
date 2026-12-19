@@ -45,5 +45,5 @@
 
 ## 6. Integration
 
-- [x] 6.1 Run `/autonomous:run --task <a task in implement>` without `--apply` against the real configuration. Check that the report shows the pair, `advised` and a reason, and that the step's tier is `llm`. Rerun with `advice.enabled: false` and check that it shows the default with `disabled`. Verify: both reports are captured in the logbook entry.
+- [x] 6.1 Run `/autonomous:run` without `--apply` against the real configuration, on a task it can launch (a task in `implement` when one is not `taken`; see design I9). Check that the report shows the pair, `advised` and a reason, and that the step's tier is `llm`. Rerun with `advice.enabled: false` and check that it shows the default with `disabled`. Verify: both reports are captured in the logbook entry.
 - [x] 6.2 Run every check: `bun run lint:oxfmt`, `lint:eslint`, `lint:markdownlint`, `lint:knip`, `lint:fallow`, `lint:marketplace`, `typecheck` and `test`. Verify: all pass.

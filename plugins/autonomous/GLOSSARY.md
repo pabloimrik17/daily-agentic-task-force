@@ -555,7 +555,7 @@ _Avoid_: subagent, worker
 
 **Stage contract**:
 What a stage declares: its id, its emoji, its prerequisites, its prompt for a
-task, its agent arguments and its completion check against the task's tracker,
+task, either its fixed agent arguments or that its Claude session is advised, and its completion check against the task's tracker,
 and, optionally, a check for a round that ended without a transition and a
 check for a deferred merge. A stage that declares no check of an ended round
 never accepts the result marker's outcome `round-ended`, and one that declares

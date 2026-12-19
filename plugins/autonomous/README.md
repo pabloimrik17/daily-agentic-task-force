@@ -5139,8 +5139,8 @@ Only the `record.json` at the top of an attempt's directory is its record. A
 session's working files there may hold anything, record files included, and the
 runner ignores them.
 
-The record holds the `agentArgs` the attempt's stage declared when it was
-launched, for instance `["--model", "opus", "--effort", "high"]`, so a later
+The record holds the `agentArgs` the launch settled for the attempt's session,
+whether the stage's fixed arguments or its advice's pair, for instance `["--model", "opus", "--effort", "high"]`, so a later
 change to the stage does not change what the attempt reports. A record written
 before the field existed has none: it still parses and reads `agentArgs` as
 `null`, which means not recorded. The schema id stays `autonomous.attempt.v1`.
@@ -5708,8 +5708,9 @@ entry on it (see [Pull-request mode](#pull-request-mode) and
 Selected `grill-me` units launch like those of any registered stage, and
 `--task <source>:<id> --stage grill-me` supplies one by hand (see
 [The supplied task](#the-supplied-task)). The session is titled
-`auto 🔥 <name> (<task id>)` and runs with `--model opus --effort high`. The
-model and the effort are fixed for every task.
+`auto 🔥 <name> (<task id>)` and runs with the model and the effort of its session
+advice, `opus` and `high` by default (see
+[The `launch` step](#the-launch-step)).
 
 ### Prerequisites
 
@@ -5977,8 +5978,7 @@ in the stage summary and still writes one proposal.
 Selected `proposal` units launch like those of any registered stage, and
 `--task <source>:<id> --stage proposal` supplies one by hand (see
 [The supplied task](#the-supplied-task)). The session is titled
-`auto 📝 <name> (<task id>)` and runs with `--model opus --effort high`, fixed
-for every task.
+`auto 📝 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default.
 
 ### Proposal prerequisites
 
@@ -6230,8 +6230,7 @@ Selected `implement` units launch like those of any registered stage, and
 [The supplied task](#the-supplied-task)). The `select` step prefers an
 `implement` candidate over every `proposal` and `grill-me` one, and any
 `verify` candidate over it (see [The `select` step](#the-select-step)), and an attempt takes a work slot in the
-loop. The session is titled `auto 🛠️ <name> (<task id>)` and runs with
-`--model opus --effort high`, fixed for every task.
+loop. The session is titled `auto 🛠️ <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default.
 
 ### Implementation prerequisites
 
@@ -6524,8 +6523,7 @@ Selected `verify` units launch like those of any registered stage, and
 [The supplied task](#the-supplied-task)). The `select` step prefers a `verify`
 candidate over every other stage's (see [The `select` step](#the-select-step)),
 and an attempt takes a work slot in the loop. The session is titled
-`auto 🔍 <name> (<task id>)` and runs with `--model opus --effort high`, fixed
-for every task.
+`auto 🔍 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default.
 
 ### Verification prerequisites
 
@@ -6858,8 +6856,7 @@ Selected `code-review` units launch like those of any registered stage, and
 [The supplied task](#the-supplied-task)). The `select` step prefers a
 `code-review` candidate over every other stage's (see
 [The `select` step](#the-select-step)), and an attempt takes a work slot in the
-loop. The session is titled `auto 🧐 <name> (<task id>)` and runs with
-`--model opus --effort high`, fixed for every task.
+loop. The session is titled `auto 🧐 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default.
 
 ### Code review prerequisites
 
@@ -7179,8 +7176,7 @@ Selected `qa` units launch like those of any registered stage, and
 [The supplied task](#the-supplied-task)). The `select` step ranks `qa` between
 `code-review` and `external-review` (see [The `select` step](#the-select-step)),
 and an attempt takes a work slot in the loop. The session is titled
-`auto 🧪 <name> (<task id>)` and runs with `--model opus --effort high`, fixed
-for every task. The orchestrator chooses each teammate's model.
+`auto 🧪 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default. The orchestrator chooses each teammate's model.
 
 ### QA prerequisites
 
@@ -7566,8 +7562,7 @@ wait of selection; the stage's prerequisites then run the same settled check and
 fail with the same reason (see [The supplied task](#the-supplied-task)). The
 `select` step prefers an `external-review` candidate over every other stage's
 (see [The `select` step](#the-select-step)), and an attempt takes a work slot in
-the loop. The session is titled `auto 🤖 <name> (<task id>)` and runs with
-`--model opus --effort high`, fixed for every task.
+the loop. The session is titled `auto 🤖 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default.
 
 ### External review prerequisites
 
@@ -7926,8 +7921,7 @@ Selected `wrap-up` units launch like those of any registered stage, and
 of selection (see [The supplied task](#the-supplied-task)). The `select` step
 prefers a `wrap-up` candidate over every earlier stage's and after none (see
 [The `select` step](#the-select-step)), and an attempt takes a work slot in the
-loop. The session is titled `auto 🎁 <name> (<task id>)` and runs with
-`--model opus --effort high`, fixed for every task. `wrap-up` reads
+loop. The session is titled `auto 🎁 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default. `wrap-up` reads
 `review.external` and has no configuration block of its own.
 
 ### Wrap-up prerequisites
@@ -8313,7 +8307,8 @@ Selected `ready-to-merge` units launch like those of any registered stage, and
 [The `select` step](#the-select-step)), and an attempt takes a merge slot in the
 loop, not a work slot (see [Slots and the `capacity` step](#slots-and-the-capacity-step)).
 The session is titled `auto 🚢 <name> (<task id>)` and runs with
-`--model sonnet --effort low` for `claude` and with no flags for `codex`.
+the model and the effort of its session advice, `sonnet` and `low` by default,
+for `claude` and with no flags for `codex`.
 
 ### Ready to merge prerequisites
 
