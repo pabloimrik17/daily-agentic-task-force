@@ -124,6 +124,7 @@ function deps(stateDir: string, overrides: Partial<MainDeps> = {}) {
         sessions: unexpected("sessions"),
         workspace: unexpected("workspace"),
         naming: failing,
+        advice: failing,
         // Launch builds the stage's readers before its prerequisites, so these are inert.
         pullRequests: () => inertPullRequests,
         context: () => ({ beads: inertContext, github: inertContext, linear: inertContext }),

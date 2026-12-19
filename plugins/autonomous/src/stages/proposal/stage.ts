@@ -14,7 +14,7 @@ import {
     openspecChecks,
     openspecRepository,
 } from "../openspec-stage.ts";
-import { opusHighArgs, type Stage } from "../stage.ts";
+import type { Stage } from "../stage.ts";
 import { proposalPrompt, WORKFLOW_KEY } from "./prompt.ts";
 
 const lastDefinition: Check = (env, read) =>
@@ -51,7 +51,6 @@ export const proposalStage: Stage = {
     emoji: "📝",
     prerequisites: checkAll(CHECKS),
     repositoryPrerequisites: openspecRepository,
-    agentArgs: opusHighArgs,
     prompt: proposalPrompt,
     completed,
 };

@@ -21,8 +21,8 @@
 
 ## 4. Launch, record and report (design D1, D2, D7, D8)
 
-- [ ] 4.1 Make `Stage.agentArgs` optional. Remove `opusHighArgs` and ready-to-merge's `AGENT_ARGS`; `test` keeps its fixed arguments. Update `stages.test.ts` and each stage's test that asserts its arguments. Verify: `bun run typecheck` and the stage tests pass.
-- [ ] 4.2 In `launch.ts`, run the advice in `plan()` concurrently with naming, only for an advised stage's `claude` session. Carry `advice` and `agentArgs` in `Plan`, write them in `begin()`, and have `createSession()` pass `record.agentArgs`. Test:
+- [x] 4.1 Make `Stage.agentArgs` optional. Remove `opusHighArgs` and ready-to-merge's `AGENT_ARGS`; `test` keeps its fixed arguments. Update `stages.test.ts` and each stage's test that asserts its arguments. Verify: `bun run typecheck` and the stage tests pass.
+- [x] 4.2 In `launch.ts`, run the advice in `plan()` concurrently with naming, only for an advised stage's `claude` session. Carry `advice` and `agentArgs` in `Plan`, write them in `begin()`, and have `createSession()` pass `record.agentArgs`. Test:
     - one `claude -p` advice call per launch;
     - the record and the session get the same pair;
     - no call when pinned, when disabled, at `test`, or for `codex`;

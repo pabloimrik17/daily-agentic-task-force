@@ -203,11 +203,10 @@ const autonomyTitle = (autonomy: "AFK" | "HITL") =>
     autonomy === "AFK" ? "Working without a human \\(AFK\\)" : "Working with the human \\(HITL\\)";
 
 describe("The verification stage", () => {
-    it("has its id and emoji, and passes opus at high effort to claude for every task", () => {
+    it("has its id and emoji, and declares no fixed arguments: its claude session is advised", () => {
         expect(verifyStage.id).toBe("verify");
         expect(verifyStage.emoji).toBe("🔍");
-        expect(verifyStage.agentArgs("claude")).toEqual(["--model", "opus", "--effort", "high"]);
-        expect(verifyStage.agentArgs("codex")).toEqual([]);
+        expect("agentArgs" in verifyStage).toBe(false);
     });
 
     it("Supplied task: --stage verify is accepted as a registered stage", () => {

@@ -267,6 +267,7 @@ export function fakePullRequests(
         checkSuites: (sha) => answer(`pr checkSuites ${sha}`, { ok: true, value: [] }),
         threads: (number) => answer(`pr threads ${number}`, failed("threads", facts.threads ?? [])),
         reviews: (number) => answer(`pr reviews ${number}`, failed("reviews", facts.reviews ?? [])),
+        defaultBranch: () => answer("pr defaultBranch", { ok: true, value: "main" }),
     };
     return () => port as PullRequests;
 }

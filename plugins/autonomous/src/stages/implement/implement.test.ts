@@ -320,11 +320,10 @@ function inOrder(text: string, needles: readonly string[]): boolean {
 }
 
 describe("The implementation stage", () => {
-    it("has its id and emoji, and passes opus at high effort to claude for every task", () => {
+    it("has its id and emoji, and declares no fixed arguments: its claude session is advised", () => {
         expect(implementStage.id).toBe("implement");
         expect(implementStage.emoji).toBe("🛠️");
-        expect(implementStage.agentArgs("claude")).toEqual(["--model", "opus", "--effort", "high"]);
-        expect(implementStage.agentArgs("codex")).toEqual([]);
+        expect("agentArgs" in implementStage).toBe(false);
     });
 
     it("Supplied task: --stage implement is accepted as a registered stage", () => {
@@ -411,6 +410,7 @@ describe("The implementation stage", () => {
                             Promise.resolve({ ok: true, value: { path: worktree, created: true } }),
                     }),
                 naming: () => Promise.resolve({ ok: false, error: "no naming in this test" }),
+                advice: () => Promise.resolve({ ok: false, error: "no advice in this test" }),
                 context: () => ({
                     beads: read.context,
                     github: read.context,

@@ -1,5 +1,5 @@
 import { leftStage, openspecRepository } from "../openspec-stage.ts";
-import { opusHighArgs, type Stage } from "../stage.ts";
+import type { Stage } from "../stage.ts";
 import { wrapUpPrerequisites } from "./prerequisites.ts";
 import { wrapUpPrompt } from "./prompt.ts";
 
@@ -8,7 +8,6 @@ export const wrapUpStage: Stage = {
     emoji: "🎁",
     prerequisites: wrapUpPrerequisites,
     repositoryPrerequisites: openspecRepository,
-    agentArgs: opusHighArgs,
     prompt: wrapUpPrompt,
     completed: leftStage("wrap-up"),
     // A round that acted ends without a transition, so the task keeps its stage.

@@ -167,7 +167,7 @@ export interface MainDeps {
     sessions: SessionResolverFactory; // the selected manager for launch, the record's for the rest
     workspace: WorkspaceManagerFactory;
     naming: Exec;
-    advice?: Exec; // claude, bounded to the advice time limit
+    advice: Exec; // claude, bounded to the advice time limit
     pullRequests: PullRequestsFactory;
     context: ContextReaderFactory;
     openspec: Exec;
@@ -587,6 +587,7 @@ function context(
             sessions: deps.sessions,
             workspace: deps.workspace,
             naming: deps.naming,
+            advice: deps.advice,
             context: deps.context,
             pullRequests: deps.pullRequests,
             openspec: deps.openspec,

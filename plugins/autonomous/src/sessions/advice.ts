@@ -32,7 +32,7 @@ export interface AdviceInputs {
     errors: string[];
 }
 
-interface SessionAdvice {
+export interface SessionAdvice {
     model: string;
     effort: string;
     origin: AdviceOrigin;

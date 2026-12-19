@@ -242,6 +242,7 @@ export function triageContext(options: {
                 throw new Error("the triage never prepares workspaces");
             },
             naming: () => Promise.reject(new Error("the triage never names sessions")),
+            advice: () => Promise.reject(new Error("the triage never advises sessions")),
             context: () => {
                 throw new Error("the triage never reads context");
             },

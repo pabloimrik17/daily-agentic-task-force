@@ -13,11 +13,19 @@ import { inTaskLoop } from "../loop/task-loops.ts";
 import { labelledThisRun, selectCandidates } from "../select/candidates.ts";
 import { slots, stageWaitChecks } from "../select/step.ts";
 import type { Excluded, Exclusion, SelectData, WorkReader, WorkTask } from "../select/types.ts";
+import {
+    type AdviceInputs,
+    adviseSession,
+    isAdvisedStage,
+    type SessionAdvice,
+} from "../sessions/advice.ts";
+import { readAdviceInputs } from "../sessions/advice-inputs.ts";
 import type { SessionManager } from "../sessions/manager.ts";
 import type { SessionManagerName } from "../sessions/names.ts";
 import { type Naming, nameSession } from "../sessions/naming.ts";
 import { selectedManager } from "../sessions/registry.ts";
 import type { StageLabel } from "../label-contract/contract.ts";
+import { CHANGE_KEY } from "../stages/openspec-stage.ts";
 import { STAGES } from "../stages/registry.ts";
 import {
     isStageId,
@@ -134,7 +142,12 @@ interface Plan {
     manager: SessionManagerName;
     group: string;
     sessions: SessionManager;
+    advice: PlannedAdvice | null; // null for a stage with fixed arguments, or a codex session
+    agentArgs: string[]; // what the record keeps and the session is created with
 }
+
+// The advice and what its judgement was given (design D7).
+type PlannedAdvice = SessionAdvice & { inputs: AdviceInputs };
 
 function tierOf(data: LaunchData): StepResult["tier"] {
     return data.title?.source === "llm" ? "llm" : "code";
@@ -209,10 +222,65 @@ async function plan(
         return placed;
     }
     const { task, stage, records } = checked.value;
-    const naming = await nameSession(ctx.io.naming, config.naming, task, stage);
     const branch = branchOf(records, task);
+    // Design D1: the advice runs beside the naming, so a launch waits for the slower of the two.
+    const [naming, advised] = await Promise.all([
+        nameSession(ctx.io.naming, config.naming, task, stage),
+        adviceFor(ctx, config, { ...checked.value, branch }),
+    ]);
     Object.assign(data, { branch, title: titleOf(naming) });
-    return pass({ ...checked.value, ...placed.value, branch, naming });
+    return pass({ ...checked.value, ...placed.value, ...advised, branch, naming });
+}
+
+const NO_INPUTS: AdviceInputs = { tasks: null, diff: null, errors: [] };
+
+// Design D2 and D4: a stage's fixed arguments win; otherwise a `claude` session is advised and a
+// `codex` one gets no flags.
+async function adviceFor(
+    ctx: RunContext,
+    config: AutonomousConfig,
+    planned: Pick<Plan, "task" | "stage" | "context" | "repository" | "branch">,
+): Promise<Pick<Plan, "advice" | "agentArgs">> {
+    const { task, stage, context, repository, branch } = planned;
+    const tool = config.sessions.tool;
+    if (stage.agentArgs !== undefined) {
+        return { advice: null, agentArgs: stage.agentArgs(tool) };
+    }
+    if (tool !== "claude" || !isAdvisedStage(stage.id)) {
+        return { advice: null, agentArgs: [] };
+    }
+    // Neither a disabled nor a pinned advice asks the judgement, so neither measures its inputs.
+    const { model, effort, pin } = config.advice.stages[stage.id];
+    const settled = !config.advice.enabled || pin;
+    let inputs = NO_INPUTS;
+    try {
+        if (!settled) {
+            inputs = await readAdviceInputs({
+                stage: stage.id,
+                repository: repository.path,
+                branch,
+                change: context[CHANGE_KEY] ?? null,
+                defaultBranch: () => ctx.io.pullRequests(repository.path).defaultBranch(),
+                git: ctx.io.git,
+            });
+        }
+        const { advice, agentArgs } = await adviseSession({
+            stage: stage.id,
+            task,
+            config: config.advice,
+            inputs,
+            exec: ctx.io.advice,
+        });
+        return { advice: { ...advice, inputs }, agentArgs };
+    } catch (error) {
+        // The advice never blocks a launch: a read or a call that throws falls back as a failed
+        // judgement does.
+        const advice = { model, effort, origin: "fallback" as const, reason: null };
+        return {
+            advice: { ...advice, error: messageOf(error), inputs },
+            agentArgs: ["--model", model, "--effort", effort],
+        };
+    }
 }
 
 // The selected manager places the session from the repository directory's name and creates
@@ -565,7 +633,7 @@ function begin(ctx: RunContext, config: AutonomousConfig, plan: Plan, path: stri
         observed: null,
         cleanup: null,
         retained: null,
-        agentArgs: stage.agentArgs(config.sessions.tool),
+        agentArgs: plan.agentArgs,
         named: ctx.args.task !== undefined,
     };
     const tracker = ctx.io.trackers(config)[task.source];
@@ -626,7 +694,7 @@ async function createSession(launching: Launching): Promise<Result<void>> {
         attempt: record.id,
         tool: session.tool,
         binary,
-        args: plan.stage.agentArgs(session.tool),
+        args: record.agentArgs!, // set by begin()
         instruction: `Read ${promptPath(dir)} and follow it.`,
     });
     if (!created.ok) {

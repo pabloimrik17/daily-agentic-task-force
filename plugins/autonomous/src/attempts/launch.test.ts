@@ -7,9 +7,14 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import type { RunArgs } from "../args.ts";
 import type { CapacityData } from "../capacity/step.ts";
-import type { ConfigLoad } from "../config.ts";
 import type { ContextReader } from "../context/types.ts";
 import type { Exec } from "../exec.ts";
+import {
+    type AdviceConfig,
+    type AutonomousConfig,
+    type ConfigLoad,
+    shippedAdvice,
+} from "../config.ts";
 import { config, trackers } from "../label-triage/test-fixtures.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
 import type { RunContext, StepResult } from "../runner.ts";
@@ -31,6 +36,7 @@ import type { PullRequests } from "../pull-request/port.ts";
 import type { StageId, StagePrerequisites } from "../stages/stage.ts";
 import { externalReviewStage } from "../stages/external-review/stage.ts";
 import { grillMeStage } from "../stages/grill-me/stage.ts";
+import { implementStage } from "../stages/implement/stage.ts";
 import { proposalStage } from "../stages/proposal/stage.ts";
 import { readyToMergeStage } from "../stages/ready-to-merge/stage.ts";
 import { withoutImplementation } from "../stages/test-fixtures.ts";
@@ -184,6 +190,7 @@ interface Setup {
     rex?: Partial<SessionManager>;
     prepare?: WorkspaceManager["prepare"];
     naming?: Exec;
+    advice?: Exec;
     tracker?: Parameters<typeof trackers>[2];
     config?: ConfigLoad;
 }
@@ -226,7 +233,10 @@ function setup(options: Setup = {}) {
     });
     const readers = {
         context: { source: "linear", read: () => Promise.resolve({ ok: false, error: "unused" }) },
-        pullRequests: {} as PullRequests,
+        // The advice reads the default branch from `verify` on; unread, the diff is unknown.
+        pullRequests: {
+            defaultBranch: fail("no default branch here"),
+        } as Partial<PullRequests> as PullRequests,
         openspec: (() => Promise.resolve({ ok: true, stdout: "" })) as Exec,
         git: (() => Promise.resolve({ ok: true, stdout: "" })) as Exec,
     } satisfies { context: ContextReader; pullRequests: PullRequests; openspec: Exec; git: Exec };
@@ -242,6 +252,7 @@ function setup(options: Setup = {}) {
             },
             workspace: () => workspace,
             naming: options.naming ?? answering("Stage manager"),
+            advice: options.advice ?? timingOut,
             context: () => ({
                 beads: readers.context,
                 github: readers.context,
@@ -1205,13 +1216,14 @@ describe("launch: The attempt keeps its agent arguments", () => {
         vi.restoreAllMocks();
     });
 
-    it("Grill-me attempt launched: the record holds --model opus --effort high from the first write", async () => {
+    it("Grill-me attempt launched: with the advice switched off, the record holds --model opus --effort high from the first write", async () => {
         vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
         vi.spyOn(grillMeStage, "prompt").mockReturnValue("THE PROMPT");
         const grill = "linear:DOT-109:grill-me:1";
         const written: (string[] | null)[] = [];
         const { ctx } = setup({
             args: { stage: "grill-me" },
+            config: withAdvice({ enabled: false }),
             sessions: {
                 // the pending and taken writes are on disk before the session is created
                 create: async () => {
@@ -1237,7 +1249,236 @@ describe("launch: The attempt keeps its agent arguments", () => {
 
         await launchStep.run(ctx);
 
-        expect((await readAttempt()).agentArgs).toEqual(testStage.agentArgs("claude"));
+        expect((await readAttempt()).agentArgs).toEqual(["--model", "haiku", "--effort", "low"]);
+    });
+});
+
+// `claude -p` answering the advice schema, recording each call.
+function advising(
+    answer: object = { model: "fable", effort: "xhigh", reason: "A wide change." },
+): Exec & { calls: { args: string[]; input: string | undefined }[] } {
+    const calls: { args: string[]; input: string | undefined }[] = [];
+    const exec: Exec = (args, input) => {
+        calls.push({ args, input });
+        return Promise.resolve({
+            ok: true,
+            stdout: JSON.stringify({
+                type: "result",
+                subtype: "success",
+                is_error: false,
+                structured_output: answer,
+            }),
+        });
+    };
+    return Object.assign(exec, { calls });
+}
+
+function withAdvice(
+    advice: Partial<AdviceConfig>,
+    overrides: Partial<AutonomousConfig> = {},
+): ConfigLoad {
+    return {
+        ok: true,
+        path: "/c.json",
+        defaulted: [],
+        config: {
+            ...config(),
+            workspace: { root },
+            advice: { ...shippedAdvice(), ...advice },
+            ...overrides,
+        },
+    };
+}
+
+const GRILL = "linear:DOT-109:grill-me:1";
+
+describe("launch: session advice", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    function grilling(options: Setup = {}) {
+        vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+        vi.spyOn(grillMeStage, "prompt").mockReturnValue("THE PROMPT");
+        const specs: SessionSpec[] = [];
+        const set = setup({
+            args: { stage: "grill-me" },
+            sessions: {
+                create: (spec) => {
+                    specs.push(spec);
+                    return Promise.resolve({ ok: true, value: { id: SESSION, group: "Dotfiles" } });
+                },
+            },
+            ...options,
+        });
+        return { ...set, specs };
+    }
+
+    it("One call per launch: one claude -p call with the judge's pair, beside one naming call", async () => {
+        const advice = advising();
+        const naming = vi.fn(answering("Stage manager"));
+        const { ctx } = grilling({ advice, naming });
+
+        expect(await launchStep.run(ctx)).toMatchObject({ outcome: "advance" });
+
+        expect(advice.calls).toHaveLength(1);
+        expect(advice.calls[0]?.args.join(" ")).toContain("--model sonnet --effort medium");
+        expect(advice.calls[0]?.input).toContain('"stage": "grill-me"');
+        expect(naming).toHaveBeenCalledTimes(1);
+    });
+
+    it("Same pair: the record and the session get the advised pair", async () => {
+        const advice = advising();
+        const { ctx, specs } = grilling({ advice });
+
+        await launchStep.run(ctx);
+
+        const pair = ["--model", "fable", "--effort", "xhigh"];
+        expect(specs.map((spec) => spec.args)).toEqual([pair]);
+        expect((await readAttempt(GRILL)).agentArgs).toEqual(pair);
+    });
+
+    it("Pinned stage: no call, and the stage's configured pair", async () => {
+        const advice = advising();
+        const stages = shippedAdvice().stages;
+        const { ctx, specs } = grilling({
+            advice,
+            config: withAdvice({
+                stages: { ...stages, "grill-me": { model: "sonnet", effort: "max", pin: true } },
+            }),
+        });
+
+        await launchStep.run(ctx);
+
+        expect(advice.calls).toEqual([]);
+        expect(specs[0]?.args).toEqual(["--model", "sonnet", "--effort", "max"]);
+        expect((await readAttempt(GRILL)).agentArgs).toEqual(specs[0]?.args);
+    });
+
+    it("Advice switched off: no call, and the stage's default pair", async () => {
+        const advice = advising();
+        const { ctx, specs } = grilling({ advice, config: withAdvice({ enabled: false }) });
+
+        await launchStep.run(ctx);
+
+        expect(advice.calls).toEqual([]);
+        expect(specs[0]?.args).toEqual(["--model", "opus", "--effort", "high"]);
+    });
+
+    it("Test stage: no call, and --model haiku --effort low", async () => {
+        const advice = advising();
+        const { ctx } = setup({ advice });
+
+        await launchStep.run(ctx);
+
+        expect(advice.calls).toEqual([]);
+        expect((await readAttempt()).agentArgs).toEqual(["--model", "haiku", "--effort", "low"]);
+    });
+
+    it("Codex session: no call, and no flags for an advised stage", async () => {
+        const advice = advising();
+        const { ctx, specs } = grilling({
+            advice,
+            config: withAdvice(
+                {},
+                { sessions: { tool: "codex", manager: "aoe", profile: null, binary: null } },
+            ),
+        });
+
+        await launchStep.run(ctx);
+
+        expect(advice.calls).toEqual([]);
+        expect(specs[0]?.args).toEqual([]);
+        expect((await readAttempt(GRILL)).agentArgs).toEqual([]);
+    });
+
+    it("Precondition fails: the step waits and makes no call", async () => {
+        const advice = advising();
+        const { ctx } = grilling({ advice });
+        vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({
+            ok: false,
+            reason: "no definition",
+        });
+
+        expect(await launchStep.run(ctx)).toMatchObject({ outcome: "wait" });
+        expect(advice.calls).toEqual([]);
+    });
+
+    it("a fallback still launches, with the stage's default pair", async () => {
+        const advice = Object.assign(vi.fn(timingOut), {});
+        const { ctx, specs } = grilling({ advice });
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "advance",
+            data: { attempt: { state: "started" } },
+        });
+        expect(advice).toHaveBeenCalledTimes(1);
+        expect(specs[0]?.args).toEqual(["--model", "opus", "--effort", "high"]);
+    });
+
+    it("a judgement that throws falls back to the stage's default pair, and the launch goes on", async () => {
+        const advice: Exec = () => Promise.reject(new Error("claude: spawn EACCES"));
+        const { ctx, specs } = grilling({ advice });
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "advance",
+            data: { attempt: { state: "started" } },
+        });
+        expect(specs[0]?.args).toEqual(["--model", "opus", "--effort", "high"]);
+        expect((await readAttempt(GRILL)).agentArgs).toEqual(specs[0]?.args);
+    });
+
+    it("an inputs read that throws falls back without asking the judgement, and the launch goes on", async () => {
+        vi.spyOn(implementStage, "prerequisites").mockResolvedValue({
+            ok: true,
+            context: { change: "add-advice" },
+        });
+        vi.spyOn(implementStage, "prompt").mockReturnValue("THE PROMPT");
+        const advice = advising();
+        const specs: SessionSpec[] = [];
+        const { ctx } = setup({
+            args: { stage: "implement" },
+            advice,
+            sessions: {
+                create: (spec) => {
+                    specs.push(spec);
+                    return Promise.resolve({ ok: true, value: { id: SESSION, group: "Dotfiles" } });
+                },
+            },
+        });
+        ctx.io.git = () => Promise.reject(new Error("git: not found"));
+
+        expect(await launchStep.run(ctx)).toMatchObject({ outcome: "advance" });
+        expect(advice.calls).toEqual([]);
+        expect(specs[0]?.args).toEqual(["--model", "opus", "--effort", "high"]);
+    });
+
+    it("Implement inputs: the judgement is given the change's task counts, read on the branch", async () => {
+        vi.spyOn(implementStage, "prerequisites").mockResolvedValue({
+            ok: true,
+            context: { change: "add-advice" },
+        });
+        vi.spyOn(implementStage, "prompt").mockReturnValue("THE PROMPT");
+        const advice = advising();
+        const { ctx, readers } = setup({ args: { stage: "implement" }, advice });
+        const git: string[][] = [];
+        readers.git = (args) => {
+            git.push(args);
+            const shown = args.includes("show");
+            return Promise.resolve({
+                ok: true,
+                stdout: shown ? "- [x] 1.1 One\n- [ ] 1.2 Two\n- [ ] 1.3 Three\n" : "tasks.md\n",
+            });
+        };
+        ctx.io.git = readers.git;
+
+        await launchStep.run(ctx);
+
+        expect(git.map((args) => args.at(-1))).toContain(
+            "feature/DOT-109-stage-session-manager:openspec/changes/add-advice/tasks.md",
+        );
+        expect(advice.calls[0]?.input).toContain('"total": 3');
+        expect(advice.calls[0]?.input).toContain('"unchecked": 2');
     });
 });
 
@@ -1655,7 +1896,7 @@ describe("launch: the waits of a task loop", () => {
             expect(sessionCalls(sessions.calls)).toEqual([]);
         });
 
-        it("Manual run: launches at once and reads no pull request", async () => {
+        it("Manual run: launches at once and reads no pull request, only the advice's default branch", async () => {
             vi.spyOn(externalReviewStage, "prerequisites").mockResolvedValue({
                 ok: true,
                 context: {},
@@ -1671,7 +1912,8 @@ describe("launch: the waits of a task loop", () => {
                 outcome: "advance",
                 data: { stage: "external-review" },
             });
-            expect(prCalls(calls)).toEqual([]);
+            // The advice measures the diff against the default branch; no wait reads the pull request.
+            expect(prCalls(calls)).toEqual(["pr defaultBranch"]);
         });
     });
 
@@ -1818,7 +2060,8 @@ describe("launch: the waits of a task loop", () => {
                 outcome: "advance",
                 data: { stage: "ready-to-merge" },
             });
-            expect(prCalls(calls)).toEqual([]);
+            // The advice measures the diff against the default branch; no merge check reads more.
+            expect(prCalls(calls)).toEqual(["pr defaultBranch"]);
         });
     });
 
