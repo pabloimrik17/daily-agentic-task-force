@@ -5,7 +5,12 @@
 
 import type { Exec } from "../exec.ts";
 import type { HostContract } from "../hosts/contract.ts";
-import { type HostState, makeInventory, type StickyHosts } from "../hosts/inventory.ts";
+import {
+    type HostState,
+    makeInventory,
+    type StickyHosts,
+    untilStopped,
+} from "../hosts/inventory.ts";
 import { targetVersion } from "../hosts/target-version.ts";
 import { isInstalledCopy } from "../update/copy.ts";
 import { readUserInstalls } from "../update/install.ts";
@@ -87,8 +92,8 @@ export async function takeInventory(
     if (hosts === undefined || listed.length === 0 || stop.aborted) {
         return null;
     }
-    const source = await installSource(hosts, check, running);
-    if (stop.aborted) {
+    const source = await untilStopped(installSource(hosts, check, running), stop);
+    if (source === null || stop.aborted) {
         return null;
     }
     if (!source.ok) {

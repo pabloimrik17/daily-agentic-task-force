@@ -275,7 +275,7 @@ function probeHost(input: InventoryInput, label: string): Promise<Probed> {
     return withinDeadline(probe, work);
 }
 
-function untilStopped<T>(work: Promise<T>, signal: AbortSignal): Promise<T | null> {
+export function untilStopped<T>(work: Promise<T>, signal: AbortSignal): Promise<T | null> {
     let stop = () => {};
     const stopped = new Promise<null>((resolve) => {
         stop = () => resolve(null);
