@@ -100,3 +100,6 @@ The target is at least 9 of 10 and 5 of 5. The results go to `openspec/changes/a
 - The Opus model for the 5 runs is `claude-opus-5-5`, the latest Opus. The definition names only "Opus".
 - The eval runner builds regex graders as JavaScript `new RegExp(pattern, flags)`. The D7 runs confirm it.
 - The scope of "every relay in `run.md`" includes both relays of The mapping round: the first report when nothing is asked, and the state mapping run.
+- The exit-code line is any line that names "exit code" or "exited with code", in any case, within its first 20 characters, then the code. D3 asks only that it name the code.
+- A sentence written on the exit-code line itself, such as "Exit code: 2. Nothing was asked.", fails `one-sentence`: the delta puts the sentence outside the block and that line.
+- The test parses the graders' front matter by hand, single-line scalars only, because the repository has no YAML dependency. The `handoff-line` literal writes the apostrophe as `\x27`, so no runner depends on how YAML unescapes `''`.
