@@ -41,10 +41,13 @@ as printed, every line in full, however long, never shortened, retyped or
 replaced by a placeholder such as `[...]`. The line after the block gives its
 exit code: 0 advance, 2 wait, 3 not evaluable, 1 usage or runner error. Outside
 the block and that line, write at most one short sentence, which neither
-restates nor contradicts the report. A sentence followed by a label such as
-`Full report:` is two sentences. The dry iteration writes nothing and takes no lock. It runs no
-`--update-check` step; the dry iteration's report checks by itself, without
-installing, and carries the update line. Then end the command.
+restates nor contradicts the report. That sentence is the only place for an
+explanation. The exit-code line holds the exit code and its meaning, and no
+sentence; a line that introduces the block is the one sentence. A sentence
+followed by a label such as `Full report:` is two sentences. The dry iteration
+writes nothing and takes no lock. It runs no `--update-check` step; the dry
+iteration's report checks by itself, without installing, and carries the update
+line. Then end the command.
 
 ## With `--apply`
 

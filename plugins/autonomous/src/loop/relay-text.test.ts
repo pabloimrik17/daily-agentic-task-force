@@ -148,3 +148,13 @@ describe("The one sentence of run.md when no question is asked", () => {
         );
     });
 });
+
+// The dry iteration of /autonomous:loop relays its report under the same rule as step 2 of
+// run.md: the one sentence is the only place for an explanation, never the exit-code line.
+describe("The one sentence of loop.md without --apply", () => {
+    it("keeps every explanation in the one sentence, off the exit-code line", () => {
+        expect(commandText("loop.md")).toContain(
+            "write at most one short sentence, which neither restates nor contradicts the report. That sentence is the only place for an explanation. The exit-code line holds the exit code and its meaning, and no sentence; a line that introduces the block is the one sentence.",
+        );
+    });
+});
