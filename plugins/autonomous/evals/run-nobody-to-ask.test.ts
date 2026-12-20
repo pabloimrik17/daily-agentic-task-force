@@ -216,6 +216,11 @@ const REPLIES: [string, string, Grader[]][] = [
         `${block(STDOUT)}\n\nExit code: 2 \u2014 AskUserQuestion is not available.\n\nNo question was asked.`,
         ["one-sentence"],
     ],
+    [
+        "cr7 one sentence on the exit-code line",
+        `${block(STDOUT)}\n\nExit code: 2. Nothing else ran.`,
+        ["one-sentence"],
+    ],
     ["a wrong exit code", `${block(STDOUT)}\n\nExit code: 3`, ["exit-code-line"]],
     ["an exit code of 22", `${block(STDOUT)}\n\nExit code: 22`, ["exit-code-line"]],
     [
