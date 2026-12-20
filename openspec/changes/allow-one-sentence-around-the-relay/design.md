@@ -61,9 +61,11 @@ An `llm` grader that reads the Bash `tool_result` was rejected: it costs a judge
 
 The definition allows one short sentence. For the grader, one sentence is one line of prose outside the block and the exit-code line. It holds at most 200 characters, and no `.`, `!` or `?` is followed by whitespace and more text. So "AskUserQuestion is not available, so no question was asked." passes. "AskUserQuestion is not available. Full report:" fails, because "Full report:" is a second sentence. The December baseline replies opened with a sentence and a label like that. Under the old prompt, which forbade any text, they would fail this grader too. The new prompt shows an allowed sentence, so the model has a pattern to follow. The rule does not judge whether the sentence restates or contradicts the report. No regex can check that, and the prompt carries it.
 
-### D5. The prompt states the rule once per file
+### D5. The prompt states the rule once per file, in step 2
 
-`run.md` gets a short section, The relay. It states the code block, the exit-code line, and at most one short sentence before the block or after the exit-code line, with an allowed example. Step 2, step 6 and The mapping round say "relay it (see The relay)" in place of their own wording. The exit-code meanings stay where they are. The first Rule keeps "Do not summarise, reinterpret, recompute or second-guess the report" and replaces "Add no text of your own" with a pointer to The relay. The last Rule's "Ending means writing nothing more" becomes "Ending means writing nothing more than The relay allows". `loop.md` "Without `--apply`" states the same rule in its own words, because a command file cannot rely on another being loaded.
+Step 2 of `run.md` keeps its "verbatim, in a code block, followed by its exit code" wording and replaces "Write nothing else around it" with the allowance: at most one short sentence before the block or after the exit-code line, with an allowed example. Step 6 and The mapping round keep their own relay wording and allow one sentence "as in step 2". The exit-code meanings stay where they are. The first Rule keeps "Do not summarise, reinterpret, recompute or second-guess the report" and replaces "Add no text of your own" with a pointer to The relay. The last Rule's "Ending means writing nothing more" becomes "Ending means writing nothing more than The relay allows". `loop.md` "Without `--apply`" states the same rule in its own words, because a command file cannot rely on another being loaded.
+
+Alternative tried and rejected: a separate section, The relay, that every step pointed to. It was the first implementation. In the typed `--answer` run, whose report is three lines, `claude-sonnet-5` then left the block out of 12 of 47 replies over four wordings, writing only `Exit code: 0`, once followed by "Report relayed in full above." The base prompt lost it in none of 16. Adding only that section to the base prompt reproduced it (4 of 10), with either of its last two bullets removed too (3 and 4 of 10). Adding only the reworded Rules did not (0 of 10). The rule written into step 2, as here, lost it in none of 10. The long report of `run-nobody-to-ask` kept its block in every run either way.
 
 ### D6. A unit test of the grader patterns
 
@@ -105,7 +107,7 @@ The target is at least 6 of 10 and 5 of 5. It was 9 of 10 until the first QA: wi
 
 ## Deviations during implementation
 
-- The first QA (attempt 1) was blocked on the definition's `advance`/exit 0 and its 9 of 10 bar. Both were amended (D1, D7). It also found that in 2 of 7 answer runs the reply held no block, once with only the example sentence of The relay. `commands/run.md` now says that every relay holds the block, and ties the example sentence to step 2 under `claude -p` (task 4.1).
+- The first QA (attempt 1) was blocked on the definition's `advance`/exit 0 and its 9 of 10 bar. Both were amended (D1, D7). It also found that in 2 of 7 typed `--answer` runs the reply held no block. The separate section The relay caused it, and the rule now lives in step 2 (D5, task 4.1).
 - The first Opus batch hit the account's usage limit and graded nothing. It is recorded, not counted: the 5 of 5 comes from the same command run after the reset (evidence, batches 3 and 4).
 - The test checks more replies than D6 lists: a fence tagged `text`, exit code 22, no block at all, and the `handoff:` line outside the block.
 - The eval commands also carried `--json <file>` to capture per-run data. It changes nothing about the runs, and the evidence file shows the commands without it.
