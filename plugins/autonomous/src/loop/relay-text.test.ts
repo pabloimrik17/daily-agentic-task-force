@@ -78,3 +78,47 @@ describe.each(["loop.md", "loop-restart.md"])("The relay of %s writes only the n
         expect(text).not.toContain("Say nothing while no notice arrives");
     });
 });
+
+// Claude Code does not always stop a Bash call at its timeout: it may move the call to the
+// background and let it run on, so a held triage push would end beside the loop. The commands
+// therefore stop that task before they go on.
+describe.each(["loop.md", "loop-restart.md", "run.md"])(
+    "The triage push of %s at the Bash tool's timeout",
+    (name) => {
+        const text = commandText(name);
+
+        it("says its line and stops a push moved to the background before it goes on", () => {
+            expect(text).toContain(
+                "say in one line that the answers may be only on this machine, and never run it again.",
+            );
+            expect(text).toContain(
+                "if the Bash result says it was moved to the background, stop that task with the TaskStop tool, passing the ID the result gives, before you",
+            );
+        });
+
+        it("no longer assumes the Bash tool stops the push", () => {
+            expect(text).not.toMatch(
+                /stops it at the timeout[:,] say in one line that the answers/,
+            );
+        });
+    },
+);
+
+// In /autonomous:run the triage push of step 7 follows answer mode at once, and the agent wrote
+// no message between the calls: answer mode's output, and a --triage-questions report, reached
+// the person only as tool output. The command's last message, written after its last call,
+// therefore carries every output of the three runs.
+describe("The last message of run.md after the triage push", () => {
+    const text = commandText("run.md");
+
+    it("relays, in order, every output of the command's three runs", () => {
+        expect(text).toContain(
+            "Then end the command with one last message, written after its last tool call. It relays every output of this command's three runs, in the order they ran: step 1's report, answer mode's output and the triage push's output, each verbatim in its own code block followed by its exit code, whether or not an earlier message showed it.",
+        );
+        expect(text).toContain("Write nothing else in that message, and nothing after it.");
+    });
+
+    it("no longer ends with the push's output alone", () => {
+        expect(text).not.toContain("end the command, writing nothing after it.");
+    });
+});

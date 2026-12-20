@@ -4,6 +4,7 @@
 // never in the workspace.
 
 import type { Source } from "../config.ts";
+import type { AdviceInputs, SessionAdvice } from "../sessions/advice.ts";
 import type { SessionState, SessionTool } from "../sessions/manager.ts";
 import type { SessionManagerName } from "../sessions/names.ts";
 import { isStageId, type StageId } from "../stages/stage.ts";
@@ -85,7 +86,11 @@ export interface AttemptRecord {
     retained: { at: string; reason: string } | null;
     agentArgs: string[] | null; // null in records written before the field existed
     named: boolean | null; // kept in launch.json, not record.json; null for older attempts
+    advice: AttemptAdvice | null; // kept in advice.json, not record.json; null when none was made
 }
+
+// The session advice the launch settled and what its judgement was given (design D7).
+export type AttemptAdvice = SessionAdvice & { inputs: AdviceInputs };
 
 export function isTaskRecord(record: AttemptRecord, ref: TaskRef): boolean {
     return record.task.source === ref.source && record.task.id === ref.id;

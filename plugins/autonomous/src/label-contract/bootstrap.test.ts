@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
     type AutonomousConfig,
     CONFIG_SCHEMA,
+    shippedAdvice,
     shippedReview,
     type Source,
     type StageMapping,
@@ -140,6 +141,7 @@ function config(
         naming: { model: "haiku", effort: "low" },
         runner: { grills: 1, parallel: 2, merges: 2, intervalMinutes: 10, updateCheckMinutes: 60 },
         review: shippedReview(),
+        advice: shippedAdvice(),
         merge: { method: "squash", askAgainIterations: 10 },
     };
 }

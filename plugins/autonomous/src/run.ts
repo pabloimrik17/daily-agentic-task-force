@@ -48,13 +48,21 @@ import { rexHostContract } from "./hosts/rex.ts";
 import { claudeJudgement, type JudgementExec } from "./label-triage/judgement.ts";
 import {
     renderTriageQuestionsJson,
+    renderTriageQuestionsSkipped,
     renderTriageQuestionsText,
     runTriageQuestions,
     unconfiguredTriageQuestions,
 } from "./label-triage/questions-mode.ts";
 import { labelTriageStep } from "./label-triage/step.ts";
+import {
+    renderTriagePushJson,
+    renderTriagePushText,
+    runTriagePush,
+} from "./label-triage/triage-push.ts";
+import { recordUnpushedAnswers } from "./label-triage/unpushed.ts";
 import { runLog } from "./logbook/logbook.ts";
 import { renderLogJson, renderLogText, unconfiguredLog } from "./logbook/report.ts";
+import { type BeadsSyncFactory, cliBeadsSync } from "./label-triage/trackers/beads-sync.ts";
 import { cliTrackers } from "./label-triage/trackers/cli.ts";
 import type { TrackerFactory } from "./label-triage/trackers/tracker.ts";
 import { type LoopHosts, ownMarketplace } from "./loop/host-inventory.ts";
@@ -106,6 +114,7 @@ import { cliWork } from "./select/readers/cli.ts";
 import { selectStep } from "./select/step.ts";
 import type { SelectionExec, WorkReaderFactory } from "./select/types.ts";
 import type { SessionResolverFactory } from "./sessions/manager.ts";
+import { ADVICE_TIMEOUT_MS } from "./sessions/advice.ts";
 import { NAMING_TIMEOUT_MS } from "./sessions/naming.ts";
 import { sharedSessionResolver } from "./sessions/registry.ts";
 import {
@@ -164,6 +173,8 @@ export interface MainDeps {
     quota: QuotaSource;
     login: Exec;
     trackers: TrackerFactory;
+    // The Beads database sync of the triage phase; absent, nothing is pulled or pushed.
+    beadsSync?: BeadsSyncFactory;
     judgement: JudgementExec;
     chezmoi: Exec;
     work: WorkReaderFactory;
@@ -171,6 +182,7 @@ export interface MainDeps {
     sessions: SessionResolverFactory; // the selected manager for launch, the record's for the rest
     workspace: WorkspaceManagerFactory;
     naming: Exec;
+    advice: Exec; // claude, bounded to the advice time limit
     pullRequests: PullRequestsFactory;
     context: ContextReaderFactory;
     openspec: Exec;
@@ -217,6 +229,9 @@ function dispatch(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promis
     }
     if (args.triageQuestions) {
         return runTriageQuestionsMode(args, deps);
+    }
+    if (args.triagePush === true) {
+        return runTriagePushMode(args, deps);
     }
     if (args.transition !== undefined) {
         return runTransitionMode(args.transition, args, deps);
@@ -630,6 +645,7 @@ function context(
             quota: deps.quota,
             login: deps.login,
             trackers: deps.trackers,
+            beadsSync: deps.beadsSync,
             judgement: deps.judgement,
             chezmoi: deps.chezmoi,
             work: deps.work,
@@ -637,6 +653,7 @@ function context(
             sessions: deps.sessions,
             workspace: deps.workspace,
             naming: deps.naming,
+            advice: deps.advice,
             context: deps.context,
             pullRequests: deps.pullRequests,
             openspec: deps.openspec,
@@ -680,7 +697,8 @@ async function runBootstrap(args: RunArgs, deps: MainDeps): Promise<number> {
 }
 
 // Design D7: like the bootstrap it needs the configuration and the trackers; it reads no
-// attempt and writes nothing, so it takes no lock, and it asks for no quota.
+// attempt and writes no task, so it takes no lock, and it asks for no quota. It starts a triage
+// phase: it clears the record of unpushed answers and pulls Beads.
 async function runTriageQuestionsMode(args: RunArgs, deps: MainDeps): Promise<number> {
     const startedAt = deps.now();
     const load = modeConfig(args, deps, (path, error) =>
@@ -691,11 +709,46 @@ async function runTriageQuestionsMode(args: RunArgs, deps: MainDeps): Promise<nu
     }
     const { config } = load;
     const report = await runTriageQuestions(
-        { config, trackers: deps.trackers(config), task: args.task },
+        {
+            config,
+            trackers: deps.trackers(config),
+            state: resolveStateDir(deps.env),
+            beadsSync: deps.beadsSync?.(config.sources.beads),
+            task: args.task,
+        },
         startedAt,
     );
+    for (const line of renderTriageQuestionsSkipped(report)) {
+        deps.stderr(line);
+    }
     deps.stdout(args.json ? renderTriageQuestionsJson(report) : renderTriageQuestionsText(report));
     return exitCodeFor(report.outcome);
+}
+
+// Design D6: the triage push reads the record of unpushed answers first and the configuration
+// only when there is something to push; it runs no step, takes no lock and asks for no quota.
+// Beads not enabled, or no sync wired, leaves nothing to push to, as a database with no remote.
+async function runTriagePushMode(args: RunArgs, deps: MainDeps): Promise<number> {
+    const report = await runTriagePush(
+        {
+            state: resolveStateDir(deps.env),
+            beads: () => {
+                const load = loadConfig(deps.env);
+                if (!load.ok) {
+                    return { ok: false, error: load.error };
+                }
+                const { beads } = load.config.sources;
+                return {
+                    ok: true,
+                    sync: beads.enabled ? (deps.beadsSync?.(beads) ?? null) : null,
+                };
+            },
+            stderr: deps.stderr,
+        },
+        deps.now(),
+    );
+    deps.stdout(args.json ? renderTriagePushJson(report) : renderTriagePushText(report));
+    return exitCodeFor(report.outcome === "failed" ? "not-evaluable" : "advance");
 }
 
 // Handoff design D3: answer mode, like the bootstrap, needs the configuration
@@ -716,11 +769,10 @@ async function runAnswers(args: RunArgs, steps: readonly Step[], deps: MainDeps)
         pullRequests: deps.pullRequests,
         bots: config.review.external.bots,
     };
-    const handlers = [
-        ...answeringSteps(steps),
-        transitionHandler(resolveStateDir(deps.env), tools),
-    ];
+    const state = resolveStateDir(deps.env);
+    const handlers = [...answeringSteps(steps), transitionHandler(state, tools)];
     const report = await applyAnswers(handlers, args.answers, ctx, startedAt);
+    await recordUnpushedAnswers(report.answers, state, deps.now(), deps.stderr);
     deps.stdout(args.json ? renderAnswersJson(report) : renderAnswersText(report));
     return exitCodeFor(report.outcome);
 }
@@ -1000,6 +1052,10 @@ function ignoreClosedReader(error: NodeJS.ErrnoException): void {
     }
 }
 
+export function adviceExec(): Exec {
+    return execCommand("claude", ADVICE_TIMEOUT_MS);
+}
+
 function guardLoopOutput(argv: readonly string[]): void {
     const parsed = parseArgs(argv);
     if (parsed.ok && looping(parsed.args)) {
@@ -1016,6 +1072,7 @@ if (import.meta.main) {
         // Exit 1 is the answer for "no login", so its output is kept.
         login: execCommand("claude", CLI_TIMEOUT_MS, { keepOutputOnExit: true }),
         trackers: cliTrackers,
+        beadsSync: cliBeadsSync,
         judgement: claudeJudgement(execCommand("claude", PRINT_TIMEOUT_MS)),
         chezmoi: execCommand("chezmoi"),
         work: cliWork,
@@ -1023,6 +1080,7 @@ if (import.meta.main) {
         sessions: sharedSessionResolver(),
         workspace: worktrunkWorkspace,
         naming: execCommand("claude", NAMING_TIMEOUT_MS),
+        advice: adviceExec(),
         pullRequests: ghPullRequests,
         context: cliContext,
         openspec: execCommand("openspec"),

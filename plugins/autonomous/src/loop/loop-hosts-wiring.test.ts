@@ -93,6 +93,7 @@ async function loopDeps(stateDir: string, hosts: Hosts = [{ label: "studio" }]) 
         },
         quota: { read: refused },
         login: refused,
+        advice: refused,
         trackers: unused,
         judgement: refused,
         chezmoi: refused,

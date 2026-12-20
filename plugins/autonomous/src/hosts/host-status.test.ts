@@ -66,6 +66,7 @@ async function machine({ version = "3.8.0", ...ports }: Machine = {}) {
         env: { AUTONOMOUS_STATE: state(), ...ports.env },
         quota: openUsageSource(ports.quota ?? fakeExec(CAPACITY)),
         login: ports.login ?? fakeLogin(ANA),
+        advice: () => Promise.resolve({ ok: false, error: "unused" }),
         trackers: () => {
             throw new Error("a tracker was read");
         },

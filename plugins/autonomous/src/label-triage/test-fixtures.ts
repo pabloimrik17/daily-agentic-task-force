@@ -3,6 +3,7 @@ import {
     type AutonomousConfig,
     CONFIG_SCHEMA,
     type ConfigLoad,
+    shippedAdvice,
     shippedReview,
     type Source,
 } from "../config.ts";
@@ -40,6 +41,7 @@ export function config(): AutonomousConfig {
         naming: { model: "haiku", effort: "low" },
         runner: { grills: 1, parallel: 2, merges: 2, intervalMinutes: 10, updateCheckMinutes: 60 },
         review: shippedReview(),
+        advice: shippedAdvice(),
         merge: { method: "squash", askAgainIterations: 10 },
     };
 }
@@ -241,6 +243,7 @@ export function triageContext(options: {
                 throw new Error("the triage never prepares workspaces");
             },
             naming: () => Promise.reject(new Error("the triage never names sessions")),
+            advice: () => Promise.reject(new Error("the triage never advises sessions")),
             context: () => {
                 throw new Error("the triage never reads context");
             },

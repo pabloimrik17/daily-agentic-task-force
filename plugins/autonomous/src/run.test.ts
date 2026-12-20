@@ -35,6 +35,11 @@ import type { ContextReader } from "./context/types.ts";
 import { COLOURS, LABELS, STAGE_ORDER } from "./label-contract/contract.ts";
 import { grillMeStage } from "./stages/grill-me/stage.ts";
 import type { TriageQuestionsReport } from "./label-triage/questions-mode.ts";
+import type {
+    BeadsSyncFactory,
+    PullResult,
+    PushResult,
+} from "./label-triage/trackers/beads-sync.ts";
 import {
     config,
     fakeJudgement,
@@ -205,6 +210,7 @@ function deps(steps: readonly Step[] | undefined, overrides: Partial<MainDeps> =
             throw new Error("unused");
         },
         naming: () => Promise.resolve({ ok: false, error: "unused" }),
+        advice: () => Promise.resolve({ ok: false, error: "unused" }),
         // Launch builds the stage's readers before its prerequisites, so these are inert.
         pullRequests: () => inertPullRequests,
         context: () => ({ beads: inertContext, github: inertContext, linear: inertContext }),
@@ -4052,5 +4058,301 @@ describe("main --state-mapping", () => {
             answers: [],
             config: { path: join(dir, "absent.json") },
         });
+    });
+});
+
+describe("main --apply --triage-push", () => {
+    const dir = mkdtempSync(join(tmpdir(), "autonomous-triage-push-"));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+    function configAt(name: string, beadsEnabled: boolean): string {
+        const path = join(dir, name);
+        writeFileSync(
+            path,
+            JSON.stringify({
+                schema: CONFIG_SCHEMA,
+                sources: {
+                    linear: { enabled: false },
+                    beads: { enabled: beadsEnabled, directory: "/repo/.beads" },
+                    github: { enabled: false, repos: [] },
+                },
+                judgement: {
+                    model: "claude-sonnet-5",
+                    effort: "medium",
+                    threshold: 0.95,
+                    cap: 25,
+                    batch: 20,
+                },
+                selection: { model: "sonnet", effort: "high" },
+            }),
+        );
+        return path;
+    }
+    const CONFIG = configAt("config.json", true);
+
+    // The calls the fake sync saw, and the Beads directories it was built for.
+    function pushDeps(
+        answers: { remotes?: boolean; pushes?: PushResult[]; recorded?: boolean },
+        config = CONFIG,
+    ) {
+        const dirOfState = state();
+        if (answers.recorded ?? true) {
+            writeFileSync(join(dirOfState, "triage-unpushed.json"), "{}");
+        }
+        const calls: string[] = [];
+        const built: string[] = [];
+        const pushes = [...(answers.pushes ?? [])];
+        const beadsSync: BeadsSyncFactory = (beads) => {
+            built.push(beads.directory);
+            return {
+                remotes: () => {
+                    calls.push("remotes");
+                    return Promise.resolve({ ok: true, value: answers.remotes ?? true });
+                },
+                pull: () => {
+                    calls.push("pull");
+                    return Promise.resolve({ ok: true });
+                },
+                push: () => {
+                    calls.push("push");
+                    return Promise.resolve(pushes.shift() ?? { ok: true });
+                },
+            };
+        };
+        const counts = { steps: 0, quota: 0, trackers: 0 };
+        const step: Step = {
+            id: "counted",
+            run: () => {
+                counts.steps++;
+                return Promise.reject(new Error("a step ran"));
+            },
+            render: () => "",
+        };
+        const result = deps([step], {
+            env: { AUTONOMOUS_CONFIG: config, AUTONOMOUS_STATE: dirOfState },
+            quota: {
+                read: () => {
+                    counts.quota++;
+                    return Promise.resolve({ ok: false, error: "unused" });
+                },
+            },
+            trackers: () => {
+                counts.trackers++;
+                throw new Error("trackers were not expected");
+            },
+            beadsSync,
+        });
+        return { ...result, calls, built, counts, stateDir: dirOfState };
+    }
+
+    it("pushed: prints the text report, clears the record, runs no step, no quota and no tracker", async () => {
+        const { d, out, calls, built, counts, stateDir } = pushDeps({});
+        expect(await main(["--apply", "--triage-push"], d)).toBe(0);
+        expect(out[0]).toBe(
+            [`triage push — started ${NOW.toISOString()}`, "outcome: pushed", "retried: no"].join(
+                "\n",
+            ),
+        );
+        expect(calls).toEqual(["remotes", "push"]);
+        expect(built).toEqual(["/repo/.beads"]);
+        expect(counts).toEqual({ steps: 0, quota: 0, trackers: 0 });
+        expect(existsSync(join(stateDir, "triage-unpushed.json"))).toBe(false);
+        expect(existsSync(join(stateDir, "run.lock"))).toBe(false);
+    });
+
+    it("nothing to push: prints one autonomous.triage-push.v1 document with --json and makes no bd call", async () => {
+        const { d, out, calls, built } = pushDeps({ recorded: false });
+        expect(await main(["--apply", "--triage-push", "--json"], d)).toBe(0);
+        expect(JSON.parse(out[0] as string)).toEqual({
+            schema: "autonomous.triage-push.v1",
+            startedAt: NOW.toISOString(),
+            outcome: "nothing to push",
+            retried: false,
+        });
+        expect(calls).toEqual([]);
+        expect(built).toEqual([]);
+    });
+
+    it("no remote: exits 0 without a push", async () => {
+        const { d, out, calls } = pushDeps({ remotes: false });
+        expect(await main(["--apply", "--triage-push"], d)).toBe(0);
+        expect(out[0]).toContain("outcome: no remote");
+        expect(calls).toEqual(["remotes"]);
+    });
+
+    it("failed: exits 3 with the warning in the report", async () => {
+        const { d, out } = pushDeps({
+            pushes: [{ ok: false, behind: false, error: "bd dolt push: unreachable" }],
+        });
+        expect(await main(["--apply", "--triage-push", "--json"], d)).toBe(3);
+        const report = JSON.parse(out[0] as string) as { warning: string };
+        expect(report).toMatchObject({
+            outcome: "failed",
+            retried: false,
+            reason: "bd dolt push: unreachable",
+        });
+        expect(report.warning).toContain("this machine only");
+    });
+
+    it("Beads not enabled: treated as no remote, with the record cleared", async () => {
+        const { d, out, calls, built, stateDir } = pushDeps({}, configAt("beads-off.json", false));
+        expect(await main(["--apply", "--triage-push"], d)).toBe(0);
+        expect(out[0]).toContain("outcome: no remote");
+        expect(calls).toEqual([]);
+        expect(built).toEqual([]);
+        expect(existsSync(join(stateDir, "triage-unpushed.json"))).toBe(false);
+    });
+
+    it("a configuration that cannot be loaded: failed, exit 3, record cleared", async () => {
+        const { d, out, stateDir } = pushDeps({}, join(dir, "absent.json"));
+        expect(await main(["--apply", "--triage-push", "--json"], d)).toBe(3);
+        expect(JSON.parse(out[0] as string)).toMatchObject({ outcome: "failed" });
+        expect(existsSync(join(stateDir, "triage-unpushed.json"))).toBe(false);
+    });
+
+    it("without --apply: prints the usage and exits 1, touching nothing", async () => {
+        const { d, err, calls, stateDir } = pushDeps({});
+        expect(await main(["--triage-push"], d)).toBe(1);
+        expect(err[0]).toContain("--triage-push requires --apply");
+        expect(calls).toEqual([]);
+        expect(existsSync(join(stateDir, "triage-unpushed.json"))).toBe(true);
+    });
+});
+
+// The Beads sync of the triage phase reaches its consumers through `MainDeps`: the questions
+// mode builds it from the configuration, and the steps get the factory through the context.
+describe("main passes the Beads sync to the triage phase", () => {
+    const dir = mkdtempSync(join(tmpdir(), "autonomous-triage-pull-"));
+    const configPath = join(dir, "config.json");
+    writeFileSync(
+        configPath,
+        JSON.stringify({
+            schema: CONFIG_SCHEMA,
+            sources: {
+                linear: { enabled: false },
+                beads: { enabled: true, directory: "/repo/.beads" },
+                github: { enabled: false, repos: [] },
+            },
+            judgement: {
+                model: "claude-sonnet-5",
+                effort: "medium",
+                threshold: 0.95,
+                cap: 25,
+                batch: 20,
+            },
+            selection: { model: "sonnet", effort: "high" },
+        }),
+    );
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+    function syncDeps(pull: PullResult, steps?: Step[]) {
+        const calls: string[] = [];
+        const built: string[] = [];
+        const beadsSync: BeadsSyncFactory = (beads) => {
+            built.push(beads.directory);
+            return {
+                remotes: () => {
+                    calls.push("remotes");
+                    return Promise.resolve({ ok: true, value: true });
+                },
+                pull: () => {
+                    calls.push("pull");
+                    return Promise.resolve(pull);
+                },
+                push: () => {
+                    calls.push("push");
+                    return Promise.resolve({ ok: true });
+                },
+            };
+        };
+        const trackerCalls: string[] = [];
+        const result = deps(steps, {
+            env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: dir },
+            trackers: () =>
+                trackers(trackerCalls, {
+                    beads: [task("beads", "bd-1", ["triage-me", "work", "proposal"])],
+                }),
+            beadsSync,
+            ...capacity(),
+        });
+        return { ...result, calls, built, trackerCalls, beadsSync };
+    }
+
+    it("--triage-questions pulls through the sync built for the Beads directory", async () => {
+        const { d, out, calls, built } = syncDeps({ ok: true });
+        expect(await main(["--triage-questions", "--json"], d)).toBe(0);
+        expect(built).toEqual(["/repo/.beads"]);
+        expect(calls).toEqual(["remotes", "pull"]);
+        const report = JSON.parse(out[0] ?? "") as TriageQuestionsReport;
+        expect(report.skipped).toEqual([]);
+        expect(report.questions).toHaveLength(1);
+    });
+
+    it("--triage-questions names beads in `skipped` when the pull fails, and still exits 0", async () => {
+        const { d, out, trackerCalls } = syncDeps({
+            ok: false,
+            kind: "pull",
+            error: "bd dolt pull: exit 1",
+        });
+        expect(await main(["--triage-questions", "--json"], d)).toBe(0);
+        const report = JSON.parse(out[0] ?? "") as TriageQuestionsReport;
+        expect(report.skipped).toEqual([
+            { source: "beads", reason: "the pull failed: bd dolt pull: exit 1" },
+        ]);
+        expect(report.questions).toEqual([]);
+        expect(trackerCalls).not.toContain("beads:listTasks");
+    });
+
+    // The agent's Bash preview shows only a command's first lines, and the JSON document fills
+    // them, so a skipped source goes to stderr, ahead of the document.
+    it("--triage-questions writes each skipped source to stderr before the report", async () => {
+        const { d } = syncDeps({ ok: false, kind: "pull", error: "bd dolt pull:\nexit 1" });
+        const order: string[] = [];
+        d.stdout = (text) => order.push(`stdout: ${text.slice(0, 1)}`);
+        d.stderr = (text) => order.push(`stderr: ${text}`);
+        expect(await main(["--triage-questions", "--json"], d)).toBe(0);
+        expect(order).toEqual([
+            "stderr: skipped: beads: the pull failed: bd dolt pull: exit 1",
+            "stdout: {",
+        ]);
+    });
+
+    it("--triage-questions writes nothing to stderr when no source is skipped", async () => {
+        const { d, out, err } = syncDeps({ ok: true });
+        expect(await main(["--triage-questions", "--json"], d)).toBe(0);
+        expect(err).toEqual([]);
+        expect(out).toHaveLength(1);
+    });
+
+    // A step that only looks at what the run's context carries.
+    function probe(seen: (string | undefined)[]): Step {
+        return {
+            id: "probe",
+            run: (ctx) => {
+                seen.push(
+                    ctx.io.beadsSync?.({ enabled: true, directory: "/probe" }) === undefined
+                        ? undefined
+                        : "sync",
+                );
+                return Promise.resolve({
+                    step: "probe",
+                    tier: "code",
+                    outcome: "advance",
+                    reasons: [],
+                    data: {},
+                });
+            },
+            render: () => "",
+        };
+    }
+
+    it("a run's steps get the sync through the context", async () => {
+        const seen: (string | undefined)[] = [];
+        const { d, built, calls } = syncDeps({ ok: true }, [probe(seen)]);
+        expect(await main(["--apply"], d)).toBe(0);
+        expect(seen).toEqual(["sync"]);
+        expect(built).toEqual(["/probe"]);
+        // The probe built the sync and did not use it: the run itself pulls nothing.
+        expect(calls).toEqual([]);
     });
 });

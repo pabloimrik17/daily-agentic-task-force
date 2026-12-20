@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { launchStep } from "../attempts/launch.ts";
 import { ATTEMPT_SCHEMA, type AttemptRecord, parseAttemptId } from "../attempts/record.ts";
 import { tempState } from "../attempts/test-fixtures.ts";
+import { ADVISED_STAGES } from "../config.ts";
 import { workTask } from "../select/test-fixtures.ts";
 import type { SessionSpec } from "../sessions/manager.ts";
 import { codeReviewStage } from "./code-review/stage.ts";
@@ -50,6 +51,7 @@ function attempt(): AttemptRecord {
         retained: null,
         agentArgs: null,
         named: false,
+        advice: null,
     };
 }
 
@@ -117,6 +119,11 @@ describe("the declared stages", () => {
         const declaring = [...STAGES.values()].filter((stage) => "deferred" in stage);
         expect(declaring.map((stage) => stage.id)).toEqual(["ready-to-merge"]);
     });
+
+    it("Fixed arguments: a stage declares fixed arguments exactly when its claude session is not advised", () => {
+        const advised = [...STAGES.values()].filter((stage) => stage.agentArgs === undefined);
+        expect(advised.map((stage) => stage.id)).toEqual(ADVISED_STAGES);
+    });
 });
 
 describe("expectedMarker", () => {
@@ -174,8 +181,8 @@ describe("the test stage", () => {
     });
 
     it("passes the model and effort for claude and the effort alone for codex", () => {
-        expect(testStage.agentArgs("claude")).toEqual(["--model", "haiku", "--effort", "low"]);
-        expect(testStage.agentArgs("codex")).toEqual(["-c", "model_reasoning_effort=low"]);
+        expect(testStage.agentArgs?.("claude")).toEqual(["--model", "haiku", "--effort", "low"]);
+        expect(testStage.agentArgs?.("codex")).toEqual(["-c", "model_reasoning_effort=low"]);
     });
 });
 

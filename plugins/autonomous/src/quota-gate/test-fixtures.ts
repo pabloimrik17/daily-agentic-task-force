@@ -192,6 +192,7 @@ export function context(
                 throw new Error("unused");
             },
             naming: () => Promise.resolve({ ok: false, error: "unused" }),
+            advice: () => Promise.resolve({ ok: false, error: "unused" }),
             context: () => {
                 throw new Error("unused");
             },

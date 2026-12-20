@@ -28,7 +28,7 @@ describe("resolveRunnerSettings", () => {
     it("takes the shipped default of every setting when the file has no runner block", () => {
         expect(resolveRunnerSettings(NO_FLAGS, load())).toEqual({
             grills: { value: 1, source: "default" },
-            parallel: { value: 2, source: "default" },
+            parallel: { value: 3, source: "default" },
             merges: { value: 2, source: "default" },
             intervalMinutes: { value: 10, source: "default" },
             updateCheckMinutes: { value: 60, source: "default" },
@@ -51,7 +51,7 @@ describe("resolveRunnerSettings", () => {
             NO_FLAGS,
             load({
                 grills: 1,
-                parallel: 2,
+                parallel: 3,
                 merges: 2,
                 intervalMinutes: 10,
                 updateCheckMinutes: 60,

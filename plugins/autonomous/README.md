@@ -38,8 +38,10 @@ request, or answers in the threads of an external review or wrap-up attempt's re
 [Publish mode](#publish-mode)). `--qa-comment` runs no step either: it publishes
 a QA attempt's QA comment, or a wrap-up attempt's replay, with its evidence, on its pull request (see [QA
 comment mode](#qa-comment-mode)). A third, `--triage-questions`, runs no
-step and writes nothing: it lists the questions of the tasks marked `triage-me`
-(see [Triage questions mode](#triage-questions-mode)).
+step and writes no task: it lists the questions of the tasks marked `triage-me`
+(see [Triage questions mode](#triage-questions-mode)). A fourth, `--apply
+--triage-push`, runs no step either: it pushes the Beads answers a triage phase
+saved (see [Beads sync around the triage phase](#beads-sync-around-the-triage-phase)).
 
 **The contracts are provisional.** The step contract, the run report and the
 runner shape are a first iteration and are expected to change as further steps
@@ -205,8 +207,9 @@ on disk and nothing selected, none of them is called.
 Every CLI's output is validated by hand; there are still no runtime
 dependencies. Each call is bounded by a 120 s timeout, except the LLM
 judgement batch and the LLM comparison of the `select` step, which allow
-300 s, and the session naming of `launch`, which allows 10 s. Preparing a
-workspace is bounded by 120 s. A call that exceeds its limit counts as failed.
+300 s, the session naming of `launch`, which allows 10 s, and its session
+advice, which allows 60 s. Preparing a workspace is bounded by 120 s. A call
+that exceeds its limit counts as failed.
 A call given no input reads end of input on stdin, so it never waits for input
 until its limit.
 A missing CLI is installed through the user's dotfiles (`BREW_PACKAGES`);
@@ -220,6 +223,7 @@ adding the Linear CLI there is tracked as DOT-82 sub-issue 7.
 /autonomous:run --bootstrap-labels [--json]
 /autonomous:run --apply --state-mapping <id>=<answer> [--state-mapping <id>=<answer>]... [--json]
 /autonomous:run --triage-questions [--task <source>:<id>] [--json]
+/autonomous:run --apply --triage-push [--json]
 /autonomous:run --apply --answer <id>=<value>[,<value>]... [--json]
 /autonomous:run --apply --discard <attempt-id|source:id> [--release-workspace] [--json]
 /autonomous:run --apply --transition <source>:<task> [--from <stage>] [--json]
@@ -248,13 +252,14 @@ step runner.
 | Flag                                | Effect                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--force`                           | Accepted, and does nothing: OpenUsage 0.8 prints what its app last fetched and refreshes on its own schedule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `--json`                            | Print one `autonomous.run.v2` JSON document instead of the text report; with `--update-check`, one `autonomous.update.v1` document; with `--bootstrap-labels`, one `autonomous.bootstrap.v1` document; with `--answer`, one `autonomous.answers.v1` document; with `--discard`, one `autonomous.discard.v1` document; with `--transition`, one `autonomous.transition.v1` document; with `--persist`, one `autonomous.persist.v1` document; with `--pull-request`, one `autonomous.pull-request.v1` document; with `--log`, one `autonomous.log.v1` document; with `--publish`, one `autonomous.publish.v1` document; with `--qa-comment`, one `autonomous.qa-comment.v1` document; with `--triage-questions`, one `autonomous.triage-questions.v1` document                                                                                                         |
-| `--apply`                           | Let steps write. Without it a run has no side effects beyond the CLIs' own caches and the run lock. Required by `--answer`, `--discard`, `--transition`, `--persist`, `--pull-request`, `--log`, `--publish` and `--qa-comment`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `--json`                            | Print one `autonomous.run.v2` JSON document instead of the text report; with `--update-check`, one `autonomous.update.v1` document; with `--bootstrap-labels`, one `autonomous.bootstrap.v1` document; with `--answer`, one `autonomous.answers.v1` document; with `--discard`, one `autonomous.discard.v1` document; with `--transition`, one `autonomous.transition.v1` document; with `--persist`, one `autonomous.persist.v1` document; with `--pull-request`, one `autonomous.pull-request.v1` document; with `--log`, one `autonomous.log.v1` document; with `--publish`, one `autonomous.publish.v1` document; with `--qa-comment`, one `autonomous.qa-comment.v1` document; with `--triage-questions`, one `autonomous.triage-questions.v1` document; with `--triage-push`, one `autonomous.triage-push.v1` document                                         |
+| `--apply`                           | Let steps write. Without it a run has no side effects beyond the CLIs' own caches and the run lock. Required by `--answer`, `--discard`, `--transition`, `--persist`, `--pull-request`, `--log`, `--publish`, `--qa-comment` and `--triage-push`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `--no-handoff`                      | Emit no handoff; the questions stay in the step's report. For runs with no human present; the unattended way is the [loop](#the-loop). Not combined with `--bootstrap-labels`, `--answer`, `--transition` or `--persist`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `--answer <id>=<value>[,<value>]`   | [Answer mode](#answer-mode): apply the answer to the question `<id>` and exit, running no step. Repeat it once per question. Only combines with `--apply` and `--json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `--bootstrap-labels`                | Run only the label bootstrap and exit. Only combines with `--json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `--state-mapping <id>=<answer>`     | [State mapping mode](#state-mapping): save the answer to a mapping question of the bootstrap and exit, running no step. Repeat it once per answer. Requires `--apply`. Only combines with `--apply` and `--json`. A repeated `<id>` or a value without `=` is a usage error                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `--triage-questions`                | [Triage questions mode](#triage-questions-mode): read the tasks marked `triage-me` and list their questions, running no step and writing nothing. Only combines with `--json` and `--task`; with `--task`, it lists only that task's questions                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `--triage-questions`                | [Triage questions mode](#triage-questions-mode): pull Beads when it has a remote, read the tasks marked `triage-me` and list their questions, running no step and writing no task. Only combines with `--json` and `--task`; with `--task`, it lists only that task's questions                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `--triage-push`                     | [Beads sync around the triage phase](#beads-sync-around-the-triage-phase): push the Beads database once, when the phase saved an answer to a Beads task. Needs `--apply`; only combines with `--json`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `--task <source>:<id>`              | Give that task to `launch` instead of running `label-triage` and `select`. `<source>` is `linear`, `beads` or `github`, split at the first `:`. Given once. Not combined with `--bootstrap-labels`, `--answer`, `--discard`, `--transition` or `--persist`. Also combines with `--loop`, `--restart-loop`, `--stop-loop`, `--notices` and `--triage-questions`, where it names a [task loop](#the-task-loop). See [The supplied task](#the-supplied-task)                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `--stage <stage>`                   | The stage `launch` runs for the supplied task. Requires `--task`. Given once. Its name is checked when the arguments are parsed: a stage that is not registered is a usage error (exit 1) that names the registered stages. With `--loop` or `--restart-loop` it is a usage error too                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `--discard <attempt-id\|source:id>` | [Discard mode](#discard-mode): discard that attempt, or the one open attempt of that task, and exit, running no step. Requires `--apply`. Only combines with `--apply`, `--json` and `--release-workspace`. Given once                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -335,11 +340,19 @@ For `/autonomous:run --apply --state-mapping <id>=<answer>... [--json]`:
 
 For `/autonomous:run --triage-questions [--json]`:
 
-| Code | Outcome                                                                        |
-| ---- | ------------------------------------------------------------------------------ |
-| 0    | `advance` — every enabled source was read                                      |
-| 3    | `not-evaluable` — a source or the configuration could not be read; no question |
-| 1    | Invalid arguments or a failure of the runner itself                            |
+| Code | Outcome                                                                                                       |
+| ---- | ------------------------------------------------------------------------------------------------------------- |
+| 0    | `advance` — every enabled source was read, or only Beads was left out because its pull failed (see `skipped`) |
+| 3    | `not-evaluable` — a source or the configuration could not be read; no question                                |
+| 1    | Invalid arguments or a failure of the runner itself                                                           |
+
+For `/autonomous:run --apply --triage-push [--json]`:
+
+| Code | Outcome                                                                                         |
+| ---- | ----------------------------------------------------------------------------------------------- |
+| 0    | The answers were pushed, there was nothing to push, or the Beads database has no remote         |
+| 3    | The push failed; the answers are saved on this machine only                                     |
+| 1    | Invalid arguments (`--triage-push` without `--apply`, or with another flag) or a runner failure |
 
 For `/autonomous:run --apply --answer <id>=<value>[,<value>]... [--json]`:
 
@@ -589,7 +602,7 @@ hold also carries `held`, `autonomous <version> waits for you: <reasons>` for
 the copy at its root, shown before its own line.
 
 The check runs in no other mode: not in answer, discard, bootstrap-labels,
-triage-questions, transition, persist, pull-request, log or publish mode, and not
+triage-questions, triage-push, transition, persist, pull-request, log or publish mode, and not
 in an iteration of the loop, which runs its own between iterations. A dry
 `/autonomous:loop` shows `update available` in its report when the marketplace
 offers another version.
@@ -671,6 +684,16 @@ with the question tool in the list's order, in rounds of at most 4, passing each
 question as `/autonomous:run` does (see [The round](#the-round)). After each
 round it applies that round's answers in answer mode, shows its output and asks
 the next round. It composes nothing: every question comes from the report.
+
+When the report's `skipped` list is not empty, the command shows it before the
+first round: it names each source left out and why (see [Beads sync around the
+triage phase](#beads-sync-around-the-triage-phase)). When the asking ends, the
+command runs `/autonomous:run --apply --triage-push --json` once, whatever
+happened in the rounds, a round answered `Later` included. It shows the output
+and starts the loop whatever the exit code. It runs no triage push when
+`--triage-questions` exited with code 3 or timed out. When the Bash tool stops
+the triage push at its timeout, the command says in one line that the answers
+may be only on this machine, never runs it again, and starts the loop.
 
 It starts the loop when no question is left, or as soon as every question of a
 round is answered `Later`: nothing is written for that round and the remaining
@@ -1204,7 +1227,7 @@ command does these in order:
    `start:` line. It waits for the loop to end until 9 minutes after it began,
    its own update check included. Any exit code other than 0 ends the command.
 3. Unless given `--no-handoff`, it asks the questions of the marked tasks, now
-   that the loop has ended (see
+   that the loop has ended, and runs the triage push when the asking ends (see
    [Questions before the loop starts](#questions-before-the-loop-starts)).
 4. It runs the `start:` line's command as a background task and relays the
    notices as `/autonomous:loop --apply` does. When that process exits at once
@@ -1555,8 +1578,10 @@ Triage questions mode lists the questions of every task that carries
 does (see [Questions of marked tasks](#questions-of-marked-tasks)). A marked
 task with a question that its source lists without a description (Linear) is
 read for it; when that read fails, the question is listed without one. It runs no
-step, requests no judgement, needs no quota and takes no lock, and it writes
-nothing. It only combines with `--json` and `--task`: any other flag is a usage error
+step, requests no judgement, needs no quota and takes no lock, and it writes no
+task. Before it reads Beads it pulls the Beads database from its remote, when it
+has one (see [Beads sync around the triage phase](#beads-sync-around-the-triage-phase)).
+It only combines with `--json` and `--task`: any other flag is a usage error
 (exit 1). With `--task <source>:<id>` it reads only that task's source and
 lists only that task's questions: its questions when it carries `triage-me`,
 and none otherwise, a task that is not open included. `/autonomous:loop --apply
@@ -1566,22 +1591,109 @@ The report carries the count of marked tasks read, every question in the order
 of the step, and a `handoff` of at most 4 questions with `remaining`, in the
 form of [The handoff](#the-handoff). The handoff is emitted without `--apply`
 and is absent when there is no question. With no marked task, the text report
-says `no marked task`. The answers are applied by
+says `no marked task`. When a source was left out, the text report has one
+`skipped:` line that names each source and its reason. The answers are applied by
 [answer mode](#answer-mode): `--apply --answer <id>=<value>`.
 
 With `--json` the report is one JSON document identified by
 `schema: "autonomous.triage-questions.v1"`:
-`{ schema, startedAt, outcome, marked, questions, handoff?, reasons }`.
+`{ schema, startedAt, outcome, marked, questions, handoff?, skipped, reasons }`.
 `outcome` is `advance` or `not-evaluable`, `marked` is the count of marked tasks
-read, `questions` holds every question and `reasons` the error when the report
-is not evaluable. The exit code is 0 when every enabled source was read. It is 3
-when a source or the configuration could not be read: the report then gives the
-reason and prints no question.
+read, `questions` holds every question, `skipped` holds a `{ source, reason }`
+for each source left out (only Beads, after a failed sync) and `reasons` the
+error when the report is not evaluable. The exit code is 0 when every enabled
+source was read, and when only Beads was left out. It is 3 when a source or the
+configuration could not be read: the report then gives the reason and prints no
+question.
 
 `/autonomous:run --triage-questions` runs the script once, relays its output,
 and asks the questions of its handoff as it does for a run's handoff (see
-[The round](#the-round)). `/autonomous:loop --apply` runs the mode before it
-starts the loop (see [Starting it](#starting-it)).
+[The round](#the-round)). It then runs the triage push once, after answer mode.
+`/autonomous:loop --apply` runs the mode before it starts the loop (see
+[Starting it](#starting-it)).
+
+## Beads sync around the triage phase
+
+The Beads database can have a remote that other machines share. A triage phase
+keeps it in step with one pull at its start and one push at its end. The
+[triage phase](GLOSSARY.md) is the time in which the person is asked the
+questions, from reading which tasks to ask about to saving the last answer. The
+sync covers it and nothing else: an iteration of the loop or of a task loop, a
+run with `--no-handoff`, a run with `--task` and a run without `--apply` neither
+pull nor push Beads for the triage phase.
+
+**The pull.** Before it lists the Beads tasks, the phase pulls the database and
+checks that no conflict is unresolved. It does this once per phase, never per
+round, in three places: `--triage-questions`, and so `/autonomous:loop --apply`,
+`/autonomous:loop-restart` and `/autonomous:run --triage-questions`; and the
+`label-triage` step of `/autonomous:run --apply`, when it can hand off
+questions. It runs no `bd` sync command when Beads is not enabled, or when
+`--task` names a task of another source. A pull brings in only what the remote
+already holds, which is why `--triage-questions` keeps running without
+`--apply`.
+
+**The record.** Answer mode writes `triage-unpushed.json` in the state directory
+when it applies at least one triage answer to a Beads task. Transition answers
+and answers to other sources do not write it. The start of each phase deletes it,
+so a phase that saved nothing never pushes.
+
+**The push.** The command that asked the questions runs
+`--apply --triage-push --json` once, when its asking ends. The mode runs no
+step, needs no quota and takes no lock. The outcome is one of:
+
+| Outcome           | When                                                               | Exit |
+| ----------------- | ------------------------------------------------------------------ | ---- |
+| `nothing to push` | No record: nothing was saved to Beads. No `bd` call is made        | 0    |
+| `no remote`       | The database has no remote. The record is deleted, with no warning | 0    |
+| `pushed`          | The push succeeded, at the first try or the second                 | 0    |
+| `failed`          | The push failed                                                    | 3    |
+
+The report also says whether the push was retried (`retried`) and, for a
+failure, the reason. It is one JSON document identified by
+`schema: "autonomous.triage-push.v1"`. `--triage-push` requires `--apply` and
+combines only with `--json`: any other flag is a usage error (exit 1). The push
+deletes the record, whether it succeeded or failed.
+
+When the push is rejected because the remote has changes the database lacks, the
+mode pulls, checks for conflicts and pushes once more. It never retries a second
+time. Any other push error fails at once, with no retry.
+
+**No remote.** A database with no remote is neither pulled nor pushed. The phase
+shows no warning, asks the Beads questions as usual and configures no remote.
+
+**Which remote.** With one remote, of any name, the sync uses it. With several
+remotes, it uses the one named `origin`. A database with several remotes and
+none named `origin` fails every pull, so the phase skips its Beads questions as
+in the first failure case below.
+
+**Failure cases.**
+
+- The pull fails, the remote cannot be listed, or a conflict is unresolved after
+  the pull: the phase asks no Beads question and gives the reason in the report's
+  `skipped` list. It still asks the questions of the other sources, and the loop
+  or task loop still starts. In a run with a handoff, the `label-triage` step
+  still triages the Beads tasks it read; only their questions leave the handoff,
+  and the step's reasons say why. The runner never resolves a conflict.
+- The push fails, twice rejected or for another reason: the report says the
+  answers are saved on this machine only and another machine may ask the same
+  questions, and the exit code is 3. The command shows the warning and still
+  starts the loop.
+- The command's time limit stops the push: the command says the answers may be
+  only on this machine, does not run the push again and starts the loop.
+
+After a failed or stopped push, or an interrupted phase, the answers stay in the
+local Beads database. They go out with the next push of that database, from any
+source, as nothing in the phase pushes them again.
+
+**Time limits.** Each push has a limit longer than the 120 s of the CLI calls,
+because bd checks the database's integrity before it pushes. The whole triage
+push, retry included, ends within the 600 s a command gives one invocation.
+
+**Risk: two triage phases at once.** Two phases on one machine, such as a loop
+start and a task loop start in two terminals, share the record. The later phase's
+start deletes the earlier phase's record, and its answers then wait for the
+next push. This only delays the push. Closing the terminal in the middle of a
+phase has the same effect.
 
 ## Answer mode
 
@@ -3979,7 +4091,7 @@ it.
     },
     "runner": {
         "grills": 1,
-        "parallel": 2,
+        "parallel": 3,
         "merges": 2,
         "intervalMinutes": 10,
         "updateCheckMinutes": 60
@@ -4052,7 +4164,7 @@ judged labels, and `/autonomous:run` is not evaluable.
 
 ### Optional blocks
 
-`sessions`, `workspace`, `naming`, `runner`, `review`, `merge`, `obsolescence` and `hosts` are optional. The plugin ships
+`sessions`, `workspace`, `naming`, `runner`, `review`, `merge`, `obsolescence`, `hosts` and `advice` are optional. The plugin ships
 `plugins/autonomous/config.defaults.json`, and a key missing from the user's
 file, or a whole missing block, takes the shipped value for that key. A
 mistyped or unknown key is still an error naming its path, so a file written
@@ -4069,7 +4181,7 @@ blocks have defaults while `selection` stayed required. The shipped defaults:
 | `naming.model`                        | `haiku`              | `--model` of the `claude -p` call that names a session                                                                                                                                     |
 | `naming.effort`                       | `low`                | `--effort` of that call                                                                                                                                                                    |
 | `runner.grills`                       | `1`                  | The limit of [grill slots](#slots-and-the-capacity-step): an integer of 0 or more                                                                                                          |
-| `runner.parallel`                     | `2`                  | The limit of work slots: an integer of 0 or more                                                                                                                                           |
+| `runner.parallel`                     | `3`                  | The limit of work slots: an integer of 0 or more                                                                                                                                           |
 | `runner.merges`                       | `2`                  | The limit of [merge slots](#slots-and-the-capacity-step): an integer of 0 or more                                                                                                          |
 | `runner.intervalMinutes`              | `10`                 | The minutes between two iterations of the loop: an integer of 1 or more                                                                                                                    |
 | `runner.updateCheckMinutes`           | `60`                 | The minutes between two [update checks](#the-update-check) of the loop: an integer of 0 or more. `0` turns every update check off. No flag sets it                                         |
@@ -4081,6 +4193,9 @@ blocks have defaults while `selection` stayed required. The shipped defaults:
 | `merge.askAgainIterations`            | `10`                 | The iterations of the loop a task waits after the answer `Later` before it is asked again: an integer of 1 or more                                                                         |
 | `obsolescence.fullJudgementAfterDays` | `30`                 | The age in days of a task's [last definition](GLOSSARY.md) above which the [obsolescence check](#the-obsolescence-check-in-the-grill) also makes a full judgement: an integer of 1 or more |
 | `hosts`                               | `[]`                 | The Rex hosts the loop may use: a list of entries with only `label`. `[]` keeps today's behaviour                                                                                          |
+| `advice.enabled`                      | `true`               | Whether a launch advises each session's model and effort; `false` keeps the default pair                                                                                                   |
+| `advice.judge`                        | `sonnet`, `medium`   | The `model` and `effort` of the judgement's `claude -p` call                                                                                                                               |
+| `advice.stages`                       | see below            | The default `model` and `effort` of each advised stage, and its `pin`                                                                                                                      |
 
 When a run used a default, the text report's header gains a third line,
 `defaults: sessions.tool, sessions.manager, naming.model`, listing the dotted keys in the order
@@ -4152,6 +4267,17 @@ a run that used the default lists `hosts` under `defaults:`. A bad entry is
 rejected with its path, for example `hosts[1].label`. Only a host listed here is
 ever probed, whatever `rex hosts` lists. Nothing dispatches a session to a host
 yet: the inventory only records which hosts could take work.
+The `advice` block configures the advice of each stage session's model and effort.
+Its keys `enabled`, `judge` and `stages` overlay one by one, `judge` then
+overlays its `model` and `effort` one by one, and `stages` overlays stage by
+stage and each stage key by key, so a file may set `advice.judge.model` or
+`advice.stages.implement.pin` alone. A key under `advice.stages` that is not an
+advised stage, `test` included, is rejected with its path, and so is a `model`
+that is empty or an `effort` outside `low` to `max`. `pin` keeps a stage at its
+own default pair. Shipped, `grill-me`, `proposal`, `implement`, `verify`,
+`code-review`, `qa`, `external-review` and `wrap-up` are `opus` and `high`,
+`ready-to-merge` is `sonnet` and `low`, and every `pin` is `false`. A run that used a default lists each key under `defaults:`,
+for example `advice.stages.implement.model`.
 
 A limit of 0 is valid: that kind of slot is then always full. A negative or
 fractional limit, or an interval below 1 or not an integer, is rejected with
@@ -5331,6 +5457,7 @@ directory, nested by source, task, stage and attempt number:
 <state>/attempts/<source>/<task id>/<stage>/<n>/
     record.json    the attempt record, schema autonomous.attempt.v1
     launch.json    whether the launch was named, schema autonomous.launch.v1
+    advice.json    the session advice: model, effort, origin, reason, error and inputs; none for a stage without advice
     prompt.md      what the agent is asked to do
     result.json    the result marker, written by the agent
     capture.txt    the last lines of the session, when one was taken
@@ -5340,8 +5467,8 @@ Only the `record.json` at the top of an attempt's directory is its record. A
 session's working files there may hold anything, record files included, and the
 runner ignores them.
 
-The record holds the `agentArgs` the attempt's stage declared when it was
-launched, for instance `["--model", "opus", "--effort", "high"]`, so a later
+The record holds the `agentArgs` the launch settled for the attempt's session,
+whether the stage's fixed arguments or its advice's pair, for instance `["--model", "opus", "--effort", "high"]`, so a later
 change to the stage does not change what the attempt reports. A record written
 before the field existed has none: it still parses and reads `agentArgs` as
 `null`, which means not recorded. The schema id stays `autonomous.attempt.v1`.
@@ -5665,6 +5792,63 @@ and the title it would use, and it is `advance`. With no matching Rex session
 or AoE group, the group is the name it would create. It writes nothing and creates
 nothing.
 
+Once the preconditions hold, the step also advises the model and the effort
+of the session it launches. It does so in the dry run too, and concurrently
+with naming, so the launch waits for the slower of the two. The advice has an
+origin, and the first that applies wins:
+
+1. `disabled`: `advice.enabled` is `false`. The stage's default pair is used.
+2. `pinned`: the stage's `advice.stages.<stage>.pin` is `true`. The stage's
+   default pair is used.
+3. `advised`: a `claude -p` call, with `advice.judge`, chose the pair and gave
+   a reason of one line, at most 300 characters.
+4. `fallback`: the call failed, timed out, or answered something that is not
+   one of the accepted models and efforts (`haiku`, `sonnet`, `opus`, `fable`;
+   `low`, `medium`, `high`, `xhigh`, `max`), or reading the inputs threw an error. The
+   stage's default pair is used and the error is kept. The advice never blocks
+   a launch.
+
+`disabled` and `pinned` do not call `claude` and do not read the inputs. The
+configuration keys and the 60 s limit are described under
+[Configuration](#configuration) and the time limits above.
+
+Every stage is advised except `test`, which keeps its fixed arguments, and a
+session whose tool is `codex`, which gets no advice. A `codex` session gets no
+flags unless its stage has fixed arguments: `test` keeps
+`-c model_reasoning_effort=low` for `codex` too. The judgement
+receives the stage and what its session does, the task's title, description and
+labels, and two figures:
+
+- At `implement`, the total and the unchecked tasks of the change's `tasks.md`.
+- From `verify` on, the changed lines and files of the branch against the
+  default branch, measured as the review tier measures them.
+
+A figure that cannot be read, such as the task count of a change with no
+`tasks.md`, is given as unknown, its error is kept in `advice.json`, and the
+judgement still runs.
+Quota is never an input. The task's fields are given as untrusted data.
+
+The attempt's directory keeps the advice in `advice.json`, beside
+`record.json`: schema `autonomous.advice.v1`, the model, the effort, the origin,
+the reason, the error and the inputs read. It is written before the record and
+bound to it by the record's first state time (`pendingAt`), as `launch.json` is.
+A stage with no advice writes none.
+
+The report shows it in the `session` field:
+
+```text
+--model opus --effort xhigh (advised: <reason>)
+--model opus --effort high (fallback: <error>)
+--model opus --effort high (pinned)
+--model opus --effort high (disabled)
+```
+
+A stage with fixed arguments shows them alone, and a `codex` session whose
+stage has none shows `no flags`. In the dry run a line `session <arguments> from the advice (<origin>)`
+follows the name's. The JSON report carries `advice` (`model`, `effort`,
+`origin`, `reason`, `error`; `null` when there is none) and `agentArgs`. The
+step's tier is `llm` when the title or the advice came from the judgement.
+
 With `--apply` it then does, in this order:
 
 1. Prepare the workspace.
@@ -5856,8 +6040,9 @@ entry on it (see [Pull-request mode](#pull-request-mode) and
 Selected `grill-me` units launch like those of any registered stage, and
 `--task <source>:<id> --stage grill-me` supplies one by hand (see
 [The supplied task](#the-supplied-task)). The session is titled
-`auto 🔥 <name> (<task id>)` and runs with `--model opus --effort high`. The
-model and the effort are fixed for every task.
+`auto 🔥 <name> (<task id>)` and runs with the model and the effort of its session
+advice, `opus` and `high` by default (see
+[The `launch` step](#the-launch-step)).
 
 ### Prerequisites
 
@@ -6125,8 +6310,7 @@ in the stage summary and still writes one proposal.
 Selected `proposal` units launch like those of any registered stage, and
 `--task <source>:<id> --stage proposal` supplies one by hand (see
 [The supplied task](#the-supplied-task)). The session is titled
-`auto 📝 <name> (<task id>)` and runs with `--model opus --effort high`, fixed
-for every task.
+`auto 📝 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default.
 
 ### Proposal prerequisites
 
@@ -6378,8 +6562,7 @@ Selected `implement` units launch like those of any registered stage, and
 [The supplied task](#the-supplied-task)). The `select` step prefers an
 `implement` candidate over every `proposal` and `grill-me` one, and any
 `verify` candidate over it (see [The `select` step](#the-select-step)), and an attempt takes a work slot in the
-loop. The session is titled `auto 🛠️ <name> (<task id>)` and runs with
-`--model opus --effort high`, fixed for every task.
+loop. The session is titled `auto 🛠️ <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default.
 
 ### Implementation prerequisites
 
@@ -6672,8 +6855,7 @@ Selected `verify` units launch like those of any registered stage, and
 [The supplied task](#the-supplied-task)). The `select` step prefers a `verify`
 candidate over every other stage's (see [The `select` step](#the-select-step)),
 and an attempt takes a work slot in the loop. The session is titled
-`auto 🔍 <name> (<task id>)` and runs with `--model opus --effort high`, fixed
-for every task.
+`auto 🔍 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default.
 
 ### Verification prerequisites
 
@@ -7006,8 +7188,7 @@ Selected `code-review` units launch like those of any registered stage, and
 [The supplied task](#the-supplied-task)). The `select` step prefers a
 `code-review` candidate over every other stage's (see
 [The `select` step](#the-select-step)), and an attempt takes a work slot in the
-loop. The session is titled `auto 🧐 <name> (<task id>)` and runs with
-`--model opus --effort high`, fixed for every task.
+loop. The session is titled `auto 🧐 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default.
 
 ### Code review prerequisites
 
@@ -7327,8 +7508,7 @@ Selected `qa` units launch like those of any registered stage, and
 [The supplied task](#the-supplied-task)). The `select` step ranks `qa` between
 `code-review` and `external-review` (see [The `select` step](#the-select-step)),
 and an attempt takes a work slot in the loop. The session is titled
-`auto 🧪 <name> (<task id>)` and runs with `--model opus --effort high`, fixed
-for every task. The orchestrator chooses each teammate's model.
+`auto 🧪 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default. The orchestrator chooses each teammate's model.
 
 ### QA prerequisites
 
@@ -7714,8 +7894,7 @@ wait of selection; the stage's prerequisites then run the same settled check and
 fail with the same reason (see [The supplied task](#the-supplied-task)). The
 `select` step prefers an `external-review` candidate over every other stage's
 (see [The `select` step](#the-select-step)), and an attempt takes a work slot in
-the loop. The session is titled `auto 🤖 <name> (<task id>)` and runs with
-`--model opus --effort high`, fixed for every task.
+the loop. The session is titled `auto 🤖 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default.
 
 ### External review prerequisites
 
@@ -8074,8 +8253,7 @@ Selected `wrap-up` units launch like those of any registered stage, and
 of selection (see [The supplied task](#the-supplied-task)). The `select` step
 prefers a `wrap-up` candidate over every earlier stage's and after none (see
 [The `select` step](#the-select-step)), and an attempt takes a work slot in the
-loop. The session is titled `auto 🎁 <name> (<task id>)` and runs with
-`--model opus --effort high`, fixed for every task. `wrap-up` reads
+loop. The session is titled `auto 🎁 <name> (<task id>)` and runs with the model and the effort of its session advice, `opus` and `high` by default. `wrap-up` reads
 `review.external` and has no configuration block of its own.
 
 ### Wrap-up prerequisites
@@ -8461,7 +8639,8 @@ Selected `ready-to-merge` units launch like those of any registered stage, and
 [The `select` step](#the-select-step)), and an attempt takes a merge slot in the
 loop, not a work slot (see [Slots and the `capacity` step](#slots-and-the-capacity-step)).
 The session is titled `auto 🚢 <name> (<task id>)` and runs with
-`--model sonnet --effort low` for `claude` and with no flags for `codex`.
+the model and the effort of its session advice, `sonnet` and `low` by default,
+for `claude` and with no flags for `codex`.
 
 ### Ready to merge prerequisites
 
@@ -8684,6 +8863,23 @@ included; finish or discard one to free its slot. To roll back, revert the
 release: the previous version ignores the launch files left behind. A launch
 file names the time of its record's first state, so one left beside a record the
 previous version wrote is not read as that record's after rolling forward.
+
+### Upgrading to the session advice
+
+The release is a minor one. The advice of each attempt is chosen once at
+launch and kept in `advice.json` in the attempt's directory, beside the record;
+`record.json` gains no key
+and its schema id stays `autonomous.attempt.v1`. A loop still on an older
+version reads every record and ignores the advice files, so it works as before.
+To roll back, revert the release: the previous version ignores the advice files
+left behind. Before you run the previous version, remove the `advice` block from
+your configuration, or restore your earlier configuration. The previous version
+rejects any unknown root key, and `advice` is one, so launch and reconcile
+cannot run with the block in place. Setting `advice.enabled: false` does not
+help, because the check is by key. A configuration without the block needs
+nothing. An advice file names the time of its record's first state, so one
+left beside a record the previous version wrote is not read as that record's
+after rolling forward.
 
 ### Upgrading to the no-loop label
 
@@ -9515,6 +9711,7 @@ The `reconcile` and `launch` steps' tiering:
 | records, lock, recovery, observation, proofs, finalisation, retention, cleanup | code                      |
 | preconditions, inference, branch, workspace, `taken`, creation, start          | code                      |
 | session name                                                                   | llm, with a code fallback |
+| session advice                                                                 | llm, with a code fallback |
 | discard                                                                        | code                      |
 
 The `select` step's tiering:

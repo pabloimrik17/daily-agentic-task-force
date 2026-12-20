@@ -36,10 +36,18 @@ const GIT_TIMEOUT_MS = 120_000;
 // tests) hands its children GIT_DIR and friends, and they would send the test's git calls to the
 // real repository instead of the temporary one; so every GIT_ variable is dropped, and only the
 // settings below, which also keep the machine's git configuration (signing, hooks) out, are set.
+// With that configuration out, git would start a detached `git maintenance run --auto` after a
+// commit or push; it holds `objects/maintenance.lock` while a test lists or clones the repository,
+// so auto-maintenance and auto-gc are switched off for every process.
 const isolatedGitEnv: NodeJS.ProcessEnv = {
     ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"))),
     GIT_CONFIG_GLOBAL: "/dev/null",
     GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_COUNT: "2",
+    GIT_CONFIG_KEY_0: "maintenance.auto",
+    GIT_CONFIG_VALUE_0: "false",
+    GIT_CONFIG_KEY_1: "gc.auto",
+    GIT_CONFIG_VALUE_1: "0",
     GIT_AUTHOR_NAME: "t",
     GIT_AUTHOR_EMAIL: "t@example.com",
     GIT_COMMITTER_NAME: "t",
@@ -387,6 +395,7 @@ export function selectedLaunch(setup: SelectedLaunch): RunContext {
                         Promise.resolve({ ok: true, value: { path: worktree, created: true } }),
                 }),
             naming: () => Promise.resolve({ ok: false, error: "no naming in this test" }),
+            advice: () => Promise.resolve({ ok: false, error: "no advice in this test" }),
             context: () => ({
                 beads: readers.context,
                 github: readers.context,
@@ -451,6 +460,7 @@ export function startedAttempt(
         retained: null,
         agentArgs: null,
         named: false,
+        advice: null,
     };
 }
 

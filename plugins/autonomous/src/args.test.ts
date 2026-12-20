@@ -880,6 +880,58 @@ describe("parseArgs --triage-questions", () => {
     });
 });
 
+describe("parseArgs --triage-push", () => {
+    const REQUIRES_APPLY = "--triage-push requires --apply";
+    const PUSH_ONLY = "--triage-push can only be combined with --apply and --json";
+
+    it("reads --apply --triage-push", () => {
+        expect(parseArgs(["--apply", "--triage-push"])).toEqual(
+            accepted({ apply: true, triagePush: true }),
+        );
+    });
+
+    it("reads --apply --triage-push combined with --json", () => {
+        expect(parseArgs(["--triage-push", "--json", "--apply"])).toEqual(
+            accepted({ apply: true, json: true, triagePush: true }),
+        );
+    });
+
+    it.each([[["--triage-push"]], [["--triage-push", "--json"]]])(
+        "requires --apply: rejects %j",
+        (argv) => {
+            expect(parseArgs(argv)).toEqual({ ok: false, error: REQUIRES_APPLY });
+        },
+    );
+
+    it.each([
+        [["--apply", "--triage-push", "--force"]],
+        [["--apply", "--triage-push", "--no-handoff"]],
+        [["--apply", "--triage-push", "--session-manager", "rex"]],
+        [["--apply", "--triage-push", "--task", "beads:X-1"]],
+        [["--apply", "--triage-push", "--loop"]],
+        [["--apply", "--triage-push", "--grills", "1", "--loop"]],
+        [["--apply", "--triage-push", "--restart-loop"]],
+        [["--apply", "--triage-push", "--triage-questions"]],
+        [["--apply", "--triage-push", "--stop-loop"]],
+        [["--apply", "--triage-push", "--update-check"]],
+        [["--apply", "--triage-push", "--bootstrap-labels"]],
+        [["--apply", "--triage-push", "--notices", "0"]],
+        [["--apply", "--triage-push", "--answer", "label-triage:beads:X-1:autonomy=AFK"]],
+        [["--apply", "--triage-push", "--state-mapping", "a=b"]],
+        [["--apply", "--triage-push", "--discard", "beads:X-1"]],
+        [["--apply", "--triage-push", "--transition", "beads:X-1"]],
+        [["--apply", "--triage-push", "--persist", "beads:X-1:grill-me:1"]],
+        [["--apply", "--triage-push", "--log", "beads:X-1:grill-me:1"]],
+        [["--apply", "--triage-push", "--close", "beads:X-1:grill-me:1", "--as", "cancelled"]],
+    ])("combines only with --apply and --json: rejects %j", (argv) => {
+        expect(parseArgs(argv)).toEqual({ ok: false, error: PUSH_ONLY });
+    });
+
+    it("names the mode in the usage text", () => {
+        expect(USAGE).toContain("/autonomous:run --apply --triage-push [--json]");
+    });
+});
+
 describe("parseArgs --stop-loop", () => {
     const STOP_ALONE = "--stop-loop can only be combined with --task";
 
@@ -1536,7 +1588,7 @@ describe("parseArgs --session-manager", () => {
         const accepting = lines.filter(
             (line) =>
                 /\/autonomous:(?:run|loop)/.test(line) &&
-                !/--(?:bootstrap-labels|triage-questions|answer|state-mapping|discard|transition|persist|pull-request|log|publish|qa-comment|return|close)/.test(
+                !/--(?:bootstrap-labels|triage-questions|triage-push|answer|state-mapping|discard|transition|persist|pull-request|log|publish|qa-comment|return|close)/.test(
                     line,
                 ),
         );

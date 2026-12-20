@@ -1,5 +1,17 @@
 # Changelog
 
+## [3.8.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.7.0...autonomous--v3.8.0) (2026-12-20)
+
+
+### Features
+
+* **autonomous:** raise the default limit of work slots to 3 (DOT-266) ([#206](https://github.com/pabloimrik17/daily-agentic-task-force/issues/206)) ([b30a4a4](https://github.com/pabloimrik17/daily-agentic-task-force/commit/b30a4a49627a9aa10052ecc298e10a7751bd9c0a))
+
+
+### Bug Fixes
+
+* **autonomous:** sync Beads around the triage phase (DOT-263) ([#203](https://github.com/pabloimrik17/daily-agentic-task-force/issues/203)) ([abcba47](https://github.com/pabloimrik17/daily-agentic-task-force/commit/abcba473bba5413780f406d7466b3b3a085fe654))
+
 ## [3.7.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.6.0...autonomous--v3.7.0) (2026-12-14)
 
 
