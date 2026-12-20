@@ -1612,10 +1612,10 @@ describe("Mapping section", () => {
             "utf8",
         ).replaceAll(/\s+/g, " ");
         expect(runMd).toContain(
-            "Every line is in full, however long, the `handoff:` and `mapping questions:` lines with all their JSON included. Never shorten, elide, retype or summarise a line, or put a placeholder such as `[...]` in its place.",
+            "Verbatim means every line in full, however long, the `handoff:` and `mapping questions:` lines with all their JSON included: never shorten, elide, retype or summarise a line, or put a placeholder such as `[...]` in its place.",
         );
         expect(runMd).toContain(
-            "end the command after relaying the report as The relay says, its `mapping questions:` line included.",
+            "end the command after relaying the report as step 2 says, its `mapping questions:` line included.",
         );
     });
 });
