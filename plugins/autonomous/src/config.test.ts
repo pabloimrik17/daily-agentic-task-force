@@ -288,7 +288,7 @@ describe("optional blocks", () => {
         expect(result.ok && result.value.naming).toEqual({ model: "haiku", effort: "low" });
         expect(result.ok && result.value.runner).toEqual({
             grills: 1,
-            parallel: 2,
+            parallel: 3,
             merges: 2,
             intervalMinutes: 10,
             updateCheckMinutes: 60,
@@ -428,7 +428,7 @@ describe("optional blocks", () => {
             naming: { model: "haiku", effort: "low" },
             runner: {
                 grills: 1,
-                parallel: 2,
+                parallel: 3,
                 merges: 2,
                 intervalMinutes: 10,
                 updateCheckMinutes: 60,

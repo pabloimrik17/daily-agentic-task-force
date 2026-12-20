@@ -3775,7 +3775,7 @@ it.
     },
     "runner": {
         "grills": 1,
-        "parallel": 2,
+        "parallel": 3,
         "merges": 2,
         "intervalMinutes": 10,
         "updateCheckMinutes": 60
@@ -3865,7 +3865,7 @@ blocks have defaults while `selection` stayed required. The shipped defaults:
 | `naming.model`                        | `haiku`              | `--model` of the `claude -p` call that names a session                                                                                                                                     |
 | `naming.effort`                       | `low`                | `--effort` of that call                                                                                                                                                                    |
 | `runner.grills`                       | `1`                  | The limit of [grill slots](#slots-and-the-capacity-step): an integer of 0 or more                                                                                                          |
-| `runner.parallel`                     | `2`                  | The limit of work slots: an integer of 0 or more                                                                                                                                           |
+| `runner.parallel`                     | `3`                  | The limit of work slots: an integer of 0 or more                                                                                                                                           |
 | `runner.merges`                       | `2`                  | The limit of [merge slots](#slots-and-the-capacity-step): an integer of 0 or more                                                                                                          |
 | `runner.intervalMinutes`              | `10`                 | The minutes between two iterations of the loop: an integer of 1 or more                                                                                                                    |
 | `runner.updateCheckMinutes`           | `60`                 | The minutes between two [update checks](#the-update-check) of the loop: an integer of 0 or more. `0` turns every update check off. No flag sets it                                         |
