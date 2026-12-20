@@ -128,6 +128,8 @@ task that is complete.
    Verbatim means every line in full, however long, the `handoff:` and
    `mapping questions:` lines with all their JSON included: never shorten,
    elide, retype or summarise a line, or put a placeholder such as `[...]` in its place.
+   The block holds the output's lines and no other: never drop a line or add
+   one, a blank line included.
    A `skipped:` line, which says why a source's questions were left out, is
    relayed like any other line.
    With `--transition`, 0 means a handoff was emitted or an `AFK` task was
@@ -192,9 +194,11 @@ task that is complete.
    or the configuration could not be loaded. Outside the block and the
    exit-code line, write at most one short sentence, before the block or after
    the exit-code line, that neither restates nor contradicts the report, such
-   as "AskUserQuestion is not available, so no question was asked." Two
-   sentences are not allowed, and a sentence followed by a label such as
-   `Full report:` is two sentences.
+   as "AskUserQuestion is not available, so no question was asked." That
+   sentence is the only place for an explanation. The exit-code line holds the
+   exit code and its meaning, and no sentence; a line that introduces the block
+   is the one sentence. Two sentences are not allowed, and a sentence followed
+   by a label such as `Full report:` is two sentences.
 
 3. Find the handoff. With `--json`, it is the `handoff` field of the JSON
    document on stdout. Without `--json`, it is the last line of stdout when
@@ -250,10 +254,10 @@ task that is complete.
     write at most one short sentence, as in step 2. Then, when step 7 does not
     run, end the command.
 
-7. When step 1's report was a run's or a `--triage-questions` report, run this,
-   once, with the Bash tool's `timeout` set to `600000` and never in the
-   background. It publishes the answers the phase saved to Beads, and does
-   nothing when none was saved:
+7. After step 6, when step 1's report was a run's or a `--triage-questions`
+   report, run this, once, with the Bash tool's `timeout` set to `600000` and
+   never in the background. It publishes the answers the phase saved to
+   Beads, and does nothing when none was saved:
 
     ```bash
     bun "${CLAUDE_PLUGIN_ROOT}/src/run.ts" --apply --triage-push
@@ -330,9 +334,10 @@ text typed through "Other" edits the proposal.
 
 - Do not summarise, reinterpret, recompute or second-guess the report. Add no
   text of your own beyond what step 2 allows: one short sentence, which
-  neither restates nor contradicts the report. Do not explain at length why no
-  question was asked, how many tasks were left, or which answer was not passed
-  on.
+  neither restates nor contradicts the report. Why no question was asked goes
+  in that sentence or nowhere. Your own text says nothing of the steps that did
+  not run or what they left undone, how many tasks were left, or which answer
+  was not passed on; the report itself is still relayed in full.
 - Do not retry with different arguments; the answer invocation of step 6 and the triage push of step 7
   are not retries. If the gate is `not-evaluable` because of the login or its match to
   an OpenUsage account, show the reason and stop. The run evaluates the account

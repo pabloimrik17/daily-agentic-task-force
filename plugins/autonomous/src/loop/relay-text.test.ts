@@ -117,3 +117,34 @@ describe("The last message of run.md after the triage push", () => {
         expect(text).not.toContain("end the command, writing nothing after it.");
     });
 });
+
+// With nobody to ask, the agent wrapped the relay of /autonomous:run in a second sentence: why
+// no question was asked and what that left undone, such as nothing answered or nothing pushed to
+// Beads, written as an introduction or on the exit-code line. The one sentence of step 2 is the
+// only place for an explanation, and the steps that did not run are not reported. The block keeps
+// the output's lines: a relay dropped two of them, and another added a blank line.
+describe("The one sentence of run.md when no question is asked", () => {
+    const text = commandText("run.md");
+
+    it("keeps every explanation in the one sentence, off the exit-code line", () => {
+        expect(text).toContain(
+            'such as "AskUserQuestion is not available, so no question was asked." That sentence is the only place for an explanation. The exit-code line holds the exit code and its meaning, and no sentence; a line that introduces the block is the one sentence.',
+        );
+    });
+
+    it("keeps the block to the output's lines, never dropping or adding one", () => {
+        expect(text).toContain(
+            "or put a placeholder such as `[...]` in its place. The block holds the output's lines and no other: never drop a line or add one, a blank line included.",
+        );
+    });
+
+    it("does not report the steps that did not run", () => {
+        expect(text).toContain(
+            "Why no question was asked goes in that sentence or nowhere. Your own text says nothing of the steps that did not run or what they left undone, how many tasks were left, or which answer was not passed on; the report itself is still relayed in full.",
+        );
+        expect(text).not.toContain("Do not explain at length why no question was asked");
+        expect(text).toContain(
+            "7. After step 6, when step 1's report was a run's or a `--triage-questions` report, run this, once,",
+        );
+    });
+});
