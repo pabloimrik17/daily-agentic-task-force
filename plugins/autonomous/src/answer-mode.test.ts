@@ -219,6 +219,7 @@ describe("main --answer and the record of unpushed answers", () => {
             env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: state },
             quota: { read: refused },
             login: refused,
+            advice: refused,
             trackers: () => trackers([], {}),
             judgement: refused,
             chezmoi: refused,
