@@ -1,12 +1,15 @@
 // Triage questions mode (spec autonomous-run, "Triage questions mode" and "Triage questions
 // report"): the questions of the marked tasks, composed as the label-triage step does, with no
-// judgement, no write and no lock, so the loop command can ask them all before it starts.
+// judgement, no task written and no lock, so the loop command can ask them all before it starts.
+// It starts a triage phase, so it clears the record of unpushed answers and, when Beads is
+// among the sources read, pulls the Beads database first (spec triage-sync); a pull that fails,
+// or a record that cannot be cleared, leaves Beads out of the read and says why in `skipped`.
 // A task listed without its description (Linear) is read for it, so the person does not
 // answer from the title alone. Given a task (spec task-loop, "Questions before a task loop
 // starts"), it reads only that task's source and keeps only that task.
 
 import { type TaskKey, type TaskRef, taskKey } from "../attempts/record.ts";
-import type { AutonomousConfig } from "../config.ts";
+import type { AutonomousConfig, Source } from "../config.ts";
 import type { Detection } from "../label-contract/detect.ts";
 import { buildHandoff, type Handoff, renderHandoffLine } from "../report.ts";
 import type { HandoffQuestion } from "../runner.ts";
@@ -14,11 +17,17 @@ import { decide, markedRecords } from "./decide.ts";
 import { questionsFor } from "./questions.ts";
 import { plural } from "./render.ts";
 import { type Derivation, deriveByRule } from "./rules.ts";
-import { readDetections } from "./step.ts";
+import { clearForTriage, pullForTriage, readDetections } from "./step.ts";
+import type { BeadsSync } from "./trackers/beads-sync.ts";
 import type { Trackers } from "./trackers/tracker.ts";
 import type { TriageRecord } from "./write.ts";
 
 export const TRIAGE_QUESTIONS_SCHEMA = "autonomous.triage-questions.v1";
+
+interface SkippedSource {
+    source: Source;
+    reason: string;
+}
 
 export interface TriageQuestionsReport {
     schema: typeof TRIAGE_QUESTIONS_SCHEMA;
@@ -27,12 +36,15 @@ export interface TriageQuestionsReport {
     marked: number; // marked tasks read
     questions: HandoffQuestion[]; // every question, in the order of questionsFor
     handoff?: Handoff; // absent when there is no question
+    skipped: SkippedSource[]; // the sources left out of the read, and why
     reasons: string[]; // the read or configuration error when not evaluable
 }
 
 export interface TriageQuestionsDeps {
     config: AutonomousConfig;
     trackers: Trackers;
+    state: string; // the state directory, where the record of unpushed answers is
+    beadsSync?: BeadsSync; // absent: nothing is pulled
     task?: TaskRef; // --task: the one task whose questions are listed
 }
 
@@ -40,9 +52,19 @@ export async function runTriageQuestions(
     deps: TriageQuestionsDeps,
     startedAt: Date,
 ): Promise<TriageQuestionsReport> {
-    const read = await readDetections(sourcesOf(deps.config, deps.task), deps.trackers);
+    const notCleared = await clearForTriage(deps.state);
+    let config = sourcesOf(deps.config, deps.task);
+    const skipped: SkippedSource[] = [];
+    if (config.sources.beads.enabled) {
+        const reason = notCleared ?? (await pullForTriage(deps.beadsSync));
+        if (reason !== null) {
+            skipped.push({ source: "beads", reason });
+            config = withoutSource(config, "beads");
+        }
+    }
+    const read = await readDetections(config, deps.trackers);
     if (!read.ok) {
-        return notEvaluable(read.error, startedAt);
+        return notEvaluable(read.error, startedAt, skipped);
     }
     const marked = read.value.filter(
         (detection) => detection.marked && isTask(detection, deps.task),
@@ -61,6 +83,7 @@ export async function runTriageQuestions(
         marked: marked.length,
         questions,
         ...(questions.length > 0 ? { handoff: buildHandoff(questions) } : {}),
+        skipped,
         reasons: [],
     };
 }
@@ -77,6 +100,13 @@ function sourcesOf(config: AutonomousConfig, task: TaskRef | undefined): Autonom
         ]),
     ) as AutonomousConfig["sources"];
     return { ...config, sources };
+}
+
+function withoutSource(config: AutonomousConfig, source: Source): AutonomousConfig {
+    return {
+        ...config,
+        sources: { ...config.sources, [source]: { ...config.sources[source], enabled: false } },
+    };
 }
 
 function isTask(detection: Detection, task: TaskRef | undefined): boolean {
@@ -96,13 +126,18 @@ export function unconfiguredTriageQuestions(
     return notEvaluable(error.includes(path) ? error : `${path}: ${error}`, startedAt);
 }
 
-function notEvaluable(reason: string, startedAt: Date): TriageQuestionsReport {
+function notEvaluable(
+    reason: string,
+    startedAt: Date,
+    skipped: SkippedSource[] = [],
+): TriageQuestionsReport {
     return {
         schema: TRIAGE_QUESTIONS_SCHEMA,
         startedAt: startedAt.toISOString(),
         outcome: "not-evaluable",
         marked: 0,
         questions: [],
+        skipped,
         reasons: [reason],
     };
 }
@@ -167,9 +202,30 @@ export function renderTriageQuestionsText(report: TriageQuestionsReport): string
         `outcome: ${report.outcome}`,
         ...marked,
         ...report.reasons.map((reason) => `reason: ${reason}`),
+        ...skippedLine(report.skipped),
         ...report.questions.map(renderQuestion),
         ...(report.handoff === undefined ? [] : [renderHandoffLine(report.handoff)]),
     ].join("\n");
+}
+
+// For stderr, written before the report: an agent's Bash preview shows only a command's first
+// lines, which the JSON document fills, so this is what puts a skipped source in front of the
+// person before the first question. One line per source.
+export function renderTriageQuestionsSkipped(report: TriageQuestionsReport): string[] {
+    return report.skipped.map(
+        ({ source, reason }) => `skipped: ${source}: ${reason.replaceAll(/\s*\n\s*/g, " ")}`,
+    );
+}
+
+// One line, whatever the sources and however many lines a reason has.
+function skippedLine(skipped: readonly SkippedSource[]): string[] {
+    if (skipped.length === 0) {
+        return [];
+    }
+    const sources = skipped.map(
+        ({ source, reason }) => `${source} (${reason.replaceAll(/\s*\n\s*/g, " ")})`,
+    );
+    return [`skipped: ${sources.join("; ")}`];
 }
 
 function renderQuestion(question: HandoffQuestion): string {
