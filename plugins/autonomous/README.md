@@ -1486,7 +1486,7 @@ push, retry included, ends within the 600 s a command gives one invocation.
 
 **Risk: two triage phases at once.** Two phases on one machine, such as a loop
 start and a task loop start in two terminals, share the record. The later phase's
-pull can delete the earlier phase's record, and its answers then wait for the
+start deletes the earlier phase's record, and its answers then wait for the
 next push. This only delays the push. Closing the terminal in the middle of a
 phase has the same effect.
 
