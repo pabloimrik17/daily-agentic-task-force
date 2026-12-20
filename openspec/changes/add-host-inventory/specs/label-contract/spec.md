@@ -2,7 +2,7 @@
 
 ### Requirement: Optional configuration blocks with shipped defaults
 
-The configuration file MAY omit the `sessions`, `workspace`, `naming`, `runner`, `review`, `merge`, `obsolescence` and `hosts` blocks or any key inside them. The plugin SHALL ship a defaults file for those blocks, and a key absent from the user's file SHALL take the shipped value, key by key. A key present in the user's file SHALL still be validated strictly, and an unknown key is still an error. Every run SHALL report the keys that took a shipped default.
+The configuration file MAY omit the `sessions`, `workspace`, `naming`, `runner`, `review`, `merge`, `obsolescence`, `hosts` and `advice` blocks or any key inside them. The plugin SHALL ship a defaults file for those blocks, and a key absent from the user's file SHALL take the shipped value, key by key. A key present in the user's file SHALL still be validated strictly, and an unknown key is still an error. Every run SHALL report the keys that took a shipped default.
 
 #### Scenario: Block omitted
 
@@ -38,6 +38,21 @@ The configuration file MAY omit the `sessions`, `workspace`, `naming`, `runner`,
 
 - **WHEN** the file has no `obsolescence` block
 - **THEN** `obsolescence.fullJudgementAfterDays` takes the shipped default of 30 and the report lists it
+
+#### Scenario: Advice block omitted
+
+- **WHEN** the file has no `advice` block
+- **THEN** the advice is on, judged with `sonnet` at `medium`, every stage takes its shipped default pair unpinned, and the report lists the keys
+
+#### Scenario: One stage pinned
+
+- **WHEN** the file sets `advice.stages.implement.pin` to true and nothing else in `advice`
+- **THEN** `implement` is pinned to its shipped default pair, and every other `advice` key takes its shipped default
+
+#### Scenario: Advice for an unknown stage
+
+- **WHEN** the file sets `advice.stages.test`
+- **THEN** the configuration is rejected with the path `advice.stages.test`
 
 #### Scenario: Hosts block omitted
 
