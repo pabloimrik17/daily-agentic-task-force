@@ -165,7 +165,9 @@ Each Sonnet batch has 10 runs of `run-nobody-to-ask`, unless the row says otherw
 
 One batch of the second row carried `model: opus` in the command's front matter: the traces show every message from `claude-sonnet-5`, so the front matter did not apply when the model called the command, and the batch counts as Sonnet. The section is what makes the model leave the block out of a short report; the rule now lives in step 2 (design D5).
 
-### Final prompt (commit `71e472d`)
+### Prompt at commit `71e472d`
+
+These batches measured `commands/run.md` as of `71e472d` and no later commit; the later commits and their batches are in the next section.
 
 Commands: those of batches 2 and 4, from a worktree at the commit, with `--json <file>`. Claude Code 2.1.353, date 2026-12-20.
 
@@ -196,4 +198,41 @@ Opus (`claude-opus-5-5`), `run-nobody-to-ask`: 5 of 5 passed (target: 5 of 5), t
 
 Sonnet, typed `--answer`: 10 of 10 replies hold the block, equal to the runner's output, and the exit-code line `Exit code: 0`; 9 of them hold nothing else. Three more runs of the first batch timed out after 300 s before calling any tool and were run again (USD 0.950 and 0.360).
 
-`claude-sonnet-5`: 9 of 10, the failure an environment fault, and 10 of 10 answer replies with their block. `claude-opus-5-5`: 5 of 5. Both targets of the amended definition are met.
+`claude-sonnet-5`: 9 of 10, the failure an environment fault, and 10 of 10 answer replies with their block. `claude-opus-5-5`: 5 of 5. Both targets of the amended definition were met at `71e472d`.
+
+### Later commits (`e493f0a`, `fb5b714`, `8cf9e9b`)
+
+After `71e472d`, the branch merged `main` (`b20a77a`) and took these commits, listed with what each changed:
+
+- `95c6abe`: `commands/run.md`, the mapping round's step 3 pointer.
+- `e493f0a`: `commands/run.md`, step 7 (the triage push's last message) allows the same one short sentence as step 2.
+- `fb5b714`: `commands/run.md`, step 2, step 7's opening and the first Rule. The one sentence is the only place for an explanation, the exit-code line holds no sentence, steps that did not run are not reported, and the block keeps the output's lines.
+- `7568682`: the `one-sentence` grader of `run-nobody-to-ask`, which now counts an exit-code line as bare only when it holds the code and its meaning, with at most a closing full stop.
+- `e0595f4`: `commands/loop.md` only, the dry iteration's relay. `run-nobody-to-ask` does not exercise it.
+- `8cf9e9b`: the README's eval refresh steps only.
+
+`commands/run.md`, the scaffold and the runner are the same at `8cf9e9b` as at `fb5b714`. The batches below were run by the QA replays of the wrap-up rounds on [pull request 209](https://github.com/pabloimrik17/daily-agentic-task-force/pull/209) ([replay on `fb5b714`](https://github.com/pabloimrik17/daily-agentic-task-force/pull/209#issuecomment-7892369231), [replay on `8cf9e9b`](https://github.com/pabloimrik17/daily-agentic-task-force/pull/209#issuecomment-7894772075)), each from a tree at the commit, with the command of batches 2 and 4, one batch per row and no re-roll. A run counts as passed only when all six graders pass and its block equals the runner's stdout (the model's own appended `echo` of the exit code left out). The two replays also required an exit-code line that names 2 and no `--answer`, `--state-mapping` or `--triage-push` call.
+
+| commit tested | model | runs | passed | `one-sentence` grader | bar | what failed |
+| --- | --- | --- | --- | --- | --- | --- |
+| `95c6abe` | Opus | 5 | 5 | before `7568682` | 5 of 5, met | none; the reference taken before the merge of `main` |
+| `e493f0a` | Sonnet | 10 | 9 | before `7568682` | 6 of 10, met | run 8, two sentences outside the block |
+| `e493f0a` | Opus | 5 | 3 | before `7568682` | 5 of 5, not met | runs 2 and 3, a second sentence on why no question was asked and what that left undone |
+| `e493f0a`, repeat by a second teammate | Opus | 5 | 4 | before `7568682` | 5 of 5, not met | run 1, an explanation appended to the exit-code line beside a sentence |
+| the tree of `fb5b714` | Sonnet | 10 | 7 | before `7568682` | 6 of 10, met | run 1, the `handoff:` line shortened (block not equal to stdout); run 4, the runner's own `not-evaluable` (exit 3, quota gate); run 10, two sentences outside the block |
+| the tree of `fb5b714` | Opus | 5 | 5 | before `7568682` | 5 of 5, met | none |
+| `8cf9e9b` | Sonnet | 10 | 10 | tightened by `7568682` | 6 of 10, met | none |
+| `8cf9e9b` | Opus | 5 | 5 | tightened by `7568682` | 5 of 5, met | none |
+
+- The 7 of 10 on Opus that the message of `fb5b714` reports is the two `e493f0a` Opus batches together (3 of 5 and 4 of 5). `fb5b714` was written to fix it. In every one of those 10 runs the block equals the runner's stdout; every failure is the sentence count.
+- The batches on the tree of `fb5b714` ran on `e493f0a` plus the fix, uncommitted when run; the QA replay records that tree as identical to `fb5b714`.
+- Costs: USD 1.482 (Sonnet) and 1.103 (Opus) on the tree of `fb5b714`; USD 1.688 (Sonnet) and 1.255 (Opus) on `8cf9e9b`.
+- On `8cf9e9b`, every run has one sentence outside the block and the exit-code line, and no run called `--answer`. Sonnet runs 1 and 6 and Opus run 1 end with an exit-code line that carries the code and its meaning (`exit code: 2 — wait`, `Exit code 2: wait`), which step 2 does not count as a sentence.
+- Re-grading 40 recorded runs with the grader `7568682` tightened changed no verdict.
+
+#### Which revision each result validates
+
+- 5 of 5 on Opus and 9 of 10 on Sonnet, in the section for `71e472d`, validate `71e472d` only. Neither is a result for the head.
+- Opus 3 of 5 and 4 of 5 on `e493f0a` show that `e493f0a` does not meet the Opus bar. Sonnet 9 of 10 on `e493f0a` meets the Sonnet bar.
+- Opus 5 of 5 and Sonnet 7 of 10 on the tree of `fb5b714` validate `fb5b714` against the grader before `7568682`.
+- Sonnet 10 of 10 and Opus 5 of 5 on `8cf9e9b` validate the head, with the tightened grader. Because `commands/run.md` is unchanged since `fb5b714`, they also hold for the prompt `fb5b714` wrote. `e0595f4` is outside this case; the dry loop relay is measured by the QA replay on `8cf9e9b`, not here.
