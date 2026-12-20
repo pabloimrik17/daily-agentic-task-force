@@ -31,6 +31,15 @@ const UNREACHABLE: ExecResult = {
     ].join("\n"),
 };
 
+// What Rex prints for a known host whose network is gone (Tailscale off), exit 4.
+const HOST_AWAY: ExecResult = {
+    ok: false,
+    error: [
+        `rex failed: Error: host "${LABEL}" could not be reached:`,
+        '  https://host-a.invalid: https://host-a.invalid: connecting to API control: failed to WebSocket dial: failed to send handshake request: Get "https://host-a.invalid/api/control": dial tcp: lookup host-a.invalid: no such host',
+    ].join("\n"),
+};
+
 // A target already closed when `wait` started.
 const WAIT_NOT_FOUND: ExecResult = {
     ok: false,
@@ -723,6 +732,33 @@ describe("rexHostContract", () => {
             expect(host.calls).toHaveLength(1);
         });
 
+        it("reports a known host whose network is gone as unreachable", async () => {
+            const host = server({ create: HOST_AWAY });
+
+            const result = await contract(host).run(LABEL, PROBE, 60_000);
+
+            expect(result.kind).toBe("unreachable");
+            const reason = reasonOf(result);
+            expect(reason).toMatch(
+                /^host-a could not be reached: host "host-a" could not be reached: /,
+            );
+            expect(reason).not.toContain("\n");
+            expect(host.calls).toHaveLength(1);
+        });
+
+        it("keeps a Rex call that reached the host and then failed as an error", async () => {
+            const host = server({
+                create: {
+                    ok: false,
+                    error: 'rex failed: Error: stream response "control-3" failed: 500 internal',
+                },
+            });
+
+            const result = await contract(host).run(LABEL, PROBE, 60_000);
+
+            expect(result.kind).toBe("error");
+        });
+
         it("fails with Rex's reason when the session cannot be created, and kills nothing", async () => {
             const host = server({
                 create: { ok: false, error: "rex failed: Error: 500 internal" },
@@ -743,6 +779,15 @@ describe("rexHostContract", () => {
             const result = await contract(host).copyTo(LABEL, "scratch/a.json", "a.json", 30_000);
 
             expect(result.kind).toBe("unreachable");
+        });
+
+        it("reports a copy to a known host whose network is gone as unreachable", async () => {
+            const host = server({ create: HOST_AWAY });
+
+            const result = await contract(host).copyTo(LABEL, "scratch/a.json", "a.json", 30_000);
+
+            expect(result.kind).toBe("unreachable");
+            expect(host.calls).toHaveLength(1);
         });
     });
 

@@ -33,8 +33,10 @@ const WAIT_MARGIN_MS = 5_000;
 // Each cleanup call has its own bound, so it still runs once the caller's limit has passed.
 const CLEANUP_MS = 10_000;
 
-// A refused, unknown or silent host: Rex exits 4 with this text.
-const UNREACHABLE = /connecting to Rex server/;
+// A refused, unknown or silent host: Rex exits 4 with one of these. An address it cannot reach at
+// all says `connecting to Rex server`; a known host whose network is gone says
+// `host "<label>" could not be reached:`.
+const UNREACHABLE = /connecting to Rex server|host ".*" could not be reached:/;
 
 // A block or session already gone answers 404 not_found.
 const GONE = /\b404\b|\bnot_found\b|\bnot found\b/;

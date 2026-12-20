@@ -16,6 +16,7 @@ import {
     updateLine,
     writeMarketplace,
 } from "../update/fixtures/fake-cache.ts";
+import type { ExecResult } from "../exec.ts";
 import type { CopyResult, HostContract, HostRunResult } from "./contract.ts";
 import {
     type HostState,
@@ -25,6 +26,7 @@ import {
     makeInventory,
     type StickyHosts,
 } from "./inventory.ts";
+import { rexHostContract } from "./rex.ts";
 
 const MARKETPLACE = "daily-agentic-task-force";
 const STATUS = "--host-status";
@@ -407,7 +409,37 @@ describe("The target version", () => {
     });
 });
 
+// Rex's answer to every call for a known host whose network is gone (Tailscale off).
+const HOST_AWAY: ExecResult = {
+    ok: false,
+    error: [
+        'rex failed: Error: host "host-a" could not be reached:',
+        '  https://host-a.invalid: https://host-a.invalid: connecting to API control: failed to WebSocket dial: failed to send handshake request: Get "https://host-a.invalid/api/control": dial tcp: lookup host-a.invalid: no such host',
+    ].join("\n"),
+};
+
 describe("The reasons a host is left out", () => {
+    it.each([
+        ["installs through the marketplace", null],
+        ["runs from a checkout", RUNNER],
+    ])(
+        "a host Rex cannot reach for its first call is unreachable when the loop %s",
+        async (_, runner) => {
+            const contract = rexHostContract(
+                () => () => Promise.resolve(HOST_AWAY),
+                { now: () => 0 },
+                () => "id",
+                "loop-box",
+            );
+
+            const inventory = await makeInventory(input(contract, ["host-a"], { runner }));
+
+            expect(inventory).toMatchObject({
+                hosts: [{ label: "host-a", state: "out", reason: "unreachable" }],
+            });
+        },
+    );
+
     it("Unreachable host", async () => {
         const refused: HostRunResult = {
             kind: "unreachable",
