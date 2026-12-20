@@ -32,7 +32,7 @@ The triage phase reads and writes Beads only in the local Dolt database. With mo
 
 ## Impact
 
-- Code in `plugins/autonomous/src/`: a new Beads sync module beside `label-triage/trackers/beads.ts`; `label-triage/questions-mode.ts`, `label-triage/step.ts`, `label-triage/answer.ts`, `run.ts`, `args.ts` and `exec.ts`, which gains an environment option.
+- Code in `plugins/autonomous/src/`: a new Beads sync module beside `label-triage/trackers/beads.ts`; new modules `label-triage/unpushed.ts` (the record of unpushed answers) and `label-triage/triage-push.ts` (the triage push mode); `runner.ts`, `label-triage/questions-mode.ts`, `label-triage/step.ts`, `run.ts`, `args.ts` and `exec.ts`, which gains an environment option.
 - Command prompts: `commands/loop.md`, `commands/loop-restart.md` and `commands/run.md`.
 - Docs: `plugins/autonomous/README.md` and `plugins/autonomous/GLOSSARY.md`.
 - External: `bd dolt remote list`, `bd dolt pull`, `bd conflicts list` and `bd dolt push --no-adopt` run against the configured Beads directory. A push publishes everything pending in that database, not only the answers.
