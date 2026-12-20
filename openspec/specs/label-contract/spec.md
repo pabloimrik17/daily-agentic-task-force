@@ -553,12 +553,12 @@ The transition from `proposal` to `implement` SHALL be applied without a human's
 
 ### Requirement: Runner settings
 
-The configuration SHALL hold, under `runner`: `grills`, the limit of grill slots; `parallel`, the limit of work slots; `merges`, the limit of merge slots; and `intervalMinutes`, the time between two iterations of the loop. `grills`, `parallel` and `merges` SHALL be integers of 0 or more and `intervalMinutes` an integer of 1 or more. The shipped defaults SHALL be 1, 2, 2 and 10.
+The configuration SHALL hold, under `runner`: `grills`, the limit of grill slots; `parallel`, the limit of work slots; `merges`, the limit of merge slots; and `intervalMinutes`, the time between two iterations of the loop. `grills`, `parallel` and `merges` SHALL be integers of 0 or more and `intervalMinutes` an integer of 1 or more. The shipped defaults SHALL be 1, 3, 2 and 10.
 
 #### Scenario: Shipped defaults
 
 - **WHEN** the file carries no `runner` block
-- **THEN** the limits are 1 grill slot, 2 work slots and 2 merge slots, and the interval is 10 minutes
+- **THEN** the limits are 1 grill slot, 3 work slots and 2 merge slots, and the interval is 10 minutes
 
 #### Scenario: Negative limit
 

@@ -80,7 +80,12 @@ Each kind SHALL have a limit: `runner.grills` for grill slots, `runner.parallel`
 #### Scenario: Shipped defaults
 
 - **WHEN** the configuration file has no `runner` block and no flag is given
-- **THEN** the limits are 1 grill slot, 2 work slots and 2 merge slots
+- **THEN** the limits are 1 grill slot, 3 work slots and 2 merge slots
+
+#### Scenario: File over default
+
+- **WHEN** the file sets `runner.parallel` to 2 and no flag is given
+- **THEN** the work slot limit is 2, from the file
 
 #### Scenario: Flag over file
 
