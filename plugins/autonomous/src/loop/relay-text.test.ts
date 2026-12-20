@@ -33,6 +33,20 @@ describe.each(["loop.md", "loop-restart.md"])("The relay of %s writes only the n
         );
     });
 
+    // Text an agent writes before a tool call in the same turn can be kept from the person (in
+    // print mode it was stored as a hidden block), so a restart batch shown and then followed by
+    // the restart in one turn never reached them. The batch ends its turn; a cue starts the next.
+    it("ends the turn with the restart batch, and restarts in the next turn", () => {
+        expect(text).toContain(
+            "A batch that holds one is shown like any other: whole, the lines after the restart line included, in the message that ends its turn.",
+        );
+        expect(text).toContain(
+            "Start no wait; start this cue in the background instead, which ends at once: ```bash bun --version ``` When the cue ends, show nothing of its output and run `/autonomous:loop-restart --no-handoff --next <m>` once",
+        );
+        expect(text).toContain("The one exception is the restart's cue (below).");
+        expect(text).not.toContain("show it first, as its own message");
+    });
+
     it("writes nothing when another command ends, the loop's own included", () => {
         expect(text).toContain(
             "it brings no notice: read nothing, start nothing, and end the turn with an empty message, writing nothing at all.",
