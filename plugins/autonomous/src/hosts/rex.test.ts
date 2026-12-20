@@ -379,7 +379,7 @@ describe("rexHostContract", () => {
     });
 
     describe("The answer of a command", () => {
-        it("copies the three files back from the work directory under the host's home", async () => {
+        it("copies the three files back from the work directory under the host's home, in the call's session", async () => {
             const host = server({ files: { out: "", err: "", code: "0\n" } });
 
             await contract(host).run(LABEL, PROBE, 60_000);
@@ -387,6 +387,8 @@ describe("rexHostContract", () => {
             const copy = host.calls.find((args) => words(args)[0] === "cp")!;
             expect(copy.slice(GLOBAL.length, -1)).toEqual([
                 "cp",
+                "-s",
+                SESSION,
                 `:${DIR}/out`,
                 `:${DIR}/err`,
                 `:${DIR}/code`,
@@ -745,26 +747,44 @@ describe("rexHostContract", () => {
     });
 
     describe("copies", () => {
-        it("copies a file to the host, relative to its home", async () => {
+        it("copies a file to the host, relative to its home, in a session of its own", async () => {
             const host = server({ copy: OK });
 
             const result = await contract(host).copyTo(LABEL, "scratch/a.json", "a.json", 30_000);
 
             expect(result).toEqual({ kind: "succeeded" });
-            expect(host.calls).toEqual([[...GLOBAL, "cp", "scratch/a.json", ":a.json"]]);
-            expect(host.timeouts).toEqual([30_000]);
+            expect(host.calls.map((args) => words(args)[0])).toEqual(["api", "cp", "kill"]);
+            expect(host.calls[1]).toEqual([
+                ...GLOBAL,
+                "cp",
+                "-s",
+                SESSION,
+                "scratch/a.json",
+                ":a.json",
+            ]);
+            expect(killed(host.calls)).toEqual([SESSION]);
+            expect(host.timeouts.slice(0, 2)).toEqual([30_000, 30_000]);
         });
 
-        it("copies a file from the host", async () => {
+        it("copies a file from the host in a session of its own", async () => {
             const host = server({ copy: OK });
 
             const result = await contract(host).copyFrom(LABEL, "a.json", "scratch/a.json", 30_000);
 
             expect(result).toEqual({ kind: "succeeded" });
-            expect(host.calls).toEqual([[...GLOBAL, "cp", ":a.json", "scratch/a.json"]]);
+            expect(host.calls.map((args) => words(args)[0])).toEqual(["api", "cp", "kill"]);
+            expect(host.calls[1]).toEqual([
+                ...GLOBAL,
+                "cp",
+                "-s",
+                SESSION,
+                ":a.json",
+                "scratch/a.json",
+            ]);
+            expect(killed(host.calls)).toEqual([SESSION]);
         });
 
-        it("reports any other copy failure with Rex's message", async () => {
+        it("reports any other copy failure with Rex's message, and kills the session", async () => {
             const host = server({
                 copy: { ok: false, error: "rex failed: Error: :a.json: no such file" },
             });
@@ -775,6 +795,33 @@ describe("rexHostContract", () => {
                 kind: "error",
                 reason: "host-a: copy a.json from the host: rex cp: :a.json: no such file",
             });
+            expect(killed(host.calls)).toEqual([SESSION]);
+        });
+
+        it("fails with Rex's reason when the session cannot be created, and copies nothing", async () => {
+            const host = server({
+                create: { ok: false, error: "rex failed: Error: 500 internal" },
+            });
+
+            const result = await contract(host).copyTo(LABEL, "scratch/a.json", "a.json", 30_000);
+
+            expect(result).toEqual({
+                kind: "error",
+                reason: "host-a: copy scratch/a.json to the host: rex api call session.create: 500 internal",
+            });
+            expect(host.calls).toHaveLength(1);
+        });
+
+        it("reports a session that cannot be killed after a copy that succeeded", async () => {
+            const host = server({
+                copy: OK,
+                kill: { ok: false, error: "rex failed: Error: 500 internal" },
+            });
+
+            const result = await contract(host).copyTo(LABEL, "scratch/a.json", "a.json", 30_000);
+
+            expect(result.kind).toBe("error");
+            expect(reasonOf(result)).toContain("rex kill");
         });
     });
 });

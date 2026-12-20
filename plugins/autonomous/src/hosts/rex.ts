@@ -285,7 +285,7 @@ async function settle(
         return waited.failure;
     }
     const sources = RESULT_FILES.map((file) => `:${dir}/${file}`);
-    const copied = await bounded(op, "rex cp", ["cp", ...sources, `${local}/`]);
+    const copied = await bounded(op, "rex cp", ["cp", "-s", sessionId, ...sources, `${local}/`]);
     if (!copied.ok && copied.failure.kind !== "error") {
         return copied.failure;
     }
@@ -388,8 +388,19 @@ async function copy(
     limitMs: number,
 ): Promise<CopyResult> {
     const op = operation(deps, label, name, limitMs);
-    const step = await bounded(op, "rex cp", ["cp", ...args]);
-    return step.ok ? { kind: "succeeded" } : step.failure;
+    const created = await createSession(op);
+    if (!created.ok) {
+        return created.failure;
+    }
+    let step: Step;
+    let killed: HostFailure | undefined;
+    try {
+        step = await bounded(op, "rex cp", ["cp", "-s", created.value, ...args]);
+    } finally {
+        killed = await killSession(op, created.value, []);
+    }
+    // A cleanup failure replaces a success, never another failure.
+    return step.ok ? (killed ?? { kind: "succeeded" }) : step.failure;
 }
 
 function shortHostname(): string {
