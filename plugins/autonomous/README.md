@@ -4267,6 +4267,7 @@ a run that used the default lists `hosts` under `defaults:`. A bad entry is
 rejected with its path, for example `hosts[1].label`. Only a host listed here is
 ever probed, whatever `rex hosts` lists. Nothing dispatches a session to a host
 yet: the inventory only records which hosts could take work.
+
 The `advice` block configures the advice of each stage session's model and effort.
 Its keys `enabled`, `judge` and `stages` overlay one by one, `judge` then
 overlays its `model` and `effort` one by one, and `stages` overlays stage by
