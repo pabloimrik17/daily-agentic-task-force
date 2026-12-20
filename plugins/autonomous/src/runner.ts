@@ -61,6 +61,7 @@ export interface RunContext {
         sessions: SessionResolverFactory;
         workspace: WorkspaceManagerFactory;
         naming: Exec; // claude, bounded to the naming time limit
+        advice: Exec; // claude, bounded to the advice time limit
         context: ContextReaderFactory;
         pullRequests: PullRequestsFactory;
         openspec: Exec;

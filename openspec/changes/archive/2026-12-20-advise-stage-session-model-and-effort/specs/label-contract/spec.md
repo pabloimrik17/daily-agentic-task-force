@@ -1,0 +1,64 @@
+## MODIFIED Requirements
+
+### Requirement: Contents of the configuration file
+
+The configuration file SHALL hold: per source, whether it is enabled, its aliases and structural rules, the Beads directory and the GitHub repository list, and, optionally, the state mappings of the Linear teams and of the Beads directory; the judgement settings — model, effort, confidence threshold, tasks judged per run, tasks per batch; the selection settings — model and effort; and the optional session, workspace, naming, runner, review, merge, obsolescence and advice settings.
+
+#### Scenario: Settings read from the file
+
+- **WHEN** the file sets the GitHub repository list and the judgement confidence threshold
+- **THEN** both values are taken from the file
+
+### Requirement: Optional configuration blocks with shipped defaults
+
+The configuration file MAY omit the `sessions`, `workspace`, `naming`, `runner`, `review`, `merge`, `obsolescence` and `advice` blocks or any key inside them. The plugin SHALL ship a defaults file for those blocks, and a key absent from the user's file SHALL take the shipped value, key by key. A key present in the user's file SHALL still be validated strictly, and an unknown key is still an error. Every run SHALL report the keys that took a shipped default.
+
+#### Scenario: Block omitted
+
+- **WHEN** the file has no `sessions` block
+- **THEN** every `sessions` key takes the shipped default and the report lists them
+
+#### Scenario: One key set
+
+- **WHEN** the file sets `sessions.tool` only
+- **THEN** that value is used and the other `sessions` keys take the shipped defaults
+
+#### Scenario: Mistyped optional key
+
+- **WHEN** the file sets `naming.effort` to `"fast"`
+- **THEN** the configuration is rejected with the path `naming.effort`
+
+#### Scenario: Runner block omitted
+
+- **WHEN** the file has no `runner` block
+- **THEN** every `runner` key takes the shipped default and the report lists them
+
+#### Scenario: Review block omitted
+
+- **WHEN** the file has no `review` block
+- **THEN** every `review` key takes the shipped default and the report lists them
+
+#### Scenario: Merge block omitted
+
+- **WHEN** the file has no `merge` block
+- **THEN** every `merge` key takes the shipped default and the report lists them
+
+#### Scenario: Obsolescence block omitted
+
+- **WHEN** the file has no `obsolescence` block
+- **THEN** `obsolescence.fullJudgementAfterDays` takes the shipped default of 30 and the report lists it
+
+#### Scenario: Advice block omitted
+
+- **WHEN** the file has no `advice` block
+- **THEN** the advice is on, judged with `sonnet` at `medium`, every stage takes its shipped default pair unpinned, and the report lists the keys
+
+#### Scenario: One stage pinned
+
+- **WHEN** the file sets `advice.stages.implement.pin` to true and nothing else in `advice`
+- **THEN** `implement` is pinned to its shipped default pair, and every other `advice` key takes its shipped default
+
+#### Scenario: Advice for an unknown stage
+
+- **WHEN** the file sets `advice.stages.test`
+- **THEN** the configuration is rejected with the path `advice.stages.test`

@@ -109,6 +109,7 @@ import { cliWork } from "./select/readers/cli.ts";
 import { selectStep } from "./select/step.ts";
 import type { SelectionExec, WorkReaderFactory } from "./select/types.ts";
 import type { SessionResolverFactory } from "./sessions/manager.ts";
+import { ADVICE_TIMEOUT_MS } from "./sessions/advice.ts";
 import { NAMING_TIMEOUT_MS } from "./sessions/naming.ts";
 import { sharedSessionResolver } from "./sessions/registry.ts";
 import {
@@ -176,6 +177,7 @@ export interface MainDeps {
     sessions: SessionResolverFactory; // the selected manager for launch, the record's for the rest
     workspace: WorkspaceManagerFactory;
     naming: Exec;
+    advice: Exec; // claude, bounded to the advice time limit
     pullRequests: PullRequestsFactory;
     context: ContextReaderFactory;
     openspec: Exec;
@@ -599,6 +601,7 @@ function context(
             sessions: deps.sessions,
             workspace: deps.workspace,
             naming: deps.naming,
+            advice: deps.advice,
             context: deps.context,
             pullRequests: deps.pullRequests,
             openspec: deps.openspec,
@@ -997,6 +1000,10 @@ function ignoreClosedReader(error: NodeJS.ErrnoException): void {
     }
 }
 
+export function adviceExec(): Exec {
+    return execCommand("claude", ADVICE_TIMEOUT_MS);
+}
+
 function guardLoopOutput(argv: readonly string[]): void {
     const parsed = parseArgs(argv);
     if (parsed.ok && looping(parsed.args)) {
@@ -1021,6 +1028,7 @@ if (import.meta.main) {
         sessions: sharedSessionResolver(),
         workspace: worktrunkWorkspace,
         naming: execCommand("claude", NAMING_TIMEOUT_MS),
+        advice: adviceExec(),
         pullRequests: ghPullRequests,
         context: cliContext,
         openspec: execCommand("openspec"),

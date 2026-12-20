@@ -395,6 +395,7 @@ export function selectedLaunch(setup: SelectedLaunch): RunContext {
                         Promise.resolve({ ok: true, value: { path: worktree, created: true } }),
                 }),
             naming: () => Promise.resolve({ ok: false, error: "no naming in this test" }),
+            advice: () => Promise.resolve({ ok: false, error: "no advice in this test" }),
             context: () => ({
                 beads: readers.context,
                 github: readers.context,
@@ -459,6 +460,7 @@ export function startedAttempt(
         retained: null,
         agentArgs: null,
         named: false,
+        advice: null,
     };
 }
 

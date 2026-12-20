@@ -38,6 +38,7 @@ const RECORD: AttemptRecord = {
     retained: null,
     agentArgs: null,
     named: false,
+    advice: null,
 };
 
 it("identifies a record by its task, stage and number", () => {
@@ -155,5 +156,34 @@ describe("a record naming ready-to-merge", () => {
             stage: "ready-to-merge",
             attempt: 1,
         });
+    });
+});
+
+describe("the record keeps the advice", () => {
+    const state = tempState();
+
+    afterEach(() => {
+        rmSync(state, { recursive: true, force: true });
+    });
+
+    it("Advised attempt: keeps the pair, advised, the reason, no error and the task counts", async () => {
+        const advised: AttemptRecord = {
+            ...RECORD,
+            id: "linear:DOT-121:implement:1",
+            task: { source: "linear", id: "DOT-121", title: "Advise the session" },
+            stage: "implement",
+            agentArgs: ["--model", "opus", "--effort", "xhigh"],
+            advice: {
+                model: "opus",
+                effort: "xhigh",
+                origin: "advised",
+                reason: "Twenty-four tasks across the plugin.",
+                error: null,
+                inputs: { tasks: { total: 24, unchecked: 10 }, diff: null, errors: [] },
+            },
+        };
+        await writeRecord(state, advised);
+
+        expect(await readRecord(recordPath(attemptDir(state, advised.id)))).toEqual(advised);
     });
 });

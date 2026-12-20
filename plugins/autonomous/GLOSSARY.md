@@ -469,6 +469,13 @@ A session of the session manager whose id is recorded in an attempt. The runner
 acts only on managed sessions; a session made by hand is never touched, even
 when it shares a workspace path with an attempt.
 
+**Session advice**:
+The choice, made when a stage's session is launched, of the model and the
+effort that session runs with for its task, with where the choice came from
+and why. The stage's default model and effort, set in the configuration,
+are its fallback.
+_Avoid_: tier, level, profile
+
 **Slot**:
 The unit of capacity for managed sessions. An open attempt occupies one, until
 it is finalised or discarded, when selection chose its task; an attempt of a
@@ -548,7 +555,7 @@ _Avoid_: subagent, worker
 
 **Stage contract**:
 What a stage declares: its id, its emoji, its prerequisites, its prompt for a
-task, its agent arguments and its completion check against the task's tracker,
+task, either its fixed agent arguments or that its Claude session is advised, and its completion check against the task's tracker,
 and, optionally, a check for a round that ended without a transition and a
 check for a deferred merge. A stage that declares no check of an ended round
 never accepts the result marker's outcome `round-ended`, and one that declares

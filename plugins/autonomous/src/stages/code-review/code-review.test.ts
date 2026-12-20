@@ -180,16 +180,10 @@ const finding = (attempt: string, id: string, addressed?: string) =>
     renderMarker({ kind: "finding", attempt, finding: id, ...(addressed && { for: addressed }) });
 
 describe("The code review stage", () => {
-    it("has its id and emoji, and passes opus at high effort to claude for every task", () => {
+    it("has its id and emoji, and declares no fixed arguments: its claude session is advised", () => {
         expect(codeReviewStage.id).toBe("code-review");
         expect(codeReviewStage.emoji).toBe("🧐");
-        expect(codeReviewStage.agentArgs("claude")).toEqual([
-            "--model",
-            "opus",
-            "--effort",
-            "high",
-        ]);
-        expect(codeReviewStage.agentArgs("codex")).toEqual([]);
+        expect("agentArgs" in codeReviewStage).toBe(false);
     });
 
     it("Supplied task: --stage code-review is accepted as a registered stage", () => {

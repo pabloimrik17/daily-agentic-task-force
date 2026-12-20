@@ -42,6 +42,30 @@ const REVIEW = {
     },
 };
 
+const ADVICE_STAGE_NAMES = [
+    "grill-me",
+    "proposal",
+    "implement",
+    "verify",
+    "code-review",
+    "qa",
+    "external-review",
+    "wrap-up",
+    "ready-to-merge",
+];
+const ADVICE = {
+    enabled: true,
+    judge: { model: "sonnet", effort: "medium" },
+    stages: Object.fromEntries(
+        ADVICE_STAGE_NAMES.map((stage) => [
+            stage,
+            stage === "ready-to-merge"
+                ? { model: "sonnet", effort: "low", pin: false }
+                : { model: "opus", effort: "high", pin: false },
+        ]),
+    ),
+};
+
 const valid = () => ({
     schema: CONFIG_SCHEMA,
     sources: {
@@ -62,6 +86,7 @@ const valid = () => ({
     review: structuredClone(REVIEW),
     merge: { method: "squash", askAgainIterations: 10 },
     obsolescence: { fullJudgementAfterDays: 30 },
+    advice: structuredClone(ADVICE),
 });
 
 const withoutOptional = (): Record<string, unknown> => {
@@ -73,6 +98,7 @@ const withoutOptional = (): Record<string, unknown> => {
     delete input.review;
     delete input.merge;
     delete input.obsolescence;
+    delete input.advice;
     return input;
 };
 
@@ -96,6 +122,9 @@ const ALL_DEFAULTED = [
     "merge.method",
     "merge.askAgainIterations",
     "obsolescence.fullJudgementAfterDays",
+    "advice.enabled",
+    "advice.judge",
+    "advice.stages",
 ];
 const MISMATCH = "configuration does not match autonomous.config.v1: ";
 
@@ -435,6 +464,7 @@ describe("optional blocks", () => {
             },
             merge: { method: "squash", askAgainIterations: 10 },
             obsolescence: { fullJudgementAfterDays: 30 },
+            advice: ADVICE,
             review: {
                 tiers: { S: { maxLines: 150, maxFiles: 5 }, M: { maxLines: 600, maxFiles: 20 } },
                 team: {
@@ -555,6 +585,7 @@ describe("optional blocks", () => {
             review: REVIEW,
             merge: { method: "rebase", askAgainIterations: 3 },
             obsolescence: { fullJudgementAfterDays: 7 },
+            advice: ADVICE,
         };
         const result = parseConfig(withoutOptional(), defaults);
         expect(result.ok && result.value.sessions).toEqual({
@@ -1148,5 +1179,114 @@ describe("state mappings", () => {
         const result = withStates({ DOT: { qa: "Todo" } });
         expect(result.ok && result.value.judgement.threshold).toBe(0.95);
         expect(result.ok && result.value.sources.linear.states?.DOT?.qa).toBe("Todo");
+    });
+});
+
+describe("the advice block", () => {
+    const adviceKeys = (result: ReturnType<typeof parseConfig>) =>
+        result.ok ? result.defaulted.filter((key) => key.startsWith("advice.")) : [];
+
+    it("ships today's pairs, on, with every pin off", () => {
+        const result = parseConfig(withoutOptional(), undefined, "/home/me");
+        expect(result.ok && result.value.advice).toEqual(ADVICE);
+        expect(result.ok && result.value.advice.enabled).toBe(true);
+        expect(result.ok && result.value.advice.judge).toEqual({
+            model: "sonnet",
+            effort: "medium",
+        });
+        const stages = result.ok
+            ? result.value.advice.stages
+            : ({} as Record<string, { pin: boolean }>);
+        for (const stage of ADVICE_STAGE_NAMES.filter((name) => name !== "ready-to-merge")) {
+            expect(stages).toHaveProperty([stage], { model: "opus", effort: "high", pin: false });
+        }
+        expect(stages).toHaveProperty(["ready-to-merge"], {
+            model: "sonnet",
+            effort: "low",
+            pin: false,
+        });
+        expect(Object.values(stages).every((stage) => stage.pin === false)).toBe(true);
+    });
+
+    it("lists the block-level keys when the block is omitted", () => {
+        expect(adviceKeys(parseConfig(withoutOptional(), undefined, "/home/me"))).toEqual([
+            "advice.enabled",
+            "advice.judge",
+            "advice.stages",
+        ]);
+    });
+
+    it("lists nothing when the file sets every key", () => {
+        expect(adviceKeys(parseConfig(valid()))).toEqual([]);
+    });
+
+    it("fills a stage key by key: pin set alone keeps the shipped pair", () => {
+        const result = parseConfig({
+            ...valid(),
+            advice: { ...ADVICE, stages: { ...ADVICE.stages, implement: { pin: true } } },
+        });
+        expect(result.ok && result.value.advice.stages.implement).toEqual({
+            model: "opus",
+            effort: "high",
+            pin: true,
+        });
+        expect(adviceKeys(result)).toEqual([
+            "advice.stages.implement.model",
+            "advice.stages.implement.effort",
+        ]);
+    });
+
+    it("defaults an absent stage whole and lists it", () => {
+        const { qa: _qa, ...stages } = ADVICE.stages;
+        const result = parseConfig({ ...valid(), advice: { ...ADVICE, stages } });
+        expect(result.ok && result.value.advice.stages.qa).toEqual(ADVICE.stages.qa);
+        expect(adviceKeys(result)).toEqual(["advice.stages.qa"]);
+    });
+
+    it("rejects a stage outside the advised stages with its path", () => {
+        const result = parseConfig({
+            ...valid(),
+            advice: { ...ADVICE, stages: { test: { model: "opus", effort: "high", pin: false } } },
+        });
+        expect(result.ok === false && result.error).toContain("$.advice.stages");
+        expect(result.ok === false && result.error).toContain("test");
+    });
+
+    it("rejects an effort outside the accepted ones in the judge", () => {
+        const result = parseConfig({
+            ...valid(),
+            advice: { ...ADVICE, judge: { model: "sonnet", effort: "fast" } },
+        });
+        expect(result).toEqual({
+            ok: false,
+            error: `${MISMATCH}$.advice.judge.effort must be one of low, medium, high, xhigh, max`,
+        });
+    });
+
+    it("rejects an effort outside the accepted ones in a stage", () => {
+        const result = parseConfig({
+            ...valid(),
+            advice: {
+                ...ADVICE,
+                stages: { ...ADVICE.stages, verify: { model: "opus", effort: "fast", pin: false } },
+            },
+        });
+        expect(result.ok === false && result.error).toContain("$.advice.stages.verify.effort");
+    });
+
+    it("rejects an unknown advice key and a non-boolean pin", () => {
+        const extra = parseConfig({ ...valid(), advice: { ...ADVICE, extra: 1 } });
+        expect(extra.ok === false && extra.error).toContain("$.advice");
+        const pin = parseConfig({
+            ...valid(),
+            advice: {
+                ...ADVICE,
+                stages: {
+                    ...ADVICE.stages,
+                    "wrap-up": { model: "opus", effort: "high", pin: "yes" },
+                },
+            },
+        });
+        expect(pin.ok).toBe(false);
     });
 });

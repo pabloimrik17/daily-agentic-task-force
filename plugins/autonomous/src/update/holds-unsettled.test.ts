@@ -74,6 +74,7 @@ function deps(overrides: Partial<MainDeps> & Pick<MainDeps, "claude" | "copyDir"
             throw new Error("unused");
         },
         naming: () => Promise.resolve({ ok: false, error: "unused" }),
+        advice: () => Promise.resolve({ ok: false, error: "unused" }),
         pullRequests: () => inertPullRequests,
         context: () => ({ beads: inertContext, github: inertContext, linear: inertContext }),
         openspec: () => Promise.resolve({ ok: false, error: "unused" }),
