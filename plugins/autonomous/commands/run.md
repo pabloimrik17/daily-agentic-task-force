@@ -276,7 +276,7 @@ text typed through "Other" edits the proposal.
     code block, followed by its exit code: 0 every answer saved or led to
     follow-up questions, 3 an answer rejected or failed, or the configuration
     could not be loaded, 1 usage or runner error. Outside them, write at most
-    one short sentence, as in step 2.
+    one short sentence, as in step 2 of Steps.
 
 4. When this report carries `mappingQuestions`, an answer was `customize`, and
    the questions are the nine stage questions of each such scope. Call

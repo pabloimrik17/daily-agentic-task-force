@@ -1617,5 +1617,9 @@ describe("Mapping section", () => {
         expect(runMd).toContain(
             "end the command after relaying the report as step 2 says, its `mapping questions:` line included.",
         );
+        expect(runMd).toContain(
+            "Outside them, write at most one short sentence, as in step 2 of Steps.",
+        );
+        expect(runMd).not.toContain("as in step 2. 4. When this report carries");
     });
 });
