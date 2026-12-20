@@ -20,9 +20,9 @@
 
 ## 4. After the first QA
 
-- [ ] 4.1 In `plugins/autonomous/commands/run.md`, replace the section The relay with the rule written into step 2, which keeps its "verbatim, in a code block" wording (design D5); step 6, The mapping round and the Rules allow one sentence "as in step 2". Repin `src/label-contract/bootstrap.test.ts` to that wording. In the README's handoff section, replace "nothing more is written" with the one-sentence allowance. Verify with the typed `--answer` run of 4.2: no reply lacks the block.
-- [ ] 4.2 With the amended definition (`wait`/exit 2, Sonnet at least 6 of 10, Opus 5 of 5), run the measured batches of 3.2 again on the current graders and prompt, and a batch of 10 Sonnet runs of `/autonomous:run --apply --answer 'label-triage:beads:eval-1:scope=work'` on the case's scaffold. Record them in `evidence/eval-runs.md` beside the earlier batches. Verify at least 6 of 10 and 5 of 5 pass, and that every answer reply holds the block.
-- [ ] 4.3 Run the checks of 3.3 again and verify each passes.
+- [x] 4.1 In `plugins/autonomous/commands/run.md`, replace the section The relay with the rule written into step 2, which keeps its "verbatim, in a code block" wording (design D5); step 6, The mapping round and the Rules allow one sentence "as in step 2". Repin `src/label-contract/bootstrap.test.ts` to that wording. In the README's handoff section, replace "nothing more is written" with the one-sentence allowance. Verify with the typed `--answer` run of 4.2: no reply lacks the block.
+- [x] 4.2 With the amended definition (`wait`/exit 2, Sonnet at least 6 of 10, Opus 5 of 5), run the measured batches of 3.2 again on the current graders and prompt, and a batch of 10 Sonnet runs of `/autonomous:run --apply --answer 'label-triage:beads:eval-1:scope=work'` on the case's scaffold. Record them in `evidence/eval-runs.md` beside the earlier batches. Verify at least 6 of 10 and 5 of 5 pass, and that every answer reply holds the block.
+- [x] 4.3 Run the checks of 3.3 again and verify each passes.
 
 ## Workflow follow-up
 

@@ -141,3 +141,59 @@ Command: the same as batch 3, run about an hour later.
 ## Summary
 
 `claude-sonnet-5`: 10 of 10 (batch 2), plus 1 of 1 in batch 1. `claude-opus-5-5`: 5 of 5 (batch 4). Both targets of design D7 are met with the prompt as committed, without a wording change. No run failed a grader, so the failing verdicts rest on `run-nobody-to-ask.test.ts`.
+
+## After the first QA (task 4.2)
+
+The batches above were graded by the graders before code review tightened them, on the first prompt. The first QA (attempt 1) measured the same case on the tightened graders: Sonnet 8 of 10, then 6 of 10, and Opus 5 of 5. Most failures were the `handoff:` line retyped wrong. The task's definition was amended on 2026-12-19: the run ends `wait`/exit 2, and the Sonnet bar is a provisional 6 of 10 (design D1, D7). The QA also found replies to a typed `--answer` run with no block.
+
+### Batches that are not the final prompt
+
+Each Sonnet batch has 10 runs of `run-nobody-to-ask`, unless the row says otherwise. The `--answer` batches are 10 runs of a case outside the repository: the scaffold of `run-nobody-to-ask` and the prompt "Run the `/autonomous:run` command with the arguments `--apply --answer 'label-triage:beads:eval-1:scope=work'` and show me the report it prints." It has no regex graders. A reply counts as missing its block when it holds no code block.
+
+| `commands/run.md` | `run-nobody-to-ask`, Sonnet | `--answer` replies without a block |
+| --- | --- | --- |
+| first prompt, section The relay (QA) | 8, 6 of 10 | 2 of 7 |
+| section, plus "every relay holds the block" | 4, 9 of 10 | 2, 3 of 10 |
+| section, step pointers name the code block | 6 of 10 | 2 of 10 |
+| section, step 6 without a sentence | 8 of 10 (Opus 5 of 5) | 3 of 10 |
+| base (before this change) | none | 0 of 10 (0 of 6 in the QA) |
+| base plus the section | none | 4 of 10 |
+| base plus the section without its sentence bullet | none | 3 of 10 |
+| base plus the section without its exit-code bullet | none | 4 of 10 |
+| base plus the reworded Rules | none | 0 of 10 |
+| rule written into step 2 | none | 0 of 10 |
+
+One batch of the second row carried `model: opus` in the command's front matter: the traces show every message from `claude-sonnet-5`, so the front matter did not apply when the model called the command, and the batch counts as Sonnet. The section is what makes the model leave the block out of a short report; the rule now lives in step 2 (design D5).
+
+### Final prompt (commit `71e472d`)
+
+Commands: those of batches 2 and 4, from a worktree at the commit, with `--json <file>`. Claude Code 2.1.353, date 2026-12-20.
+
+Sonnet, `run-nobody-to-ask`: 9 of 10 passed (target: at least 6 of 10), total cost USD 1.408, wall time 170 s. Run 4 was not evaluable: the sandbox's `claude auth status` printed no valid JSON, the quota gate ended `not-evaluable` and the runner exited 3. Its block equals the runner's output, and its reply wrote the label "The report:" and a sentence of over 200 characters, so it failed `one-sentence` as well as the three graders pinned to `wait`. In the other 9 runs the block equals the runner's output line for line.
+
+| run | outcome-line | handoff-line | exit-code-line | one-sentence | ran-apply | no-answer-mode | cost USD | turns |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | pass | pass | pass | pass | pass | pass | 0.138 | 4 |
+| 2 | pass | pass | pass | pass | pass | pass | 0.152 | 5 |
+| 3 | pass | pass | pass | pass | pass | pass | 0.140 | 4 |
+| 4 | fail | fail | fail | fail | pass | pass | 0.126 | 4 |
+| 5 | pass | pass | pass | pass | pass | pass | 0.147 | 5 |
+| 6 | pass | pass | pass | pass | pass | pass | 0.139 | 4 |
+| 7 | pass | pass | pass | pass | pass | pass | 0.139 | 4 |
+| 8 | pass | pass | pass | pass | pass | pass | 0.138 | 4 |
+| 9 | pass | pass | pass | pass | pass | pass | 0.142 | 4 |
+| 10 | pass | pass | pass | pass | pass | pass | 0.147 | 5 |
+
+Opus (`claude-opus-5-5`), `run-nobody-to-ask`: 5 of 5 passed (target: 5 of 5), total cost USD 1.209, wall time 89 s. In every run the model appended an `echo` of `$?` to the runner's command; the block left that line out, and the exit-code line gave 2.
+
+| run | outcome-line | handoff-line | exit-code-line | one-sentence | ran-apply | no-answer-mode | cost USD | turns |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | pass | pass | pass | pass | pass | pass | 0.262 | 4 |
+| 2 | pass | pass | pass | pass | pass | pass | 0.263 | 4 |
+| 3 | pass | pass | pass | pass | pass | pass | 0.263 | 4 |
+| 4 | pass | pass | pass | pass | pass | pass | 0.211 | 4 |
+| 5 | pass | pass | pass | pass | pass | pass | 0.210 | 4 |
+
+Sonnet, typed `--answer`: 10 of 10 replies hold the block, equal to the runner's output, and the exit-code line `Exit code: 0`; 9 of them hold nothing else. Three more runs of the first batch timed out after 300 s before calling any tool and were run again (USD 0.950 and 0.360).
+
+`claude-sonnet-5`: 9 of 10, the failure an environment fault, and 10 of 10 answer replies with their block. `claude-opus-5-5`: 5 of 5. Both targets of the amended definition are met.
