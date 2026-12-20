@@ -806,8 +806,8 @@ needs:
 - a Claude login.
 
 The plain `sh` Rex runs on a host does not read the person's shell startup
-files, so `bun` may not be on its `PATH`. Every command the loop runs on a host
-adds `~/.bun/bin` to the `PATH` first.
+files, so `bun` and `claude` may not be on its `PATH`. Every command the loop runs
+on a host adds `~/.bun/bin` to the `PATH` first and `~/.local/bin` last.
 
 #### When it runs
 

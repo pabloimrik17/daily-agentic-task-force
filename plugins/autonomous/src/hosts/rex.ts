@@ -41,8 +41,9 @@ const UNREACHABLE = /connecting to Rex server|host ".*" could not be reached:/;
 // A block or session already gone answers 404 not_found.
 const GONE = /\b404\b|\bnot_found\b|\bnot found\b/;
 
-// The plain `sh` of a Rex block lacks the login shell's PATH, where `bun` lives.
-export const PRELUDE = 'PATH="$HOME/.bun/bin:$PATH"; export PATH;';
+// The plain `sh` of a Rex block lacks the login shell's PATH: `bun` lives in `~/.bun/bin` and
+// `claude` in `~/.local/bin`. The second goes last, so nothing the host already resolves changes.
+export const PRELUDE = 'PATH="$HOME/.bun/bin:$PATH:$HOME/.local/bin"; export PATH;';
 
 interface Deps {
     exec: RexExec;
