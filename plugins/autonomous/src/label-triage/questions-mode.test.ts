@@ -1,17 +1,36 @@
-import { describe, expect, it } from "vitest";
+import { chmodSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { Source } from "../config.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
 import {
     renderTriageQuestionsJson,
+    renderTriageQuestionsSkipped,
     renderTriageQuestionsText,
     runTriageQuestions,
     TRIAGE_QUESTIONS_SCHEMA,
     type TriageQuestionsReport,
     unconfiguredTriageQuestions,
 } from "./questions-mode.ts";
+import { type FakeSyncOptions, fakeBeadsSync } from "./sync-fixtures.ts";
 import { config, task, trackers } from "./test-fixtures.ts";
 import type { Trackers } from "./trackers/tracker.ts";
+import { readUnpushed, setUnpushed } from "./unpushed.ts";
+
+// A state directory that every test of this file may write the record of unpushed answers to.
+let state = "";
+
+beforeEach(async () => {
+    state = await mkdtemp(join(tmpdir(), "questions-mode-"));
+});
+
+afterEach(async () => {
+    await rm(state, { recursive: true, force: true });
+});
 
 const WRITES = [
     "addLabel",
@@ -49,7 +68,7 @@ async function run(
     const calls: string[] = [];
     const writes: string[] = [];
     const report = await runTriageQuestions(
-        { config: cfg, trackers: readOnly(trackers(calls, listings, options), writes) },
+        { config: cfg, trackers: readOnly(trackers(calls, listings, options), writes), state },
         NOW,
     );
     return { report, calls, writes };
@@ -216,11 +235,24 @@ describe("renderers", () => {
             startedAt: NOW.toISOString(),
             outcome: "advance",
             marked: 6,
+            skipped: [],
             reasons: [],
         });
         expect(parsed.schema).toBe("autonomous.triage-questions.v1");
         expect(parsed.questions).toHaveLength(6);
         expect(parsed.handoff?.remaining).toBe(2);
+    });
+
+    it("renders one stderr line per skipped source, each on one line, and none when none is skipped", async () => {
+        const { report } = await run({});
+        expect(renderTriageQuestionsSkipped(report)).toEqual([]);
+        const skipped: TriageQuestionsReport = {
+            ...report,
+            skipped: [{ source: "beads", reason: "the pull failed: bd dolt pull:\n  exit 1" }],
+        };
+        expect(renderTriageQuestionsSkipped(skipped)).toEqual([
+            "skipped: beads: the pull failed: bd dolt pull: exit 1",
+        ]);
     });
 
     it("omits the handoff key from the JSON when there is no question", async () => {
@@ -256,6 +288,7 @@ describe("renderers", () => {
             outcome: "not-evaluable",
             marked: 0,
             questions: [],
+            skipped: [],
             reasons: ["/c/config.json: missing"],
         });
         expect(unconfiguredTriageQuestions("/c/config.json", "unreadable", NOW).reasons).toEqual([
@@ -276,7 +309,7 @@ describe("runTriageQuestions of one task", () => {
         const calls: string[] = [];
         const writes: string[] = [];
         const report = await runTriageQuestions(
-            { config: cfg, trackers: readOnly(trackers(calls, listings), writes), task },
+            { config: cfg, trackers: readOnly(trackers(calls, listings), writes), state, task },
             NOW,
         );
         return { report, calls, writes };
@@ -356,5 +389,235 @@ describe("runTriageQuestions of one task", () => {
         });
         const json = renderTriageQuestionsJson(report);
         expect(JSON.parse(json)).toMatchObject({ schema: TRIAGE_QUESTIONS_SCHEMA, marked: 1 });
+    });
+});
+
+// Spec triage-sync, "Pull at the start of the triage phase", "Beads database with no remote" and
+// "Failed pull skips the Beads questions".
+describe("runTriageQuestions pulls Beads first", () => {
+    const withBeadsAndLinear = {
+        beads: [task("beads", "bd-1", ["triage-me", "work", "proposal"])],
+        linear: [task("linear", "DOT-1", ["triage-me", "work", "proposal"])],
+    };
+    const failedPull: FakeSyncOptions = {
+        pull: { ok: false, kind: "pull", error: "bd dolt pull: exit 1" },
+    };
+    const syncCalls = (calls: string[]) => calls.filter((call) => call.startsWith("beads-sync:"));
+
+    async function runSync(
+        listings: Parameters<typeof trackers>[1],
+        sync: FakeSyncOptions | null,
+        options: { task?: { source: Source; id: string }; cfg?: ReturnType<typeof config> } = {},
+    ) {
+        const calls: string[] = [];
+        const report = await runTriageQuestions(
+            {
+                config: options.cfg ?? config(),
+                trackers: trackers(calls, listings),
+                state,
+                ...(sync === null ? {} : { beadsSync: fakeBeadsSync(calls, sync) }),
+                ...(options.task === undefined ? {} : { task: options.task }),
+            },
+            NOW,
+        );
+        return { report, calls };
+    }
+
+    function withoutBeads() {
+        const cfg = config();
+        cfg.sources.beads = { ...cfg.sources.beads, enabled: false };
+        return cfg;
+    }
+
+    it("Beads pulled first: the pull and its conflict check come before the Beads tasks are listed", async () => {
+        const { report, calls } = await runSync(withBeadsAndLinear, {});
+        expect(report.outcome).toBe("advance");
+        expect(report.skipped).toEqual([]);
+        expect(headers(report.questions)).toEqual(["DOT-1", "bd-1"]);
+        expect(calls.filter((call) => !call.includes(":readTask:"))).toEqual([
+            "beads-sync:remotes",
+            "beads-sync:pull",
+            "beads:listTasks",
+            "github:listTasks",
+            "linear:listTasks",
+        ]);
+    });
+
+    it("Single-machine tracker: no remote means no pull, no warning and both questions", async () => {
+        const { report, calls } = await runSync(withBeadsAndLinear, {
+            remotes: { ok: true, value: false },
+        });
+        expect(syncCalls(calls)).toEqual(["beads-sync:remotes"]);
+        expect(report.skipped).toEqual([]);
+        expect(report.reasons).toEqual([]);
+        expect(headers(report.questions)).toEqual(["DOT-1", "bd-1"]);
+        expect(renderTriageQuestionsText(report)).not.toContain("skipped");
+    });
+
+    it("Remote unreachable: Beads is left out, the reason is given and only the Linear question is asked", async () => {
+        const { report, calls } = await runSync(withBeadsAndLinear, {
+            pull: { ok: false, kind: "pull", error: "bd dolt pull: exit 1: unreachable" },
+        });
+        expect(report.outcome).toBe("advance");
+        expect(report.reasons).toEqual([]);
+        expect(report.skipped).toEqual([
+            { source: "beads", reason: "the pull failed: bd dolt pull: exit 1: unreachable" },
+        ]);
+        expect(headers(report.questions)).toEqual(["DOT-1"]);
+        expect(report.marked).toBe(1);
+        expect(calls).not.toContain("beads:listTasks");
+        expect(calls).toContain("linear:listTasks");
+        expect(renderTriageQuestionsText(report)).toContain(
+            "skipped: beads (the pull failed: bd dolt pull: exit 1: unreachable)",
+        );
+        const json = JSON.parse(renderTriageQuestionsJson(report)) as TriageQuestionsReport;
+        expect(json.skipped).toEqual(report.skipped);
+    });
+
+    it("Unresolved conflict: Beads is left out and the reason says a conflict is unresolved", async () => {
+        const { report, calls } = await runSync(withBeadsAndLinear, {
+            pull: { ok: false, kind: "conflict", error: "bd conflicts list --json: 2 conflicts" },
+        });
+        expect(report.skipped).toEqual([
+            {
+                source: "beads",
+                reason: "a conflict is unresolved: bd conflicts list --json: 2 conflicts",
+            },
+        ]);
+        expect(headers(report.questions)).toEqual(["DOT-1"]);
+        expect(calls).not.toContain("beads:listTasks");
+    });
+
+    it("Remote list fails: it counts as a failed pull", async () => {
+        const { report, calls } = await runSync(withBeadsAndLinear, {
+            remotes: { ok: false, error: "bd dolt remote list --json: boom" },
+        });
+        expect(report.skipped).toEqual([
+            { source: "beads", reason: "the pull failed: bd dolt remote list --json: boom" },
+        ]);
+        expect(calls).not.toContain("beads-sync:pull");
+        expect(calls).not.toContain("beads:listTasks");
+    });
+
+    it("Only Beads has questions: the report gives the reason, no question and no handoff, and advances", async () => {
+        const { report } = await runSync({ beads: withBeadsAndLinear.beads }, failedPull);
+        expect(report.outcome).toBe("advance");
+        expect(report.questions).toEqual([]);
+        expect(report.handoff).toBeUndefined();
+        expect(report.skipped).toHaveLength(1);
+    });
+
+    it("a multi-line reason stays on the one skipped line of the text", async () => {
+        const { report } = await runSync(withBeadsAndLinear, {
+            pull: { ok: false, kind: "pull", error: "bd dolt pull: exit 1\nfirst\n  second" },
+        });
+        const lines = renderTriageQuestionsText(report).split("\n");
+        expect(lines.filter((line) => line.startsWith("skipped:"))).toEqual([
+            "skipped: beads (the pull failed: bd dolt pull: exit 1 first second)",
+        ]);
+        expect(lines.at(-1)).toMatch(/^handoff: /);
+    });
+
+    it("Task of another source: --task linear makes no sync call", async () => {
+        const { report, calls } = await runSync(
+            withBeadsAndLinear,
+            {},
+            { task: { source: "linear", id: "DOT-1" } },
+        );
+        expect(headers(report.questions)).toEqual(["DOT-1"]);
+        expect(syncCalls(calls)).toEqual([]);
+    });
+
+    it("a Beads task: --task beads pulls, and lists no question when the pull fails", async () => {
+        const target = { source: "beads", id: "bd-1" } as const;
+        const pulled = await runSync(withBeadsAndLinear, {}, { task: target });
+        expect(headers(pulled.report.questions)).toEqual(["bd-1"]);
+        expect(pulled.calls).toContain("beads-sync:pull");
+        const failed = await runSync(withBeadsAndLinear, failedPull, { task: target });
+        expect(failed.report.questions).toEqual([]);
+        expect(failed.report.skipped).toHaveLength(1);
+        expect(failed.report.outcome).toBe("advance");
+    });
+
+    it("Beads not enabled: no sync call and nothing skipped", async () => {
+        const { report, calls } = await runSync(withBeadsAndLinear, {}, { cfg: withoutBeads() });
+        expect(headers(report.questions)).toEqual(["DOT-1"]);
+        expect(report.skipped).toEqual([]);
+        expect(syncCalls(calls)).toEqual([]);
+    });
+
+    it("without a sync dependency the mode reads Beads as before", async () => {
+        const { report, calls } = await runSync(withBeadsAndLinear, null);
+        expect(headers(report.questions)).toEqual(["DOT-1", "bd-1"]);
+        expect(report.skipped).toEqual([]);
+        expect(syncCalls(calls)).toEqual([]);
+    });
+
+    describe("the record of unpushed answers", () => {
+        const cases: [string, FakeSyncOptions | null, { source: Source; id: string }?][] = [
+            ["a successful pull", {}],
+            ["a failed pull", failedPull],
+            ["no remote", { remotes: { ok: true, value: false } }],
+            ["a failed remote list", { remotes: { ok: false, error: "boom" } }],
+            ["no sync dependency", null],
+            ["--task of another source", {}, { source: "linear", id: "DOT-1" }],
+        ];
+
+        it.each(cases)("is cleared with %s", async (_name, sync, target) => {
+            await setUnpushed(state, NOW);
+            expect(await readUnpushed(state)).toBe(true);
+            await runSync(withBeadsAndLinear, sync, target === undefined ? {} : { task: target });
+            expect(await readUnpushed(state)).toBe(false);
+        });
+
+        it("is cleared with Beads not enabled", async () => {
+            await setUnpushed(state, NOW);
+            await runSync(withBeadsAndLinear, {}, { cfg: withoutBeads() });
+            expect(await readUnpushed(state)).toBe(false);
+        });
+
+        it("a record that cannot be removed does not stop the questions of the other sources", async () => {
+            await setUnpushed(state, NOW);
+            chmodSync(state, 0o555);
+            try {
+                const { report } = await runSync(withBeadsAndLinear, {});
+                expect(report.questions.length).toBeGreaterThan(0);
+            } finally {
+                chmodSync(state, 0o755);
+            }
+        });
+
+        it("a record that cannot be removed does not stop a run with Beads not enabled", async () => {
+            await setUnpushed(state, NOW);
+            chmodSync(state, 0o555);
+            try {
+                const { report } = await runSync(withBeadsAndLinear, {}, { cfg: withoutBeads() });
+                expect(report.outcome).toBe("advance");
+            } finally {
+                chmodSync(state, 0o755);
+            }
+        });
+    });
+
+    it("a Beads skip reason survives when another source then fails", async () => {
+        const calls: string[] = [];
+        const report = await runTriageQuestions(
+            {
+                config: config(),
+                trackers: trackers(calls, {
+                    beads: [task("beads", "bd-1", ["triage-me", "work", "proposal"])],
+                    linear: "linear is down",
+                }),
+                state,
+                beadsSync: fakeBeadsSync(calls, {
+                    pull: { ok: false, kind: "pull", error: "bd dolt pull: exit 1: unreachable" },
+                }),
+            },
+            NOW,
+        );
+        expect(report.outcome).toBe("not-evaluable");
+        expect(report.skipped).toEqual([
+            { source: "beads", reason: "the pull failed: bd dolt pull: exit 1: unreachable" },
+        ]);
     });
 });

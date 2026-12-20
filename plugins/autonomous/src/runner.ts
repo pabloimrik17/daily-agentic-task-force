@@ -3,6 +3,7 @@ import type { AutonomousConfig, ConfigLoad } from "./config.ts";
 import type { ContextReaderFactory } from "./context/types.ts";
 import type { Exec } from "./exec.ts";
 import type { JudgementExec } from "./label-triage/judgement.ts";
+import type { BeadsSyncFactory } from "./label-triage/trackers/beads-sync.ts";
 import type { TrackerFactory, Trackers } from "./label-triage/trackers/tracker.ts";
 import type { PullRequestsFactory } from "./pull-request/port.ts";
 import type { QuotaSource } from "./quota-gate/source.ts";
@@ -52,6 +53,7 @@ export interface RunContext {
         quota: QuotaSource;
         login: Exec; // claude, asked which account it is logged in as
         trackers: TrackerFactory;
+        beadsSync?: BeadsSyncFactory; // the triage phase's pull; absent, nothing is pulled
         judgement: JudgementExec;
         chezmoi: Exec;
         work: WorkReaderFactory;

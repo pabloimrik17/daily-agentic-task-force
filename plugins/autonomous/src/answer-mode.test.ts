@@ -1,8 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterAll, describe, expect, it } from "vitest";
 
 import { type AnswerHandler, answeringSteps, applyAnswers } from "./answer-mode.ts";
 import type { Answer } from "./args.ts";
 import { config, trackers } from "./label-triage/test-fixtures.ts";
+import { runTriagePush } from "./label-triage/triage-push.ts";
+import { readUnpushed } from "./label-triage/unpushed.ts";
+import { main, type MainDeps } from "./run.ts";
 import type { AnswerContext, AnswerRecord, AnswerStatus, Step } from "./runner.ts";
 
 const STARTED = new Date("2026-10-17T09:00:00Z");
@@ -174,5 +181,108 @@ describe("answeringSteps", () => {
         );
 
         expect(report.answers).toEqual([recordOf(given, "applied")]);
+    });
+});
+
+// Spec triage-sync, "Record of unpushed answers": answer mode sets the record, in the state
+// directory, when it applies a label-triage answer to a Beads task.
+describe("main --answer and the record of unpushed answers", () => {
+    const dir = mkdtempSync(join(tmpdir(), "autonomous-answer-record-"));
+    const configPath = join(dir, "config.json");
+    writeFileSync(configPath, JSON.stringify(config()));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+    const unused = (): never => {
+        throw new Error("unused");
+    };
+    const refused = () => Promise.resolve({ ok: false as const, error: "unused" });
+    let counter = 0;
+
+    // The label-triage step takes the answers and gives each the status listed for its id.
+    async function answered(...answers: [id: string, status: AnswerStatus][]) {
+        counter += 1;
+        const state = join(dir, `state-${counter}`);
+        const step: Step = {
+            id: "label-triage",
+            run: () => Promise.reject(new Error("a step ran")),
+            render: () => "",
+            answer: (given) =>
+                Promise.resolve(
+                    given.map((one) =>
+                        recordOf(one, answers.find(([id]) => id === one.id)?.[1] ?? "failed"),
+                    ),
+                ),
+        };
+        const err: string[] = [];
+        const d: MainDeps = {
+            now: () => STARTED,
+            env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: state },
+            quota: { read: refused },
+            login: refused,
+            trackers: () => trackers([], {}),
+            judgement: refused,
+            chezmoi: refused,
+            work: unused,
+            selection: refused,
+            sessions: unused,
+            workspace: unused,
+            naming: refused,
+            pullRequests: () => unused(),
+            context: unused,
+            openspec: refused,
+            openspecIn: () => refused,
+            git: refused,
+            plannotatorIn: () => refused,
+            stdout: () => {},
+            stderr: (text) => err.push(text),
+            wait: () => Promise.resolve(),
+            stopSignal: () => new AbortController().signal,
+            signalLoop: () => {},
+            claude: refused,
+            copyDir: dir,
+            steps: [step],
+        };
+        const argv = ["--apply", ...answers.flatMap(([id]) => ["--answer", `${id}=AFK`])];
+        await main(argv, d);
+        return { set: await readUnpushed(state), err };
+    }
+
+    it("Beads answer applied: sets the record", async () => {
+        const result = await answered(["label-triage:beads:B-1:autonomy", "applied"]);
+        expect(result).toEqual({ set: true, err: [] });
+    });
+
+    it("Only Linear answers: does not set the record", async () => {
+        const result = await answered(["label-triage:linear:DOT-1:autonomy", "applied"]);
+        expect(result).toEqual({ set: false, err: [] });
+    });
+
+    it("Beads answer not applied: does not set the record", async () => {
+        const result = await answered(["label-triage:beads:B-1:autonomy", "skipped"]);
+        expect(result).toEqual({ set: false, err: [] });
+    });
+
+    it("Beads answer applied but the record cannot be written: the warning says the answers will not be pushed", async () => {
+        const state = join(dir, `state-${String(counter + 1)}`);
+        mkdirSync(state);
+        chmodSync(state, 0o500);
+        try {
+            const { set, err } = await answered(["label-triage:beads:B-1:autonomy", "applied"]);
+            expect(set).toBe(false);
+            expect(err).toHaveLength(1);
+            expect(err[0]).toMatch(/this machine|not be pushed|never be pushed/);
+            const report = await runTriagePush(
+                {
+                    state,
+                    beads: () => {
+                        throw new Error("Beads must not be contacted");
+                    },
+                },
+                STARTED,
+            );
+            expect(report.outcome).toBe("nothing to push");
+        } finally {
+            chmodSync(state, 0o700);
+        }
     });
 });

@@ -1,6 +1,6 @@
 ---
-description: Run the autonomous loop's reconcile, gate, label triage, select and launch steps, or launch a supplied task, or discard an attempt, or bootstrap the label contract, or hand off its state mapping questions, or save a state mapping, or hand off the transition question of a task in grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up or ready-to-merge (for ready-to-merge, the merge question), or move an AFK task in proposal, implement, verify, code-review, qa, external-review or wrap-up, or save a grill-me, proposal, implementation, verification, code review, QA, external review or wrap-up attempt's stage summary, and a grill's definition, to its task, or open the pull request of an attempt's branch, or publish an attempt's logbook entry, or publish a code review, QA, external review or wrap-up attempt's findings as threads on its pull request, or publish a QA or wrap-up attempt's QA comment, with its evidence, on its pull request, or return a proposal attempt's task to grill-me, or close a grill-me attempt's task as done or cancelled, or list the questions of the tasks marked `triage-me`, report the outcome, and ask the user the questions the run hands off
-argument-hint: "[--task <source>:<id> [--stage <stage>]] [--force] [--json] [--apply] [--no-handoff] [--session-manager <rex|aoe>] | --apply --discard <attempt> [--release-workspace] [--json] | --bootstrap-labels [--json] | --apply --state-mapping <id>=<answer> [--state-mapping <id>=<answer>]... [--json] | --triage-questions [--json] | --apply --transition <source>:<task> [--from <stage>] [--json] | --apply --persist <attempt> [--json] | --apply --pull-request <attempt> [--title <title>] [--json] | --apply --log <attempt> [--json] | --apply --publish <attempt> [--json] | --apply --qa-comment <attempt> [--json] | --apply --return <attempt> [--json] | --apply --close <attempt> --as done|cancelled --reason <text> [--link <ref>] [--json]"
+description: Run the autonomous loop's reconcile, gate, label triage, select and launch steps, or launch a supplied task, or discard an attempt, or bootstrap the label contract, or hand off its state mapping questions, or save a state mapping, or hand off the transition question of a task in grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up or ready-to-merge (for ready-to-merge, the merge question), or move an AFK task in proposal, implement, verify, code-review, qa, external-review or wrap-up, or save a grill-me, proposal, implementation, verification, code review, QA, external review or wrap-up attempt's stage summary, and a grill's definition, to its task, or open the pull request of an attempt's branch, or publish an attempt's logbook entry, or publish a code review, QA, external review or wrap-up attempt's findings as threads on its pull request, or publish a QA or wrap-up attempt's QA comment, with its evidence, on its pull request, or return a proposal attempt's task to grill-me, or close a grill-me attempt's task as done or cancelled, or list the questions of the tasks marked `triage-me`, or push the Beads answers a triage phase saved, report the outcome, and ask the user the questions the run hands off
+argument-hint: "[--task <source>:<id> [--stage <stage>]] [--force] [--json] [--apply] [--no-handoff] [--session-manager <rex|aoe>] | --apply --discard <attempt> [--release-workspace] [--json] | --bootstrap-labels [--json] | --apply --state-mapping <id>=<answer> [--state-mapping <id>=<answer>]... [--json] | --triage-questions [--json] | --apply --triage-push [--json] | --apply --transition <source>:<task> [--from <stage>] [--json] | --apply --persist <attempt> [--json] | --apply --pull-request <attempt> [--title <title>] [--json] | --apply --log <attempt> [--json] | --apply --publish <attempt> [--json] | --apply --qa-comment <attempt> [--json] | --apply --return <attempt> [--json] | --apply --close <attempt> --as done|cancelled --reason <text> [--link <ref>] [--json]"
 allowed-tools: Bash(bun:*)
 ---
 
@@ -97,8 +97,12 @@ transition, running no step; it needs the attempt's persistence receipt.
 needs `--link`) or `--as cancelled`, after posting a comment with the `--reason`
 and the link, running no step. `--triage-questions` reads the tasks that carry `triage-me`
 and lists their questions, running no step, requesting no judgement and
-writing nothing; it takes no `--apply` and combines only with `--json`, and its
-answers are applied with `--apply --answer`. `--apply` can
+writing no task; it first pulls Beads from its remote, when it has one, and when
+that fails it leaves the Beads questions out and says why in a `skipped:` line.
+It takes no `--apply` and combines only with `--json`, and its
+answers are applied with `--apply --answer`. `--triage-push` pushes the Beads
+database once, when a triage phase saved an answer to a Beads task, and does
+nothing otherwise; it requires `--apply` and combines only with `--json`. `--apply` can
 now also create sessions and worktrees and write `taken`; with it, a run marks
 the tasks it leaves for the human with `triage-me` and removes the mark from a
 task that is complete.
@@ -124,6 +128,8 @@ task that is complete.
    Verbatim means every line in full, however long, the `handoff:` and
    `mapping questions:` lines with all their JSON included: never shorten,
    elide, retype or summarise a line, or put a placeholder such as `[...]` in its place.
+   A `skipped:` line, which says why a source's questions were left out, is
+   relayed like any other line.
    With `--transition`, 0 means a handoff was emitted or an `AFK` task was
    moved to `implement`, `verify`, `code-review`, `qa`, `external-review`,
    `wrap-up` or `ready-to-merge`, and 3 means
@@ -170,8 +176,11 @@ task that is complete.
    unpushed commits, `gh` is older than 2.99.0, the upload, the post or the
    read-back failed, the comment already on the pull request shows another
    record, or the configuration could not be loaded. With `--triage-questions`, 0 means
-   every enabled source was read, with or without a question, and 3 means a
-   source or the configuration could not be read. With `--return`, 0 means the
+   every enabled source was read, with or without a question, or only Beads was
+   left out because its pull failed (a `skipped:` line says why), and 3 means a
+   source or the configuration could not be read. With `--triage-push`, 0 means
+   the answers were pushed, or there was nothing to push, or Beads has no
+   remote, and 3 means the push failed. With `--return`, 0 means the
    task carries `grill-me` and no `proposal`, and 3 means it does not: the
    attempt is unknown, not open or not a `proposal` attempt, its task is closed
    or in another stage, the attempt has no persistence receipt, a write or
@@ -237,8 +246,34 @@ task that is complete.
     applied or skipped, 3 an answer rejected or failed (such as a `verify`,
     `code-review`, `qa`, `external-review` or `wrap-up` approval the guards, the publish
     receipt or the QA comment receipt refuse because the work is unfinished, or a `merge@<head commit>` whose guards, head commit or merge failed) or the
-    configuration could not be loaded, 1 usage or runner error. Outside them,
-    write at most one short sentence, as in step 2. Then end the command.
+    configuration could not be loaded, 1 usage or runner error.
+
+7. When step 1's report was a run's or a `--triage-questions` report, run this,
+   once, with the Bash tool's `timeout` set to `600000` and never in the
+   background. It publishes the answers the phase saved to Beads, and does
+   nothing when none was saved:
+
+    ```bash
+    bun "${CLAUDE_PLUGIN_ROOT}/src/run.ts" --apply --triage-push
+    ```
+
+    Add `--json` when the user gave `--json`, and nothing else. Its exit code:
+    0 pushed, nothing to push or no remote, 3 the push failed (a warning: the
+    answers are on this machine only). When it reaches the Bash tool's
+    timeout, say in one line that the answers may be only on this machine, and
+    never run it again. Claude Code stops it at the timeout, or moves it to the
+    background, where it would go on after the command: if the Bash result says
+    it was moved to the background, stop that task with the TaskStop tool,
+    passing the ID the result gives, before you end the command. Never run it
+    for a `--transition` report: a transition answer is no triage answer.
+
+    Then end the command with one last message, written after its last tool
+    call. It relays every output of this command's three runs, in the order
+    they ran: step 1's report, answer mode's output and the triage push's
+    output, each verbatim in its own code block followed by its exit code,
+    whether or not an earlier message showed it. When the push reached the
+    timeout, its one line stands in place of its code block. Write nothing
+    else in that message, and nothing after it.
 
 ## The mapping round
 
@@ -295,13 +330,13 @@ text typed through "Other" edits the proposal.
   neither restates nor contradicts the report. Do not explain at length why no
   question was asked, how many tasks were left, or which answer was not passed
   on.
-- Do not retry with different arguments; the answer invocation of step 6 is
-  not a retry. If the gate is `not-evaluable` because of the login or its match to
+- Do not retry with different arguments; the answer invocation of step 6 and the triage push of step 7
+  are not retries. If the gate is `not-evaluable` because of the login or its match to
   an OpenUsage account, show the reason and stop. The run evaluates the account
   Claude Code is logged in as; never change the login.
-- Never add `--apply`, `--state-mapping` (except in the mapping round), `--bootstrap-labels`, `--triage-questions`, `--persist`, `--pull-request`, `--log`, `--publish`, `--qa-comment`, `--return` or `--close` on your own. In
-  step 1, pass exactly what the user typed, no more and no less. Step 6 is the
-  one exception: it passes `--apply` because answer mode requires it, and so does step 3 of the mapping round, because state mapping mode requires it. For a run
+- Never add `--apply`, `--state-mapping` (except in the mapping round), `--bootstrap-labels`, `--triage-questions`, `--triage-push`, `--persist`, `--pull-request`, `--log`, `--publish`, `--qa-comment`, `--return` or `--close` on your own. In
+  step 1, pass exactly what the user typed, no more and no less. Steps 6 and 7 are the
+  exceptions: they pass `--apply` because answer mode and the triage push require it, and so does step 3 of the mapping round, because state mapping mode requires it. For a run
   the user already typed it, because there is no handoff without it. After
   `--triage-questions` the user did not, and the answers the user gave are the
   request to write; step 6 then writes only those answers.
@@ -318,7 +353,7 @@ text typed through "Other" edits the proposal.
   "Other" on a mapping question: it is passed exactly as typed.
 - When the report carries neither a `handoff` nor a mapping question, or
   AskUserQuestion is not available, take no further action: show the report and
-  end the command. Otherwise, for a handoff, run steps 4 to 6 once; when step 5
+  end the command. Otherwise, for a handoff, run steps 4 to 7 once; when step 5
   keeps no answer, end after relaying the first report. For mapping questions,
   follow The mapping round. Ending means writing nothing more than step 2 allows, for a user who
   typed the command; a session that ran it as a step of a stage ends the command,

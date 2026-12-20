@@ -51,7 +51,7 @@
     },
     "runner": {
         "grills": 1,
-        "parallel": 2,
+        "parallel": 3,
         "merges": 2,
         "intervalMinutes": 10,
         "updateCheckMinutes": 60

@@ -52,6 +52,8 @@ export interface RunArgs {
     sessionManager?: SessionManagerName; // only with a run, --task, --loop or --restart-loop
     notices: number | undefined; // the count of notices already shown; combinable with --task only
     triageQuestions: boolean; // combinable with --json and --task only
+    // Optional, so the argument sets built before the triage push existed stay whole.
+    triagePush?: boolean; // only with --apply, combinable with --json only
     stopLoop: boolean; // combinable with --task only
     updateCheck: boolean; // combinable with --apply, --json and --accept-hold
     acceptHold: string[] | undefined; // hold ids; only with --update-check --apply
@@ -72,6 +74,7 @@ export const USAGE = [
     "Usage: /autonomous:run [--force] [--json] [--apply] [--no-handoff] [--session-manager <rex|aoe>]",
     "       /autonomous:run --bootstrap-labels [--json]",
     "       /autonomous:run --triage-questions [--task <source>:<id>] [--json]",
+    "       /autonomous:run --apply --triage-push [--json]",
     "       /autonomous:run --apply --answer <id>=<value>[,<value>]... [--json]",
     "       /autonomous:run --apply --state-mapping <id>=<answer> [--state-mapping <id>=<answer>]... [--json]",
     "       /autonomous:run --task <source>:<id> [--stage <stage>] [--force] [--json] [--apply] [--no-handoff] [--session-manager <rex|aoe>]",
@@ -107,6 +110,7 @@ const SWITCHES = new Map<string, (args: RunArgs) => void>([
     ["--release-workspace", (args) => (args.releaseWorkspace = true)],
     ["--loop", (args) => (args.loop = true)],
     ["--triage-questions", (args) => (args.triageQuestions = true)],
+    ["--triage-push", (args) => (args.triagePush = true)],
     ["--stop-loop", (args) => (args.stopLoop = true)],
     ["--update-check", (args) => (args.updateCheck = true)],
     ["--restart-loop", (args) => (args.restartLoop = true)],
@@ -612,8 +616,30 @@ const otherThanMapping = (args: RunArgs) =>
         args.stopLoop,
     ].some(Boolean);
 
+// Every flag other than --apply and --json, for the triage push.
+const otherThanTriagePush = (args: RunArgs) =>
+    [
+        otherFlags(args),
+        otherModes(args),
+        args.title !== undefined,
+        args.from !== undefined,
+        closeFlags(args),
+        args.loop,
+        args.notices !== undefined,
+        limited(args),
+        updating(args),
+        args.restartLoop,
+        args.triageQuestions,
+        args.stopLoop,
+    ].some(Boolean);
+
 // Flag combinations that are usage errors, checked in order.
 const COMBINATIONS: readonly (readonly [(args: RunArgs) => boolean, string])[] = [
+    [(args) => args.triagePush === true && !args.apply, "--triage-push requires --apply"],
+    [
+        (args) => args.triagePush === true && otherThanTriagePush(args),
+        "--triage-push can only be combined with --apply and --json",
+    ],
     [
         (args) => args.stopLoop && (args.json || args.triageQuestions || otherThanJson(args)),
         "--stop-loop can only be combined with --task",
