@@ -31,14 +31,14 @@ Each time the command shows a runner's report, it SHALL put the runner's stdout 
 
 #### Scenario: Every relay of the command
 
-- **WHEN** the command shows the first report, the report of answer mode, or a report of state mapping mode in the mapping round
+- **WHEN** the command shows the first report, the report of answer mode, the triage push's output in the last message, or a report of state mapping mode in the mapping round
 - **THEN** each of them follows the relay
 
 ## MODIFIED Requirements
 
 ### Requirement: The command does not reinterpret the report
 
-The command SHALL relay the runner's output as The relay says, as-is in its code block, and act only on a `handoff` or the mapping questions the report carries; otherwise it takes no further action. When no answer is kept or it cannot ask, it SHALL end after the first report. Outside the mapping round it SHALL NOT ask a second round, compose a question, retry an answer, or pass an answer the user did not give.
+The command SHALL relay the runner's output as The relay says, as-is in its code block, and act only on a `handoff`, the mapping questions the report carries, or the triage push that follows answer mode; otherwise it takes no further action. When no answer is kept or it cannot ask, it SHALL end after the first report. Outside the mapping round it SHALL NOT ask a second round, compose a question, retry an answer, or pass an answer the user did not give.
 
 #### Scenario: Report without handoff
 
@@ -52,9 +52,14 @@ The command SHALL relay the runner's output as The relay says, as-is in its code
 
 ### Requirement: Single handoff round
 
-When the report carries a `handoff` and the agent can ask the user, the agent SHALL run a single round. It SHALL ask every question of the handoff in one round, with the header, question text, option labels and descriptions, and multi-choice setting as given, never rewording, reordering or adding to them. When at least one answer was kept, it SHALL run the runner once with `--apply`, the kept answers, and `--json` when the user gave it, relay its output as The relay says, and end.
+When the report carries a `handoff` and the agent can ask the user, the agent SHALL run a single round. It SHALL ask every question of the handoff in one round, with the header, question text, option labels and descriptions, and multi-choice setting as given, never rewording, reordering or adding to them. When at least one answer was kept, it SHALL run the runner once with `--apply`, the kept answers, and `--json` when the user gave it, and relay its output as The relay says. It SHALL then run the triage push once and end. When the triage push runs, the command's last message SHALL relay the first report, answer mode's output and the triage push's output as The relay says, each in its own code block followed by its exit code (when the push reached the Bash tool's timeout, its one line stands in place of its code block), and SHALL hold at most one short sentence outside them.
 
 #### Scenario: Handoff answered
 
 - **WHEN** the report carries a handoff with two questions and the user picks an option for each
-- **THEN** the agent runs the runner once in answer mode with both answers, relays that report and ends
+- **THEN** the agent runs the runner once in answer mode with both answers, relays that report, runs the triage push once and ends
+
+#### Scenario: Last message after the triage push
+
+- **WHEN** the triage push ends a run's handoff round
+- **THEN** the last message holds the first report, answer mode's output and the triage push's output, each in its own code block followed by its exit code, and at most one short sentence outside them

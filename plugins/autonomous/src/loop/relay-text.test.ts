@@ -101,7 +101,16 @@ describe("The last message of run.md after the triage push", () => {
         expect(text).toContain(
             "Then end the command with one last message, written after its last tool call. It relays every output of this command's three runs, in the order they ran: step 1's report, answer mode's output and the triage push's output, each verbatim in its own code block followed by its exit code, whether or not an earlier message showed it.",
         );
-        expect(text).toContain("Write nothing else in that message, and nothing after it.");
+        expect(text).toContain(
+            "When the push reached the timeout, its one line stands in place of its code block. Outside the code blocks and their exit codes, that message holds at most one short sentence, as in step 2, and nothing comes after it.",
+        );
+    });
+
+    it("allows one short sentence outside the relayed outputs, as in step 2", () => {
+        expect(text).toContain(
+            "stands in place of its code block. Outside the code blocks and their exit codes, that message holds at most one short sentence, as in step 2,",
+        );
+        expect(text).not.toContain("Write nothing else in that message");
     });
 
     it("no longer ends with the push's output alone", () => {

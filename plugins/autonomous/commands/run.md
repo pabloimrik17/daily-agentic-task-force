@@ -246,7 +246,9 @@ task that is complete.
     applied or skipped, 3 an answer rejected or failed (such as a `verify`,
     `code-review`, `qa`, `external-review` or `wrap-up` approval the guards, the publish
     receipt or the QA comment receipt refuse because the work is unfinished, or a `merge@<head commit>` whose guards, head commit or merge failed) or the
-    configuration could not be loaded, 1 usage or runner error.
+    configuration could not be loaded, 1 usage or runner error. Outside them,
+    write at most one short sentence, as in step 2. Then, when step 7 does not
+    run, end the command.
 
 7. When step 1's report was a run's or a `--triage-questions` report, run this,
    once, with the Bash tool's `timeout` set to `600000` and never in the
@@ -272,8 +274,9 @@ task that is complete.
     they ran: step 1's report, answer mode's output and the triage push's
     output, each verbatim in its own code block followed by its exit code,
     whether or not an earlier message showed it. When the push reached the
-    timeout, its one line stands in place of its code block. Write nothing
-    else in that message, and nothing after it.
+    timeout, its one line stands in place of its code block. Outside the code
+    blocks and their exit codes, that message holds at most one short sentence,
+    as in step 2, and nothing comes after it.
 
 ## The mapping round
 
