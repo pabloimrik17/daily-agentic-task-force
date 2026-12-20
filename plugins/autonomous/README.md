@@ -4520,9 +4520,18 @@ fails the grader named for it.
 
 The `handoff-line` literal holds the question text of `label-triage`. When
 that text changes, `handoff-line` fails and the test's fixture goes stale.
-Refresh both from a scratch run: in an empty scratch directory and a scratch
-`HOME`, run `scaffold.sh` with the stand-ins first on `PATH`, then run
-`plugins/autonomous/src/run.ts --apply` with `bun` from that scratch
+Refresh both from a scratch run. Note the repository root before changing into
+the scratch directory, so the two paths below resolve from it:
+
+```sh
+repo=$(git rev-parse --show-toplevel)
+cd "$(mktemp -d)"
+```
+
+In that empty scratch directory and a scratch `HOME`, run
+`sh "$repo"/plugins/autonomous/evals/run-nobody-to-ask/scaffold.sh` with the
+stand-ins first on `PATH`, then run
+`bun "$repo"/plugins/autonomous/src/run.ts --apply` from the same scratch
 directory, never from the repository, so `bd` reads only the scaffolded
 database. Check
 that the report shows `update check off`, ends `outcome: wait` and exits 2.
