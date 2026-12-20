@@ -4,7 +4,7 @@
 
 See proposal.md for the motivation; Linear DOT-119 holds the confirmed definition. What exists today:
 
-- Each stage declares `agentArgs(tool)` (`stages/stage.ts`). Grill-me and every OpenSpec stage share `opusHighArgs`, ready-to-merge returns `sonnet`/`low` and `test` returns `haiku`/`low`. For `codex` every stage returns `[]`. Grill-me and the OpenSpec stages refuse a `codex` session in their prerequisites, so only ready-to-merge and `test` can start one.
+- Each stage declares `agentArgs(tool)` (`stages/stage.ts`). Grill-me and every OpenSpec stage share `opusHighArgs`, ready-to-merge returns `sonnet`/`low` and `test` returns `haiku`/`low`. For `codex` every stage except `test` returns `[]`, and `test` keeps its fixed `-c model_reasoning_effort=low`. Grill-me and the OpenSpec stages refuse a `codex` session in their prerequisites, so only ready-to-merge and `test` can start one.
 - `launch` (`attempts/launch.ts`) calls `stage.agentArgs` twice: once in `begin()` for the record and once in `createSession()`. Both calls are deterministic today. An advice is not, so it must be computed once.
 - Session naming (`sessions/naming.ts`) is the precedent. It is one `claude -p` call through `claude-print.ts` (safe mode, no tools, no MCP, no transcript) with a JSON schema, an untrusted-data fence, a code fallback and a bounded exec (`execCommand("claude", NAMING_TIMEOUT_MS)` in `run.ts`). It runs in `plan()`, so in the dry run too, and its config block is `naming`.
 - `record.json` and `launch.json` are both parsed strictly (`rejectUnknownKeys`), and an earlier build fails on a key it does not know. `launch.json` already proves the side-file pattern: an earlier build ignores a file it does not know (archived change `named-launches-occupy-no-slot`, D1).
@@ -36,7 +36,7 @@ See proposal.md for the motivation; Linear DOT-119 holds the confirmed definitio
 
 ### D2. Stage defaults move to configuration; a stage declares fixed arguments only when it is not advised
 
-`Stage.agentArgs` becomes optional. A stage that declares it (`test`) gets exactly those arguments for every tool and is never advised. A stage that does not declare it is advised for `claude` and passes no flags for `codex`, which matches today's `codex: []` everywhere. `opusHighArgs` and ready-to-merge's `AGENT_ARGS` are removed. Their values become the shipped `advice.stages.<stage>` defaults. A test asserts that the shipped defaults equal today's pairs, so the release changes no pair while the judgement is off.
+`Stage.agentArgs` becomes optional. A stage that declares it (`test`) gets exactly those arguments for every tool and is never advised. A stage that does not declare it is advised for `claude` and passes no flags for `codex`, which matches today's `codex: []` everywhere except `test`, whose fixed `-c model_reasoning_effort=low` stays. `opusHighArgs` and ready-to-merge's `AGENT_ARGS` are removed. Their values become the shipped `advice.stages.<stage>` defaults. A test asserts that the shipped defaults equal today's pairs, so the release changes no pair while the judgement is off.
 
 *Alternative:* keep the pairs in code and let the configuration override them. Rejected: two places would hold the same default, and the definition puts the default in the configuration.
 
