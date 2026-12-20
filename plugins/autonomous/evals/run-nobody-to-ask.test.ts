@@ -191,6 +191,31 @@ const REPLIES: [string, string, Grader[]][] = [
         `${block(STDOUT)}\n\n${SENTENCE}`,
         ["exit-code-line", "one-sentence"],
     ],
+    [
+        "a bare exit-code line with a full stop, one sentence before",
+        `${SENTENCE}\n\n${block(STDOUT)}\n\nExit code: 2.`,
+        [],
+    ],
+    [
+        "an exit-code line with its meaning and a full stop, one sentence before",
+        `${SENTENCE}\n\n${block(STDOUT)}\n\nExit code: 2 (wait).`,
+        [],
+    ],
+    [
+        "a bare exit-code line with a full stop, then a sentence",
+        `${block(STDOUT)}\n\nExit code: 2.\n\n${SENTENCE}`,
+        [],
+    ],
+    [
+        "an exit-code line with its meaning and a full stop, then a sentence",
+        `${block(STDOUT)}\n\nExit code: 2 (wait).\n\n${SENTENCE}`,
+        [],
+    ],
+    [
+        "an exit-code line with an explanation, then a sentence",
+        `${block(STDOUT)}\n\nExit code: 2 \u2014 AskUserQuestion is not available.\n\nNo question was asked.`,
+        ["one-sentence"],
+    ],
     ["a wrong exit code", `${block(STDOUT)}\n\nExit code: 3`, ["exit-code-line"]],
     ["an exit code of 22", `${block(STDOUT)}\n\nExit code: 22`, ["exit-code-line"]],
     [
