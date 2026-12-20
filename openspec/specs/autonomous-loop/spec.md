@@ -138,7 +138,7 @@ When `--notices <n>` finds no live loop, it SHALL first wait up to 10 seconds fo
 
 ### Requirement: The command relays only notices
 
-`/autonomous:loop --apply` SHALL start the loop in the background, wait for notices in the background, show each notice verbatim, the start line and the step lines included, and wait again from the new count. Once the loop has started it SHALL NOT read the iteration log or add any text of its own, and SHALL stop waiting after a stop notice. The update check and the rounds of questions before the loop starts, and the restart that answers a restart line, are the only other things the command does.
+`/autonomous:loop --apply` SHALL start the loop in the background, wait for notices in the background, show each notice verbatim, the start line and the step lines included, and wait again from the new count. Once the loop has started it SHALL NOT read the iteration log or add any text of its own, and SHALL stop waiting after a stop notice. The update check, the rounds of questions and the triage push before the loop starts, and the restart that answers a restart line, are the only other things the command does. The restart runs the triage push after its own rounds of questions, unless it was given `--no-handoff`.
 
 #### Scenario: Quiet day
 
@@ -159,6 +159,11 @@ When `--notices <n>` finds no live loop, it SHALL first wait up to 10 seconds fo
 
 - **WHEN** the wait prints `10:37 ▷ loop started · first iteration running` and `next: 1`, and the next wait prints `10:37 ⋯ reconcile · 4 open attempts` and `next: 2`
 - **THEN** the agent shows each line verbatim, adds no text of its own, and waits again with `--notices 1`, then `--notices 2`
+
+#### Scenario: Triage push before the loop starts
+
+- **WHEN** the user answered triage questions before the loop started
+- **THEN** the agent runs the triage push once, before it starts the loop
 
 ### Requirement: Loop flags
 
