@@ -2,10 +2,10 @@
 
 ## 1. Configuration: the `teammates.codex` block (design D9)
 
-- [ ] 1.1 Add `"teammates": { "codex": { "mode": "auto", "minWeeklyRemainingPercent": 20 } }` to `plugins/autonomous/config.defaults.json`, and parse it in `config.ts`, filling key by key as `review.external` does. The parser rejects an unknown key, a mode other than `auto`/`off`, and a share outside 0–100, each with its path.
+- [x] 1.1 Add `"teammates": { "codex": { "mode": "auto", "minWeeklyRemainingPercent": 20 } }` to `plugins/autonomous/config.defaults.json`, and parse it in `config.ts`, filling key by key as `review.external` does. The parser rejects an unknown key, a mode other than `auto`/`off`, and a share outside 0–100, each with its path.
     - Tests in `config.test.ts`: the block omitted (both keys defaulted), `mode: "off"` alone, `mode: "always"` rejected, share `101` rejected, and an unknown key rejected.
     - Verify: `bun run test` for `config.test.ts`.
-- [ ] 1.2 Add the block to `config.example.json`, add the `teammates.codex.*` rows to the README's table of shipped defaults in the order `config-readme-order.test.ts` checks, and add `teammates` to the list of optional blocks. Verify: `config-readme-order.test.ts` passes.
+- [x] 1.2 Add the block to `config.example.json`, add the `teammates.codex.*` rows to the README's table of shipped defaults in the order `config-readme-order.test.ts` checks, and add `teammates` to the list of optional blocks. Verify: `config-readme-order.test.ts` passes.
 
 ## 2. OpenUsage for a named provider (design D3)
 

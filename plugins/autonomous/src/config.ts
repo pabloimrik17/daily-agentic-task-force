@@ -3,7 +3,7 @@
 // the plugin, validated strictly. A missing file, a missing required field, a
 // mistyped field or an unknown field is an error naming the path, never a
 // default. The one exception is the optional `sessions`, `workspace`,
-// `naming`, `runner`, `review`, `merge`, `obsolescence`, `hosts` and `advice` blocks: a key absent from the file takes the shipped
+// `naming`, `runner`, `review`, `merge`, `obsolescence`, `hosts`, `advice` and `teammates` blocks: a key absent from the file takes the shipped
 // default, and the load records which keys did (design D13; review-team design D12).
 
 import { readFileSync } from "node:fs";
@@ -153,6 +153,13 @@ export interface AdviceConfig {
     stages: Record<AdvisedStage, { model: string; effort: string; pin: boolean }>;
 }
 
+export interface TeammatesConfig {
+    codex: {
+        mode: "auto" | "off"; // `off` never offers a Codex teammate
+        minWeeklyRemainingPercent: number; // the weekly share that must remain, 0 to 100
+    };
+}
+
 export interface AutonomousConfig {
     schema: "autonomous.config.v1";
     sources: { linear: LinearConfig; beads: BeadsConfig; github: GithubConfig };
@@ -167,6 +174,7 @@ export interface AutonomousConfig {
     obsolescence: ObsolescenceConfig;
     hosts: readonly HostConfig[]; // the hosts the loop may dispatch to; empty by default
     advice: AdviceConfig;
+    teammates: TeammatesConfig;
 }
 
 // The shipped values of the optional blocks, as the JSON file holds them.
@@ -180,6 +188,7 @@ interface ConfigDefaults {
     obsolescence: Json;
     hosts: unknown;
     advice: Json;
+    teammates: Json;
 }
 
 // `missing` marks the failure of a file that does not exist, for the one consumer that
@@ -270,6 +279,7 @@ function config(
             "obsolescence",
             "hosts",
             "advice",
+            "teammates",
         ],
         "$",
     );
@@ -312,6 +322,9 @@ const MERGE_METHODS: readonly string[] = ["merge", "squash", "rebase"];
 const REVIEW_KEYS = ["tiers", "team", "security", "external"];
 const ADVICE_KEYS = ["enabled", "judge", "stages"];
 const ADVICE_STAGE_KEYS = ["model", "effort", "pin"];
+const TEAMMATES_KEYS = ["codex"];
+const TEAMMATES_CODEX_KEYS = ["mode", "minWeeklyRemainingPercent"];
+const TEAMMATES_CODEX_MODES: readonly string[] = ["auto", "off"];
 const EXTERNAL_KEYS = ["waitMinutes", "runMinutes", "answerWaitMinutes", "rounds", "bots"];
 
 // Design D13. The filled values are validated afterwards, by the caller. `label` names the
@@ -365,6 +378,24 @@ function overlayExternal(root: Json, review: Json, defaults: ConfigDefaults, def
         defaulted,
     );
     return { ...review, external: filled };
+}
+
+// `teammates.codex` fills key by key, so a file may set `mode` alone. An absent `codex` entry,
+// like an absent block, is defaulted whole.
+function overlayTeammates(root: Json, defaults: ConfigDefaults, defaulted: string[]): Json {
+    const given = "teammates" in root ? object(root.teammates, "$.teammates") : {};
+    rejectUnknownKeys(given, TEAMMATES_KEYS, "$.teammates");
+    const path = "$.teammates.codex";
+    const shipped = object(object(defaults.teammates, "$.teammates").codex, path);
+    const codex = fill(
+        "codex" in given ? object(given.codex, path) : {},
+        path,
+        TEAMMATES_CODEX_KEYS,
+        shipped,
+        "teammates.codex",
+        defaulted,
+    );
+    return { codex };
 }
 
 // `advice.stages` fills stage by stage and each stage key by key, so a file may set
@@ -445,6 +476,7 @@ function optionalConfig(
     | "obsolescence"
     | "hosts"
     | "advice"
+    | "teammates"
 > & {
     defaulted: string[];
 } {
@@ -464,6 +496,7 @@ function optionalConfig(
         defaulted.push("hosts");
     }
     const advice = overlayAdvice(root, defaults, defaulted);
+    const teammates = overlayTeammates(root, defaults, defaulted);
     return {
         sessions: sessionsConfig(sessions, "$.sessions"),
         workspace: workspaceConfig(workspace, "$.workspace", home),
@@ -474,6 +507,7 @@ function optionalConfig(
         obsolescence: obsolescenceConfig(obsolescence, "$.obsolescence"),
         hosts: hostsConfig(hosts, "$.hosts"),
         advice: adviceConfig(advice, "$.advice"),
+        teammates: teammatesConfig(teammates, "$.teammates"),
         defaulted,
     };
 }
@@ -542,6 +576,21 @@ function runnerConfig(entry: Json, path: string): RunnerConfig {
     };
 }
 
+function teammatesConfig(entry: Json, path: string): TeammatesConfig {
+    const codexPath = `${path}.codex`;
+    const codex = object(entry.codex, codexPath);
+    const share = number(codex, "minWeeklyRemainingPercent", codexPath);
+    if (share < 0 || share > 100) {
+        throw new ParseError(`${codexPath}.minWeeklyRemainingPercent must be between 0 and 100`);
+    }
+    return {
+        codex: {
+            mode: oneOf(codex, "mode", codexPath, TEAMMATES_CODEX_MODES) as "auto" | "off",
+            minWeeklyRemainingPercent: share,
+        },
+    };
+}
+
 function mergeConfig(entry: Json, path: string): MergeConfig {
     return {
         method: oneOf(entry, "method", path, MERGE_METHODS) as MergeMethod,
@@ -599,6 +648,7 @@ function readDefaults(): ConfigDefaults {
                 "obsolescence",
                 "hosts",
                 "advice",
+                "teammates",
             ],
             "$",
         );
@@ -612,6 +662,7 @@ function readDefaults(): ConfigDefaults {
             obsolescence: object(root.obsolescence, "$.obsolescence"),
             hosts: array(root.hosts, "$.hosts"),
             advice: object(root.advice, "$.advice"),
+            teammates: object(root.teammates, "$.teammates"),
         };
         optionalConfig({}, defaults, "/");
         return defaults;
