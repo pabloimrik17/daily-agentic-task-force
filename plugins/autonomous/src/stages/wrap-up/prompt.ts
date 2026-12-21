@@ -84,12 +84,12 @@ interface Work {
 }
 
 // Nothing is left to archive when the change is archived or has an unchecked task.
-const nothingToArchive = ({ archived, unchecked }: BranchChange) =>
+const hasNothingToArchive = ({ archived, unchecked }: BranchChange) =>
     archived || unchecked.length > 0;
 
 function shapeOf({ report, change, rounds }: WrapUpContext): Shape {
     if (report.quiet) {
-        return nothingToArchive(change) ? "quiet" : "archive";
+        return hasNothingToArchive(change) ? "quiet" : "archive";
     }
     if (!report.openBesidesRequests) {
         return "requests";

@@ -188,9 +188,9 @@ function noteTarget(
     }
     const { startLine, endLine, side } = location;
     const text = noteText(note);
-    const held = hunkHolding(files, diff.file, startLine, endLine, side) !== null;
-    const room = notesOf(diff).length < NOTES_PER_FILE && text.length <= NOTE_LENGTH;
-    return held && room ? guideNote(location, text) : null;
+    const isInsideHunk = hunkHolding(files, diff.file, startLine, endLine, side) !== null;
+    const hasRoom = notesOf(diff).length < NOTES_PER_FILE && text.length <= NOTE_LENGTH;
+    return isInsideHunk && hasRoom ? guideNote(location, text) : null;
 }
 
 interface Placing {

@@ -16,9 +16,9 @@ import { applyTransition, list, type Settlement } from "./apply.ts";
 import { guardsOnLeaving, type GuardTools } from "./guards.ts";
 import { parseTransitionId, TRANSITION } from "./mode.ts";
 import {
-    accepts,
     APPROVAL_VALUES,
     AUTONOMY_OPTIONS,
+    doesRowAccept,
     rowOf,
     stageAutonomy,
     type StageRow,
@@ -121,7 +121,7 @@ function route(routing: Routing): Promise<Settlement> | Settlement {
     if (invalid !== null) {
         return { status: "rejected", detail: invalid };
     }
-    if (row === null || !accepts(row, value)) {
+    if (row === null || !doesRowAccept(row, value)) {
         return { status: "skipped", detail: `already moved on: stage ${list(stageOf(before))}` };
     }
     return row.asks === "merge" ? answerMerge(routing) : transition({ ...routing, row });

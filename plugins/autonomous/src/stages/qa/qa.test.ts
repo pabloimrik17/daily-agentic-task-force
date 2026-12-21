@@ -31,8 +31,8 @@ import type { StageEnv, StagePrerequisites, StagePromptInput } from "../stage.ts
 import {
     changeFiles,
     findingThread,
-    inOrder,
     installHandoff,
+    isInOrder,
     loggingReaders,
     repositoryAdding,
     promptSection as section,
@@ -219,7 +219,8 @@ const thread = (id: string, marker: string, overrides: Partial<ReviewThread> = {
 const finding = (attempt: string, id: string, addressed?: string) =>
     renderMarker({ kind: "finding", attempt, finding: id, ...(addressed && { for: addressed }) });
 
-const tracked = (labels: string[], closed = false) => task("linear", "DOT-121", labels, { closed });
+const tracked = (labels: string[], isClosed = false) =>
+    task("linear", "DOT-121", labels, { closed: isClosed });
 
 describe("The QA stage", () => {
     it("has its id and emoji, and passes opus at high effort to claude for every task", () => {
@@ -426,7 +427,7 @@ describe("Findings passed on to QA are read at launch", () => {
             "Finding threads",
         );
         expect(
-            inOrder(listed, [
+            isInOrder(listed, [
                 "#### Threads a QA published",
                 "- `PRRT_7`, resolved",
                 "#### Findings passed on to QA",
@@ -459,7 +460,7 @@ describe("The QA prompt", () => {
         expect(text).toContain(resultPath(DIR));
         expect(text).toContain(HANDOFF_BODY);
         expect(
-            inOrder(text, [
+            isInOrder(text, [
                 "## Instructions",
                 "### 1. Context",
                 "### 2. QA",
@@ -544,7 +545,7 @@ describe("The QA plan and its sources", () => {
 
     it("Criterion and passed-on finding: one scenario per criterion and per finding passed on, and an exploratory pass", () => {
         expect(
-            inOrder(plan(), [
+            isInOrder(plan(), [
                 "- one scenario per acceptance criterion of the task's definition",
                 '- one scenario per finding passed on to QA, listed under "Findings passed on to QA" in the section "Finding threads"',
                 "- an exploratory pass around the change, always",
@@ -903,7 +904,7 @@ describe("Failures go through the adversarial review", () => {
         const review = section(prompt(), "The adversarial review");
 
         expect(
-            inOrder(review, [
+            isInOrder(review, [
                 "- Report: the scenarios that failed",
                 "Start no reviewer of your own: the report is already made.",
                 `- References: the task's definition, its description above, and the change's proposal, \`openspec/changes/${CHANGE}/proposal.md\`.`,
@@ -1119,7 +1120,7 @@ describe("QA commits", () => {
         const commits = section(prompt(), "Commits");
 
         expect(
-            inOrder(commits, [
+            isInOrder(commits, [
                 "- Only you commit, never a teammate",
                 "- Commit each fixed finding on its own: its fix, and its reproduction test when it has one, in the same commit. Stage by path",
                 "- Push each commit before you start the next fix",
@@ -1168,7 +1169,7 @@ describe("The QA closing order", () => {
         "Commands named: the %s prompt names publish, QA comment, persist, transition and log mode in that order",
         (autonomy) => {
             expect(
-                inOrder(section(prompt({ autonomy }), "Closing"), [
+                isInOrder(section(prompt({ autonomy }), "Closing"), [
                     "1. Confirm that every check the repository defines passes, that nothing is left uncommitted, and that every commit is pushed.",
                     "`/autonomous:run --apply --publish linear:DOT-121:qa:1`",
                     `Complete the record \`${join(DIR, "qa.json")}\``,
@@ -1187,7 +1188,7 @@ describe("The QA closing order", () => {
     it("Comment before the entry: the QA comment is published before the logbook entry, which links to it", () => {
         const closing = section(prompt(), "Closing");
 
-        expect(inOrder(closing, ["--qa-comment", "--log"])).toBe(true);
+        expect(isInOrder(closing, ["--qa-comment", "--log"])).toBe(true);
         expect(closing).toContain(
             `and the URL of this attempt's QA comment, from the \`comment\` of \`${join(DIR, "qa-published.json")}\``,
         );
@@ -1227,7 +1228,7 @@ describe("The QA logbook section and stage summary", () => {
     it("Entry links to the evidence: its `### QA` section holds the QA comment's URL and no capture of its own", () => {
         const closing = section(prompt(), "Closing");
 
-        expect(inOrder(closing, ["`### Next stage`", "`### QA`"])).toBe(true);
+        expect(isInOrder(closing, ["`### Next stage`", "`### QA`"])).toBe(true);
         expect(closing).toContain(
             "The last one is this stage's own: the commit tested, the scenarios by verdict, each flaky one named, what was skipped and why, the findings by outcome, and the URL of this attempt's QA comment",
         );
@@ -1253,7 +1254,7 @@ describe("The QA prompt follows the autonomy", () => {
             "No scenario runs on a plan that was not checked. Show the human the checked plan, with its coverage, and run no scenario before they have seen it.",
         );
         expect(
-            inOrder(section(text, "Closing"), [
+            isInOrder(section(text, "Closing"), [
                 "--qa-comment",
                 "Show the human the published QA comment",
                 "--transition linear:DOT-121 --from qa",
@@ -1269,7 +1270,7 @@ describe("The QA prompt follows the autonomy", () => {
             "whether to approve the QA and move the task to `external-review`",
         );
         expect(
-            inOrder(closing, [
+            isInOrder(closing, [
                 'When the human answers "Later", or the answer is not applied, stop here: publish no logbook entry, do not write the result marker, and leave this session open',
                 `--log ${ATTEMPT}`,
             ]),
@@ -1282,7 +1283,7 @@ describe("A blocked QA ends without a transition", () => {
         const blocked = section(prompt({ autonomy: "AFK" }), "If you are blocked");
 
         expect(
-            inOrder(blocked, [
+            isInOrder(blocked, [
                 "(a fix rejected by two fix checks, a check that cannot be made to pass, a fix that needs a human",
                 "1. Commit and push the fixes their fix checks accepted",
                 "2. Unless publish mode is what failed",
@@ -1312,7 +1313,7 @@ describe("A blocked QA ends without a transition", () => {
             "When the QA comment mode is what failed, or it fails now, still write the logbook entry and run log mode below, without the link: name the mode's error in the logbook entry and in the stage summary.",
         );
         expect(
-            inOrder(blocked, [
+            isInOrder(blocked, [
                 "When the QA comment mode is what failed",
                 `Write a logbook entry to \`${logbookEntryPath(DIR)}\` that says the attempt is blocked`,
                 "`/autonomous:run --apply --log linear:DOT-121:qa:1`",

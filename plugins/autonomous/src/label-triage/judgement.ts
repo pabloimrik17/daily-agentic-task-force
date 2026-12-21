@@ -200,9 +200,9 @@ export function interpretAnswers(
 function interpretTask(
     task: JudgementTask,
     found: JudgementAnswer | undefined,
-    duplicated: boolean,
+    isDuplicated: boolean,
 ): { ok: true; derivations: Derivation[] } | { ok: false; reason: string } {
-    if (duplicated) {
+    if (isDuplicated) {
         return { ok: false, reason: "duplicate answer" };
     }
     if (!found) {

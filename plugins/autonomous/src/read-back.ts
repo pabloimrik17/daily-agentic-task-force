@@ -20,12 +20,12 @@ type Read<T> = { ok: true; value: T } | { ok: false; error: string };
 
 export async function readUntil<T>(
     read: () => Promise<Read<T>>,
-    settled: (value: T) => boolean,
+    isSettled: (value: T) => boolean,
     wait: Wait = sleep,
 ): Promise<Read<T>> {
     let last = await read();
     for (const delay of READ_BACK_DELAYS_MS) {
-        if (!last.ok || settled(last.value)) {
+        if (!last.ok || isSettled(last.value)) {
             return last;
         }
         await wait(delay);

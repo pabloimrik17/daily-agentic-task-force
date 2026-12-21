@@ -177,7 +177,7 @@ function stringsOf(value: unknown): string[] {
 }
 
 // The home directory, not a longer name that starts with it.
-function holdsHome(text: string, home: string): boolean {
+function doesHoldHome(text: string, home: string): boolean {
     const root = home.replace(/[/\\]+$/u, "");
     return root !== "" && new RegExp(String.raw`${RegExp.escape(root)}(?![\w.-])`, "u").test(text);
 }
@@ -205,7 +205,7 @@ function homeFaults({ body, references, home, record }: LimitInput): LimitFault[
     const message = (where: string) =>
         `${where} holds the home directory of this machine: QA evidence shows no path of the machine`;
     const found = parts
-        .filter(({ part }) => stringsOf(part).some((text) => holdsHome(text, home)))
+        .filter(({ part }) => stringsOf(part).some((text) => doesHoldHome(text, home)))
         .map(({ where, scenario }) => ({
             ...wholeFault("home-directory", message(where)),
             ...(scenario !== undefined && { scenario }),
@@ -213,7 +213,7 @@ function homeFaults({ body, references, home, record }: LimitInput): LimitFault[
     if (found.length > 0) {
         return found;
     }
-    return holdsHome(unreferenced(body, references), home)
+    return doesHoldHome(unreferenced(body, references), home)
         ? [wholeFault("home-directory", message("the comment"))]
         : [];
 }

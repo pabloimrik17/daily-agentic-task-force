@@ -6,8 +6,8 @@ import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import type { Result } from "../result.ts";
 import {
     array,
-    boolean,
     choice,
+    isFieldTrue,
     number,
     object,
     ParseError,
@@ -102,7 +102,7 @@ function readDefaultBranch(json: unknown): string {
 function ownIndex(list: unknown[]): number {
     return list.findIndex((item, index) => {
         const path = `output[${index}]`;
-        return !boolean(object(item, path), "isCrossRepository", path);
+        return !isFieldTrue(object(item, path), "isCrossRepository", path);
     });
 }
 
@@ -350,12 +350,12 @@ function readPage<T>(
 ): Page<T> {
     const connection = object(value, path);
     const info = object(connection.pageInfo, `${path}.pageInfo`);
-    const more = boolean(info, "hasNextPage", `${path}.pageInfo`);
+    const hasMore = isFieldTrue(info, "hasNextPage", `${path}.pageInfo`);
     return {
         nodes: array(connection.nodes, `${path}.nodes`).map((node, index) =>
             read(node, `${path}.nodes[${index}]`),
         ),
-        next: more ? string(info, "endCursor", `${path}.pageInfo`) : null,
+        next: hasMore ? string(info, "endCursor", `${path}.pageInfo`) : null,
     };
 }
 
@@ -420,8 +420,8 @@ function readThread(value: unknown, path: string): ListedThread {
             line,
             startLine: startLine === line ? null : startLine,
             side: json.diffSide === null ? null : choice(json, "diffSide", path, DIFF_SIDES),
-            resolved: boolean(json, "isResolved", path),
-            outdated: boolean(json, "isOutdated", path),
+            resolved: isFieldTrue(json, "isResolved", path),
+            outdated: isFieldTrue(json, "isOutdated", path),
             comments: comments.nodes,
         },
         moreComments: comments.next,
@@ -622,8 +622,8 @@ function readState(data: Json): PullRequestState {
     return {
         state: choice(pullRequest, "state", path, LIFECYCLES),
         mergeStateStatus: string(pullRequest, "mergeStateStatus", path),
-        draft: boolean(pullRequest, "isDraft", path),
-        mergeQueue: boolean(pullRequest, "isMergeQueueEnabled", path),
+        draft: isFieldTrue(pullRequest, "isDraft", path),
+        mergeQueue: isFieldTrue(pullRequest, "isMergeQueueEnabled", path),
         base: string(pullRequest, "baseRefName", path),
         head: {
             sha: string(head, "oid", headPath),
@@ -693,8 +693,8 @@ function readCheckRunPage(page: number): (json: unknown) => Page<CheckRun> {
         const runs = array(listing.check_runs, "output.check_runs").map((run, index) =>
             readCheckRun(run, `output.check_runs[${index}]`),
         );
-        const more = runs.length > 0 && page * CHECKS_PER_PAGE < total;
-        return { nodes: runs, next: more ? String(page + 1) : null };
+        const hasMore = runs.length > 0 && page * CHECKS_PER_PAGE < total;
+        return { nodes: runs, next: hasMore ? String(page + 1) : null };
     };
 }
 
@@ -729,8 +729,8 @@ function readCheckSuitePage(page: number): (json: unknown) => Page<CheckSuite> {
             const read = readCheckSuite(suite, `output.check_suites[${index}]`);
             return read === null ? [] : [read];
         });
-        const more = listed.length > 0 && page * CHECKS_PER_PAGE < total;
-        return { nodes: suites, next: more ? String(page + 1) : null };
+        const hasMore = listed.length > 0 && page * CHECKS_PER_PAGE < total;
+        return { nodes: suites, next: hasMore ? String(page + 1) : null };
     };
 }
 

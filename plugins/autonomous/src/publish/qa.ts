@@ -15,7 +15,7 @@ const QA = "qa";
 
 const urlOf = (thread: ReviewThread) => thread.comments[0]?.url ?? thread.id;
 
-function addressedToQa(thread: ReviewThread): boolean {
+function isAddressedToQa(thread: ReviewThread): boolean {
     return threadMarker(thread.comments[0]?.body ?? "")?.for === QA;
 }
 
@@ -61,12 +61,12 @@ export function unaccountedForQa(
     if (parseAttemptId(attempt)?.stage !== QA) {
         return [];
     }
-    const addressed = threads.filter(addressedToQa);
+    const addressed = threads.filter(isAddressedToQa);
     return [...unlinked(entries, addressed), ...unaccounted(entries, addressed)];
 }
 
 // A refuted finding whose scenario ended flaky: its failure was seen once and not repeated.
-function seenOnce(entry: RecordEntry): boolean {
+function wasSeenOnce(entry: RecordEntry): boolean {
     return (
         entry.kind === "finding" &&
         entry.refutation.outcome === "refuted" &&
@@ -77,17 +77,17 @@ function seenOnce(entry: RecordEntry): boolean {
 // Resolved when the entry is refuted, its scenario having passed, or dismissed; open for a doubt
 // and for a flaky scenario's finding, as for a finding deferred to a follow-up task only proposed.
 function stateFor(entry: RecordEntry): ThreadState {
-    const accounted =
+    const isAccountedFor =
         entry.kind === "finding" &&
-        !seenOnce(entry) &&
+        !wasSeenOnce(entry) &&
         ((entry.refutation.outcome === "refuted" && entry.scenario?.verdict === "passed") ||
             entry.destination === "dismiss");
-    return accounted ? "resolved" : "open";
+    return isAccountedFor ? "resolved" : "open";
 }
 
 // A flaky scenario's status names its proposed follow-up task, as a deferred finding's does.
 function statusFor(entry: RecordEntry, status: string): string {
-    const followUp = seenOnce(entry) ? entry.scenario?.followUp : undefined;
+    const followUp = wasSeenOnce(entry) ? entry.scenario?.followUp : undefined;
     return followUp === undefined ? status : `flaky, deferred: follow-up proposed, "${followUp}"`;
 }
 
@@ -98,14 +98,14 @@ export function answeredForQa(
     published: Published,
     target: { kind: "thread"; thread: ReviewThread } | { kind: "new" },
 ): Published {
-    return published.state === "kept" && target.kind === "thread" && addressedToQa(target.thread)
+    return published.state === "kept" && target.kind === "thread" && isAddressedToQa(target.thread)
         ? { ...published, state: stateFor(entry), status: statusFor(entry, published.status) }
         : published;
 }
 
 // What a reply in a thread addressed to QA opens with: the scenario that tried it and its verdict.
 export function scenarioLead({ scenario }: RecordEntry, thread: ReviewThread): string | null {
-    return scenario !== undefined && addressedToQa(thread)
+    return scenario !== undefined && isAddressedToQa(thread)
         ? `Scenario ${scenario.id}: ${scenario.verdict}`
         : null;
 }

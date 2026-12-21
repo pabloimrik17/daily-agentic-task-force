@@ -28,8 +28,8 @@ import type { StageEnv, StagePrerequisites, StagePromptInput } from "../stage.ts
 import {
     changeFiles,
     findingThread,
-    inOrder,
     installHandoff,
+    isInOrder,
     loggingReaders,
     repositoryAdding,
     promptSection as section,
@@ -407,7 +407,7 @@ describe("Finding threads read at launch", () => {
             "Finding threads",
         );
         expect(
-            inOrder(listed, [
+            isInOrder(listed, [
                 "#### Threads a code review published",
                 "None: no code review has published a thread here yet.",
                 "#### Findings passed on to code review",
@@ -439,7 +439,7 @@ describe("The code review prompt", () => {
         expect(text).toContain(resultPath(DIR));
         expect(text).toContain(HANDOFF_BODY);
         expect(
-            inOrder(text, [
+            isInOrder(text, [
                 "## Instructions",
                 "### 1. Context",
                 "### 2. Code review",
@@ -502,7 +502,7 @@ describe("The code review runs one adversarial review round", () => {
 
     it("Parameters named: subject, references, the review team, floor CRITICAL, QA only and findings.json, right before the skills' bodies", () => {
         expect(
-            inOrder(review(), [
+            isInOrder(review(), [
                 "- Subject: the pull request's diff from its merge base",
                 `- References: the task's definition, its description above, and the change's proposal, \`openspec/changes/${CHANGE}/proposal.md\`.`,
                 "- The report's procedure: the review team, by its skill below.",
@@ -701,7 +701,7 @@ describe("Human rounds repeat while the human sends feedback", () => {
             "Go on to the approval question only once the human says they have no more feedback.",
         );
         expect(
-            inOrder(closing, [
+            isInOrder(closing, [
                 'hold the human rounds, as the section "Human rounds" sets them out',
                 `Write the stage summary to \`${stageSummaryPath(DIR)}\``,
                 `--persist ${ATTEMPT}`,
@@ -788,7 +788,7 @@ describe("The code review closing order", () => {
             const text = prompt({ autonomy });
 
             expect(
-                inOrder(section(text, "Closing"), [
+                isInOrder(section(text, "Closing"), [
                     "1. Confirm that every check the repository defines passes, that nothing is left uncommitted, and that every commit is pushed.",
                     "`/autonomous:run --apply --publish linear:DOT-121:code-review:1`",
                     `Write the stage summary to \`${stageSummaryPath(DIR)}\``,
@@ -808,7 +808,7 @@ describe("The code review closing order", () => {
 
         expect(closing).toContain("whether to approve the code review and move the task to `qa`");
         expect(
-            inOrder(closing, [
+            isInOrder(closing, [
                 'When the human answers "Later", or the answer is not applied, stop here: publish no logbook entry, do not write the result marker, and leave this session open',
                 `--log ${ATTEMPT}`,
             ]),
@@ -842,7 +842,7 @@ describe("The code review logbook section", () => {
         const closing = section(text, "Closing");
 
         expect(
-            inOrder(closing, [
+            isInOrder(closing, [
                 "`### What I did`",
                 "`### Decisions`",
                 "`### Assumptions`",
@@ -892,7 +892,7 @@ describe("The code review prompt follows the autonomy", () => {
             "Show the human the finding triage, each finding with its destination and reason, before the refutation starts, and apply their changes to it.",
         );
         expect(
-            inOrder(section(text, "Closing"), [
+            isInOrder(section(text, "Closing"), [
                 "3. Review the outcome with the human",
                 "hold the human rounds",
                 "--transition linear:DOT-121",
@@ -911,7 +911,7 @@ describe("A blocked AFK code review ends without a transition", () => {
             "(a fix rejected by two fix checks, a check that cannot be made to pass, a fix that needs a human, or a publish mode that fails)",
         );
         expect(
-            inOrder(blocked, [
+            isInOrder(blocked, [
                 "1. Commit and push the fixes their fix checks accepted",
                 "2. Unless publish mode is what failed, record each finding you could not fix as `blocked`, with its reason, and run `/autonomous:run --apply --publish linear:DOT-121:code-review:1` once",
                 `3. Write the stage summary to \`${stageSummaryPath(DIR)}\`: what blocks the code review`,
@@ -961,7 +961,7 @@ describe("The record publish mode reads", () => {
 
         expect(record).toContain(`Write the record to \`${join(DIR, "findings.json")}\``);
         expect(
-            inOrder(record, [
+            isInOrder(record, [
                 '"schema": "autonomous.findings.v1"',
                 `"attempt": "${ATTEMPT}"`,
                 '"tier": "S" | "M" | "L"',
@@ -991,8 +991,8 @@ describe("The record publish mode reads", () => {
 });
 
 describe("Code review completion", () => {
-    const tracked = (labels: string[], closed = false) =>
-        task("linear", "DOT-121", labels, { closed });
+    const tracked = (labels: string[], isClosed = false) =>
+        task("linear", "DOT-121", labels, { closed: isClosed });
 
     it("Transitioned: holds when the task carries personal, HITL and qa", () => {
         expect(codeReviewStage.completed(tracked(["personal", "HITL", "qa"]))).toBe(true);

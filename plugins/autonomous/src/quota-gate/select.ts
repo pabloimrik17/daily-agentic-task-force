@@ -14,7 +14,7 @@ export function listAccounts(accounts: readonly QuotaAccount[]): Account[] {
     return accounts.map(({ id, email, displayName }) => ({ key: id, email, displayName }));
 }
 
-function sameEmail(a: string, b: string): boolean {
+function isSameEmail(a: string, b: string): boolean {
     return a.toLowerCase() === b.toLowerCase();
 }
 
@@ -26,7 +26,7 @@ export function selectAccount(accounts: readonly QuotaAccount[], email: string):
     if (accounts.length === 0) {
         return { ok: false, reason: "the quota source reported no Claude account", accounts: [] };
     }
-    const matches = accounts.filter((a) => a.email !== null && sameEmail(a.email, email));
+    const matches = accounts.filter((a) => a.email !== null && isSameEmail(a.email, email));
     const [match] = matches;
     if (match === undefined) {
         return {

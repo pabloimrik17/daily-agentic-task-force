@@ -28,7 +28,7 @@ export function parseListing(raw: string): Listing | null {
 }
 
 /** Quantities are equal when they differ by less than 1e-6 (design D16). */
-export function sameQuantity(a: number, b: number): boolean {
+export function isSameQuantity(a: number, b: number): boolean {
     return Math.abs(a - b) < 1e-6;
 }
 
@@ -37,6 +37,6 @@ export function roundPrice(price: number): number {
     return Math.round(price * 10_000) / 10_000;
 }
 
-export function samePrice(a: number, b: number): boolean {
+export function isSamePrice(a: number, b: number): boolean {
     return roundPrice(a) === roundPrice(b);
 }

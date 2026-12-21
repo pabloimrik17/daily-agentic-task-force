@@ -136,12 +136,12 @@ describe("checkAvailability", () => {
     });
 
     describe("fallow-review", () => {
-        const withPackage = (path: string): boolean => path === "/work/repo/package.json";
+        const isPackageJson = (path: string): boolean => path === "/work/repo/package.json";
 
         it("is available with a package.json, fallow and its plugin", async () => {
             const result = await checkAvailability(
                 "fallow-review",
-                dependencies({ exists: withPackage }, { fallow: OK }),
+                dependencies({ exists: isPackageJson }, { fallow: OK }),
             );
             expect(result).toEqual({ available: true });
         });
@@ -159,7 +159,7 @@ describe("checkAvailability", () => {
         it("is skipped when fallow is not on the PATH", async () => {
             const result = await checkAvailability(
                 "fallow-review",
-                dependencies({ exists: withPackage }),
+                dependencies({ exists: isPackageJson }),
             );
             expect(reasonOf(result)).toBe("fallow CLI not found on PATH");
         });
@@ -168,7 +168,7 @@ describe("checkAvailability", () => {
             const slow = { fallow: { ok: false, error: "fallow timed out after 10 s" } as const };
             const result = await checkAvailability(
                 "fallow-review",
-                dependencies({ exists: withPackage }, slow),
+                dependencies({ exists: isPackageJson }, slow),
             );
             expect(reasonOf(result)).toBe("fallow timed out after 10 s");
         });
@@ -177,7 +177,7 @@ describe("checkAvailability", () => {
             const result = await checkAvailability(
                 "fallow-review",
                 dependencies(
-                    { exists: withPackage, fallowPlugin: async () => Promise.resolve(false) },
+                    { exists: isPackageJson, fallowPlugin: async () => Promise.resolve(false) },
                     { fallow: OK },
                 ),
             );

@@ -82,10 +82,10 @@ function movementLine(movement: Movement, links: Record<string, string>): string
  * block would pass the limit, rows are dropped from the end for a last line
  * naming how many.
  */
-function block(head: string[], rows: string[], cap: boolean): string {
+function block(head: string[], rows: string[], shouldCap: boolean): string {
     const join = (lines: string[]): string => lines.join("\n");
     const full = join([...head, ...rows]);
-    if (!cap || full.length <= BLOCK_LIMIT) {
+    if (!shouldCap || full.length <= BLOCK_LIMIT) {
         return full;
     }
     const kept: string[] = [];
@@ -106,22 +106,22 @@ function findingsBlock(
     title: string,
     findings: Finding[],
     agrees: string,
-    cap: boolean,
+    shouldCap: boolean,
 ): string {
     return findings.length === 0
         ? `## ${title}\n\n${agrees}`
         : block(
               [`## ${title}`, "", ...TABLE_HEAD],
               findings.map((f) => findingRow(report, f)),
-              cap,
+              shouldCap,
           );
 }
 
-function alertsBlock(report: Report, cap: boolean): string {
-    return findingsBlock(report, "Alerts", report.alerts, "No alerts.", cap);
+function alertsBlock(report: Report, shouldCap: boolean): string {
+    return findingsBlock(report, "Alerts", report.alerts, "No alerts.", shouldCap);
 }
 
-function movementsBlock(report: Report, cap: boolean): string {
+function movementsBlock(report: Report, shouldCap: boolean): string {
     const { previousRunDate, items } = report.movements;
     if (previousRunDate === null) {
         return "## Movimientos\n\nNo previous run to compare with.";
@@ -132,11 +132,11 @@ function movementsBlock(report: Report, cap: boolean): string {
         : block(
               head,
               items.map((m) => movementLine(m, report.links)),
-              cap,
+              shouldCap,
           );
 }
 
-function checklistBlock(report: Report, cap: boolean): string {
+function checklistBlock(report: Report, shouldCap: boolean): string {
     if (!report.gate.tripped) {
         return "";
     }
@@ -151,7 +151,7 @@ function checklistBlock(report: Report, cap: boolean): string {
     return block(
         ["## Gate", "", `Affected tickers: ${tickers}`, ""],
         items.map((f) => `- [ ] ${f.check} ${tickerLink(report.links, f.ticker)}`),
-        cap,
+        shouldCap,
     );
 }
 
@@ -197,9 +197,15 @@ function header(report: Report): string {
     return lines.join("\n");
 }
 
-function sectionBlock(report: Report, mirror: Mirror, cap: boolean): string {
+function sectionBlock(report: Report, mirror: Mirror, shouldCap: boolean): string {
     const findings = report.sections.find((s) => s.mirror === mirror)?.findings ?? [];
-    return findingsBlock(report, MIRROR_TITLES[mirror], findings, agrees(report, mirror), cap);
+    return findingsBlock(
+        report,
+        MIRROR_TITLES[mirror],
+        findings,
+        agrees(report, mirror),
+        shouldCap,
+    );
 }
 
 const MIRRORS: Mirror[] = ["sws-portfolio", "tracking-sheet", "cartera-viva"];

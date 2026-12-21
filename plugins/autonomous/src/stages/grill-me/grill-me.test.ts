@@ -213,7 +213,7 @@ function beadsInput(): StagePromptInput {
 const positions = (text: string, needles: readonly string[]) =>
     needles.map((needle) => text.indexOf(needle));
 
-const ascending = (values: readonly number[]) =>
+const isAscending = (values: readonly number[]) =>
     values.every((value, index) => value >= 0 && (index === 0 || value > (values[index - 1] ?? 0)));
 
 describe("the grill-me stage", () => {
@@ -412,7 +412,7 @@ describe("the grill-me prompt", () => {
             "8. Write the logbook entry's body to",
             "9. Only once the entry is published",
         ]);
-        expect(steps, String(steps)).toSatisfy(ascending);
+        expect(steps, String(steps)).toSatisfy(isAscending);
     });
 
     it("points the title at the repository's conventions and leaves the task id to the code", () => {
@@ -438,8 +438,10 @@ describe("the grill-me prompt", () => {
         expect(exception).toContain(
             "Then skip steps 2 to 8 (no docs commit, no definition, no persist, no transition, no pull request, no logbook entry), write the result marker with a summary saying the task was closed, and stop",
         );
-        expect(positions(prompt, ["9. Only once the entry", exception ?? ""])).toSatisfy(ascending);
-        expect(positions(prompt, [exception ?? "", "Definition template."])).toSatisfy(ascending);
+        expect(positions(prompt, ["9. Only once the entry", exception ?? ""])).toSatisfy(
+            isAscending,
+        );
+        expect(positions(prompt, [exception ?? "", "Definition template."])).toSatisfy(isAscending);
     });
 
     it("leaves the pull request, the entry and the marker undone and the session open on a Later answer", () => {
@@ -454,7 +456,7 @@ describe("the grill-me prompt", () => {
         const rule = `If log mode rejects the body, correct \`${logbookEntryPath(DIR)}\` as it reports and run it again.`;
         expect(prompt).toContain(rule);
         expect(positions(prompt, ["8. Write the logbook entry", rule, "9. Only once"])).toSatisfy(
-            ascending,
+            isAscending,
         );
     });
 
@@ -469,7 +471,7 @@ describe("the grill-me prompt", () => {
             "`### Assumptions`",
             "`### Next stage`",
         ]);
-        expect(sections, String(sections)).toSatisfy(ascending);
+        expect(sections, String(sections)).toSatisfy(isAscending);
         expect(prompt).toContain("a stage may add its own");
         expect(prompt).toContain("It holds at most 300 words.");
         expect(prompt).toContain("a person catching up on the pull request, not the next agent");
@@ -500,7 +502,7 @@ describe("the grill-me prompt", () => {
             "### Proposed autonomy",
             "### Artifacts",
         ]);
-        expect(headings, String(headings)).toSatisfy(ascending);
+        expect(headings, String(headings)).toSatisfy(isAscending);
         expect(prompt).toContain("<AFK or HITL, as the grill proposes it>: <the reason>");
         expect(prompt).not.toContain("### Autonomy");
     });
@@ -512,7 +514,7 @@ describe("the grill-me prompt", () => {
             "The task's autonomy label, set by the transition in step 6, is the decision: if the human answers another autonomy, leave the definition as it is and do not run persist again.";
         expect(prompt).toContain(rule);
         expect(positions(prompt, ["### Artifacts", rule, "### 4. Stage summary"])).toSatisfy(
-            ascending,
+            isAscending,
         );
     });
 
@@ -528,7 +530,7 @@ describe("the grill-me prompt", () => {
             "### 5. Constraints",
             "## Result marker",
         ]);
-        expect(sections, String(sections)).toSatisfy(ascending);
+        expect(sections, String(sections)).toSatisfy(isAscending);
     });
 
     it("forbids a proposal in the session", () => {
@@ -580,7 +582,9 @@ describe("the grill-me prompt", () => {
             "If it reports that the task needs no pull request (the parent of a split, when the grill committed no documentation), skip step 8.",
         );
         expect(prompt).toContain("or step 8 was skipped because the task needs no pull request");
-        expect(positions(prompt, ["skip step 8.", "9. Only once the entry"])).toSatisfy(ascending);
+        expect(positions(prompt, ["skip step 8.", "9. Only once the entry"])).toSatisfy(
+            isAscending,
+        );
     });
 
     it("asks to count the Linear issues of a Linear split", () => {
@@ -603,7 +607,9 @@ describe("the grill-me prompt", () => {
             expect(rules[0]).toContain(
                 "write no absolute path and no other detail of this machine (user name, home directory, host name) in the definition, the stage summary or the logbook entry",
             );
-            expect(positions(prompt, ["### 5. Constraints", rules[0] ?? ""])).toSatisfy(ascending);
+            expect(positions(prompt, ["### 5. Constraints", rules[0] ?? ""])).toSatisfy(
+                isAscending,
+            );
         },
     );
 
@@ -615,8 +621,8 @@ describe("the grill-me prompt", () => {
 });
 
 describe("grill-me completion", () => {
-    const tracked = (labels: string[], closed = false) =>
-        task("linear", "DOT-121", labels, { closed });
+    const tracked = (labels: string[], isClosed = false) =>
+        task("linear", "DOT-121", labels, { closed: isClosed });
 
     it.each([["AFK"], ["HITL"]])("holds once the transition applied %s", (autonomy) => {
         expect(grillMeStage.completed(tracked(["personal", autonomy, "proposal"]))).toBe(true);
@@ -691,7 +697,7 @@ describe("launch: a grill-me unit", () => {
 
     // DOT-121 under `--apply`, over a workspace root holding `dotfiles`: the selected unit, or
     // with `supplied` the unit `--task linear:DOT-121 --stage grill-me` names, select not run.
-    function setup(tool: SessionTool, supplied = false, env = unlagged()) {
+    function setup(tool: SessionTool, isSupplied = false, env = unlagged()) {
         const calls: string[] = [];
         const specs: SessionSpec[] = [];
         const sessions = fakeSessions({
@@ -720,8 +726,8 @@ describe("launch: a grill-me unit", () => {
                 workspace: { root },
                 sessions: { tool, manager: "aoe", profile: null, binary: null },
             },
-            results: supplied ? [] : [selected],
-            args: supplied
+            results: isSupplied ? [] : [selected],
+            args: isSupplied
                 ? { apply: true, task: { source: "linear", id: "DOT-121" }, stage: "grill-me" }
                 : { apply: true },
         });
@@ -847,7 +853,7 @@ describe("the obsolescence check in the grill-me prompt", () => {
 
         expect(
             positions(prompt, ["### 1. Obsolescence check", "### 2. Grill", GRILL_BODY]),
-        ).toSatisfy(ascending);
+        ).toSatisfy(isAscending);
     });
 
     it("Old definition: asks for the quick look and the full judgement, naming the date, its source and the age", () => {
@@ -914,7 +920,7 @@ describe("the obsolescence check in the grill-me prompt", () => {
         );
         expect(text).toContain("a link to any task that covers it");
         expect(positions(text, ["Only the human's confirmation", "--as done"])).toSatisfy(
-            ascending,
+            isAscending,
         );
     });
 

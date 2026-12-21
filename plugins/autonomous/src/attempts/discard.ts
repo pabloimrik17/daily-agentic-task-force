@@ -17,7 +17,7 @@ import { stageFor } from "../stages/registry.ts";
 import type { WorkspaceManager } from "../workspace/manager.ts";
 import { acquireLockAt } from "./lock.ts";
 import {
-    holdsTask,
+    doesHoldTask,
     parseAttemptId,
     parseTaskRef,
     type AttemptId,
@@ -165,13 +165,13 @@ async function byAttempt(id: AttemptId, state: string): Promise<Resolved> {
     try {
         record = await readRecord(recordPath(attemptDir(state, id)));
     } catch (error) {
-        const missing = (error as { cause?: { code?: string } }).cause?.code === "ENOENT";
-        return unresolved(missing ? `attempt ${id} not found` : messageOf(error));
+        const isMissing = (error as { cause?: { code?: string } }).cause?.code === "ENOENT";
+        return unresolved(isMissing ? `attempt ${id} not found` : messageOf(error));
     }
     if (record.state === "discarded") {
         return unresolved(`attempt ${id} is already discarded`);
     }
-    return holdsTask(record)
+    return doesHoldTask(record)
         ? { ok: true, record }
         : unresolved(`attempt ${id} is ${record.state}; nothing to discard`);
 }
@@ -187,7 +187,7 @@ async function byTask(ref: TaskRef, value: string, state: string): Promise<Resol
         (record) => record.task.source === ref.source && record.task.id === ref.id,
     );
     const found = ofTask.map((record) => record.id);
-    const open = ofTask.filter(holdsTask);
+    const open = ofTask.filter(doesHoldTask);
     const [only] = open;
     if (open.length === 1 && only !== undefined) {
         return { ok: true, record: only };
@@ -379,7 +379,7 @@ export function renderDiscardJson(report: DiscardReport): string {
 
 export function renderDiscardText(report: DiscardReport): string {
     const { session, taken, workspace } = report.removed;
-    const yesNo = (done: boolean) => (done ? "yes" : "no");
+    const yesNo = (isRemoved: boolean) => (isRemoved ? "yes" : "no");
     return [
         `autonomous discard — started ${report.startedAt}`,
         `outcome: ${report.outcome}`,

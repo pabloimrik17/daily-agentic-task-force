@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { writeLoopArgs } from "./files.ts";
 import { DEAD, NOW } from "./test-fixtures.ts";
-import { inTaskLoop, liveTaskLoops, loopDir, taskLoopDir, taskLoopKey } from "./task-loops.ts";
+import { isInTaskLoop, liveTaskLoops, loopDir, taskLoopDir, taskLoopKey } from "./task-loops.ts";
 
 const STATES: string[] = [];
 afterAll(() => {
@@ -77,12 +77,12 @@ describe("loopDir", () => {
     });
 });
 
-describe("inTaskLoop", () => {
+describe("isInTaskLoop", () => {
     it("is true only for a loop given a task", () => {
-        expect(inTaskLoop({ loop: true, task: DOT })).toBe(true);
-        expect(inTaskLoop({ loop: true, task: undefined })).toBe(false);
-        expect(inTaskLoop({ loop: false, task: DOT })).toBe(false);
-        expect(inTaskLoop({ loop: false, task: undefined })).toBe(false);
+        expect(isInTaskLoop({ loop: true, task: DOT })).toBe(true);
+        expect(isInTaskLoop({ loop: true, task: undefined })).toBe(false);
+        expect(isInTaskLoop({ loop: false, task: DOT })).toBe(false);
+        expect(isInTaskLoop({ loop: false, task: undefined })).toBe(false);
     });
 });
 

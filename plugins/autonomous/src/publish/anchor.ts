@@ -196,7 +196,12 @@ function sideOf(location: Exclude<Location, { scope: "change" }>): Side {
     return location.scope === "line" ? location.side : "new";
 }
 
-function holds(hunk: DiffHunk, startLine: number, endLine: number, side: Side): boolean {
+function doesHunkCoverLines(
+    hunk: DiffHunk,
+    startLine: number,
+    endLine: number,
+    side: Side,
+): boolean {
     const [start, count] =
         side === "new" ? [hunk.newStart, hunk.newLines] : [hunk.oldStart, hunk.oldLines];
     return count > 0 && start <= startLine && endLine <= start + count - 1;
@@ -210,7 +215,7 @@ export function hunkHolding(
     side: Side,
 ): DiffHunk | null {
     const file = fileOf(files, path, side);
-    return file?.hunks.find((hunk) => holds(hunk, startLine, endLine, side)) ?? null;
+    return file?.hunks.find((hunk) => doesHunkCoverLines(hunk, startLine, endLine, side)) ?? null;
 }
 
 function lineAnchor(location: Extract<Location, { scope: "line" }>, path: string): ThreadAnchor {

@@ -187,7 +187,7 @@ async function planned(
 
 // The built-in /security-review takes no base and always diffs against origin/HEAD, so with
 // another base it would review a different diff.
-async function onDefaultBranch(git: Exec, subject: Subject): Promise<boolean> {
+async function isOnDefaultBranch(git: Exec, subject: Subject): Promise<boolean> {
     const head = await git(["symbolic-ref", "refs/remotes/origin/HEAD"]);
     return head.ok
         ? head.stdout.trim().replace(/^refs\/remotes\/origin\//, "") === subject.base
@@ -202,7 +202,7 @@ async function securityApplies(
     if (rows.every((row) => row.reviewer !== "security-review")) {
         return { available: true };
     }
-    return (await onDefaultBranch(git, subject))
+    return (await isOnDefaultBranch(git, subject))
         ? { available: true }
         : {
               available: false,
@@ -363,14 +363,14 @@ function clearEarlierReview(dir: string): Result<void> {
 }
 
 // A directory of our own naming must be new; one the caller names may already exist.
-function writeDirectory(dir: string, owned: boolean, files: Map<string, string>): Result<void> {
+function writeDirectory(dir: string, isOwned: boolean, files: Map<string, string>): Result<void> {
     try {
-        const cleared = owned ? { ok: true as const, value: undefined } : clearEarlierReview(dir);
+        const cleared = isOwned ? { ok: true as const, value: undefined } : clearEarlierReview(dir);
         if (!cleared.ok) {
             return cleared;
         }
         mkdirSync(dirname(dir), { recursive: true });
-        mkdirSync(dir, { recursive: !owned });
+        mkdirSync(dir, { recursive: !isOwned });
         for (const sub of ["briefs", "reviewers", "raw"]) {
             mkdirSync(join(dir, sub), { recursive: true });
         }
@@ -405,13 +405,13 @@ export async function buildPlan(
     if (!security.ok) {
         return security;
     }
-    const triggered = security.value.length > 0;
+    const isSecurityTriggered = security.value.length > 0;
     const checks = availabilityDependencies(dependencies);
     const rows = resolveTeam(
         base.value.tier.used,
         dependencies.review.team,
         dependencies.review.security,
-        triggered,
+        isSecurityTriggered,
     );
     const composed = await composeTeam(rows, checks, await securityApplies(rows, git, subject));
     const now = dependencies.now();
@@ -424,7 +424,7 @@ export async function buildPlan(
         schema: PLAN_SCHEMA,
         createdAt: now.toISOString(),
         ...base.value,
-        security: { triggered, matches: security.value },
+        security: { triggered: isSecurityTriggered, matches: security.value },
         team: composed.team,
         skipped: composed.skipped,
         guide: await guideAvailability(checks),

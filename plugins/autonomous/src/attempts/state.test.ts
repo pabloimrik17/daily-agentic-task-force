@@ -343,7 +343,7 @@ describe("writeRecord and readRecord: the launch file", () => {
     };
     const keysOf = async (file: string): Promise<string[]> =>
         Object.keys(JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>);
-    const exists = async (file: string): Promise<boolean> =>
+    const doesFileExist = async (file: string): Promise<boolean> =>
         readFile(file).then(
             () => true,
             () => false,
@@ -375,7 +375,7 @@ describe("writeRecord and readRecord: the launch file", () => {
         const written = record({ named: null });
         const dir = await write(written);
 
-        expect(await exists(launchPath(dir))).toBe(false);
+        expect(await doesFileExist(launchPath(dir))).toBe(false);
         expect(await readRecord(recordPath(dir))).toEqual(written);
     });
 

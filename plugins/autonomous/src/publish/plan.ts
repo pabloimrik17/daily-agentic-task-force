@@ -14,7 +14,7 @@ import { botOf, roundStage, type RoundStage } from "../review-bots/identify.ts";
 import type { ReviewBot } from "../review-bots/types.ts";
 import { anchorFor, type DiffFile } from "./anchor.ts";
 import { carriedOut } from "./decided.ts";
-import { sameTitle, titleOf } from "./format.ts";
+import { isSameTitle, titleOf } from "./format.ts";
 import { parseMarkers, threadMarker, type Marker } from "./markers.ts";
 import { outcomeOf, type Published } from "./outcome.ts";
 import { answeredForQa } from "./qa.ts";
@@ -47,12 +47,12 @@ export interface PlanInput {
 }
 
 // A thread a code review published, whichever attempt.
-function publishedByCodeReview(thread: ReviewThread): boolean {
+function wasPublishedByCodeReview(thread: ReviewThread): boolean {
     const marker = threadMarker(thread.comments[0]?.body ?? "");
     return marker !== null && parseAttemptId(marker.attempt)?.stage === STAGE;
 }
 
-function namesEntry(marker: Marker, attempt: string, finding: string): boolean {
+function isMarkerForEntry(marker: Marker, attempt: string, finding: string): boolean {
     return marker.kind !== "review" && marker.attempt === attempt && marker.finding === finding;
 }
 
@@ -64,12 +64,12 @@ function postedIn(
 ): ReviewThread | undefined {
     return threads.find(({ comments }) =>
         comments.some(({ body }) =>
-            parseMarkers(body).some((marker) => namesEntry(marker, attempt, finding)),
+            parseMarkers(body).some((marker) => isMarkerForEntry(marker, attempt, finding)),
         ),
     );
 }
 
-function sameAnchor(thread: ReviewThread, anchor: ThreadAnchor): boolean {
+function hasSameAnchor(thread: ReviewThread, anchor: ThreadAnchor): boolean {
     return anchor.kind === "file"
         ? thread.subjectType === "FILE" && thread.path === anchor.path
         : thread.subjectType === "LINE" &&
@@ -92,11 +92,11 @@ function exactMatch(
         const title = titleOf(first);
         return (
             !taken.has(thread.id) &&
-            publishedByCodeReview(thread) &&
+            wasPublishedByCodeReview(thread) &&
             threadMarker(first)?.attempt !== input.attempt &&
-            sameAnchor(thread, anchor) &&
+            hasSameAnchor(thread, anchor) &&
             title !== null &&
-            sameTitle(title, entry.title)
+            isSameTitle(title, entry.title)
         );
     });
 }
@@ -145,7 +145,7 @@ function held(input: PlanInput): Set<string> {
     );
 }
 
-function heldBy(
+function isHeldBy(
     stage: RoundStage,
     first: ThreadComment | undefined,
     bots: readonly ReviewBot[],
@@ -155,12 +155,12 @@ function heldBy(
         : false;
 }
 
-function holds(input: PlanInput, target: Target): boolean {
+function isTargetHeld(input: PlanInput, target: Target): boolean {
     const stage = roundStage(parseAttemptId(input.attempt)?.stage);
     return (
         target.kind === "thread" &&
         stage !== null &&
-        heldBy(stage, target.thread.comments[0], input.bots)
+        isHeldBy(stage, target.thread.comments[0], input.bots)
     );
 }
 
@@ -187,7 +187,7 @@ export function planEntries(input: PlanInput): Result<Planned[]> {
             entry,
             published: carriedOut(entry, answeredForQa(entry, published, target.value), thread),
             target: target.value,
-            held: entry.decided === undefined && holds(input, target.value),
+            held: entry.decided === undefined && isTargetHeld(input, target.value),
         });
     }
     return { ok: true, value: planned };
@@ -211,7 +211,7 @@ function lastPosted(
 ): { status: string; state: string | null } | null {
     let last: { status: string; state: string | null } | null = null;
     for (const { body } of thread.comments) {
-        const marker = parseMarkers(body).find((item) => namesEntry(item, attempt, finding));
+        const marker = parseMarkers(body).find((item) => isMarkerForEntry(item, attempt, finding));
         if (marker !== undefined) {
             const state = marker.kind === "resolution" ? marker.state : null;
             last = { status: statusOf(body), state };
@@ -220,7 +220,7 @@ function lastPosted(
     return last;
 }
 
-export function showsState(thread: ReviewThread, attempt: string, planned: Planned): boolean {
+export function doesShowState(thread: ReviewThread, attempt: string, planned: Planned): boolean {
     const last = lastPosted(thread, attempt, planned.entry.id);
     const { status, publication } = planned.published;
     return last !== null && last.status === status && (last.state ?? publication) === publication;

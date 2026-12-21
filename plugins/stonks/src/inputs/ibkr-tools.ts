@@ -58,7 +58,7 @@ export function unknownIbkrTools(names: readonly string[]): string[] {
 }
 
 /** The session showed the client's login tools alone: the server's catalog is not visible yet. */
-export function awaitsLogin(names: readonly string[]): boolean {
+export function isAwaitingLogin(names: readonly string[]): boolean {
     return names.some((name) => CLIENT_LOGIN_TOOLS.has(name)) && !names.some(isServerTool);
 }
 

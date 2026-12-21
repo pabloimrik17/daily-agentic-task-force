@@ -635,17 +635,17 @@ describe("Publishing the QA comment leaves the pull request a draft", () => {
 describe("QA comment mode: wrap-up replays", () => {
     const WRAP = "linear:DOT-121:wrap-up:1";
     const registry = STAGES as Map<StageId, Stage>;
-    let added = false;
+    let wasAdded = false;
     beforeAll(() => {
         if (registry.has("wrap-up")) {
             return;
         }
 
         registry.set("wrap-up", { ...registry.get("qa")!, id: "wrap-up", emoji: "🎁" });
-        added = true;
+        wasAdded = true;
     });
     afterAll(() => {
-        if (added) {
+        if (wasAdded) {
             registry.delete("wrap-up");
         }
     });

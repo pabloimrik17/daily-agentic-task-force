@@ -19,7 +19,7 @@ it("installs its stop handlers before it records the start line", async () => {
     const dir = temporaryState();
     STATES.push(dir);
     const controller = new AbortController();
-    let handlersInstalled = false;
+    let areHandlersInstalled = false;
     const atStartLine: boolean[] = [];
     const io: LoopIo = {
         state: dir,
@@ -30,7 +30,7 @@ it("installs its stop handlers before it records the start line", async () => {
             return Promise.resolve();
         },
         stopSignal: () => {
-            handlersInstalled = true;
+            areHandlersInstalled = true;
             return controller.signal;
         },
         iterate: async () => Promise.resolve(report("wait", [], NOW)),
@@ -39,7 +39,7 @@ it("installs its stop handlers before it records the start line", async () => {
         formatTime: (date) => date.toISOString().slice(11, 16),
         stdout: (text) => {
             if (text.includes("▷ loop started")) {
-                atStartLine.push(handlersInstalled);
+                atStartLine.push(areHandlersInstalled);
             }
         },
         stderr: () => undefined,

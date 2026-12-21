@@ -60,13 +60,13 @@ export async function bootstrapLabels(
         read.push(...mappings.scopes);
     }
     const { entries, questions } = withQuestions(read);
-    const complete = sources.every(
+    const isComplete = sources.every(
         (entry) => entry.evaluable && entry.labels.every((label) => label.status !== "failed"),
     );
     return {
         schema: "autonomous.bootstrap.v1",
         startedAt: startedAt.toISOString(),
-        outcome: complete ? "advance" : "not-evaluable",
+        outcome: isComplete ? "advance" : "not-evaluable",
         sources,
         mappings: entries,
         mappingQuestions: questions,
@@ -133,8 +133,8 @@ async function bootstrapLabel(
     const stale = sameName(tracker, listed, scope, label).filter((entry) =>
         hasOtherColour(entry, label),
     );
-    const existingIsStale = stale.some((entry) => entry === existing);
-    const reported: BootstrapLabel[] = existingIsStale ? [] : [present(label, existing)];
+    const isExistingStale = stale.some((entry) => entry === existing);
+    const reported: BootstrapLabel[] = isExistingStale ? [] : [present(label, existing)];
     for (const entry of stale) {
         reported.push(await recolour(tracker, entry, label, entry.colour));
     }
@@ -150,10 +150,10 @@ function sameName(
     scope: string,
     label: ContractLabel,
 ): TrackerLabel[] {
-    return listed.filter((entry) => entry.name === label && looksAt(tracker, entry, scope));
+    return listed.filter((entry) => entry.name === label && isInScope(tracker, entry, scope));
 }
 
-function looksAt(tracker: Tracker, entry: TrackerLabel, scope: string): boolean {
+function isInScope(tracker: Tracker, entry: TrackerLabel, scope: string): boolean {
     return tracker.source === "linear" || entry.scope === scope;
 }
 
@@ -170,7 +170,7 @@ function findCaseVariant(
         (entry) =>
             entry.name !== label &&
             entry.name.toLowerCase() === label.toLowerCase() &&
-            looksAt(tracker, entry, scope),
+            isInScope(tracker, entry, scope),
     );
 }
 

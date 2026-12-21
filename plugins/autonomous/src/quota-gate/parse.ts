@@ -4,7 +4,7 @@
 
 import {
     array,
-    boolean,
+    isFieldTrue,
     number,
     object,
     optional,
@@ -92,7 +92,7 @@ function provider(input: unknown, path: string): OpenUsageProvider {
         ...(plan !== undefined && { plan }),
         fetchedAt: timestamp(entry, "fetchedAt", path),
         expiresAt: timestamp(entry, "expiresAt", path),
-        stale: boolean(entry, "stale", path),
+        stale: isFieldTrue(entry, "stale", path),
         resources: Object.fromEntries(
             Object.entries(resources).map(([key, value]) => [
                 key,

@@ -20,7 +20,7 @@ import type { Tracker, Trackers } from "../label-triage/trackers/tracker.ts";
 import { READ_BACK_TRIES, readUntil } from "../read-back.ts";
 import type { Result } from "../result.ts";
 import type { StageId } from "../stages/stage.ts";
-import { sameBytes, sameText } from "./compare.ts";
+import { haveSameBytes, haveSameText } from "./compare.ts";
 import { blank, type PersistReport } from "./report.ts";
 import { spliceDefinition } from "./splice.ts";
 
@@ -236,7 +236,7 @@ async function saveDescription(persisting: Persisting): Promise<string | null> {
     report.written.description = true;
     const back = await readUntil(
         async () => tracker.readTask(record.task.id),
-        (read) => sameText(next, read.description),
+        (read) => haveSameText(next, read.description),
     );
     return back.ok ? checkReadBack(persisting, next, back.value.description) : back.error;
 }
@@ -248,7 +248,7 @@ async function checkReadBack(
     read: string | null,
 ): Promise<string | null> {
     const { record, dir, report } = persisting;
-    if (sameBytes(written, read)) {
+    if (haveSameBytes(written, read)) {
         report.readBack.description = true;
         return null;
     }
@@ -258,7 +258,7 @@ async function checkReadBack(
         return failed;
     }
     const task = `${record.task.source} ${record.task.id}`;
-    if (!sameText(written, read)) {
+    if (!haveSameText(written, read)) {
         return `${task}: the description read back differs from the one written (${READ_BACK_TRIES}); what the tracker returned is at ${file}`;
     }
     report.readBack.description = true;

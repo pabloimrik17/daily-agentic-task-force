@@ -160,9 +160,9 @@ async function updatePlugin(claude: Exec, id: string): Promise<Result<null>> {
 async function updateInTime(
     claude: Exec,
     id: string,
-    timeToInstall: () => boolean,
+    hasTimeToInstall: () => boolean,
 ): Promise<Result<null>> {
-    return timeToInstall()
+    return hasTimeToInstall()
         ? updatePlugin(claude, id)
         : fail("plugin update", "not run: too little time left before the check's deadline");
 }
@@ -229,19 +229,19 @@ async function readOffered(claude: Exec, id: string): Promise<Result<string>> {
 export async function readVersions(
     claude: Exec,
     install: UserInstall,
-    apply: boolean,
-    timeToInstall: () => boolean = () => true,
+    shouldApply: boolean,
+    hasTimeToInstall: () => boolean = () => true,
 ): Promise<Result<Versions>> {
     const refreshed = await refreshMarketplace(claude, install.id);
     if (!refreshed.ok) {
         return refreshed;
     }
-    if (!apply) {
+    if (!shouldApply) {
         const offered = await readOffered(claude, install.id);
         const installed = { version: install.version, directory: install.installPath };
         return offered.ok ? { ok: true, value: { installed, offered: offered.value } } : offered;
     }
-    const updated = await updateInTime(claude, install.id, timeToInstall);
+    const updated = await updateInTime(claude, install.id, hasTimeToInstall);
     if (!updated.ok) {
         return updated;
     }

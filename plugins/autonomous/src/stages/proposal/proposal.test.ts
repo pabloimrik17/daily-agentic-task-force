@@ -327,7 +327,7 @@ function section(text: string, title: string): string {
 const positions = (text: string, needles: readonly string[]) =>
     needles.map((needle) => text.indexOf(needle));
 
-const ascending = (values: readonly number[]) =>
+const isAscending = (values: readonly number[]) =>
     values.every((value, index) => value >= 0 && (index === 0 || value > (values[index - 1] ?? 0)));
 
 describe("the proposal stage", () => {
@@ -745,7 +745,7 @@ describe("The proposal prompt", () => {
             "### 8. Constraints",
             "## Result marker",
         ]);
-        expect(sections, String(sections)).toSatisfy(ascending);
+        expect(sections, String(sections)).toSatisfy(isAscending);
     });
 
     it.each([SKILL, COMMAND])(
@@ -818,7 +818,7 @@ describe("The proposal prompt", () => {
 
         expect(
             positions(context, ["First: the grill's stage summary.", "Second: a later remark."]),
-        ).toSatisfy(ascending);
+        ).toSatisfy(isAscending);
         expect(context).toContain(
             "DOT-90: Read the session cookie (In Progress), https://linear.app/demo/issue/DOT-90",
         );
@@ -892,7 +892,7 @@ describe("The prompt follows the autonomy", () => {
         );
         expect(
             positions(closing, ["3. Review the proposal", "--transition linear:DOT-121"]),
-        ).toSatisfy(ascending);
+        ).toSatisfy(isAscending);
         expect(text).not.toContain("Never ask the human anything");
         expect(text).not.toContain("If you are blocked");
     });
@@ -912,7 +912,7 @@ describe("The proposal closing order", () => {
                 "`/autonomous:run --apply --log linear:DOT-121:proposal:1`",
                 "Only once the entry is published, write the result marker.",
             ]);
-            expect(commands, String(commands)).toSatisfy(ascending);
+            expect(commands, String(commands)).toSatisfy(isAscending);
             expect(closing).toContain(`Write the stage summary to \`${stageSummaryPath(DIR)}\``);
             expect(closing).toContain(
                 `Write the logbook entry's body to \`${logbookEntryPath(DIR)}\``,
@@ -926,7 +926,9 @@ describe("The proposal closing order", () => {
         const rule =
             'When the human answers "Later", or the answer is not applied, stop here: publish no logbook entry, do not write the result marker, and leave this session open';
         expect(closing).toContain(rule);
-        expect(positions(closing, [rule, "--log linear:DOT-121:proposal:1"])).toSatisfy(ascending);
+        expect(positions(closing, [rule, "--log linear:DOT-121:proposal:1"])).toSatisfy(
+            isAscending,
+        );
     });
 
     it("Stage summary content: names the pull request's URL, the OpenSpec change and each deviation", () => {
@@ -950,7 +952,7 @@ describe("The proposal closing order", () => {
             "`### Next stage`",
             "`### Proposal`",
         ]);
-        expect(sections, String(sections)).toSatisfy(ascending);
+        expect(sections, String(sections)).toSatisfy(isAscending);
         expect(closing).toContain(
             "name the OpenSpec change in it and list the change's files by repository-relative path",
         );
@@ -1000,7 +1002,7 @@ describe("A new attempt continues the work", () => {
                 `If you find one, continue it: read its artifacts, then finish and correct them in place. Do not run \`${workflow}\` in that case, because it would create a second change, and one task ends with one OpenSpec change and one pull request.`,
             );
             expect(positions(proposal, [lookup, `2. Otherwise, run \`${workflow}\``])).toSatisfy(
-                ascending,
+                isAscending,
             );
         },
     );
@@ -1018,7 +1020,7 @@ describe("A blocked AFK agent ends without a transition", () => {
             "`/autonomous:run --apply --log linear:DOT-121:proposal:1`",
             "3. Run no transition and write no result marker, then stop.",
         ]);
-        expect(steps, String(steps)).toSatisfy(ascending);
+        expect(steps, String(steps)).toSatisfy(isAscending);
         expect(blocked).not.toContain("--transition");
     });
 });
@@ -1037,8 +1039,8 @@ describe("Public repositories", () => {
 });
 
 describe("Proposal completion", () => {
-    const tracked = (labels: string[], closed = false) =>
-        task("linear", "DOT-121", labels, { closed });
+    const tracked = (labels: string[], isClosed = false) =>
+        task("linear", "DOT-121", labels, { closed: isClosed });
 
     it("Transitioned: holds when the task carries implement and no proposal", () => {
         expect(proposalStage.completed(tracked(["personal", "AFK", "implement"]))).toBe(true);
@@ -1073,11 +1075,11 @@ describe("The obsolescence check in the proposal prompt", () => {
         const text = prompt();
 
         expect(positions(text, ["### 1. Obsolescence check", "### 3. Proposal"])).toSatisfy(
-            ascending,
+            isAscending,
         );
         expect(
             positions(text, ["Before any other work of this stage", `run \`${SKILL}\``]),
-        ).toSatisfy(ascending);
+        ).toSatisfy(isAscending);
     });
 
     it("Where to look: names the date and what to look at since it", () => {
@@ -1159,7 +1161,7 @@ describe("The obsolescence check in the proposal prompt", () => {
             `\`/autonomous:run --apply --log ${RETURN}\``,
             "4. Write the result marker.",
         ]);
-        expect(steps, String(steps)).toSatisfy(ascending);
+        expect(steps, String(steps)).toSatisfy(isAscending);
     });
 
     it("Return mode fails twice: runs it once more, then ends without a marker and no other mode", () => {

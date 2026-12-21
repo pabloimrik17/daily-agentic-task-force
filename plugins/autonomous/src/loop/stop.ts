@@ -5,7 +5,7 @@
 // kill the loop's process and could cut a launch. A stale lock is left in place for the
 // next loop to reclaim.
 
-import { loopIsAlive, readLoopLock } from "../attempts/lock.ts";
+import { isLoopAlive, readLoopLock } from "../attempts/lock.ts";
 import type { Wait } from "./signals.ts";
 
 export const STOP_POLL_MS = 250;
@@ -57,7 +57,7 @@ function send(pid: number, io: StopIo): number | undefined {
 // Polls from the signal on; the last look is at the full wait.
 async function afterSignal(io: StopIo): Promise<number> {
     for (let waited = 0; ; waited += STOP_POLL_MS) {
-        if (!(await loopIsAlive(io.state, io.now()))) {
+        if (!(await isLoopAlive(io.state, io.now()))) {
             io.stdout("loop stopped");
             return 0;
         }

@@ -181,7 +181,7 @@ async function readBack(moving: Moving, removed: readonly string[]): Promise<str
     const expected = new Set([...before, ...added].filter((label) => !removed.includes(label)));
     const read = await readUntil(
         async () => readLabels(moving),
-        (labels) => sameLabels(labels, expected),
+        (labels) => areSameLabels(labels, expected),
         wait,
     );
     const after = read.ok ? read.value : null;
@@ -189,14 +189,14 @@ async function readBack(moving: Moving, removed: readonly string[]): Promise<str
     if (!read.ok) {
         return `${read.error} ${labelSets(before, null)}${tail}`;
     }
-    if (sameLabels(read.value, expected)) {
+    if (areSameLabels(read.value, expected)) {
         return null;
     }
     const minus = removed.length === 0 ? "" : ` - ${list(removed)}`;
     return `${READ_BACK_MISMATCH}: before ${list(before)} + ${list(added)}${minus} → after ${list(read.value)} (${READ_BACK_TRIES})${tail}`;
 }
 
-function sameLabels(labels: readonly string[], expected: ReadonlySet<string>): boolean {
+function areSameLabels(labels: readonly string[], expected: ReadonlySet<string>): boolean {
     const found = new Set(labels);
     return found.size === expected.size && expected.isSubsetOf(found);
 }

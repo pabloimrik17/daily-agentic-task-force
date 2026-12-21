@@ -123,12 +123,12 @@ function outcomeOf(
     running: string,
     { installed, offered }: Versions,
     holds: readonly UpdateHold[],
-    apply: boolean,
+    shouldApply: boolean,
 ): UpdateOutcome {
     if (holds.length > 0) {
         return "held";
     }
-    if (apply) {
+    if (shouldApply) {
         return installed.version === running ? "current" : "installed";
     }
     return offered === running ? "current" : "available";
@@ -201,10 +201,10 @@ function settledCheck(
     running: string,
     versions: Versions,
     holds: UpdateHold[],
-    apply: boolean,
+    shouldApply: boolean,
 ): UpdateCheck {
     const { installed, offered } = versions;
-    const outcome = outcomeOf(running, versions, holds, apply);
+    const outcome = outcomeOf(running, versions, holds, shouldApply);
     return {
         schema: UPDATE_SCHEMA,
         outcome,

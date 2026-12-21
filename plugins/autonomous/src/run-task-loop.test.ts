@@ -1030,16 +1030,16 @@ describe("main --loop --task with the real steps", () => {
             stubWrapUp();
             const stateDir = state();
             const round: AttemptId = "linear:DOT-120:wrap-up:1";
-            let replied = false;
+            let hasReplied = false;
             const w = withPullRequests(WRAP_UP, () => ({
                 checkRuns: ALL_PASSED,
                 threads: [
-                    decisionThread("f1", replied ? "fix" : undefined),
-                    decisionThread("f2", replied ? "defer out of scope" : undefined),
+                    decisionThread("f1", hasReplied ? "fix" : undefined),
+                    decisionThread("f2", hasReplied ? "defer out of scope" : undefined),
                 ],
             }));
             const loop = looped(2, async (waits) => {
-                replied = waits >= 1;
+                hasReplied = waits >= 1;
                 return Promise.resolve();
             });
             // The round ended and was finalised, its decision threads open: only launch runs.

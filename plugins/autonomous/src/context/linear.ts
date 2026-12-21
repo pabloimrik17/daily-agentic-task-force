@@ -5,8 +5,8 @@ import type { Exec } from "../exec.ts";
 import { runJson, type AuthoredComment } from "../label-triage/trackers/cli-json.ts";
 import { mapExecError, nullableDescription } from "../label-triage/trackers/linear.ts";
 import type { TrackerResult } from "../label-triage/trackers/tracker.ts";
-import { array, boolean, object, string, type Json } from "../validate.ts";
-import { absent, emptyContext } from "./shared.ts";
+import { array, isFieldTrue, object, string, type Json } from "../validate.ts";
+import { emptyContext, isAbsent } from "./shared.ts";
 import type { ContextReader, RelatedTask, TaskContext } from "./types.ts";
 
 const FIRST = 100;
@@ -37,12 +37,12 @@ function relatedTask(value: unknown, path: string): RelatedTask {
 
 function connection(issue: Json, key: string, notes: string[]): unknown[] {
     const path = `$.data.issue.${key}`;
-    if (absent(issue[key])) {
+    if (isAbsent(issue[key])) {
         notes.push(`linear: ${key} were not read`);
         return [];
     }
     const root = object(issue[key], path);
-    if (boolean(object(root.pageInfo, `${path}.pageInfo`), "hasNextPage", `${path}.pageInfo`)) {
+    if (isFieldTrue(object(root.pageInfo, `${path}.pageInfo`), "hasNextPage", `${path}.pageInfo`)) {
         notes.push(`linear: ${key} has more than ${FIRST} entries, the rest were not read`);
     }
     return array(root.nodes, `${path}.nodes`);
@@ -69,7 +69,7 @@ function ofType(list: Edge[], ...types: string[]): RelatedTask[] {
 }
 
 function parent(issue: Json): TaskContext["parent"] {
-    if (absent(issue.parent)) return null;
+    if (isAbsent(issue.parent)) return null;
     const entry = object(issue.parent, "$.data.issue.parent");
     return {
         ...relatedTask(entry, "$.data.issue.parent"),
@@ -78,7 +78,7 @@ function parent(issue: Json): TaskContext["parent"] {
 }
 
 function project(issue: Json): string | null {
-    return absent(issue.project)
+    return isAbsent(issue.project)
         ? null
         : string(object(issue.project, "$.data.issue.project"), "name", "$.data.issue.project");
 }

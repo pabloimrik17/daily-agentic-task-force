@@ -12,7 +12,7 @@ import { labelCheckFor, missingLabelDetail, READ_BACK_MISMATCH } from "../label-
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import { followStage } from "../state-mapping/follow.ts";
 import { list } from "./apply.ts";
-import { exists } from "./receipt.ts";
+import { doesFileExist } from "./receipt.ts";
 import { writeTransitioned } from "./transitioned.ts";
 
 const RETURN_SCHEMA = "autonomous.return.v1";
@@ -138,7 +138,7 @@ async function check(attempt: AttemptId, dependencies: ReturnDeps): Promise<Chec
         return refused(unfit, task);
     }
     const receipt = receiptPath(dir);
-    return (await exists(receipt))
+    return (await doesFileExist(receipt))
         ? { ok: true, value: { tracker, record, dir, task, wait: dependencies.wait } }
         : refused(
               `${FROM} attempt ${record.id} has no persistence receipt at ${receipt}; run persist mode first with --apply --persist ${record.id}, so the reason for the return is on the task before it moves`,
@@ -213,8 +213,8 @@ async function readBack(
         const read = await tracker.readTask(record.task.id);
         return read.ok ? { ok: true, value: read.value.labels } : read;
     };
-    const read = await readUntil(readLabels, (labels) => sameLabels(labels, expected), wait);
-    if (!read.ok || sameLabels(read.value, expected)) {
+    const read = await readUntil(readLabels, (labels) => areSameLabels(labels, expected), wait);
+    if (!read.ok || areSameLabels(read.value, expected)) {
         return read;
     }
     return {
@@ -223,7 +223,7 @@ async function readBack(
     };
 }
 
-function sameLabels(labels: readonly string[], expected: readonly string[]): boolean {
+function areSameLabels(labels: readonly string[], expected: readonly string[]): boolean {
     const found = new Set(labels);
     const wanted = new Set(expected);
     return found.size === wanted.size && wanted.isSubsetOf(found);

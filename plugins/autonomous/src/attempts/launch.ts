@@ -9,7 +9,7 @@ import type { AutonomousConfig, Source } from "../config.ts";
 import type { Tracker } from "../label-triage/trackers/tracker.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
-import { inTaskLoop } from "../loop/task-loops.ts";
+import { isInTaskLoop } from "../loop/task-loops.ts";
 import { labelledThisRun, selectCandidates } from "../select/candidates.ts";
 import { slots, stageWaitChecks } from "../select/step.ts";
 import type { Excluded, Exclusion, SelectData, WorkReader, WorkTask } from "../select/types.ts";
@@ -262,7 +262,7 @@ async function readUnit(
     unit: Unit,
     data: LaunchData,
 ): Promise<Gate<Read>> {
-    const read = await readTask(ctx.io.work(config), unit, inTaskLoop(ctx.args));
+    const read = await readTask(ctx.io.work(config), unit, isInTaskLoop(ctx.args));
     if (!read.ok) {
         return read;
     }
@@ -308,7 +308,7 @@ function stageWaits(
     task: WorkTask,
     records: AttemptRecord[],
 ): StageWaits {
-    if (!inTaskLoop(ctx.args)) {
+    if (!isInTaskLoop(ctx.args)) {
         return {};
     }
     const checks = stageWaitChecks(ctx, config, records);
@@ -356,9 +356,9 @@ function exclusionText(excluded: Excluded): string {
 
 // In a task loop a closed task that still carries ready-to-merge goes on to the merged-by-hand
 // rule, so a merge by hand is finished (design D7 of add-task-loop); any other is not open.
-function isOpenFor(task: WorkTask, unit: Unit, taskLoop: boolean): boolean {
+function isOpenFor(task: WorkTask, unit: Unit, isTaskLoop: boolean): boolean {
     return task.id === unit.id
-        ? !task.closed || (taskLoop && task.labels.includes(READY_TO_MERGE))
+        ? !task.closed || (isTaskLoop && task.labels.includes(READY_TO_MERGE))
         : false;
 }
 
@@ -366,7 +366,7 @@ function isOpenFor(task: WorkTask, unit: Unit, taskLoop: boolean): boolean {
 async function readTask(
     readers: readonly WorkReader[],
     unit: Unit,
-    taskLoop: boolean,
+    isTaskLoop: boolean,
 ): Promise<Gate<{ task: WorkTask; reader: WorkReader }>> {
     const reader = readers.find((candidate) => candidate.source === unit.source);
     if (reader === undefined) {
@@ -376,7 +376,7 @@ async function readTask(
     if (!listed.ok) {
         return broken(`${unit.source}: ${listed.error}`);
     }
-    const task = listed.value.find((candidate) => isOpenFor(candidate, unit, taskLoop));
+    const task = listed.value.find((candidate) => isOpenFor(candidate, unit, isTaskLoop));
     return task === undefined
         ? wait(`${unit.source}:${unit.id} is not an open task`, "not-open")
         : pass({ task, reader });

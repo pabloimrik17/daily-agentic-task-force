@@ -13,8 +13,8 @@ import { SESSION_MANAGER_NAMES } from "../sessions/names.ts";
 import { STAGE_IDS, type StageId } from "../stages/stage.ts";
 import {
     array,
-    boolean,
     choice,
+    isFieldTrue,
     number,
     object,
     ParseError,
@@ -207,7 +207,7 @@ function parseObservation(observed: Json, path: string): AttemptObservation {
     return {
         status: string(observed, "status", path),
         state: choice(observed, "state", path, ["open", "exited", "gone"]),
-        needsHuman: boolean(observed, "needsHuman", path),
+        needsHuman: isFieldTrue(observed, "needsHuman", path),
         at: string(observed, "at", path),
     };
 }
@@ -222,7 +222,7 @@ function parseTaken(taken: Json, path: string): AttemptRecord["taken"] {
 
 function parseCleanup(cleanup: Json, path: string): { pending: true; error: string } {
     rejectUnknownKeys(cleanup, ["pending", "error"], path);
-    if (!boolean(cleanup, "pending", path)) {
+    if (!isFieldTrue(cleanup, "pending", path)) {
         throw new ParseError(`${path}.pending must be true`);
     }
     return { pending: true, error: string(cleanup, "error", path) };
@@ -364,7 +364,7 @@ function parseLaunch(input: unknown): Launch {
     if (Number.isNaN(Date.parse(pendingAt))) {
         throw new ParseError("$.pendingAt must be a time");
     }
-    return { named: boolean(root, "named", "$"), pendingAt };
+    return { named: isFieldTrue(root, "named", "$"), pendingAt };
 }
 
 async function readLaunch(file: string): Promise<Launch | null> {

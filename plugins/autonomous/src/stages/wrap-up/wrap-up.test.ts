@@ -38,8 +38,8 @@ import type { StagePromptInput } from "../stage.ts";
 import {
     changeFiles,
     gitSync,
-    inOrder,
     installHandoff,
+    isInOrder,
     loggingReaders,
     repositoryAdding,
     promptSection as section,
@@ -194,7 +194,8 @@ const prompt = (options: PromptOptions = {}) => wrapUpStage.prompt(promptInput(o
 const QUIET: PromptOptions = { report: QUIET_REPORT, change: ARCHIVED };
 const HITL: PromptOptions = { autonomy: "HITL" };
 
-const tracked = (labels: string[], closed = false) => task("linear", "DOT-121", labels, { closed });
+const tracked = (labels: string[], isClosed = false) =>
+    task("linear", "DOT-121", labels, { closed: isClosed });
 
 describe("The wrap-up stage", () => {
     it("has its id and emoji, and passes opus at high effort to claude for every task", () => {
@@ -310,7 +311,7 @@ describe("The wrap-up prompt", () => {
         const text = prompt();
 
         expect(
-            inOrder(text, [
+            isInOrder(text, [
                 "### 1. Context",
                 "### 2. Wrap-up",
                 "### 3. The report",
@@ -357,7 +358,7 @@ describe("An attempt runs one review round", () => {
         const review = section(prompt(), "The adversarial review");
 
         expect(
-            inOrder(review, [
+            isInOrder(review, [
                 '- Report: the findings listed in the section "The report", with no reporter of your own',
                 "- Subject: the pull request's diff from its merge base",
                 `- References: the task's definition, its description above, and the change's proposal, \`openspec/changes/${CHANGE}/proposal.md\`.`,
@@ -757,7 +758,7 @@ describe("A round that acted ends without a transition", () => {
         const closing = section(prompt(), "Closing");
 
         expect(
-            inOrder(closing, [
+            isInOrder(closing, [
                 "Run every check the repository defines, locally",
                 "in a single push",
                 `/autonomous:run --apply --publish ${ATTEMPT}`,
@@ -781,7 +782,7 @@ describe("The quiet round ends the stage", () => {
 
         expect(section(text, "Wrap-up")).toContain("This round is the quiet round");
         expect(
-            inOrder(section(text, "Closing"), [
+            isInOrder(section(text, "Closing"), [
                 'In the quiet round, first add `"quiet": true` to the record.',
                 `/autonomous:run --apply --publish ${ATTEMPT}`,
                 "resolves the threads a round answered",
@@ -840,7 +841,7 @@ describe("A blocked wrap-up is announced", () => {
         const blocked = section(prompt({ pushed: 3 }), "If you are blocked");
 
         expect(
-            inOrder(blocked, [
+            isInOrder(blocked, [
                 "a finding that survives past the round limit",
                 "Commit and push the fixes their fix checks accepted",
                 `/autonomous:run --apply --publish ${ATTEMPT}\` once`,

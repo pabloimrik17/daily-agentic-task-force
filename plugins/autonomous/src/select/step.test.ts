@@ -450,7 +450,7 @@ describe("select: waiting for review bots", () => {
     async function runWith(
         calls: string[],
         facts: PullRequestFacts,
-        apply: boolean,
+        shouldApply: boolean,
         others: ReturnType<typeof workTask>[] = [],
     ) {
         const { state, workspace: path } = await stateWithWorkspace({
@@ -469,7 +469,7 @@ describe("select: waiting for review bots", () => {
                 readers: [locatedReader("linear", tasks, calls)],
                 pullRequests: fakePullRequests(calls, facts),
                 state,
-                args: { apply },
+                args: { apply: shouldApply },
             }),
         );
     }

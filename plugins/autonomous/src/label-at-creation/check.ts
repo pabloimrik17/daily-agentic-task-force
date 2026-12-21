@@ -43,14 +43,14 @@ function inspection(input: CheckInput, load: ConfigLoad) {
         closed: false,
     };
     const repository = input.repo?.toLowerCase() ?? "";
-    const configured =
+    const isConfigured =
         !load.ok ||
         input.source !== "github" ||
         load.config.sources.github.repos.some((name) => name.toLowerCase() === repository);
     const rules: SourceRules = load.ok
         ? {
               ...load.config.sources[input.source],
-              ...(!configured && { scope: undefined }),
+              ...(!isConfigured && { scope: undefined }),
           }
         : { enabled: false };
     const detection = detect(task, rules);
@@ -59,7 +59,7 @@ function inspection(input: CheckInput, load: ConfigLoad) {
     if (!load.ok) {
         notes.push(`configuration ${load.path}: ${load.error}`);
     }
-    if (!configured) {
+    if (!isConfigured) {
         notes.push(
             `repository ${input.repo} is not configured; contract labels may not exist there`,
         );
@@ -138,7 +138,7 @@ function judgedDerivation(input: CheckInput, judged: JudgedGroup): Derivation {
 type Resolution = { labels: string[] } | { reason: string };
 
 function resolveEvidence(evidence: Derivation, answer: JudgedGroup | undefined): Resolution {
-    if (answer && !sameLabels(evidence.labels, answer.labels)) {
+    if (answer && !areSameLabels(evidence.labels, answer.labels)) {
         return {
             reason: `evidence ${evidence.labels.join(", ")} (${evidence.reason}) disagrees with judgement ${answer.labels.join(", ") || "none"}`,
         };
@@ -274,6 +274,6 @@ function addLabels(apply: string[], labels: readonly string[]): void {
     }
 }
 
-function sameLabels(left: string[], right: string[]): boolean {
+function areSameLabels(left: string[], right: string[]): boolean {
     return left.length === right.length && left.every((label) => right.includes(label));
 }

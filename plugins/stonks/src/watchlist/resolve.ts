@@ -37,7 +37,7 @@ export function searchTerm(
 }
 
 /** A Nasdaq slug without a tier matches any Nasdaq tier. */
-export function sameExchange(a: string, b: string): boolean {
+export function isSameExchange(a: string, b: string): boolean {
     return a === b
         ? true
         : (a === "Nasdaq" && b.startsWith("Nasdaq")) || (b === "Nasdaq" && a.startsWith("Nasdaq"));
@@ -51,7 +51,7 @@ export function select(rows: DropdownRow[], wanted: Target): Selection {
     const matches = sameTicker.filter((row) => {
         const { listing } = row;
         return wanted.kind === "known"
-            ? sameExchange(listing.exchange, wanted.listing.exchange)
+            ? isSameExchange(listing.exchange, wanted.listing.exchange)
             : isUsPrimary(listing.exchange);
     });
     const [only] = matches;

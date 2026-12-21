@@ -57,8 +57,8 @@ export function isMarked(labels: readonly string[]): boolean {
 // autonomy label with a stage label or the stage `grill-me`, with no group in conflict.
 export function isCompleteLabelSet(labels: readonly string[]): boolean {
     const present = labels.filter(isContractLabel);
-    const valid = (group: Group) => isValidGroup(group, labelsOf(group, present));
-    return valid("scope") && valid("stage") && (valid("autonomy") || isDeferred(present));
+    const isValid = (group: Group) => isValidGroup(group, labelsOf(group, present));
+    return isValid("scope") && isValid("stage") && (isValid("autonomy") || isDeferred(present));
 }
 
 export function isComplete(state: GroupState): boolean {

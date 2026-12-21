@@ -10,9 +10,9 @@ import { locationOf } from "../stages/code-review/threads.ts";
 import {
     adoptedIn,
     decidedIn,
+    isTrustedComment,
     optionOf,
     threadsWithoutReply,
-    trustedComment,
     type Decided,
     type IsBot,
 } from "./decisions.ts";
@@ -158,16 +158,16 @@ function severityOf({ body }: ThreadComment, starter: Starter): Severity {
 }
 
 function trustedOf(thread: ReviewThread, isBot: IsBot): ThreadComment[] {
-    return thread.comments.filter((comment) => trustedComment(comment, isBot));
+    return thread.comments.filter((comment) => isTrustedComment(comment, isBot));
 }
 
 function untrustedLinks(thread: ReviewThread, isBot: IsBot): string[] {
     return thread.comments.flatMap((comment) =>
-        trustedComment(comment, isBot) ? [] : comment.url,
+        isTrustedComment(comment, isBot) ? [] : comment.url,
     );
 }
 
-function answered(trusted: readonly ThreadComment[], stages?: readonly RoundStage[]): boolean {
+function isAnswered(trusted: readonly ThreadComment[], stages?: readonly RoundStage[]): boolean {
     const last = trusted.at(-1);
     return (
         last !== undefined &&
@@ -219,7 +219,7 @@ function adoptedSubject(thread: ReviewThread, adoption: ThreadComment, ctx: Cont
         reporters: ["human"],
         severity: humanSeverity(reason),
         statement: { ...quoted(adoption), body: reason },
-        later: after.filter((comment) => trustedComment(comment, ctx.isBot)),
+        later: after.filter((comment) => isTrustedComment(comment, ctx.isBot)),
     };
 }
 
@@ -227,16 +227,16 @@ function adoptedSubject(thread: ReviewThread, adoption: ThreadComment, ctx: Cont
 // thread, or one a person adopted, is answered only by a wrap-up round's reply while that person's
 // request for changes stands: the round did its part and the person reviews again. Selection reads
 // the same report (select/person-review.ts).
-function answeredFor({ starter, statement, later }: Subject, ctx: Context): boolean {
+function isAnsweredFor({ starter, statement, later }: Subject, ctx: Context): boolean {
     return starter.kind === "human"
-        ? ctx.requesting.has(bareLogin(statement.author)) && answered(later, ["wrap-up"])
-        : answered(later);
+        ? ctx.requesting.has(bareLogin(statement.author)) && isAnswered(later, ["wrap-up"])
+        : isAnswered(later);
 }
 
 function sortOpen(thread: ReviewThread, subject: Subject, ctx: Context, sorted: Sorted): void {
     const { starter, reporters, later } = subject;
     const location = locationOf(thread);
-    if (answeredFor(subject, ctx)) {
+    if (isAnsweredFor(subject, ctx)) {
         sorted.accounted.push({ reporters, thread: linkOf(thread), location, reason: "answered" });
         return;
     }
@@ -270,7 +270,7 @@ function sortDecided(thread: ReviewThread, decided: Decided, ctx: Context, sorte
 // The subject of a thread a trusted author started or a trusted person adopted; null for an
 // untrusted author's thread nobody adopted, which is only listed by its link.
 function trustedSubject(thread: ReviewThread, first: ThreadComment, ctx: Context): Subject | null {
-    if (trustedComment(first, ctx.isBot)) {
+    if (isTrustedComment(first, ctx.isBot)) {
         return subjectOf(thread, first, ctx);
     }
     const adoption = adoptedIn(thread, ctx.isBot);
@@ -298,13 +298,13 @@ function sortUnresolved(
         }
         return;
     }
-    const pending = ctx.waiting.has(thread.id);
-    if (pending) {
+    const isWaiting = ctx.waiting.has(thread.id);
+    if (isWaiting) {
         sorted.waiting.push({ thread: linkOf(thread), location: locationOf(thread) });
     }
     if (subject === null) {
         sorted.leftOut.push(linkOf(thread));
-    } else if (!pending) {
+    } else if (!isWaiting) {
         sortOpen(thread, subject, ctx, sorted);
     }
 }
@@ -325,7 +325,7 @@ function sortThread(thread: ReviewThread, ctx: Context, sorted: Sorted): void {
         sortDecided(thread, decided, ctx, sorted);
         return;
     }
-    if (trustedComment(first, ctx.isBot)) {
+    if (isTrustedComment(first, ctx.isBot)) {
         sorted.accounted.push({
             reporters: reportersOf(first, starterOf(first, ctx.bots)),
             thread: linkOf(thread),
@@ -357,7 +357,7 @@ function latestReviews(reviews: readonly Review[]): Review[] {
 export function personRequests(reviews: readonly Review[], isBot: IsBot): PersonRequest[] {
     return latestReviews(reviews)
         .filter((review) => review.state === "CHANGES_REQUESTED")
-        .filter((review) => !isBot(review.author) && trustedComment(review, isBot))
+        .filter((review) => !isBot(review.author) && isTrustedComment(review, isBot))
         .map(({ author, url, body }) => ({ author, url, body }));
 }
 
@@ -372,7 +372,7 @@ export function buildWrapUpReport(input: WrapUpInput): WrapUpReport {
     }
     const failedChecks = input.checks.failed.map(failedCheck);
     const conflict = CONFLICTING.has(input.mergeState) ? input.mergeState : null;
-    const open =
+    const hasOpenItems =
         conflict !== null ||
         [sorted.findings, failedChecks, sorted.decisions, sorted.waiting, sorted.leftOut].some(
             (items) => items.length > 0,
@@ -388,7 +388,7 @@ export function buildWrapUpReport(input: WrapUpInput): WrapUpReport {
         waiting: sorted.waiting,
         accounted: sorted.accounted,
         fixedRounds: fixedRounds(input.threads, "wrap-up"),
-        openBesidesRequests: open,
-        quiet: !open && persons.length === 0,
+        openBesidesRequests: hasOpenItems,
+        quiet: !hasOpenItems && persons.length === 0,
     };
 }

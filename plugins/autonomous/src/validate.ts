@@ -63,7 +63,7 @@ export function number(parent: Json, key: string, path: string): number {
     return value;
 }
 
-export function boolean(parent: Json, key: string, path: string): boolean {
+export function isFieldTrue(parent: Json, key: string, path: string): boolean {
     const value = parent[key];
     if (typeof value !== "boolean") {
         throw new ParseError(`${path}.${key} must be a boolean`);

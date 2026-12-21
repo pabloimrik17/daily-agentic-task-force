@@ -17,7 +17,7 @@ const unreadable = (error: string): Found => ({ ok: false, error, unreadable: tr
 
 const DOC_FILES = new Set(["GLOSSARY.md", "GLOSSARY-MAP.md", "CONTEXT.md", "CONTEXT-MAP.md"]);
 
-function allowed(path: string): boolean {
+function isAllowedPath(path: string): boolean {
     const name = path.slice(path.lastIndexOf("/") + 1);
     return DOC_FILES.has(name) || /(?:^|\/)docs\/adr\//.test(path) || path.startsWith("openspec/");
 }
@@ -25,7 +25,7 @@ function allowed(path: string): boolean {
 const SHOWN = 5;
 
 function outside(where: string, paths: readonly string[]): string | null {
-    const found = [...new Set(paths.filter((path) => path !== "" && !allowed(path)))].sort();
+    const found = [...new Set(paths.filter((path) => path !== "" && !isAllowedPath(path)))].sort();
     if (found.length === 0) {
         return null;
     }
@@ -91,9 +91,9 @@ function worktreeOf(listing: string, branch: string): string | null {
     for (const block of listing.split("\0\0")) {
         const fields = block.split("\0");
         const path = fields.find((field) => field.startsWith("worktree "));
-        const onBranch = fields.includes(`branch refs/heads/${branch}`);
-        const gone = fields.some((field) => field.startsWith("prunable"));
-        if (path !== undefined && onBranch && !gone) {
+        const isOnBranch = fields.includes(`branch refs/heads/${branch}`);
+        const isGone = fields.some((field) => field.startsWith("prunable"));
+        if (path !== undefined && isOnBranch && !isGone) {
             return path.slice("worktree ".length);
         }
     }

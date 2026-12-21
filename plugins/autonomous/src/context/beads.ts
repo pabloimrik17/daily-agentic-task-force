@@ -4,7 +4,7 @@ import type { BeadsConfig } from "../config.ts";
 import type { Exec } from "../exec.ts";
 import { authoredComments, runJson } from "../label-triage/trackers/cli-json.ts";
 import { array, object, optional, ParseError, string, type Json } from "../validate.ts";
-import { absent, emptyContext, nullableString } from "./shared.ts";
+import { emptyContext, isAbsent, nullableString } from "./shared.ts";
 import type { ContextReader, RelatedTask, TaskContext } from "./types.ts";
 
 interface Edge {
@@ -14,7 +14,7 @@ interface Edge {
 }
 
 function list(entry: Json, key: string, path: string): unknown[] {
-    return absent(entry[key]) ? [] : array(entry[key], `${path}.${key}`);
+    return isAbsent(entry[key]) ? [] : array(entry[key], `${path}.${key}`);
 }
 
 function edges(entry: Json, key: string, path: string): Edge[] {

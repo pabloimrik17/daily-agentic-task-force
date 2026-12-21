@@ -122,7 +122,7 @@ export function rowOf(labels: readonly string[]): TransitionRow | null {
 
 // An autonomy answers the way out of grill-me, `merge@<head>` or `later` the way out of
 // ready-to-merge; the next stage approves the way out of the others.
-export function accepts(row: TransitionRow, value: string): boolean {
+export function doesRowAccept(row: TransitionRow, value: string): boolean {
     if (row.asks === "merge") {
         return isMergeAnswer(value);
     }

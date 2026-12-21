@@ -3,10 +3,10 @@
 // and the rendered table needs the user's confirmation before any check runs.
 
 import type { ActiveOrder, IbkrRead, OrderType, Position } from "../domain.ts";
-import { normaliseTicker, sameQuantity } from "../ticker.ts";
+import { isSameQuantity, normaliseTicker } from "../ticker.ts";
 import {
     array,
-    boolean,
+    isFieldTrue,
     number,
     object,
     optional,
@@ -54,18 +54,18 @@ function readPositions(raw: unknown): Position[] {
     for (let s = 1; s < parsed.length; s++) {
         const previous = parsed[s - 1] ?? [];
         const current = parsed[s] ?? [];
-        const overlaps = (position: Position): boolean =>
+        const doesOverlapPrevious = (position: Position): boolean =>
             previous.some(
                 (other) =>
                     other.ticker === position.ticker &&
-                    sameQuantity(other.quantity, position.quantity),
+                    isSameQuantity(other.quantity, position.quantity),
             );
-        if (!current.some(overlaps)) {
+        if (!current.some(doesOverlapPrevious)) {
             throw new ParseError(
                 `positions screens ${s} and ${s + 1} do not overlap; a page may be missing`,
             );
         }
-        merged.push(...current.filter((position) => !overlaps(position)));
+        merged.push(...current.filter((position) => !doesOverlapPrevious(position)));
     }
     const seen = new Set<string>();
     for (const position of merged) {
@@ -85,14 +85,14 @@ function ordersMissing(): OrdersMissing {
     );
 }
 
-function readOrders(raw: unknown, noActiveOrders: boolean): ActiveOrder[] {
+function readOrders(raw: unknown, hasNoActiveOrders: boolean): ActiveOrder[] {
     if (raw === null) {
-        if (noActiveOrders) {
+        if (hasNoActiveOrders) {
             return [];
         }
         throw ordersMissing();
     }
-    if (noActiveOrders) {
+    if (hasNoActiveOrders) {
         throw new ParseError("orders must be null when noActiveOrders is true");
     }
     const orders = readOrderRows(raw);
@@ -151,7 +151,8 @@ export function stageScreenshots(text: string): StageResult {
             throw new ParseError(`screenshots.schema must be ${SCREENSHOTS_SCHEMA}`);
         }
         const positions = readPositions(root.positions);
-        const noActiveOrders = optional(root, "noActiveOrders", "screenshots", boolean) ?? false;
+        const noActiveOrders =
+            optional(root, "noActiveOrders", "screenshots", isFieldTrue) ?? false;
         const orders = readOrders(root.orders ?? null, noActiveOrders);
         const read: IbkrRead = { provenance: "screenshots", positions, orders };
         return { ok: true, read, markdown: renderIbkrTable(read) };

@@ -34,7 +34,7 @@ import {
     type Listings,
 } from "../watchlist/listings.ts";
 import { plan as planChanges, steps, type Plan } from "../watchlist/plan.ts";
-import { sameExchange, searchTerm, select, target } from "../watchlist/resolve.ts";
+import { isSameExchange, searchTerm, select, target } from "../watchlist/resolve.ts";
 import { verifyChange, verifyFinal, type ChangeDirective } from "../watchlist/verify.ts";
 import {
     captureJson,
@@ -584,7 +584,7 @@ function wrongListing(
         return `no listing was selected for ${change.ticker}; run \`watchlist-resolve ${change.ticker}\` before adding it`;
     }
     const added = read.items.find((item) => tickerOf(item) === change.ticker);
-    return added === undefined || sameExchange(added.listing.exchange, selected.exchange)
+    return added === undefined || isSameExchange(added.listing.exchange, selected.exchange)
         ? null
         : `${formatListing(added.listing)} was added instead of ${formatListing(selected)}`;
 }

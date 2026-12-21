@@ -189,7 +189,7 @@ export function iterationNotices(
 }
 
 // A changed exclusion, reason or scope is a new entry, so it is told again.
-const sameEntry = (a: StuckEntry, b: StuckEntry) =>
+const isSameEntry = (a: StuckEntry, b: StuckEntry) =>
     a.task === b.task &&
     a.exclusion === b.exclusion &&
     a.detail === b.detail &&
@@ -208,7 +208,7 @@ function unrecorded(excluded: Excluded[], recorded: readonly StuckEntry[]): Excl
     const known = [...recorded];
     return excluded.filter((task) => {
         const entry = entryOf(task);
-        const isNew = known.every((other) => !sameEntry(other, entry));
+        const isNew = known.every((other) => !isSameEntry(other, entry));
         known.push(entry);
         return isNew;
     });
@@ -235,7 +235,7 @@ function unreadOnce(data: SelectData | undefined, recorded: readonly StuckEntry[
     }
     const { source, id, reason } = unreadable;
     const entry = { task: `${source}:${id}`, exclusion: UNREAD_ONCE, detail: reason };
-    return recorded.some((other) => sameEntry(other, entry)) ? [] : [entry];
+    return recorded.some((other) => isSameEntry(other, entry)) ? [] : [entry];
 }
 
 function stuckLines(told: StuckEntry[]): string[] {
@@ -280,8 +280,8 @@ export function stepNotice(time: string, step: string, fact?: StepFact): string 
 // The log forms: ISO 8601 UTC to the second, as text or one JSON object per line.
 const utc = (at: Date) => at.toISOString().replace(/\.\d{3}Z$/, "Z");
 
-export function startLogLine(at: Date, json: boolean): string {
-    return json
+export function startLogLine(at: Date, isJson: boolean): string {
+    return isJson
         ? JSON.stringify({ at: utc(at), event: "loop-started" })
         : oneLine(`${utc(at)} ▷ loop started`);
 }
@@ -290,9 +290,9 @@ export function stepStartedLogLine(
     at: Date,
     step: string,
     fact: StepFact | undefined,
-    json: boolean,
+    isJson: boolean,
 ): string {
-    if (json) {
+    if (isJson) {
         return JSON.stringify({ at: utc(at), event: "step-started", step, fact: fact?.text });
     }
     const told = fact === undefined ? "" : `${fact.separator}${fact.text}`;
@@ -304,9 +304,9 @@ export function stepEndedLogLine(
     step: string,
     outcome: ObservedOutcome,
     ms: number,
-    json: boolean,
+    isJson: boolean,
 ): string {
-    return json
+    return isJson
         ? JSON.stringify({ at: utc(at), event: "step-ended", step, outcome, ms })
         : oneLine(`${utc(at)} ⋯ ${step} ended: ${outcome} in ${(ms / 1000).toFixed(1)}s`);
 }
@@ -333,9 +333,9 @@ export function updateSkippedDetail(line: string): string {
 
 // The stop before Claude Code removes the loop's directory (design D11). Without a mark the date
 // is only the loop's first sighting of another version, so the reason does not state it as fact.
-export function replacedReason(version: string | null, marked: boolean): string {
+export function replacedReason(version: string | null, hasReplacedMark: boolean): string {
     const copy = version === null ? "autonomous" : `autonomous ${version}`;
-    return marked
+    return hasReplacedMark
         ? `${copy} was replaced 13 days ago and its files are removed tomorrow; run /autonomous:loop --apply`
         : `${copy} may have been replaced 13 days ago, so its files may be removed soon; run /autonomous:loop --apply`;
 }

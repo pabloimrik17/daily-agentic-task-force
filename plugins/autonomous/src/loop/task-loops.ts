@@ -7,7 +7,7 @@ import type { RunArgs } from "../args.ts";
 import { readLoopLock } from "../attempts/lock.ts";
 import { parseTaskRef, taskKey, type TaskKey, type TaskRef } from "../attempts/record.ts";
 import { execCommand } from "../exec.ts";
-import { loopArgsMissing, readLoopArgs } from "./files.ts";
+import { isLoopArgsFileMissing, readLoopArgs } from "./files.ts";
 
 const TASK_LOOPS = "task-loops";
 
@@ -33,7 +33,7 @@ export function loopDir(state: string, task: TaskRef | undefined): string {
 }
 
 // An iteration of a task loop, the dry one included.
-export function inTaskLoop(args: Pick<RunArgs, "loop" | "task">): boolean {
+export function isInTaskLoop(args: Pick<RunArgs, "loop" | "task">): boolean {
     return args.loop && args.task !== undefined;
 }
 
@@ -85,7 +85,7 @@ function namedTask(dir: string): TaskRef | null {
 // The recorded task, or the directory's while no arguments are recorded: a task loop takes its
 // lock before it writes them. Missing is read first, so arguments written in between still count.
 async function followedTask(dir: string): Promise<TaskRef | null> {
-    const missing = await loopArgsMissing(dir);
+    const missing = await isLoopArgsFileMissing(dir);
     const task = recordedTask(await readLoopArgs(dir));
     return task ?? (missing ? namedTask(dir) : null);
 }
@@ -105,7 +105,7 @@ function elapsedMs(etime: string): number {
 
 // True when the process holding `pid` started after the lock was taken, so it reused the pid of a
 // task loop that is gone. Any doubt (`ps` fails, a time does not parse) keeps the lock live.
-async function reusedPid(pid: number, startedAt: string): Promise<boolean> {
+async function wasPidReused(pid: number, startedAt: string): Promise<boolean> {
     const now = Date.now();
     const result = await ps(["-o", "etime=", "-p", String(pid)]);
     const start = now - (result.ok ? elapsedMs(result.stdout) : NaN);
@@ -121,7 +121,7 @@ async function look(dir: string): Promise<Seen> {
     if (lock.kind === "ownerless") {
         return { unreadable: `${dir}: the loop lock names no owner` };
     }
-    if (await reusedPid(lock.pid, lock.startedAt)) {
+    if (await wasPidReused(lock.pid, lock.startedAt)) {
         return null;
     }
     const task = await followedTask(dir);

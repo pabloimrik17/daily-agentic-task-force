@@ -7,8 +7,8 @@ import type { Result } from "../result.ts";
 import {
     adoptedIn,
     isReply,
+    isTrustedComment,
     optionOf,
-    trustedComment,
     type IsBot,
 } from "../review-bots/decisions.ts";
 import { botOf } from "../review-bots/identify.ts";
@@ -35,7 +35,7 @@ type Starter = "runner" | "bot" | "person" | "untrusted" | "adopted";
 
 function starterOf(thread: ReviewThread, isBot: IsBot): Starter {
     const first = thread.comments[0];
-    if (first === undefined || !trustedComment(first, isBot)) {
+    if (first === undefined || !isTrustedComment(first, isBot)) {
         return adoptedIn(thread, isBot) === null ? "untrusted" : "adopted";
     }
     if (threadMarker(first.body) !== null) {
@@ -46,10 +46,10 @@ function starterOf(thread: ReviewThread, isBot: IsBot): Starter {
 
 const urlOf = (thread: ReviewThread) => thread.comments[0]?.url ?? thread.id;
 
-const offersAdopt = ({ decision, decided }: RecordEntry) =>
+const doesOfferAdopt = ({ decision, decided }: RecordEntry) =>
     decided?.option === ADOPT || decision?.options.some(({ word }) => word === ADOPT) === true;
 
-function untrustedLink({ decision, decided }: RecordEntry): boolean {
+function isUntrustedLink({ decision, decided }: RecordEntry): boolean {
     const words = decision?.options.map(({ word }) => word).sort() ?? [];
     return (
         (words.length === UNTRUSTED_WORDS.length &&
@@ -58,17 +58,17 @@ function untrustedLink({ decision, decided }: RecordEntry): boolean {
     );
 }
 
-const setsAside = (entry: RecordEntry) =>
+const isSetAside = (entry: RecordEntry) =>
     entry.kind === "finding" &&
     (entry.refutation.outcome === "refuted" ||
         entry.destination === "dismiss" ||
         entry.destination === "defer");
 
-const leftOrCarried = ({ decision, decided }: RecordEntry) =>
+const wasLeftOrCarried = ({ decision, decided }: RecordEntry) =>
     decision !== undefined || decided !== undefined;
 
 const setAsideAlone = (entry: RecordEntry, thread: ReviewThread) =>
-    setsAside(entry) && !leftOrCarried(entry)
+    isSetAside(entry) && !wasLeftOrCarried(entry)
         ? [
               `$.entries[${entry.id}] refutes, dismisses or defers a human reviewer's finding (${urlOf(thread)}): carry out a trusted person's decision or leave it to the person`,
           ]
@@ -76,17 +76,17 @@ const setAsideAlone = (entry: RecordEntry, thread: ReviewThread) =>
 
 // An untrusted author's thread is linked only to put adopt and dismiss to the person or to carry out
 // their choice; once adopted it is answered as any finding of `human`.
-function untrustedFaults(entry: RecordEntry, thread: ReviewThread, adopted: boolean): string[] {
+function untrustedFaults(entry: RecordEntry, thread: ReviewThread, isAdopted: boolean): string[] {
     const at = `$.entries[${entry.id}]`;
-    if (adopted && !untrustedLink(entry) && !offersAdopt(entry)) {
+    if (isAdopted && !isUntrustedLink(entry) && !doesOfferAdopt(entry)) {
         return setAsideAlone(entry, thread);
     }
-    if (!untrustedLink(entry)) {
+    if (!isUntrustedLink(entry)) {
         return [
             `${at} links the thread ${urlOf(thread)} of an author who is not trusted: leave it to the person with the options adopt and dismiss, or carry out a trusted person's decision`,
         ];
     }
-    return entry.decided?.option === ADOPT && setsAside(entry)
+    return entry.decided?.option === ADOPT && isSetAside(entry)
         ? [
               `${at} refutes, dismisses or defers the finding a trusted person adopted (${urlOf(thread)}): leave the decision to the person`,
           ]
@@ -98,7 +98,7 @@ function starterFaults(entry: RecordEntry, thread: ReviewThread, starter: Starte
     if (starter === "untrusted" || starter === "adopted") {
         return untrustedFaults(entry, thread, starter === "adopted");
     }
-    if (offersAdopt(entry)) {
+    if (doesOfferAdopt(entry)) {
         return [`${at}: adopt is only for the thread of an author who is not trusted`];
     }
     return starter === "person" ? setAsideAlone(entry, thread) : [];
@@ -150,7 +150,7 @@ function entryFaults(input: DecidedInput, entry: RecordEntry, isBot: IsBot): str
     if (thread !== undefined) {
         return linkedFaults(entry, thread, isBot);
     }
-    return entry.thread === null && offersAdopt(entry)
+    return entry.thread === null && doesOfferAdopt(entry)
         ? [`$.entries[${entry.id}]: adopt is only for the thread of an author who is not trusted`]
         : [];
 }

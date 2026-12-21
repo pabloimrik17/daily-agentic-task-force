@@ -23,10 +23,10 @@ interface AnswersReport {
 
 type AnsweringStep = Step & Required<Pick<Step, "answer">>;
 
-const answering = (step: Step): step is AnsweringStep => step.answer !== undefined;
+const isAnsweringStep = (step: Step): step is AnsweringStep => step.answer !== undefined;
 
 export function answeringSteps(steps: readonly Step[]): AnswerHandler[] {
-    return steps.filter(answering);
+    return steps.filter(isAnsweringStep);
 }
 
 export async function applyAnswers(
@@ -52,7 +52,7 @@ export async function applyAnswers(
     return {
         schema: "autonomous.answers.v1",
         startedAt: startedAt.toISOString(),
-        outcome: ordered.every(settled) ? "advance" : "not-evaluable",
+        outcome: ordered.every(isSettled) ? "advance" : "not-evaluable",
         answers: ordered,
     };
 }
@@ -97,7 +97,7 @@ function recordFor(records: Map<string, AnswerRecord>, answer: Answer): AnswerRe
     return record;
 }
 
-const settled = (record: AnswerRecord) =>
+const isSettled = (record: AnswerRecord) =>
     record.status === "applied" || record.status === "skipped";
 
 export function renderAnswersJson(report: AnswersReport): string {

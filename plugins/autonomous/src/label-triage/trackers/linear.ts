@@ -8,7 +8,7 @@ import type { LinearConfig } from "../../config.ts";
 import type { Exec } from "../../exec.ts";
 import {
     array,
-    boolean,
+    isFieldTrue,
     number,
     object,
     optional,
@@ -133,8 +133,8 @@ async function readTask(exec: Exec, id: string): Promise<TrackerResult<TrackerTa
     if (!type.ok) {
         return type;
     }
-    const closed = isExcluded(type.value, viewed.value.status);
-    return { ok: true, value: { ...viewed.value, closed } };
+    const isClosed = isExcluded(type.value, viewed.value.status);
+    return { ok: true, value: { ...viewed.value, closed: isClosed } };
 }
 
 const CLOSE_QUERY =
@@ -335,10 +335,10 @@ function parseLabels(value: unknown): TrackerLabel[] {
 const RECOLOUR_MUTATION =
     "mutation($id: String!, $color: String!) { issueLabelUpdate(id: $id, input: { color: $color }) { success } }";
 
-function parseRecoloured(value: unknown): boolean {
+function wasRecoloured(value: unknown): boolean {
     const path = "$.data.issueLabelUpdate";
     const data = object(object(value, "$").data, "$.data");
-    return boolean(object(data.issueLabelUpdate, path), "success", path);
+    return isFieldTrue(object(data.issueLabelUpdate, path), "success", path);
 }
 
 async function recolour(
@@ -357,7 +357,7 @@ async function recolour(
         exec,
         command,
         ["api", RECOLOUR_MUTATION, "--variable", `id=${label.id}`, "--variable", `color=${colour}`],
-        parseRecoloured,
+        wasRecoloured,
         mapExecError,
     );
     if (!result.ok) {

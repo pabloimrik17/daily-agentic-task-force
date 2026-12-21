@@ -7,7 +7,7 @@ import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import {
-    holdsTask,
+    doesHoldTask,
     isTaskRecord,
     type AttemptId,
     type AttemptRecord,
@@ -58,7 +58,7 @@ async function openAttempts(
         return { ok: false, error: messageOf(error) };
     }
     const open = records.filter(
-        (record) => isTaskRecord(record, ref) && record.stage === stage && holdsTask(record),
+        (record) => isTaskRecord(record, ref) && record.stage === stage && doesHoldTask(record),
     );
     return { ok: true, value: open.map(({ id }) => id) };
 }
@@ -79,7 +79,7 @@ async function awaitedReceipt(
     }
     for (const id of open.value) {
         const receipt = receiptPath(attemptDir(state, id));
-        if (!(await exists(receipt))) {
+        if (!(await doesFileExist(receipt))) {
             return { ok: true, value: { stage, attempt: id, receipt, persisted } };
         }
     }
@@ -90,7 +90,7 @@ function awaitedDetail({ stage, attempt, receipt, persisted }: AwaitedReceipt): 
     return `${stage} attempt ${attempt} has no persistence receipt at ${receipt}; persist its ${persisted} with --apply --persist ${attempt}, or discard the attempt`;
 }
 
-export async function exists(file: string): Promise<boolean> {
+export async function doesFileExist(file: string): Promise<boolean> {
     try {
         await access(file);
         return true;
@@ -106,12 +106,15 @@ export async function unpublishedReasons(
     state: string,
     ref: TaskRef,
     stage: TransitionStage,
-    quiet: boolean,
+    isQuiet: boolean,
 ): Promise<Result<string[]>> {
     return openReasons(state, ref, stage, async (attempt, dir) => {
         const receipt = await readPublishReceipt(dir);
         return receipt.ok
-            ? { ok: true, value: await unpublished({ stage, attempt, dir }, receipt.value, quiet) }
+            ? {
+                  ok: true,
+                  value: await unpublished({ stage, attempt, dir }, receipt.value, isQuiet),
+              }
             : receipt;
     });
 }
@@ -169,7 +172,7 @@ export async function uncommentedReasons(
     stage: QaStage = "qa",
 ): Promise<Result<string[]>> {
     return openReasons(state, ref, stage, async (attempt, dir) => {
-        if (stage === "wrap-up" && !(await exists(join(dir, QA_FILE)))) {
+        if (stage === "wrap-up" && !(await doesFileExist(join(dir, QA_FILE)))) {
             return { ok: true, value: null };
         }
         const comment = await qaCommentState(dir);
@@ -266,7 +269,7 @@ export async function isCurrentFindings(dir: string, published: string): Promise
 async function unpublished(
     { stage, attempt, dir }: { stage: TransitionStage; attempt: AttemptId; dir: string },
     receipt: PublishReceipt | null,
-    quiet: boolean,
+    isQuiet: boolean,
 ): Promise<string | null> {
     const publish = `publish it with --apply --publish ${attempt}`;
     const file = join(dir, PUBLISH_RECEIPT_FILE);
@@ -276,7 +279,7 @@ async function unpublished(
     if (!(await isCurrentFindings(dir, receipt.findingsDigest))) {
         return `${stage} attempt ${attempt} has a ${FINDINGS_FILE} that differs from the one published, so its record is not published; ${publish}, or discard the attempt`;
     }
-    return quiet && !isQuietReceipt(receipt)
+    return isQuiet && !isQuietReceipt(receipt)
         ? `${stage} attempt ${attempt} has a publish receipt at ${file} that is not a quiet round's, so the ${stageName(stage)} is not over; leave the task to its next round, or discard the attempt`
         : null;
 }

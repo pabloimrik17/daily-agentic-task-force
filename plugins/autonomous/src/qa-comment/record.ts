@@ -7,8 +7,8 @@
 import { nonEmpty, oneLine } from "../review-team/schema.ts";
 import {
     array,
-    boolean,
     choice,
+    isFieldTrue,
     number,
     object,
     optional,
@@ -150,7 +150,7 @@ function commitId(parent: Json, key: string, path: string): string {
 }
 
 // Two ids of one commit: a short id is a prefix of the full one.
-export function sameCommit(left: string, right: string): boolean {
+export function isSameCommit(left: string, right: string): boolean {
     return left.startsWith(right) || right.startsWith(left);
 }
 
@@ -258,7 +258,7 @@ const EVIDENCE_COMMON: Readers = {
     caption: (parent, path) => oneLine(parent, "caption", path),
     commit: (parent, path) => optional(parent, "commit", path, commitId),
     role,
-    failing: (parent, path) => optional(parent, "failing", path, boolean),
+    failing: (parent, path) => optional(parent, "failing", path, isFieldTrue),
 };
 
 const FILE_READERS: Readers = { ...EVIDENCE_COMMON, path: evidencePath };
@@ -289,7 +289,7 @@ function evidence(value: unknown, path: string, faults: Faults): QaEvidence | un
 
 const MOCK_READERS: Readers = {
     name: (parent, path) => oneLine(parent, "name", path),
-    writtenByQa: (parent, path) => boolean(parent, "writtenByQa", path),
+    writtenByQa: (parent, path) => isFieldTrue(parent, "writtenByQa", path),
     followUp: (parent, path) => optional(parent, "followUp", path, oneLine),
 };
 
@@ -343,7 +343,12 @@ const SCENARIO_READERS: Readers = {
             : undefined,
 };
 
-const NEEDS_EVIDENCE: ReadonlySet<Verdict> = new Set(["passed", "flaky", "failed", "pre-existing"]);
+const VERDICTS_NEEDING_EVIDENCE: ReadonlySet<Verdict> = new Set([
+    "passed",
+    "flaky",
+    "failed",
+    "pre-existing",
+]);
 
 type ScenarioRule = (scenario: QaScenario, path: string) => string | undefined;
 
@@ -384,7 +389,7 @@ const FLAKY_RULES: readonly ScenarioRule[] = [
 // (spec qa-stage, "Findings split by where they fail").
 const SCENARIO_RULES: readonly ScenarioRule[] = [
     (scenario, path) =>
-        NEEDS_EVIDENCE.has(scenario.verdict) && scenario.evidence.length === 0
+        VERDICTS_NEEDING_EVIDENCE.has(scenario.verdict) && scenario.evidence.length === 0
             ? `${path}.verdict is ${scenario.verdict} with no QA evidence: a verdict without evidence counts as not run`
             : undefined,
     (scenario, path) =>
@@ -401,11 +406,11 @@ const SCENARIO_RULES: readonly ScenarioRule[] = [
             : undefined,
     ...FLAKY_RULES,
     (scenario, path) =>
-        NEEDS_EVIDENCE.has(scenario.verdict) && scenario.ranOn.length === 0
+        VERDICTS_NEEDING_EVIDENCE.has(scenario.verdict) && scenario.ranOn.length === 0
             ? `${path}.ranOn must name each commit a scenario that is ${scenario.verdict} ran on`
             : undefined,
     (scenario, path) =>
-        !NEEDS_EVIDENCE.has(scenario.verdict) && scenario.ranOn.length > 0
+        !VERDICTS_NEEDING_EVIDENCE.has(scenario.verdict) && scenario.ranOn.length > 0
             ? `${path}.ranOn must be empty: a scenario that is ${scenario.verdict} ran on no commit`
             : undefined,
 ];
@@ -415,7 +420,7 @@ const SCENARIO_RULES: readonly ScenarioRule[] = [
 // A commit its fix superseded keeps its failing capture, whatever its role.
 function undeclaredFaults(scenario: QaScenario, path: string): string[] {
     return scenario.evidence.flatMap(({ commit }, index) =>
-        commit === undefined || scenario.ranOn.some((ran) => sameCommit(ran, commit))
+        commit === undefined || scenario.ranOn.some((ran) => isSameCommit(ran, commit))
             ? []
             : [
                   `${path}.evidence[${index}].commit ${commit} is not among the commits ${path}.ranOn names`,
@@ -423,33 +428,33 @@ function undeclaredFaults(scenario: QaScenario, path: string): string[] {
     );
 }
 
-function capturedOn(scenario: QaScenario, commit: string, role?: EvidenceRole): boolean {
+function wasCapturedOn(scenario: QaScenario, commit: string, role?: EvidenceRole): boolean {
     return scenario.evidence.some(
         (item) =>
             item.commit !== undefined &&
-            sameCommit(item.commit, commit) &&
+            isSameCommit(item.commit, commit) &&
             (role === undefined || item.role === role),
     );
 }
 
-function supersededByFix(scenario: QaScenario, commit: string): boolean {
+function isSupersededByFix(scenario: QaScenario, commit: string): boolean {
     const fix = scenario.finding?.fix;
     return (
         fix !== undefined &&
-        !sameCommit(fix, commit) &&
-        scenario.ranOn.some((ran) => sameCommit(ran, fix))
+        !isSameCommit(fix, commit) &&
+        scenario.ranOn.some((ran) => isSameCommit(ran, fix))
     );
 }
 
 function headFaults(scenario: QaScenario, path: string, commit: string): string[] {
-    if (supersededByFix(scenario, commit)) {
-        return capturedOn(scenario, commit)
+    if (isSupersededByFix(scenario, commit)) {
+        return wasCapturedOn(scenario, commit)
             ? []
             : [
                   `${path}.ranOn names ${commit}, which its fix superseded, but no capture was taken on it`,
               ];
     }
-    return capturedOn(scenario, commit, "after")
+    return wasCapturedOn(scenario, commit, "after")
         ? []
         : [
               `${path}.ranOn names the head-side commit ${commit}, but no capture with the role "after" was taken on it`,
@@ -457,15 +462,15 @@ function headFaults(scenario: QaScenario, path: string, commit: string): string[
 }
 
 function baseFaults(scenario: QaScenario, path: string, base: string): string[] {
-    const onBase = scenario.ranOn.some((ran) => sameCommit(ran, base));
-    if (!onBase) {
+    const isOnBase = scenario.ranOn.some((ran) => isSameCommit(ran, base));
+    if (!isOnBase) {
         return scenario.verdict === "pre-existing"
             ? [
                   `${path}.ranOn must name the base ${base}: a pre-existing scenario fails the same on it`,
               ]
             : [];
     }
-    return capturedOn(scenario, base, "before")
+    return wasCapturedOn(scenario, base, "before")
         ? []
         : [
               `${path}.ranOn names the base ${base}, but no capture with the role "before" was taken on it: one capture shows one commit, and the base run is the before`,
@@ -475,7 +480,7 @@ function baseFaults(scenario: QaScenario, path: string, base: string): string[] 
 // Design D9: a pre-existing failure shows on the base and on the head, so the head ran it too.
 function headRunFaults(scenario: QaScenario, path: string, base: string): string[] {
     return scenario.verdict !== "pre-existing" ||
-        scenario.ranOn.some((ran) => !sameCommit(ran, base))
+        scenario.ranOn.some((ran) => !isSameCommit(ran, base))
         ? []
         : [
               `${path}.ranOn must name a head-side commit besides the base ${base}: a pre-existing scenario fails the same on the head`,
@@ -488,7 +493,7 @@ function runFaults(scenario: QaScenario, base: string): string[] {
         ...baseFaults(scenario, path, base),
         ...headRunFaults(scenario, path, base),
         ...scenario.ranOn
-            .filter((ran) => !sameCommit(ran, base))
+            .filter((ran) => !isSameCommit(ran, base))
             .flatMap((ran) => headFaults(scenario, path, ran)),
         ...undeclaredFaults(scenario, path),
     ];
@@ -552,8 +557,8 @@ function duplicateIds(ids: readonly string[]): string[] {
 }
 
 // A QA skip holds no scenario that ran; a QA that ran holds at least one.
-function shapeFaults(count: number, skipped: boolean): string[] {
-    if (skipped) {
+function shapeFaults(count: number, isQaSkip: boolean): string[] {
+    if (isQaSkip) {
         return count === 0 ? [] : ["$.scenarios must be empty for a QA skip"];
     }
     return count === 0 ? ["$.scenarios must hold at least one scenario unless $.skip is set"] : [];
@@ -625,7 +630,7 @@ const RECORD_READERS: Readers = {
             : undefined,
 };
 
-function readRecord(input: unknown, faults: Faults, replay: boolean): QaRecord | undefined {
+function readRecord(input: unknown, faults: Faults, isReplay: boolean): QaRecord | undefined {
     const parent = tried(faults, () => object(input, "$"));
     if (parent === undefined) {
         return undefined;
@@ -633,7 +638,7 @@ function readRecord(input: unknown, faults: Faults, replay: boolean): QaRecord |
     const fields = readFields(parent, "$", RECORD_READERS, faults);
     const { base, scenarios = [] } = fields as Partial<QaRecord>;
     faults.push(
-        ...(replay
+        ...(isReplay
             ? [...duplicateIds(idsOf(parent)), ...replayFaults(parent, scenarios)]
             : crossFaults(parent, fields.skip as QaSkip | undefined)),
     );
@@ -645,7 +650,7 @@ function readRecord(input: unknown, faults: Faults, replay: boolean): QaRecord |
 
 // Without `replay` a record may still carry the replay's fields, so that a guard reading any
 // attempt's record accepts both.
-export function parseQaRecord(text: string, file: string, replay = false): QaRecordResult {
+export function parseQaRecord(text: string, file: string, isReplay = false): QaRecordResult {
     let input: unknown;
     try {
         input = JSON.parse(text);
@@ -654,7 +659,7 @@ export function parseQaRecord(text: string, file: string, replay = false): QaRec
         return { ok: false, error: fault, faults: [fault] };
     }
     const faults: Faults = [];
-    const value = readRecord(input, faults, replay);
+    const value = readRecord(input, faults, isReplay);
     return value !== undefined && faults.length === 0
         ? { ok: true, value }
         : { ok: false, error: `${file} is invalid: ${faults.join("; ")}`, faults };

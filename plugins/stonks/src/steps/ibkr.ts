@@ -4,7 +4,7 @@
 import { existsSync, renameSync, rmSync } from "node:fs";
 
 import { stageScreenshots } from "../inputs/ibkr-screenshots.ts";
-import { awaitsLogin, ibkrToolWarnings } from "../inputs/ibkr-tools.ts";
+import { ibkrToolWarnings, isAwaitingLogin } from "../inputs/ibkr-tools.ts";
 import { ibkrConfirmedPath, stagedPath, warningsPath, writePrivate } from "../state.ts";
 import { openRun, stop } from "./shared.ts";
 import { UsageError, type Step, type StepOutput, type StepTable } from "./types.ts";
@@ -20,7 +20,7 @@ function toolsMarkdown(names: readonly string[], warnings: string[]): string {
     if (names.length === 0) {
         return `No IBKR tool names were passed.\n\n${next}`;
     }
-    if (awaitsLogin(names)) {
+    if (isAwaitingLogin(names)) {
         return `The \`ibkr\` server awaits login, so its tools are not visible yet. Run \`ibkr-tools\` again once it is re-authenticated.\n\n${next}`;
     }
     if (warnings.length === 0) {

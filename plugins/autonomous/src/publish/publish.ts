@@ -21,7 +21,7 @@ import { guideAvailability } from "../review-team/availability.ts";
 import { decidedFaults } from "./decided.ts";
 import { continuingReply, decisionReply, firstComment, reviewBody, stateReply } from "./format.ts";
 import { parseMarkers, threadMarker } from "./markers.ts";
-import { planEntries, showsState, wantsResolved, type Planned } from "./plan.ts";
+import { doesShowState, planEntries, wantsResolved, type Planned } from "./plan.ts";
 import {
     findAttempt,
     prepare,
@@ -209,16 +209,16 @@ async function postReviews(
     planned: readonly Planned[],
 ): Promise<Result<boolean>> {
     const rounds = [...new Set(planned.map(({ entry }) => entry.round))].sort((a, b) => a - b);
-    let posted = false;
+    let isPosted = false;
     for (const round of rounds) {
         const inRound = planned.filter(({ entry }) => entry.round === round);
         const review = await postReview(publishing, round, inRound);
         if (!review.ok) {
             return review;
         }
-        posted ||= review.value;
+        isPosted ||= review.value;
     }
-    return { ok: true, value: posted };
+    return { ok: true, value: isPosted };
 }
 
 async function postReview(
@@ -268,7 +268,7 @@ function noteUnanchored(
     planned: readonly Planned[],
     unanchored: readonly Planned[],
 ): void {
-    if (planned.some((item) => openedBy(findings.attempt, item))) {
+    if (planned.some((item) => wasOpenedBy(findings.attempt, item))) {
         return;
     }
     for (const { entry } of unanchored) {
@@ -278,7 +278,7 @@ function noteUnanchored(
     }
 }
 
-function openedBy(attempt: string, { entry, target }: Planned): boolean {
+function wasOpenedBy(attempt: string, { entry, target }: Planned): boolean {
     if (target.kind !== "thread") {
         return false;
     }
@@ -286,7 +286,7 @@ function openedBy(attempt: string, { entry, target }: Planned): boolean {
     return marker?.attempt === attempt && marker.finding === entry.id;
 }
 
-const opensThread = ({ target }: Planned) => target.kind === "new" && target.anchor !== null;
+const doesOpenThread = ({ target }: Planned) => target.kind === "new" && target.anchor !== null;
 
 function threadOf(planned: readonly Planned[], id: string): ReviewThread | undefined {
     const target = planned.find((item) => item.entry.id === id)?.target;
@@ -295,7 +295,7 @@ function threadOf(planned: readonly Planned[], id: string): ReviewThread | undef
 
 // True once the list shows a thread for every entry the review opened one for. A list the plan
 // refuses settles too: `replan` reports it.
-function showsOpened(
+function doesShowOpened(
     publishing: Publishing,
     opened: readonly Planned[],
     threads: readonly ReviewThread[],
@@ -310,10 +310,10 @@ async function replan(
     before: readonly Planned[],
 ): Promise<Result<Planned[]>> {
     const { deps, port, pullRequest, report } = publishing;
-    const opened = before.filter(opensThread);
+    const opened = before.filter(doesOpenThread);
     const threads = await readUntil(
         async () => port.threads(pullRequest.number),
-        (read) => showsOpened(publishing, opened, read),
+        (read) => doesShowOpened(publishing, opened, read),
         deps.wait,
     );
     if (!threads.ok) {
@@ -365,7 +365,7 @@ async function reply(publishing: Publishing, planned: Threaded): Promise<string 
     const { findings, port, report } = publishing;
     const { entry, target } = planned;
     const { thread, match } = target;
-    if (!match && showsState(thread, findings.attempt, planned)) {
+    if (!match && doesShowState(thread, findings.attempt, planned)) {
         return null;
     }
     const posted = await port.reply(thread.id, replyBody(publishing, planned));
@@ -403,14 +403,14 @@ function replyBody(publishing: Publishing, planned: Threaded): string {
 function mentionOf({ deps, findings }: Publishing, { entry, target }: Threaded): string | null {
     const author = target.thread.comments[0]?.author ?? "";
     const bot = botOf(author, deps.config.review.external.bots);
-    const reported = entry.reporters.some(({ reviewer }) => reviewer === bot?.id);
-    const first = !answeredBefore(target.thread, findings.attempt);
-    return bot !== null && reported && first ? bot.mention : null;
+    const isReported = entry.reporters.some(({ reviewer }) => reviewer === bot?.id);
+    const isFirstAnswer = !wasAnsweredBefore(target.thread, findings.attempt);
+    return bot !== null && isReported && isFirstAnswer ? bot.mention : null;
 }
 
 // True when another external review or wrap-up attempt, so an earlier one, already replied in the
 // thread: answered it, or put a decision to the person there.
-function answeredBefore(thread: ReviewThread, attempt: string): boolean {
+function wasAnsweredBefore(thread: ReviewThread, attempt: string): boolean {
     return thread.comments.some(({ body }) => {
         const reply = roundReply(body)?.attempt;
         const asked = parseMarkers(body).find(({ kind }) => kind === "decision")?.attempt;
@@ -451,7 +451,7 @@ function misplaced(
         if (thread === undefined) {
             return [`the thread of ${id} is gone`];
         }
-        if (!showsState(thread, attempt, planned)) {
+        if (!doesShowState(thread, attempt, planned)) {
             return [`the thread of ${id} does not show "${planned.published.status}"`];
         }
         const wanted = wantsResolved(planned, threaded);

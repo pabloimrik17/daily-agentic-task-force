@@ -6,7 +6,7 @@ import {
     ATTEMPT_SCHEMA,
     ATTEMPT_STATES,
     attemptId,
-    holdsTask,
+    doesHoldTask,
     isSource,
     OPEN_STATES,
     parseAttemptId,
@@ -120,8 +120,8 @@ it("holds the task while open, or completed with a cleanup still owed", () => {
     const cleanup = { pending: true as const, error: "aoe remove failed" };
     const held = ATTEMPT_STATES.map((state) => [
         state,
-        holdsTask({ ...RECORD, state, cleanup: null }),
-        holdsTask({ ...RECORD, state, cleanup }),
+        doesHoldTask({ ...RECORD, state, cleanup: null }),
+        doesHoldTask({ ...RECORD, state, cleanup }),
     ]);
     expect(held).toEqual([
         ["pending", true, true],

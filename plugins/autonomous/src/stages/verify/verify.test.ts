@@ -25,8 +25,8 @@ import { stripFrontmatter } from "../skills.ts";
 import type { StageEnv, StagePrerequisites, StagePromptInput } from "../stage.ts";
 import {
     changeFiles,
-    inOrder,
     installHandoff,
+    isInOrder,
     loggingReaders,
     provideWorkflow,
     repositoryAdding,
@@ -399,7 +399,7 @@ describe("The verification prompt", () => {
         expect(text).toContain(HANDOFF_BODY);
         expect(section(text, "The adversarial review")).toContain(REVIEW_BODY);
         expect(
-            inOrder(text, [
+            isInOrder(text, [
                 "## Instructions",
                 "### 1. Context",
                 "### 2. Verification",
@@ -488,7 +488,7 @@ describe("The verification corrects through one adversarial review", () => {
         const findings = join(DIR, "findings.md");
 
         expect(
-            inOrder(review(), [
+            isInOrder(review(), [
                 "- Subject: the implementation on this workspace's branch.",
                 `- References: the change's proposal, its artifacts under \`openspec/changes/${CHANGE}/\`, and the task's definition, its description above.`,
                 `- The report's procedure: \`${VERIFY_SKILL}\` on the change \`${CHANGE}\`, with all its checks.`,
@@ -553,7 +553,7 @@ describe("The verification's boundary", () => {
                 `5. Once the fixes are committed and pushed, run every check the repository defines: its tests, linters and type checks, and whatever its contributor instructions or scripts name. Fix what fails, commit and push the fix, and run them again until they all pass. If a check cannot be made to pass, ${failure}.`,
             );
             expect(
-                inOrder(section(text, "Closing"), [
+                isInOrder(section(text, "Closing"), [
                     "1. Confirm that every check the repository defines passes",
                     "--transition linear:DOT-121",
                 ]),
@@ -611,7 +611,7 @@ describe("A new attempt resumes the verification", () => {
         expect(verification).toContain(
             "Treat uncommitted changes as an unfinished fix: keep them in the working tree, and commit them only once a fix check of this round accepts them as the fix of a surviving finding. Never discard them: no `git checkout --`, `git restore`, `git reset --hard`, `git clean` or stash.",
         );
-        expect(inOrder(verification, ["1. Before the report", "2. Run one round"])).toBe(true);
+        expect(isInOrder(verification, ["1. Before the report", "2. Run one round"])).toBe(true);
     });
 
     it.each([
@@ -708,7 +708,7 @@ describe("The verification prompt follows the autonomy", () => {
         expect(closing).toContain(
             "2. Review the outcome with the human: show them each finding by outcome, with its reason, the proposed follow-up tasks and the pull request's URL.",
         );
-        expect(inOrder(closing, ["2. Review the outcome", "--transition linear:DOT-121"])).toBe(
+        expect(isInOrder(closing, ["2. Review the outcome", "--transition linear:DOT-121"])).toBe(
             true,
         );
         expect(closing).toContain(
@@ -726,7 +726,7 @@ describe("The verification closing order", () => {
             const text = prompt({ autonomy });
 
             expect(
-                inOrder(section(text, "Closing"), [
+                isInOrder(section(text, "Closing"), [
                     "1. Confirm that every check the repository defines passes, that nothing is left uncommitted, and that every commit is pushed.",
                     `Write the stage summary to \`${stageSummaryPath(DIR)}\``,
                     "`/autonomous:run --apply --persist linear:DOT-121:verify:1`",
@@ -745,14 +745,14 @@ describe("The verification closing order", () => {
         const rule =
             'When the human answers "Later", or the answer is not applied, stop here: publish no logbook entry, do not write the result marker, and leave this session open';
 
-        expect(inOrder(closing, [rule, "--log linear:DOT-121:verify:1"])).toBe(true);
+        expect(isInOrder(closing, [rule, "--log linear:DOT-121:verify:1"])).toBe(true);
     });
 
     it("Summary written after the review: the HITL prompt writes stage-summary.md only once the review is over", () => {
         const closing = section(prompt({ autonomy: "HITL" }), "Closing");
 
         expect(
-            inOrder(closing, [
+            isInOrder(closing, [
                 "2. Review the outcome with the human",
                 `3. Write the stage summary to \`${stageSummaryPath(DIR)}\` (see the stage summary section) only now, once every step above is done: never before, not even while you wait for the human.`,
                 "`/autonomous:run --apply --persist linear:DOT-121:verify:1`",
@@ -764,7 +764,7 @@ describe("The verification closing order", () => {
         const closing = section(prompt({ autonomy: "AFK" }), "Closing");
 
         expect(
-            inOrder(closing, [
+            isInOrder(closing, [
                 "If it exits non-zero, the transition was not applied: fix what its reason names, then run it once more.",
                 "the labels it lists show `code-review` and no `verify`",
                 `or the second run is refused too, the task is blocked: the stage summary is already posted, so do not post it again, and write a logbook entry to \`${logbookEntryPath(DIR)}\` that says the attempt is blocked and why, quoting the transition's reason, then run \`/autonomous:run --apply --log linear:DOT-121:verify:1\`. Write no result marker and stop: the task stays in \`verify\``,
@@ -776,7 +776,7 @@ describe("The verification closing order", () => {
         const closing = section(prompt(), "Closing");
 
         expect(
-            inOrder(closing, [
+            isInOrder(closing, [
                 "`### What I did`",
                 "`### Decisions`",
                 "`### Assumptions`",
@@ -816,7 +816,7 @@ describe("A blocked AFK verification ends without a transition", () => {
             "(a fix rejected by two fix checks, a check that cannot be made to pass, or a fix that needs a human)",
         );
         expect(
-            inOrder(blocked, [
+            isInOrder(blocked, [
                 "1. Commit and push the fixes their fix checks accepted",
                 "name its finding and its rejections in the stage summary",
                 `2. Write the stage summary to \`${stageSummaryPath(DIR)}\`: what blocks the verification`,
@@ -859,8 +859,8 @@ describe("Public repositories in the verification", () => {
 });
 
 describe("Verification completion", () => {
-    const tracked = (labels: string[], closed = false) =>
-        task("linear", "DOT-121", labels, { closed });
+    const tracked = (labels: string[], isClosed = false) =>
+        task("linear", "DOT-121", labels, { closed: isClosed });
 
     it("Transitioned: holds when the task carries personal, AFK and code-review", () => {
         expect(verifyStage.completed(tracked(["personal", "AFK", "code-review"]))).toBe(true);

@@ -74,7 +74,7 @@ function findEnvelope(
     response: unknown,
     runId: string,
 ): CaptureResult | { name: string; envelope: Record<string, unknown> } {
-    let sawEnvelope = false;
+    let didSeeEnvelope = false;
     for (const candidate of candidates(response)) {
         if (!isObject(candidate) || typeof candidate.stonks !== "string") {
             continue;
@@ -83,12 +83,12 @@ function findEnvelope(
         if (name === undefined) {
             continue;
         }
-        sawEnvelope = true;
+        didSeeEnvelope = true;
         if (candidate.run === runId) {
             return { name, envelope: candidate };
         }
     }
-    return skipped(sawEnvelope ? "envelope belongs to another run" : "no stonks envelope");
+    return skipped(didSeeEnvelope ? "envelope belongs to another run" : "no stonks envelope");
 }
 
 export function capture(

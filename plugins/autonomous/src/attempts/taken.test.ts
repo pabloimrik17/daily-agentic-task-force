@@ -22,11 +22,11 @@ function tracker(script: Script, source: Source = "beads"): Tracker & { calls: s
     let labels = [...script.labels];
     let stale = labels;
     let lag = 0;
-    let wrote = false;
+    let didWrite = false;
     const written = () => {
         stale = labels;
         lag = script.staleReads ?? 0;
-        wrote = true;
+        didWrite = true;
     };
     const current = () => {
         if (lag === 0) {
@@ -49,7 +49,7 @@ function tracker(script: Script, source: Source = "beads"): Tracker & { calls: s
         ...inertStateMethods,
         readTask: async (id): Promise<TrackerResult<TrackerTask>> => {
             calls.push(`readTask:${id}`);
-            const error = script.readError ?? (wrote ? script.readErrorAfterWrite : undefined);
+            const error = script.readError ?? (didWrite ? script.readErrorAfterWrite : undefined);
             if (error !== undefined) {
                 return Promise.resolve({ ok: false, error });
             }

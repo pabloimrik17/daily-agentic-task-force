@@ -134,17 +134,18 @@ function unsupported(task: WorkTask): ExclusionVerdict {
 // A task without a next stage cannot pass classification, but would count as unsupported.
 const unsupportedStage: Check = (task, dependencies) => {
     const stage = nextStage(task.labels);
-    const supported = dependencies.stage !== undefined || (stage !== null && isSupported(stage));
-    return supported ? null : unsupported(task);
+    const isStageSupported =
+        dependencies.stage !== undefined || (stage !== null && isSupported(stage));
+    return isStageSupported ? null : unsupported(task);
 };
 
 const when =
     (
         reason: Exclusion,
-        applies: (task: WorkTask, dependencies: CandidateDependencies) => boolean,
+        isApplicable: (task: WorkTask, dependencies: CandidateDependencies) => boolean,
     ): Check =>
     (task, dependencies) =>
-        applies(task, dependencies) ? { reason } : null;
+        isApplicable(task, dependencies) ? { reason } : null;
 
 // A retained attempt keeps `taken`, so the open attempt comes first, or it would never be stuck.
 const openAttempt: Check = (task, { records }) => {
@@ -362,8 +363,8 @@ async function judgeNoLoop(
     if (!again.ok) {
         return again;
     }
-    const merged = "reason" in again.value && again.value.reason === "merged";
-    return merged ? again : { ok: true, value: excluded };
+    const isMerged = "reason" in again.value && again.value.reason === "merged";
+    return isMerged ? again : { ok: true, value: excluded };
 }
 
 async function judge(

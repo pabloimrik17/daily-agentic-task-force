@@ -174,6 +174,6 @@ export function normalisedTitle(title: string): string {
     return title.replaceAll(/\s+/gu, "").toLowerCase();
 }
 
-export function sameTitle(left: string, right: string): boolean {
+export function isSameTitle(left: string, right: string): boolean {
     return normalisedTitle(left) === normalisedTitle(right);
 }

@@ -9,7 +9,7 @@
 
 import { renderQaMarker } from "./marker.ts";
 import {
-    sameCommit,
+    isSameCommit,
     type FileEvidence,
     type QaEvidence,
     type QaMock,
@@ -126,9 +126,9 @@ function attemptNumber(attempt: string): string {
 
 // A scenario ran on the base when it declares so (spec "A scenario's captures match the commits
 // it ran on"); a pre-existing one always does.
-function ranOnBase(record: QaRecord): boolean {
+function didRunOnBase(record: QaRecord): boolean {
     return record.scenarios.some((scenario) =>
-        scenario.ranOn.some((commit) => sameCommit(commit, record.base)),
+        scenario.ranOn.some((commit) => isSameCommit(commit, record.base)),
     );
 }
 
@@ -154,7 +154,7 @@ function title({ record, attempt, emoji }: QaCommentInput, replay?: QaReplays): 
 function head(input: QaCommentInput): string[] {
     const { record } = input;
     const replay = replayOf(input);
-    const base = ranOnBase(record) ? [`base ${code(short(record.base))}`] : [];
+    const base = didRunOnBase(record) ? [`base ${code(short(record.base))}`] : [];
     const tested = [
         `${replay === undefined ? "Commit tested" : "Replay ran on"} ${code(short(record.commit))}`,
         ...base,

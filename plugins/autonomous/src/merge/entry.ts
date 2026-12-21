@@ -8,7 +8,12 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { holdsTask, isTaskRecord, type AttemptRecord, type TaskRef } from "../attempts/record.ts";
+import {
+    doesHoldTask,
+    isTaskRecord,
+    type AttemptRecord,
+    type TaskRef,
+} from "../attempts/record.ts";
 import { attemptDir, listRecords, logbookReceiptPath, writeJsonAtomic } from "../attempts/state.ts";
 import type { MergeMethod } from "../config.ts";
 import { isAutonomyLabel } from "../label-contract/contract.ts";
@@ -56,7 +61,7 @@ async function openAttempt(state: string, ref: TaskRef): Promise<Result<AttemptR
             (record) =>
                 isTaskRecord(record, ref) &&
                 record.stage === readyToMergeStage.id &&
-                holdsTask(record),
+                doesHoldTask(record),
         );
         return { ok: true, value: open ?? null };
     } catch (error) {

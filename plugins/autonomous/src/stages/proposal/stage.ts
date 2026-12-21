@@ -33,12 +33,12 @@ const CHECKS: readonly Check[] = [
     async (env) => laggingLabel(env, "proposal"),
 ];
 
-const left = leftStage("proposal");
+const hasLeftProposal = leftStage("proposal");
 
 // A task returned to the grill keeps its autonomy for the grill to confirm, so none is required.
-function completed(task: TrackerTask): boolean {
+function isCompleted(task: TrackerTask): boolean {
     const { labels } = task;
-    return left(task) || (labels.includes("grill-me") && !labels.includes("proposal"));
+    return hasLeftProposal(task) || (labels.includes("grill-me") && !labels.includes("proposal"));
 }
 
 export const proposalStage: Stage = {
@@ -48,5 +48,5 @@ export const proposalStage: Stage = {
     repositoryPrerequisites: openspecRepository,
     agentArgs: opusHighArgs,
     prompt: proposalPrompt,
-    completed,
+    completed: isCompleted,
 };

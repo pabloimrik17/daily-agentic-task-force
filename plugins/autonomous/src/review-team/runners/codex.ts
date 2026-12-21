@@ -34,7 +34,7 @@ interface Entry {
     body: string[];
 }
 
-function continuesParagraph(line: string, entry: Entry | undefined): boolean {
+function doesContinueParagraph(line: string, entry: Entry | undefined): boolean {
     return entry === undefined
         ? false
         : /^\s+\S/.test(line) || (line.trim() === "" && entry.body.length > 0);
@@ -47,7 +47,7 @@ function splitEntries(text: string): Entry[] {
     for (const line of text.split("\n")) {
         if (line.startsWith(ENTRY_START)) {
             entries.push({ header: line, body: [] });
-        } else if (continuesParagraph(line, entries.at(-1))) {
+        } else if (doesContinueParagraph(line, entries.at(-1))) {
             entries.at(-1)?.body.push(line);
         }
     }

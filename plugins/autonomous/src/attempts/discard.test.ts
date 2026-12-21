@@ -57,18 +57,18 @@ afterEach(() => {
 // The discard reads the state from disk before the read-back waits, so the fake clock advances
 // until it settles instead of once.
 async function withoutSleeping<T>(pending: Promise<T>): Promise<T> {
-    let settled = false;
+    let isSettled = false;
     const done = () => {
-        settled = true;
+        isSettled = true;
     };
     void pending.then(done, done);
-    while (!settled) {
+    while (!isSettled) {
         await vi.advanceTimersByTimeAsync(1000);
     }
     return pending;
 }
 
-function args(discard: string, releaseWorkspace = false): RunArgs {
+function args(discard: string, shouldReleaseWorkspace = false): RunArgs {
     return {
         task: undefined,
         stage: undefined,
@@ -81,7 +81,7 @@ function args(discard: string, releaseWorkspace = false): RunArgs {
         log: undefined,
         publish: undefined,
         qaComment: undefined,
-        releaseWorkspace,
+        releaseWorkspace: shouldReleaseWorkspace,
         force: false,
         json: false,
         apply: true,

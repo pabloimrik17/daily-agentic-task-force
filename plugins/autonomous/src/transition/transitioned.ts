@@ -1,6 +1,11 @@
 import { readFile } from "node:fs/promises";
 
-import { holdsTask, isTaskRecord, type AttemptRecord, type TaskRef } from "../attempts/record.ts";
+import {
+    doesHoldTask,
+    isTaskRecord,
+    type AttemptRecord,
+    type TaskRef,
+} from "../attempts/record.ts";
 import { attemptDir, listRecords, transitionedPath, writeJsonAtomic } from "../attempts/state.ts";
 import type { Result } from "../result.ts";
 import type { StageId } from "../stages/stage.ts";
@@ -59,7 +64,7 @@ export interface TransitionedIn {
 export async function recordTransition(input: TransitionedIn): Promise<string | null> {
     const { state, ref, from, answer, by, at } = input;
     try {
-        const open = (await listRecords(state)).filter((record) => opens(record, ref));
+        const open = (await listRecords(state)).filter((record) => isOpenFor(record, ref));
         const chosen = open.find((record) => record.stage === from);
         if (chosen !== undefined) {
             await writeTransitioned(attemptDir(state, chosen.id), answer, at, by);
@@ -70,8 +75,8 @@ export async function recordTransition(input: TransitionedIn): Promise<string | 
     }
 }
 
-const opens = (record: AttemptRecord, ref: TaskRef) =>
-    isTaskRecord(record, ref) && holdsTask(record);
+const isOpenFor = (record: AttemptRecord, ref: TaskRef) =>
+    isTaskRecord(record, ref) && doesHoldTask(record);
 
 function byValue(parent: Json, key: string, path: string): TransitionedBy {
     const value = string(parent, key, path);
@@ -104,8 +109,8 @@ export async function readTransitioned(dir: string): Promise<Result<Transitioned
     try {
         text = await readFile(file, "utf8");
     } catch (error) {
-        const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
-        return missing
+        const isMissing = (error as NodeJS.ErrnoException).code === "ENOENT";
+        return isMissing
             ? { ok: true, value: null }
             : { ok: false, error: `cannot read ${file}: ${messageOf(error)}` };
     }

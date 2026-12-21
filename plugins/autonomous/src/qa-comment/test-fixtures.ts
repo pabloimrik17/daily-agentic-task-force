@@ -135,13 +135,15 @@ export interface PortScript {
 function attach(body: string, path: string, url: string): string {
     const targets = [`](<${path}>)`, ...(/\s/u.test(path) ? [] : [`](${path})`])];
     const lines = body.split("\n");
-    const alone = (line: string, index: number) =>
+    const isVideoOnItsOwnLine = (line: string, index: number) =>
         /\.(?:mp4|mov|webm)$/u.test(path) &&
         line.startsWith("![") &&
         targets.some((target) => line.endsWith(target)) &&
         (lines[index - 1] ?? "") === "" &&
         (lines[index + 1] ?? "") === "";
-    const played = lines.map((line, index) => (alone(line, index) ? url : line)).join("\n");
+    const played = lines
+        .map((line, index) => (isVideoOnItsOwnLine(line, index) ? url : line))
+        .join("\n");
     return targets.reduce((text, target) => text.replaceAll(target, `](${url})`), played);
 }
 

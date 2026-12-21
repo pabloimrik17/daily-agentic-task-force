@@ -307,7 +307,7 @@ function section(text: string, title: string): string {
 }
 
 // Whether every needle is found, each after the one before it.
-function inOrder(text: string, needles: readonly string[]): boolean {
+function isInOrder(text: string, needles: readonly string[]): boolean {
     let from = 0;
     for (const needle of needles) {
         const at = text.indexOf(needle, from);
@@ -610,7 +610,7 @@ describe("The implementation prompt", () => {
         expect(text).toContain(resultPath(DIR));
         expect(text).toContain(HANDOFF_BODY);
         expect(
-            inOrder(text, [
+            isInOrder(text, [
                 "## Instructions",
                 "### 1. Context",
                 "### 2. Implementation",
@@ -681,7 +681,7 @@ describe("A new attempt resumes the work", () => {
             "Treat uncommitted changes as partial work on the next unchecked tasks: finish them, check their tasks and commit them. Never discard them",
         );
         expect(
-            inOrder(implementation, [
+            isInOrder(implementation, [
                 "1. Before you implement anything",
                 `2. Run \`${APPLY_SKILL}\``,
             ]),
@@ -795,7 +795,7 @@ describe("The checks pass before the transition", () => {
                 `4. Once every task is done, run every check the repository defines: its tests, linters and type checks, and whatever its contributor instructions or scripts name. Fix what fails, commit and push the fix, and run them again until they all pass. If a check cannot be made to pass, ${failure}.`,
             );
             expect(
-                inOrder(section(text, "Closing"), [
+                isInOrder(section(text, "Closing"), [
                     "1. Confirm that every check the repository defines passes, that every task of the change is checked",
                     "--transition linear:DOT-121",
                 ]),
@@ -858,7 +858,7 @@ describe("The HITL review step", () => {
             "once a round changed anything, confirm again, as in the step before, that every check passes, nothing is left uncommitted and every commit is pushed.",
         );
         expect(
-            inOrder(closing, ["2. Give the human a quick look", "--transition linear:DOT-121"]),
+            isInOrder(closing, ["2. Give the human a quick look", "--transition linear:DOT-121"]),
         ).toBe(true);
         expect(text).not.toContain("Never ask the human anything");
         expect(text).not.toContain("If you are blocked");
@@ -889,7 +889,7 @@ describe("The implementation leaves the review stages theirs", () => {
                 "The repository's checks, and the review of each teammate's block, stay yours.",
             );
             expect(
-                inOrder(section(text, "Closing"), [
+                isInOrder(section(text, "Closing"), [
                     "1. Confirm that every check the repository defines passes",
                     "--transition linear:DOT-121",
                 ]),
@@ -918,7 +918,7 @@ describe("The implementation closing order", () => {
             const closing = section(text, "Closing");
 
             expect(
-                inOrder(closing, [
+                isInOrder(closing, [
                     "1. Confirm that every check the repository defines passes",
                     `Write the stage summary to \`${stageSummaryPath(DIR)}\``,
                     "`/autonomous:run --apply --persist linear:DOT-121:implement:1`",
@@ -937,7 +937,7 @@ describe("The implementation closing order", () => {
         const rule =
             'When the human answers "Later", or the answer is not applied, stop here: publish no logbook entry, do not write the result marker, and leave this session open';
 
-        expect(inOrder(closing, [rule, "--log linear:DOT-121:implement:1"])).toBe(true);
+        expect(isInOrder(closing, [rule, "--log linear:DOT-121:implement:1"])).toBe(true);
     });
 
     it("Transition refused: the HITL prompt leaves the session open, with no entry and no marker", () => {
@@ -954,7 +954,7 @@ describe("The implementation closing order", () => {
         const closing = section(prompt({ autonomy: "AFK" }), "Closing");
 
         expect(
-            inOrder(closing, [
+            isInOrder(closing, [
                 "If it exits non-zero, the transition was not applied: fix what its reason names, then run it once more.",
                 "check a task of the change only when it is done, never one you did not do",
                 "A failed read or write (the fetch, the pull request, the tracker) needs no fix, only the second run.",
@@ -976,7 +976,7 @@ describe("The implementation closing order", () => {
         const closing = section(prompt({ autonomy: "AFK" }), "Closing");
 
         expect(
-            inOrder(closing, [
+            isInOrder(closing, [
                 "only the second run.",
                 "If the second run is refused because the task is no longer in `implement`, and the labels it lists show `verify` and no `implement`, the first run moved the task and only its read-back failed: the transition is applied, so go on to the next step.",
                 "or the second run is refused too, the task is blocked",
@@ -988,7 +988,7 @@ describe("The implementation closing order", () => {
         const closing = section(prompt(), "Closing");
 
         expect(
-            inOrder(closing, [
+            isInOrder(closing, [
                 "`### What I did`",
                 "`### Decisions`",
                 "`### Assumptions`",
@@ -1026,7 +1026,7 @@ describe("A blocked AFK orchestrator ends without a transition", () => {
 
         expect(blocked).toContain("a check cannot be made to pass");
         expect(
-            inOrder(blocked, [
+            isInOrder(blocked, [
                 "1. Commit and push what is done",
                 `2. Write the stage summary to \`${stageSummaryPath(DIR)}\`: what blocks the implementation`,
                 "`/autonomous:run --apply --persist linear:DOT-121:implement:1`",
@@ -1073,8 +1073,8 @@ describe("Public repositories in the implementation", () => {
 });
 
 describe("Implementation completion", () => {
-    const tracked = (labels: string[], closed = false) =>
-        task("linear", "DOT-121", labels, { closed });
+    const tracked = (labels: string[], isClosed = false) =>
+        task("linear", "DOT-121", labels, { closed: isClosed });
 
     it("Transitioned: holds when the task carries personal, AFK and verify", () => {
         expect(implementStage.completed(tracked(["personal", "AFK", "verify"]))).toBe(true);

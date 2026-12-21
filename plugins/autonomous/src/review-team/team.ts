@@ -18,9 +18,9 @@ export function resolveTeam(
     tier: Tier,
     team: ReviewConfig["team"],
     security: ReviewConfig["security"],
-    securityTriggered: boolean,
+    isSecurityTriggered: boolean,
 ): TeamRow[] {
     const rows = team[tier];
-    const needsSecurity = securityTriggered && rows.every((row) => row.reviewer !== SECURITY_ID);
+    const needsSecurity = isSecurityTriggered && rows.every((row) => row.reviewer !== SECURITY_ID);
     return needsSecurity ? [...rows, securityRow(security)] : [...rows];
 }

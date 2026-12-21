@@ -22,15 +22,15 @@ const RESTORED = { last_exit: null, child: LOGIN, foreground: RESUMED, home: "~"
 // The agent resumes between the `process` and the `program_status` reading: `process` reads the
 // shell until the agent has reported its status, and the resumed agent from then on.
 function resumingBetweenReads(): Exec {
-    let reported = false;
+    let hasReported = false;
     const json = (value: unknown): ExecResult => ({ ok: true, stdout: JSON.stringify(value) });
     return async (args: string[]) => {
         const method = args.at(-1);
         if (method === "process") {
-            return Promise.resolve(json(reported ? RESTORED : RESTORING));
+            return Promise.resolve(json(hasReported ? RESTORED : RESTORING));
         }
         if (method === "program_status") {
-            reported = true;
+            hasReported = true;
             return Promise.resolve(
                 json({
                     records: [

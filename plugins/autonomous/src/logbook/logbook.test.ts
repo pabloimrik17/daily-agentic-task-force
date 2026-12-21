@@ -586,7 +586,7 @@ describe("log: The logbook entry links to the QA comment", () => {
     // A QA that ran leaves its transition recorded before the entry; a blocked one leaves none.
     async function arrangeQa(
         body: string,
-        published = true,
+        isPublished = true,
         answer: Arrangement["answer"] | null = ["external-review"],
     ) {
         const arranged = await arrange({
@@ -594,7 +594,7 @@ describe("log: The logbook entry links to the QA comment", () => {
             body,
             ...(answer !== null && { answer, by: "agent" as const }),
         });
-        if (published) {
+        if (isPublished) {
             await writeQaReceipt(arranged.dir, {
                 schema: QA_RECEIPT_SCHEMA,
                 attempt: QA_ID,
@@ -682,13 +682,13 @@ describe("log: Wrap-up entries", () => {
     const WRAP_ID = "linear:DOT-121:wrap-up:1" as AttemptId;
     const COMMENT = "https://github.com/owner/repo/pull/42#issuecomment-2002";
 
-    async function arrangeWrap(body: string, published: boolean, answer = true) {
+    async function arrangeWrap(body: string, isPublished: boolean, hasAnswer = true) {
         const arranged = await arrange({
             record: grillAttempt({ id: WRAP_ID, stage: "wrap-up" }),
             body,
-            ...(answer && { answer: ["ready-to-merge"] as const, by: "agent" as const }),
+            ...(hasAnswer && { answer: ["ready-to-merge"] as const, by: "agent" as const }),
         });
-        if (published) {
+        if (isPublished) {
             await writeQaReceipt(arranged.dir, {
                 schema: QA_RECEIPT_SCHEMA,
                 attempt: WRAP_ID,

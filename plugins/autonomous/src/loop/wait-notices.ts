@@ -7,7 +7,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { loopIsAlive } from "../attempts/lock.ts";
+import { isLoopAlive } from "../attempts/lock.ts";
 import { object, string } from "../validate.ts";
 import { readNotices } from "./files.ts";
 import type { Wait } from "./signals.ts";
@@ -39,10 +39,10 @@ async function loopStartedAt(state: string): Promise<Date | null> {
 }
 
 // True when a loop is alive within the grace period.
-async function awaitLoop(io: NoticesIo): Promise<boolean> {
+async function didFindLoop(io: NoticesIo): Promise<boolean> {
     const grace = io.graceMs ?? GRACE_MS;
     for (let waited = 0; ; waited += NOTICES_POLL_MS) {
-        if (await loopIsAlive(io.state, io.now())) {
+        if (await isLoopAlive(io.state, io.now())) {
             return true;
         }
         if (waited >= grace) {
@@ -53,7 +53,7 @@ async function awaitLoop(io: NoticesIo): Promise<boolean> {
 }
 
 // Prints the notices after the first `seen` with the new count; false when there are none.
-function delivered(notices: readonly string[], seen: number, io: NoticesIo): boolean {
+function didDeliver(notices: readonly string[], seen: number, io: NoticesIo): boolean {
     if (notices.length <= seen) {
         return false;
     }
@@ -69,9 +69,9 @@ function notRunning(io: NoticesIo): number {
 async function follow(seen: number, io: NoticesIo): Promise<number> {
     for (;;) {
         // Looked at before the notices: a loop writes its stop notice before it releases the lock.
-        const alive = await loopIsAlive(io.state, io.now());
+        const alive = await isLoopAlive(io.state, io.now());
         const since = alive ? await loopStartedAt(io.state) : null;
-        if (delivered(await readNotices(io.state, since), seen, io)) {
+        if (didDeliver(await readNotices(io.state, since), seen, io)) {
             return 0;
         }
         if (!alive) {
@@ -82,8 +82,8 @@ async function follow(seen: number, io: NoticesIo): Promise<number> {
 }
 
 export async function waitForNotices(seen: number, io: NoticesIo): Promise<number> {
-    if (await awaitLoop(io)) {
+    if (await didFindLoop(io)) {
         return follow(seen, io);
     }
-    return delivered(await readNotices(io.state), seen, io) ? 0 : notRunning(io);
+    return didDeliver(await readNotices(io.state), seen, io) ? 0 : notRunning(io);
 }

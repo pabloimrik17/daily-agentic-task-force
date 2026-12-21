@@ -154,9 +154,9 @@ function fakePort(options: PortOptions = {}): FakePort {
         }
         return found;
     };
-    const setResolved = (id: string, resolved: boolean) => {
+    const setResolved = (id: string, isResolved: boolean) => {
         if (fake.options.sticky !== false) {
-            find(id).resolved = resolved;
+            find(id).resolved = isResolved;
         }
     };
     let stale: { threads: ReviewThread[]; reads: number } | null = null;
@@ -276,8 +276,8 @@ interface Harness {
     walkthroughs: { input: WalkthroughInput; plannotator: PlannotatorAccess }[];
 }
 
-function textOf(id: AttemptId, entries: readonly RecordEntry[], quiet = false): string {
-    const record = { ...findingsRecord(entries), attempt: id, ...(quiet && { quiet: true }) };
+function textOf(id: AttemptId, entries: readonly RecordEntry[], isQuiet = false): string {
+    const record = { ...findingsRecord(entries), attempt: id, ...(isQuiet && { quiet: true }) };
     return `${JSON.stringify(record, null, 2)}\n`;
 }
 
@@ -332,10 +332,10 @@ async function writeAttempt(
 }
 
 const plannotatorExec =
-    (available: boolean): Exec =>
+    (isAvailable: boolean): Exec =>
     async (args) =>
         Promise.resolve(
-            available
+            isAvailable
                 ? { ok: true, stdout: args[0] === "--version" ? "0.9.0\n" : "" }
                 : fail("plannotator CLI not found on PATH"),
         );
@@ -454,12 +454,12 @@ const human = (id: string, body = "This retry never stops.", overrides = {}) =>
     thread(id, [body], overrides);
 
 // A thread an attempt published for `entry`, as publish mode wrote it.
-function published(id: string, attempt: string, entry: RecordEntry, resolved: boolean) {
+function published(id: string, attempt: string, entry: RecordEntry, isResolved: boolean) {
     const outcome = publicationOf(entry);
     if (outcome === null) {
         throw new Error(`${entry.id} is not published`);
     }
-    return thread(id, [firstComment(attempt, entry, outcome)], { resolved });
+    return thread(id, [firstComment(attempt, entry, outcome)], { resolved: isResolved });
 }
 
 function fixedByHuman(overrides: Partial<FindingEntry>): FindingEntry {

@@ -67,7 +67,7 @@ async function look(file: string): Promise<Seen | null> {
 }
 
 // True when this call created the file.
-async function create(file: string, owner: LockOwner): Promise<boolean> {
+async function didCreate(file: string, owner: LockOwner): Promise<boolean> {
     try {
         await writeFile(file, `${JSON.stringify(owner)}\n`, { flag: "wx" });
         return true;
@@ -83,7 +83,7 @@ async function create(file: string, owner: LockOwner): Promise<boolean> {
 // (another run took the lock in between), after putting it back. Contents
 // alone cannot tell: a replacement still being created is as empty as a stale
 // ownerless lock, so the file itself and its mtime must match too.
-async function reclaim(file: string, observed: Seen): Promise<boolean> {
+async function didReclaim(file: string, observed: Seen): Promise<boolean> {
     const aside = `${file}.${process.pid}.${randomUUID()}.stale`;
     try {
         await rename(file, aside);
@@ -106,7 +106,7 @@ async function reclaim(file: string, observed: Seen): Promise<boolean> {
 
 // A parsed owner holds the lock while its process lives; no owner means a
 // creator that may still be writing, until the grace period has passed.
-function holds(seen: Seen, now: Date): boolean {
+function isHeld(seen: Seen, now: Date): boolean {
     return seen.owner
         ? isAlive(seen.owner.pid)
         : now.getTime() - seen.mtimeMs <= OWNERLESS_GRACE_MS;
@@ -130,17 +130,17 @@ function releaser(file: string, pid: number): () => Promise<void> {
 async function acquire(file: string, pid: number, now: Date, holder: string): Promise<LockResult> {
     const owner = { pid, startedAt: now.toISOString() };
     await mkdir(dirname(file), { recursive: true });
-    if (await create(file, owner)) {
+    if (await didCreate(file, owner)) {
         return { ok: true, release: releaser(file, pid) };
     }
     const seen = await look(file);
-    if (seen && holds(seen, now)) {
+    if (seen && isHeld(seen, now)) {
         return heldBy(file, seen, holder);
     }
-    if (seen !== null && !(await reclaim(file, seen))) {
+    if (seen !== null && !(await didReclaim(file, seen))) {
         return heldBy(file, await look(file), holder);
     }
-    if (await create(file, owner)) {
+    if (await didCreate(file, owner)) {
         return { ok: true, release: releaser(file, pid) };
     }
     return heldBy(file, await look(file), holder);
@@ -176,9 +176,9 @@ export async function acquireLoopLock(
 }
 
 // True while a live process holds the loop lock; never writes.
-export async function loopIsAlive(state: string, now: Date = new Date()): Promise<boolean> {
+export async function isLoopAlive(state: string, now: Date = new Date()): Promise<boolean> {
     const seen = await look(lockFile(state, LOOP_LOCK));
-    return seen !== null && holds(seen, now);
+    return seen !== null && isHeld(seen, now);
 }
 
 export type LoopLockRead =
@@ -188,7 +188,7 @@ export type LoopLockRead =
     | { kind: "ownerless" };
 
 // What the loop lock says about its owner; never writes. An owner that does not parse
-// is reported as such whatever the file's age, unlike `loopIsAlive`'s grace period.
+// is reported as such whatever the file's age, unlike `isLoopAlive`'s grace period.
 export async function readLoopLock(state: string): Promise<LoopLockRead> {
     const seen = await look(lockFile(state, LOOP_LOCK));
     if (seen === null) {

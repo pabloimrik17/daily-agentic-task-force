@@ -15,7 +15,7 @@ import { readExternalReview, type ExternalReviewRead } from "../review-bots/read
 import type { ExternalReviewConfig, ReviewBot } from "../review-bots/types.ts";
 import { workspaceOf } from "../transition/guards.ts";
 import type { ExclusionVerdict } from "./excluded.ts";
-import { openBesides, requestingPersons } from "./person-review.ts";
+import { hasOpenBesidesRequests, requestingPersons } from "./person-review.ts";
 import type { ReviewBotsWait, StageName, WorkTask } from "./types.ts";
 
 interface WaitDependencies {
@@ -180,7 +180,7 @@ async function personReview(
     if (!runs.ok) {
         return cannotRead("check runs", number, runs.error);
     }
-    const open = openBesides({
+    const isAnythingElseOpen = hasOpenBesidesRequests({
         head: state.value.head.sha,
         threads,
         reviews: reviews.value,
@@ -188,7 +188,7 @@ async function personReview(
         bots,
         mergeState: state.value.mergeStateStatus,
     });
-    return open
+    return isAnythingElseOpen
         ? null
         : {
               reason: "waiting-for-review",

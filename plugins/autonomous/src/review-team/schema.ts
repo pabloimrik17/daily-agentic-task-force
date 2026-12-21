@@ -8,8 +8,8 @@
 import type { Result } from "../result.ts";
 import {
     array,
-    boolean,
     choice,
+    isFieldTrue,
     number,
     object,
     optional,
@@ -349,7 +349,7 @@ export function subject(value: unknown, path: string): Subject {
         baseSource: choice(parent, "baseSource", path, ["given", "pull-request", "default-branch"]),
         mergeBase: nonEmpty(parent, "mergeBase", path),
         head: nonEmpty(parent, "head", path),
-        dirty: boolean(parent, "dirty", path),
+        dirty: isFieldTrue(parent, "dirty", path),
     };
 }
 
@@ -398,7 +398,7 @@ export function security(value: unknown, path: string): Report["security"] {
     const parent = object(value, path);
     rejectUnknownKeys(parent, ["triggered", "matches"], path);
     return {
-        triggered: boolean(parent, "triggered", path),
+        triggered: isFieldTrue(parent, "triggered", path),
         matches: list(parent, "matches", path, securityMatch),
     };
 }
@@ -413,7 +413,7 @@ function reviewerOutcome(value: unknown, path: string): ReviewerOutcome {
     return {
         reviewer: reviewerId(parent, "reviewer", path),
         outcome: choice(parent, "outcome", path, ["reported", "skipped", "failed"]),
-        required: boolean(parent, "required", path),
+        required: isFieldTrue(parent, "required", path),
         ...withOptional("reason", optional(parent, "reason", path, nonEmpty)),
         ...withOptional("engine", optional(parent, "engine", path, field(engine))),
         ...withOptional("durationMs", optional(parent, "durationMs", path, duration)),

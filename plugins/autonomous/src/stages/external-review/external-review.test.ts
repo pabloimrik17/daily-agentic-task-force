@@ -38,8 +38,8 @@ import { CHANGE_KEY, CONTEXT_KEY, HANDOFF_SKILL, PULL_REQUEST_KEY } from "../ope
 import type { StageEnv, StagePrerequisites, StagePromptInput } from "../stage.ts";
 import {
     changeFiles,
-    inOrder,
     installHandoff,
+    isInOrder,
     loggingReaders,
     repositoryAdding,
     promptSection as section,
@@ -220,7 +220,8 @@ const LIMIT: PromptOptions = { report: { fixedRounds: 3 } };
 const autonomyTitle = (autonomy: "AFK" | "HITL") =>
     autonomy === "AFK" ? "Working without a human \\(AFK\\)" : "Working with the human \\(HITL\\)";
 
-const tracked = (labels: string[], closed = false) => task("linear", "DOT-121", labels, { closed });
+const tracked = (labels: string[], isClosed = false) =>
+    task("linear", "DOT-121", labels, { closed: isClosed });
 
 // A review bot's thread: its first comment the bot's, GraphQL naming it without `[bot]`.
 const botThread = (author: string, body: string, change: Partial<ReviewThread> = {}) =>
@@ -507,7 +508,7 @@ describe("The external review prompt", () => {
         expect(text).toContain(resultPath(DIR));
         expect(text).toContain(HANDOFF_BODY);
         expect(
-            inOrder(text, [
+            isInOrder(text, [
                 "## Instructions",
                 "### 1. Context",
                 "### 2. External review",
@@ -557,7 +558,7 @@ describe("An attempt runs one review round", () => {
 
     it("Parameters named: report, subject, references, floor CRITICAL, no later review and findings.json, before the skill's body", () => {
         expect(
-            inOrder(review(), [
+            isInOrder(review(), [
                 '- Report: the findings listed in the section "The report"',
                 "- Subject: the pull request's diff from its merge base",
                 `- References: the task's definition, its description above, and the change's proposal, \`openspec/changes/${CHANGE}/proposal.md\`.`,
@@ -702,7 +703,7 @@ describe("A round that acted ends without a transition", () => {
         const closing = section(prompt(), "Closing");
 
         expect(
-            inOrder(closing, [
+            isInOrder(closing, [
                 "Run every check the repository defines, locally",
                 "in a single push",
                 `/autonomous:run --apply --publish ${ATTEMPT}`,
@@ -729,7 +730,7 @@ describe("The quiet round ends the stage", () => {
         const closing = section(prompt(QUIET), "Closing");
 
         expect(
-            inOrder(closing, [
+            isInOrder(closing, [
                 'In the quiet round, first add `"quiet": true` to the record.',
                 `/autonomous:run --apply --publish ${ATTEMPT}`,
                 "resolves the threads the external review answered",
@@ -801,7 +802,7 @@ describe("A blocked external review is announced", () => {
 
             expect(blocked).toContain("a finding that survives past the round limit");
             expect(
-                inOrder(blocked, [
+                isInOrder(blocked, [
                     "Commit and push the fixes their fix checks accepted",
                     `run \`/autonomous:run --apply --publish ${ATTEMPT}\` once`,
                     `/autonomous:run --apply --persist ${ATTEMPT}`,

@@ -539,7 +539,7 @@ const taskContext: Check = async ({ task, readers }) => {
 };
 
 const openPullRequest =
-    (required: boolean): Check =>
+    (isRequired: boolean): Check =>
     async ({ branch, readers }) => {
         const found = await readers.pullRequests.find(branch);
         if (!found.ok) {
@@ -548,7 +548,7 @@ const openPullRequest =
         if (found.value !== null) {
             return { ok: true, value: { [PULL_REQUEST_KEY]: JSON.stringify(found.value) } };
         }
-        return required
+        return isRequired
             ? failed(`the workspace branch ${branch} has no open pull request`)
             : NOTHING;
     };

@@ -13,8 +13,8 @@ import { sleep, type Wait } from "../loop/signals.ts";
 import type { Result } from "../result.ts";
 import {
     array,
-    boolean,
     choice,
+    isFieldTrue,
     number,
     object,
     optional,
@@ -333,7 +333,7 @@ function parseStatus(value: unknown): StatusRecord[] {
 // Claude Code's conversation id is the argument after `--resume` in the chosen record.
 function parseResume(value: unknown): string | null {
     const chosen = records(value).find(
-        ({ entry, path }) => optional(entry, "chosen", path, boolean) === true,
+        ({ entry, path }) => optional(entry, "chosen", path, isFieldTrue) === true,
     );
     if (chosen === undefined) {
         return null;
@@ -391,8 +391,8 @@ async function recheck(
     found: StatusRecord[],
 ): Promise<Result<Process>> {
     const pid = program.foreground?.pid;
-    const stale = found.some((record) => record.owner !== null && record.owner !== pid);
-    return stale
+    const isStale = found.some((record) => record.owner !== null && record.owner !== pid);
+    return isStale
         ? blockCall(exec, id, "process", parseProcess)
         : Promise.resolve({ ok: true, value: program });
 }
@@ -401,7 +401,11 @@ async function recheck(
 // or when it reported the status records: Claude Code's process is named after its version,
 // and after a restart Rex resumes it without the wrapper. `foreground`, never `child`: after a
 // restore the child is `login`.
-function runsAgent(agent: Agent, { exited, foreground }: Process, found: StatusRecord[]): boolean {
+function doesRunAgent(
+    agent: Agent,
+    { exited, foreground }: Process,
+    found: StatusRecord[],
+): boolean {
     if (exited || foreground === null) {
         return false;
     }
@@ -414,7 +418,7 @@ function runsAgent(agent: Agent, { exited, foreground }: Process, found: StatusR
 
 function observed(agent: Agent, { program, records: found, agentSessionId }: Readings): Observed {
     const status = found.find((record) => record.root)?.state ?? "no status";
-    if (!runsAgent(agent, program, found)) {
+    if (!doesRunAgent(agent, program, found)) {
         return { state: "exited", status, busy: false, needsHuman: false, agentSessionId };
     }
     return {
@@ -436,8 +440,8 @@ async function observe(exec: Exec, agent: Agent, id: string): Promise<Result<Obs
 
 // The agent holds the foreground, or has already exited. No status records are read here, so
 // the agent is known by its process's names only.
-function settled(agent: Agent, program: Process): boolean {
-    return program.exited || program.foreground === null || runsAgent(agent, program, []);
+function isSettled(agent: Agent, program: Process): boolean {
+    return program.exited || program.foreground === null || doesRunAgent(agent, program, []);
 }
 
 // Until the shell hands the foreground to the agent, `observe` would read `exited`, and a
@@ -455,7 +459,7 @@ async function awaitAgent(
         if (!program.ok) {
             return program;
         }
-        if (settled(agent, program.value) || clock.now() >= deadline) {
+        if (isSettled(agent, program.value) || clock.now() >= deadline) {
             return { ok: true, value: undefined };
         }
         await clock.sleep(START_POLL_MS);
@@ -515,10 +519,10 @@ function lastLines(text: string, lines: number): string {
     if (lines <= 0) {
         return "";
     }
-    const ended = text.endsWith("\n");
-    const all = (ended ? text.slice(0, -1) : text).split("\n");
+    const doesEndWithNewline = text.endsWith("\n");
+    const all = (doesEndWithNewline ? text.slice(0, -1) : text).split("\n");
     const kept = all.slice(Math.max(all.length - lines, 0)).join("\n");
-    return ended ? `${kept}\n` : kept;
+    return doesEndWithNewline ? `${kept}\n` : kept;
 }
 
 async function capture(exec: Exec, id: string, lines: number): Promise<Result<string>> {

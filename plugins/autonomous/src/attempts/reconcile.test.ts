@@ -798,7 +798,7 @@ describe("reconcile: the workspace after a merge", () => {
         }
     }
 
-    const run = async (git: Exec, labels = ["taken"], closed = true, apply = true) =>
+    const run = async (git: Exec, labels = ["taken"], isClosed = true, shouldApply = true) =>
         reconcileStep.run(
             context({
                 sessions: fakeSessions({
@@ -807,10 +807,10 @@ describe("reconcile: the workspace after a merge", () => {
                     remove: async () => ok(undefined),
                 }),
                 trackers: trackers([], {
-                    linear: [task("linear", "DOT-121", labels, { closed })],
+                    linear: [task("linear", "DOT-121", labels, { closed: isClosed })],
                 }),
                 git,
-                apply,
+                apply: shouldApply,
             }),
         );
 
@@ -1053,10 +1053,10 @@ describe("reconcile: finalisation", () => {
 });
 
 describe("reconcile: a completed attempt without a logbook entry", () => {
-    const finalise = async (receipt: boolean) => {
+    const finalise = async (hasReceipt: boolean) => {
         await given(record());
         await marker();
-        if (receipt) {
+        if (hasReceipt) {
             await writeJsonAtomic(logbookReceiptPath(attemptDir(state, ID)), { schema: "x" });
         }
         const sessions = fakeSessions({ observe: async () => ok(seen("gone")) });
@@ -1099,7 +1099,7 @@ describe("reconcile: a completed attempt without a logbook entry", () => {
 describe("reconcile: the stage the task carries after finalisation", () => {
     const GRILL: AttemptId = "linear:DOT-109:grill-me:1";
 
-    async function finalised(fakes: Trackers, dry = false) {
+    async function finalised(fakes: Trackers, isDry = false) {
         await given(record({ id: GRILL, stage: "grill-me" }));
         await marker(GRILL);
         const sessions = fakeSessions({
@@ -1107,7 +1107,9 @@ describe("reconcile: the stage the task carries after finalisation", () => {
             capture: async () => ok("pane"),
             remove: async () => ok(undefined),
         });
-        const result = await reconcileStep.run(context({ sessions, trackers: fakes, apply: !dry }));
+        const result = await reconcileStep.run(
+            context({ sessions, trackers: fakes, apply: !isDry }),
+        );
         return result.data.attempts[0];
     }
 

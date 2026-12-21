@@ -203,7 +203,7 @@ export async function main(argv: readonly string[], dependencies: MainDeps): Pro
 }
 
 // Without --apply, --loop is one dry iteration: a run with the limits enforced.
-const looping = (args: RunArgs) => args.loop && args.apply;
+const isLooping = (args: RunArgs) => args.loop && args.apply;
 
 async function dispatch(
     args: RunArgs,
@@ -278,7 +278,7 @@ async function dispatchLoop(
     if (args.restartLoop) {
         return runRestartLoopMode(args, dependencies);
     }
-    if (looping(args)) {
+    if (isLooping(args)) {
         return runLoopMode(args, steps, dependencies);
     }
     return runPipeline(args, steps, dependencies);
@@ -316,7 +316,7 @@ interface CheckBounds {
 async function updateCheck(
     dependencies: MainDeps,
     options: UpdateCheckOptions,
-    locked = false,
+    isRunLockHeld = false,
     refused = async (error: string) => skippedCheck(dependencies.copyDir, error),
     within: CheckBounds = { acquire: acquireLock, claude: dependencies.claude },
 ): Promise<UpdateCheck> {
@@ -334,7 +334,7 @@ async function updateCheck(
             },
             options,
         );
-    return !options.apply || locked
+    return !options.apply || isRunLockHeld
         ? check()
         : withLock(
               state,
@@ -432,17 +432,17 @@ async function pipelineReport(
     args: RunArgs,
     steps: readonly Step[],
     dependencies: MainDeps,
-    checked = false,
+    wasUpdateChecked = false,
 ): Promise<RunReport> {
     const startedAt = dependencies.now();
     const load = loadConfig(dependencies.env);
     const defaulted = load.ok ? load.defaulted : [];
     const state = resolveStateDir(dependencies.env);
-    const uncheckedUpdate = checked ? { update: null } : {};
+    const uncheckedUpdate = wasUpdateChecked ? { update: null } : {};
     return withLock(
         state,
         async () => {
-            const check = checked
+            const check = wasUpdateChecked
                 ? await updateCheck(dependencies, { apply: args.apply, accept: [] }, true)
                 : null;
             const run = await runSteps(
@@ -594,16 +594,16 @@ async function runRestartLoopMode(args: RunArgs, dependencies: MainDeps): Promis
 function restartChecks(
     dependencies: MainDeps,
 ): Pick<RestartIo, "updateCheck" | "recheck" | "recheckDue"> {
-    let lockHeld = false;
+    let isLockHeld = false;
     const refused = async (error: string) => {
-        lockHeld = true;
+        isLockHeld = true;
         return skippedCheck(dependencies.copyDir, error);
     };
     return {
         updateCheck: async () => updateCheck(dependencies, APPLY_CHECK, false, refused),
         recheck: async () =>
-            lockHeld ? updateCheck(dependencies, APPLY_CHECK) : Promise.resolve(null),
-        recheckDue: () => lockHeld,
+            isLockHeld ? updateCheck(dependencies, APPLY_CHECK) : Promise.resolve(null),
+        recheckDue: () => isLockHeld,
     };
 }
 
@@ -1034,7 +1034,7 @@ function ignoreClosedReader(error: NodeJS.ErrnoException): void {
 
 function guardLoopOutput(argv: readonly string[]): void {
     const parsed = parseArgs(argv);
-    if (parsed.ok && looping(parsed.args)) {
+    if (parsed.ok && isLooping(parsed.args)) {
         process.stdout.on("error", ignoreClosedReader);
     }
 }

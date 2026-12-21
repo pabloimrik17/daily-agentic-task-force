@@ -412,7 +412,7 @@ export function promptSection(text: string, title: string): string {
 }
 
 // Whether every needle is found, each after the one before it.
-export function inOrder(text: string, needles: readonly string[]): boolean {
+export function isInOrder(text: string, needles: readonly string[]): boolean {
     let from = 0;
     for (const needle of needles) {
         const at = text.indexOf(needle, from);

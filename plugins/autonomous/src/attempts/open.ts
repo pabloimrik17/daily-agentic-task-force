@@ -1,6 +1,6 @@
 import type { AutonomousConfig } from "../config.ts";
 import type { Result } from "../result.ts";
-import { holdsTask, type AttemptId, type AttemptRecord } from "./record.ts";
+import { doesHoldTask, type AttemptId, type AttemptRecord } from "./record.ts";
 import { attemptDir, readRecord, recordPath } from "./state.ts";
 
 export interface OpenAttempt {
@@ -28,7 +28,7 @@ export async function readOpenAttempt(
                 : messageOf(error),
         };
     }
-    if (!holdsTask(record)) {
+    if (!doesHoldTask(record)) {
         return { ok: false, error: `attempt ${record.id} is ${record.state}, not open` };
     }
     const { source } = record.task;

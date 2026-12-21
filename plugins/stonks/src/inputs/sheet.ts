@@ -71,13 +71,13 @@ function parseRow(cells: unknown[], row: number): Cell<Entry> {
 const isBlankRow = (cells: unknown[]): boolean =>
     SHEET_HEADER.every((_, column) => isBlank(cells[column]));
 
-const headerMatches = (header: unknown[]): boolean =>
+const doesHeaderMatch = (header: unknown[]): boolean =>
     header.length === SHEET_HEADER.length &&
     SHEET_HEADER.every((name, index) => header[index] === name);
 
 export function parseSheet(values: unknown[][]): SheetParse {
     const header = values[0] ?? [];
-    if (!headerMatches(header)) {
+    if (!doesHeaderMatch(header)) {
         return fail(
             `tracking sheet header must be ${JSON.stringify(SHEET_HEADER)}, found ${JSON.stringify(header)}`,
         );

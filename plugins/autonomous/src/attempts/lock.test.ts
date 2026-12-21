@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { acquireLock, acquireLoopLock, loopIsAlive, readLoopLock } from "./lock.ts";
+import { acquireLock, acquireLoopLock, isLoopAlive, readLoopLock } from "./lock.ts";
 import { taskLoopDir } from "../loop/task-loops.ts";
 import { tempState as temporaryState } from "./test-fixtures.ts";
 
@@ -174,15 +174,15 @@ describe("loop lock", () => {
     });
 });
 
-describe("loopIsAlive", () => {
+describe("isLoopAlive", () => {
     it("is false without a loop lock and writes nothing", async () => {
-        expect(await loopIsAlive(state, NOW)).toBe(false);
+        expect(await isLoopAlive(state, NOW)).toBe(false);
         expect(await readdir(state)).toEqual([]);
     });
 
     it("is true while a live process holds the loop lock", async () => {
         await acquireLoopLock(state, process.pid, NOW);
-        expect(await loopIsAlive(state, NOW)).toBe(true);
+        expect(await isLoopAlive(state, NOW)).toBe(true);
     });
 
     it("is false when the owner is dead, and leaves the file", async () => {
@@ -190,13 +190,13 @@ describe("loopIsAlive", () => {
             join(state, "loop.lock"),
             JSON.stringify({ pid: DEAD, startedAt: "2026-10-17T11:00:00.000Z" }),
         );
-        expect(await loopIsAlive(state, NOW)).toBe(false);
+        expect(await isLoopAlive(state, NOW)).toBe(false);
         expect(await readdir(state)).toEqual(["loop.lock"]);
     });
 
     it("ignores the run lock", async () => {
         await writeLock(process.pid);
-        expect(await loopIsAlive(state, NOW)).toBe(false);
+        expect(await isLoopAlive(state, NOW)).toBe(false);
     });
 });
 

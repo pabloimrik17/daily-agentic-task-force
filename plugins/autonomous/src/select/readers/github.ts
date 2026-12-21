@@ -9,7 +9,7 @@ import {
     withinListCap,
 } from "../../label-triage/trackers/github.ts";
 import type { TrackerResult, TrackerTask } from "../../label-triage/trackers/tracker.ts";
-import { leftToFinish, MERGE_LABEL } from "../../merge/finish.ts";
+import { isLeftToFinish, MERGE_LABEL } from "../../merge/finish.ts";
 import { array, number, object, ParseError, string, type Json } from "../../validate.ts";
 import type { TaskLink, WorkReader, WorkTask } from "../types.ts";
 
@@ -185,7 +185,7 @@ export function githubWorkReader(exec: Exec, config: GithubConfig): WorkReader {
                 MERGE_LABEL,
             ]);
             if (!closed.ok) return closed;
-            tasks.push(...closed.value.filter(leftToFinish).map(unfinishedTask));
+            tasks.push(...closed.value.filter(isLeftToFinish).map(unfinishedTask));
             return { ok: true, value: tasks };
         },
         async detail(task) {

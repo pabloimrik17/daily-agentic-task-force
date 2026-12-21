@@ -151,10 +151,10 @@ async function runCheck(io: LoopIo, memory: LoopMemory): Promise<UpdateCheck | n
 }
 
 function failureLines(check: UpdateCheck, memory: LoopMemory): string[] {
-    const failed = check.outcome === "failed";
-    const tell = failed && !memory.failed;
-    memory.failed = failed;
-    return tell ? [updateFailedDetail(check.line)] : [];
+    const hasFailed = check.outcome === "failed";
+    const shouldTell = hasFailed && !memory.failed;
+    memory.failed = hasFailed;
+    return shouldTell ? [updateFailedDetail(check.line)] : [];
 }
 
 function skippedLines(check: UpdateCheck, memory: LoopMemory): string[] {
@@ -192,16 +192,16 @@ const ANNOUNCED: Partial<Record<UpdateCheck["outcome"], Announcement["kind"]>> =
 
 // A pending hold waits for a person whatever the outcome: an off, skipped or failed check that
 // carries one is told with its root's held text.
-function unsettledHold(check: UpdateCheck): boolean {
+function hasUnsettledHold(check: UpdateCheck): boolean {
     return check.outcome !== "held" && check.holds.length > 0;
 }
 
 function kindOf(check: UpdateCheck): Announcement["kind"] | undefined {
-    return unsettledHold(check) ? "held" : ANNOUNCED[check.outcome];
+    return hasUnsettledHold(check) ? "held" : ANNOUNCED[check.outcome];
 }
 
 function heldText(check: UpdateCheck): string {
-    return unsettledHold(check) ? rootHeldLine(check) : check.line;
+    return hasUnsettledHold(check) ? rootHeldLine(check) : check.line;
 }
 
 // Told again only for another kind or installed version, or a day after the last time.

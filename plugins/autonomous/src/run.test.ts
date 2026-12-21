@@ -2186,14 +2186,14 @@ describe("main --publish", () => {
             review: async (_number, _body, opened) => {
                 for (const { anchor, body } of opened) {
                     const id = `T${threads.length + 1}`;
-                    const line = anchor.kind === "line";
+                    const isLineAnchor = anchor.kind === "line";
                     threads.push({
                         id,
                         path: anchor.path,
-                        subjectType: line ? "LINE" : "FILE",
-                        line: line ? anchor.line : null,
+                        subjectType: isLineAnchor ? "LINE" : "FILE",
+                        line: isLineAnchor ? anchor.line : null,
                         startLine: null,
-                        side: line ? anchor.side : null,
+                        side: isLineAnchor ? anchor.side : null,
                         resolved: false,
                         outdated: false,
                         comments: [
@@ -2922,12 +2922,14 @@ describe("main configuration defaults", () => {
         rmSync(dir, { recursive: true, force: true });
     });
 
-    function configFile(name: string, full: boolean): string {
+    function configFile(name: string, hasAllSections: boolean): string {
         const { sessions, workspace, naming, runner, ...required } = config();
         const path = join(dir, name);
         writeFileSync(
             path,
-            JSON.stringify(full ? { ...required, sessions, workspace, naming, runner } : required),
+            JSON.stringify(
+                hasAllSections ? { ...required, sessions, workspace, naming, runner } : required,
+            ),
         );
         return path;
     }

@@ -33,7 +33,7 @@ import { isSessionManagerName, SESSION_MANAGER_NAMES } from "./sessions/names.ts
 import type { SessionManagerName } from "./sessions/names.ts";
 import {
     array,
-    boolean,
+    isFieldTrue,
     number,
     object,
     optional,
@@ -467,7 +467,7 @@ function readDefaults(): ConfigDefaults {
 }
 
 function sourceRules(entry: Json, path: string): SourceRules {
-    const isEnabled = boolean(entry, "enabled", path);
+    const isEnabled = isFieldTrue(entry, "enabled", path);
     const scope = optional(entry, "scope", path, scopeValue);
     const aliases = optional(entry, "aliases", path, aliasesValue);
     return {

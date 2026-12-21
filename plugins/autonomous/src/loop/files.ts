@@ -153,7 +153,7 @@ async function readArgsFile(state: string): Promise<{ args?: unknown; root?: unk
 }
 
 // True while the file does not exist: a loop writes it only after it takes its lock.
-export async function loopArgsMissing(state: string): Promise<boolean> {
+export async function isLoopArgsFileMissing(state: string): Promise<boolean> {
     try {
         await stat(argsPath(state));
         return false;

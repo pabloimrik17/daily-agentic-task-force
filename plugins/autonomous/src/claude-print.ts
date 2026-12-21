@@ -3,7 +3,7 @@
 // envelope is checked here. The caller validates the payload it gets back.
 
 import type { Exec } from "./exec.ts";
-import { boolean, object, ParseError, string, type Json } from "./validate.ts";
+import { isFieldTrue, object, ParseError, string, type Json } from "./validate.ts";
 
 export const PRINT_TIMEOUT_MS = 300_000;
 
@@ -75,7 +75,7 @@ function envelope(input: unknown): Json {
     if (subtype !== "success") {
         throw new ParseError(`$.subtype is "${subtype}", expected "success"`);
     }
-    if (boolean(root, "is_error", "$")) {
+    if (isFieldTrue(root, "is_error", "$")) {
         throw new ParseError("$.is_error is true, expected false");
     }
     return object(root.structured_output, "$.structured_output");

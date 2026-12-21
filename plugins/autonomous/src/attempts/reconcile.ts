@@ -19,10 +19,10 @@ import { answeredLater } from "../merge/deferred.ts";
 import { removeCleanWorkspace } from "../workspace/clean.ts";
 import { STAGES } from "../stages/registry.ts";
 import type { Stage, StageId } from "../stages/stage.ts";
-import { exists, isCurrentFindings } from "../transition/receipt.ts";
-import { inTaskLoop, liveTaskLoops } from "../loop/task-loops.ts";
+import { doesFileExist, isCurrentFindings } from "../transition/receipt.ts";
+import { isInTaskLoop, liveTaskLoops } from "../loop/task-loops.ts";
 import {
-    holdsTask,
+    doesHoldTask,
     isTaskRecord,
     OPEN_STATES,
     taskKey,
@@ -174,19 +174,19 @@ async function takenBy(
     records: readonly AttemptRecord[],
 ): Promise<{ taken: AttemptRecord[]; leftOpen: AttemptId[] }> {
     const { task } = ctx.args;
-    let keep: (record: AttemptRecord) => boolean = () => true;
-    if (inTaskLoop(ctx.args) && task !== undefined) {
-        keep = (record) => isTaskRecord(record, task);
+    let shouldKeep: (record: AttemptRecord) => boolean = () => true;
+    if (isInTaskLoop(ctx.args) && task !== undefined) {
+        shouldKeep = (record) => isTaskRecord(record, task);
     } else {
         // An unreadable task loop directory is listed apart and follows nothing.
         const followed = new Set((await liveTaskLoops(ctx.io.state)).live.map((loop) => loop.task));
         if (followed.size > 0) {
-            keep = ({ task: each }) => !followed.has(taskKey(each.source, each.id));
+            shouldKeep = ({ task: each }) => !followed.has(taskKey(each.source, each.id));
         }
     }
-    const taken = records.filter(keep);
-    const left = records.filter((record) => !keep(record));
-    return { taken, leftOpen: left.filter(holdsTask).map(({ id }) => id) };
+    const taken = records.filter(shouldKeep);
+    const left = records.filter((record) => !shouldKeep(record));
+    return { taken, leftOpen: left.filter(doesHoldTask).map(({ id }) => id) };
 }
 
 function carriedIds(
@@ -194,7 +194,7 @@ function carriedIds(
     leftOpen: readonly AttemptId[],
 ): Pick<ReconcileData, "leftOpen" | "named"> {
     const named = records
-        .filter((record) => record.named === true && holdsTask(record))
+        .filter((record) => record.named === true && doesHoldTask(record))
         .map(({ id }) => id);
     return {
         ...(leftOpen.length > 0 && { leftOpen: [...leftOpen] }),
@@ -480,7 +480,7 @@ async function laterFailure(dir: string): Promise<string | null> {
 // Design D11: an ended round needs the persistence receipt and a publish receipt whose digest is
 // the record's; what a transition would wait for, so a finished round never leaves a record unpublished.
 async function receiptsFailure(dir: string): Promise<string | null> {
-    if (!(await exists(receiptPath(dir)))) {
+    if (!(await doesFileExist(receiptPath(dir)))) {
         return `round ended without a persistence receipt (${basename(receiptPath(dir))})`;
     }
     const published = await readPublishReceipt(dir);
@@ -499,8 +499,8 @@ type Decision = "finalise" | "completing" | "retain" | "observe";
 
 // Spec "Finalisation" and "Retained attempts": a busy agent is never finalised,
 // and an observed state never completes an attempt by itself.
-function decide(observed: Observed, holds: boolean): Decision {
-    if (holds) {
+function decide(observed: Observed, isTaskHeld: boolean): Decision {
+    if (isTaskHeld) {
         return observed.busy ? "completing" : "finalise";
     }
     return observed.state === "open" ? "observe" : "retain";
@@ -509,8 +509,8 @@ function decide(observed: Observed, holds: boolean): Decision {
 // Spec "Attempts of unimplemented stages": an attempt of a stage with no
 // implementation here belongs to a build that has one: it is only observed,
 // never retained or finalised, so that build can still finish it.
-function decideFor(record: AttemptRecord, observed: Observed, holds: boolean): Decision {
-    return STAGES.has(record.stage) ? decide(observed, holds) : "observe";
+function decideFor(record: AttemptRecord, observed: Observed, isTaskHeld: boolean): Decision {
+    return STAGES.has(record.stage) ? decide(observed, isTaskHeld) : "observe";
 }
 
 const DRY_ACTIONS: Record<Decision, ReconcileAction> = {
@@ -771,8 +771,8 @@ function summarise(
     carried: Pick<ReconcileData, "leftOpen" | "named">,
 ): StepResult<ReconcileData> {
     const attempts = done.map((entry) => entry.attempt);
-    const ids = (keep: (entry: Reconciled) => boolean) =>
-        done.filter(keep).map((entry) => entry.attempt.id);
+    const ids = (shouldKeep: (entry: Reconciled) => boolean) =>
+        done.filter(shouldKeep).map((entry) => entry.attempt.id);
     const data: ReconcileData = {
         attempts,
         retained: ids(({ record }) => record.state === "retained"),
@@ -799,25 +799,25 @@ const COUNTED: readonly [ReconcileAction, (count: number) => string, string][] =
     ["cleanup-cleared", (n) => `${plural(n, "cleanup")} cleared`, "would-clear a cleanup"],
 ];
 
-function counts(data: ReconcileData, apply: boolean): string[] {
+function counts(data: ReconcileData, shouldApply: boolean): string[] {
     const { attempts } = data;
     const observed = attempts.filter((attempt) => attempt.session !== null).length;
     const reasons = observed > 0 ? [`${plural(observed, "attempt")} observed`] : [];
     for (const [action, done, would] of COUNTED) {
         const count = attempts.filter((attempt) => attempt.action === action).length;
         if (count > 0) {
-            reasons.push(apply ? done(count) : `${count} ${would}`);
+            reasons.push(shouldApply ? done(count) : `${count} ${would}`);
         }
     }
     reasons.push(...lists(data));
-    if (attempts.every(unchanged)) {
+    if (attempts.every(isUnchanged)) {
         reasons.push("nothing changed");
     }
     return reasons;
 }
 
 // A cleared cleanup changes the record but not its state.
-function unchanged(attempt: ReconciledAttempt): boolean {
+function isUnchanged(attempt: ReconciledAttempt): boolean {
     return attempt.state === attempt.before && attempt.action !== "cleanup-cleared";
 }
 

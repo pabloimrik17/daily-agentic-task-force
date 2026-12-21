@@ -1622,7 +1622,7 @@ describe("label triage: the state follows a stage it writes", () => {
 
     const run = async (
         calls: string[],
-        apply: boolean,
+        shouldApply: boolean,
         writeError?: string,
         addLabelError?: string,
     ) =>
@@ -1638,7 +1638,7 @@ describe("label triage: the state follows a stage it writes", () => {
                     calls,
                     writeError,
                 ),
-                args: { apply },
+                args: { apply: shouldApply },
             }),
         );
 

@@ -15,12 +15,12 @@ export interface Finishing {
     wait?: Wait; // tests pass one that does not sleep
 }
 
-const closedWithoutLabel = ({ closed, labels }: TrackerTask) =>
+const isClosedWithoutLabel = ({ closed, labels }: TrackerTask) =>
     closed && !labels.includes(MERGE_LABEL);
 
 // A closed task that still carries the label: a finish whose removal failed after the close. The
 // select readers list it beside the open tasks, so the merged-by-hand rule tries it again.
-export const leftToFinish = ({ closed, labels }: TrackerTask) =>
+export const isLeftToFinish = ({ closed, labels }: TrackerTask) =>
     closed && labels.includes(MERGE_LABEL);
 
 export async function finishMergedTask({ tracker, id, wait }: Finishing): Promise<Result<void>> {
@@ -43,11 +43,11 @@ export async function finishMergedTask({ tracker, id, wait }: Finishing): Promis
 }
 
 async function readBack(tracker: Tracker, id: string, wait?: Wait): Promise<Result<void>> {
-    const back = await readUntil(async () => tracker.readTask(id), closedWithoutLabel, wait);
+    const back = await readUntil(async () => tracker.readTask(id), isClosedWithoutLabel, wait);
     if (!back.ok) {
         return { ok: false, error: `reading ${id} back: ${back.error}` };
     }
-    if (closedWithoutLabel(back.value)) {
+    if (isClosedWithoutLabel(back.value)) {
         return { ok: true, value: undefined };
     }
     const { closed, labels } = back.value;

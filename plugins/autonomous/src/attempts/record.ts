@@ -93,7 +93,7 @@ export function isTaskRecord(record: AttemptRecord, ref: TaskRef): boolean {
 
 // Open, or completed with a cleanup still owed (spec "Open attempts"); a stale
 // cleanup on a discarded or aborted record (legacy data) never holds the task.
-export function holdsTask(record: AttemptRecord): boolean {
+export function doesHoldTask(record: AttemptRecord): boolean {
     return (
         OPEN_STATES.includes(record.state) ||
         (record.state === "completed" && record.cleanup !== null)

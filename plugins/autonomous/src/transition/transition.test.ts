@@ -216,17 +216,17 @@ function keepingOnRemoval(given: Trackers, source: Source): Trackers {
 
 function unreadableAfterWrite(given: Trackers, source: Source, error: string): Trackers {
     const tracker = given[source];
-    let wrote = false;
+    let didWrite = false;
     return {
         ...given,
         [source]: {
             ...tracker,
             readTask: async (id: string) => {
                 const read = await tracker.readTask(id);
-                return wrote ? { ok: false, error } : read;
+                return didWrite ? { ok: false, error } : read;
             },
             addLabel: async (id: string, label: string) => {
-                wrote = true;
+                didWrite = true;
                 return tracker.addLabel(id, label);
             },
         },
