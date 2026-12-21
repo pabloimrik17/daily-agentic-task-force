@@ -152,3 +152,21 @@ This is an AFK proposal, so these were decided without a human:
 - **A7.** Claude rows use the most recently fetched `*-cc.json`, only its `main` models, named by family. `min_claude_code_version` is not checked (D7).
 - **A8.** The model catalogue table is shown in every implementation prompt, with Claude rows only when Codex is not offered, because the acceptance criteria list Claude models in either case.
 - **A9.** The config block is `teammates.codex`, with `mode` and `minWeeklyRemainingPercent`. The definition fixed the values but not the key names.
+
+## Implementation assumptions
+
+The implementation stage (AFK) decided these without a human:
+
+- **I1.** `readOpenUsage(exec, provider)` defaults `provider` to `"claude"`, so existing callers stay unchanged; the quota gate still passes `"claude"` explicitly.
+- **I2. Deviation from task 3.4:** there is no bare `io.openusage` binding. The run's dependencies gain an optional `openusage` exec, bound to the existing OpenUsage exec with `CLI_TIMEOUT_MS`, and the run's `io` gains an optional `teammates` (`TeammatesIo`: openusage, env, readFile, listDirectory, isExecutable), built from that exec and the run's environment. `StageEnv.teammates` is set only when `io.teammates` is. Reason: the other io fixtures stay unchanged, and no test can reach the real `PATH` or `~/.codex`. Launch and selection both get it through the stage env.
+- **I3.** The check is `codexTeammatesCheck`, and the context keys are `teammates` (the JSON of D1) and `teammatesReason` (plain text).
+- **I4.** An OpenUsage Codex account that reports no plan counts as no paid plan; the auth file is then not tried, because OpenUsage did list a Codex account (A2).
+- **I5.** A weekly window with no usable `limit` does not withhold Codex, like a missing window (A3).
+- **I6.** With several accounts all under the share, the reason shows the best share rounded down to 0.1; the comparison uses the unrounded value, so exactly the configured share passes (A4).
+- **I7.** Anything thrown inside the detection gives "not offered: detection failed" with the Claude rows; the check still passes (D1).
+- **I8.** `catalogue.codex` is empty when Codex is not offered.
+- **I9.** No reason carries the plan name or any error text from OpenUsage, the file system or JSON; the auth-file reasons name only the failing step (D4).
+- **I10.** An empty `$CODEX_HOME` counts as unset. The Claude catalogue uses only the newest `*-cc.json` that parses with a numeric `fetchedAt`; if its shape is wrong, the fallback is used and no older file is tried. Rows merged by family keep first-seen order (D7).
+- **I11.** The loose JSON helpers the two readers share live in one module under `stages/implement/`.
+- **I12.** In the orchestration section, the Codex lines follow the three existing bullets, and the catalogue table follows them, introduced by "A teammate accepts these models and efforts:". Model names are in code spans and efforts are comma-separated.
+- **I13.** The prompt validates the `teammates` key strictly (unknown or mistyped fields, a row without efforts, no catalogue); any invalid value renders the prompt as an attempt without the key does (D1).
