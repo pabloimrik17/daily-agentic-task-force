@@ -1,9 +1,4 @@
 {
-  "eslint.config.ts": {
-    "id-denylist": {
-      "count": 1
-    }
-  },
   "lint-staged.config.ts": {
     "unicorn/no-array-callback-reference": {
       "count": 1
@@ -11,9 +6,6 @@
   },
   "plugins/autonomous/src/answer-mode.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
-      "count": 2
-    },
-    "unicorn/consistent-function-scoping": {
       "count": 2
     },
     "unicorn/no-array-reverse": {
@@ -30,21 +22,12 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 5
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 2
-    },
     "unicorn/no-array-callback-reference": {
       "count": 2
     }
   },
   "plugins/autonomous/src/args.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
-      "count": 1
-    },
-    "id-length": {
-      "count": 2
-    },
-    "max-lines-per-function": {
       "count": 1
     }
   },
@@ -58,17 +41,8 @@
     "@typescript-eslint/strict-void-return": {
       "count": 11
     },
-    "id-length": {
-      "count": 1
-    },
-    "max-lines": {
-      "count": 1
-    },
     "no-plusplus": {
       "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 23
     },
     "unicorn/prefer-iterator-to-array": {
       "count": 1
@@ -78,23 +52,8 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 12
     },
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    },
     "@typescript-eslint/no-use-before-define": {
       "count": 2
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 2
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 2
-    },
-    "unicorn/name-replacements": {
-      "count": 2
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 12
     },
     "unicorn/no-unreadable-for-of-expression": {
       "count": 1
@@ -113,23 +72,8 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 12
     },
-    "@typescript-eslint/prefer-optional-chain": {
-      "count": 1
-    },
-    "id-length": {
-      "count": 2
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 2
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 5
     },
     "unicorn/prefer-simple-condition-first": {
       "count": 1
@@ -145,9 +89,6 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 4
     },
-    "id-length": {
-      "count": 1
-    },
     "unicorn/no-unnecessary-array-flat-map": {
       "count": 1
     }
@@ -162,19 +103,7 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 1
     },
-    "unicorn/consistent-function-scoping": {
-      "count": 13
-    },
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 7
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 24
-    },
-    "unicorn/no-unreadable-new-expression": {
       "count": 1
     }
   },
@@ -191,16 +120,7 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 25
     },
-    "id-length": {
-      "count": 3
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 2
-    },
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
       "count": 1
     },
     "unicorn/prefer-logical-operator-over-ternary": {
@@ -222,26 +142,14 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 3
     },
-    "unicorn/consistent-function-scoping": {
-      "count": 3
-    },
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 2
-    },
     "unicorn/no-array-sort": {
       "count": 1
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 11
     }
   },
   "plugins/autonomous/src/attempts/lock.ts": {
-    "unicorn/consistent-boolean-name": {
-      "count": 4
-    },
     "unicorn/import-style": {
       "count": 1
     },
@@ -250,25 +158,16 @@
     },
     "unicorn/prefer-number-is-safe-integer": {
       "count": 1
-    },
-    "unicorn/try-complexity": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/attempts/open.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 2
     }
   },
   "plugins/autonomous/src/attempts/reconcile-render.ts": {
     "@typescript-eslint/no-use-before-define": {
       "count": 6
-    },
-    "id-length": {
-      "count": 1
     },
     "unicorn/no-array-callback-reference": {
       "count": 1
@@ -290,13 +189,7 @@
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 3
-    },
     "unicorn/no-array-sort": {
-      "count": 1
-    },
-    "unicorn/no-await-expression-member": {
       "count": 1
     }
   },
@@ -307,26 +200,11 @@
     "@typescript-eslint/no-shadow": {
       "count": 1
     },
-    "id-length": {
-      "count": 2
-    },
     "no-plusplus": {
       "count": 1
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 4
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 8
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 5
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 33
     },
     "unicorn/no-unnecessary-parameters": {
       "count": 2
@@ -345,32 +223,11 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 31
     },
-    "@typescript-eslint/prefer-optional-chain": {
-      "count": 1
-    },
-    "id-length": {
-      "count": 30
-    },
-    "max-lines": {
-      "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 6
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 4
-    },
     "unicorn/no-array-callback-reference": {
       "count": 3
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 1
     },
     "unicorn/no-unnecessary-array-flat-map": {
       "count": 1
@@ -380,9 +237,6 @@
     }
   },
   "plugins/autonomous/src/attempts/record.test.ts": {
-    "unicorn/name-replacements": {
-      "count": 1
-    },
     "unicorn/no-array-callback-reference": {
       "count": 1
     }
@@ -391,21 +245,12 @@
     "@typescript-eslint/no-magic-numbers": {
       "count": 1
     },
-    "id-length": {
-      "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
     "unicorn/prefer-simple-condition-first": {
       "count": 2
     }
   },
   "plugins/autonomous/src/attempts/result.test.ts": {
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
       "count": 1
     }
   },
@@ -426,23 +271,8 @@
     "@typescript-eslint/use-unknown-in-catch-callback-variable": {
       "count": 1
     },
-    "id-length": {
-      "count": 18
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 10
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 12
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 5
     },
     "unicorn/prefer-await": {
       "count": 3
@@ -461,17 +291,11 @@
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 21
-    },
     "unicorn/no-array-callback-reference": {
       "count": 3
     },
     "unicorn/no-array-sort": {
       "count": 2
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 6
     },
     "unicorn/no-unnecessary-parameters": {
       "count": 3
@@ -483,15 +307,6 @@
   "plugins/autonomous/src/attempts/taken.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 5
-    },
-    "id-length": {
-      "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/attempts/taken.ts": {
@@ -501,9 +316,6 @@
   },
   "plugins/autonomous/src/attempts/test-fixtures.ts": {
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
       "count": 1
     },
     "unicorn/no-array-callback-reference": {
@@ -525,24 +337,13 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 4
     },
-    "id-length": {
-      "count": 1
-    },
     "unicorn/prefer-single-call": {
       "count": 2
-    }
-  },
-  "plugins/autonomous/src/capacity/step.test.ts": {
-    "id-length": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/capacity/step.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 3
-    },
-    "id-length": {
-      "count": 1
     },
     "unicorn/no-array-callback-reference": {
       "count": 2
@@ -570,23 +371,11 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 6
     },
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    },
     "@typescript-eslint/strict-void-return": {
-      "count": 1
-    },
-    "id-length": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
       "count": 1
     },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 2
     },
     "unicorn/prefer-await": {
       "count": 1
@@ -607,9 +396,6 @@
     },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/close/report.ts": {
@@ -618,9 +404,6 @@
     },
     "@typescript-eslint/no-use-before-define": {
       "count": 4
-    },
-    "id-length": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/comparable-name.ts": {
@@ -636,12 +419,6 @@
   "plugins/autonomous/src/config.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 6
-    },
-    "id-length": {
-      "count": 4
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 4
     },
     "unicorn/import-style": {
       "count": 1
@@ -660,16 +437,10 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 40
     },
-    "max-lines": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
     },
     "unicorn/no-computed-property-existence-check": {
-      "count": 2
-    },
-    "unicorn/no-for-each": {
       "count": 2
     },
     "unicorn/no-unnecessary-parameters": {
@@ -704,33 +475,12 @@
       "count": 1
     }
   },
-  "plugins/autonomous/src/context/render.test.ts": {
-    "id-length": {
-      "count": 1
-    }
-  },
   "plugins/autonomous/src/context/render.ts": {
-    "id-length": {
-      "count": 1
-    },
     "unicorn/no-array-callback-reference": {
       "count": 2
     }
   },
-  "plugins/autonomous/src/context/shared.ts": {
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    }
-  },
-  "plugins/autonomous/src/exec.test.ts": {
-    "@typescript-eslint/no-deprecated": {
-      "count": 4
-    }
-  },
   "plugins/autonomous/src/exec.ts": {
-    "@typescript-eslint/no-deprecated": {
-      "count": 1
-    },
     "@typescript-eslint/no-empty-function": {
       "count": 1
     },
@@ -748,9 +498,6 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 1
     },
-    "id-denylist": {
-      "count": 3
-    },
     "unicorn/prefer-await": {
       "count": 1
     },
@@ -763,26 +510,12 @@
       "count": 1
     }
   },
-  "plugins/autonomous/src/label-at-creation/check.test.ts": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 3
-    },
-    "unicorn/no-two-element-array-literal-loop": {
-      "count": 1
-    }
-  },
   "plugins/autonomous/src/label-at-creation/check.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 1
     },
     "@typescript-eslint/no-use-before-define": {
       "count": 8
-    },
-    "default-case": {
-      "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 2
     },
     "unicorn/prefer-else-if": {
       "count": 1
@@ -811,31 +544,19 @@
     },
     "@typescript-eslint/strict-void-return": {
       "count": 2
-    },
-    "unicorn/name-replacements": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/label-contract/bootstrap.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 2
     },
-    "max-lines-per-function": {
-      "count": 1
-    },
     "no-plusplus": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
       "count": 1
     },
     "unicorn/import-style": {
       "count": 1
     },
     "unicorn/no-new-array": {
-      "count": 3
-    },
-    "unicorn/no-unreadable-new-expression": {
       "count": 3
     },
     "unicorn/prefer-options-parameter": {
@@ -848,9 +569,6 @@
     },
     "@typescript-eslint/no-use-before-define": {
       "count": 17
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 3
     },
     "unicorn/no-array-callback-reference": {
       "count": 3
@@ -872,22 +590,13 @@
     },
     "@typescript-eslint/no-use-before-define": {
       "count": 10
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/label-triage/answer.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 4
     },
-    "unicorn/consistent-function-scoping": {
-      "count": 2
-    },
     "unicorn/no-new-array": {
-      "count": 1
-    },
-    "unicorn/no-unreadable-new-expression": {
       "count": 1
     }
   },
@@ -900,12 +609,6 @@
     }
   },
   "plugins/autonomous/src/label-triage/decide.test.ts": {
-    "id-length": {
-      "count": 7
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
-    },
     "unicorn/prefer-options-parameter": {
       "count": 2
     }
@@ -918,9 +621,6 @@
       "count": 2
     },
     "@typescript-eslint/no-use-before-define": {
-      "count": 1
-    },
-    "id-length": {
       "count": 1
     },
     "unicorn/no-array-sort": {
@@ -941,9 +641,6 @@
     },
     "@typescript-eslint/no-use-before-define": {
       "count": 4
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/label-triage/question-id.ts": {
@@ -958,13 +655,7 @@
     "@typescript-eslint/no-shadow": {
       "count": 1
     },
-    "id-length": {
-      "count": 5
-    },
     "unicorn/no-unnecessary-parameters": {
-      "count": 1
-    },
-    "unicorn/no-unreadable-new-expression": {
       "count": 1
     },
     "unicorn/prefer-options-parameter": {
@@ -978,9 +669,6 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 8
     },
-    "unicorn/name-replacements": {
-      "count": 1
-    },
     "unicorn/no-array-callback-reference": {
       "count": 1
     }
@@ -988,12 +676,6 @@
   "plugins/autonomous/src/label-triage/questions.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 3
-    },
-    "id-length": {
-      "count": 8
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 2
     }
   },
   "plugins/autonomous/src/label-triage/questions.ts": {
@@ -1017,12 +699,6 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 4
     },
-    "id-length": {
-      "count": 3
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 3
-    },
     "unicorn/prefer-structured-clone": {
       "count": 1
     }
@@ -1033,9 +709,6 @@
     },
     "@typescript-eslint/no-use-before-define": {
       "count": 18
-    },
-    "id-length": {
-      "count": 6
     },
     "unicorn/no-array-callback-reference": {
       "count": 1
@@ -1061,15 +734,6 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 9
     },
-    "id-length": {
-      "count": 61
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 4
-    },
     "unicorn/no-non-function-verb-prefix": {
       "count": 1
     },
@@ -1080,9 +744,6 @@
   "plugins/autonomous/src/label-triage/step.ts": {
     "@typescript-eslint/no-use-before-define": {
       "count": 10
-    },
-    "id-length": {
-      "count": 1
     },
     "no-plusplus": {
       "count": 1
@@ -1117,9 +778,6 @@
     }
   },
   "plugins/autonomous/src/label-triage/trackers/beads.ts": {
-    "unicorn/name-replacements": {
-      "count": 2
-    },
     "unicorn/prefer-default-parameters": {
       "count": 1
     }
@@ -1135,31 +793,19 @@
     },
     "unicorn/no-array-reverse": {
       "count": 1
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 2
     }
   },
   "plugins/autonomous/src/label-triage/trackers/linear.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 3
     },
-    "max-lines-per-function": {
-      "count": 1
-    },
     "unicorn/no-array-reverse": {
-      "count": 1
-    },
-    "unicorn/prefer-spread": {
       "count": 1
     }
   },
   "plugins/autonomous/src/label-triage/trackers/linear.ts": {
     "@typescript-eslint/no-use-before-define": {
       "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 2
     },
     "unicorn/no-array-sort": {
       "count": 1
@@ -1175,22 +821,10 @@
     "@typescript-eslint/no-shadow": {
       "count": 4
     },
-    "id-length": {
-      "count": 10
-    },
     "no-plusplus": {
       "count": 1
     },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
-    },
-    "unicorn/no-array-front-mutation": {
-      "count": 1
-    },
     "unicorn/no-new-array": {
-      "count": 2
-    },
-    "unicorn/no-unreadable-new-expression": {
       "count": 2
     },
     "unicorn/prefer-simple-condition-first": {
@@ -1206,9 +840,6 @@
     },
     "@typescript-eslint/no-use-before-define": {
       "count": 36
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 9
     },
     "unicorn/max-nested-calls": {
       "count": 1
@@ -1235,9 +866,6 @@
     "@typescript-eslint/no-magic-numbers": {
       "count": 4
     },
-    "id-length": {
-      "count": 1
-    },
     "unicorn/no-array-callback-reference": {
       "count": 2
     }
@@ -1246,17 +874,8 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 8
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 3
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 3
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 8
     },
     "unicorn/no-unnecessary-parameters": {
       "count": 1
@@ -1275,9 +894,6 @@
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 2
-    },
     "unicorn/prefer-await": {
       "count": 1
     }
@@ -1288,9 +904,6 @@
     },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 2
     }
   },
   "plugins/autonomous/src/logbook/report.ts": {
@@ -1304,32 +917,17 @@
   "plugins/autonomous/src/loop/files.test.ts": {
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 1
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/loop/files.ts": {
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
     },
     "unicorn/no-array-callback-reference": {
       "count": 1
     },
-    "unicorn/no-await-expression-member": {
-      "count": 3
-    },
     "unicorn/prefer-await": {
       "count": 1
-    },
-    "unicorn/try-complexity": {
-      "count": 2
     }
   },
   "plugins/autonomous/src/loop/interval.test.ts": {
@@ -1343,9 +941,6 @@
     },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 2
     }
   },
   "plugins/autonomous/src/loop/loop-no-loop-unreadable.test.ts": {
@@ -1354,9 +949,6 @@
     },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 2
     }
   },
   "plugins/autonomous/src/loop/loop-no-loop.test.ts": {
@@ -1368,37 +960,22 @@
     },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 2
     }
   },
   "plugins/autonomous/src/loop/loop-removal-interval.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 2
     },
-    "id-length": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 3
     }
   },
   "plugins/autonomous/src/loop/loop-rollback.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 2
     },
-    "id-length": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 3
     }
   },
   "plugins/autonomous/src/loop/loop-start-hold.test.ts": {
@@ -1411,20 +988,11 @@
     "@typescript-eslint/strict-void-return": {
       "count": 2
     },
-    "id-length": {
-      "count": 2
-    },
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 3
-    },
     "unicorn/no-return-array-push": {
       "count": 2
-    },
-    "unicorn/no-unreadable-new-expression": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/loop/loop-task-end.test.ts": {
@@ -1434,17 +1002,11 @@
     "@typescript-eslint/strict-void-return": {
       "count": 1
     },
-    "id-length": {
-      "count": 7
-    },
     "no-plusplus": {
       "count": 1
     },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 11
     },
     "unicorn/no-return-array-push": {
       "count": 1
@@ -1454,36 +1016,16 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 2
     },
-    "id-length": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 3
     }
   },
   "plugins/autonomous/src/loop/loop-unsettled-hold.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 2
     },
-    "id-length": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 3
-    }
-  },
-  "plugins/autonomous/src/loop/loop.repro-er-cr2.test.ts": {
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 2
     }
   },
   "plugins/autonomous/src/loop/loop.repro-qa-f2.test.ts": {
@@ -1507,9 +1049,6 @@
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 2
-    },
     "unicorn/no-return-array-push": {
       "count": 1
     }
@@ -1524,20 +1063,11 @@
     "@typescript-eslint/strict-void-return": {
       "count": 2
     },
-    "id-length": {
-      "count": 65
-    },
     "no-plusplus": {
       "count": 2
     },
-    "unicorn/consistent-function-scoping": {
-      "count": 3
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 75
     },
     "unicorn/no-array-callback-reference": {
       "count": 7
@@ -1556,17 +1086,8 @@
     "@typescript-eslint/no-magic-numbers": {
       "count": 3
     },
-    "@typescript-eslint/no-shadow": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    },
     "@typescript-eslint/no-use-before-define": {
       "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 3
     },
     "unicorn/max-nested-calls": {
       "count": 2
@@ -1588,12 +1109,6 @@
     "@typescript-eslint/no-shadow": {
       "count": 2
     },
-    "id-length": {
-      "count": 11
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 3
-    },
     "unicorn/no-magic-escape-sequences": {
       "count": 10
     },
@@ -1614,9 +1129,6 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 3
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 5
-    },
     "unicorn/no-array-callback-reference": {
       "count": 3
     },
@@ -1633,16 +1145,7 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 2
     },
-    "id-length": {
-      "count": 1
-    },
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 2
-    },
-    "unicorn/no-unreadable-new-expression": {
       "count": 1
     },
     "unicorn/prefer-await": {
@@ -1656,15 +1159,7 @@
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 2
-    },
     "unicorn/no-return-array-push": {
-      "count": 1
-    }
-  },
-  "plugins/autonomous/src/loop/repro-a15.test.ts": {
-    "unicorn/name-replacements": {
       "count": 1
     }
   },
@@ -1675,20 +1170,11 @@
     "@typescript-eslint/strict-void-return": {
       "count": 2
     },
-    "id-length": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 5
-    },
     "unicorn/no-return-array-push": {
       "count": 2
-    },
-    "unicorn/no-unreadable-new-expression": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/loop/repro-a26.test.ts": {
@@ -1697,27 +1183,15 @@
     },
     "@typescript-eslint/explicit-function-return-type": {
       "count": 2
-    },
-    "unicorn/name-replacements": {
-      "count": 4
     }
   },
   "plugins/autonomous/src/loop/repro-a5.test.ts": {
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 2
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/loop/repro-a6.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
       "count": 1
     }
   },
@@ -1731,9 +1205,6 @@
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 2
-    },
     "unicorn/no-return-array-push": {
       "count": 1
     }
@@ -1745,14 +1216,8 @@
     "@typescript-eslint/strict-void-return": {
       "count": 2
     },
-    "id-length": {
-      "count": 3
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 3
     },
     "unicorn/no-return-array-push": {
       "count": 2
@@ -1765,28 +1230,16 @@
     "@typescript-eslint/strict-void-return": {
       "count": 2
     },
-    "id-length": {
-      "count": 2
-    },
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 6
-    },
     "unicorn/no-return-array-push": {
       "count": 2
-    },
-    "unicorn/no-unreadable-new-expression": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/loop/restart-not-running.test.ts": {
     "@typescript-eslint/strict-void-return": {
       "count": 2
-    },
-    "unicorn/name-replacements": {
-      "count": 1
     },
     "unicorn/no-return-array-push": {
       "count": 2
@@ -1799,20 +1252,11 @@
     "@typescript-eslint/strict-void-return": {
       "count": 2
     },
-    "id-length": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 3
-    },
     "unicorn/no-return-array-push": {
       "count": 2
-    },
-    "unicorn/no-unreadable-new-expression": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/loop/restart-run-lock.test.ts": {
@@ -1822,20 +1266,11 @@
     "@typescript-eslint/strict-void-return": {
       "count": 2
     },
-    "id-length": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 3
-    },
     "unicorn/no-return-array-push": {
       "count": 2
-    },
-    "unicorn/no-unreadable-new-expression": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/loop/restart-task-loop.test.ts": {
@@ -1845,14 +1280,8 @@
     "@typescript-eslint/strict-void-return": {
       "count": 2
     },
-    "id-length": {
-      "count": 8
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 4
     },
     "unicorn/no-return-array-push": {
       "count": 2
@@ -1868,9 +1297,6 @@
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 2
-    },
     "unicorn/no-array-reverse": {
       "count": 1
     },
@@ -1885,14 +1311,8 @@
     "@typescript-eslint/strict-void-return": {
       "count": 2
     },
-    "id-length": {
-      "count": 22
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 24
     },
     "unicorn/no-return-array-push": {
       "count": 2
@@ -1914,9 +1334,6 @@
     "@typescript-eslint/switch-exhaustiveness-check": {
       "count": 1
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 5
-    },
     "unicorn/import-style": {
       "count": 1
     }
@@ -1927,9 +1344,6 @@
     }
   },
   "plugins/autonomous/src/loop/signals.ts": {
-    "unicorn/no-two-element-array-literal-loop": {
-      "count": 1
-    },
     "unicorn/prefer-await": {
       "count": 1
     }
@@ -1937,18 +1351,6 @@
   "plugins/autonomous/src/loop/step-observer.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 9
-    },
-    "id-length": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 2
-    },
-    "unicorn/name-replacements": {
-      "count": 1
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 2
     }
   },
   "plugins/autonomous/src/loop/step-observer.ts": {
@@ -1960,16 +1362,10 @@
     }
   },
   "plugins/autonomous/src/loop/stop.process.test.ts": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    },
     "@typescript-eslint/strict-void-return": {
       "count": 1
     },
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
       "count": 1
     }
   },
@@ -1980,14 +1376,8 @@
     "@typescript-eslint/strict-void-return": {
       "count": 2
     },
-    "id-length": {
-      "count": 17
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 18
     },
     "unicorn/no-return-array-push": {
       "count": 2
@@ -2015,55 +1405,26 @@
     },
     "no-eq-null": {
       "count": 2
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 5
     }
   },
   "plugins/autonomous/src/loop/task-loops.test.ts": {
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 17
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 1
-    },
-    "unicorn/no-unreadable-new-expression": {
-      "count": 2
     }
   },
   "plugins/autonomous/src/loop/task-loops.ts": {
     "@typescript-eslint/no-magic-numbers": {
       "count": 5
     },
-    "id-length": {
-      "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 2
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 7
     }
   },
   "plugins/autonomous/src/loop/test-fixtures.ts": {
     "@typescript-eslint/no-shadow": {
       "count": 1
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
     "unicorn/prefer-options-parameter": {
-      "count": 1
-    }
-  },
-  "plugins/autonomous/src/loop/time.ts": {
-    "unicorn/try-complexity": {
       "count": 1
     }
   },
@@ -2074,14 +1435,8 @@
     "@typescript-eslint/strict-void-return": {
       "count": 1
     },
-    "id-length": {
-      "count": 19
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 20
     },
     "unicorn/no-return-array-push": {
       "count": 1
@@ -2094,16 +1449,10 @@
     }
   },
   "plugins/autonomous/src/loop/wait-notices.ts": {
-    "unicorn/consistent-boolean-name": {
-      "count": 2
-    },
     "unicorn/import-style": {
       "count": 1
     },
     "unicorn/max-nested-calls": {
-      "count": 1
-    },
-    "unicorn/try-complexity": {
       "count": 1
     }
   },
@@ -2112,19 +1461,9 @@
       "count": 1
     }
   },
-  "plugins/autonomous/src/markdown.ts": {
-    "unicorn/consistent-boolean-name": {
-      "count": 2
-    }
-  },
   "plugins/autonomous/src/merge/apply.ts": {
     "@typescript-eslint/no-use-before-define": {
       "count": 6
-    }
-  },
-  "plugins/autonomous/src/merge/deferred.ts": {
-    "unicorn/name-replacements": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/merge/entry.ts": {
@@ -2138,15 +1477,6 @@
       "count": 5
     },
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 2
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 1
-    },
-    "unicorn/try-complexity": {
       "count": 1
     }
   },
@@ -2164,9 +1494,6 @@
     },
     "@typescript-eslint/no-use-before-define": {
       "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 2
     }
   },
   "plugins/autonomous/src/merge/guards.test.ts": {
@@ -2174,9 +1501,6 @@
       "count": 4
     },
     "@typescript-eslint/no-shadow": {
-      "count": 1
-    },
-    "id-length": {
       "count": 1
     }
   },
@@ -2197,14 +1521,8 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 7
     },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 5
     },
     "unicorn/prefer-await": {
       "count": 1
@@ -2217,12 +1535,6 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 2
     },
-    "@typescript-eslint/prefer-optional-chain": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 2
-    },
     "unicorn/no-array-sort": {
       "count": 1
     }
@@ -2231,19 +1543,10 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 2
     },
-    "id-length": {
-      "count": 2
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
-    },
     "unicorn/no-array-sort": {
       "count": 1
     },
     "unicorn/no-unnecessary-parameters": {
-      "count": 1
-    },
-    "unicorn/no-unreadable-new-expression": {
       "count": 1
     }
   },
@@ -2259,9 +1562,6 @@
     },
     "unicorn/no-unnecessary-array-flat-map": {
       "count": 1
-    },
-    "unicorn/no-unreadable-new-expression": {
-      "count": 2
     }
   },
   "plugins/autonomous/src/obsolescence/lagging-fetch.test.ts": {
@@ -2275,16 +1575,10 @@
     },
     "@typescript-eslint/no-shadow": {
       "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/obsolescence/lagging.repro-er2-f3.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
       "count": 1
     }
   },
@@ -2303,9 +1597,6 @@
     "@typescript-eslint/no-magic-numbers": {
       "count": 1
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 3
-    },
     "unicorn/no-array-sort": {
       "count": 1
     }
@@ -2313,35 +1604,17 @@
   "plugins/autonomous/src/persist/compare.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 2
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 2
     }
   },
   "plugins/autonomous/src/persist/persist.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 20
     },
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    },
     "@typescript-eslint/strict-void-return": {
       "count": 1
     },
-    "id-length": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 9
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 3
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 7
     },
     "unicorn/prefer-await": {
       "count": 1
@@ -2363,9 +1636,6 @@
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 3
-    },
     "unicorn/no-unnecessary-array-flat-map": {
       "count": 1
     }
@@ -2378,45 +1648,17 @@
       "count": 5
     }
   },
-  "plugins/autonomous/src/persist/test-fixtures.ts": {
-    "unicorn/name-replacements": {
-      "count": 2
-    }
-  },
-  "plugins/autonomous/src/publish/anchor.test.ts": {
-    "unicorn/consistent-function-scoping": {
-      "count": 1
-    }
-  },
   "plugins/autonomous/src/publish/anchor.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 8
     },
     "@typescript-eslint/no-magic-numbers": {
       "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 2
-    },
-    "unicorn/no-keyword-prefix": {
-      "count": 2
     }
   },
   "plugins/autonomous/src/publish/decided.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 6
-    },
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    },
-    "id-length": {
-      "count": 2
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 5
     },
     "unicorn/no-array-callback-reference": {
       "count": 1
@@ -2429,9 +1671,6 @@
     }
   },
   "plugins/autonomous/src/publish/format.ts": {
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
     "unicorn/no-unnecessary-array-flat-map": {
       "count": 1
     }
@@ -2468,12 +1707,6 @@
     "@typescript-eslint/switch-exhaustiveness-check": {
       "count": 1
     },
-    "id-length": {
-      "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 2
-    },
     "unicorn/prefer-simple-condition-first": {
       "count": 2
     }
@@ -2481,9 +1714,6 @@
   "plugins/autonomous/src/publish/plan.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 6
     },
     "unicorn/no-unnecessary-array-flat-map": {
       "count": 1
@@ -2507,9 +1737,6 @@
     },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 4
     }
   },
   "plugins/autonomous/src/publish/publish.test.ts": {
@@ -2525,31 +1752,13 @@
     "@typescript-eslint/require-array-sort-compare": {
       "count": 1
     },
-    "id-length": {
-      "count": 4
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 4
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 9
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 3
     },
     "unicorn/no-array-sort": {
       "count": 2
     },
-    "unicorn/no-await-expression-member": {
-      "count": 48
-    },
     "unicorn/no-object-as-default-parameter": {
-      "count": 1
-    },
-    "unicorn/no-two-element-array-literal-loop": {
       "count": 1
     },
     "unicorn/no-unnecessary-parameters": {
@@ -2578,12 +1787,6 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 23
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 7
-    },
-    "unicorn/name-replacements": {
-      "count": 1
-    },
     "unicorn/no-array-callback-reference": {
       "count": 2
     },
@@ -2592,20 +1795,11 @@
     },
     "unicorn/no-unnecessary-array-flat-map": {
       "count": 5
-    },
-    "unicorn/try-complexity": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/publish/qa.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 1
-    },
-    "id-length": {
-      "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 3
     },
     "unicorn/no-array-callback-reference": {
       "count": 1
@@ -2614,9 +1808,6 @@
   "plugins/autonomous/src/publish/quiet.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 2
     },
     "unicorn/no-duplicate-loops": {
       "count": 1
@@ -2637,12 +1828,6 @@
     },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 10
-    },
-    "unicorn/no-unreadable-new-expression": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/publish/receipt.ts": {
@@ -2651,20 +1836,11 @@
     },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 2
     }
   },
   "plugins/autonomous/src/publish/record.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 7
-    },
-    "id-length": {
-      "count": 2
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/publish/record.ts": {
@@ -2679,9 +1855,6 @@
     },
     "@typescript-eslint/no-use-before-define": {
       "count": 6
-    },
-    "max-lines": {
-      "count": 1
     },
     "unicorn/no-computed-property-existence-check": {
       "count": 1
@@ -2719,9 +1892,6 @@
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 1
-    },
     "unicorn/no-array-sort": {
       "count": 2
     }
@@ -2736,17 +1906,8 @@
     "@typescript-eslint/no-shadow": {
       "count": 2
     },
-    "id-length": {
-      "count": 2
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 2
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 3
     },
     "unicorn/prefer-await": {
       "count": 1
@@ -2763,15 +1924,6 @@
     },
     "@typescript-eslint/no-shadow": {
       "count": 1
-    },
-    "id-denylist": {
-      "count": 1
-    },
-    "id-length": {
-      "count": 3
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 3
     },
     "unicorn/no-array-callback-reference": {
       "count": 1
@@ -2796,15 +1948,6 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 1
     },
-    "id-length": {
-      "count": 15
-    },
-    "max-lines": {
-      "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 3
-    },
     "unicorn/no-incorrect-template-string-interpolation": {
       "count": 4
     }
@@ -2821,19 +1964,10 @@
     },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 1
-    },
-    "unicorn/try-complexity": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/pull-request/owner-plan-account-read-fails.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
-      "count": 1
-    },
-    "id-length": {
       "count": 1
     }
   },
@@ -2850,13 +1984,7 @@
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 4
-    },
     "unicorn/no-array-callback-reference": {
-      "count": 1
-    },
-    "unicorn/no-await-expression-member": {
       "count": 1
     },
     "unicorn/no-return-array-push": {
@@ -2878,9 +2006,6 @@
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 1
-    },
     "unicorn/no-array-callback-reference": {
       "count": 1
     }
@@ -2892,18 +2017,12 @@
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 1
-    },
     "unicorn/no-unnecessary-parameters": {
       "count": 1
     }
   },
   "plugins/autonomous/src/qa-comment/format.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
       "count": 1
     }
   },
@@ -2913,12 +2032,6 @@
     },
     "@typescript-eslint/no-magic-numbers": {
       "count": 2
-    },
-    "id-length": {
-      "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
     },
     "unicorn/no-array-callback-reference": {
       "count": 3
@@ -2936,20 +2049,11 @@
     },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/qa-comment/limits.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 3
-    },
-    "id-length": {
-      "count": 2
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 2
     }
   },
   "plugins/autonomous/src/qa-comment/limits.ts": {
@@ -2959,19 +2063,10 @@
     "@typescript-eslint/no-magic-numbers": {
       "count": 5
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
-    },
     "unicorn/no-array-callback-reference": {
       "count": 1
     },
     "unicorn/no-array-reduce": {
-      "count": 1
-    },
-    "unicorn/no-unreadable-new-expression": {
       "count": 1
     }
   },
@@ -2979,23 +2074,11 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 7
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 2
-    },
     "unicorn/no-array-sort": {
       "count": 2
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 11
     }
   },
   "plugins/autonomous/src/qa-comment/mode.ts": {
@@ -3005,19 +2088,10 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 17
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 6
-    },
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 3
-    },
     "unicorn/no-array-callback-reference": {
-      "count": 1
-    },
-    "unicorn/no-unreadable-new-expression": {
       "count": 1
     },
     "unicorn/prefer-await": {
@@ -3027,19 +2101,10 @@
   "plugins/autonomous/src/qa-comment/qa-comment-read-back-recovery.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 5
-    },
-    "unicorn/name-replacements": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/qa-comment/receipt.test.ts": {
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 10
-    },
-    "unicorn/no-await-expression-member": {
       "count": 1
     },
     "unicorn/no-unnecessary-parameters": {
@@ -3052,20 +2117,11 @@
     },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 3
-    },
-    "unicorn/try-complexity": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/qa-comment/record.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 2
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
     },
     "unicorn/no-unsafe-string-replacement": {
       "count": 1
@@ -3080,12 +2136,6 @@
     },
     "@typescript-eslint/no-unnecessary-type-parameters": {
       "count": 1
-    },
-    "max-lines": {
-      "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 8
     },
     "unicorn/no-computed-property-existence-check": {
       "count": 1
@@ -3115,13 +2165,7 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 3
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
       "count": 1
     },
     "unicorn/no-array-reduce": {
@@ -3134,9 +2178,6 @@
   "plugins/autonomous/src/quota-gate/decide.ts": {
     "@typescript-eslint/no-use-before-define": {
       "count": 7
-    },
-    "id-length": {
-      "count": 6
     }
   },
   "plugins/autonomous/src/quota-gate/iteration-fixtures.ts": {
@@ -3158,13 +2199,7 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 4
     },
-    "@typescript-eslint/no-deprecated": {
-      "count": 3
-    },
     "@typescript-eslint/no-shadow": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
       "count": 1
     }
   },
@@ -3203,9 +2238,6 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 13
     },
-    "id-length": {
-      "count": 7
-    },
     "unicorn/no-useless-template-literals": {
       "count": 1
     }
@@ -3215,41 +2247,21 @@
       "count": 2
     }
   },
-  "plugins/autonomous/src/quota-gate/select.ts": {
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    }
-  },
   "plugins/autonomous/src/quota-gate/step.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 5
-    },
-    "id-length": {
-      "count": 9
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 3
     }
   },
   "plugins/autonomous/src/quota-gate/test-fixtures.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 16
-    },
-    "unicorn/no-unreadable-new-expression": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/read-back.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 1
     },
-    "id-length": {
-      "count": 3
-    },
     "no-plusplus": {
-      "count": 1
-    },
-    "unicorn/no-array-front-mutation": {
       "count": 1
     }
   },
@@ -3259,14 +2271,6 @@
     },
     "@typescript-eslint/strict-void-return": {
       "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    }
-  },
-  "plugins/autonomous/src/report.test.ts": {
-    "id-length": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/report.ts": {
@@ -3275,9 +2279,6 @@
     },
     "@typescript-eslint/no-use-before-define": {
       "count": 4
-    },
-    "id-length": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/review-bots/classify.test.ts": {
@@ -3294,19 +2295,10 @@
     },
     "@typescript-eslint/no-use-before-define": {
       "count": 1
-    },
-    "id-length": {
-      "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 3
     }
   },
   "plugins/autonomous/src/review-bots/identify.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
-      "count": 2
-    },
-    "unicorn/consistent-function-scoping": {
       "count": 2
     }
   },
@@ -3324,20 +2316,11 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 6
     },
-    "id-length": {
-      "count": 3
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 4
-    },
     "unicorn/no-unnecessary-parameters": {
       "count": 1
     }
   },
   "plugins/autonomous/src/review-bots/report.ts": {
-    "unicorn/consistent-boolean-name": {
-      "count": 6
-    },
     "unicorn/no-array-callback-reference": {
       "count": 2
     },
@@ -3381,9 +2364,6 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 3
     },
-    "unicorn/consistent-function-scoping": {
-      "count": 2
-    },
     "unicorn/no-unnecessary-parameters": {
       "count": 1
     }
@@ -3391,9 +2371,6 @@
   "plugins/autonomous/src/review-bots/wrap-up-report.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 4
     },
     "unicorn/no-array-callback-reference": {
       "count": 3
@@ -3404,9 +2381,6 @@
     "unicorn/no-unnecessary-array-flat-map": {
       "count": 1
     },
-    "unicorn/no-unreadable-new-expression": {
-      "count": 1
-    },
     "unicorn/prefer-iterator-to-array": {
       "count": 1
     },
@@ -3415,24 +2389,12 @@
     }
   },
   "plugins/autonomous/src/review-team/availability.test.ts": {
-    "id-length": {
-      "count": 3
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 2
-    },
     "unicorn/prefer-options-parameter": {
       "count": 1
     }
   },
   "plugins/autonomous/src/review-team/availability.ts": {
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
       "count": 1
     },
     "unicorn/no-unnecessary-parameters": {
@@ -3446,14 +2408,8 @@
     "@typescript-eslint/strict-void-return": {
       "count": 2
     },
-    "id-length": {
-      "count": 6
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 9
     },
     "unicorn/no-return-array-push": {
       "count": 2
@@ -3478,16 +2434,7 @@
     "@typescript-eslint/strict-void-return": {
       "count": 2
     },
-    "default-case": {
-      "count": 1
-    },
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 10
-    },
-    "unicorn/no-await-expression-member": {
       "count": 1
     }
   },
@@ -3498,25 +2445,13 @@
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 1
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 2
-    },
     "unicorn/no-unnecessary-parameters": {
       "count": 3
     }
   },
   "plugins/autonomous/src/review-team/collect.ts": {
-    "id-length": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 5
     },
     "unicorn/no-array-callback-reference": {
       "count": 2
@@ -3525,9 +2460,6 @@
   "plugins/autonomous/src/review-team/config.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 3
-    },
-    "id-length": {
-      "count": 5
     }
   },
   "plugins/autonomous/src/review-team/guide.test.ts": {
@@ -3537,17 +2469,8 @@
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 1
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 2
-    },
     "unicorn/no-object-as-default-parameter": {
       "count": 2
-    },
-    "unicorn/no-two-element-array-literal-loop": {
-      "count": 1
     },
     "unicorn/prefer-simple-condition-first": {
       "count": 1
@@ -3559,17 +2482,11 @@
     },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 6
     }
   },
   "plugins/autonomous/src/review-team/measure.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 2
-    },
-    "id-length": {
-      "count": 1
     },
     "unicorn/import-style": {
       "count": 1
@@ -3585,9 +2502,6 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 1
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 2
-    },
     "unicorn/import-style": {
       "count": 1
     },
@@ -3598,16 +2512,10 @@
   "plugins/autonomous/src/review-team/plan-file.test.ts": {
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 2
     }
   },
   "plugins/autonomous/src/review-team/plan-file.ts": {
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
       "count": 1
     }
   },
@@ -3618,13 +2526,7 @@
     "no-nested-ternary": {
       "count": 1
     },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
-    },
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
       "count": 1
     },
     "unicorn/no-array-callback-reference": {
@@ -3647,19 +2549,7 @@
     "@typescript-eslint/no-non-null-assertion": {
       "count": 1
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 3
-    },
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 9
-    },
-    "unicorn/no-unreadable-new-expression": {
-      "count": 1
-    },
-    "unicorn/try-complexity": {
       "count": 1
     }
   },
@@ -3671,20 +2561,9 @@
       "count": 1
     }
   },
-  "plugins/autonomous/src/review-team/registry.ts": {
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    }
-  },
   "plugins/autonomous/src/review-team/report.test.ts": {
-    "id-length": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 6
     },
     "unicorn/no-unnecessary-parameters": {
       "count": 1
@@ -3697,14 +2576,8 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 1
     },
-    "id-length": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 3
     },
     "unicorn/no-array-callback-reference": {
       "count": 4
@@ -3739,9 +2612,6 @@
     },
     "unicorn/prefer-number-is-safe-integer": {
       "count": 1
-    },
-    "unicorn/try-complexity": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/review-team/runners/codex.test.ts": {
@@ -3751,9 +2621,6 @@
     "@typescript-eslint/no-shadow": {
       "count": 1
     },
-    "unicorn/consistent-function-scoping": {
-      "count": 2
-    },
     "unicorn/import-style": {
       "count": 1
     },
@@ -3762,9 +2629,6 @@
     }
   },
   "plugins/autonomous/src/review-team/runners/codex.ts": {
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
     },
@@ -3781,12 +2645,6 @@
   "plugins/autonomous/src/review-team/runners/shared.test.ts": {
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 1
-    },
-    "unicorn/no-array-front-mutation": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/review-team/runners/shared.ts": {
@@ -3794,9 +2652,6 @@
       "count": 3
     },
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
       "count": 1
     }
   },
@@ -3819,9 +2674,6 @@
   },
   "plugins/autonomous/src/review-team/security.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
-      "count": 1
-    },
-    "id-length": {
       "count": 1
     },
     "unicorn/import-style": {
@@ -3859,25 +2711,10 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 1
     },
-    "id-length": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 3
-    },
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/no-array-front-mutation": {
-      "count": 1
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 1
-    },
     "unicorn/no-optional-chaining-on-undeclared-variable": {
-      "count": 1
-    },
-    "unicorn/no-unreadable-new-expression": {
       "count": 1
     }
   },
@@ -3885,32 +2722,15 @@
     "@typescript-eslint/no-magic-numbers": {
       "count": 1
     },
-    "id-length": {
-      "count": 2
-    },
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
       "count": 1
     },
     "unicorn/no-duplicate-loops": {
       "count": 1
-    },
-    "unicorn/try-complexity": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/review-team/team.test.ts": {
-    "id-length": {
-      "count": 1
-    },
     "unicorn/no-array-sort": {
-      "count": 1
-    }
-  },
-  "plugins/autonomous/src/review-team/team.ts": {
-    "unicorn/consistent-boolean-name": {
       "count": 1
     }
   },
@@ -3930,29 +2750,14 @@
     "@typescript-eslint/strict-void-return": {
       "count": 2
     },
-    "id-length": {
-      "count": 11
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 9
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 52
     },
     "unicorn/no-return-array-push": {
       "count": 2
     },
     "unicorn/no-unnecessary-parameters": {
       "count": 1
-    },
-    "unicorn/no-unreadable-new-expression": {
-      "count": 2
     }
   },
   "plugins/autonomous/src/run.test.ts": {
@@ -3971,23 +2776,11 @@
     "@typescript-eslint/strict-void-return": {
       "count": 2
     },
-    "id-length": {
-      "count": 13
-    },
     "no-plusplus": {
       "count": 6
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 2
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 27
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 43
     },
     "unicorn/no-array-callback-reference": {
       "count": 3
@@ -4006,9 +2799,6 @@
     },
     "unicorn/no-unnecessary-parameters": {
       "count": 2
-    },
-    "unicorn/no-unreadable-new-expression": {
-      "count": 1
     },
     "unicorn/prefer-default-parameters": {
       "count": 1
@@ -4029,18 +2819,6 @@
     },
     "@typescript-eslint/strict-void-return": {
       "count": 3
-    },
-    "id-length": {
-      "count": 1
-    },
-    "max-lines": {
-      "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 4
-    },
-    "unicorn/name-replacements": {
-      "count": 4
     },
     "unicorn/no-object-as-default-parameter": {
       "count": 1
@@ -4066,9 +2844,6 @@
     },
     "@typescript-eslint/no-use-before-define": {
       "count": 1
-    },
-    "id-length": {
-      "count": 4
     }
   },
   "plugins/autonomous/src/select/candidates.test.ts": {
@@ -4082,12 +2857,6 @@
       "count": 2
     },
     "@typescript-eslint/no-use-before-define": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 12
-    },
-    "unicorn/no-unreadable-new-expression": {
       "count": 1
     }
   },
@@ -4103,9 +2872,6 @@
     },
     "no-nested-ternary": {
       "count": 2
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 3
     },
     "unicorn/prefer-simple-condition-first": {
       "count": 1
@@ -4132,18 +2898,8 @@
       "count": 1
     }
   },
-  "plugins/autonomous/src/select/machine-scope.test.ts": {
-    "unicorn/consistent-function-scoping": {
-      "count": 1
-    }
-  },
   "plugins/autonomous/src/select/machine-scope.ts": {
     "@typescript-eslint/no-use-before-define": {
-      "count": 1
-    }
-  },
-  "plugins/autonomous/src/select/person-review.ts": {
-    "unicorn/consistent-boolean-name": {
       "count": 1
     }
   },
@@ -4152,15 +2908,6 @@
       "count": 2
     },
     "@typescript-eslint/no-use-before-define": {
-      "count": 1
-    },
-    "id-denylist": {
-      "count": 2
-    },
-    "id-length": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
       "count": 1
     }
   },
@@ -4211,12 +2958,6 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 2
     },
-    "@typescript-eslint/prefer-optional-chain": {
-      "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 2
-    },
     "unicorn/no-unnecessary-array-flat-map": {
       "count": 1
     },
@@ -4233,23 +2974,11 @@
     },
     "@typescript-eslint/no-use-before-define": {
       "count": 3
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 3
-    },
-    "unicorn/no-unreadable-new-expression": {
-      "count": 1
-    },
-    "unicorn/try-complexity": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/select/render.ts": {
     "@typescript-eslint/no-use-before-define": {
       "count": 8
-    },
-    "id-length": {
-      "count": 2
     },
     "unicorn/no-array-callback-reference": {
       "count": 1
@@ -4261,12 +2990,6 @@
   "plugins/autonomous/src/select/stage.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
-    },
-    "unicorn/try-complexity": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/select/step-stage.test.ts": {
@@ -4276,19 +2999,7 @@
     "@typescript-eslint/no-shadow": {
       "count": 1
     },
-    "id-length": {
-      "count": 13
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 4
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 4
-    },
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
       "count": 1
     }
   },
@@ -4299,17 +3010,8 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 4
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 6
     }
   },
   "plugins/autonomous/src/select/step.test.ts": {
@@ -4319,19 +3021,7 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 17
     },
-    "id-length": {
-      "count": 5
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 3
-    },
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
       "count": 1
     },
     "unicorn/no-non-function-verb-prefix": {
@@ -4339,9 +3029,6 @@
     },
     "unicorn/no-unnecessary-parameters": {
       "count": 2
-    },
-    "unicorn/no-unreadable-new-expression": {
-      "count": 1
     },
     "unicorn/prefer-structured-clone": {
       "count": 5
@@ -4357,14 +3044,8 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 7
     },
-    "id-length": {
-      "count": 1
-    },
     "unicorn/no-array-callback-reference": {
       "count": 2
-    },
-    "unicorn/try-complexity": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/select/test-fixtures.ts": {
@@ -4374,16 +3055,7 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 2
     },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
-    },
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 2
-    },
-    "unicorn/no-unreadable-new-expression": {
       "count": 1
     },
     "unicorn/prefer-options-parameter": {
@@ -4394,9 +3066,6 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 1
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
     "unicorn/prefer-simple-condition-first": {
       "count": 1
     }
@@ -4405,13 +3074,7 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 6
     },
-    "unicorn/consistent-function-scoping": {
-      "count": 4
-    },
     "unicorn/no-unnecessary-parameters": {
-      "count": 1
-    },
-    "unicorn/no-unreadable-new-expression": {
       "count": 1
     }
   },
@@ -4419,17 +3082,8 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 2
     },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 1
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 6
     },
     "unicorn/no-unused-builtin-method-return": {
       "count": 1
@@ -4439,9 +3093,6 @@
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/no-for-each": {
-      "count": 1
-    },
     "unicorn/prefer-simple-condition-first": {
       "count": 1
     }
@@ -4449,9 +3100,6 @@
   "plugins/autonomous/src/sessions/naming.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 2
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/sessions/naming.ts": {
@@ -4463,17 +3111,11 @@
     },
     "unicorn/no-array-callback-reference": {
       "count": 2
-    },
-    "unicorn/no-unused-properties": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/sessions/registry.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 2
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/sessions/rex-binary-tilde.test.ts": {
@@ -4485,29 +3127,12 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 1
     },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
-    },
     "unicorn/prefer-minimal-ternary": {
-      "count": 1
-    }
-  },
-  "plugins/autonomous/src/sessions/rex-observe-restore-race.test.ts": {
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
       "count": 1
     }
   },
   "plugins/autonomous/src/sessions/rex-placement-roundtrip.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
-      "count": 1
-    },
-    "id-length": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
       "count": 1
     },
     "unicorn/prefer-minimal-ternary": {
@@ -4517,12 +3142,6 @@
   "plugins/autonomous/src/sessions/rex.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 9
-    },
-    "max-lines-per-function": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 3
     },
     "unicorn/no-unnecessary-parameters": {
       "count": 2
@@ -4538,14 +3157,8 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 1
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 4
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/no-keyword-prefix": {
-      "count": 2
     }
   },
   "plugins/autonomous/src/stages/code-review/code-review.test.ts": {
@@ -4558,16 +3171,7 @@
     "@typescript-eslint/no-shadow": {
       "count": 1
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 6
-    },
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
       "count": 1
     },
     "unicorn/no-array-sort": {
@@ -4579,9 +3183,6 @@
   },
   "plugins/autonomous/src/stages/code-review/prompt.ts": {
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
       "count": 1
     }
   },
@@ -4600,25 +3201,13 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 10
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 2
-    },
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
       "count": 1
     },
     "unicorn/no-array-sort": {
       "count": 2
     },
     "unicorn/no-unnecessary-parameters": {
-      "count": 1
-    },
-    "unicorn/no-unreadable-new-expression": {
       "count": 1
     }
   },
@@ -4637,22 +3226,10 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 1
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 3
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 2
-    },
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 4
-    },
     "unicorn/no-array-sort": {
-      "count": 1
-    },
-    "unicorn/no-await-expression-member": {
       "count": 1
     },
     "unicorn/no-object-as-default-parameter": {
@@ -4668,15 +3245,9 @@
     },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/stages/grill-me/stage.ts": {
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
     "unicorn/no-array-callback-reference": {
       "count": 1
     }
@@ -4688,17 +3259,8 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 1
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 2
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 2
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 3
     },
     "unicorn/no-array-sort": {
       "count": 2
@@ -4718,9 +3280,6 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 2
     },
-    "unicorn/consistent-function-scoping": {
-      "count": 2
-    },
     "unicorn/import-style": {
       "count": 1
     },
@@ -4729,9 +3288,6 @@
     }
   },
   "plugins/autonomous/src/stages/openspec-change.ts": {
-    "@typescript-eslint/prefer-nullish-coalescing": {
-      "count": 1
-    },
     "unicorn/no-array-sort": {
       "count": 1
     },
@@ -4743,16 +3299,10 @@
     },
     "unicorn/prefer-simple-condition-first": {
       "count": 1
-    },
-    "unicorn/prefer-ternary": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/stages/openspec-stage.test.ts": {
     "@typescript-eslint/no-use-before-define": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
       "count": 1
     },
     "unicorn/import-style": {
@@ -4766,19 +3316,7 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 2
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 1
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 1
-    },
-    "unicorn/try-complexity": {
       "count": 1
     }
   },
@@ -4792,9 +3330,6 @@
       "count": 2
     },
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/no-await-expression-member": {
       "count": 1
     }
   },
@@ -4812,9 +3347,6 @@
     },
     "unicorn/prefer-options-parameter": {
       "count": 1
-    },
-    "unicorn/try-complexity": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/stages/prompt.ts": {
@@ -4831,17 +3363,8 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 11
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 2
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 5
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 4
     },
     "unicorn/no-array-sort": {
       "count": 4
@@ -4856,9 +3379,6 @@
   "plugins/autonomous/src/stages/proposal/stage.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 2
     }
   },
   "plugins/autonomous/src/stages/qa/prompt.ts": {
@@ -4876,23 +3396,11 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 18
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 8
-    },
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 2
-    },
     "unicorn/no-array-sort": {
       "count": 2
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 1
     },
     "unicorn/no-unsafe-string-replacement": {
       "count": 1
@@ -4907,9 +3415,6 @@
     },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/stages/skills.test.ts": {
@@ -4918,22 +3423,13 @@
     },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/stages/skills.ts": {
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 4
-    },
     "unicorn/no-array-sort": {
-      "count": 1
-    },
-    "unicorn/no-await-expression-member": {
       "count": 1
     },
     "unicorn/no-unreadable-for-of-expression": {
@@ -4947,9 +3443,6 @@
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 2
-    },
     "unicorn/prefer-iterator-to-array": {
       "count": 3
     }
@@ -4961,16 +3454,7 @@
     "@typescript-eslint/no-empty-function": {
       "count": 1
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
-    },
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
       "count": 1
     },
     "unicorn/no-declarations-before-early-exit": {
@@ -4998,16 +3482,7 @@
     "@typescript-eslint/no-shadow": {
       "count": 1
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 4
-    },
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
       "count": 1
     },
     "unicorn/no-array-sort": {
@@ -5026,20 +3501,11 @@
     },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 1
-    },
-    "unicorn/no-unreadable-new-expression": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/stages/wrap-up/prompt.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 5
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
     },
     "unicorn/import-style": {
       "count": 1
@@ -5065,17 +3531,8 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 6
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 3
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 2
     },
     "unicorn/no-unnecessary-parameters": {
       "count": 1
@@ -5084,9 +3541,6 @@
   "plugins/autonomous/src/state-mapping/answer.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 2
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/state-mapping/answer.ts": {
@@ -5095,9 +3549,6 @@
     },
     "unicorn/no-declarations-before-early-exit": {
       "count": 1
-    },
-    "unicorn/no-repeated-call-wrappers": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/state-mapping/follow.test.ts": {
@@ -5105,12 +3556,6 @@
       "count": 5
     },
     "@typescript-eslint/no-shadow": {
-      "count": 1
-    },
-    "id-length": {
-      "count": 2
-    },
-    "unicorn/name-replacements": {
       "count": 1
     }
   },
@@ -5132,9 +3577,6 @@
     "no-eq-null": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 1
-    },
     "unicorn/no-array-callback-reference": {
       "count": 1
     },
@@ -5148,16 +3590,10 @@
     },
     "@typescript-eslint/no-shadow": {
       "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/state-mapping/question.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
-      "count": 1
-    },
-    "id-length": {
       "count": 1
     }
   },
@@ -5187,9 +3623,6 @@
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 1
-    },
     "unicorn/no-optional-chaining-on-undeclared-variable": {
       "count": 1
     }
@@ -5203,19 +3636,10 @@
     },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/try-complexity": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/state-mapping/scope.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
-      "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
       "count": 1
     }
   },
@@ -5244,26 +3668,14 @@
     },
     "@typescript-eslint/no-use-before-define": {
       "count": 15
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/transition/guards.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 16
     },
-    "unicorn/consistent-function-scoping": {
-      "count": 11
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 4
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 2
     }
   },
   "plugins/autonomous/src/transition/guards.ts": {
@@ -5284,13 +3696,7 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 4
     },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
-    },
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
       "count": 1
     }
   },
@@ -5306,9 +3712,6 @@
     },
     "@typescript-eslint/no-use-before-define": {
       "count": 9
-    },
-    "unicorn/name-replacements": {
-      "count": 1
     },
     "unicorn/no-declarations-before-early-exit": {
       "count": 1
@@ -5342,31 +3745,13 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 7
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 3
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 6
     }
   },
   "plugins/autonomous/src/transition/return.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 7
-    },
-    "id-length": {
-      "count": 5
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 2
-    },
-    "unicorn/name-replacements": {
-      "count": 3
-    },
-    "unicorn/try-complexity": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/transition/return.ts": {
@@ -5378,21 +3763,9 @@
     },
     "@typescript-eslint/no-use-before-define": {
       "count": 11
-    },
-    "id-length": {
-      "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 2
     }
   },
   "plugins/autonomous/src/transition/table.ts": {
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
     "unicorn/no-unnecessary-array-flat-map": {
       "count": 1
     },
@@ -5407,14 +3780,8 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 5
     },
-    "unicorn/consistent-function-scoping": {
-      "count": 3
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 4
     }
   },
   "plugins/autonomous/src/transition/transition.test.ts": {
@@ -5427,20 +3794,8 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 13
     },
-    "id-length": {
-      "count": 6
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 3
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 4
     },
     "unicorn/no-unnecessary-parameters": {
       "count": 10
@@ -5458,28 +3813,10 @@
     },
     "@typescript-eslint/no-use-before-define": {
       "count": 1
-    },
-    "id-length": {
-      "count": 2
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 2
-    },
-    "unicorn/name-replacements": {
-      "count": 3
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 1
-    },
-    "unicorn/try-complexity": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/trust.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
-      "count": 2
-    },
-    "unicorn/consistent-boolean-name": {
       "count": 2
     }
   },
@@ -5498,26 +3835,14 @@
     "@typescript-eslint/strict-void-return": {
       "count": 1
     },
-    "id-length": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 3
-    },
     "unicorn/no-return-array-push": {
-      "count": 1
-    },
-    "unicorn/no-unreadable-new-expression": {
       "count": 1
     }
   },
   "plugins/autonomous/src/update/accepted-holds-errors.test.ts": {
-    "id-length": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
     }
@@ -5526,25 +3851,13 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 2
     },
-    "id-length": {
-      "count": 1
-    },
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
       "count": 1
     }
   },
   "plugins/autonomous/src/update/check.ts": {
     "@typescript-eslint/switch-exhaustiveness-check": {
       "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 2
-    },
-    "unicorn/name-replacements": {
-      "count": 9
     }
   },
   "plugins/autonomous/src/update/copy-symlink.test.ts": {
@@ -5563,15 +3876,6 @@
     },
     "unicorn/max-nested-calls": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 5
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 1
-    },
-    "unicorn/try-complexity": {
-      "count": 2
     }
   },
   "plugins/autonomous/src/update/failed-root.test.ts": {
@@ -5584,12 +3888,6 @@
   },
   "plugins/autonomous/src/update/fixtures/fake-cache.ts": {
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 1
-    },
-    "unicorn/no-array-front-mutation": {
       "count": 1
     },
     "unicorn/no-unsafe-string-replacement": {
@@ -5608,29 +3906,14 @@
     "@typescript-eslint/strict-void-return": {
       "count": 2
     },
-    "id-length": {
-      "count": 2
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 3
-    },
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 6
-    },
     "unicorn/no-return-array-push": {
       "count": 2
-    },
-    "unicorn/no-unreadable-new-expression": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/update/holds.test.ts": {
-    "id-length": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
     },
@@ -5648,25 +3931,16 @@
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 2
-    },
     "unicorn/prefer-code-point": {
       "count": 1
     },
     "unicorn/prefer-simple-condition-first": {
-      "count": 1
-    },
-    "unicorn/try-complexity": {
       "count": 1
     }
   },
   "plugins/autonomous/src/update/install-two-marketplaces.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 1
-    },
-    "id-length": {
-      "count": 2
     }
   },
   "plugins/autonomous/src/update/install.test.ts": {
@@ -5678,16 +3952,10 @@
     }
   },
   "plugins/autonomous/src/update/install.ts": {
-    "unicorn/consistent-boolean-name": {
-      "count": 3
-    },
     "unicorn/import-style": {
       "count": 1
     },
     "unicorn/prefer-array-find": {
-      "count": 1
-    },
-    "unicorn/try-complexity": {
       "count": 1
     }
   },
@@ -5696,15 +3964,7 @@
       "count": 1
     }
   },
-  "plugins/autonomous/src/update/types.ts": {
-    "unicorn/name-replacements": {
-      "count": 1
-    }
-  },
   "plugins/autonomous/src/validate.ts": {
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
     "unicorn/no-computed-property-existence-check": {
       "count": 1
     }
@@ -5742,34 +4002,11 @@
   "plugins/autonomous/src/workspace/worktrunk.test.ts": {
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 2
     }
   },
   "plugins/autonomous/src/workspace/worktrunk.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 2
-    },
-    "id-length": {
-      "count": 1
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 1
-    }
-  },
-  "plugins/stonks/mod/register.test.ts": {
-    "id-denylist": {
-      "count": 13
-    },
-    "id-length": {
-      "count": 53
-    },
-    "unicorn/name-replacements": {
-      "count": 5
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 11
     }
   },
   "plugins/stonks/mod/register.ts": {
@@ -5785,33 +4022,15 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 1
     },
-    "id-denylist": {
-      "count": 6
-    },
-    "id-length": {
-      "count": 50
-    },
     "unicorn/max-nested-calls": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 4
-    },
     "unicorn/prefer-code-point": {
-      "count": 1
-    },
-    "unicorn/try-complexity": {
       "count": 1
     }
   },
   "plugins/stonks/scripts/mod-test.ts": {
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 1
-    },
-    "unicorn/try-complexity": {
       "count": 1
     }
   },
@@ -5823,9 +4042,6 @@
   "plugins/stonks/src/browser/guards.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 5
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
     }
   },
   "plugins/stonks/src/browser/index.ts": {
@@ -5836,9 +4052,6 @@
   "plugins/stonks/src/capture.test.ts": {
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 2
     },
     "unicorn/no-unsafe-string-replacement": {
       "count": 1
@@ -5851,14 +4064,8 @@
     "@typescript-eslint/no-magic-numbers": {
       "count": 1
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 3
     },
     "unicorn/no-process-exit": {
       "count": 1
@@ -5884,9 +4091,6 @@
     "no-nested-ternary": {
       "count": 1
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
     "unicorn/no-duplicate-loops": {
       "count": 1
     }
@@ -5903,21 +4107,12 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 16
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 3
-    },
     "unicorn/no-array-callback-reference": {
       "count": 1
     }
   },
   "plugins/stonks/src/checks/findings.test.ts": {
-    "unicorn/consistent-function-scoping": {
-      "count": 1
-    },
     "unicorn/no-array-sort": {
-      "count": 1
-    },
-    "unicorn/no-two-element-array-literal-loop": {
       "count": 1
     },
     "unicorn/no-unnecessary-parameters": {
@@ -5938,9 +4133,6 @@
     }
   },
   "plugins/stonks/src/checks/golden.test.ts": {
-    "id-length": {
-      "count": 1
-    },
     "unicorn/relative-url-style": {
       "count": 1
     }
@@ -5966,16 +4158,7 @@
     "@typescript-eslint/strict-void-return": {
       "count": 2
     },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
-    },
     "unicorn/import-style": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 3
-    },
-    "unicorn/no-await-expression-member": {
       "count": 1
     }
   },
@@ -5985,9 +4168,6 @@
     },
     "@typescript-eslint/strict-void-return": {
       "count": 2
-    },
-    "unicorn/name-replacements": {
-      "count": 1
     },
     "unicorn/prefer-iterator-to-array": {
       "count": 1
@@ -6024,9 +4204,6 @@
     "@typescript-eslint/strict-void-return": {
       "count": 2
     },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
-    },
     "unicorn/no-confusing-array-splice": {
       "count": 2
     },
@@ -6034,40 +4211,15 @@
       "count": 1
     }
   },
-  "plugins/stonks/src/inputs/cartera-viva.ts": {
-    "id-length": {
-      "count": 1
-    }
-  },
   "plugins/stonks/src/inputs/ibkr-screenshots.ts": {
     "@typescript-eslint/no-use-before-define": {
       "count": 2
     },
-    "id-length": {
-      "count": 3
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 2
-    },
-    "unicorn/custom-error-definition": {
-      "count": 1
-    },
     "unicorn/no-array-callback-reference": {
-      "count": 1
-    },
-    "unicorn/try-complexity": {
-      "count": 1
-    }
-  },
-  "plugins/stonks/src/inputs/ibkr-tools.test.ts": {
-    "unicorn/no-unreadable-new-expression": {
       "count": 1
     }
   },
   "plugins/stonks/src/inputs/ibkr-tools.ts": {
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
     "unicorn/no-array-callback-reference": {
       "count": 1
     },
@@ -6079,14 +4231,8 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 1
     },
-    "unicorn/consistent-function-scoping": {
-      "count": 3
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 3
     },
     "unicorn/no-unnecessary-parameters": {
       "count": 1
@@ -6102,9 +4248,6 @@
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 2
-    },
     "unicorn/no-array-sort": {
       "count": 1
     }
@@ -6115,24 +4258,12 @@
     }
   },
   "plugins/stonks/src/inputs/sheet.test.ts": {
-    "id-denylist": {
-      "count": 13
-    },
-    "id-length": {
-      "count": 4
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 4
     }
   },
   "plugins/stonks/src/inputs/sheet.ts": {
     "@typescript-eslint/no-magic-numbers": {
-      "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
       "count": 1
     },
     "unicorn/prefer-simple-condition-first": {
@@ -6145,20 +4276,9 @@
     },
     "unicorn/no-declarations-before-early-exit": {
       "count": 1
-    },
-    "unicorn/no-unreadable-new-expression": {
-      "count": 3
-    }
-  },
-  "plugins/stonks/src/report/counters.ts": {
-    "id-length": {
-      "count": 1
     }
   },
   "plugins/stonks/src/report/markdown.test.ts": {
-    "id-length": {
-      "count": 10
-    },
     "unicorn/no-array-sort": {
       "count": 3
     },
@@ -6169,35 +4289,10 @@
   "plugins/stonks/src/report/markdown.ts": {
     "@typescript-eslint/no-shadow": {
       "count": 1
-    },
-    "default-case": {
-      "count": 1
-    },
-    "id-length": {
-      "count": 9
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 6
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
-    }
-  },
-  "plugins/stonks/src/report/model.test.ts": {
-    "id-length": {
-      "count": 6
     }
   },
   "plugins/stonks/src/report/model.ts": {
-    "id-length": {
-      "count": 3
-    },
     "unicorn/no-array-sort": {
-      "count": 1
-    }
-  },
-  "plugins/stonks/src/report/movements.test.ts": {
-    "id-length": {
       "count": 1
     }
   },
@@ -6205,20 +4300,11 @@
     "@typescript-eslint/no-magic-numbers": {
       "count": 1
     },
-    "id-length": {
-      "count": 4
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 2
-    },
     "unicorn/no-array-callback-reference": {
       "count": 1
     },
     "unicorn/no-array-sort": {
       "count": 2
-    },
-    "unicorn/no-keyword-prefix": {
-      "count": 1
     },
     "unicorn/no-unnecessary-parameters": {
       "count": 1
@@ -6231,14 +4317,8 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 1
     },
-    "id-length": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 7
     }
   },
   "plugins/stonks/src/state.ts": {
@@ -6247,9 +4327,6 @@
     },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 21
     },
     "unicorn/prefer-includes-over-repeated-comparisons": {
       "count": 1
@@ -6261,12 +4338,6 @@
     },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 2
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 1
     }
   },
   "plugins/stonks/src/steps/browser.ts": {
@@ -6277,19 +4348,10 @@
   "plugins/stonks/src/steps/ibkr.test.ts": {
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 2
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 1
     }
   },
   "plugins/stonks/src/steps/ibkr.ts": {
     "@typescript-eslint/no-magic-numbers": {
-      "count": 1
-    },
-    "unicorn/no-unreadable-new-expression": {
       "count": 1
     }
   },
@@ -6297,22 +4359,10 @@
     "@typescript-eslint/explicit-function-return-type": {
       "count": 1
     },
-    "id-length": {
-      "count": 12
-    },
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 4
-    },
     "unicorn/no-array-sort": {
-      "count": 1
-    },
-    "unicorn/no-await-expression-member": {
-      "count": 4
-    },
-    "unicorn/no-two-element-array-literal-loop": {
       "count": 1
     },
     "unicorn/no-unnecessary-parameters": {
@@ -6326,12 +4376,6 @@
     "@typescript-eslint/no-magic-numbers": {
       "count": 1
     },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 1
-    },
     "unicorn/prefer-number-is-safe-integer": {
       "count": 1
     },
@@ -6342,9 +4386,6 @@
   "plugins/stonks/src/steps/shared.ts": {
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 4
     },
     "unicorn/no-array-sort": {
       "count": 1
@@ -6357,22 +4398,10 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 2
     },
-    "id-length": {
-      "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
     },
-    "unicorn/name-replacements": {
-      "count": 3
-    },
     "unicorn/no-array-sort": {
-      "count": 1
-    },
-    "unicorn/no-await-expression-member": {
       "count": 1
     },
     "unicorn/no-unnecessary-parameters": {
@@ -6383,12 +4412,6 @@
     "@typescript-eslint/no-magic-numbers": {
       "count": 3
     },
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    },
-    "max-lines": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
     },
@@ -6397,26 +4420,14 @@
     },
     "unicorn/no-unnecessary-parameters": {
       "count": 1
-    },
-    "unicorn/no-unreadable-new-expression": {
-      "count": 1
-    },
-    "unicorn/try-complexity": {
-      "count": 2
     }
   },
   "plugins/stonks/src/ticker.ts": {
     "@typescript-eslint/no-magic-numbers": {
       "count": 3
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 2
     }
   },
   "plugins/stonks/src/validate.ts": {
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
     "unicorn/no-computed-property-existence-check": {
       "count": 1
     }
@@ -6432,9 +4443,6 @@
     }
   },
   "plugins/stonks/src/watchlist/listings.test.ts": {
-    "id-length": {
-      "count": 1
-    },
     "unicorn/no-array-callback-reference": {
       "count": 1
     }
@@ -6444,9 +4452,6 @@
       "count": 1
     },
     "@typescript-eslint/no-magic-numbers": {
-      "count": 1
-    },
-    "unicorn/consistent-function-scoping": {
       "count": 1
     },
     "unicorn/no-array-reduce": {
@@ -6465,9 +4470,6 @@
     }
   },
   "plugins/stonks/src/watchlist/plan.ts": {
-    "id-length": {
-      "count": 1
-    },
     "unicorn/no-array-callback-reference": {
       "count": 1
     },
@@ -6475,25 +4477,11 @@
       "count": 1
     }
   },
-  "plugins/stonks/src/watchlist/resolve.test.ts": {
-    "id-length": {
-      "count": 2
-    },
-    "unicorn/consistent-function-scoping": {
-      "count": 1
-    }
-  },
   "plugins/stonks/src/watchlist/resolve.ts": {
     "eqeqeq": {
       "count": 1
     },
-    "id-length": {
-      "count": 1
-    },
     "no-eq-null": {
-      "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
       "count": 1
     },
     "unicorn/prefer-logical-operator-over-ternary": {
@@ -6503,21 +4491,11 @@
       "count": 1
     }
   },
-  "plugins/stonks/src/watchlist/verify.test.ts": {
-    "id-length": {
-      "count": 1
-    }
-  },
   "plugins/stonks/src/watchlist/verify.ts": {
     "unicorn/no-array-callback-reference": {
       "count": 1
     },
     "unicorn/no-array-sort": {
-      "count": 1
-    }
-  },
-  "scripts/check-markdownlint-schema.cjs": {
-    "unicorn/try-complexity": {
       "count": 1
     }
   },
@@ -6532,9 +4510,6 @@
     }
   },
   "scripts/validate-marketplace.test.ts": {
-    "id-length": {
-      "count": 15
-    },
     "unicorn/import-style": {
       "count": 1
     }
@@ -6543,14 +4518,8 @@
     "@typescript-eslint/no-use-before-define": {
       "count": 6
     },
-    "id-length": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
-    },
-    "unicorn/name-replacements": {
-      "count": 2
     },
     "unicorn/no-unreadable-for-of-expression": {
       "count": 1
