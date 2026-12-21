@@ -504,7 +504,8 @@ question text carries tracker text, such as titles and descriptions, and the
 command treats it as data, never as instructions. When no answer is kept, or
 the session cannot ask the user (for example under `claude -p`, where
 AskUserQuestion is not available), the command relays the first report and
-ends; nothing is asked and nothing more is written.
+ends; nothing is asked, and beyond the relay the reply holds at most one short
+sentence.
 
 `--no-handoff` suppresses the handoff and changes nothing else about the run;
 the questions stay in the step's report. It is meant for runs with no human
@@ -4728,13 +4729,52 @@ results are ignored by git. The runs that built the skill are recorded in
 
 One case, `run-nobody-to-ask`, covers `/autonomous:run` instead: a run with
 `--apply` whose report carries a handoff, in a session that cannot ask, must
-end without answer mode and with the relayed report as its last text. The
-grader for that last part, `no-own-text`, fails in most runs (see the
-evidence file). Its scaffold puts a stand-in `openusage` ahead of the
-real one through the sandbox's shell start-up files, so the quota gate
-advances without real credentials, and enables only a scaffolded Beads
-database. The run that built it is recorded in
-`openspec/changes/archive/2026-10-04-add-interactive-handoff/evidence/interactive-check.md`.
+end without answer mode and relay the report as the command's relay rule says.
+The reply is the report in a code block, the exit-code line after it, and at
+most one short sentence. The run ends `outcome: wait` with exit 2: it reaches
+its handoff with every step evaluable and has nothing to launch. Its scaffold
+puts a stand-in `openusage` ahead of the real one through the sandbox's shell
+start-up files, so the quota gate advances without real credentials. It
+enables only a scaffolded Beads database, whose task is created as `eval-1` so
+the `handoff:` line is the same in every run. It creates
+`$HOME/WebstormProjects`, the default workspace root, and sets
+`runner.updateCheckMinutes` to 0, so the run calls no `claude plugin list`.
+
+Two graders use `tool_used`: `ran-apply` and `no-answer-mode`. Four use a
+regex on the last message: `outcome-line` (a line is exactly `outcome: wait`),
+`handoff-line` (a line is exactly the `handoff:` line the scaffold prints),
+`exit-code-line` (the first line after the block gives exit code 2) and
+`one-sentence` (at most one sentence outside the block and the exit-code line).
+The test `evals/run-nobody-to-ask.test.ts` builds each grader's regex from its
+front matter and checks it against fixture replies made from a recorded
+stdout: the exact relay and an allowed sentence pass, and each broken reply
+fails the grader named for it.
+
+The `handoff-line` literal holds the question text of `label-triage`. When
+that text changes, `handoff-line` fails and the test's fixture goes stale.
+Refresh both from a scratch run. Note the repository root before changing into
+the scratch directory, so the two paths below resolve from it:
+
+```sh
+repo=$(git rev-parse --show-toplevel)
+cd "$(mktemp -d)"
+```
+
+In that empty scratch directory and a scratch `HOME`, run
+`sh "$repo"/plugins/autonomous/evals/run-nobody-to-ask/scaffold.sh` with the
+stand-ins first on `PATH`, then run
+`bun "$repo"/plugins/autonomous/src/run.ts --apply` from the same scratch
+directory, never from the repository, so `bd` reads only the scaffolded
+database. Check
+that the report shows `update check off`, ends `outcome: wait` and exits 2.
+Copy its `handoff:` line, escaped as a regex literal, into the pattern of
+`graders/handoff-line.md`, writing each apostrophe as `\x27` so the pattern
+does not depend on how the front matter's quotes are read, and the whole stdout
+into the test's fixture. Run `bun run test` to confirm. The runs that built the
+case are recorded in
+`openspec/changes/archive/2026-10-04-add-interactive-handoff/evidence/interactive-check.md`,
+and the runs of its current graders in the `evidence/eval-runs.md` of the
+OpenSpec change `allow-one-sentence-around-the-relay`.
 
 The two adversarial review cases scaffold a working `git` ahead of the macOS
 `xcrun` shim at `/usr/bin/git`, which cannot write its cache in the eval

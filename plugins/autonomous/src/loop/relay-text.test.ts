@@ -115,10 +115,60 @@ describe("The last message of run.md after the triage push", () => {
         expect(text).toContain(
             "Then end the command with one last message, written after its last tool call. It relays every output of this command's three runs, in the order they ran: step 1's report, answer mode's output and the triage push's output, each verbatim in its own code block followed by its exit code, whether or not an earlier message showed it.",
         );
-        expect(text).toContain("Write nothing else in that message, and nothing after it.");
+        expect(text).toContain(
+            "When the push reached the timeout, its one line stands in place of its code block. Outside the code blocks and their exit codes, that message holds at most one short sentence, as in step 2, and nothing comes after it.",
+        );
+    });
+
+    it("allows one short sentence outside the relayed outputs, as in step 2", () => {
+        expect(text).toContain(
+            "stands in place of its code block. Outside the code blocks and their exit codes, that message holds at most one short sentence, as in step 2,",
+        );
+        expect(text).not.toContain("Write nothing else in that message");
     });
 
     it("no longer ends with the push's output alone", () => {
         expect(text).not.toContain("end the command, writing nothing after it.");
+    });
+});
+
+// With nobody to ask, the agent wrapped the relay of /autonomous:run in a second sentence: why
+// no question was asked and what that left undone, such as nothing answered or nothing pushed to
+// Beads, written as an introduction or on the exit-code line. The one sentence of step 2 is the
+// only place for an explanation, and the steps that did not run are not reported. The block keeps
+// the output's lines: a relay dropped two of them, and another added a blank line.
+describe("The one sentence of run.md when no question is asked", () => {
+    const text = commandText("run.md");
+
+    it("keeps every explanation in the one sentence, off the exit-code line", () => {
+        expect(text).toContain(
+            'such as "AskUserQuestion is not available, so no question was asked." That sentence is the only place for an explanation. The exit-code line holds the exit code and its meaning, and no sentence; a line that introduces the block is the one sentence.',
+        );
+    });
+
+    it("keeps the block to the output's lines, never dropping or adding one", () => {
+        expect(text).toContain(
+            "or put a placeholder such as `[...]` in its place. The block holds the output's lines and no other: never drop a line or add one, a blank line included.",
+        );
+    });
+
+    it("does not report the steps that did not run", () => {
+        expect(text).toContain(
+            "Why no question was asked goes in that sentence or nowhere. Your own text says nothing of the steps that did not run or what they left undone, how many tasks were left, or which answer was not passed on; the report itself is still relayed in full.",
+        );
+        expect(text).not.toContain("Do not explain at length why no question was asked");
+        expect(text).toContain(
+            "7. After step 6, when step 1's report was a run's or a `--triage-questions` report, run this, once,",
+        );
+    });
+});
+
+// The dry iteration of /autonomous:loop relays its report under the same rule as step 2 of
+// run.md: the one sentence is the only place for an explanation, never the exit-code line.
+describe("The one sentence of loop.md without --apply", () => {
+    it("keeps every explanation in the one sentence, off the exit-code line", () => {
+        expect(commandText("loop.md")).toContain(
+            "write at most one short sentence, which neither restates nor contradicts the report. That sentence is the only place for an explanation. The exit-code line holds the exit code and its meaning, and no sentence; a line that introduces the block is the one sentence.",
+        );
     });
 });

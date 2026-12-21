@@ -127,7 +127,9 @@ task that is complete.
    its exit code: 0 advance, 2 wait, 3 not evaluable, 1 usage or runner error.
    Verbatim means every line in full, however long, the `handoff:` and
    `mapping questions:` lines with all their JSON included: never shorten,
-   elide or summarise a line, or put a placeholder such as `[...]` in its place.
+   elide, retype or summarise a line, or put a placeholder such as `[...]` in its place.
+   The block holds the output's lines and no other: never drop a line or add
+   one, a blank line included.
    A `skipped:` line, which says why a source's questions were left out, is
    relayed like any other line.
    With `--transition`, 0 means a handoff was emitted or an `AFK` task was
@@ -189,7 +191,14 @@ task that is complete.
    not: the attempt is unknown, not open or not a `grill-me` attempt, its task
    does not carry `grill-me`, the attempt already recorded the other outcome, a
    command or read-back failed (a Linear team with no canceled state included),
-   or the configuration could not be loaded. Write nothing else around it.
+   or the configuration could not be loaded. Outside the block and the
+   exit-code line, write at most one short sentence, before the block or after
+   the exit-code line, that neither restates nor contradicts the report, such
+   as "AskUserQuestion is not available, so no question was asked." That
+   sentence is the only place for an explanation. The exit-code line holds the
+   exit code and its meaning, and no sentence; a line that introduces the block
+   is the one sentence. Two sentences are not allowed, and a sentence followed
+   by a label such as `Full report:` is two sentences.
 
 3. Find the handoff. With `--json`, it is the `handoff` field of the JSON
    document on stdout. Without `--json`, it is the last line of stdout when
@@ -241,12 +250,14 @@ task that is complete.
     applied or skipped, 3 an answer rejected or failed (such as a `verify`,
     `code-review`, `qa`, `external-review` or `wrap-up` approval the guards, the publish
     receipt or the QA comment receipt refuse because the work is unfinished, or a `merge@<head commit>` whose guards, head commit or merge failed) or the
-    configuration could not be loaded, 1 usage or runner error.
+    configuration could not be loaded, 1 usage or runner error. Outside them,
+    write at most one short sentence, as in step 2. Then, when step 7 does not
+    run, end the command.
 
-7. When step 1's report was a run's or a `--triage-questions` report, run this,
-   once, with the Bash tool's `timeout` set to `600000` and never in the
-   background. It publishes the answers the phase saved to Beads, and does
-   nothing when none was saved:
+7. After step 6, when step 1's report was a run's or a `--triage-questions`
+   report, run this, once, with the Bash tool's `timeout` set to `600000` and
+   never in the background. It publishes the answers the phase saved to
+   Beads, and does nothing when none was saved:
 
     ```bash
     bun "${CLAUDE_PLUGIN_ROOT}/src/run.ts" --apply --triage-push
@@ -267,8 +278,9 @@ task that is complete.
     they ran: step 1's report, answer mode's output and the triage push's
     output, each verbatim in its own code block followed by its exit code,
     whether or not an earlier message showed it. When the push reached the
-    timeout, its one line stands in place of its code block. Write nothing
-    else in that message, and nothing after it.
+    timeout, its one line stands in place of its code block. Outside the code
+    blocks and their exit codes, that message holds at most one short sentence,
+    as in step 2, and nothing comes after it.
 
 ## The mapping round
 
@@ -279,7 +291,7 @@ below). With `--json` they are the report's `mappingQuestions` field. Without
 `mapping questions:` and a space; the rest of the line is the questions as
 JSON. They have the shape of a handoff's questions. When the report carries
 none, or AskUserQuestion is not available, end the command after relaying the
-report in full, its `mapping questions:` line included.
+report as step 2 says, its `mapping questions:` line included.
 
 Each scope question proposes a mapping and lists every state and stage. Its
 options are `Use this mapping`, `Customize`, `Leave unchanged` and `Later`;
@@ -305,7 +317,8 @@ text typed through "Other" edits the proposal.
     it, and nothing else. Relay the script's stdout and stderr verbatim, in a
     code block, followed by its exit code: 0 every answer saved or led to
     follow-up questions, 3 an answer rejected or failed, or the configuration
-    could not be loaded, 1 usage or runner error.
+    could not be loaded, 1 usage or runner error. Outside them, write at most
+    one short sentence, as in step 2 of Steps.
 
 4. When this report carries `mappingQuestions`, an answer was `customize`, and
    the questions are the nine stage questions of each such scope. Call
@@ -320,8 +333,11 @@ text typed through "Other" edits the proposal.
 ## Rules
 
 - Do not summarise, reinterpret, recompute or second-guess the report. Add no
-  text of your own before or after a relayed output: not why no question was
-  asked, not how many tasks were left, not which answer was not passed on.
+  text of your own beyond what step 2 allows: one short sentence, which
+  neither restates nor contradicts the report. Why no question was asked goes
+  in that sentence or nowhere. Your own text says nothing of the steps that did
+  not run or what they left undone, how many tasks were left, or which answer
+  was not passed on; the report itself is still relayed in full.
 - Do not retry with different arguments; the answer invocation of step 6 and the triage push of step 7
   are not retries. If the gate is `not-evaluable` because of the login or its match to
   an OpenUsage account, show the reason and stop. The run evaluates the account
@@ -347,6 +363,6 @@ text typed through "Other" edits the proposal.
   AskUserQuestion is not available, take no further action: show the report and
   end the command. Otherwise, for a handoff, run steps 4 to 7 once; when step 5
   keeps no answer, end after relaying the first report. For mapping questions,
-  follow The mapping round. Ending means writing nothing more, for a user who
+  follow The mapping round. Ending means writing nothing more than step 2 allows, for a user who
   typed the command; a session that ran it as a step of a stage ends the command,
   not its turn.
