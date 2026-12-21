@@ -58,7 +58,7 @@ export interface AttemptSession {
     id: string | null; // null until the creation command's output was parsed
     group: string;
     title: string;
-    titleSource: "llm" | "fallback";
+    titleSource: "llm" | "llm-retry" | "fallback";
     tool: SessionTool;
     agentSessionId: string | null; // saved before the session is removed
 }

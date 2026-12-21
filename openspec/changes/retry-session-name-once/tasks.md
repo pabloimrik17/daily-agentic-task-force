@@ -7,8 +7,8 @@
 
 ## 2. The source through the launch
 
-- [ ] 2.1 Test first (`plugins/autonomous/src/attempts/launch.test.ts`, design D4): the dry run says the name came on the second try, the launch report's JSON and text show `llm-retry`, the record saves `titleSource: "llm-retry"`, the step's tier is `llm`, and a record saved with `llm` or `fallback` still loads.
-- [ ] 2.2 Widen the source type in `launch.ts`, `record.ts` and the `state.ts` check, give the tier `llm` for `llm-retry` and add the dry-run wording (design D4). Verify with `bun run test` and `bun run typecheck`.
+- [x] 2.1 Test first (`plugins/autonomous/src/attempts/launch.test.ts`, design D4): the dry run says the name came on the second try, the launch report's JSON and text show `llm-retry`, the record saves `titleSource: "llm-retry"`, the step's tier is `llm`, and a record saved with `llm` or `fallback` still loads.
+- [x] 2.2 Widen the source type in `launch.ts`, `record.ts` and the `state.ts` check, give the tier `llm` for `llm-retry` and add the dry-run wording (design D4). Verify with `bun run test` and `bun run typecheck`.
 
 ## 3. Integration
 

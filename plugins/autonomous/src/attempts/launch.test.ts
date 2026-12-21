@@ -1062,6 +1062,37 @@ describe("launch: session title and group", () => {
         expect(renderLaunch(result)).toContain("title       auto 🧪 Stage manager (DOT-109) (llm)");
     });
 
+    it("titles with llm-retry when the second answer is the valid one, at the llm tier", async () => {
+        const answers = ["One two three four five", "Stage manager"];
+        const naming: Exec = (args, input) => answering(answers.shift()!)(args, input);
+        const { ctx } = setup({ naming });
+
+        const result = await launchStep.run(ctx);
+
+        expect(result).toMatchObject({
+            tier: "llm",
+            data: {
+                title: {
+                    value: "auto 🧪 Stage manager (DOT-109)",
+                    source: "llm-retry",
+                    error: null,
+                },
+            },
+        });
+        expect((await readAttempt()).session?.titleSource).toBe("llm-retry");
+        expect(renderLaunch(result)).toContain("(llm-retry)");
+    });
+
+    it("says in a dry run that the name came on the second try", async () => {
+        const answers = ["One two three four five", "Stage manager"];
+        const naming: Exec = (args, input) => answering(answers.shift()!)(args, input);
+        const { ctx } = setup({ naming, args: { apply: false } });
+
+        expect((await launchStep.run(ctx)).reasons[1]).toBe(
+            "name inferred by the LLM on the second try",
+        );
+    });
+
     it("falls back to the title's words when the inference times out, at the code tier", async () => {
         const { ctx } = setup({ naming: timingOut });
 
