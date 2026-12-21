@@ -34,6 +34,7 @@ import type { PullRequest, PullRequests } from "../../pull-request/port.ts";
 import { limits } from "../../quota-gate/test-fixtures.ts";
 import type { RunContext } from "../../runner.ts";
 import { fakeReader, selectContext, workTask } from "../../select/test-fixtures.ts";
+import { ADVICE_EFFORTS, ADVICE_MODELS } from "../../sessions/advice.ts";
 import type { SessionSpec } from "../../sessions/manager.ts";
 import { SKILLS_PLUGIN } from "../grill-me/prompt.ts";
 import type { StageEnv, StagePrerequisites, StagePromptInput } from "../stage.ts";
@@ -288,10 +289,12 @@ interface PromptOptions {
     attempt?: number;
     apply?: string;
     context?: TaskContext;
+    teammates?: string; // the context's `teammates` value, as the prerequisites wrote it
 }
 
 function promptInput(options: PromptOptions = {}): StagePromptInput {
     const { autonomy = "AFK", attempt = 1, apply = APPLY_SKILL, context = NO_CONTEXT } = options;
+    const { teammates } = options;
     const id: AttemptId = `linear:DOT-121:implement:${attempt}`;
     return {
         attempt: record(id, attempt),
@@ -304,6 +307,7 @@ function promptInput(options: PromptOptions = {}): StagePromptInput {
             [UPDATE_WORKFLOW_KEY]: UPDATE_SKILL,
             [CHANGE_KEY]: CHANGE,
             [PULL_REQUEST_KEY]: JSON.stringify(PULL_REQUEST),
+            ...(teammates === undefined ? {} : { [TEAMMATES_CONTEXT_KEY]: teammates }),
         },
     };
 }
@@ -575,6 +579,17 @@ describe("Implementation prerequisites", () => {
     });
 });
 
+// The prompt of an AFK attempt whose prerequisites ran against `setup`, with the Codex reads made.
+async function promptAfter(setup: TeammatesSetup, autonomy: "AFK" | "HITL" = "AFK") {
+    const codexCalls: string[] = [];
+    const { ready } = await prerequisites({
+        env: { teammates: teammatesEnv(setup, codexCalls) },
+    });
+    expect(ready.ok, reasonOf(ready)).toBe(true);
+    const teammates = contextOf(ready)[TEAMMATES_CONTEXT_KEY];
+    return { text: prompt({ autonomy, teammates }), codexCalls };
+}
+
 describe("The OpenSpec workflows the stage needs", () => {
     it("Repository on OpenSpec 2: finds both workflows as skills, and the prompt names the skills", async () => {
         const { ready, repository } = await prerequisites({
@@ -812,6 +827,136 @@ describe("Orchestration is stated as intent", () => {
             expect(text).not.toMatch(/codex/i);
         },
     );
+});
+
+const FALLBACK_ROW = (model: string) => `| Claude | \`${model}\` | ${ADVICE_EFFORTS.join(", ")} |`;
+
+describe("Orchestration with the model catalogue", () => {
+    it("Codex offered: lists the Codex rows with their efforts and the sandbox rules", async () => {
+        const { text } = await promptAfter(codexSetup());
+        const orchestration = section(text, "Orchestration");
+
+        expect(orchestration).toContain(
+            "A teammate is either a Claude agent you start from this session or a headless Codex process.",
+        );
+        expect(orchestration).toContain("| Codex | `gpt-a` | low, high |");
+        expect(orchestration).toContain("| Codex | `gpt-b` | low, high |");
+        expect(orchestration).toContain("`codex exec`");
+        expect(orchestration).toContain("`workspace-write` sandbox");
+        expect(orchestration).toContain("codex exec --help");
+        expect(orchestration).toContain("writes its report to a file its brief names");
+        expect(orchestration).toContain("has no network and is limited to the workspace");
+        expect(orchestration).toContain("work that needs network stays with you");
+        expect(orchestration).toContain("A Codex teammate never commits.");
+        expect(orchestration).toContain(
+            "If a Codex teammate fails on quota or a rate limit, stop using Codex for the rest of the session and give that block to a Claude teammate.",
+        );
+        expect(section(text, "Commits")).toContain(
+            "Only you commit, never a teammate: a teammate changes files and never stages, commits or pushes.",
+        );
+    });
+
+    it("Codex not offered: no Codex text, and the Claude rows are still listed", async () => {
+        const { text } = await promptAfter(codexSetup({ executables: [] }));
+        const orchestration = section(text, "Orchestration");
+
+        expect(orchestration).toContain(
+            "Every teammate is a Claude agent you start from this session.",
+        );
+        expect(orchestration).toContain("A teammate accepts these models and efforts:");
+        for (const model of ADVICE_MODELS) {
+            expect(orchestration).toContain(FALLBACK_ROW(model));
+        }
+        expect(text).not.toMatch(/codex|workspace-write|gpt-/i);
+    });
+
+    it("Claude cache unreadable: the Claude rows are the models and efforts session advice accepts", async () => {
+        const { text } = await promptAfter(codexSetup());
+        const rows = section(text, "Orchestration")
+            .split("\n")
+            .filter((line) => line.startsWith("| Claude |"));
+
+        expect(rows).toEqual(ADVICE_MODELS.map(FALLBACK_ROW));
+    });
+
+    it.each(["AFK", "HITL"] as const)(
+        "No mechanics: the %s prompt with Codex offered names no teammate count, agent definition or format",
+        async (autonomy) => {
+            const { text } = await promptAfter(codexSetup(), autonomy);
+            const orchestration = section(text, "Orchestration");
+
+            expect(orchestration).toContain("as many teammates as you see fit");
+            expect(text).not.toMatch(/\b(?:one|two|three|four|five|\d+) teammates?\b/i);
+            expect(text).not.toMatch(/agent definition|\.claude\/agents|subagent_type/i);
+            expect(text).not.toMatch(
+                /(?:brief|report)s? (?:format|template|schema)|format (?:of|for) (?:the |a )?(?:brief|report)/i,
+            );
+        },
+    );
+
+    it("No advice on fit: the section says no model or harness suits any kind of block", async () => {
+        const { text } = await promptAfter(codexSetup());
+        const orchestration = section(text, "Orchestration");
+
+        expect(orchestration).not.toMatch(
+            /\bsuit|best for|better for|good for|ideal for|prefer(?:s|red)? (?:codex|claude)|(?:codex|claude) (?:is|are) (?:best|better|faster|cheaper)|simple|complex|trivial|hard blocks/i,
+        );
+    });
+
+    it("No teammates key: renders exactly as when the prerequisites wrote nothing", () => {
+        const text = prompt();
+
+        expect(text).toContain("Every teammate is a Claude agent you start from this session.");
+        expect(text).not.toContain("A teammate accepts these models and efforts:");
+        expect(text).not.toContain("| Harness |");
+    });
+
+    it.each([
+        ["not JSON", "{"],
+        ["not an object", "[]"],
+        [
+            "an unknown field",
+            JSON.stringify({
+                codex: { offered: true, reason: "r" },
+                catalogue: { claude: [], codex: [] },
+                extra: 1,
+            }),
+        ],
+        [
+            "a mistyped offer",
+            JSON.stringify({
+                codex: { offered: "yes", reason: "r" },
+                catalogue: { claude: [], codex: [] },
+            }),
+        ],
+        [
+            "a row without efforts",
+            JSON.stringify({
+                codex: { offered: true, reason: "r" },
+                catalogue: { claude: [{ model: "opus" }], codex: [{ model: "gpt-a" }] },
+            }),
+        ],
+        ["no catalogue", JSON.stringify({ codex: { offered: true, reason: "r" } })],
+    ])("Invalid key (%s): renders exactly as without the key", (_name, teammates) => {
+        expect(prompt({ teammates })).toBe(prompt());
+    });
+
+    it("No token leaks: an auth file's marker reaches no part of the rendered prompt", async () => {
+        const marker = "MARKER-prompt-4d1e";
+        const setup = codexSetup({
+            openusage: limits({ "claude@1a2b3c4d": codexAccount("Pro", 10) }),
+            files: {
+                [`${CODEX_DIR}/auth.json`]: authFile(`pro-${marker}`, marker),
+                [`${CODEX_DIR}/models_cache.json`]: modelsCache("gpt-a"),
+            },
+        });
+
+        const { text, codexCalls } = await promptAfter(setup);
+
+        expect(codexCalls).toContain(`read ${CODEX_DIR}/auth.json`);
+        expect(text).toContain("| Codex | `gpt-a` | low, high |");
+        expect(text).not.toContain(marker);
+    });
 });
 
 describe("Deviations from the proposal", () => {

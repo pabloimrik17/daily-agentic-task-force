@@ -47,7 +47,7 @@
     - Without it, the section is byte-identical to today's. Add a test over the verify, code-review, QA, external-review and wrap-up prompts.
     - With it, the section renders the catalogue table and, when Codex is offered, the Codex lines of D8.
     - Verify: `bun run test` for `openspec-stage.test.ts` and the stage prompt tests.
-- [ ] 4.2 Make `implementPrompt` parse the `teammates` context key, falling back to Claude-only text when the key is missing or invalid, and pass it to the orchestration section. Tests in `implement.test.ts`:
+- [x] 4.2 Make `implementPrompt` parse the `teammates` context key, falling back to Claude-only text when the key is missing or invalid, and pass it to the orchestration section. Tests in `implement.test.ts`:
     - offered: the Codex rows with their efforts, `codex exec`, `workspace-write`, the report file, no network, never commits, and the Claude fallback on quota;
     - not offered: no Codex text, and the Claude rows still listed;
     - the Claude fallback rows when the cache is unreadable;

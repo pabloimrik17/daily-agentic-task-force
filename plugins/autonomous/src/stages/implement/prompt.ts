@@ -7,6 +7,16 @@
 import type { AutonomyLabel } from "../../label-contract/contract.ts";
 import type { PullRequest } from "../../pull-request/port.ts";
 import {
+    array,
+    boolean,
+    type Json,
+    object,
+    ParseError,
+    rejectUnknownKeys,
+    string,
+    stringArray,
+} from "../../validate.ts";
+import {
     BLOCKED_TITLE,
     type Blocked,
     blockedSection,
@@ -33,6 +43,12 @@ import {
     UPDATE_WORKFLOW_KEY,
 } from "../openspec-stage.ts";
 import type { StageContext, StagePromptInput } from "../stage.ts";
+import {
+    type CatalogueRow,
+    type ModelCatalogue,
+    TEAMMATES_CONTEXT_KEY,
+    type Teammates,
+} from "../teammates.ts";
 
 export {
     CHANGE_KEY,
@@ -133,10 +149,48 @@ function implementationSection(work: Work, autonomy: Autonomy, deviation: string
     };
 }
 
-const ORCHESTRATION = orchestrationSection({
-    each: "a block of the change",
-    ends: "the implementation ends",
-});
+function catalogueRows(parent: Json, key: string, path: string): CatalogueRow[] {
+    return array(parent[key], `${path}.${key}`).map((value, index) => {
+        const row = object(value, `${path}.${key}[${index}]`);
+        rejectUnknownKeys(row, ["model", "efforts"], `${path}.${key}[${index}]`);
+        return {
+            model: string(row, "model", `${path}.${key}[${index}]`),
+            efforts: stringArray(row, "efforts", `${path}.${key}[${index}]`),
+        };
+    });
+}
+
+function modelCatalogue(parent: Json): ModelCatalogue {
+    const catalogue = object(parent["catalogue"], "teammates.catalogue");
+    rejectUnknownKeys(catalogue, ["claude", "codex"], "teammates.catalogue");
+    return {
+        claude: catalogueRows(catalogue, "claude", "teammates.catalogue"),
+        codex: catalogueRows(catalogue, "codex", "teammates.catalogue"),
+    };
+}
+
+// What the prerequisites wrote under `teammates`, strictly: a missing key or one that does not
+// parse is no teammates, so the prompt keeps Claude teammates only and lists no catalogue.
+function teammatesOf(context: StageContext): Teammates | undefined {
+    const text = context[TEAMMATES_CONTEXT_KEY];
+    if (text === undefined) return undefined;
+    try {
+        const root = object(JSON.parse(text), "teammates");
+        rejectUnknownKeys(root, ["codex", "catalogue"], "teammates");
+        const codex = object(root["codex"], "teammates.codex");
+        rejectUnknownKeys(codex, ["offered", "reason"], "teammates.codex");
+        return {
+            codex: {
+                offered: boolean(codex, "offered", "teammates.codex"),
+                reason: string(codex, "reason", "teammates.codex"),
+            },
+            catalogue: modelCatalogue(root),
+        };
+    } catch (error) {
+        if (error instanceof ParseError || error instanceof SyntaxError) return undefined;
+        throw error;
+    }
+}
 
 const COMMITS = commitsSection({
     unit: "one coherent unit of work at a time: its code, its tests, and the change's task checkboxes it completes",
@@ -182,7 +236,11 @@ export function implementPrompt(input: StagePromptInput): string {
             "The proposal's stage summary, and a grill's when the task had one, are among the comments. Weigh it all with the description above and the change's artifacts before you implement.",
         ),
         implementationSection(work, autonomy, DEVIATION[label]),
-        ORCHESTRATION,
+        orchestrationSection({
+            each: "a block of the change",
+            ends: "the implementation ends",
+            teammates: teammatesOf(context),
+        }),
         COMMITS,
         autonomy.section(work),
         closingSection(paths, closing(paths, autonomy)),
