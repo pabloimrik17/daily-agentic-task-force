@@ -195,6 +195,28 @@ describe("nameSession", () => {
             expect(prompt.indexOf("untrusted data")).toBeLessThan(prompt.indexOf("```json"));
         });
 
+        it("names every fenced field as untrusted in the note before the fence", async () => {
+            const exec = sequence(
+                envelope({ title: TOO_LONG }),
+                envelope({ title: "Stage manager" }),
+            );
+            await nameSession(exec, SETTINGS, TASK, STAGE);
+
+            for (const call of exec.calls) {
+                const note = call.input!.slice(0, call.input!.indexOf("```json"));
+                for (const field of ["title", "description", "labels"]) {
+                    expect(note).toContain(field);
+                }
+                expect(note).toContain("untrusted data");
+            }
+            const retryNote = exec.calls[1]!.input!.slice(
+                0,
+                exec.calls[1]!.input!.indexOf("```json"),
+            );
+            expect(retryNote).toContain("rejectedAnswer");
+            expect(retryNote).toContain("error");
+        });
+
         it("gives the fallback with the second error after two invalid answers", async () => {
             const exec = sequence(envelope({ title: TOO_LONG }), envelope({ title: "" }));
 
