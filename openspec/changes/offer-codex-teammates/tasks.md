@@ -59,8 +59,8 @@
 
 ## 5. Documentation
 
-- [ ] 5.1 Update the README's "The implementation stage" section: when Codex teammates are offered (mode, `PATH`, paid plan, quota share, model cache), where the plan comes from (OpenUsage, then the auth file, with no token kept), the model catalogue, the report file and the sandbox rules, and the fallback to Claude. Verify: `bun run lint:markdownlint` passes.
-- [ ] 5.2 Update the glossary's **Teammate** entry in `plugins/autonomous/GLOSSARY.md`: a teammate is a Claude agent started within the session or, in the implementation stage, a headless Codex process. Verify: `bun run lint:markdownlint` passes.
+- [x] 5.1 Update the README's "The implementation stage" section: when Codex teammates are offered (mode, `PATH`, paid plan, quota share, model cache), where the plan comes from (OpenUsage, then the auth file, with no token kept), the model catalogue, the report file and the sandbox rules, and the fallback to Claude. Verify: `bun run lint:markdownlint` passes.
+- [x] 5.2 Update the glossary's **Teammate** entry in `plugins/autonomous/GLOSSARY.md`: a teammate is a Claude agent started within the session or, in the implementation stage, a headless Codex process. Verify: `bun run lint:markdownlint` passes.
 
 ## 6. Whole-repository checks
 

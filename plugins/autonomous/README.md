@@ -6655,10 +6655,15 @@ The first seven are those of proposal preparation (see
   The check fetches nothing: it reads the branch and `origin/<base>` as the
   repository has them.
 
+Once every one of these holds, a last step detects whether Codex teammates are
+offered (see [Codex teammates](#codex-teammates)). It never makes the
+prerequisites fail.
+
 The stage's context carries the `handoff` skill's body, the names of the apply
 and update workflows as the prompt writes them (`/openspec-apply-change` or
 `/opsx:apply`, `/openspec-update-change` or `/opsx:update`), the task's context
-as one JSON string, the open pull request and the change's name.
+as one JSON string, the open pull request, the change's name, and the outcome of the
+Codex detection.
 
 ### What the orchestrator does
 
@@ -6707,9 +6712,67 @@ the model and the effort level its block needs, and the prompt says it may set
 any model and any effort level, from the cheapest up, so that no block costs
 more than it needs. It keeps its own context under about 30% until the
 implementation ends, leaving the reading, the writing and the checking to
-teammates. Every teammate is a Claude agent started from the session. The
-prompt fixes no number of teammates, no agent definition and no format for
-briefs or reports.
+teammates. A teammate is a Claude agent started from the session or, when Codex
+teammates are offered, a headless Codex process. The prompt fixes no number of
+teammates, no agent definition and no format for briefs or reports, and it says
+nothing about which model or harness suits which block.
+
+### Codex teammates
+
+The orchestrator may start Codex teammates only when all of these hold:
+
+- `teammates.codex.mode` is `auto`. With `off`, nothing below is read.
+- The `codex` binary is on `PATH`. The check looks for an executable file in
+  each directory of `PATH` and runs nothing.
+- A paid Codex plan is found. A missing, unknown or unparseable plan, and the
+  plan `free` in any case, count as no paid plan.
+- When the plan comes from OpenUsage and the account reports a weekly window,
+  the share of it left is at least `teammates.codex.minWeeklyRemainingPercent`.
+  A share exactly at the minimum passes. Without a weekly window, quota never
+  withholds Codex.
+- Codex's model cache, `models_cache.json` in `$CODEX_HOME` (`~/.codex` by
+  default), lists at least one model.
+
+The plan comes from OpenUsage first (`openusage codex`). When OpenUsage cannot
+be run, fails or reports no Codex account, it comes from Codex's auth file,
+`auth.json` in the same folder. The plan is decoded locally from that file.
+Only the plan is kept: no token and no other claim of the file reaches the
+context, the prompt, a reason, a log or the attempt record. An auth file that
+holds only an API key gives no plan. A plan read from the auth file carries no
+quota data, so the quota rule does not apply to it.
+
+The decision is made once, when the prerequisites run, and not again during the
+session. Each way Codex is not offered has its own reason. The decision and its
+reason are recorded in the attempt's context, as the `teammates` entry (JSON)
+and the `teammatesReason` entry (text).
+
+When Codex is not offered, the prompt offers Claude teammates only and lists no
+Codex model. Other stages' orchestration sections are unchanged.
+
+The orchestration section lists the models in one table of harness, model and
+efforts:
+
+- Claude rows come from Claude Code's local model catalogue cache. When it is
+  missing or does not have the expected shape, they are `haiku`, `sonnet`,
+  `opus` and `fable`, each with `low`, `medium`, `high`, `xhigh` and `max`, the
+  models and efforts session advice accepts. The launch never waits for it.
+- Codex rows appear only when Codex is offered. They come from Codex's model
+  cache, and only models it marks as listed appear, each with its own efforts.
+
+When Codex is offered, the section also tells the orchestrator how a Codex
+teammate works:
+
+- It runs headless with `codex exec`, given its model, its effort and a
+  `workspace-write` sandbox. The exact flags are the orchestrator's call, checked
+  against `codex exec --help`.
+- It writes its report to a file its brief names. The orchestrator reads it when
+  the process exits, and the exit code and stderr tell whether the run failed.
+- It has no network and is limited to the workspace, so work that needs network
+  stays with the orchestrator.
+- It never commits. The commits section still says only the orchestrator
+  commits.
+- When it fails on quota or a rate limit, the orchestrator stops using Codex for
+  the rest of the session and gives that block to a Claude teammate.
 
 The commits section:
 
