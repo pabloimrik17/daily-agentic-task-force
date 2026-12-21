@@ -142,19 +142,16 @@ export async function nameSession(
     stage: { id: StageId; emoji: string },
 ): Promise<Naming> {
     const first = await infer(exec, settings, task);
-    const retried = !first.ok && first.rejected !== undefined;
-    const inferred =
-        !first.ok && first.rejected !== undefined
-            ? await infer(exec, settings, task, {
-                  rejectedAnswer: first.rejected,
-                  error: first.error,
-              })
-            : first;
+    const rejection: Rejection | undefined =
+        first.ok || first.rejected === undefined
+            ? undefined
+            : { rejectedAnswer: first.rejected, error: first.error };
+    const inferred = rejection ? await infer(exec, settings, task, rejection) : first;
     const name = inferred.ok ? inferred.name : fallbackName(task.title) || task.id;
     return {
         title: `auto ${stage.emoji} ${name} (${task.id})`,
         name,
-        source: inferred.ok ? (retried ? "llm-retry" : "llm") : "fallback",
+        source: inferred.ok ? (rejection ? "llm-retry" : "llm") : "fallback",
         error: inferred.ok ? null : inferred.error,
     };
 }
