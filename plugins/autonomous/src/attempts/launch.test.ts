@@ -1853,6 +1853,17 @@ describe("launch: which check waited", () => {
         });
     });
 
+    it("Supplied task of the personal scope on a work machine: launched, as a work machine accepts both", async () => {
+        const { ctx } = setup();
+        const work = {
+            ...ctx,
+            io: { ...ctx.io, chezmoi: fakeChezmoi({ machineType: "work" }, []) },
+        };
+
+        const result = await launchStep.run(work);
+        expect(result.data).toMatchObject({ input: "supplied", excluded: null });
+    });
+
     it("is not evaluable when a supplied task's machine scope cannot be read", async () => {
         const { ctx, calls } = setup();
         const unread = {
@@ -1868,6 +1879,19 @@ describe("launch: which check waited", () => {
 
     it("reads no machine scope for a selected task: select's is reused", async () => {
         const { ctx, calls } = setup({ ...SELECTED_PATH, results: [selectResult()] });
+
+        const result = await launchStep.run(ctx);
+        expect(result.data).toMatchObject({ input: "selected", excluded: null });
+        expect(calls.filter((call) => call.startsWith("chezmoi"))).toEqual([]);
+    });
+
+    it("reuses select's machine scope for a selected task: a work task is launched where chezmoi says personal", async () => {
+        const selected = selectResult({ scope: "work" });
+        const { ctx, calls } = setup({
+            ...SELECTED_PATH,
+            tasks: [workTask("linear", "DOT-109", ["work", "grill-me"])],
+            results: [{ ...selected, data: { ...selected.data, machineScope: "work" } }],
+        });
 
         const result = await launchStep.run(ctx);
         expect(result.data).toMatchObject({ input: "selected", excluded: null });
