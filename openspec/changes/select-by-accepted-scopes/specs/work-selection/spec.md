@@ -4,7 +4,7 @@
 
 ### Requirement: Scope not accepted on this machine
 
-A `personal` machine SHALL accept only `personal` tasks, and a `work` machine SHALL accept `work` and `personal` tasks. A task of a scope the machine does not accept SHALL be excluded as **scope not accepted on this machine**, after every other exclusion, so a task that another exclusion applies to is reported under that one. The exclusion SHALL apply in a run and in an iteration, and to a task supplied with `--task`. It SHALL NOT make a task stuck, and no machine setting or task state SHALL waive it.
+A `personal` machine SHALL accept only `personal` tasks, and a `work` machine SHALL accept `work` and `personal` tasks. A task of a scope the machine does not accept SHALL be excluded as **scope not accepted on this machine**, after every other exclusion of the candidate list, so a task that another exclusion applies to is reported under that one. The exclusion SHALL apply in a run and in an iteration, and to a task supplied with `--task`. It SHALL NOT make a task stuck, and no machine setting or task state SHALL waive it.
 
 #### Scenario: Work task on a personal machine
 
@@ -69,7 +69,7 @@ Among the candidates, the step SHALL consider first the candidates of the machin
 
 ### Requirement: Candidates and exclusions
 
-A task SHALL be a candidate unless an exclusion applies. Each excluded task SHALL be reported once, under the first that applies, in this order: classification, taken, labelled this run, unsupported stage, blocked, split, waiting for review bots, and, after every other exclusion, scope not accepted on this machine. "Classification exclusion", "Exclusions from taken to split", "Waiting for review bots" and "Scope not accepted on this machine" define when each applies.
+A task SHALL be a candidate unless an exclusion applies. Each excluded task SHALL be reported once, under the first that applies, in this order: classification, taken, labelled this run, unsupported stage, blocked, split, waiting for review bots, and, after every other exclusion of the candidate list, scope not accepted on this machine. "Classification exclusion", "Exclusions from taken to split", "Waiting for review bots" and "Scope not accepted on this machine" define when each applies.
 
 #### Scenario: Small task that unblocks others
 

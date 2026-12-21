@@ -3,7 +3,7 @@
 ## 1. Accepted scopes and the exclusion
 
 - [x] 1.1 Add `acceptedScopes(machineScope)` (tier order) beside the scope reader, with a unit test for both machines (`bun run test`).
-- [x] 1.2 Add the `scope-not-accepted` exclusion ("scope not accepted on this machine"), applied after every other exclusion and not stuck, in a run, an iteration and for a supplied task; tests cover a `work` task alone and most advanced on a `personal` machine, precedence of other exclusions and no free slot.
+- [x] 1.2 Add the `scope-not-accepted` exclusion ("scope not accepted on this machine"), applied after every other exclusion of the candidate list and not stuck, in a run, an iteration and for a supplied task; tests cover a `work` task alone and most advanced on a `personal` machine, precedence of other exclusions and no free slot.
 
 ## 2. Tier before stage and no exception
 
