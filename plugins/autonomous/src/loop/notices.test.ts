@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Source } from "../config.ts";
 import { LABEL_TRIAGE } from "../label-triage/question-id.ts";
+import type { HostState } from "../hosts/inventory.ts";
 import type { LabelTriageData } from "../label-triage/step.ts";
 import type { MarkRecord } from "../label-triage/write.ts";
 import type { RunReport } from "../report.ts";
@@ -12,6 +13,8 @@ import { withoutImplementation } from "../stages/test-fixtures.ts";
 import { UNREAD_ONCE, type StuckEntry } from "./files.ts";
 import {
     heldNotice,
+    inventoryLogEntry,
+    inventoryNotices,
     iterationNotices,
     replacedReason,
     restartNotice,
@@ -795,6 +798,97 @@ describe("step notices and log lines", () => {
             stepStartedLogLine(at, "st\u{1B}ep", dirty, false),
             stepEndedLogLine(at, "st\u{1B}ep\n", "advance", 5, false),
         ];
+        for (const line of lines) {
+            expect(line).not.toMatch(/\p{Cc}/u);
+        }
+    });
+});
+
+describe("inventory notices", () => {
+    const EMAIL = "person@example.com";
+    const UNREACHABLE = "laptop: connecting to Rex server failed";
+    const studio: HostState = {
+        label: "studio",
+        state: "in",
+        version: "3.9.0",
+        scope: "work",
+        email: EMAIL,
+    };
+    const laptop: HostState = {
+        label: "laptop",
+        state: "out",
+        reason: "unreachable",
+        detail: UNREACHABLE,
+    };
+
+    it("records the count line, then each host in order, in or out with its reason (one host in, one out)", () => {
+        expect(inventoryNotices("10:38", [studio, laptop], null)).toEqual([
+            "10:38 ⌂ hosts: 1 of 2 in",
+            `  ⌂ studio in · autonomous 3.9.0 · work · ${EMAIL}`,
+            `  ⚠ laptop out: unreachable: ${UNREACHABLE}`,
+        ]);
+    });
+
+    it("starts the line and the in host's line with ⌂, and the out host's line with ⚠ (inventory lines)", () => {
+        const [line, inHost, outHost] = inventoryNotices("10:38", [studio, laptop], null);
+        expect(line).toMatch(/^10:38 ⌂ /);
+        expect(inHost).toMatch(/^ {2}⌂ /);
+        expect(outHost).toMatch(/^ {2}⚠ /);
+    });
+
+    it("shortens a long detail to 160 characters ending with an ellipsis", () => {
+        const usage = `--host-status failed: unrecognised argument: ${"x".repeat(400)}`;
+        const [, outHost] = inventoryNotices("10:38", [{ ...laptop, detail: usage }], null);
+        const detail = outHost!.slice("  ⚠ laptop out: unreachable: ".length);
+        expect(detail).toHaveLength(160);
+        expect(detail.endsWith("…")).toBe(true);
+        expect(usage.startsWith(detail.slice(0, -1))).toBe(true);
+    });
+
+    it("says on the line that the hosts run from AUTONOMOUS_HOST_RUNNER, with its path", () => {
+        const runner = "~/src/autonomous/plugins/autonomous/src/run.ts";
+        expect(inventoryNotices("10:38", [studio], runner)[0]).toBe(
+            `10:38 ⌂ hosts: 1 of 1 in · running from ${runner}`,
+        );
+    });
+
+    it("follows the start line with the inventory's lines at the time it ended (inventory at the start)", () => {
+        const lines = [startNotice("10:37", true), ...inventoryNotices("10:38", [studio], null)];
+        expect(lines).toEqual([
+            "10:37 ▷ loop started · host inventory running",
+            "10:38 ⌂ hosts: 1 of 1 in",
+            `  ⌂ studio in · autonomous 3.9.0 · work · ${EMAIL}`,
+        ]);
+    });
+
+    it("logs the same lines in UTC, or one JSON object with every host's state", () => {
+        const at = new Date("2026-12-12T09:38:07.891Z");
+        expect(inventoryLogEntry(at, [studio, laptop], null, false).split("\n")).toEqual([
+            "2026-12-12T09:38:07Z ⌂ hosts: 1 of 2 in",
+            `  ⌂ studio in · autonomous 3.9.0 · work · ${EMAIL}`,
+            `  ⚠ laptop out: unreachable: ${UNREACHABLE}`,
+        ]);
+        expect(JSON.parse(inventoryLogEntry(at, [studio, laptop], null, true))).toEqual({
+            at: "2026-12-12T09:38:07Z",
+            event: "host-inventory",
+            runner: null,
+            hosts: [studio, laptop],
+        });
+    });
+
+    it("holds no escape character or line break in any inventory line (no control sequences)", () => {
+        const dirty: HostState = {
+            label: "lap\x1btop",
+            state: "out",
+            reason: "version unreadable",
+            detail: "--host-status failed: \x1b[31mno such file\nat line 2",
+        };
+        const lines = [
+            startNotice("10:37", true),
+            ...inventoryNotices("10:38", [{ ...studio, email: "a\x1b@b" }, dirty], "~/a\x1bb"),
+            ...inventoryLogEntry(new Date(0), [dirty], null, false).split("\n"),
+        ];
+        expect(lines).toHaveLength(6);
         for (const line of lines) {
             expect(line).not.toMatch(/\p{Cc}/u);
         }

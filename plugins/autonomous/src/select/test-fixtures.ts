@@ -269,6 +269,7 @@ export function fakePullRequests(
             answer(`pr threads ${number}`, failed("threads", facts.threads ?? [])),
         reviews: async (number) =>
             answer(`pr reviews ${number}`, failed("reviews", facts.reviews ?? [])),
+        defaultBranch: async () => answer("pr defaultBranch", { ok: true, value: "main" }),
     };
     return () => port as PullRequests;
 }

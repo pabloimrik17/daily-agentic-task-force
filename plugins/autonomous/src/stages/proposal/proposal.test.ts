@@ -270,6 +270,7 @@ function attempt(id: AttemptId, ref: { source: "linear" | "github" | "beads"; id
         retained: null,
         agentArgs: null,
         named: false,
+        advice: null,
     };
     return record;
 }
@@ -336,8 +337,8 @@ describe("the proposal stage", () => {
         expect(proposalStage.emoji).toBe("📝");
     });
 
-    it("passes opus at high effort to claude, for every task", () => {
-        expect(proposalStage.agentArgs("claude")).toEqual(["--model", "opus", "--effort", "high"]);
+    it("declares no fixed arguments: its claude session is advised", () => {
+        expect("agentArgs" in proposalStage).toBe(false);
     });
 
     it("Supplied task: --stage proposal is accepted as a registered stage", () => {
@@ -451,6 +452,7 @@ describe("launch: a proposal unit", () => {
                 sessions: () => resolverOf(sessions),
                 workspace: () => workspace,
                 naming,
+                advice: () => Promise.resolve({ ok: false, error: "no advice in this test" }),
                 context: () => ({
                     beads: read.context,
                     github: read.context,

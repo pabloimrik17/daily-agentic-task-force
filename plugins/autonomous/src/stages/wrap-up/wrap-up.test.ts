@@ -198,11 +198,10 @@ const tracked = (labels: string[], isClosed = false) =>
     task("linear", "DOT-121", labels, { closed: isClosed });
 
 describe("The wrap-up stage", () => {
-    it("has its id and emoji, and passes opus at high effort to claude for every task", () => {
+    it("has its id and emoji, and declares no fixed arguments: its claude session is advised", () => {
         expect(wrapUpStage.id).toBe("wrap-up");
         expect(wrapUpStage.emoji).toBe("🎁");
-        expect(wrapUpStage.agentArgs("claude")).toEqual(["--model", "opus", "--effort", "high"]);
-        expect(wrapUpStage.agentArgs("codex")).toEqual([]);
+        expect("agentArgs" in wrapUpStage).toBe(false);
     });
 
     it("Supplied task: --stage wrap-up is accepted as a registered stage", () => {

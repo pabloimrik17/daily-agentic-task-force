@@ -1,6 +1,7 @@
 import { parseArgs, type RunArgs } from "../args.ts";
 import {
     CONFIG_SCHEMA,
+    shippedAdvice,
     shippedReview,
     type AutonomousConfig,
     type ConfigLoad,
@@ -20,6 +21,7 @@ import type {
 export function config(): AutonomousConfig {
     return {
         schema: CONFIG_SCHEMA,
+        hosts: [],
         sources: {
             linear: { enabled: true, scope: "personal" },
             beads: { enabled: true, directory: "/repo", aliases: { work: ["nazaries"] } },
@@ -39,6 +41,7 @@ export function config(): AutonomousConfig {
         naming: { model: "haiku", effort: "low" },
         runner: { grills: 1, parallel: 2, merges: 2, intervalMinutes: 10, updateCheckMinutes: 60 },
         review: shippedReview(),
+        advice: shippedAdvice(),
         merge: { method: "squash", askAgainIterations: 10 },
     };
 }
@@ -243,6 +246,7 @@ export function triageContext(options: {
                 throw new Error("the triage never prepares workspaces");
             },
             naming: async () => Promise.reject(new Error("the triage never names sessions")),
+            advice: async () => Promise.reject(new Error("the triage never advises sessions")),
             context: () => {
                 throw new Error("the triage never reads context");
             },

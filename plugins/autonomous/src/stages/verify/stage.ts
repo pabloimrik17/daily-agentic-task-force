@@ -13,7 +13,7 @@ import {
     type Check,
 } from "../openspec-stage.ts";
 import { ADVERSARIAL_REVIEW_SKILL } from "../plugin-skill.ts";
-import { opusHighArgs, type Stage } from "../stage.ts";
+import type { Stage } from "../stage.ts";
 import {
     ADVERSARIAL_REVIEW_KEY,
     UPDATE_WORKFLOW_KEY,
@@ -37,7 +37,6 @@ export const verifyStage: Stage = {
     emoji: "🔍",
     prerequisites: checkAll(CHECKS),
     repositoryPrerequisites: openspecRepository,
-    agentArgs: opusHighArgs,
     prompt: verifyPrompt,
     completed: leftStage("verify"),
 };

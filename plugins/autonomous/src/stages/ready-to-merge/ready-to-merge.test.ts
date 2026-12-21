@@ -133,6 +133,7 @@ function attempt(): AttemptRecord {
         retained: null,
         agentArgs: null,
         named: false,
+        advice: null,
     };
 }
 
@@ -183,16 +184,10 @@ function launchRoot(): string {
 }
 
 describe("The ready to merge stage", () => {
-    it("has its id and emoji, and passes sonnet at low effort to claude and nothing to codex", () => {
+    it("has its id and emoji, and declares no fixed arguments: its claude session is advised", () => {
         expect(readyToMergeStage.id).toBe("ready-to-merge");
         expect(readyToMergeStage.emoji).toBe("🚢");
-        expect(readyToMergeStage.agentArgs("claude")).toEqual([
-            "--model",
-            "sonnet",
-            "--effort",
-            "low",
-        ]);
-        expect(readyToMergeStage.agentArgs("codex")).toEqual([]);
+        expect("agentArgs" in readyToMergeStage).toBe(false);
     });
 
     it("Launch: an AFK task whose prerequisites hold gets the attempt ready-to-merge:1 with sonnet at low effort", async () => {

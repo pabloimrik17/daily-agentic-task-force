@@ -175,6 +175,7 @@ function attempt(id: AttemptId, ref: { source: "linear" | "github" | "beads"; id
         retained: null,
         agentArgs: null,
         named: false,
+        advice: null,
     };
     return record;
 }
@@ -222,9 +223,8 @@ describe("the grill-me stage", () => {
         expect(grillMeStage.emoji).toBe("🔥");
     });
 
-    it("passes opus at high effort to claude and no flag to codex", () => {
-        expect(grillMeStage.agentArgs("claude")).toEqual(["--model", "opus", "--effort", "high"]);
-        expect(grillMeStage.agentArgs("codex")).toEqual([]);
+    it("declares no fixed arguments: its claude session is advised", () => {
+        expect("agentArgs" in grillMeStage).toBe(false);
     });
 
     it("is accepted by --stage", () => {
@@ -739,6 +739,7 @@ describe("launch: a grill-me unit", () => {
                 sessions: () => resolverOf(sessions),
                 workspace: () => workspace,
                 naming: answering("Login fix"),
+                advice: () => Promise.resolve({ ok: false, error: "no advice in this test" }),
                 context: () => ({ beads: env.context, github: env.context, linear: env.context }),
                 pullRequests: () => env.pullRequests,
                 git: env.git,

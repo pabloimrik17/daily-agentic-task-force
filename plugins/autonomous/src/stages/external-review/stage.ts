@@ -14,7 +14,7 @@ import {
     type Check,
 } from "../openspec-stage.ts";
 import { ADVERSARIAL_REVIEW_SKILL } from "../plugin-skill.ts";
-import { opusHighArgs, type Stage } from "../stage.ts";
+import type { Stage } from "../stage.ts";
 import { externalReviewPrompt } from "./prompt.ts";
 import { externalReviewCheck } from "./read.ts";
 
@@ -31,7 +31,6 @@ export const externalReviewStage: Stage = {
     emoji: "🤖",
     prerequisites: checkAll(CHECKS),
     repositoryPrerequisites: openspecRepository,
-    agentArgs: opusHighArgs,
     prompt: externalReviewPrompt,
     completed: leftStage("external-review"),
     // Design D10: a round that acted ends without a transition, so the task keeps its stage.

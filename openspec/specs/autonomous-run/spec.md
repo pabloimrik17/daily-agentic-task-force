@@ -98,7 +98,7 @@ The run SHALL exit with 0 for `advance`, 2 for `wait` and 3 for `not-evaluable`.
 
 ### Requirement: The command does not reinterpret the report
 
-The command SHALL relay the runner's output as-is and act only on a `handoff` or the mapping questions the report carries; otherwise it takes no further action. When no answer is kept or it cannot ask, it SHALL end after the first report. Outside the mapping round it SHALL NOT ask a second round, compose a question, retry an answer, or pass an answer the user did not give.
+The command SHALL relay the runner's output as The relay says, as-is in its code block, and act only on a `handoff`, the mapping questions the report carries, or the triage push that follows answer mode; otherwise it takes no further action. When no answer is kept or it cannot ask, it SHALL end after the first report. Outside the mapping round it SHALL NOT ask a second round, compose a question, retry an answer, or pass an answer the user did not give.
 
 #### Scenario: Report without handoff
 
@@ -112,12 +112,17 @@ The command SHALL relay the runner's output as-is and act only on a `handoff` or
 
 ### Requirement: Single handoff round
 
-When the report carries a `handoff` and the agent can ask the user, the agent SHALL run a single round. It SHALL ask every question of the handoff in one round, with the header, question text, option labels and descriptions, and multi-choice setting as given, never rewording, reordering or adding to them. When at least one answer was kept, it SHALL run the runner once with `--apply`, the kept answers, and `--json` when the user gave it, relay its output as-is, and end.
+When the report carries a `handoff` and the agent can ask the user, the agent SHALL run a single round. It SHALL ask every question of the handoff in one round, with the header, question text, option labels and descriptions, and multi-choice setting as given, never rewording, reordering or adding to them. When at least one answer was kept, it SHALL run the runner once with `--apply`, the kept answers, and `--json` when the user gave it, and relay its output as The relay says. It SHALL then run the triage push once and end. When the triage push runs, the command's last message SHALL relay the first report, answer mode's output and the triage push's output as The relay says, each in its own code block followed by its exit code (when the push reached the Bash tool's timeout, its one line stands in place of its code block), and SHALL hold at most one short sentence outside them.
 
 #### Scenario: Handoff answered
 
 - **WHEN** the report carries a handoff with two questions and the user picks an option for each
-- **THEN** the agent runs the runner once in answer mode with both answers, relays that report and ends
+- **THEN** the agent runs the runner once in answer mode with both answers, relays that report, runs the triage push once and ends
+
+#### Scenario: Last message after the triage push
+
+- **WHEN** the triage push ends a run's handoff round
+- **THEN** the last message holds the first report, answer mode's output and the triage push's output, each in its own code block followed by its exit code, and at most one short sentence outside them
 
 ### Requirement: Kept answers
 
@@ -219,7 +224,7 @@ With `--json` the handoff is the report's `handoff` field. Without `--json` the 
 
 ### Requirement: No-handoff flag
 
-The run SHALL accept `--no-handoff`, which prevents the report from carrying a `handoff` and changes nothing else about the run. It is meant for invocations with no human present, such as a `/loop`. The flag MAY be combined with every run flag, and SHALL NOT be combined with `--bootstrap-labels`, `--answer` or `--transition`.
+The run SHALL accept `--no-handoff`, which prevents the report from carrying a `handoff` and changes nothing else about the run, except that the `label-triage` step does not pull Beads and does not clear the record of unpushed answers. It is meant for invocations with no human present, such as a `/loop`. The flag MAY be combined with every run flag, and SHALL NOT be combined with `--bootstrap-labels`, `--answer` or `--transition`.
 
 #### Scenario: Loop invocation
 
@@ -979,12 +984,12 @@ The approval question's options SHALL be `Approve`, with the value of the next s
 
 ### Requirement: Triage questions mode
 
-With `--triage-questions`, the run SHALL read the open tasks of every enabled source as `label-triage` does, compose the questions of the marked tasks as that step does, print them and exit. For a marked task with a question whose listing carries no description, it SHALL read the task for its description; a read that fails SHALL leave the question without one. No step SHALL run, no judgement SHALL be requested and nothing SHALL be written. It needs no quota and takes no lock.
+With `--triage-questions`, the run SHALL read the open tasks of every enabled source as `label-triage` does, compose the questions of the marked tasks as that step does, print them and exit. Before it reads Beads, it SHALL pull Beads as the `triage-sync` capability defines; when that sync fails, it SHALL leave Beads out of the sources read and give the reason in the report. For a marked task with a question whose listing carries no description, it SHALL read the task for its description; a read that fails SHALL leave the question without one. No step SHALL run, no judgement SHALL be requested and no task SHALL be written. It needs no quota and takes no lock.
 
 #### Scenario: Marked tasks waiting
 
 - **WHEN** the run is invoked with `--triage-questions` and six marked tasks each lack one group
-- **THEN** no step runs, nothing is written and the report lists six questions
+- **THEN** no step runs, no task is written and the report lists six questions
 
 #### Scenario: Nothing marked
 
@@ -1000,6 +1005,16 @@ With `--triage-questions`, the run SHALL read the open tasks of every enabled so
 
 - **WHEN** the description of a marked Linear task cannot be read
 - **THEN** its question is listed without a description and the exit code is 0
+
+#### Scenario: Beads pulled first
+
+- **WHEN** the run is invoked with `--triage-questions`, Beads is enabled and its database has a remote
+- **THEN** the Beads database is pulled and checked for conflicts before the Beads tasks are listed
+
+#### Scenario: Beads sync failed
+
+- **WHEN** the run is invoked with `--triage-questions` and the Beads pull fails
+- **THEN** no Beads task is listed, the report gives the reason, and the questions of the other sources are listed
 
 ### Requirement: Triage questions report
 
@@ -1022,7 +1037,7 @@ The report of `--triage-questions` SHALL carry the count of marked tasks, every 
 
 ### Requirement: Triage questions flags and exit code
 
-`--triage-questions` MAY be combined with `--json` and `--task` only; any other flag SHALL be a usage error with exit code 1. The exit code SHALL be 0 when every enabled source was read (with `--task`, when that task's source was read or is not enabled), and 3 when a source or the configuration could not be read; in that case the report SHALL give the reason and print no question.
+`--triage-questions` MAY be combined with `--json` and `--task` only; any other flag SHALL be a usage error with exit code 1. The exit code SHALL be 0 when every enabled source was read (with `--task`, when that task's source was read or is not enabled), or when only Beads was left out because its sync failed, and 3 when a source or the configuration could not be read; in that case the report SHALL give the reason and print no question.
 
 #### Scenario: Source unreachable
 
@@ -1038,6 +1053,11 @@ The report of `--triage-questions` SHALL carry the count of marked tasks, every 
 
 - **WHEN** the run is invoked with `--triage-questions --task linear:DOT-120 --json`
 - **THEN** the flags are accepted and the report is one JSON document
+
+#### Scenario: Beads left out after a failed sync
+
+- **WHEN** the run is invoked with `--triage-questions`, the Beads pull fails and Linear is read
+- **THEN** the report gives the Beads reason, lists the Linear questions, and the process exits with code 0
 
 ### Requirement: No account flag
 
@@ -1849,3 +1869,42 @@ When the bootstrap report carries mapping questions and the agent can ask, it SH
 
 - **WHEN** a report carries nine stage questions
 - **THEN** the agent asks four, four and one, and does not run the runner until all three rounds are answered
+
+### Requirement: The relay
+
+Each time the command shows a runner's report, it SHALL put the runner's stdout and stderr in one code block, as-is: every line in full, however long, the `handoff:` and `mapping questions:` lines included. The line after the block SHALL give the runner's exit code and its meaning, and no sentence. Outside the block and that line, the reply SHALL hold at most one short sentence, which neither restates nor contradicts the report and is the only place for an explanation.
+
+#### Scenario: Block and exit code
+
+- **WHEN** the runner prints a report ending in a `handoff:` line and exits with code 2
+- **THEN** the reply holds a code block whose lines are the runner's output, the `handoff:` line in full, and the line after the block gives exit code 2
+
+#### Scenario: One sentence of the command's own
+
+- **WHEN** the session cannot ask and the reply opens with "AskUserQuestion is not available, so no question was asked." before the block and the exit-code line
+- **THEN** the reply follows the relay
+
+#### Scenario: Two sentences
+
+- **WHEN** the reply opens with "AskUserQuestion is not available. Full report:" before the block
+- **THEN** the reply breaks the relay: "Full report:" is a second sentence
+
+#### Scenario: A sentence on the exit-code line
+
+- **WHEN** the reply holds the block and the line after it reads "Exit code: 2. Nothing was asked."
+- **THEN** the reply breaks the relay: the exit-code line holds a sentence
+
+#### Scenario: A line changed
+
+- **WHEN** a line of the block differs from the runner's output, such as a `handoff:` line whose JSON was shortened, retyped or replaced by `[...]`
+- **THEN** the reply breaks the relay, whatever text surrounds the block
+
+#### Scenario: Exit code missing
+
+- **WHEN** the reply holds the block and no line after it gives the exit code
+- **THEN** the reply breaks the relay
+
+#### Scenario: Every relay of the command
+
+- **WHEN** the command shows the first report, the report of answer mode, the triage push's output in the last message, or a report of state mapping mode in the mapping round
+- **THEN** each of them follows the relay

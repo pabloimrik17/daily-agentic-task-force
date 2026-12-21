@@ -3,13 +3,7 @@ import type { TrackerTask } from "../../label-triage/trackers/tracker.ts";
 import { readObsolescence } from "../../obsolescence/definition.ts";
 import { laggingLabel } from "../../obsolescence/lagging.ts";
 import { transitionRow } from "../../transition/table.ts";
-import {
-    notMet,
-    opusHighArgs,
-    type Stage,
-    type StageEnv,
-    type StagePrerequisites,
-} from "../stage.ts";
+import { notMet, type Stage, type StageEnv, type StagePrerequisites } from "../stage.ts";
 import { loadSkills } from "../skills.ts";
 import { GRILL_ME_SKILLS, grillMePrompt, SKILLS_PLUGIN } from "./prompt.ts";
 
@@ -46,7 +40,6 @@ export const grillMeStage: Stage = {
     id: "grill-me",
     emoji: "🔥",
     prerequisites,
-    agentArgs: opusHighArgs,
     prompt: grillMePrompt,
     completed: isCompleted,
 };

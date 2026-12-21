@@ -190,7 +190,7 @@ describe("aoeManager", () => {
                     "claude",
                     "--trust-hooks",
                     "--extra-args",
-                    "--model haiku 'Read /state/attempts/linear/X-1/test/1/prompt.md and follow it.'",
+                    "'--model' 'haiku' 'Read /state/attempts/linear/X-1/test/1/prompt.md and follow it.'",
                 ],
                 ["session", "show", "336c83018fca4d13", "--json"],
             ]);
@@ -221,7 +221,7 @@ describe("aoeManager", () => {
                 "/usr/local/bin/codex",
                 "--trust-hooks",
                 "--extra-args",
-                "-m gpt-6.1-sol 'Read the task'\\''s prompt.md.'",
+                "'-m' 'gpt-6.1-sol' 'Read the task'\\''s prompt.md.'",
             ]);
         });
 

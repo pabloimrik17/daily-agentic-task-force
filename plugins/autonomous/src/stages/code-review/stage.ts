@@ -14,7 +14,7 @@ import {
     type Check,
 } from "../openspec-stage.ts";
 import { ADVERSARIAL_REVIEW_SKILL, REVIEW_TEAM_SKILL } from "../plugin-skill.ts";
-import { opusHighArgs, type Stage } from "../stage.ts";
+import type { Stage } from "../stage.ts";
 import {
     ADVERSARIAL_REVIEW_KEY,
     codeReviewPrompt,
@@ -50,7 +50,6 @@ export const codeReviewStage: Stage = {
     emoji: "🧐",
     prerequisites: checkAll(CHECKS),
     repositoryPrerequisites: openspecRepository,
-    agentArgs: opusHighArgs,
     prompt: codeReviewPrompt,
     completed: leftStage("code-review"),
 };

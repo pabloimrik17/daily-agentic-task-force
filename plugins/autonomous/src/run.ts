@@ -41,18 +41,31 @@ import {
     renderBootstrapText,
     unconfiguredBootstrap,
 } from "./label-contract/bootstrap.ts";
+import type { HostContract } from "./hosts/contract.ts";
+import { readHostStatus } from "./hosts/host-status.ts";
+import { hostRunner } from "./hosts/inventory.ts";
+import { rexHostContract } from "./hosts/rex.ts";
 import { claudeJudgement, type JudgementExec } from "./label-triage/judgement.ts";
 import {
     renderTriageQuestionsJson,
+    renderTriageQuestionsSkipped,
     renderTriageQuestionsText,
     runTriageQuestions,
     unconfiguredTriageQuestions,
 } from "./label-triage/questions-mode.ts";
 import { labelTriageStep } from "./label-triage/step.ts";
+import {
+    renderTriagePushJson,
+    renderTriagePushText,
+    runTriagePush,
+} from "./label-triage/triage-push.ts";
+import { recordUnpushedAnswers } from "./label-triage/unpushed.ts";
 import { runLog } from "./logbook/logbook.ts";
 import { renderLogJson, renderLogText, unconfiguredLog } from "./logbook/report.ts";
+import { type BeadsSyncFactory, cliBeadsSync } from "./label-triage/trackers/beads-sync.ts";
 import { cliTrackers } from "./label-triage/trackers/cli.ts";
 import type { TrackerFactory } from "./label-triage/trackers/tracker.ts";
+import { type LoopHosts, ownMarketplace } from "./loop/host-inventory.ts";
 import { intervalMs, updateCheckMinutes } from "./loop/interval.ts";
 import { loopFlags } from "./loop/loop-args.ts";
 import { runLoop, type LoopIo, type LoopUpdate } from "./loop/loop.ts";
@@ -101,6 +114,7 @@ import { cliWork } from "./select/readers/cli.ts";
 import { selectStep } from "./select/step.ts";
 import type { SelectionExec, WorkReaderFactory } from "./select/types.ts";
 import type { SessionResolverFactory } from "./sessions/manager.ts";
+import { ADVICE_TIMEOUT_MS } from "./sessions/advice.ts";
 import { NAMING_TIMEOUT_MS } from "./sessions/naming.ts";
 import { sharedSessionResolver } from "./sessions/registry.ts";
 import {
@@ -159,6 +173,8 @@ export interface MainDeps {
     quota: QuotaSource;
     login: Exec;
     trackers: TrackerFactory;
+    // The Beads database sync of the triage phase; absent, nothing is pulled or pushed.
+    beadsSync?: BeadsSyncFactory;
     judgement: JudgementExec;
     chezmoi: Exec;
     work: WorkReaderFactory;
@@ -166,6 +182,7 @@ export interface MainDeps {
     sessions: SessionResolverFactory; // the selected manager for launch, the record's for the rest
     workspace: WorkspaceManagerFactory;
     naming: Exec;
+    advice: Exec; // claude, bounded to the advice time limit
     pullRequests: PullRequestsFactory;
     context: ContextReaderFactory;
     openspec: Exec;
@@ -181,6 +198,7 @@ export interface MainDeps {
     claude: Exec; // the update check's `claude plugin` calls, with their output kept on a non-zero exit
     claudeWithin?: (timeoutMs: number) => Exec; // the same calls with their own timeout, for --update-check's deadline; absent, `claude`
     copyDir: string; // the plugin directory of the copy that runs
+    hostContract?: HostContract; // the host inventory's calls on the listed hosts; absent, the loop makes no inventory
     steps?: readonly Step[];
 }
 
@@ -215,6 +233,9 @@ async function dispatch(
     }
     if (args.triageQuestions) {
         return runTriageQuestionsMode(args, dependencies);
+    }
+    if (args.triagePush === true) {
+        return runTriagePushMode(args, dependencies);
     }
     if (args.transition !== undefined) {
         return runTransitionMode(args.transition, args, dependencies);
@@ -260,6 +281,9 @@ async function dispatchRest(
     }
     if (args.updateCheck) {
         return runUpdateCheckMode(args, dependencies);
+    }
+    if (args.hostStatus === true) {
+        return runHostStatusMode(dependencies);
     }
     return dispatchLoop(args, steps, dependencies);
 }
@@ -416,6 +440,26 @@ async function runUpdateCheckMode(args: RunArgs, dependencies: MainDeps): Promis
     return 0;
 }
 
+// Spec host-inventory, "The host status mode": one JSON object about this machine, exit 0 whatever
+// it reports. It takes no run lock, runs no update check, reads no tracker and writes no state.
+// A copy whose own version cannot be read has no object to print, so it fails like a crashed run.
+async function runHostStatusMode(dependencies: MainDeps): Promise<number> {
+    const version = await readRunningVersion(dependencies.copyDir);
+    if (!version.ok) {
+        dependencies.stderr(`host status: the plugin version could not be read: ${version.error}`);
+        return USAGE_EXIT_CODE;
+    }
+    const status = await readHostStatus({
+        version: version.value,
+        login: dependencies.login,
+        chezmoi: dependencies.chezmoi,
+        quota: dependencies.quota,
+        now: dependencies.now(),
+    });
+    dependencies.stdout(JSON.stringify(status));
+    return 0;
+}
+
 // Design D3: the start check runs in the pipeline mode only, in the run's lock section.
 async function runPipeline(
     args: RunArgs,
@@ -523,7 +567,30 @@ async function runLoopMode(
         updateCheck: async () => loopUpdateCheck(dependencies),
         orphanedAt: async () => readOrphanedAt(dependencies.copyDir),
     };
-    return runLoop(args.task === undefined ? io : taskLoopIo(io, args.task, dependencies));
+    return runLoop(
+        args.task === undefined
+            ? { ...io, hosts: loopHosts(dependencies) }
+            : taskLoopIo(io, args.task, dependencies),
+    );
+}
+
+// Design D7 of add-host-inventory: the listed hosts are read at each inventory, and a
+// configuration that does not load lists none, as the shipped default does. The marketplace is
+// the one the update check follows.
+function loopHosts(dependencies: MainDeps): LoopHosts | undefined {
+    const contract = dependencies.hostContract;
+    if (contract === undefined) {
+        return undefined;
+    }
+    return {
+        listed: () => {
+            const load = loadConfig(dependencies.env);
+            return load.ok ? load.config.hosts : [];
+        },
+        marketplace: () => ownMarketplace(dependencies.claude, dependencies.copyDir),
+        runner: hostRunner(dependencies.env),
+        contract,
+    };
 }
 
 // Design D1 of add-task-loop: a task loop is the loop's driver with the loop files in its own
@@ -627,6 +694,7 @@ function context(
             quota: dependencies.quota,
             login: dependencies.login,
             trackers: dependencies.trackers,
+            beadsSync: dependencies.beadsSync,
             judgement: dependencies.judgement,
             chezmoi: dependencies.chezmoi,
             work: dependencies.work,
@@ -634,6 +702,7 @@ function context(
             sessions: dependencies.sessions,
             workspace: dependencies.workspace,
             naming: dependencies.naming,
+            advice: dependencies.advice,
             context: dependencies.context,
             pullRequests: dependencies.pullRequests,
             openspec: dependencies.openspec,
@@ -677,7 +746,8 @@ async function runBootstrap(args: RunArgs, dependencies: MainDeps): Promise<numb
 }
 
 // Design D7: like the bootstrap it needs the configuration and the trackers; it reads no
-// attempt and writes nothing, so it takes no lock, and it asks for no quota.
+// attempt and writes no task, so it takes no lock, and it asks for no quota. It starts a triage
+// phase: it clears the record of unpushed answers and pulls Beads.
 async function runTriageQuestionsMode(args: RunArgs, dependencies: MainDeps): Promise<number> {
     const startedAt = dependencies.now();
     const load = modeConfig(args, dependencies, (path, error) =>
@@ -688,13 +758,48 @@ async function runTriageQuestionsMode(args: RunArgs, dependencies: MainDeps): Pr
     }
     const { config } = load;
     const report = await runTriageQuestions(
-        { config, trackers: dependencies.trackers(config), task: args.task },
+        {
+            config,
+            trackers: dependencies.trackers(config),
+            state: resolveStateDir(dependencies.env),
+            beadsSync: dependencies.beadsSync?.(config.sources.beads),
+            task: args.task,
+        },
         startedAt,
     );
+    for (const line of renderTriageQuestionsSkipped(report)) {
+        dependencies.stderr(line);
+    }
     dependencies.stdout(
         args.json ? renderTriageQuestionsJson(report) : renderTriageQuestionsText(report),
     );
     return exitCodeFor(report.outcome);
+}
+
+// Design D6: the triage push reads the record of unpushed answers first and the configuration
+// only when there is something to push; it runs no step, takes no lock and asks for no quota.
+// Beads not enabled, or no sync wired, leaves nothing to push to, as a database with no remote.
+async function runTriagePushMode(args: RunArgs, dependencies: MainDeps): Promise<number> {
+    const report = await runTriagePush(
+        {
+            state: resolveStateDir(dependencies.env),
+            beads: () => {
+                const load = loadConfig(dependencies.env);
+                if (!load.ok) {
+                    return { ok: false, error: load.error };
+                }
+                const { beads } = load.config.sources;
+                return {
+                    ok: true,
+                    sync: beads.enabled ? (dependencies.beadsSync?.(beads) ?? null) : null,
+                };
+            },
+            stderr: dependencies.stderr,
+        },
+        dependencies.now(),
+    );
+    dependencies.stdout(args.json ? renderTriagePushJson(report) : renderTriagePushText(report));
+    return exitCodeFor(report.outcome === "failed" ? "not-evaluable" : "advance");
 }
 
 // Handoff design D3: answer mode, like the bootstrap, needs the configuration
@@ -719,11 +824,10 @@ async function runAnswers(
         pullRequests: dependencies.pullRequests,
         bots: config.review.external.bots,
     };
-    const handlers = [
-        ...answeringSteps(steps),
-        transitionHandler(resolveStateDir(dependencies.env), tools),
-    ];
+    const state = resolveStateDir(dependencies.env);
+    const handlers = [...answeringSteps(steps), transitionHandler(state, tools)];
     const report = await applyAnswers(handlers, args.answers, ctx, startedAt);
+    await recordUnpushedAnswers(report.answers, state, dependencies.now(), dependencies.stderr);
     dependencies.stdout(args.json ? renderAnswersJson(report) : renderAnswersText(report));
     return exitCodeFor(report.outcome);
 }
@@ -1032,6 +1136,10 @@ function ignoreClosedReader(error: NodeJS.ErrnoException): void {
     }
 }
 
+export function adviceExec(): Exec {
+    return execCommand("claude", ADVICE_TIMEOUT_MS);
+}
+
 function guardLoopOutput(argv: readonly string[]): void {
     const parsed = parseArgs(argv);
     if (parsed.ok && isLooping(parsed.args)) {
@@ -1048,6 +1156,7 @@ if (import.meta.main) {
         // Exit 1 is the answer for "no login", so its output is kept.
         login: execCommand("claude", CLI_TIMEOUT_MS, { keepOutputOnExit: true }),
         trackers: cliTrackers,
+        beadsSync: cliBeadsSync,
         judgement: claudeJudgement(execCommand("claude", PRINT_TIMEOUT_MS)),
         chezmoi: execCommand("chezmoi"),
         work: cliWork,
@@ -1055,6 +1164,7 @@ if (import.meta.main) {
         sessions: sharedSessionResolver(),
         workspace: worktrunkWorkspace,
         naming: execCommand("claude", NAMING_TIMEOUT_MS),
+        advice: adviceExec(),
         pullRequests: ghPullRequests,
         context: cliContext,
         openspec: execCommand("openspec"),
@@ -1070,5 +1180,6 @@ if (import.meta.main) {
         claude: execCommand("claude", CLI_TIMEOUT_MS, { keepOutputOnExit: true }),
         claudeWithin: (ms) => execCommand("claude", ms, { keepOutputOnExit: true }),
         copyDir: OWN_COPY_DIR,
+        hostContract: rexHostContract((ms) => execCommand("rex", ms)),
     });
 }

@@ -7,9 +7,14 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import type { RunArgs } from "../args.ts";
 import type { CapacityData } from "../capacity/step.ts";
-import type { ConfigLoad } from "../config.ts";
 import type { ContextReader } from "../context/types.ts";
 import type { Exec } from "../exec.ts";
+import {
+    type AdviceConfig,
+    type AutonomousConfig,
+    type ConfigLoad,
+    shippedAdvice,
+} from "../config.ts";
 import { config, trackers } from "../label-triage/test-fixtures.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
 import type { RunContext, StepResult } from "../runner.ts";
@@ -31,6 +36,7 @@ import type { PullRequests } from "../pull-request/port.ts";
 import type { StageId, StagePrerequisites } from "../stages/stage.ts";
 import { externalReviewStage } from "../stages/external-review/stage.ts";
 import { grillMeStage } from "../stages/grill-me/stage.ts";
+import { implementStage } from "../stages/implement/stage.ts";
 import { proposalStage } from "../stages/proposal/stage.ts";
 import { readyToMergeStage } from "../stages/ready-to-merge/stage.ts";
 import { withoutImplementation } from "../stages/test-fixtures.ts";
@@ -39,11 +45,12 @@ import type { WorkspaceManager } from "../workspace/manager.ts";
 import { stateWithWorkspace } from "../transition/test-fixtures.ts";
 import { renderMarker } from "../publish/markers.ts";
 import { ALL_PASSED, comment, review, thread } from "../review-bots/test-fixtures.ts";
-import { launchStep } from "./launch.ts";
+import { type LaunchData, launchStep } from "./launch.ts";
 import { acquireLoopLock } from "./lock.ts";
 import { renderLaunch } from "./launch-render.ts";
 import type { AttemptId, AttemptRecord } from "./record.ts";
 import {
+    advicePath,
     attemptDir,
     promptPath,
     readRecord,
@@ -190,6 +197,7 @@ interface Setup {
     rex?: Partial<SessionManager>;
     prepare?: WorkspaceManager["prepare"];
     naming?: Exec;
+    advice?: Exec;
     tracker?: Parameters<typeof trackers>[2];
     config?: ConfigLoad;
 }
@@ -235,7 +243,10 @@ function setup(options: Setup = {}) {
             source: "linear",
             read: async () => Promise.resolve({ ok: false, error: "unused" }),
         },
-        pullRequests: {} as PullRequests,
+        // The advice reads the default branch from `verify` on; unread, the diff is unknown.
+        pullRequests: {
+            defaultBranch: fail("no default branch here"),
+        } as Partial<PullRequests> as PullRequests,
         openspec: (async () => Promise.resolve({ ok: true, stdout: "" })) as Exec,
         git: (async () => Promise.resolve({ ok: true, stdout: "" })) as Exec,
     } satisfies { context: ContextReader; pullRequests: PullRequests; openspec: Exec; git: Exec };
@@ -251,6 +262,7 @@ function setup(options: Setup = {}) {
             },
             workspace: () => workspace,
             naming: options.naming ?? answering("Stage manager"),
+            advice: options.advice ?? timingOut,
             context: () => ({
                 beads: readers.context,
                 github: readers.context,
@@ -820,6 +832,8 @@ describe("launch: dry run", () => {
                 manager: "aoe",
                 group: "Dotfiles",
                 title: { value: "auto 🧪 Stage manager (DOT-109)", source: "llm", error: null },
+                advice: null,
+                agentArgs: ["--model", "haiku", "--effort", "low"],
                 workspace: null,
                 attempt: null,
             },
@@ -1057,6 +1071,37 @@ describe("launch: session title and group", () => {
         expect(renderLaunch(result)).toContain("title       auto 🧪 Stage manager (DOT-109) (llm)");
     });
 
+    it("titles with llm-retry when the second answer is the valid one, at the llm tier", async () => {
+        const answers = ["One two three four five", "Stage manager"];
+        const naming: Exec = (args, input) => answering(answers.shift()!)(args, input);
+        const { ctx } = setup({ naming });
+
+        const result = await launchStep.run(ctx);
+
+        expect(result).toMatchObject({
+            tier: "llm",
+            data: {
+                title: {
+                    value: "auto 🧪 Stage manager (DOT-109)",
+                    source: "llm-retry",
+                    error: null,
+                },
+            },
+        });
+        expect((await readAttempt()).session?.titleSource).toBe("llm-retry");
+        expect(renderLaunch(result)).toContain("(llm-retry)");
+    });
+
+    it("says in a dry run that the name came on the second try", async () => {
+        const answers = ["One two three four five", "Stage manager"];
+        const naming: Exec = (args, input) => answering(answers.shift()!)(args, input);
+        const { ctx } = setup({ naming, args: { apply: false } });
+
+        expect((await launchStep.run(ctx)).reasons[1]).toBe(
+            "name inferred by the LLM on the second try",
+        );
+    });
+
     it("falls back to the title's words when the inference times out, at the code tier", async () => {
         const { ctx } = setup({ naming: timingOut });
 
@@ -1214,13 +1259,14 @@ describe("launch: The attempt keeps its agent arguments", () => {
         vi.restoreAllMocks();
     });
 
-    it("Grill-me attempt launched: the record holds --model opus --effort high from the first write", async () => {
+    it("Grill-me attempt launched: with the advice switched off, the record holds --model opus --effort high from the first write", async () => {
         vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
         vi.spyOn(grillMeStage, "prompt").mockReturnValue("THE PROMPT");
         const grill = "linear:DOT-109:grill-me:1";
         const written: (string[] | null)[] = [];
         const { ctx } = setup({
             args: { stage: "grill-me" },
+            config: withAdvice({ enabled: false }),
             sessions: {
                 // the pending and taken writes are on disk before the session is created
                 create: async () => {
@@ -1246,7 +1292,312 @@ describe("launch: The attempt keeps its agent arguments", () => {
 
         await launchStep.run(ctx);
 
-        expect((await readAttempt()).agentArgs).toEqual(testStage.agentArgs("claude"));
+        expect((await readAttempt()).agentArgs).toEqual(["--model", "haiku", "--effort", "low"]);
+    });
+});
+
+// `claude -p` answering the advice schema, recording each call.
+function advising(
+    answer: object = { model: "fable", effort: "xhigh", reason: "A wide change." },
+): Exec & { calls: { args: string[]; input: string | undefined }[] } {
+    const calls: { args: string[]; input: string | undefined }[] = [];
+    const exec: Exec = (args, input) => {
+        calls.push({ args, input });
+        return Promise.resolve({
+            ok: true,
+            stdout: JSON.stringify({
+                type: "result",
+                subtype: "success",
+                is_error: false,
+                structured_output: answer,
+            }),
+        });
+    };
+    return Object.assign(exec, { calls });
+}
+
+function withAdvice(
+    advice: Partial<AdviceConfig>,
+    overrides: Partial<AutonomousConfig> = {},
+): ConfigLoad {
+    return {
+        ok: true,
+        path: "/c.json",
+        defaulted: [],
+        config: {
+            ...config(),
+            workspace: { root },
+            advice: { ...shippedAdvice(), ...advice },
+            ...overrides,
+        },
+    };
+}
+
+const GRILL = "linear:DOT-109:grill-me:1";
+
+describe("launch: session advice", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    function grilling(options: Setup = {}) {
+        vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+        vi.spyOn(grillMeStage, "prompt").mockReturnValue("THE PROMPT");
+        const specs: SessionSpec[] = [];
+        const set = setup({
+            args: { stage: "grill-me" },
+            sessions: {
+                create: (spec) => {
+                    specs.push(spec);
+                    return Promise.resolve({ ok: true, value: { id: SESSION, group: "Dotfiles" } });
+                },
+            },
+            ...options,
+        });
+        return { ...set, specs };
+    }
+
+    it("One call per launch: one claude -p call with the judge's pair, beside one naming call", async () => {
+        const advice = advising();
+        const naming = vi.fn(answering("Stage manager"));
+        const { ctx } = grilling({ advice, naming });
+
+        expect(await launchStep.run(ctx)).toMatchObject({ outcome: "advance" });
+
+        expect(advice.calls).toHaveLength(1);
+        expect(advice.calls[0]?.args.join(" ")).toContain("--model sonnet --effort medium");
+        expect(advice.calls[0]?.input).toContain('"stage": "grill-me"');
+        expect(naming).toHaveBeenCalledTimes(1);
+    });
+
+    it("Same pair: the record and the session get the advised pair", async () => {
+        const advice = advising();
+        const { ctx, specs } = grilling({ advice });
+
+        await launchStep.run(ctx);
+
+        const pair = ["--model", "fable", "--effort", "xhigh"];
+        expect(specs.map((spec) => spec.args)).toEqual([pair]);
+        expect((await readAttempt(GRILL)).agentArgs).toEqual(pair);
+    });
+
+    it("Advised attempt: the record keeps the advice, its origin, reason and inputs", async () => {
+        const { ctx } = grilling({ advice: advising() });
+
+        await launchStep.run(ctx);
+
+        expect((await readAttempt(GRILL)).advice).toEqual({
+            model: "fable",
+            effort: "xhigh",
+            origin: "advised",
+            reason: "A wide change.",
+            error: null,
+            inputs: { tasks: null, diff: null, errors: [] },
+        });
+    });
+
+    it("a test attempt keeps no advice and writes no advice file", async () => {
+        const { ctx } = setup({ advice: advising() });
+
+        await launchStep.run(ctx);
+
+        expect((await readAttempt()).advice).toBeNull();
+        expect(existsSync(advicePath(attemptDir(state, ATTEMPT)))).toBe(false);
+    });
+
+    it("Pinned stage: no call, and the stage's configured pair", async () => {
+        const advice = advising();
+        const stages = shippedAdvice().stages;
+        const { ctx, specs } = grilling({
+            advice,
+            config: withAdvice({
+                stages: { ...stages, "grill-me": { model: "sonnet", effort: "max", pin: true } },
+            }),
+        });
+
+        await launchStep.run(ctx);
+
+        expect(advice.calls).toEqual([]);
+        expect(specs[0]?.args).toEqual(["--model", "sonnet", "--effort", "max"]);
+        expect((await readAttempt(GRILL)).agentArgs).toEqual(specs[0]?.args);
+    });
+
+    it("Advice switched off: no call, and the stage's default pair", async () => {
+        const advice = advising();
+        const { ctx, specs } = grilling({ advice, config: withAdvice({ enabled: false }) });
+
+        await launchStep.run(ctx);
+
+        expect(advice.calls).toEqual([]);
+        expect(specs[0]?.args).toEqual(["--model", "opus", "--effort", "high"]);
+    });
+
+    it("Test stage: no call, and --model haiku --effort low", async () => {
+        const advice = advising();
+        const { ctx } = setup({ advice });
+
+        await launchStep.run(ctx);
+
+        expect(advice.calls).toEqual([]);
+        expect((await readAttempt()).agentArgs).toEqual(["--model", "haiku", "--effort", "low"]);
+    });
+
+    it("Codex session: no call, and no flags for an advised stage", async () => {
+        const advice = advising();
+        const { ctx, specs } = grilling({
+            advice,
+            config: withAdvice(
+                {},
+                { sessions: { tool: "codex", manager: "aoe", profile: null, binary: null } },
+            ),
+        });
+
+        await launchStep.run(ctx);
+
+        expect(advice.calls).toEqual([]);
+        expect(specs[0]?.args).toEqual([]);
+        expect((await readAttempt(GRILL)).agentArgs).toEqual([]);
+    });
+
+    it("Precondition fails: the step waits and makes no call", async () => {
+        const advice = advising();
+        const { ctx } = grilling({ advice });
+        vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({
+            ok: false,
+            reason: "no definition",
+        });
+
+        expect(await launchStep.run(ctx)).toMatchObject({ outcome: "wait" });
+        expect(advice.calls).toEqual([]);
+    });
+
+    it("a fallback still launches, with the stage's default pair", async () => {
+        const advice = Object.assign(vi.fn(timingOut), {});
+        const { ctx, specs } = grilling({ advice });
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "advance",
+            data: { attempt: { state: "started" } },
+        });
+        expect(advice).toHaveBeenCalledTimes(1);
+        expect(specs[0]?.args).toEqual(["--model", "opus", "--effort", "high"]);
+    });
+
+    it("a judgement that throws falls back to the stage's default pair, and the launch goes on", async () => {
+        const advice: Exec = () => Promise.reject(new Error("claude: spawn EACCES"));
+        const { ctx, specs } = grilling({ advice });
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "advance",
+            data: { attempt: { state: "started" } },
+        });
+        expect(specs[0]?.args).toEqual(["--model", "opus", "--effort", "high"]);
+        expect((await readAttempt(GRILL)).agentArgs).toEqual(specs[0]?.args);
+        expect((await readAttempt(GRILL)).advice).toMatchObject({
+            model: "opus",
+            effort: "high",
+            origin: "fallback",
+            reason: null,
+            error: "claude: spawn EACCES",
+        });
+    });
+
+    it("an inputs read that throws falls back without asking the judgement, and the launch goes on", async () => {
+        vi.spyOn(implementStage, "prerequisites").mockResolvedValue({
+            ok: true,
+            context: { change: "add-advice" },
+        });
+        vi.spyOn(implementStage, "prompt").mockReturnValue("THE PROMPT");
+        const advice = advising();
+        const specs: SessionSpec[] = [];
+        const { ctx } = setup({
+            args: { stage: "implement" },
+            advice,
+            sessions: {
+                create: (spec) => {
+                    specs.push(spec);
+                    return Promise.resolve({ ok: true, value: { id: SESSION, group: "Dotfiles" } });
+                },
+            },
+        });
+        ctx.io.git = () => Promise.reject(new Error("git: not found"));
+
+        expect(await launchStep.run(ctx)).toMatchObject({ outcome: "advance" });
+        expect(advice.calls).toEqual([]);
+        expect(specs[0]?.args).toEqual(["--model", "opus", "--effort", "high"]);
+        expect((await readAttempt("linear:DOT-109:implement:1")).advice).toMatchObject({
+            origin: "fallback",
+            reason: null,
+            error: "git: not found",
+        });
+    });
+
+    it("Implement inputs: the judgement is given the change's task counts, read on the branch", async () => {
+        vi.spyOn(implementStage, "prerequisites").mockResolvedValue({
+            ok: true,
+            context: { change: "add-advice" },
+        });
+        vi.spyOn(implementStage, "prompt").mockReturnValue("THE PROMPT");
+        const advice = advising();
+        const { ctx, readers } = setup({ args: { stage: "implement" }, advice });
+        const git: string[][] = [];
+        readers.git = (args) => {
+            git.push(args);
+            const shown = args.includes("show");
+            return Promise.resolve({
+                ok: true,
+                stdout: shown ? "- [x] 1.1 One\n- [ ] 1.2 Two\n- [ ] 1.3 Three\n" : "tasks.md\n",
+            });
+        };
+        ctx.io.git = readers.git;
+
+        await launchStep.run(ctx);
+
+        expect(git.map((args) => args.at(-1))).toContain(
+            "feature/DOT-109-stage-session-manager:openspec/changes/add-advice/tasks.md",
+        );
+        expect(advice.calls[0]?.input).toContain('"total": 3');
+        expect(advice.calls[0]?.input).toContain('"unchecked": 2');
+    });
+
+    it("Verify inputs: the diff measured against the default branch's merge base reaches the judgement and the record", async () => {
+        vi.spyOn(readyToMergeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+        vi.spyOn(readyToMergeStage, "prompt").mockReturnValue("THE PROMPT");
+        const advice = advising();
+        const merging = workTask("linear", "DOT-109", ["personal", "AFK", "ready-to-merge"]);
+        const { ctx, readers } = setup({
+            tasks: [merging],
+            args: { stage: "ready-to-merge" },
+            advice,
+        });
+        readers.pullRequests = {
+            defaultBranch: ok("trunk"),
+        } as Partial<PullRequests> as PullRequests;
+        const git: string[][] = [];
+        readers.git = (args) => {
+            git.push(args);
+            return Promise.resolve({
+                ok: true,
+                stdout: args.includes("merge-base") ? "abc123\n" : "5\t2\tsrc/a.ts\0",
+            });
+        };
+        ctx.io.git = readers.git;
+
+        await launchStep.run(ctx);
+
+        const repository = join(root, "dotfiles");
+        const branch = "feature/DOT-109-task-dot-109";
+        expect(git).toEqual([
+            ["-C", repository, "merge-base", "origin/trunk", branch],
+            ["-C", repository, "diff", "--numstat", "-z", "-M", "abc123", branch, "--"],
+        ]);
+        expect(advice.calls[0]?.input).toContain('"lines": 7');
+        expect(advice.calls[0]?.input).toContain('"files": 1');
+        expect((await readAttempt("linear:DOT-109:ready-to-merge:1")).advice?.inputs).toEqual({
+            tasks: null,
+            diff: { lines: 7, files: 1 },
+            errors: [],
+        });
     });
 });
 
@@ -1322,6 +1673,151 @@ describe("launch: session creation arguments", () => {
     });
 });
 
+describe("launch: the report shows the advice", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    const TIMEOUT = "claude: timed out after 60000 ms";
+    const stages = shippedAdvice().stages;
+
+    interface Case {
+        origin: string;
+        options: () => Setup;
+        advice: LaunchData["advice"];
+        args: string[];
+        session: string;
+        tier: "llm" | "code";
+    }
+
+    const CASES: Case[] = [
+        {
+            origin: "advised",
+            options: () => ({ advice: advising() }),
+            advice: {
+                model: "fable",
+                effort: "xhigh",
+                origin: "advised",
+                reason: "A wide change.",
+                error: null,
+            },
+            args: ["--model", "fable", "--effort", "xhigh"],
+            session: "--model fable --effort xhigh (advised: A wide change.)",
+            tier: "llm",
+        },
+        {
+            origin: "pinned",
+            options: () => ({
+                config: withAdvice({
+                    stages: {
+                        ...stages,
+                        "grill-me": { model: "sonnet", effort: "max", pin: true },
+                    },
+                }),
+            }),
+            advice: { model: "sonnet", effort: "max", origin: "pinned", reason: null, error: null },
+            args: ["--model", "sonnet", "--effort", "max"],
+            session: "--model sonnet --effort max (pinned)",
+            tier: "code",
+        },
+        {
+            origin: "disabled",
+            options: () => ({ config: withAdvice({ enabled: false }) }),
+            advice: {
+                model: "opus",
+                effort: "high",
+                origin: "disabled",
+                reason: null,
+                error: null,
+            },
+            args: ["--model", "opus", "--effort", "high"],
+            session: "--model opus --effort high (disabled)",
+            tier: "code",
+        },
+        {
+            origin: "fallback",
+            options: () => ({ advice: () => Promise.resolve({ ok: false, error: TIMEOUT }) }),
+            advice: {
+                model: "opus",
+                effort: "high",
+                origin: "fallback",
+                reason: null,
+                error: TIMEOUT,
+            },
+            args: ["--model", "opus", "--effort", "high"],
+            session: `--model opus --effort high (fallback: ${TIMEOUT})`,
+            tier: "code",
+        },
+    ];
+
+    // The title falls back, so the tier tells whether the advice came from the LLM.
+    function grillReport(options: Setup, apply: boolean) {
+        vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+        vi.spyOn(grillMeStage, "prompt").mockReturnValue("THE PROMPT");
+        return setup({
+            naming: timingOut,
+            ...options,
+            args: { stage: "grill-me", apply },
+        });
+    }
+
+    describe.each([
+        ["Dry run", false],
+        ["--apply", true],
+    ])("%s", (_, apply) => {
+        it.each(CASES)("shows the $origin advice in the text and the JSON", async (c) => {
+            const { ctx } = grillReport(c.options(), apply);
+
+            const result = await launchStep.run(ctx);
+
+            expect(result.outcome).toBe("advance");
+            expect(result.tier).toBe(c.tier);
+            const json = JSON.parse(JSON.stringify(result)) as { data: LaunchData };
+            expect(json.data.advice).toEqual(c.advice);
+            expect(json.data.agentArgs).toEqual(c.args);
+            expect(renderLaunch(result)).toContain(`\n  session     ${c.session}\n`);
+            if (apply) {
+                expect(result.data.attempt).toMatchObject({ state: "started" });
+            } else {
+                expect(result.reasons[2]).toBe(
+                    `session ${c.args.join(" ")} from the advice (${c.origin})`,
+                );
+                expect(await readdir(state)).toEqual([]);
+            }
+        });
+
+        it("shows the stage's fixed arguments alone when no advice is made", async () => {
+            const { ctx } = setup({ naming: timingOut, args: { apply } });
+
+            const result = await launchStep.run(ctx);
+
+            expect(result.tier).toBe("code");
+            const json = JSON.parse(JSON.stringify(result)) as { data: LaunchData };
+            expect(json.data.advice).toBeNull();
+            expect(json.data.agentArgs).toEqual(["--model", "haiku", "--effort", "low"]);
+            expect(renderLaunch(result)).toContain("\n  session     --model haiku --effort low\n");
+            expect(result.reasons.some((reason) => reason.startsWith("session "))).toBe(false);
+        });
+    });
+
+    it("shows a codex session of an advised stage with no flags", async () => {
+        const { ctx } = grillReport(
+            {
+                config: withAdvice(
+                    {},
+                    { sessions: { tool: "codex", manager: "aoe", profile: null, binary: null } },
+                ),
+            },
+            false,
+        );
+
+        const result = await launchStep.run(ctx);
+
+        expect(result.data).toMatchObject({ advice: null, agentArgs: [] });
+        expect(renderLaunch(result)).toContain("\n  session     no flags\n");
+    });
+});
+
 describe("renderLaunch", () => {
     it("renders a launched attempt", async () => {
         const { ctx } = setup();
@@ -1337,6 +1833,7 @@ describe("renderLaunch", () => {
                 "  manager     aoe",
                 "  group       Dotfiles",
                 "  title       auto 🧪 Stage manager (DOT-109) (llm)",
+                "  session     --model haiku --effort low",
                 `  workspace   ${worktree} (created)`,
                 `  attempt     ${ATTEMPT} started, session ${SESSION}`,
                 "  reasons:",
@@ -1666,7 +2163,7 @@ describe("launch: the waits of a task loop", () => {
             expect(sessionCalls(sessions.calls)).toEqual([]);
         });
 
-        it("Manual run: launches at once and reads no pull request", async () => {
+        it("Manual run: launches at once and reads no pull request, only the advice's default branch", async () => {
             vi.spyOn(externalReviewStage, "prerequisites").mockResolvedValue({
                 ok: true,
                 context: {},
@@ -1682,7 +2179,8 @@ describe("launch: the waits of a task loop", () => {
                 outcome: "advance",
                 data: { stage: "external-review" },
             });
-            expect(prCalls(calls)).toEqual([]);
+            // The advice measures the diff against the default branch; no wait reads the pull request.
+            expect(prCalls(calls)).toEqual(["pr defaultBranch"]);
         });
     });
 
@@ -1829,7 +2327,8 @@ describe("launch: the waits of a task loop", () => {
                 outcome: "advance",
                 data: { stage: "ready-to-merge" },
             });
-            expect(prCalls(calls)).toEqual([]);
+            // The advice measures the diff against the default branch; no merge check reads more.
+            expect(prCalls(calls)).toEqual(["pr defaultBranch"]);
         });
     });
 

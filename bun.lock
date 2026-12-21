@@ -33,7 +33,7 @@
     },
     "plugins/autonomous": {
       "name": "@daily-agentic-task-force/plugin-autonomous",
-      "version": "3.7.0",
+      "version": "3.9.0",
     },
     "plugins/datf-lab": {
       "name": "@daily-agentic-task-force/plugin-datf-lab",

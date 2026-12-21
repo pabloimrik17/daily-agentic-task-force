@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
 import type { Source } from "../config.ts";
+import { ADVICE_ORIGINS } from "../sessions/advice.ts";
 import { SESSION_MANAGER_NAMES } from "../sessions/names.ts";
 import { STAGE_IDS, type StageId } from "../stages/stage.ts";
 import {
@@ -30,6 +31,7 @@ import {
     attemptId,
     isSource,
     parseAttemptId,
+    type AttemptAdvice,
     type AttemptId,
     type AttemptObservation,
     type AttemptRecord,
@@ -43,6 +45,8 @@ import {
 const RECORD_FILE = "record.json";
 const LAUNCH_FILE = "launch.json";
 export const LAUNCH_SCHEMA = "autonomous.launch.v1";
+const ADVICE_FILE = "advice.json";
+export const ADVICE_SCHEMA = "autonomous.advice.v1";
 
 export function resolveStateDir(env: Record<string, string | undefined>): string {
     const override = env.AUTONOMOUS_STATE;
@@ -73,6 +77,10 @@ export function recordPath(dir: string): string {
 
 export function launchPath(dir: string): string {
     return join(dir, LAUNCH_FILE);
+}
+
+export function advicePath(dir: string): string {
+    return join(dir, ADVICE_FILE);
 }
 
 export function promptPath(dir: string): string {
@@ -135,13 +143,16 @@ export async function writeJsonAtomic(file: string, value: unknown): Promise<voi
 }
 
 // Kept out of record.json, whose strict parser in earlier builds rejects unknown keys.
-// Written before the record, so no record lacks its launch kind.
+// Written before the record, so no record lacks its launch kind or its advice.
 export async function writeRecord(state: string, record: AttemptRecord): Promise<void> {
     const dir = attemptDir(state, record.id);
-    const { named, ...rest } = record;
+    const { named, advice, ...rest } = record;
     const pendingAt = record.history[0]?.at;
     if (named !== null && pendingAt !== undefined) {
         await writeJsonAtomic(launchPath(dir), { schema: LAUNCH_SCHEMA, named, pendingAt });
+    }
+    if (advice !== null && pendingAt !== undefined) {
+        await writeJsonAtomic(advicePath(dir), { schema: ADVICE_SCHEMA, pendingAt, ...advice });
     }
     await writeJsonAtomic(recordPath(dir), rest);
 }
@@ -196,7 +207,7 @@ function parseSession(session: Json, path: string): AttemptSession {
         id: nullableString(session, "id", path),
         group: string(session, "group", path),
         title: string(session, "title", path),
-        titleSource: choice(session, "titleSource", path, ["llm", "fallback"]),
+        titleSource: choice(session, "titleSource", path, ["llm", "llm-retry", "fallback"]),
         tool: choice(session, "tool", path, ["claude", "codex"]),
         agentSessionId: nullableString(session, "agentSessionId", path),
     };
@@ -309,6 +320,7 @@ export function parseRecord(input: unknown): AttemptRecord {
         retained: nullable(root, "retained", "$", parseRetained),
         agentArgs: agentArgs(root, "$"),
         named: null, // read from the launch file by readRecord
+        advice: null, // read from the advice file by readRecord
     };
 }
 
@@ -344,9 +356,14 @@ export async function readRecord(file: string): Promise<AttemptRecord> {
         );
     }
     const launch = await readLaunch(launchPath(dirname(file)));
-    // A launch file left by an interrupted launch can sit beside a later record.
-    const isBound = launch !== null && launch.pendingAt === record.history[0]?.at;
-    return { ...record, named: isBound ? launch.named : null };
+    const advice = await readAdvice(advicePath(dirname(file)));
+    // A launch or advice file left by an interrupted launch can sit beside a later record.
+    const pendingAt = record.history[0]?.at;
+    return {
+        ...record,
+        named: launch !== null && launch.pendingAt === pendingAt ? launch.named : null,
+        advice: advice !== null && advice.pendingAt === pendingAt ? advice.advice : null,
+    };
 }
 
 interface Launch {
@@ -385,6 +402,75 @@ async function readLaunch(file: string): Promise<Launch | null> {
             {
                 cause: error,
             },
+        );
+    }
+}
+
+const ADVICE_KEYS = [
+    "schema",
+    "pendingAt",
+    "model",
+    "effort",
+    "origin",
+    "reason",
+    "error",
+    "inputs",
+];
+
+function parseAdviceInputs(inputs: Json, path: string): AttemptAdvice["inputs"] {
+    rejectUnknownKeys(inputs, ["tasks", "diff", "errors"], path);
+    return {
+        tasks: nullable(inputs, "tasks", path, (tasks, at) => {
+            rejectUnknownKeys(tasks, ["total", "unchecked"], at);
+            return { total: number(tasks, "total", at), unchecked: number(tasks, "unchecked", at) };
+        }),
+        diff: nullable(inputs, "diff", path, (diff, at) => {
+            rejectUnknownKeys(diff, ["lines", "files"], at);
+            return { lines: number(diff, "lines", at), files: number(diff, "files", at) };
+        }),
+        errors: stringArray(inputs, "errors", path),
+    };
+}
+
+function parseAdvice(input: unknown): { advice: AttemptAdvice; pendingAt: string } {
+    const root = object(input, "$");
+    rejectUnknownKeys(root, ADVICE_KEYS, "$");
+    if (string(root, "schema", "$") !== ADVICE_SCHEMA) {
+        throw new ParseError(`$.schema must be ${ADVICE_SCHEMA}`);
+    }
+    const pendingAt = string(root, "pendingAt", "$");
+    if (Number.isNaN(Date.parse(pendingAt))) {
+        throw new ParseError("$.pendingAt must be a time");
+    }
+    const advice: AttemptAdvice = {
+        model: string(root, "model", "$"),
+        effort: string(root, "effort", "$"),
+        origin: choice(root, "origin", "$", ADVICE_ORIGINS),
+        reason: nullableString(root, "reason", "$"),
+        error: nullableString(root, "error", "$"),
+        inputs: parseAdviceInputs(requireObject(root, "inputs", "$"), "$.inputs"),
+    };
+    return { advice, pendingAt };
+}
+
+async function readAdvice(
+    file: string,
+): Promise<{ advice: AttemptAdvice; pendingAt: string } | null> {
+    let text: string;
+    try {
+        text = await readFile(file, "utf8");
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return null;
+        }
+        throw new Error(`cannot read advice file ${file}: ${messageOf(error)}`, { cause: error });
+    }
+    try {
+        return parseAdvice(JSON.parse(text));
+    } catch (error) {
+        throw new Error(
+            `advice file ${file} does not match ${ADVICE_SCHEMA}: ${messageOf(error)}`,
+            { cause: error },
         );
     }
 }

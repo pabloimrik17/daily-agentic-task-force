@@ -223,11 +223,10 @@ const tracked = (labels: string[], isClosed = false) =>
     task("linear", "DOT-121", labels, { closed: isClosed });
 
 describe("The QA stage", () => {
-    it("has its id and emoji, and passes opus at high effort to claude for every task", () => {
+    it("has its id and emoji, and declares no fixed arguments: its claude session is advised", () => {
         expect(qaStage.id).toBe("qa");
         expect(qaStage.emoji).toBe("🧪");
-        expect(qaStage.agentArgs("claude")).toEqual(["--model", "opus", "--effort", "high"]);
-        expect(qaStage.agentArgs("codex")).toEqual([]);
+        expect("agentArgs" in qaStage).toBe(false);
     });
 
     it("Supplied task: --stage qa is accepted as a registered stage", () => {

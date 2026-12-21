@@ -76,6 +76,7 @@ function dependencies(
             throw new Error("unused");
         },
         naming: async () => Promise.resolve({ ok: false, error: "unused" }),
+        advice: async () => Promise.resolve({ ok: false, error: "unused" }),
         pullRequests: () => inertPullRequests,
         context: () => ({ beads: inertContext, github: inertContext, linear: inertContext }),
         openspec: async () => Promise.resolve({ ok: false, error: "unused" }),

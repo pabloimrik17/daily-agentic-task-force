@@ -10,7 +10,7 @@ import {
     openspecRepository,
     type Check,
 } from "../openspec-stage.ts";
-import { opusHighArgs, type Stage } from "../stage.ts";
+import type { Stage } from "../stage.ts";
 import { APPLY_WORKFLOW_KEY, implementPrompt, UPDATE_WORKFLOW_KEY } from "./prompt.ts";
 
 // The pull request proposal preparation opened is required: the change lives in it.
@@ -28,7 +28,6 @@ export const implementStage: Stage = {
     emoji: "🛠️",
     prerequisites: checkAll(CHECKS),
     repositoryPrerequisites: openspecRepository,
-    agentArgs: opusHighArgs,
     prompt: implementPrompt,
     completed: leftStage("implement"),
 };

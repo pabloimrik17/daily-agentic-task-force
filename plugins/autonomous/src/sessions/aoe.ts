@@ -138,7 +138,7 @@ async function canonical(path: string): Promise<string> {
 
 function createArgs(profile: string | null, spec: SessionSpec, group: string): string[] {
     const override = spec.binary === null ? [] : ["--cmd-override", spec.binary];
-    const extra = [...spec.args, shellQuote(spec.instruction)].join(" ");
+    const extra = [...spec.args.map(shellQuote), shellQuote(spec.instruction)].join(" ");
     return argv(
         profile,
         ["add"],

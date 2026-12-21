@@ -51,6 +51,7 @@ function restartDependencies(
         sessions: unused,
         workspace: unused,
         naming: refused,
+        advice: refused,
         pullRequests: () => unused(),
         context: unused,
         openspec: refused,

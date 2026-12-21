@@ -32,6 +32,7 @@ const DEFAULTS: RunArgs = {
     updateCheck: false,
     acceptHold: undefined,
     restartLoop: false,
+    hostStatus: false,
 };
 
 const REQUIRE_LOOP = "--grills, --parallel and --interval require --loop or --restart-loop";
@@ -879,6 +880,58 @@ describe("parseArgs --triage-questions", () => {
     });
 });
 
+describe("parseArgs --triage-push", () => {
+    const REQUIRES_APPLY = "--triage-push requires --apply";
+    const PUSH_ONLY = "--triage-push can only be combined with --apply and --json";
+
+    it("reads --apply --triage-push", () => {
+        expect(parseArgs(["--apply", "--triage-push"])).toEqual(
+            accepted({ apply: true, triagePush: true }),
+        );
+    });
+
+    it("reads --apply --triage-push combined with --json", () => {
+        expect(parseArgs(["--triage-push", "--json", "--apply"])).toEqual(
+            accepted({ apply: true, json: true, triagePush: true }),
+        );
+    });
+
+    it.each([[["--triage-push"]], [["--triage-push", "--json"]]])(
+        "requires --apply: rejects %j",
+        (argv) => {
+            expect(parseArgs(argv)).toEqual({ ok: false, error: REQUIRES_APPLY });
+        },
+    );
+
+    it.each([
+        [["--apply", "--triage-push", "--force"]],
+        [["--apply", "--triage-push", "--no-handoff"]],
+        [["--apply", "--triage-push", "--session-manager", "rex"]],
+        [["--apply", "--triage-push", "--task", "beads:X-1"]],
+        [["--apply", "--triage-push", "--loop"]],
+        [["--apply", "--triage-push", "--grills", "1", "--loop"]],
+        [["--apply", "--triage-push", "--restart-loop"]],
+        [["--apply", "--triage-push", "--triage-questions"]],
+        [["--apply", "--triage-push", "--stop-loop"]],
+        [["--apply", "--triage-push", "--update-check"]],
+        [["--apply", "--triage-push", "--bootstrap-labels"]],
+        [["--apply", "--triage-push", "--notices", "0"]],
+        [["--apply", "--triage-push", "--answer", "label-triage:beads:X-1:autonomy=AFK"]],
+        [["--apply", "--triage-push", "--state-mapping", "a=b"]],
+        [["--apply", "--triage-push", "--discard", "beads:X-1"]],
+        [["--apply", "--triage-push", "--transition", "beads:X-1"]],
+        [["--apply", "--triage-push", "--persist", "beads:X-1:grill-me:1"]],
+        [["--apply", "--triage-push", "--log", "beads:X-1:grill-me:1"]],
+        [["--apply", "--triage-push", "--close", "beads:X-1:grill-me:1", "--as", "cancelled"]],
+    ])("combines only with --apply and --json: rejects %j", (argv) => {
+        expect(parseArgs(argv)).toEqual({ ok: false, error: PUSH_ONLY });
+    });
+
+    it("names the mode in the usage text", () => {
+        expect(USAGE).toContain("/autonomous:run --apply --triage-push [--json]");
+    });
+});
+
 describe("parseArgs --stop-loop", () => {
     const STOP_ALONE = "--stop-loop can only be combined with --task";
 
@@ -1535,7 +1588,7 @@ describe("parseArgs --session-manager", () => {
         const accepting = lines.filter(
             (line) =>
                 /\/autonomous:(?:run|loop)/.test(line) &&
-                !/--(?:bootstrap-labels|triage-questions|answer|state-mapping|discard|transition|persist|pull-request|log|publish|qa-comment|return|close)/.test(
+                !/--(?:bootstrap-labels|triage-questions|triage-push|answer|state-mapping|discard|transition|persist|pull-request|log|publish|qa-comment|return|close)/.test(
                     line,
                 ),
         );
@@ -1624,5 +1677,43 @@ describe("parseArgs --state-mapping", () => {
         expect(USAGE).toContain(
             "/autonomous:run --apply --state-mapping <id>=<answer> [--state-mapping <id>=<answer>]... [--json]",
         );
+    });
+});
+
+describe("parseArgs --host-status", () => {
+    const HOST_STATUS_ALONE = "--host-status cannot be combined with any other flag";
+
+    it("reads --host-status alone", () => {
+        expect(parseArgs(["--host-status"])).toEqual(accepted({ hostStatus: true }));
+    });
+
+    it.each([
+        [["--host-status", "--json"]],
+        [["--host-status", "--apply"]],
+        [["--host-status", "--force"]],
+        [["--host-status", "--loop"]],
+        [["--host-status", "--parallel", "2"]],
+        [["--host-status", "--session-manager", "rex"]],
+        [["--host-status", "--update-check"]],
+        [["--update-check", "--apply", "--host-status"]],
+        [["--host-status", "--restart-loop"]],
+        [["--host-status", "--stop-loop"]],
+        [["--host-status", "--notices", "0"]],
+        [["--host-status", "--triage-questions"]],
+        [["--host-status", "--bootstrap-labels"]],
+        [["--host-status", "--no-handoff"]],
+        [["--host-status", "--task", "linear:DOT-120"]],
+        [["--host-status", "--task", "linear:DOT-120", "--stage", "grill-me"]],
+        [["--host-status", "--apply", "--answer", "a:b=HITL"]],
+        [["--host-status", "--apply", "--discard", "beads:X-1"]],
+        [["--host-status", "--apply", "--transition", "linear:DOT-121"]],
+        [["--host-status", "--apply", "--persist", "linear:DOT-121:grill-me:1"]],
+        [["--host-status", "--apply", "--close", "linear:DOT-121:qa:1"]],
+    ])("rejects %j", (argv) => {
+        expect(parseArgs(argv)).toEqual({ ok: false, error: HOST_STATUS_ALONE });
+    });
+
+    it("names the mode in the usage text", () => {
+        expect(USAGE).toContain("run.ts --host-status");
     });
 });

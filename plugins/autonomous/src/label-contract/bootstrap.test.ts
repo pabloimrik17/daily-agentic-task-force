@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import {
     CONFIG_SCHEMA,
+    shippedAdvice,
     shippedReview,
     type AutonomousConfig,
     type Source,
@@ -114,6 +115,7 @@ function config(
 ): AutonomousConfig {
     return {
         schema: CONFIG_SCHEMA,
+        hosts: [],
         sources: {
             linear: {
                 enabled: enabled.linear ?? true,
@@ -140,6 +142,7 @@ function config(
         naming: { model: "haiku", effort: "low" },
         runner: { grills: 1, parallel: 2, merges: 2, intervalMinutes: 10, updateCheckMinutes: 60 },
         review: shippedReview(),
+        advice: shippedAdvice(),
         merge: { method: "squash", askAgainIterations: 10 },
     };
 }
@@ -1613,10 +1616,14 @@ describe("Mapping section", () => {
             "utf8",
         ).replaceAll(/\s+/g, " ");
         expect(runMd).toContain(
-            "Verbatim means every line in full, however long, the `handoff:` and `mapping questions:` lines with all their JSON included: never shorten, elide or summarise a line, or put a placeholder such as `[...]` in its place.",
+            "Verbatim means every line in full, however long, the `handoff:` and `mapping questions:` lines with all their JSON included: never shorten, elide, retype or summarise a line, or put a placeholder such as `[...]` in its place.",
         );
         expect(runMd).toContain(
-            "end the command after relaying the report in full, its `mapping questions:` line included.",
+            "end the command after relaying the report as step 2 says, its `mapping questions:` line included.",
         );
+        expect(runMd).toContain(
+            "Outside them, write at most one short sentence, as in step 2 of Steps.",
+        );
+        expect(runMd).not.toContain("as in step 2. 4. When this report carries");
     });
 });

@@ -50,6 +50,7 @@ export function record(overrides: Partial<AttemptRecord> = {}): AttemptRecord {
         retained: null,
         agentArgs: null,
         named: false,
+        advice: null,
         ...overrides,
     };
 }

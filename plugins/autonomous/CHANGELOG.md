@@ -1,5 +1,25 @@
 # Changelog
 
+## [3.9.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.8.0...autonomous--v3.9.0) (2026-12-21)
+
+
+### Features
+
+* **autonomous:** advise the model and effort of each stage session at launch (DOT-119) ([#210](https://github.com/pabloimrik17/daily-agentic-task-force/issues/210)) ([5cbc5be](https://github.com/pabloimrik17/daily-agentic-task-force/commit/5cbc5becbcff52937476e92eed1281a323ec4a99))
+* **autonomous:** keep an inventory of the hosts the loop may dispatch to (DOT-270) ([#208](https://github.com/pabloimrik17/daily-agentic-task-force/issues/208)) ([1f6617d](https://github.com/pabloimrik17/daily-agentic-task-force/commit/1f6617dc5f901dc640cdf6e0631610011ef50ada))
+
+## [3.8.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.7.0...autonomous--v3.8.0) (2026-12-20)
+
+
+### Features
+
+* **autonomous:** raise the default limit of work slots to 3 (DOT-266) ([#206](https://github.com/pabloimrik17/daily-agentic-task-force/issues/206)) ([b30a4a4](https://github.com/pabloimrik17/daily-agentic-task-force/commit/b30a4a49627a9aa10052ecc298e10a7751bd9c0a))
+
+
+### Bug Fixes
+
+* **autonomous:** sync Beads around the triage phase (DOT-263) ([#203](https://github.com/pabloimrik17/daily-agentic-task-force/issues/203)) ([abcba47](https://github.com/pabloimrik17/daily-agentic-task-force/commit/abcba473bba5413780f406d7466b3b3a085fe654))
+
 ## [3.7.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.6.0...autonomous--v3.7.0) (2026-12-14)
 
 

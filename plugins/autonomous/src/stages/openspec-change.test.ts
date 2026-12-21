@@ -1,11 +1,16 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { PullRequests } from "../pull-request/port.ts";
-import { findBranchChange, readBranchChange } from "./openspec-change.ts";
+import {
+    countTasks,
+    findBranchChange,
+    readBranchChange,
+    readTaskCounts,
+} from "./openspec-change.ts";
 import { wrapUpChangeCheck } from "./openspec-stage.ts";
 import { isolatedGit as git, gitSync, stageEnv } from "./test-fixtures.ts";
 
@@ -278,6 +283,107 @@ describe("readBranchChange", () => {
         expect(read.ok).toBe(false);
         expect(!read.ok && read.unreadable).toBe(true);
         expect(!read.ok && read.error).toContain("fetching main and feature/work from origin");
+    });
+});
+
+describe("countTasks", () => {
+    it("Checked and unchecked tasks: every task line is counted, only the unchecked ones are unchecked", () => {
+        expect(countTasks("- [x] 1.1 Done\n- [X] 1.2 Done too\n- [ ] 1.3 Left\n")).toEqual({
+            total: 3,
+            unchecked: 1,
+        });
+    });
+
+    it("Loose checkbox marks: any mark but x or X is unchecked, and each line is one task", () => {
+        expect(
+            countTasks(
+                "- [ x ] spaced done\n* [X] star done\n1. [ ] numbered\n-[ ] tight\n- [~] partial\n",
+            ),
+        ).toEqual({ total: 5, unchecked: 3 });
+    });
+
+    it("Non-task lines: they are not counted", () => {
+        expect(
+            countTasks("# Tasks\n\nSome prose [x] here\n- plain item\n- [x] 1.1 Done\n"),
+        ).toEqual({ total: 1, unchecked: 0 });
+    });
+
+    it("Empty text: no task", () => {
+        expect(countTasks("")).toEqual({ total: 0, unchecked: 0 });
+    });
+});
+
+describe("readTaskCounts", () => {
+    it("Change on the ref: its task lines are counted as they are on that ref", async () => {
+        write(
+            "openspec/changes/add-export/tasks.md",
+            "- [x] 1.1 Done\n- [ ] 1.2 Left\n* [X] 1.3 Done too\n",
+        );
+        commit("propose");
+        push();
+        write("openspec/changes/add-export/tasks.md", "- [ ] 1.1 Edited locally\n");
+
+        expect(await readTaskCounts(git, lookup(), "openspec/changes/add-export")).toEqual({
+            ok: true,
+            value: { total: 3, unchecked: 1 },
+        });
+    });
+
+    it("Change without a tasks.md on the ref: unreadable, naming the directory and the ref", async () => {
+        write("openspec/changes/add-export/proposal.md");
+        commit("propose");
+        push();
+
+        const read = await readTaskCounts(git, lookup(), "openspec/changes/add-export");
+
+        expect(read.ok).toBe(false);
+        expect(!read.ok && read.error).toBe(
+            "no tasks.md in openspec/changes/add-export on feature/work",
+        );
+    });
+
+    it("A tasks.md with no task line: 0 of 0", async () => {
+        write("openspec/changes/add-export/tasks.md", "# Tasks\n");
+        commit("propose");
+        push();
+
+        expect(await readTaskCounts(git, lookup(), "openspec/changes/add-export")).toEqual({
+            ok: true,
+            value: { total: 0, unchecked: 0 },
+        });
+    });
+
+    it("A directory named tasks.md is not a tasks.md: the count is unreadable, not 0 of 0", async () => {
+        write("openspec/changes/add-export/tasks.md/inner.md", "- [ ] 1.1 Hidden task\n");
+        commit("propose");
+        push();
+
+        const read = await readTaskCounts(git, lookup(), "openspec/changes/add-export");
+
+        expect(read.ok).toBe(false);
+        expect(!read.ok && read.error).toContain("openspec/changes/add-export/tasks.md");
+    });
+
+    it("A symlinked tasks.md gives the advice an unknown task count", async () => {
+        write("openspec/changes/add-export/actual.md", "- [ ] 1.1 Real task\n");
+        symlinkSync("actual.md", join(clone, "openspec/changes/add-export/tasks.md"));
+        commit("propose");
+        push();
+
+        const read = await readTaskCounts(git, lookup(), "openspec/changes/add-export");
+
+        expect(read.ok).toBe(false);
+        expect(!read.ok && read.error).toContain("openspec/changes/add-export/tasks.md");
+    });
+
+    it("Unknown ref: unreadable, with the git failure's reason", async () => {
+        const read = await readTaskCounts(git, lookup("no-such-ref"), "openspec/changes/y");
+
+        expect(read.ok).toBe(false);
+        expect(!read.ok && read.unreadable).toBe(true);
+        expect(!read.ok && read.error).toContain(
+            "reading openspec/changes/y/tasks.md on no-such-ref",
+        );
     });
 });
 

@@ -136,6 +136,7 @@ function record(id: AttemptId, attempt: number): AttemptRecord {
         retained: null,
         agentArgs: null,
         named: false,
+        advice: null,
     };
 }
 
@@ -236,16 +237,10 @@ const fixedReply = (attempt: number) =>
     })}`;
 
 describe("The external review stage", () => {
-    it("has its id and emoji, and passes opus at high effort to claude for every task", () => {
+    it("has its id and emoji, and declares no fixed arguments: its claude session is advised", () => {
         expect(externalReviewStage.id).toBe("external-review");
         expect(externalReviewStage.emoji).toBe("🤖");
-        expect(externalReviewStage.agentArgs("claude")).toEqual([
-            "--model",
-            "opus",
-            "--effort",
-            "high",
-        ]);
-        expect(externalReviewStage.agentArgs("codex")).toEqual([]);
+        expect("agentArgs" in externalReviewStage).toBe(false);
     });
 
     it("Supplied task: --stage external-review is accepted as a registered stage", () => {

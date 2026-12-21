@@ -14,7 +14,7 @@ import {
     openspecRepository,
     type Check,
 } from "../openspec-stage.ts";
-import { opusHighArgs, type Stage } from "../stage.ts";
+import type { Stage } from "../stage.ts";
 import { proposalPrompt, WORKFLOW_KEY } from "./prompt.ts";
 
 // eslint-disable-next-line @typescript-eslint/require-await -- a stage check is async; this one has nothing to await
@@ -46,7 +46,6 @@ export const proposalStage: Stage = {
     emoji: "📝",
     prerequisites: checkAll(CHECKS),
     repositoryPrerequisites: openspecRepository,
-    agentArgs: opusHighArgs,
     prompt: proposalPrompt,
     completed: isCompleted,
 };

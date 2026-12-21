@@ -6,7 +6,9 @@
 // must hear: the start line, the first iteration's step lines, each one written as its step
 // starts, and per iteration one summary line, its detail lines and the update check's lines,
 // written together at its end. The standard output repeats every notice and gets a step line for
-// every step of every iteration (change report-loop-activity, design D3, D6).
+// every step of every iteration (change report-loop-activity, design D3, D6). With hosts listed,
+// the host inventory's lines follow the start line in a record of their own, and the update
+// check's lines in the iteration's record.
 
 import { acquireLoopLock } from "../attempts/lock.ts";
 import { exitCodeFor, type RunReport } from "../report.ts";
@@ -21,7 +23,16 @@ import {
     writeLoopArgs,
 } from "./files.ts";
 import {
+    type HostMemory,
+    hostMemory,
+    hostsListed,
+    type LoopHosts,
+    takeInventory,
+} from "./host-inventory.ts";
+import {
     heldNotice,
+    inventoryLogEntry,
+    inventoryNotices,
     iterationNotices,
     noLoopNotice,
     replacedReason,
@@ -65,6 +76,7 @@ export interface LoopIo {
     ended?: (report: RunReport) => string | null;
     waitAfter?: (report: RunReport) => number;
     holder?: string;
+    hosts?: LoopHosts;
 }
 
 const MINUTE_MS = 60_000;
@@ -78,7 +90,7 @@ interface Announcement {
 }
 
 // Design D6: one per loop, so a restarted loop starts from nothing.
-interface LoopMemory {
+interface LoopMemory extends HostMemory {
     lastCheck: Date | null; // the last check that ran
     announced: Announcement | null;
     failed: boolean; // whether the last check that ran failed
@@ -266,6 +278,44 @@ function noLoopLines(report: RunReport, memory: LoopMemory): string[] {
     return lines ?? [];
 }
 
+// The inventory's lines, timed when it ended, go to the log here and to the notices with the
+// record they belong to; a stop during it leaves none.
+async function inventory(
+    io: LoopIo,
+    memory: LoopMemory,
+    check: UpdateCheck | null,
+    stop: AbortSignal,
+): Promise<string[]> {
+    const hosts = await takeInventory(io.hosts, memory, check, io.version, stop);
+    if (hosts === null) {
+        return [];
+    }
+    const ended = io.now();
+    const runner = io.hosts?.runner ?? null;
+    await appendLog(io.state, inventoryLogEntry(ended, hosts, runner, io.json));
+    return inventoryNotices(io.formatTime(ended), hosts, runner);
+}
+
+interface Checked {
+    check: UpdateCheck | null; // null: no check ran
+    hosts: string[]; // the lines of the inventory made after it
+}
+
+// An iteration that ends a task loop, or during which a stop was asked, runs no check. The
+// inventory follows only a check that ran.
+async function checkAndInventory(
+    io: LoopIo,
+    memory: LoopMemory,
+    stop: AbortSignal,
+    end: string | null,
+): Promise<Checked> {
+    if (stop.aborted || end !== null) {
+        return { check: null, hosts: [] };
+    }
+    const check = await runCheck(io, memory);
+    return { check, hosts: check === null ? [] : await inventory(io, memory, check, stop) };
+}
+
 // Returns the wait that follows, and the stop reason (a task loop's end, or the stop before
 // removal), if any: the summary line's next time is read from the same wait, taken after the
 // update check. An iteration that ends a task loop runs no check, so no restart line follows it.
@@ -278,17 +328,20 @@ async function iteration(io: LoopIo, stop: AbortSignal, memory: LoopMemory): Pro
         await appendStuck(io.state, entry);
     }
     const end = io.ended?.(report) ?? null;
-    const check = stop.aborted || end !== null ? null : await runCheck(io, memory);
+    const { check, hosts } = await checkAndInventory(io, memory, stop, end);
     const ended = io.now();
     const time = io.formatTime(ended);
     const updates = check === null ? NO_CHECK : checkNotices(check, memory, ended, time);
     const next = await after(io, memory, ended, report, end);
     const times = { ended: time, next: io.formatTime(new Date(ended.getTime() + next.waitMs)) };
-    // A stop asked during the check records none of its lines: a restart line would have the
-    // relay start the stopping loop again. The next start checks anew.
-    const told = stop.aborted ? NO_CHECK : updates;
+    // A stop asked during the check or the inventory records none of their lines: a restart line
+    // would have the relay start the stopping loop again. The next start checks anew.
+    const told: CheckNotices & { hosts: string[] } = stop.aborted
+        ? { ...NO_CHECK, hosts: [] }
+        : { ...updates, hosts };
     const last = [...told.details, ...noLoopLines(report, memory)];
-    await tell(io, [...iterationNotices(report, stuck.notices, times, last), ...told.announced]);
+    const lines = iterationNotices(report, stuck.notices, times, last);
+    await tell(io, [...lines, ...told.announced, ...told.hosts]);
     return next;
 }
 
@@ -328,6 +381,7 @@ async function removal(
 // The wait ends early when the stop before removal falls within it, so no interval outlasts it.
 async function repeat(io: LoopIo, stop: AbortSignal): Promise<string> {
     const memory: LoopMemory = {
+        ...hostMemory(),
         lastCheck: null,
         announced: null,
         failed: false,
@@ -336,6 +390,7 @@ async function repeat(io: LoopIo, stop: AbortSignal): Promise<string> {
         firstOther: null,
         firstIteration: true,
     };
+    await tell(io, await inventory(io, memory, null, stop));
     while (!stop.aborted) {
         const next = await iteration(io, stop, memory);
         if (stop.aborted) {
@@ -355,7 +410,7 @@ async function run(io: LoopIo): Promise<number> {
         await writeLoopArgs(io.state, io.args, io.root);
         const stop = io.stopSignal();
         const started = io.now();
-        await tell(io, [startNotice(io.formatTime(started))]);
+        await tell(io, [startNotice(io.formatTime(started), hostsListed(io.hosts))]);
         await appendLog(io.state, startLogLine(started, io.json));
         const reason = await repeat(io, stop);
         await tell(io, [stopNotice(io.formatTime(io.now()), reason)]);
