@@ -318,6 +318,7 @@ async function elect(
     let remaining = [...candidates];
     const failed: Excluded[] = [];
     let tier: StepTier = "code";
+    let tiers = acceptedScopes(election.machineScope);
     while (remaining.length > 0 && failed.length < MAX_CHOICES) {
         const next = await round(remaining, election, [...data.excluded, ...failed]);
         tier = next.tier === "llm" ? "llm" : tier;
@@ -325,9 +326,10 @@ async function elect(
             return ended(next, { data, failed, tier, settings: election.settings });
         }
         failed.push(next.excluded);
+        tiers = [next.chosen.scope];
         remaining = remaining.filter((candidate) => candidate !== next.chosen);
     }
-    const split = splitForChoice(remaining, acceptedScopes(election.machineScope));
+    const split = splitForChoice(remaining, tiers);
     const excluded = [...data.excluded, ...failed];
     const reasons = [choicesFailed(failed.length), ...waitReasons(excluded)];
     return result(
