@@ -64,4 +64,4 @@
 
 ## 6. Whole-repository checks
 
-- [ ] 6.1 Run every repository check: `bun run lint:oxfmt`, `lint:eslint`, `lint:markdownlint`, `lint:knip`, `lint:fallow`, `lint:marketplace`, `typecheck` and `test`. Verify: all exit 0.
+- [x] 6.1 Run every repository check: `bun run lint:oxfmt`, `lint:eslint`, `lint:markdownlint`, `lint:knip`, `lint:fallow`, `lint:marketplace`, `typecheck` and `test`. Verify: all exit 0.
