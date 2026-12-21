@@ -28,6 +28,7 @@ import { stripFrontmatter } from "../skills.ts";
 import type { StageEnv, StagePrerequisites, StagePromptInput } from "../stage.ts";
 import {
     changeFiles,
+    expectClaudeOnlyOrchestration,
     findingThread,
     inOrder,
     installHandoff,
@@ -425,6 +426,13 @@ describe("Finding threads read at launch", () => {
 });
 
 describe("The code review prompt", () => {
+    it("Orchestration: without teammates of another tool, the section is as it always was", () => {
+        expectClaudeOnlyOrchestration(prompt(), {
+            each: "a part of a phase of the adversarial review",
+            ends: "the code review ends",
+        });
+    });
+
     it("holds the shared frame, the handoff body, both skill bodies, the threads and the instructions' sections in order", () => {
         const text = prompt({ autonomy: "HITL" });
 

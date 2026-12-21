@@ -31,6 +31,7 @@ import { stripFrontmatter } from "../skills.ts";
 import type { StageEnv, StagePrerequisites, StagePromptInput } from "../stage.ts";
 import {
     changeFiles,
+    expectClaudeOnlyOrchestration,
     findingThread,
     inOrder,
     installHandoff,
@@ -447,6 +448,13 @@ describe("Findings passed on to QA are read at launch", () => {
 });
 
 describe("The QA prompt", () => {
+    it("Orchestration: without teammates of another tool, the section is as it always was", () => {
+        expectClaudeOnlyOrchestration(prompt(), {
+            each: "a part of the QA: the plan, its check, a group of scenarios, the verdict check, or a phase of the adversarial review",
+            ends: "the QA ends",
+        });
+    });
+
     it("holds the shared frame, the handoff body, both skill bodies, the threads and the instructions' sections in order", () => {
         const text = prompt({ autonomy: "HITL" });
 

@@ -418,6 +418,27 @@ export function promptSection(text: string, title: string): string {
     return rest.slice(0, rest.search(/^(?:### \d+\. |## Result marker)/m));
 }
 
+// A prompt that offers no teammate of another tool carries the Orchestration section it always
+// did, byte for byte: Claude teammates only, no model catalogue and no Codex text.
+export function expectClaudeOnlyOrchestration(
+    text: string,
+    { each, ends }: { each: string; ends: string },
+): void {
+    const body = promptSection(text, "Orchestration").split("\n").slice(2).join("\n").trimEnd();
+
+    expect(body).toBe(
+        [
+            "You are the orchestrator: you plan the work, delegate it to teammates, review what they hand back, and commit it. Every teammate is a Claude agent you start from this session.",
+            "",
+            `- Delegate the work to as many teammates as you see fit, each on ${each}.`,
+            "- Give each teammate the model and the effort level its block needs. You may set any model and any effort level for a teammate, from the cheapest up, not only levels near your own. No block should cost more than it needs: choose the cheapest that does it well.",
+            `- Keep your own context under about 30% until ${ends}: leave the reading, the writing and the checking to teammates, and keep for yourself the plan, the review of their work and the commits.`,
+        ].join("\n"),
+    );
+    expect(text).not.toMatch(/codex/i);
+    expect(text).not.toContain("A teammate accepts these models and efforts");
+}
+
 // Whether every needle is found, each after the one before it.
 export function inOrder(text: string, needles: readonly string[]): boolean {
     let from = 0;

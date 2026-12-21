@@ -38,6 +38,7 @@ import { CHANGE_KEY, CONTEXT_KEY, HANDOFF_SKILL, PULL_REQUEST_KEY } from "../ope
 import type { StageEnv, StagePrerequisites, StagePromptInput } from "../stage.ts";
 import {
     changeFiles,
+    expectClaudeOnlyOrchestration,
     inOrder,
     installHandoff,
     loggingReaders,
@@ -494,6 +495,13 @@ describe("What the prerequisites read reaches the prompt", () => {
 });
 
 describe("The external review prompt", () => {
+    it("Orchestration: without teammates of another tool, the section is as it always was", () => {
+        expectClaudeOnlyOrchestration(prompt(), {
+            each: "a part of a phase of the adversarial review",
+            ends: "the external review ends",
+        });
+    });
+
     it("holds the shared frame, the handoff body, the adversarial review body and the sections in order", () => {
         const text = prompt();
 

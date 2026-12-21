@@ -26,6 +26,7 @@ import { stripFrontmatter } from "../skills.ts";
 import type { StageEnv, StagePrerequisites, StagePromptInput } from "../stage.ts";
 import {
     changeFiles,
+    expectClaudeOnlyOrchestration,
     inOrder,
     installHandoff,
     loggingReaders,
@@ -388,6 +389,13 @@ describe("The adversarial review is the running plugin's", () => {
 });
 
 describe("The verification prompt", () => {
+    it("Orchestration: without teammates of another tool, the section is as it always was", () => {
+        expectClaudeOnlyOrchestration(prompt(), {
+            each: "a part of a phase of the adversarial review",
+            ends: "the verification ends",
+        });
+    });
+
     it("holds the shared frame, the handoff body, the adversarial review's body and the instructions' sections in order", () => {
         const text = prompt();
 

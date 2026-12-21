@@ -246,44 +246,6 @@ describe("orchestration section", () => {
         expect(lines.join("\n")).toContain("until the verification ends:");
     });
 
-    // The section as the verify, code-review, QA, external-review and wrap-up prompts render it
-    // today. They pass no `teammates`, so it must stay exactly this.
-    const OTHER_STAGES: [stage: string, each: string, ends: string][] = [
-        ["verify", "a part of a phase of the adversarial review", "the verification ends"],
-        ["code-review", "a part of a phase of the adversarial review", "the code review ends"],
-        [
-            "qa",
-            "a part of the QA: the plan, its check, a group of scenarios, the verdict check, or a phase of the adversarial review",
-            "the QA ends",
-        ],
-        [
-            "external-review",
-            "a part of a phase of the adversarial review",
-            "the external review ends",
-        ],
-        [
-            "wrap-up",
-            "a part of a phase of the adversarial review, the merge of the base, or the replay of QA scenarios",
-            "the wrap-up ends",
-        ],
-    ];
-
-    it.each(OTHER_STAGES)(
-        "%s: without teammates the section is as it was",
-        (_stage, each, ends) => {
-            expect(orchestrationSection({ each, ends })).toEqual({
-                title: "Orchestration",
-                lines: [
-                    "You are the orchestrator: you plan the work, delegate it to teammates, review what they hand back, and commit it. Every teammate is a Claude agent you start from this session.",
-                    "",
-                    `- Delegate the work to as many teammates as you see fit, each on ${each}.`,
-                    "- Give each teammate the model and the effort level its block needs. You may set any model and any effort level for a teammate, from the cheapest up, not only levels near your own. No block should cost more than it needs: choose the cheapest that does it well.",
-                    `- Keep your own context under about 30% until ${ends}: leave the reading, the writing and the checking to teammates, and keep for yourself the plan, the review of their work and the commits.`,
-                ],
-            });
-        },
-    );
-
     const CATALOGUE: ModelCatalogue = {
         claude: [
             { model: "opus", efforts: ["low", "high", "max"] },

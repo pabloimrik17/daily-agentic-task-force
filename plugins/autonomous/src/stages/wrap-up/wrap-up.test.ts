@@ -37,6 +37,7 @@ import { QA_SKILL_KEY } from "../qa/prompt.ts";
 import type { StagePromptInput } from "../stage.ts";
 import {
     changeFiles,
+    expectClaudeOnlyOrchestration,
     gitSync,
     inOrder,
     installHandoff,
@@ -304,6 +305,13 @@ describe("What the prerequisites read reaches the prompt", () => {
 });
 
 describe("The wrap-up prompt", () => {
+    it("Orchestration: without teammates of another tool, the section is as it always was", () => {
+        expectClaudeOnlyOrchestration(prompt(), {
+            each: "a part of a phase of the adversarial review, the merge of the base, or the replay of QA scenarios",
+            ends: "the wrap-up ends",
+        });
+    });
+
     it("holds the shared frame, the handoff body, both skills' bodies and the sections in order", () => {
         const text = prompt();
 
