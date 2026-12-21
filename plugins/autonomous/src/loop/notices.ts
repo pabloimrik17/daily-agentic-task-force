@@ -271,7 +271,7 @@ function stuckLines(told: StuckEntry[]): string[] {
 }
 
 // An entry of a scope the machine does not accept is recorded, never told: select reads the
-// recorded prerequisites entries back whatever their scope (design D6).
+// recorded prerequisites entries back whatever their scope (design D6 of exclude-stuck-tasks-from-selection).
 export function stuckNotices(report: RunReport, recorded: readonly StuckEntry[]): StuckTold {
     const select = report.steps.find((result) => result.step === "select");
     const data = select?.data as SelectData | undefined;
