@@ -73,7 +73,7 @@ export interface LaunchData {
     branch: string | null;
     manager: SessionManagerName | null;
     group: string | null; // where the manager places the session; once created, where it landed
-    title: { value: string; source: "llm" | "fallback"; error: string | null } | null;
+    title: { value: string; source: "llm" | "llm-retry" | "fallback"; error: string | null } | null;
     advice: Omit<AttemptAdvice, "inputs"> | null; // null for a stage with fixed arguments, or codex
     agentArgs: string[] | null; // what the session is, or would be, created with
     workspace: { path: string; created: boolean } | null; // --apply only
@@ -153,7 +153,11 @@ interface Plan {
 }
 
 function tierOf(data: LaunchData): StepResult["tier"] {
-    return data.title?.source === "llm" || data.advice?.origin === "advised" ? "llm" : "code";
+    return data.title?.source === "llm" ||
+        data.title?.source === "llm-retry" ||
+        data.advice?.origin === "advised"
+        ? "llm"
+        : "code";
 }
 
 function result(
@@ -581,9 +585,11 @@ async function inferFor(
 function dryRun({ task, stage, repository, branch, naming, advice, agentArgs }: Plan): string[] {
     return [
         `would launch ${stage.id} for ${task.source}:${task.id} in ${repository.path} on ${branch} as "${naming.title}"`,
-        naming.source === "llm"
-            ? "name inferred by the LLM"
-            : `name from the fallback: ${naming.error}`,
+        naming.source === "fallback"
+            ? `name from the fallback: ${naming.error}`
+            : naming.source === "llm-retry"
+              ? "name inferred by the LLM on the second try"
+              : "name inferred by the LLM",
         ...(advice === null
             ? []
             : [`session ${agentArgs.join(" ")} from the advice (${advice.origin})`]),

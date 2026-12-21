@@ -144,7 +144,7 @@ The attempt SHALL keep its advice: model, effort, origin, reason, error and the 
 
 ### Requirement: The report shows the advice
 
-`launch`'s report SHALL show the advice's model, effort, origin and reason, or its error for `fallback`, in text and in JSON, in the dry run and with `--apply`. The step's tier SHALL be `llm` when the advice or the session name came from the LLM.
+`launch`'s report SHALL show the advice's model, effort, origin and reason, or its error for `fallback`, in text and in JSON, in the dry run and with `--apply`. The step's tier SHALL be `llm` when the advice or the session name came from the LLM, on its first answer (`llm`) or its second (`llm-retry`).
 
 #### Scenario: Dry run
 
@@ -155,3 +155,8 @@ The attempt SHALL keep its advice: model, effort, origin, reason, error and the 
 
 - **WHEN** the advice fell back
 - **THEN** the report shows the default pair, `fallback` and the error
+
+#### Scenario: Name from the second try
+
+- **WHEN** the session name came from the LLM's second answer
+- **THEN** the step's tier is `llm`
