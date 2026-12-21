@@ -9,7 +9,7 @@
 
 ## 2. OpenUsage for a named provider (design D3)
 
-- [ ] 2.1 Make `readOpenUsage` take the provider name, have the quota gate pass `"claude"`, and keep `remaining` in the parsed resource.
+- [x] 2.1 Make `readOpenUsage` take the provider name, have the quota gate pass `"claude"`, and keep `remaining` in the parsed resource.
     - Tests: the existing quota-gate tests unchanged, and a new test that a `codex` read runs `openusage codex` and keeps `remaining`.
     - Verify: `bun run test` for `quota-gate/`.
 
