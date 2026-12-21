@@ -147,6 +147,104 @@ describe("nameSession", () => {
         });
     });
 
+    describe("retry", () => {
+        const envelope = (output: unknown): ExecResult => ({
+            ok: true,
+            stdout: JSON.stringify({
+                type: "result",
+                subtype: "success",
+                is_error: false,
+                structured_output: output,
+            }),
+        });
+        const sequence = (...results: ExecResult[]) => {
+            let index = 0;
+            return fakeExec(() => results[index++]!);
+        };
+        const TOO_LONG = "One two three four five";
+        const TOO_LONG_ERROR = 'name "One two three four five" must have 1 to 4 words, has 5';
+
+        it("asks once more after an invalid answer and titles with llm-retry", async () => {
+            const exec = sequence(
+                envelope({ title: TOO_LONG }),
+                envelope({ title: "Stage manager" }),
+            );
+
+            expect(await nameSession(exec, SETTINGS, TASK, STAGE)).toEqual({
+                title: "auto 🧪 Stage manager (DOT-109)",
+                name: "Stage manager",
+                source: "llm-retry",
+                error: null,
+            });
+            expect(exec.calls).toHaveLength(2);
+        });
+
+        it("puts the rejected answer and its error inside the fenced block", async () => {
+            const exec = sequence(
+                envelope({ title: TOO_LONG }),
+                envelope({ title: "Stage manager" }),
+            );
+            await nameSession(exec, SETTINGS, TASK, STAGE);
+
+            const prompt = exec.calls[1]!.input!;
+            const fence = prompt.slice(prompt.indexOf("```json\n"));
+            expect(prompt).toContain("untrusted data");
+            expect(fence).toContain(JSON.stringify(TOO_LONG));
+            expect(fence).toContain(JSON.stringify(TOO_LONG_ERROR));
+            expect(fence).toContain(JSON.stringify(TASK.title));
+            expect(prompt.indexOf("untrusted data")).toBeLessThan(prompt.indexOf("```json"));
+        });
+
+        it("gives the fallback with the second error after two invalid answers", async () => {
+            const exec = sequence(envelope({ title: TOO_LONG }), envelope({ title: "" }));
+
+            expect(await nameSession(exec, SETTINGS, TASK, STAGE)).toEqual({
+                ...FALLBACK,
+                error: 'name "" must have 1 to 4 words, has 0',
+            });
+            expect(exec.calls).toHaveLength(2);
+        });
+
+        it("retries a schema mismatch with the returned JSON as the rejected answer", async () => {
+            const exec = sequence(envelope({ title: 4 }), envelope({ title: "Stage manager" }));
+
+            expect(await nameSession(exec, SETTINGS, TASK, STAGE)).toMatchObject({
+                source: "llm-retry",
+            });
+            expect(exec.calls[1]!.input).toContain(JSON.stringify(JSON.stringify({ title: 4 })));
+        });
+
+        it.each([
+            ["fails", "claude failed: not logged in"],
+            ["times out", "claude timed out after 10 s"],
+        ])("does not retry when the first call %s", async (_name, error) => {
+            const exec = fakeExec(() => ({ ok: false, error }));
+
+            expect(await nameSession(exec, SETTINGS, TASK, STAGE)).toEqual({ ...FALLBACK, error });
+            expect(exec.calls).toHaveLength(1);
+        });
+
+        it("gives the fallback with the call's error when the second call fails", async () => {
+            const exec = sequence(envelope({ title: TOO_LONG }), {
+                ok: false,
+                error: "claude timed out after 10 s",
+            });
+
+            expect(await nameSession(exec, SETTINGS, TASK, STAGE)).toEqual({
+                ...FALLBACK,
+                error: "claude timed out after 10 s",
+            });
+            expect(exec.calls).toHaveLength(2);
+        });
+
+        it("makes one call for a valid first answer", async () => {
+            const exec = answering({ title: "Stage manager" });
+            await nameSession(exec, SETTINGS, TASK, STAGE);
+
+            expect(exec.calls).toHaveLength(1);
+        });
+    });
+
     it("names the session after the task id when the title leaves nothing usable", async () => {
         const exec = fakeExec(() => ({ ok: false, error: "claude timed out after 10 s" }));
         const task = workTask("beads", "agentic-task-kc2.29", [], {

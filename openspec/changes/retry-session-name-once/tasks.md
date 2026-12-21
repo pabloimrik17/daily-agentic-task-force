@@ -2,8 +2,8 @@
 
 ## 1. The retry in `naming.ts`
 
-- [ ] 1.1 Test first (`plugins/autonomous/src/sessions/naming.test.ts`, design D1 to D3): invalid then valid gives two calls, source `llm-retry` and a null error; the second prompt holds the rejected answer and its error inside the fenced block; two invalid answers give `fallback` with the second error; a failed first call and a timed-out first call make one call and give `fallback`; an invalid answer then a failed second call gives `fallback` with that call's error; a schema mismatch is retried with the returned JSON as the rejected answer; a valid first answer makes one call. Verify the new tests fail, then `bun run test` passes after 1.2.
-- [ ] 1.2 In `naming.ts`, let `infer` tell a rejected answer from a failed call, add the retry prompt and the `llm-retry` source (design D1 to D3). Verify with `bun run test`, `bun run typecheck` and `bun run lint:eslint`.
+- [x] 1.1 Test first (`plugins/autonomous/src/sessions/naming.test.ts`, design D1 to D3): invalid then valid gives two calls, source `llm-retry` and a null error; the second prompt holds the rejected answer and its error inside the fenced block; two invalid answers give `fallback` with the second error; a failed first call and a timed-out first call make one call and give `fallback`; an invalid answer then a failed second call gives `fallback` with that call's error; a schema mismatch is retried with the returned JSON as the rejected answer; a valid first answer makes one call. Verify the new tests fail, then `bun run test` passes after 1.2.
+- [x] 1.2 In `naming.ts`, let `infer` tell a rejected answer from a failed call, add the retry prompt and the `llm-retry` source (design D1 to D3). Verify with `bun run test`, `bun run typecheck` and `bun run lint:eslint`.
 
 ## 2. The source through the launch
 
