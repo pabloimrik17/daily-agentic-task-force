@@ -31,7 +31,7 @@ export function planFromAuthFile(text: string | undefined): { plan: string } | {
 
     const claim = payload[AUTH_CLAIM];
     const plan = isRecord(claim) ? claim["chatgpt_plan_type"] : undefined;
-    if (typeof plan !== "string") return { error: "plan claim missing" };
+    if (typeof plan !== "string" || plan.trim() === "") return { error: "plan claim missing" };
     return { plan };
 }
 
