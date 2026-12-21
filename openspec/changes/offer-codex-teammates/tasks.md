@@ -15,15 +15,15 @@
 
 ## 3. Detection (design D1 to D7)
 
-- [ ] 3.1 Add the plan reader for the auth file under `stages/implement/` (D4). It honours `$CODEX_HOME`, decodes only the ID token's payload, and returns only the plan or a value-free error.
+- [x] 3.1 Add the plan reader for the auth file under `stages/implement/` (D4). It honours `$CODEX_HOME`, decodes only the ID token's payload, and returns only the plan or a value-free error.
     - Tests: a paid plan, `free`, an API-key-only file, a missing file, a malformed token, and a missing claim.
     - Add the marker test: a fixture whose token fields hold a marker string, with the marker absent from every result and error.
     - Verify: `bun run test` for the new test file.
-- [ ] 3.2 Add the Codex model-cache reader (D6) and the Claude catalogue reader with its fallback (D7). Use synthetic fixtures only, with no real account names or file ids.
+- [x] 3.2 Add the Codex model-cache reader (D6) and the Claude catalogue reader with its fallback (D7). Use synthetic fixtures only, with no real account names or file ids.
     - Codex tests: listed against hidden models, a model with no efforts, a missing or invalid cache, and an empty list.
     - Claude tests: the newest `*-cc.json` chosen, `badges` and `published` files ignored, `main` models merged by family, and the fallback to `ADVICE_MODELS` × `ADVICE_EFFORTS` for a missing folder or a wrong shape.
     - Verify: `bun run test` for the new tests.
-- [ ] 3.3 Add the detection (D2, D3, D5) that combines mode, `PATH`, OpenUsage or the auth-file fallback, the quota rule and the model cache into `{ offered, reason, catalogue }`. Test with fake exec and fake files:
+- [x] 3.3 Add the detection (D2, D3, D5) that combines mode, `PATH`, OpenUsage or the auth-file fallback, the quota rule and the model cache into `{ offered, reason, catalogue }`. Test with fake exec and fake files:
     - offered (`Business Premium`, 98% left);
     - mode `off`, with nothing read;
     - binary missing;
@@ -37,7 +37,7 @@
     - model cache unreadable.
 
     Each reason is distinct. Verify: `bun run test` for the detection tests.
-- [ ] 3.4 Append the detection to the implement stage's `CHECKS` as a check that always passes and writes the `teammates` context key (D1). Add `teammates?: { config, io }` to `StageEnv`, built in `attempts/stage-env.ts`, and an `io.openusage` binding with `CLI_TIMEOUT_MS`.
+- [x] 3.4 Append the detection to the implement stage's `CHECKS` as a check that always passes and writes the `teammates` context key (D1). Add `teammates?: { config, io }` to `StageEnv`, built in `attempts/stage-env.ts`, and an `io.openusage` binding with `CLI_TIMEOUT_MS`.
     - Tests in `implement.test.ts`: the prerequisites hold when Codex is missing and the context records the reason; an earlier failing prerequisite (no pull request) reads neither OpenUsage nor any Codex file; and `sessions.tool = codex` still fails first.
     - Verify: `bun run test` for `implement.test.ts` and `bun run typecheck`.
 

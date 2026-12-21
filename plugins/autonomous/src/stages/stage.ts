@@ -3,7 +3,7 @@
 // every candidate; `prerequisites` checks it too.
 
 import type { AttemptRecord } from "../attempts/record.ts";
-import type { AutonomousConfig } from "../config.ts";
+import type { AutonomousConfig, TeammatesConfig } from "../config.ts";
 import type { ContextReader } from "../context/types.ts";
 import type { Exec } from "../exec.ts";
 import type { TrackerTask } from "../label-triage/trackers/tracker.ts";
@@ -39,6 +39,16 @@ interface StageReaders {
     git: Exec; // run with `-C <directory>`
 }
 
+// What the Codex teammates detection reads (design D2 and D3 of offer-codex-teammates). A read
+// that fails is `undefined`, never a thrown error: the detection never fails the prerequisites.
+export interface TeammatesIo {
+    openusage: Exec; // `openusage <provider>`, bounded by CLI_TIMEOUT_MS
+    env: Readonly<Record<string, string | undefined>>; // PATH and CODEX_HOME
+    readFile(path: string): Promise<string | undefined>;
+    listDirectory(path: string): Promise<string[] | undefined>;
+    isExecutable(path: string): Promise<boolean>; // an executable file; nothing is run
+}
+
 export interface StageEnv {
     tool: SessionTool;
     home: string;
@@ -51,6 +61,10 @@ export interface StageEnv {
     // optional so that a stage reading neither is tested without it.
     externalReview?: { config: ExternalReviewConfig; now: Date };
     obsolescence?: { config: AutonomousConfig["obsolescence"]; now: Date };
+    // What the implementation stage's Codex teammates detection reads (design D9 of
+    // offer-codex-teammates). Launch and selection give it; absent, the detection records that it
+    // is not configured.
+    teammates?: { config: TeammatesConfig; io: TeammatesIo };
 }
 
 export type StageContext = Readonly<Record<string, string>>;

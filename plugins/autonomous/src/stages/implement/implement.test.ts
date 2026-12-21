@@ -31,12 +31,15 @@ import {
 import type { ContextReader, TaskContext } from "../../context/types.ts";
 import { config, task, trackers } from "../../label-triage/test-fixtures.ts";
 import type { PullRequest, PullRequests } from "../../pull-request/port.ts";
+import { limits } from "../../quota-gate/test-fixtures.ts";
 import type { RunContext } from "../../runner.ts";
 import { fakeReader, selectContext, workTask } from "../../select/test-fixtures.ts";
 import type { SessionSpec } from "../../sessions/manager.ts";
 import { SKILLS_PLUGIN } from "../grill-me/prompt.ts";
 import type { StageEnv, StagePrerequisites, StagePromptInput } from "../stage.ts";
+import { TEAMMATES_CONTEXT_KEY } from "../teammates.ts";
 import { gitSync, isolatedGit } from "../test-fixtures.ts";
+import { TEAMMATES_REASON_KEY } from "./codex-teammates.ts";
 import {
     APPLY_WORKFLOW_KEY,
     CHANGE_KEY,
@@ -46,6 +49,14 @@ import {
     UPDATE_WORKFLOW_KEY,
 } from "./prompt.ts";
 import { implementStage } from "./stage.ts";
+import {
+    authFile,
+    CODEX_DIR,
+    codexAccount,
+    modelsCache,
+    teammatesEnv,
+    type TeammatesSetup,
+} from "./teammates-fixtures.ts";
 
 const HANDOFF_BODY = "Write a handoff document so a fresh agent can continue the work.";
 const CHANGE = "read-github-blockers";
@@ -320,6 +331,14 @@ function inOrder(text: string, needles: readonly string[]): boolean {
     return true;
 }
 
+// Codex's files under CODEX_HOME: a paid OpenUsage account with quota, and two listed models.
+const codexSetup = (overrides: TeammatesSetup = {}): TeammatesSetup => ({
+    openusage: limits({ "codex@0a0b0c0d": codexAccount("Pro", 10) }),
+    files: { [`${CODEX_DIR}/models_cache.json`]: modelsCache("gpt-a", "gpt-b") },
+    env: { CODEX_HOME: CODEX_DIR },
+    ...overrides,
+});
+
 describe("The implementation stage", () => {
     it("has its id and emoji, and declares no fixed arguments: its claude session is advised", () => {
         expect(implementStage.id).toBe("implement");
@@ -385,6 +404,7 @@ describe("The implementation stage", () => {
             args: { apply: true },
         });
         const worktree = temp("worktree");
+        const codexCalls: string[] = [];
         const ctx: RunContext = {
             ...base,
             io: {
@@ -422,6 +442,7 @@ describe("The implementation stage", () => {
                 git: read.git,
                 state,
                 home,
+                teammates: teammatesEnv(codexSetup({ executables: [] }), codexCalls).io,
             },
         };
 
@@ -436,6 +457,8 @@ describe("The implementation stage", () => {
         expect(written).toContain(
             `Implement the OpenSpec change \`${CHANGE}\` by running \`${APPLY_SKILL}\``,
         );
+        // Launch hands the run's teammates reads to the detection, which looked for `codex`.
+        expect(codexCalls).toContain("executable /fake-bin/codex");
     });
 });
 
@@ -474,7 +497,12 @@ describe("Implementation prerequisites", () => {
                 HANDOFF_SKILL,
                 PULL_REQUEST_KEY,
                 UPDATE_WORKFLOW_KEY,
+                TEAMMATES_CONTEXT_KEY,
+                TEAMMATES_REASON_KEY,
             ].sort(),
+        );
+        expect(contextOf(ready)[TEAMMATES_REASON_KEY]).toBe(
+            "not offered: detection not configured",
         );
         expect(calls).toEqual([
             "openspec --version",
@@ -484,6 +512,66 @@ describe("Implementation prerequisites", () => {
             "git merge-base",
             "git diff",
         ]);
+    });
+
+    it("Codex not detected: holds, and the context records the reason naming the missing binary", async () => {
+        const codexCalls: string[] = [];
+        const teammates = teammatesEnv(codexSetup({ executables: [] }), codexCalls);
+
+        const { ready } = await prerequisites({ env: { teammates } });
+
+        expect(ready.ok, reasonOf(ready)).toBe(true);
+        const context = contextOf(ready);
+        const reason = "not offered: the codex binary is not on PATH";
+        expect(context[TEAMMATES_REASON_KEY]).toBe(reason);
+        expect(JSON.parse(context[TEAMMATES_CONTEXT_KEY] ?? "null")).toMatchObject({
+            codex: { offered: false, reason },
+            catalogue: { codex: [] },
+        });
+        expect(codexCalls.some((call) => call.startsWith("openusage"))).toBe(false);
+    });
+
+    it("A prerequisite fails before the detection: no pull request reads neither OpenUsage nor any Codex file", async () => {
+        const codexCalls: string[] = [];
+        const teammates = teammatesEnv(codexSetup(), codexCalls);
+
+        const { ready } = await prerequisites({ pullRequest: null, env: { teammates } });
+
+        expect(reasonOf(ready)).toBe(`the workspace branch ${BRANCH} has no open pull request`);
+        expect(codexCalls).toEqual([]);
+    });
+
+    it("Codex configured still fails first, before the detection", async () => {
+        const codexCalls: string[] = [];
+        const teammates = teammatesEnv(codexSetup(), codexCalls);
+
+        const { ready } = await prerequisites({ env: { tool: "codex", teammates } });
+
+        expect(reasonOf(ready)).toBe("implement runs only with claude; sessions.tool is codex");
+        expect(codexCalls).toEqual([]);
+    });
+
+    it("No token leaks: an auth file's marker reaches no part of the context", async () => {
+        const marker = "MARKER-implement-9b2c";
+        const codexCalls: string[] = [];
+        const setup = codexSetup({
+            openusage: limits({ "claude@1a2b3c4d": codexAccount("Pro", 10) }),
+            files: {
+                [`${CODEX_DIR}/auth.json`]: authFile(`pro-${marker}`, marker),
+                [`${CODEX_DIR}/models_cache.json`]: modelsCache("gpt-a"),
+            },
+        });
+
+        const { ready } = await prerequisites({
+            env: { teammates: teammatesEnv(setup, codexCalls) },
+        });
+
+        expect(ready.ok, reasonOf(ready)).toBe(true);
+        expect(codexCalls).toContain(`read ${CODEX_DIR}/auth.json`);
+        expect(contextOf(ready)[TEAMMATES_REASON_KEY]).toBe(
+            "offered: a paid plan from the auth file",
+        );
+        expect(JSON.stringify(contextOf(ready))).not.toContain(marker);
     });
 });
 
