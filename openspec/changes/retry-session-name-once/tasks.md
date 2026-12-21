@@ -12,7 +12,7 @@
 
 ## 3. Integration
 
-- [ ] 3.1 Run the repository checks and verify each passes: `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run typecheck`, `bun run test`, and `openspec validate retry-session-name-once --strict`.
+- [x] 3.1 Run the repository checks and verify each passes: `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run typecheck`, `bun run test`, and `openspec validate retry-session-name-once --strict`.
 
 ## Workflow follow-up
 
