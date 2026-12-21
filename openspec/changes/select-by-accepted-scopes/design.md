@@ -55,6 +55,10 @@ The iteration's summary line gets `· <n> scope not accepted` (tasks excluded fo
 - A4. A candidate set aside for both tier and stage is reported as `lower scope tier`.
 - A5. Requirement scenarios whose names the OpenSpec check requires to be kept ("Single candidate outside the machine scope", "Urgent task from the other scope", "Other scope without a reason", "Other scope at a later stage") are kept by name and rewritten for the new behaviour, since a modified requirement cannot drop a scenario.
 - A6. The JSON data keeps its shape except the removed `exception` and the added set-aside `reason`; no consumer outside the plugin reads it.
+- A7. (Implementation) The scope exclusion comes right after no free slot and before the checks of failed or unreadable repository prerequisites, so a task the machine never accepts cannot make the step not-evaluable through an unreadable prerequisite. This narrows "after every other exclusion" to the exclusions of the candidate list.
+- A8. (Implementation) A supplied `--task` skips `select`, so `launch` reads the machine scope itself; an unreadable `chezmoi data` makes the launch not-evaluable with the chezmoi reason.
+- A9. (Implementation) The limit of 4 failed choices is shared across both tiers; the scope is optional in the candidate checks and absent means no scope exclusion.
+- A10. (Implementation) Known gap: a task loop (`--loop --task`) on a task the machine never accepts keeps waiting, because the task-loop end rules have no case for this exclusion. The spec is silent; left for a follow-up.
 
 ## Risks / Trade-offs
 
