@@ -24,7 +24,7 @@ import {
     type SlotsFull,
 } from "./candidates.ts";
 import { choose } from "./compare.ts";
-import { readMachineScope } from "./machine-scope.ts";
+import { acceptedScopes, readMachineScope } from "./machine-scope.ts";
 import {
     dropRemembered,
     judgePrerequisites,
@@ -32,7 +32,7 @@ import {
     rememberedTasks,
 } from "./prerequisites.ts";
 import { byReason, renderSelect } from "./render.ts";
-import { type StageSplit, splitByStage } from "./stage.ts";
+import { type ChoiceSplit, splitForChoice } from "./stage.ts";
 import type {
     Candidate,
     Excluded,
@@ -248,6 +248,7 @@ async function selectAmong(
         labelledThisRun: labelledThisRun(ctx.results),
         detail,
         followed: loops.live,
+        machineScope,
         ...slots(ctx),
         records: read.value.records,
         workspace: repositoryChecks(read.value.repositories),
@@ -276,7 +277,7 @@ interface Election {
     env: PrerequisiteEnv;
 }
 
-type Round = { split: StageSplit<Candidate>; tier: StepTier } & (
+type Round = { split: ChoiceSplit<Candidate>; tier: StepTier } & (
     | { kind: "selected"; selected: SelectedUnit }
     | { kind: "failed"; chosen: Candidate; excluded: Excluded }
     | { kind: "broken"; error: string; unreadable?: Unreadable }
@@ -287,8 +288,10 @@ async function round(
     election: Election,
     excluded: readonly Excluded[],
 ): Promise<Round> {
-    const split = splitByStage(remaining);
     const { machineScope, settings, selection, env } = election;
+    // Design D3 of select-by-accepted-scopes: split again each round, so a failed choice of the
+    // first tier lets the next tier in.
+    const split = splitForChoice(remaining, acceptedScopes(machineScope));
     const chosen = await choose(split.kept, machineScope, settings, selection);
     if (!chosen.ok) {
         return { split, tier: chosen.tier, kind: "broken", error: chosen.error };
@@ -324,7 +327,7 @@ async function elect(
         failed.push(next.excluded);
         remaining = remaining.filter((candidate) => candidate !== next.chosen);
     }
-    const split = remaining.length > 0 ? splitByStage(remaining) : { kept: [], setAside: [] };
+    const split = splitForChoice(remaining, acceptedScopes(election.machineScope));
     const excluded = [...data.excluded, ...failed];
     const reasons = [choicesFailed(failed.length), ...waitReasons(excluded)];
     return result(
@@ -344,12 +347,12 @@ interface Outcome {
 
 function outcomeData(
     { data, failed, tier, settings }: Outcome,
-    { kept, setAside }: StageSplit<Candidate>,
+    { kept, setAside }: ChoiceSplit<Candidate>,
 ): SelectData {
     return {
         ...data,
         candidates: kept.map(summary),
-        setAside: setAside.map(summary),
+        setAside: setAside.map(({ candidate, reason }) => ({ ...summary(candidate), reason })),
         excluded: [...data.excluded, ...failed],
         comparison: tier === "llm" ? { model: settings.model, effort: settings.effort } : null,
     };

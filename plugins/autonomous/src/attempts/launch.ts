@@ -5,12 +5,13 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 
-import type { AutonomousConfig, Source } from "../config.ts";
+import type { AutonomousConfig, Scope, Source } from "../config.ts";
 import type { Tracker } from "../label-triage/trackers/tracker.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
 import { inTaskLoop } from "../loop/task-loops.ts";
 import { labelledThisRun, selectCandidates } from "../select/candidates.ts";
+import { readMachineScope } from "../select/machine-scope.ts";
 import { slots, stageWaitChecks } from "../select/step.ts";
 import type { Excluded, Exclusion, SelectData, WorkReader, WorkTask } from "../select/types.ts";
 import {
@@ -399,6 +400,10 @@ async function readUnit(
     if (retained !== null) {
         return retained;
     }
+    const machineScope = await unitScope(ctx, unit);
+    if (!machineScope.ok) {
+        return machineScope;
+    }
     const waits = stageWaits(ctx, config, task, records.value);
     const checked = await selectCandidates([task], {
         config,
@@ -406,6 +411,7 @@ async function readUnit(
         detail: (listed) => reader.detail(listed),
         stage: ctx.args.stage,
         named: ctx.args.task !== undefined,
+        machineScope: machineScope.value,
         ...slots(ctx),
         ...waits,
     });
@@ -413,6 +419,18 @@ async function readUnit(
         return broken(`${unit.source}: ${checked.error}`);
     }
     return admitted(ctx, unit, checked.value, records.value, data);
+}
+
+// A supplied task is excluded for a scope the machine does not accept, as select would exclude it
+// (design D2 of select-by-accepted-scopes); a selected one reuses the scope select read.
+async function unitScope(ctx: RunContext, unit: Unit): Promise<Gate<Scope>> {
+    const select = ctx.results.find((r) => r.step === "select")?.data as SelectData | undefined;
+    const known = unit.input === "selected" ? (select?.machineScope ?? null) : null;
+    if (known !== null) {
+        return pass(known);
+    }
+    const read = await readMachineScope(ctx.io.chezmoi);
+    return read.ok ? pass(read.scope) : broken(read.error);
 }
 
 // A retained attempt keeps `taken`, which would exclude a supplied task first; the attempt is the

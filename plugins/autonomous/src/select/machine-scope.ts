@@ -11,6 +11,12 @@ type MachineScopeResult = { ok: true; scope: Scope } | { ok: false; error: strin
 
 const PREFIX = "chezmoi data: ";
 
+// The scopes a machine works, in tier order (design D1 of select-by-accepted-scopes): selection,
+// the stuck notices and the summary line read the rule from here alone.
+export function acceptedScopes(machine: Scope): readonly Scope[] {
+    return machine === "work" ? ["work", "personal"] : ["personal"];
+}
+
 export async function readMachineScope(exec: Exec): Promise<MachineScopeResult> {
     const result = await exec(["data", "--format", "json"]);
     if (!result.ok) {
