@@ -41,12 +41,12 @@ afterEach(() => {
 });
 
 async function lagged<T>(pending: Promise<T>): Promise<T> {
-    let done = false;
+    let isDone = false;
     const finish = () => {
-        done = true;
+        isDone = true;
     };
     pending.then(finish, finish);
-    while (!done) {
+    while (!isDone) {
         await vi.advanceTimersToNextTimerAsync();
         await new Promise((resolve) => setImmediate(resolve)); // real file I/O between the waits
     }

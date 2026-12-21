@@ -115,8 +115,8 @@ async function removeWorkspace(workspace: AttemptWorkspace, git: Exec): Promise<
     try {
         await access(workspace.path);
     } catch (error) {
-        const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
-        return missing ? "" : `; workspace ${workspace.path} kept: ${(error as Error).message}`;
+        const isMissing = (error as NodeJS.ErrnoException).code === "ENOENT";
+        return isMissing ? "" : `; workspace ${workspace.path} kept: ${(error as Error).message}`;
     }
     const removal = await removeCleanWorkspace(git, workspace);
     return removal.removed ? `; workspace ${workspace.path} removed` : `; ${removal.note}`;

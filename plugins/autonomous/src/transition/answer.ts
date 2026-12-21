@@ -189,8 +189,8 @@ async function leaveRecord(settled: Settlement, answering: Answering): Promise<S
 
 function answeredValue(values: readonly string[]): string | null {
     const [value] = values;
-    const valid = value !== undefined && (VALUES.includes(value) || isMergeAnswer(value));
-    return values.length === 1 && valid ? value : null;
+    const isValid = value !== undefined && (VALUES.includes(value) || isMergeAnswer(value));
+    return values.length === 1 && isValid ? value : null;
 }
 
 const stageOf = (labels: readonly string[]) => labels.filter(isStageLabel);

@@ -112,14 +112,14 @@ function fakeGitHub(
     given: GitHub = {},
 ): { tools: GuardTools; comments: string[] } {
     let lifecycle = given.lifecycle ?? "OPEN";
-    let merged = false;
+    let isMerged = false;
     const comments = [...(given.comments ?? [])];
     const head = given.head ?? HEAD;
     const pullRequests = {
         defaultBranch: async () => ok("main"),
         findAny: async () => ok({ number: NUMBER, url: URL, title: "t", state: lifecycle }),
         state: async () =>
-            merged && given.stateErrorAfterMerge !== undefined
+            isMerged && given.stateErrorAfterMerge !== undefined
                 ? fail(given.stateErrorAfterMerge)
                 : ok(prState({ state: lifecycle, head: { sha: head, committedAt: "" } })),
         checkRuns: async () => ok(given.runs ?? ALL_PASSED),
@@ -130,7 +130,7 @@ function fakeGitHub(
             if (given.mergeError !== undefined) {
                 return fail(given.mergeError);
             }
-            merged = true;
+            isMerged = true;
             lifecycle = given.mergeSetsTo ?? "MERGED";
             return ok(undefined);
         },

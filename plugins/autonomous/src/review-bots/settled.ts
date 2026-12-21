@@ -37,8 +37,8 @@ function newestReply(threads: readonly ReviewThread[], after: number): Reply | n
     let newest: Reply | null = null;
     for (const comment of threads.flatMap(({ comments }) => comments)) {
         const at = Date.parse(comment.createdAt);
-        const newer: boolean = at > after && (newest === null || at > newest.at);
-        const reply: ReturnType<typeof roundReply> = newer ? roundReply(comment.body) : null;
+        const isNewer: boolean = at > after && (newest === null || at > newest.at);
+        const reply: ReturnType<typeof roundReply> = isNewer ? roundReply(comment.body) : null;
         if (reply !== null) {
             newest = { at, stage: reply.stage };
         }

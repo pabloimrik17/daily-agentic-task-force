@@ -52,7 +52,7 @@ describe("a QA's refuted entry whose scenario never passed, linked to a thread a
                 { reporters: ["qa"] }, // as prepare.ts reads a QA's record
             );
             expect(parsed.ok ? "" : parsed.error).toBe("");
-            const refused = unaccountedForQa(QA_ATTEMPT, [entry], [passedOnThread]).length > 0;
+            const isRefused = unaccountedForQa(QA_ATTEMPT, [entry], [passedOnThread]).length > 0;
             const planned = planEntries({
                 attempt: QA_ATTEMPT,
                 entries: [entry],
@@ -62,7 +62,10 @@ describe("a QA's refuted entry whose scenario never passed, linked to a thread a
                 bots: [],
             });
             const state = planned.ok ? planned.value[0]?.published.state : undefined;
-            expect({ refused, state }).not.toEqual({ refused: false, state: "resolved" });
+            expect({ refused: isRefused, state }).not.toEqual({
+                refused: false,
+                state: "resolved",
+            });
         },
     );
 });

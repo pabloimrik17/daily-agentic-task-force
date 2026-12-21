@@ -284,17 +284,19 @@ function everyStageMapped(): AutonomousConfig {
 function closable(labels: string[]): Fake {
     const { tracker: base, calls } = dot();
     const comments: string[] = [];
-    let closed = false;
+    let isClosed = false;
     const close = async (call: string) => {
         calls.push(call);
-        closed = true;
+        isClosed = true;
         return Promise.resolve({ ok: true as const, value: undefined });
     };
     const tracker: Tracker = {
         ...base,
         readTask: async (id) => {
             const read = await base.readTask(id);
-            return read.ok ? { ok: true, value: { ...read.value, labels, closed } } : read;
+            return read.ok
+                ? { ok: true, value: { ...read.value, labels, closed: isClosed } }
+                : read;
         },
         addLabel: async (id, label) => {
             calls.push(`linear:addLabel:${id}:${label}`);

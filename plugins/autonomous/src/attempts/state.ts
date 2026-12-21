@@ -345,8 +345,8 @@ export async function readRecord(file: string): Promise<AttemptRecord> {
     }
     const launch = await readLaunch(launchPath(dirname(file)));
     // A launch file left by an interrupted launch can sit beside a later record.
-    const bound = launch !== null && launch.pendingAt === record.history[0]?.at;
-    return { ...record, named: bound ? launch.named : null };
+    const isBound = launch !== null && launch.pendingAt === record.history[0]?.at;
+    return { ...record, named: isBound ? launch.named : null };
 }
 
 interface Launch {

@@ -142,10 +142,10 @@ async function readFindings(
     try {
         bytes = await readFile(file);
     } catch (error) {
-        const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
+        const isMissing = (error as NodeJS.ErrnoException).code === "ENOENT";
         return {
             ok: false,
-            error: missing ? `${file} is missing` : `cannot read ${file}: ${messageOf(error)}`,
+            error: isMissing ? `${file} is missing` : `cannot read ${file}: ${messageOf(error)}`,
         };
     }
     const parsed = parseFindingsRecord(bytes.toString("utf8"), file, options);

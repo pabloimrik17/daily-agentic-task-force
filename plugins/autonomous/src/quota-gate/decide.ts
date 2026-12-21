@@ -159,9 +159,9 @@ function decide(
     account: AccountReport,
     windows: WindowReport[],
 ): Pick<Evaluation, "outcome" | "reasons"> {
-    const fresh = !account.stale;
+    const isFresh = !account.stale;
 
-    const exhausted = fresh ? windows.filter((w) => w.problem === null && w.exhausted) : [];
+    const exhausted = isFresh ? windows.filter((w) => w.problem === null && w.exhausted) : [];
     if (exhausted.length > 0) {
         return {
             outcome: "wait",

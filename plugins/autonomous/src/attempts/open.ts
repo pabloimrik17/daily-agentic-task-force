@@ -20,10 +20,10 @@ export async function readOpenAttempt(
     try {
         record = await readRecord(recordPath(dir));
     } catch (error) {
-        const missing = (error as { cause?: NodeJS.ErrnoException }).cause?.code === "ENOENT";
+        const isMissing = (error as { cause?: NodeJS.ErrnoException }).cause?.code === "ENOENT";
         return {
             ok: false,
-            error: missing
+            error: isMissing
                 ? `unknown attempt ${attempt}: no record at ${recordPath(dir)}`
                 : messageOf(error),
         };

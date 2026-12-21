@@ -82,18 +82,20 @@ export async function applyStateMappings(
     );
     for (const scope of scopes) {
         const { target } = scope;
-        const mixed = target !== null && scope.answer === null && answered.has(scopeKey(target));
-        const result = mixed
+        const isMixed = target !== null && scope.answer === null && answered.has(scopeKey(target));
+        const result = isMixed
             ? applied(mixedRecord(scope.id, target, dependencies))
             : await applyScope(scope, dependencies);
         records.push(result.record);
         questions.push(...result.questions);
     }
-    const done = records.every((record) => record.status === "saved" || record.status === "asked");
+    const isDone = records.every(
+        (record) => record.status === "saved" || record.status === "asked",
+    );
     return {
         schema: STATE_MAPPING_SCHEMA,
         startedAt: startedAt.toISOString(),
-        outcome: done ? "advance" : "not-evaluable",
+        outcome: isDone ? "advance" : "not-evaluable",
         file: dependencies.path,
         answers: records,
         ...(questions.length > 0 && { mappingQuestions: questions }),

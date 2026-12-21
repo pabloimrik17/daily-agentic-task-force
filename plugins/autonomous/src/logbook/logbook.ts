@@ -127,8 +127,10 @@ async function readBody(
 }
 
 function unreadable(file: string, error: unknown): { reason: string } {
-    const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
-    return { reason: missing ? `${file} is missing` : `cannot read ${file}: ${messageOf(error)}` };
+    const isMissing = (error as NodeJS.ErrnoException).code === "ENOENT";
+    return {
+        reason: isMissing ? `${file} is missing` : `cannot read ${file}: ${messageOf(error)}`,
+    };
 }
 
 async function findPullRequest(

@@ -189,10 +189,10 @@ async function readDocument(file: string): Promise<Result<string>> {
     try {
         text = await readFile(file, "utf8");
     } catch (error) {
-        const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
+        const isMissing = (error as NodeJS.ErrnoException).code === "ENOENT";
         return {
             ok: false,
-            error: missing ? `${file} is missing` : `cannot read ${file}: ${messageOf(error)}`,
+            error: isMissing ? `${file} is missing` : `cannot read ${file}: ${messageOf(error)}`,
         };
     }
     return text.trim() === ""

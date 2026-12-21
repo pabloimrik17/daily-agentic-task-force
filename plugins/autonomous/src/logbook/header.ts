@@ -70,8 +70,8 @@ function span(start: string | null, end: string): string {
     if (startDate === null || Number.isNaN(startDate.getTime())) {
         return `ended ${utcStamp(endDate)} UTC`;
     }
-    const sameDay = utcDay(startDate) === utcDay(endDate);
-    const until = sameDay ? utcTime(endDate) : utcStamp(endDate);
+    const isSameDay = utcDay(startDate) === utcDay(endDate);
+    const until = isSameDay ? utcTime(endDate) : utcStamp(endDate);
     return `${utcStamp(startDate)} → ${until} UTC (${duration(startDate, endDate)})`;
 }
 

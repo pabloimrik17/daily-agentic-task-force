@@ -467,11 +467,11 @@ function readDefaults(): ConfigDefaults {
 }
 
 function sourceRules(entry: Json, path: string): SourceRules {
-    const enabled = boolean(entry, "enabled", path);
+    const isEnabled = boolean(entry, "enabled", path);
     const scope = optional(entry, "scope", path, scopeValue);
     const aliases = optional(entry, "aliases", path, aliasesValue);
     return {
-        enabled,
+        enabled: isEnabled,
         ...(scope !== undefined && { scope }),
         ...(aliases !== undefined && { aliases }),
     };

@@ -166,8 +166,8 @@ describe.each(TEAMMATES)("the %s brief", (id) => {
 
     it("uses only the placeholders plan.ts fills in, and names its output", () => {
         for (const name of placeholders(text)) {
-            const allowed = PLACEHOLDERS.has(name) || OWN_PLACEHOLDERS[name] === id;
-            expect(allowed, `{{${name}}}`).toBe(true);
+            const isAllowed = PLACEHOLDERS.has(name) || OWN_PLACEHOLDERS[name] === id;
+            expect(isAllowed, `{{${name}}}`).toBe(true);
         }
         expect(text).toContain("{{OUTPUT}}");
         expect(text).toContain("{{NATIVE_SEVERITIES}}");

@@ -30,14 +30,14 @@ describe("execCommand watchdog", () => {
     it("settles as a timeout and kills the child when its exit is never reported", async () => {
         const child = fakeChild();
         execFileMock.mockReturnValue(child); // never calls back, like the lost exit
-        let settled = false;
+        let isSettled = false;
         const exec = execCommand("bd", 1000);
         const pending = exec(["show", "x"]).finally(() => {
-            settled = true;
+            isSettled = true;
         });
 
         await vi.advanceTimersByTimeAsync(1000 + 5000 - 1);
-        expect(settled).toBe(false);
+        expect(isSettled).toBe(false);
 
         await vi.advanceTimersByTimeAsync(1);
         await expect(pending).resolves.toEqual({

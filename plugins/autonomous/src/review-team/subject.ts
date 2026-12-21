@@ -79,8 +79,8 @@ async function mergeBaseWith(git: Exec, base: string, head: string): Promise<Res
 // The path of `dir` from the repository root, when `dir` is inside the repository.
 export function insideRepository(root: string, dir: string): string | undefined {
     const path = relative(root, dir);
-    const outside = path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path);
-    return path === "" || outside ? undefined : path;
+    const isOutside = path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path);
+    return path === "" || isOutside ? undefined : path;
 }
 
 // `literal`, so a directory name holding `*`, `?` or `[` is not read as a glob.

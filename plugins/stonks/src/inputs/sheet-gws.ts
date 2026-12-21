@@ -55,13 +55,13 @@ const defaultRunner: Runner = async (argv) =>
         const [command = "", ...args] = argv;
         let stdout = "";
         let stderr = "";
-        let settled = false;
+        let isSettled = false;
         const settle = (result: RunnerResult): void => {
-            if (settled) {
+            if (isSettled) {
                 return;
             }
 
-            settled = true;
+            isSettled = true;
             resolve(result);
         };
         const child = spawn(command, args, {

@@ -99,8 +99,8 @@ function question(
         .filter(isContractLabel)
         .map((label): HandoffOption => {
             // Only a judgement chooses an option; a rule record's evidence is already in the text.
-            const judged = confidence !== null && record.labels.includes(label);
-            const prefix = judged ? `judged ${confidence} · ${record.reason} — ` : "";
+            const isJudged = confidence !== null && record.labels.includes(label);
+            const prefix = isJudged ? `judged ${confidence} · ${record.reason} — ` : "";
             return { label, value: label, description: `${prefix}${MEANINGS[label]}` };
         });
     return {
@@ -135,6 +135,6 @@ function seenLine(
 // Cut by code points, so a character outside the BMP (an emoji) is never split in two.
 function excerpt(description: string): string {
     const characters = [...description.replaceAll(/\s+/g, " ").trim()];
-    const cut = characters.length > MAX_EXCERPT;
-    return characters.slice(0, MAX_EXCERPT).join("") + (cut ? "…" : "");
+    const isCut = characters.length > MAX_EXCERPT;
+    return characters.slice(0, MAX_EXCERPT).join("") + (isCut ? "…" : "");
 }

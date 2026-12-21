@@ -101,8 +101,8 @@ export async function judgePrerequisites(
             excluded: excludedTask(task, { reason: "prerequisites", detail }),
         };
     }
-    const remembered = env.remembered.unreadable.has(taskKey(task.source, task.id));
-    return remembered && unreadableCount(excluded) < MAX_UNREADABLE
+    const isRemembered = env.remembered.unreadable.has(taskKey(task.source, task.id));
+    return isRemembered && unreadableCount(excluded) < MAX_UNREADABLE
         ? { kind: "excluded", excluded: excludedTask(task, { reason: UNREADABLE, detail }) }
         : { kind: "unreadable", unreadable: { source: task.source, id: task.id, reason: detail } };
 }

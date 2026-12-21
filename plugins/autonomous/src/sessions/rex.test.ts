@@ -1024,9 +1024,9 @@ describe("rexManager", () => {
 
         for (const call of exec.calls) {
             const command = call.slice(GLOBAL.length);
-            const scoped = ["block", "capture"].includes(command[0]!);
-            expect(command.includes("-s")).toBe(scoped);
-            if (scoped) {
+            const isScoped = ["block", "capture"].includes(command[0]!);
+            expect(command.includes("-s")).toBe(isScoped);
+            if (isScoped) {
                 expect(command[command.indexOf("-s") + 1]).toBe(BLOCK);
             }
         }
