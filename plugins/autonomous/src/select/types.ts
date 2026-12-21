@@ -54,7 +54,7 @@ export type Exclusion =
     | "merged" // a ready-to-merge task whose pull request is merged
     | "asked-later" // a ready-to-merge task whose merge question was answered `later`
     | "no-free-slot"
-    | "scope-not-accepted" // after every other check, the no free slot included
+    | "scope-not-accepted" // the last of the candidate list's exclusions, the no free slot included
     | "prerequisites" // checked for the chosen task only, after the comparison
     | "unreadable-prerequisites" // only in a loop, for a task whose read failed before
     | "task-loop"; // only in select: a live task loop follows the task (design D5 of add-task-loop)
