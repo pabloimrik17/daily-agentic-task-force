@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Exec } from "../exec.ts";
 import type { StepResult } from "../runner.ts";
 import { grillMeStage } from "../stages/grill-me/stage.ts";
+import { proposalStage } from "../stages/proposal/stage.ts";
 import { claudeSelection } from "./compare.ts";
 import { selectStep } from "./step.ts";
 import {
@@ -273,6 +274,26 @@ describe("select: scope tier before stage", () => {
         expect(result.data.excluded).toMatchObject([
             { id: "W-1", reason: "prerequisites", stuck: true, scope: "work" },
         ]);
+    });
+
+    it("A work choice failed but another work candidate remains: the personal tier stays set aside", async () => {
+        vi.spyOn(proposalStage, "prerequisites").mockResolvedValue({
+            ok: false,
+            reason: "W-1 lacks a skill",
+        });
+        const result = await selectOn("work", [
+            workTask("linear", "W-1", ["work", "AFK", "proposal"]),
+            workTask("linear", "W-2", ["work", "grill-me"]),
+            workTask("linear", "P-1", ["personal", "AFK", "implement"]),
+        ]);
+
+        expect(result.outcome).toBe("advance");
+        expect(result.data.selected).toMatchObject({ id: "W-2", scope: "work" });
+        expect(result.data.candidates.map((c) => c.id)).toEqual(["W-2"]);
+        expect(result.data.excluded).toMatchObject([
+            { id: "W-1", reason: "prerequisites", scope: "work" },
+        ]);
+        expect(result.data.setAside).toMatchObject([{ id: "P-1", reason: "lower-scope-tier" }]);
     });
 
     it("Personal machine: no candidate is set aside as lower scope tier", async () => {
