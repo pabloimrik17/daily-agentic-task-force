@@ -35,7 +35,7 @@ The motivation is in proposal.md, and the confirmed definition is Linear DOT-140
 A new check, `codexTeammates`, is appended after `changeCheck` in `CHECKS`. Every other prerequisite must hold before it runs, so a launch that waits for something else reads neither OpenUsage nor any Codex file. It always returns `ok` with two context keys:
 
 - `teammates`: a JSON string holding `{ codex: { offered, reason }, catalogue: { claude: Row[], codex: Row[] } }`, where a `Row` is `{ model, efforts[] }`;
-- the reason, which is also kept in plain text, so the attempt record shows why Codex was or was not offered.
+- `teammatesReason`: the reason, kept in plain text beside `teammates`, for the prerequisites and tests to read. It is not persisted in the attempt record, and the rendered prompt shows whether Codex is offered (its lines and rows) but not the reason.
 
 The prompt parses the `teammates` key. A missing or invalid key, as in an attempt prepared before this change, renders the prompt as before, with Claude teammates only.
 
@@ -172,3 +172,4 @@ The implementation stage (AFK) decided these without a human:
 - **I13.** The prompt validates the `teammates` key strictly (unknown or mistyped fields, a row without efforts, no catalogue); any invalid value renders the prompt as an attempt without the key does (D1).
 - **I14. Deviation from task 2.1:** one existing quota-gate assertion changed. The `parse.test.ts` test of the document OpenUsage 0.8.0 printed compares the parsed resources exactly, and that fixture already carries `remaining`, so keeping `remaining` (D3) adds it to the expected value. No other quota-gate test changed.
 - **I15. Deviation in the 4.2 tests:** with Codex offered, the "no brief or report format" assertion uses a narrower pattern (`brief format`, `report template` and the like), because the required line "writes its report to a file its brief names" mentions a brief. The cases without Codex keep the broader pattern.
+- **I16. Deviation from D1 (found in verification):** the reason is not persisted in the attempt record. The record has no context field, and the definition and the spec ask only for the outcome in the attempt's context; persisting the reason would widen the record's schema beyond this change. D1 now says so.
