@@ -6,8 +6,10 @@ import { isUsPrimary } from "./listings.ts";
 
 export type Target = { kind: "known"; listing: Listing } | { kind: "any-us"; ticker: string };
 
+type ListedRow = DropdownRow & { listing: Listing };
+
 export type Selection =
-    | { kind: "selected"; row: DropdownRow }
+    | { kind: "selected"; row: ListedRow }
     | { kind: "unresolved"; reason: string; candidates: DropdownRow[] };
 
 /** The learnt listing when it is US primary, otherwise the ticker on any US primary exchange. */
@@ -43,11 +45,11 @@ export function sameExchange(a: string, b: string): boolean {
 
 export function select(rows: DropdownRow[], wanted: Target): Selection {
     const ticker = wanted.kind === "known" ? normaliseTicker(wanted.listing.ticker) : wanted.ticker;
-    const sameTicker = rows.filter(
-        (row) => row.listing !== null && normaliseTicker(row.listing.ticker) === ticker,
-    );
+    const sameTicker = rows
+        .filter((row): row is ListedRow => row.listing !== null)
+        .filter((row) => normaliseTicker(row.listing.ticker) === ticker);
     const matches = sameTicker.filter((row) => {
-        const listing = row.listing as Listing;
+        const { listing } = row;
         return wanted.kind === "known"
             ? sameExchange(listing.exchange, wanted.listing.exchange)
             : isUsPrimary(listing.exchange);

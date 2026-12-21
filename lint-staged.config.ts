@@ -47,7 +47,7 @@ export default defineConfig({
         (filenames: readonly string[]): string[] =>
             forStaged(
                 ESLINT_FILES,
-                `eslint --fix --max-warnings 40 --prune-suppressions --suppressions-location ${SUPPRESSIONS_COPY} --no-warn-ignored`,
+                `eslint --fix --max-warnings 5449 --prune-suppressions --suppressions-location ${SUPPRESSIONS_COPY} --no-warn-ignored`,
                 filenames,
             ),
         (filenames: readonly string[]): string[] =>

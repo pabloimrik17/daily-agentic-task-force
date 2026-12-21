@@ -468,7 +468,7 @@ function selectedOutput(
     ticker: string,
     row: Extract<ReturnType<typeof select>, { kind: "selected" }>["row"],
 ): StepOutput {
-    const listing = row.listing as NonNullable<typeof row.listing>;
+    const { listing } = row;
     state.selected = {
         ticker,
         symbol: formatListing(listing),

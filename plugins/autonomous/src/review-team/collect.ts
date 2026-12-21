@@ -27,7 +27,6 @@ import {
     type Report,
     type ReviewerFile,
     type ReviewerOutcome,
-    type Severity,
     type SkippedReviewer,
     type WalkthroughGuide,
 } from "./types.ts";
@@ -156,15 +155,15 @@ function stamp({ row, items }: Gathered): (Finding | Doubt)[] {
             reviewer: row.reviewer,
             engine: row.engine,
         };
-        return item.kind === "doubt"
-            ? { ...item, ...own }
-            : {
-                  ...item,
-                  ...own,
-                  // parseReviewerFile rejects a native severity the table does not list.
-                  severity: deriveSeverity(row.reviewer, item.nativeSeverity) as Severity,
-                  reporters: [{ reviewer: row.reviewer, id: own.id }],
-              };
+        if (item.kind === "doubt") {
+            return { ...item, ...own };
+        }
+        const severity = deriveSeverity(row.reviewer, item.nativeSeverity);
+        // parseReviewerFile rejects a native severity the table does not list.
+        if (severity === undefined) {
+            throw new Error(`${row.reviewer} reported an unknown severity: ${item.nativeSeverity}`);
+        }
+        return { ...item, ...own, severity, reporters: [{ reviewer: row.reviewer, id: own.id }] };
     });
 }
 

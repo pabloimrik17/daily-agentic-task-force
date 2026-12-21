@@ -48,14 +48,15 @@ function lookup(
     runId: string,
     args: string[],
 ): SourceResult {
-    if (!Object.hasOwn(registry, name)) {
+    const source = Object.hasOwn(registry, name) ? registry[name] : undefined;
+    if (source === undefined) {
         return {
             ok: false,
             error: `unknown ${kind} "${name}"; known: ${Object.keys(registry).join(", ")}`,
         };
     }
     try {
-        return { ok: true, source: (registry[name] as Source)(runId, args) };
+        return { ok: true, source: source(runId, args) };
     } catch (error) {
         return { ok: false, error: Error.isError(error) ? error.message : String(error) };
     }

@@ -185,10 +185,11 @@ function installLocation(stdout: string, marketplace: string): string {
     const index = entries.findIndex(
         (entry, at) => string(entry, "name", `$[${at}]`) === marketplace,
     );
-    if (index === -1) {
+    const marketplaceEntry = entries[index];
+    if (marketplaceEntry === undefined) {
         throw new ParseError(`no marketplace named ${marketplace}`);
     }
-    return string(entries[index] as Json, "installLocation", `$[${index}]`);
+    return string(marketplaceEntry, "installLocation", `$[${index}]`);
 }
 
 async function readManifestVersion(location: string, plugin: string): Promise<Result<string>> {
@@ -199,12 +200,13 @@ async function readManifestVersion(location: string, plugin: string): Promise<Re
             object(value, `$.plugins[${index}]`),
         );
         const index = plugins.findIndex((entry) => entry.name === plugin);
-        if (index === -1) {
+        const pluginEntry = plugins[index];
+        if (pluginEntry === undefined) {
             throw new ParseError(`$.plugins has no entry named ${plugin}`);
         }
         return {
             ok: true,
-            value: string(plugins[index] as Json, "version", `$.plugins[${index}]`),
+            value: string(pluginEntry, "version", `$.plugins[${index}]`),
         };
     } catch (error) {
         return fail("marketplace manifest", `${file}: ${errorText(error)}`);

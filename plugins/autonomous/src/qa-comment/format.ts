@@ -343,12 +343,10 @@ function evidenceBlocks(scenario: QaScenario): string[][] {
     const pictures = scenario.evidence.filter(isPicture);
     const befores = pictures.filter(({ role }) => role === "before");
     const afters = pictures.filter(({ role }) => role === "after");
-    const pairs = befores
-        .slice(0, afters.length)
-        .map((before, index): [FileEvidence, FileEvidence] => [
-            before,
-            afters[index] as FileEvidence,
-        ]);
+    const pairs = befores.flatMap((before, index): [FileEvidence, FileEvidence][] => {
+        const after = afters[index];
+        return after === undefined ? [] : [[before, after]];
+    });
     const paired = new Set<QaEvidence>(pairs.flat());
     return [
         ...pairs.map(([before, after]) => sideBySide(scenario, before, after)),
