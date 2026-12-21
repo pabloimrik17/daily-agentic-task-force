@@ -9460,10 +9460,10 @@ where the emoji is the stage's and the name is at most four English words that
 an LLM infers from the task's title, description and labels, treated as
 untrusted data. It uses `naming.model` and `naming.effort`, through the same
 `claude -p` helper as the judgement and the comparison, with a 10 s limit per
-call. An invalid answer is asked again once, with the rejected answer and its error. A
-failed call or a timeout is not retried. The first words of the task title are
-used when the call fails or times out, or when the second answer is also
-invalid. The report says which of the three paths the name took.
+call. After an invalid answer the LLM is asked once more, with the rejected
+answer and its error. A failed call or a timeout is not retried. The first words
+of the task title are used when the call fails or times out, or when the second
+answer is also invalid. The report says which of the three paths the name took.
 
 **The group.** The session gets the project's group, as its manager places it
 (see [Placement](#placement)). Names compare case-insensitively with
