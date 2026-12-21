@@ -207,9 +207,9 @@ on disk and nothing selected, none of them is called.
 Every CLI's output is validated by hand; there are still no runtime
 dependencies. Each call is bounded by a 120 s timeout, except the LLM
 judgement batch and the LLM comparison of the `select` step, which allow
-300 s, the session naming of `launch`, which allows 10 s, and its session
-advice, which allows 60 s. Preparing a workspace is bounded by 120 s. A call
-that exceeds its limit counts as failed.
+300 s, the session naming of `launch`, which allows 10 s per call, and its
+session advice, which allows 60 s. Preparing a workspace is bounded by 120 s. A
+call that exceeds its limit counts as failed.
 A call given no input reads end of input on stdin, so it never waits for input
 until its limit.
 A missing CLI is installed through the user's dotfiles (`BREW_PACKAGES`);
@@ -5974,7 +5974,8 @@ apply:
 ```
 
 Lines with nothing to show are left out. The title line says whether the name
-came from the LLM or the fallback, and the fallback's error when there was one.
+came from the LLM's first answer, its second answer or the fallback, and the
+fallback's error when there was one.
 With `--json`, the step's `data` carries:
 
 | Field        | Content                                                                                               |
@@ -5987,7 +5988,7 @@ With `--json`, the step's `data` carries:
 | `branch`     | The branch, or `null`                                                                                 |
 | `manager`    | The session manager, `rex` or `aoe`, or `null` when none is selected                                  |
 | `group`      | The group of the session, as its manager places it (a Rex session or an AoE group), or `null`         |
-| `title`      | `{ value, source, error }`: the session title, `llm` or `fallback`, and the fallback's reason         |
+| `title`      | `{ value, source, error }`: the title, `llm`, `llm-retry` or `fallback`, and the fallback's reason    |
 | `workspace`  | `{ path, created }` with `--apply`, otherwise `null`                                                  |
 | `attempt`    | `{ id, state, session }` with `--apply`: the record's last state and the session id, otherwise `null` |
 
@@ -9458,10 +9459,11 @@ install, so a stage that needs dependencies says so in its prompt.
 where the emoji is the stage's and the name is at most four English words that
 an LLM infers from the task's title, description and labels, treated as
 untrusted data. It uses `naming.model` and `naming.effort`, through the same
-`claude -p` helper as the judgement and the comparison, with a 10 s limit. When
-the inference fails, times out or returns something invalid, the name is the
-first words of the task title instead, and the report says the fallback was
-used and why.
+`claude -p` helper as the judgement and the comparison, with a 10 s limit per
+call. An invalid answer is asked again once, with the rejected answer and its error. A
+failed call or a timeout is not retried. The first words of the task title are
+used when the call fails or times out, or when the second answer is also
+invalid. The report says which of the three paths the name took.
 
 **The group.** The session gets the project's group, as its manager places it
 (see [Placement](#placement)). Names compare case-insensitively with
