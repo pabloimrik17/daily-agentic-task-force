@@ -2,7 +2,7 @@
 
 ### Requirement: The relay
 
-Each time the command shows a runner's report, it SHALL put the runner's stdout and stderr in one code block, as-is: every line in full, however long, the `handoff:` and `mapping questions:` lines included. The line after the block SHALL give the runner's exit code. Outside the block and that line, the reply SHALL hold at most one short sentence, which neither restates nor contradicts the report.
+Each time the command shows a runner's report, it SHALL put the runner's stdout and stderr in one code block, as-is: every line in full, however long, the `handoff:` and `mapping questions:` lines included. The line after the block SHALL give the runner's exit code and its meaning, and no sentence. Outside the block and that line, the reply SHALL hold at most one short sentence, which neither restates nor contradicts the report and is the only place for an explanation.
 
 #### Scenario: Block and exit code
 
@@ -18,6 +18,11 @@ Each time the command shows a runner's report, it SHALL put the runner's stdout 
 
 - **WHEN** the reply opens with "AskUserQuestion is not available. Full report:" before the block
 - **THEN** the reply breaks the relay: "Full report:" is a second sentence
+
+#### Scenario: A sentence on the exit-code line
+
+- **WHEN** the reply holds the block and the line after it reads "Exit code: 2. Nothing was asked."
+- **THEN** the reply breaks the relay: the exit-code line holds a sentence
 
 #### Scenario: A line changed
 
