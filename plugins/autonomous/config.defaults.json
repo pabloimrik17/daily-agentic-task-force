@@ -83,6 +83,7 @@
     },
     "merge": { "method": "squash", "askAgainIterations": 10 },
     "obsolescence": { "fullJudgementAfterDays": 30 },
+    "hosts": [],
     "advice": {
         "enabled": true,
         "judge": { "model": "sonnet", "effort": "medium" },

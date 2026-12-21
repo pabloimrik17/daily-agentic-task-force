@@ -114,6 +114,7 @@ function config(
 ): AutonomousConfig {
     return {
         schema: CONFIG_SCHEMA,
+        hosts: [],
         sources: {
             linear: {
                 enabled: enabled.linear ?? true,

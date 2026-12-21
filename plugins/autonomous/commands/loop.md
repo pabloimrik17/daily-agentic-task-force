@@ -197,30 +197,43 @@ installing, and carries the update line. Then end the command.
       follows the batch (below). Then end the turn with a message that is the
       batch in one code block and nothing else: every line exactly as printed,
       with its indentation, and no text before or after the code block. Start
-      lines (`▷`), step lines (`⋯`), summary lines, their indented detail
-      lines and the stop line are all shown this way, never described or
-      summed up. Show each batch once, in the turn its command ended in, and
-      never show a line again.
+      lines (`▷`), step lines (`⋯`), host inventory lines (`⌂`), summary
+      lines, their indented detail lines and the stop line are all shown
+      this way, never described or summed up. Show each batch once, in the
+      turn its command ended in, and never show a line again.
     - When any other command ends, the loop's own command of step 3 included
       once a batch has arrived, it brings no notice: read nothing, start
       nothing, and end the turn with an empty message, writing nothing at all.
       Not even that the loop's process ended: the `--notices` command still
-      running brings the loop's last lines, the stop line included.
+      running brings the loop's last lines, the stop line included. The one
+      exception is the restart's cue (below).
 
     A notice arrives for every iteration: one summary line, with its detail
     lines indented under it. The first batches after a start or restart hold
     the start line (`▷`) and then one step line (`⋯`) per step as it starts.
-    Later iterations bring no step lines. What follows a batch:
+    With hosts listed, the host inventory lines (`⌂`) come right after the
+    start line, and after an update check. Later iterations bring no step
+    lines. What follows a batch:
     - A line is a restart line when its text after the time starts with
       `↻ update` and holds `: restarting the loop`. A batch that holds one is
-      the exception to the order above: show it first, as its own message,
-      then do not wait again: run
-      `/autonomous:loop-restart --no-handoff --next <m>` once, with the `<m>`
-      that batch printed (the Skill tool with `autonomous:loop-restart` and
-      args `--no-handoff --next <m>`; failing that, follow the steps of that
-      command's file with them), and let it relay from there, also when it
-      restarts nothing. With `--task`, the args end with the task:
-      `--no-handoff --next <m> --task '<task>'`.
+      shown like any other: whole, the lines after the restart line
+      included, in the message that ends its turn. Text written before a
+      tool call in the same turn may never reach the person, so the restart
+      waits for the next turn. Start no wait; start this cue in the
+      background instead, which ends at once:
+
+        ```bash
+        bun --version
+        ```
+
+        When the cue ends, show nothing of its output and run
+        `/autonomous:loop-restart --no-handoff --next <m>` once, with the `<m>`
+        that batch printed (the Skill tool with `autonomous:loop-restart` and
+        args `--no-handoff --next <m>`; failing that, follow the steps of that
+        command's file with them), and let it relay from there, also when it
+        restarts nothing. With `--task`, the args end with the task:
+        `--no-handoff --next <m> --task '<task>'`.
+
     - A batch that holds a stop line, `<time> ■ loop stopped: <reason>`, and
       the output of a `--notices` that exits with code 2, are the last: start
       nothing, and write nothing after that batch's code block, no summary of

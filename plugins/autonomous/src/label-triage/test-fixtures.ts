@@ -21,6 +21,7 @@ import type {
 export function config(): AutonomousConfig {
     return {
         schema: CONFIG_SCHEMA,
+        hosts: [],
         sources: {
             linear: { enabled: true, scope: "personal" },
             beads: { enabled: true, directory: "/repo", aliases: { work: ["nazaries"] } },

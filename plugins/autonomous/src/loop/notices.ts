@@ -2,8 +2,9 @@
 // summary line", "Detail lines", "Notice symbols"; design D3, D4): one summary line, then a detail
 // line for each thing that happened. A session waiting for a person has no detail line. Symbols:
 // ▶ launch, ⏸ nothing to launch, ✖ not evaluable, ✔ finalised, ⚠ needs the person, ■ stopped,
-// ↻ an update check the person need not act on, ⏭ the tasks that carry no-loop, ▷ the loop
-// started, ⋯ a step of the running iteration (design D4).
+// ↻ an update check the person need not act on, ⏭ the tasks that carry no-loop, ⌂ the host
+// inventory and a host that is in it, ▷ the loop started, ⋯ a step of the running iteration
+// (design D4).
 
 import { parseAttemptId } from "../attempts/record.ts";
 import type { LaunchData } from "../attempts/launch.ts";
@@ -16,6 +17,7 @@ import type { Excluded, Exclusion, SelectData } from "../select/types.ts";
 import { stageFor } from "../stages/registry.ts";
 import { isStageId } from "../stages/stage.ts";
 import type { CapacityData } from "../capacity/step.ts";
+import type { HostState } from "../hosts/inventory.ts";
 import { type StuckEntry, UNREAD_ONCE } from "./files.ts";
 import type { ObservedOutcome, StepFact } from "./step-observer.ts";
 
@@ -271,8 +273,9 @@ export function stopNotice(time: string, reason: string): string {
     return oneLine(`${time} ■ loop stopped: ${reason}`);
 }
 
-export function startNotice(time: string): string {
-    return oneLine(`${time} ▷ loop started · first iteration running`);
+export function startNotice(time: string, hosts = false): string {
+    const running = hosts ? "host inventory running" : "first iteration running";
+    return oneLine(`${time} ▷ loop started · ${running}`);
 }
 
 export function stepNotice(time: string, step: string, fact?: StepFact): string {
@@ -287,6 +290,48 @@ export function startLogLine(at: Date, json: boolean): string {
     return json
         ? JSON.stringify({ at: utc(at), event: "loop-started" })
         : oneLine(`${utc(at)} ▷ loop started`);
+}
+
+function inventoryHeader(hosts: readonly HostState[], runner: string | null): string {
+    const count = hosts.filter(({ state }) => state === "in").length;
+    const from = runner === null ? "" : ` · running from ${runner}`;
+    return `⌂ hosts: ${count} of ${hosts.length} in${from}`;
+}
+
+// A host's detail can be a whole usage text or a Rex error naming every endpoint it tried: the
+// notice keeps its start, and the JSON log entry keeps it whole.
+const DETAIL_CHARS = 160;
+
+function shortDetail(detail: string): string {
+    return detail.length <= DETAIL_CHARS
+        ? detail
+        : `${detail.slice(0, DETAIL_CHARS - 1).trimEnd()}…`;
+}
+
+function hostLine(host: HostState): string {
+    return host.state === "in"
+        ? `${DETAIL}⌂ ${host.label} in · autonomous ${host.version} · ${host.scope} · ${host.email}`
+        : `${DETAIL}⚠ ${host.label} out: ${host.reason}: ${shortDetail(host.detail)}`;
+}
+
+export function inventoryNotices(
+    time: string,
+    hosts: readonly HostState[],
+    runner: string | null,
+): string[] {
+    return [`${time} ${inventoryHeader(hosts, runner)}`, ...hosts.map(hostLine)].map(oneLine);
+}
+
+export function inventoryLogEntry(
+    at: Date,
+    hosts: readonly HostState[],
+    runner: string | null,
+    json: boolean,
+): string {
+    if (json) {
+        return JSON.stringify({ at: utc(at), event: "host-inventory", runner, hosts });
+    }
+    return inventoryNotices(utc(at), hosts, runner).join("\n");
 }
 
 export function stepStartedLogLine(

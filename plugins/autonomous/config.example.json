@@ -121,6 +121,7 @@
     "obsolescence": {
         "fullJudgementAfterDays": 30
     },
+    "hosts": [{ "label": "studio" }],
     "advice": {
         "enabled": true,
         "judge": { "model": "sonnet", "effort": "medium" },
