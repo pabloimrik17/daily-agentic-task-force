@@ -30,6 +30,7 @@ import {
 } from "./openspec-stage.ts";
 import { proposalStage } from "./proposal/stage.ts";
 import type { StageContext } from "./stage.ts";
+import type { ModelCatalogue, Teammates } from "./teammates.ts";
 import { stageEnv } from "./test-fixtures.ts";
 import { verifyStage } from "./verify/stage.ts";
 
@@ -243,6 +244,139 @@ describe("orchestration section", () => {
         expect(title).toBe("Orchestration");
         expect(lines.join("\n")).toContain("each on a phase of the adversarial review.");
         expect(lines.join("\n")).toContain("until the verification ends:");
+    });
+
+    // The section as the verify, code-review, QA, external-review and wrap-up prompts render it
+    // today. They pass no `teammates`, so it must stay exactly this.
+    const OTHER_STAGES: [stage: string, each: string, ends: string][] = [
+        ["verify", "a part of a phase of the adversarial review", "the verification ends"],
+        ["code-review", "a part of a phase of the adversarial review", "the code review ends"],
+        [
+            "qa",
+            "a part of the QA: the plan, its check, a group of scenarios, the verdict check, or a phase of the adversarial review",
+            "the QA ends",
+        ],
+        [
+            "external-review",
+            "a part of a phase of the adversarial review",
+            "the external review ends",
+        ],
+        [
+            "wrap-up",
+            "a part of a phase of the adversarial review, the merge of the base, or the replay of QA scenarios",
+            "the wrap-up ends",
+        ],
+    ];
+
+    it.each(OTHER_STAGES)(
+        "%s: without teammates the section is as it was",
+        (_stage, each, ends) => {
+            expect(orchestrationSection({ each, ends })).toEqual({
+                title: "Orchestration",
+                lines: [
+                    "You are the orchestrator: you plan the work, delegate it to teammates, review what they hand back, and commit it. Every teammate is a Claude agent you start from this session.",
+                    "",
+                    `- Delegate the work to as many teammates as you see fit, each on ${each}.`,
+                    "- Give each teammate the model and the effort level its block needs. You may set any model and any effort level for a teammate, from the cheapest up, not only levels near your own. No block should cost more than it needs: choose the cheapest that does it well.",
+                    `- Keep your own context under about 30% until ${ends}: leave the reading, the writing and the checking to teammates, and keep for yourself the plan, the review of their work and the commits.`,
+                ],
+            });
+        },
+    );
+
+    const CATALOGUE: ModelCatalogue = {
+        claude: [
+            { model: "opus", efforts: ["low", "high", "max"] },
+            { model: "haiku", efforts: ["low", "medium"] },
+        ],
+        codex: [
+            { model: "gpt-5.5", efforts: ["low", "medium", "high", "xhigh"] },
+            { model: "gpt-5.4-mini", efforts: ["medium"] },
+        ],
+    };
+    const BLOCKS = { each: "a block of the change", ends: "the implementation ends" };
+
+    function render(offered: boolean): string {
+        const reason = offered ? "a paid plan with quota" : "mode is off";
+        const teammates: Teammates = { codex: { offered, reason }, catalogue: CATALOGUE };
+        return orchestrationSection({ ...BLOCKS, teammates }).lines.join("\n");
+    }
+
+    describe("with teammates", () => {
+        it("Codex offered: a teammate is a Claude agent or a headless Codex process", () => {
+            const text = render(true);
+
+            expect(text).toContain(
+                "A teammate is either a Claude agent you start from this session or a headless Codex process.",
+            );
+            expect(text).not.toContain("Every teammate is a Claude agent");
+        });
+
+        it("Codex offered: the table has the Claude and the Codex rows", () => {
+            const { lines } = orchestrationSection({
+                ...BLOCKS,
+                teammates: { codex: { offered: true, reason: "paid" }, catalogue: CATALOGUE },
+            });
+
+            expect(lines.slice(lines.indexOf("| Harness | Model | Efforts |"))).toEqual([
+                "| Harness | Model | Efforts |",
+                "| --- | --- | --- |",
+                "| Claude | `opus` | low, high, max |",
+                "| Claude | `haiku` | low, medium |",
+                "| Codex | `gpt-5.5` | low, medium, high, xhigh |",
+                "| Codex | `gpt-5.4-mini` | medium |",
+            ]);
+        });
+
+        it("Codex offered: the lines say how a Codex teammate runs, reports, is bounded and falls back", () => {
+            const { lines } = orchestrationSection({
+                ...BLOCKS,
+                teammates: { codex: { offered: true, reason: "paid" }, catalogue: CATALOGUE },
+            });
+
+            expect(lines).toEqual(
+                expect.arrayContaining([
+                    "- Run a Codex teammate with `codex exec`, giving it its model, its reasoning effort and a `workspace-write` sandbox. Check the exact flags against `codex exec --help`.",
+                    "- A Codex teammate writes its report to a file its brief names. Read it when the process exits: the exit code and stderr tell you whether it failed.",
+                    "- A Codex teammate has no network and is limited to the workspace, so work that needs network stays with you.",
+                    "- A Codex teammate never commits.",
+                    "- If a Codex teammate fails on quota or a rate limit, stop using Codex for the rest of the session and give that block to a Claude teammate.",
+                ]),
+            );
+        });
+
+        it("Codex offered: it names no teammate count, no brief or report format, and no advice on fit", () => {
+            const text = render(true);
+
+            expect(text).not.toMatch(/\b(?:format|template|schema|agent definition)\b/i);
+            expect(text).not.toMatch(/\b(?:suits?|best for|better for|good for|use .* for)\b/i);
+            expect(text).not.toMatch(/\b\d+ teammates\b/);
+        });
+
+        it("Codex not offered: only the Claude rows, and no Codex text", () => {
+            const { lines } = orchestrationSection({
+                ...BLOCKS,
+                teammates: { codex: { offered: false, reason: "off" }, catalogue: CATALOGUE },
+            });
+            const text = lines.join("\n");
+
+            expect(text).toContain("Every teammate is a Claude agent you start from this session.");
+            expect(lines.slice(lines.indexOf("| Harness | Model | Efforts |"))).toEqual([
+                "| Harness | Model | Efforts |",
+                "| --- | --- | --- |",
+                "| Claude | `opus` | low, high, max |",
+                "| Claude | `haiku` | low, medium |",
+            ]);
+            expect(text).not.toMatch(/codex|gpt-5|workspace-write/i);
+        });
+
+        it("keeps the three lines of every teammate, offered or not", () => {
+            const plain = orchestrationSection(BLOCKS).lines;
+
+            for (const offered of [true, false]) {
+                expect(render(offered)).toContain(plain.slice(2).join("\n"));
+            }
+        });
     });
 });
 

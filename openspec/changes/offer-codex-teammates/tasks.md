@@ -43,7 +43,7 @@
 
 ## 4. The implementation prompt (design D8)
 
-- [ ] 4.1 Give `orchestrationSection` an optional `teammates` field.
+- [x] 4.1 Give `orchestrationSection` an optional `teammates` field.
     - Without it, the section is byte-identical to today's. Add a test over the verify, code-review, QA, external-review and wrap-up prompts.
     - With it, the section renders the catalogue table and, when Codex is offered, the Codex lines of D8.
     - Verify: `bun run test` for `openspec-stage.test.ts` and the stage prompt tests.

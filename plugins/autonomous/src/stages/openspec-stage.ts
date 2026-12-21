@@ -21,6 +21,7 @@ import { findWorkflow, missingWorkflow } from "./openspec-workflows.ts";
 import { loadPluginSkill, type PluginSkillOptions } from "./plugin-skill.ts";
 import { renderPrompt } from "./prompt.ts";
 import { HANDOFF_SKILL, loadSkills, SKILLS_PLUGIN } from "./skills.ts";
+import type { CatalogueRow, Teammates } from "./teammates.ts";
 import {
     notMet,
     type ReadResult,
@@ -215,21 +216,56 @@ export function publicRepository(written: string): string {
 }
 
 // What an agent working an OpenSpec change on its own is told about the orchestration: `each` is
-// what a teammate works on, `ends` what the orchestrator keeps its context low until.
+// what a teammate works on, `ends` what the orchestrator keeps its context low until. `teammates`
+// is given only by a stage that lists the models a teammate accepts; without it the section holds
+// Claude teammates only and no catalogue.
 export interface Orchestration {
     each: string; // e.g. "a block of the change"
     ends: string; // e.g. "the implementation ends"
+    teammates?: Teammates;
 }
 
-export function orchestrationSection({ each, ends }: Orchestration): Section {
+function catalogueTable({ codex, catalogue }: Teammates): string[] {
+    const rows = (harness: string, models: CatalogueRow[]): string[] =>
+        models.map(({ model, efforts }) => `| ${harness} | \`${model}\` | ${efforts.join(", ")} |`);
+    return [
+        "| Harness | Model | Efforts |",
+        "| --- | --- | --- |",
+        ...rows("Claude", catalogue.claude),
+        ...(codex.offered ? rows("Codex", catalogue.codex) : []),
+    ];
+}
+
+const CODEX_TEAMMATE_LINES = [
+    "- Run a Codex teammate with `codex exec`, giving it its model, its reasoning effort and a `workspace-write` sandbox. Check the exact flags against `codex exec --help`.",
+    "- A Codex teammate writes its report to a file its brief names. Read it when the process exits: the exit code and stderr tell you whether it failed.",
+    "- A Codex teammate has no network and is limited to the workspace, so work that needs network stays with you.",
+    "- A Codex teammate never commits.",
+    "- If a Codex teammate fails on quota or a rate limit, stop using Codex for the rest of the session and give that block to a Claude teammate.",
+];
+
+export function orchestrationSection({ each, ends, teammates }: Orchestration): Section {
+    const codex = teammates?.codex.offered === true;
+    const kinds = codex
+        ? "A teammate is either a Claude agent you start from this session or a headless Codex process."
+        : "Every teammate is a Claude agent you start from this session.";
     return {
         title: "Orchestration",
         lines: [
-            "You are the orchestrator: you plan the work, delegate it to teammates, review what they hand back, and commit it. Every teammate is a Claude agent you start from this session.",
+            `You are the orchestrator: you plan the work, delegate it to teammates, review what they hand back, and commit it. ${kinds}`,
             "",
             `- Delegate the work to as many teammates as you see fit, each on ${each}.`,
             "- Give each teammate the model and the effort level its block needs. You may set any model and any effort level for a teammate, from the cheapest up, not only levels near your own. No block should cost more than it needs: choose the cheapest that does it well.",
             `- Keep your own context under about 30% until ${ends}: leave the reading, the writing and the checking to teammates, and keep for yourself the plan, the review of their work and the commits.`,
+            ...(codex ? CODEX_TEAMMATE_LINES : []),
+            ...(teammates === undefined
+                ? []
+                : [
+                      "",
+                      "A teammate accepts these models and efforts:",
+                      "",
+                      ...catalogueTable(teammates),
+                  ]),
         ],
     };
 }
