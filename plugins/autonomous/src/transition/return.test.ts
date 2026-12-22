@@ -157,6 +157,14 @@ describe("Return mode", () => {
         ]);
     });
 
+    // Spec label-contract, "Who sets the by-autonomous label": a return never removes it.
+    it("a return of a task that carries by-autonomous keeps it", async () => {
+        const arranged = await arrange(["personal", "AFK", "proposal", "by-autonomous"]);
+        const report = await run(arranged);
+        expect(exitCodeFor(report.outcome)).toBe(0);
+        expect(await labelsOf(arranged)).toEqual(["personal", "AFK", "by-autonomous", "grill-me"]);
+    });
+
     it("a retained attempt, rerun by a person, completes a cut-short return", async () => {
         const arranged = await arrange(["personal", "AFK", "proposal", "grill-me"], {
             attempt: { state: "retained" },

@@ -69,6 +69,18 @@ describe("finishMergedTask", () => {
         ]);
     });
 
+    // Spec label-contract, "Who sets the by-autonomous label", "Merged and closed".
+    it("Merged and closed: removes ready-to-merge and the closed task keeps by-autonomous", async () => {
+        const tracker = fake([], { labels: ["ready-to-merge", "by-autonomous"] });
+        expect(await finishMergedTask({ tracker, id: ID, wait: noWait })).toEqual({
+            ok: true,
+            value: undefined,
+        });
+        const after = await tracker.readTask(ID);
+        expect(after.ok && after.value).toMatchObject({ closed: true });
+        expect(after.ok && after.value.labels).toEqual(["by-autonomous"]);
+    });
+
     it("Task left open after the merge: finishes a task that is closed and no longer carries the label", async () => {
         const calls: string[] = [];
         const tracker = fake(calls, { closed: true, labels: [] });
