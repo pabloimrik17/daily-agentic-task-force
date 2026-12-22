@@ -45,3 +45,119 @@ A managed session SHALL be titled `auto <emoji> <name> (<task id>)`, where the e
 
 - **WHEN** an attempt record saved with title source `llm` or `fallback` is read
 - **THEN** it loads without error
+
+### Requirement: The launch step
+
+`/autonomous:run` SHALL run a `launch` step last, after `select`. It SHALL take the selected work unit and first check that the stage has an implementation, a repository is inferred, the stage's prerequisites hold for the task and that repository, the task read again from its tracker carries no `taken`, and no attempt of the task is open. When dispatch chose another host, that host SHALL check them instead, except that no attempt of the task is open, which both check. A failed precondition SHALL make the step `wait` with that reason. Without `--apply` the step SHALL report what it would launch and `advance`.
+
+#### Scenario: Stage without implementation
+
+- **WHEN** the selected unit's stage has no stage implementation registered
+- **THEN** the step is `wait` with a reason naming the stage
+
+#### Scenario: Prerequisite not met
+
+- **WHEN** the selected unit's stage is registered and one of its prerequisites fails
+- **THEN** the step is `wait` with the prerequisite's reason, and no record, label, prompt or session is written
+
+#### Scenario: Prerequisite about the repository
+
+- **WHEN** a stage's prerequisite needs something in the task's repository and the repository lacks it
+- **THEN** the step is `wait` with a reason naming the repository and what it lacks, and nothing is written
+
+#### Scenario: No repository inferred
+
+- **WHEN** no repository is inferred for the task
+- **THEN** the step is `wait` with that reason, and the stage's prerequisites are not checked
+
+#### Scenario: Taken since selection
+
+- **WHEN** the task read again carries `taken`
+- **THEN** the step is `wait` and nothing is launched
+
+#### Scenario: Dry run
+
+- **WHEN** the run is invoked without `--apply` and every precondition holds
+- **THEN** the step reports the task, stage, repository and branch it would use, writes nothing and is `advance`
+
+#### Scenario: Task dispatched to another host
+
+- **WHEN** dispatch chose `studio` and the task's repository is not on the loop's machine
+- **THEN** the step does not wait for it, and `studio` checks the repository and the prerequisites before it launches
+
+### Requirement: Which attempts reconcile takes
+
+In an iteration of a task loop, `reconcile` SHALL take only the attempts of that task loop's task. A `status` request of another machine's loop SHALL take only the attempts of the launches it names. Every other run SHALL take every attempt except those of a task that a live task loop follows. When the task loop's process no longer exists, its task's attempts SHALL be taken by the next run like any other.
+
+#### Scenario: Attempt of a followed task
+
+- **WHEN** an iteration of the loop runs while the task loop of `linear:DOT-120` is alive and `linear:DOT-120:proposal:1` has completed its stage
+- **THEN** the loop's `reconcile` leaves that attempt alone, and the task loop's next iteration finalises it and tells it
+
+#### Scenario: Task loop that died
+
+- **WHEN** the task loop of `linear:DOT-120` died while `linear:DOT-120:proposal:1` was started, and that attempt has since completed
+- **THEN** the loop's next iteration finalises it
+
+#### Scenario: Status request on a host
+
+- **WHEN** a loop's `status` request names one launch and the host also holds an open attempt of its own
+- **THEN** only the attempt of that launch is reconciled, and the host's own attempt is left for its next run
+
+#### Scenario: Run on a host with a dispatched attempt
+
+- **WHEN** a person's run on the host finds a dispatched attempt that completed its stage
+- **THEN** it finalises it like any other
+
+### Requirement: Discard mode
+
+With `--apply --discard <attempt-id>`, the run SHALL run no step and SHALL, in order: remove the attempt's session when it still exists, remove `taken` from the task, and mark the attempt `discarded`, keeping its directory. A pending cleanup of the attempt SHALL be cleared when it is discarded. An attempt that another host holds SHALL be discarded by that host, in the same order. With `--release-workspace` it SHALL also release the workspace, keeping the branch.
+
+#### Scenario: Discard a retained attempt
+
+- **WHEN** the run is invoked with `--apply --discard linear:DOT-109:test:1` for a retained attempt
+- **THEN** its session is removed, `taken` is removed from `DOT-109`, the attempt reads `discarded` and its worktree still exists
+
+#### Scenario: Discard an attempt with a pending cleanup
+
+- **WHEN** the run is invoked with `--apply --discard` for a `completed` attempt carrying a pending cleanup
+- **THEN** the attempt reads `discarded`, its cleanup is cleared, and a later launch for the task is not blocked by it
+
+#### Scenario: Session removal fails on discard
+
+- **WHEN** removing the session fails
+- **THEN** the attempt stays as it was, `taken` stays, and the run exits with code 3 naming the error
+
+#### Scenario: Release the workspace
+
+- **WHEN** `--discard … --release-workspace` is given
+- **THEN** the worktree is removed after the session, and the branch is kept
+
+#### Scenario: Attempt on another host
+
+- **WHEN** the run is invoked on the loop's machine with `--apply --discard linear:DOT-9:implement:1` and that attempt is open on `studio`
+- **THEN** `studio` removes its session and `taken` and marks it `discarded`
+
+### Requirement: Discard by task id
+
+`--discard` MAY name a task as `<source>:<task>` instead of an attempt. It SHALL resolve to the task's single attempt that still holds the task: one that is not `aborted`, not `discarded`, and not `completed` unless it carries a pending cleanup. An open dispatched attempt SHALL count as one of them, with its host. This is the rule that applies to a discard by attempt id. When there are none or several, nothing SHALL change and the run SHALL report the attempt ids found.
+
+#### Scenario: Discard by task
+
+- **WHEN** `--discard linear:DOT-109` names a task with exactly one attempt that still holds it
+- **THEN** that attempt is discarded
+
+#### Scenario: Completed attempt with a pending cleanup
+
+- **WHEN** `--discard linear:DOT-109` names a task whose only attempt that still holds it is `completed` with a pending cleanup
+- **THEN** that attempt is discarded
+
+#### Scenario: Ambiguous task
+
+- **WHEN** `--discard linear:DOT-109` names a task with two attempts that still hold it
+- **THEN** nothing changes and the run reports both attempt ids
+
+#### Scenario: One attempt here and one on another host
+
+- **WHEN** `--discard linear:DOT-9` finds an attempt that still holds the task on the loop's machine and an open one on `studio`
+- **THEN** nothing changes and the run reports both, each with its host

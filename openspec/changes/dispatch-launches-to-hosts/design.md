@@ -46,6 +46,7 @@ Every current reader of attempt records or workspaces, and what changes:
 | `select/wait.ts` (review bots, replies, a person's review; marks a draft ready) | `status` answer, checked on the host |
 | `merge/wait.ts` (merged by hand, asked later) | `status` answer, checked and finished on the host |
 | `select/prerequisites.ts` | the host's `launch` |
+| `select/excluded.ts`, `loop/notices.ts` (stuck-task report) | a pointer whose last answer was `retained`; the prerequisites a host answered to a launch (D8) |
 | `attempts/launch.ts`, `stage-env.ts` (branch, attempt number) | the host's `launch` |
 | `attempts/discard.ts` | `discard` request |
 | `transition/mode.ts`, `answer.ts`, `guards.ts`, `receipt.ts`, `ready.ts`, `transitioned.ts`, `merge/question.ts`, `merge/entry.ts` | `transition` request, the whole mode |
@@ -80,7 +81,7 @@ Alternative: extending `--host-status` to v2. Rejected: every release that touch
 3. `launched`: save the attempt id. `waits`, `busy` or `failed`: close the pointer. No answer: leave it.
 4. The next `status` names every open identifier. The host answers the attempt or `none`, which settles an open question either way. A launch still running there holds the host's run lock, and a `status` that finds the lock held answers `unknown` for an identifier with no attempt, so a pointer is never closed under a launch in progress.
 
-A closed pointer with no attempt id, or whose attempt never had a session, does not make a host the task's host. The others are kept for good; they are small, and affinity needs them.
+A closed pointer with no attempt id, or whose attempt never had a session, does not make a host the task's host. The others are kept for good; they are small, and the rule that ties a task to its host needs them.
 
 A pointer that cannot be read makes `reconcile` `not-evaluable`, as an unreadable record does: launching without knowing what is open could launch twice.
 
@@ -142,7 +143,9 @@ Alternative: ask GitHub for each repository with each account. Rejected for now:
 - [The host's plain `sh` may not find `wt`, `gh`, `openspec` or the tracker tools, or the stage session may die with the temporary Rex session that launched it] → task 1.2 checks both on a real host before any code; D3 and D4 change if either fails.
 - [Killing the block at a time limit may leave the host's runner alive, holding its run lock] → 1.2 checks it. A live holder makes later requests `busy`, never a second launch.
 - [A hung host with open attempts adds up to 120 s to every iteration] → it is the price of asking again each time; a host without attempts is asked only while it is in.
-- [A person who launches a stage by hand on a host makes an attempt that the loop knows nothing about, so affinity does not see it] → `taken` still protects the running attempt. The later stage can go to another host, as today between machines.
+- [A person who launches a stage by hand on a host makes an attempt that the loop knows nothing about, so it does not count as the task's host] → `taken` still protects the running attempt. The later stage can go to another host, as today between machines.
+- [The iteration holds the loop machine's run lock through its host calls, up to 10 minutes for a launch, and a person's run there finds it held] → as with a slow local launch today. [#199](https://github.com/pabloimrik17/daily-agentic-task-force/pull/199) makes a run wait a few minutes for the lock.
+- [A host that runs a loop of its own is `busy` for much of the time, and its loop can launch the next stage of a dispatched task itself] → not supported: one loop per group of machines, said in the README. `taken` still prevents two sessions on one task.
 - [Pull requests #218 and #222 edit the same steps and requirements] → task 1.1 rebases and copies every MODIFIED block again. After #218, "Scopes with hosts listed" must be reconciled with its "Scope not accepted on this machine" and "Scope tier before stage". After #222, `label-triage` must also run despite a `dispatch` that does not advance.
 - [A host's active `gh` account may have no access to the task's repository, although the repository is cloned] → not detected before the launch (D13). A read that fails during the launch is that host's `failed` or `waits`, with the reason; one that fails later is told by the session. Task 1.2 checks the accounts of the QA host, and the README says that each host needs the right active account.
 

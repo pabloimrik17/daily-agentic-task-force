@@ -60,3 +60,37 @@ An open attempt SHALL occupy exactly one slot, for as long as it is open, when s
 
 - **WHEN** a `started` attempt's record does not say whether its launch was named
 - **THEN** the attempt occupies a slot
+
+### Requirement: Capacity report
+
+The text report of `capacity` SHALL show, per kind, the occupied slots, the limit, where the limit came from (`flag`, `file` or `default`) and the attempts that occupy the slots, then the open attempts of named launches of that kind, each marked as not counted. An attempt the loop dispatched SHALL be listed among those that occupy its slots, with its host; on that host it SHALL be listed apart, as dispatched by another machine and not counted. It SHALL say when a kind is over its limit. With `--json` the step's data SHALL carry the same information, with the named attempts apart from the counted ones.
+
+#### Scenario: Over the limit
+
+- **WHEN** 3 work slots are occupied and the limit is 2
+- **THEN** the report shows `3/2` for work slots and says the kind is over its limit
+
+#### Scenario: Source of a limit
+
+- **WHEN** the grill limit comes from `--grills 2` and the work limit from the shipped default
+- **THEN** the report names `flag` for grill slots and `default` for work slots
+
+#### Scenario: Named attempts listed apart
+
+- **WHEN** `linear:DOT-121:implement:1`, launched by the loop, and `linear:DOT-199:qa:1`, launched by a task loop, are open and the work limit is 2
+- **THEN** the text report shows `1/2` for work slots, lists `linear:DOT-121:implement:1` among the attempts that occupy them, and lists `linear:DOT-199:qa:1` after them, marked as not counted
+
+#### Scenario: Named attempts in JSON
+
+- **WHEN** the same attempts are open and the run is given `--json`
+- **THEN** the work kind's data counts 1 occupied slot, names `linear:DOT-121:implement:1` among the attempts that occupy them, and names `linear:DOT-199:qa:1` only among the named attempts
+
+#### Scenario: Limits across hosts
+
+- **WHEN** the work limit is 3, two work attempts are open on the loop's machine and one on `studio`
+- **THEN** the loop's report shows `3/3` for work slots, names `studio` beside the third, and the iteration launches no work stage on any host
+
+#### Scenario: Run on the host
+
+- **WHEN** a person runs `/autonomous:run` on `studio` while that attempt is open
+- **THEN** its report shows no work slot occupied by it and lists it as dispatched, not counted

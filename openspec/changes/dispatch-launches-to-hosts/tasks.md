@@ -2,7 +2,7 @@
 
 ## 1. Before any code
 
-- [ ] 1.1 Rebase on `main`. If #207, #218 or #222 have merged, match the glossary and ADR 0018, copy every MODIFIED block again from the main specs, and reconcile "Scopes with hosts listed" with #218's requirements and the step order with #222's (design Risks). Verify with `openspec validate dispatch-launches-to-hosts --strict`, and `bun run test`, `bun run typecheck` and `bun run lint:fallow` passing before any code change.
+- [ ] 1.1 Rebase on `main` once #218 has merged. Depending on what else has (#207, #222), match the glossary and ADR 0018, copy every MODIFIED block again from the main specs, and reconcile "Scopes with hosts listed" with #218's requirements and the step order with #222's (design Risks). Verify with `openspec validate dispatch-launches-to-hosts --strict`, and `bun run test`, `bun run typecheck` and `bun run lint:fallow` passing before any code change.
 - [ ] 1.2 Spike on one real host, with the person, through the host contract: `wt`, `gh`, `git`, `rex`, `openspec`, `claude` and the enabled trackers' tools resolve and are logged in; a session that `rexSessions` creates there lands in a visible window of the project's group and survives the end of the temporary session; a command killed at its time limit leaves no live process; the `sh` line of design D4 finds the runner. Verify by recording each result in design.md, with no host label or machine detail, and adjusting D3, D4 and D8 where one does not hold.
 
 ## 2. The exchange
@@ -21,26 +21,26 @@
 ## 4. Pointers and following
 
 - [ ] 4.1 Add `dispatch/pointers.ts`: atomic writes, a strict reader, the task's host, and the open pointers (design D5). Verify with one test per scenario of "The loop's pointer to a dispatched attempt" and "The task's host", and an unreadable pointer making `reconcile` `not-evaluable`.
-- [ ] 4.2 Start the `status` calls with the iteration and merge their answers in `reconcile` and `capacity`, by host and attempt id (design D1, D6). Verify with a fake clock that calls of 4 and 40 seconds end at 40, and with one test per scenario of "One status call per host in an iteration", "Which runs call hosts", "Dispatched attempts in reconcile", "A host that does not answer keeps its attempts", "A launch whose answer is lost" and "Dispatched attempts in the capacity report".
+- [ ] 4.2 Start the `status` calls with the iteration and merge their answers in `reconcile` and `capacity`, by host and attempt id (design D1, D6). Verify with a fake clock that calls of 4 and 40 seconds end at 40, and with one test per scenario of "One status call per host in an iteration", "Which runs call hosts", "Dispatched attempts in reconcile", "A host that does not answer keeps its attempts", "A launch whose answer is lost" and the modified "Capacity report" and "Which attempts reconcile takes".
 - [ ] 4.3 Pass the hosts' answers through `quota-gate`. Verify with one test per scenario of "The quota of the hosts in an iteration", and `quota-gate`'s existing tests unchanged.
 
 ## 5. Dispatch
 
-- [ ] 5.1 Add `dispatch/eligible.ts` as one pure function (design D7, D10, D12). Verify with a table test of scope, inventory, quota, affinity, repository and Beads, covering every scenario of "Hosts that can take a task".
+- [ ] 5.1 Add `dispatch/eligible.ts` as one pure function (design D7, D10, D12). Verify with a table test of scope, inventory, quota, the task's host, repository and Beads, covering every scenario of "Hosts that can take a task".
 - [ ] 5.2 Use it in `select`: the exclusions `its host is out` and `no host`, the accepted scopes and their order, the repository exclusion, the host's answers in place of the local checks, and no local prerequisites for a task that leaves this machine. Verify with one test per scenario of the two exclusions, "Scopes with hosts listed", "Checks of a task on its host", "Dispatched attempts exclude their task", "Runs that do not dispatch" and the new scenarios of the two modified `work-selection` requirements.
-- [ ] 5.3 Add the `dispatch` step, only with hosts listed, with its report and JSON, and the remote launch in `launch` (design D5). Verify with one test per scenario of "The dispatch order", "The dispatch step", "An iteration" and "Launch on another host", and a crash test that stops after each action of D5 and shows one session at most.
+- [ ] 5.3 Add the `dispatch` step, only with hosts listed, with its report and JSON, and the remote launch in `launch` (design D5). Verify with one test per scenario of "The dispatch order", "The dispatch step", "An iteration", "Ordered steps stop at the first non-advance", "The launch step" and "Launch on another host", and a crash test that stops after each action of D5 and shows one session at most.
 - [ ] 5.4 Keep the hosts' failures in the loop's memory (design D8). Verify with one test per scenario of "A launch that waits on a host", "A launch that fails puts the host out" and the modified "How long a host stays out" and "Listed hosts".
 - [ ] 5.5 Run the comparison on a host without local quota (design D9). Verify with one test per scenario of "Comparison without local quota".
-- [ ] 5.6 Name the host in the summary, step and detail lines, and tell once that a host stopped or began to answer. Verify in `notices.test.ts` with one test per scenario of "The host in the loop's lines", and a run of the loop's existing notice tests unchanged with no hosts listed.
+- [ ] 5.6 Name the host in the summary, step and detail lines, and tell once that a host stopped or began to answer. Verify in `notices.test.ts` with one test per new scenario of the modified "Step lines in the notices", "Facts on the step lines", "Iteration summary line" and "Detail lines", and a run of the loop's existing notice tests unchanged with no hosts listed.
 
 ## 6. From the loop's machine
 
-- [ ] 6.1 Send `--discard` to the attempt's host. Verify with one test per scenario of "Discarding a dispatched attempt".
+- [ ] 6.1 Send `--discard` to the attempt's host. Verify with one test per scenario of "Discarding a dispatched attempt" and the new scenarios of "Discard mode" and "Discard by task id".
 - [ ] 6.2 Send `--transition` and the answer to its question to the task's host, and name the host in the error of the modes that take an attempt id. Verify with one test per scenario of "Transition of a task on another host" and "Stage commands of an attempt on another host".
 
 ## 7. Documentation
 
-- [ ] 7.1 Update the README (dispatch, what a host needs to launch, the right active `gh` account included, the limits, what puts a host out, the lines, `--discard` and `--transition`, `--host-request`), its text that nothing dispatches yet, and `commands/loop.md` and `commands/run.md` where they list lines and flags. Verify with `bun run lint:markdownlint`, `bun run lint:oxfmt`, `config-readme-order.test.ts` and a read against the specs.
+- [ ] 7.1 Update the README (dispatch, one loop per group of machines, what a host needs to launch, the right active `gh` account included, the limits, what puts a host out, the lines, `--discard` and `--transition`, `--host-request`), its text that nothing dispatches yet, and `commands/loop.md` and `commands/run.md` where they list lines and flags. Verify with `bun run lint:markdownlint`, `bun run lint:oxfmt`, `config-readme-order.test.ts` and a read against the specs.
 
 ## 8. Integration
 

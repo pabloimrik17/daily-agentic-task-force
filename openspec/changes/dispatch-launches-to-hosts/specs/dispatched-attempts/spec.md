@@ -90,29 +90,6 @@ For a task whose host is another one and which has no open attempt, `select` SHA
 - **WHEN** `linear:DOT-9` goes to `studio` for `verify`
 - **THEN** the attempt uses the branch of the task's latest record on `studio`
 
-### Requirement: Dispatched attempts in the capacity report
-
-The capacity report SHALL list a dispatched attempt among the attempts that occupy the loop's slots, with its host. On the host, the capacity report SHALL list it apart, as dispatched by another machine and not counted.
-
-#### Scenario: Limits across hosts
-
-- **WHEN** the work limit is 3, two work attempts are open on the loop's machine and one on `studio`
-- **THEN** `capacity` reports 3 of 3 work slots and the iteration launches no work stage on any host
-
-#### Scenario: Run on the host
-
-- **WHEN** a person runs `/autonomous:run` on `studio` while that attempt is open
-- **THEN** its capacity report counts 0 work slots and lists the attempt as dispatched, not counted
-
-### Requirement: The host in the loop's lines
-
-The summary line of a launch on another host SHALL name the host after the task, as `on <label>`, and so SHALL the `launch` step line and every detail line about a dispatched attempt. Lines about the local host SHALL stay as they are.
-
-#### Scenario: Launch on a host
-
-- **WHEN** an iteration that ends at 10:40 launches `linear:DOT-9` for `implement` on `studio` and the interval is 10 minutes
-- **THEN** its summary line is `10:40 ▶ launched`, the emoji the `implement` stage declares, `implement linear:DOT-9 on studio · next 10:50`
-
 ### Requirement: Discarding a dispatched attempt
 
 `--discard` on the loop's machine, for an attempt or a task whose open attempt is on another host, SHALL be sent to that host with `--release-workspace` when given. The host SHALL discard it as it discards its own, and the loop's machine SHALL print that report, naming the host, and close the pointer. When the host does not answer, is busy or fails, the pointer SHALL stay as it was and the run SHALL exit with code 3 and the reason.
@@ -126,11 +103,6 @@ The summary line of a launch on another host SHALL name the host after the task,
 
 - **WHEN** the same command runs while `studio` cannot be reached
 - **THEN** nothing changes and the run exits with code 3, saying `studio` could not be reached
-
-#### Scenario: Several open attempts
-
-- **WHEN** `--discard linear:DOT-9` finds an open attempt on the loop's machine and one on `studio`
-- **THEN** nothing changes and the run reports both, each with its host
 
 ### Requirement: Transition of a task on another host
 

@@ -10,7 +10,7 @@ The terms Host, Host inventory, Dispatch and Dispatched attempt, and ADR 0018, a
 
 ## What Changes
 
-- **A `dispatch` step** between `select` and `launch`, in an iteration of a loop with hosts listed. In code, it picks the host by scope, inventory and quota, affinity, then fewest open attempts of this loop, the local host winning a tie. A task that no host can take is excluded in `select` with the reason, so it never holds the iteration.
+- **A `dispatch` step** between `select` and `launch`, in an iteration of a loop with hosts listed. In code, it picks the host by scope, inventory and quota, the host of the task's earlier attempts, then fewest open attempts of this loop, the local host winning a tie. A task that no host can take is excluded in `select` with the reason, so it never holds the iteration.
 - **Launch on a host.** The host's own runner launches the work unit and keeps the attempt. The loop keeps a pointer: the host and the attempt's id.
 - **A versioned JSON interface** between the loop and a host's runner, `--host-request`, with the operations `status`, `launch` and `discard` of the definition, plus `transition` and `compare` (see Deviations).
 - **One status call per host per iteration**, in parallel, 120 s at most, with no visible Rex block. In it the host reconciles the attempts dispatched to it and answers their state, its quota, its scope, its repositories and why a waiting task still waits.
@@ -27,9 +27,10 @@ Not in this change: `--host` for named launches and task loops (DOT-268), moving
 
 ### Deviations from the task's definition
 
-- **Repositories are known before dispatch.** The definition lets a missing repository fail the launch and count against the host. One uncloned repository would then put a host out at every inventory, so the status answer names the host's repositories and dispatch skips a host without the task's. A launch that still finds it missing counts against the host, as defined. A repository counts as there when it is cloned under the host's workspace root; which GitHub account can reach it is not checked (design D13). *(Decided by the human.)*
+- **Repositories are known before dispatch.** The definition lets a missing repository fail the launch and count against the host. One uncloned repository would then put a host out at every inventory, so the status answer names the host's repositories and dispatch skips a host without the task's. A launch that still finds it missing counts against the host, as defined. A repository counts as there when it is cloned under the host's workspace root; which GitHub account can reach it is not checked (design D13). *(The human chose this; whether "cloned" is what they meant is being confirmed.)*
 - **`compare`.** With two or more candidates, `select` asks Claude on the loop machine's account. Without local quota that fails and nothing is dispatched, so the comparison runs on a host with quota. *(Decided by the human.)*
 - **`transition`.** The definition asks that the transition guards read the attempt's host. The whole mode is sent there, which needs its own operation.
+- **An attempt that never got a session does not tie its task to a host.** It left nothing there for a later stage to read, and a host that fails its first launch would otherwise keep the task for good.
 - **Beads tasks stay on the loop's machine until DOT-272**, because what a host writes to Beads does not reach the loop without that sync.
 - **`no quota` ends with the quota.** DOT-270 keeps a host without quota out until the next inventory. The iteration's call reads its quota anyway, so the host comes back as soon as it has some.
 - **The host calls run beside `reconcile`**, not beside the quota gate, because `reconcile` is the first step that needs their answers.
@@ -46,17 +47,18 @@ Not in this change: `--host` for named launches and task loops (DOT-268), moving
 
 - `host-contract`: a launched session may now start on another host.
 - `host-inventory`: a host out for `no quota` returns with its quota, a failed launch puts a host out, and a host no longer listed is still asked about its open attempts.
-- `slot-limits`: a dispatched attempt occupies a slot of the loop and none of its host's.
+- `slot-limits`: a dispatched attempt occupies a slot of the loop and none of its host's, and the capacity report says so.
 - `quota-gate`: an iteration goes on while any host in the inventory has quota.
 - `work-selection`: the repository and prerequisite checks of a task that another host would run.
-- `autonomous-loop`: the `dispatch` step in an iteration.
-- `stage-sessions`: the title of a dispatched session.
+- `autonomous-run`: the `dispatch` step in the order of steps.
+- `autonomous-loop`: the `dispatch` step in an iteration, and the host in the step, summary and detail lines.
+- `stage-sessions`: the title of a dispatched session, who checks a dispatched launch, which attempts a status request reconciles, and discard on another host.
 
 ## Impact
 
 - **Code** (`plugins/autonomous/src`): new `dispatch/` (the step and its rules) and `hosts/` modules (request, answer, the host's side of each operation, the pointers); changes in `run.ts`, `args.ts`, `runner.ts`, `attempts/` (`reconcile`, `launch`, `discard`), `capacity/`, `quota-gate/step.ts`, `select/`, `sessions/naming.ts`, `transition/` and `loop/`.
 - **State**: a new directory of pointers in the loop's state directory and one new file beside a dispatched attempt's record on its host. Existing records keep their format.
 - **Hosts**: besides what the inventory needs, a host needs what a launch needs on any machine: its own configuration file, `worktrunk`, `gh`, `git`, `openspec` and the tracker tools, each logged in.
-- **Overlap**: [#218](https://github.com/pabloimrik17/daily-agentic-task-force/pull/218) (accepted scopes) should land first. [#222](https://github.com/pabloimrik17/daily-agentic-task-force/pull/222) (launch before triage) changes the same step order.
+- **Overlap**: [#218](https://github.com/pabloimrik17/daily-agentic-task-force/pull/218) (accepted scopes) must land first: it is what stops a `personal` machine with no hosts listed, or given `--task`, from running a `work` task. [#222](https://github.com/pabloimrik17/daily-agentic-task-force/pull/222) (launch before triage) changes the same step order.
 - **Release**: a minor, `feat(autonomous)`.
 - **Size**: large for one task. The step and the interface are of little use apart, so it stays one proposal.
