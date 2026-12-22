@@ -2,7 +2,6 @@
 // effort; spec session-recommendation, "Which recommendation a launch uses"): the newest one of the
 // task for the stage it launches, among those persist mode saved.
 
-import { stat } from "node:fs/promises";
 import { basename } from "node:path";
 
 import { ADVICE_REASON_MAX, normaliseReason } from "../sessions/advice.ts";
@@ -73,7 +72,7 @@ async function lookIn(
             `the recommendation of ${record.id} is not used: ${basename(file)} ${why}`,
         ),
     });
-    const receipt = await settle(stat(receiptPath(dir)));
+    const receipt = await settle(readRegularFile(receiptPath(dir)));
     if (!receipt.found && receipt.error === null) {
         return null;
     }

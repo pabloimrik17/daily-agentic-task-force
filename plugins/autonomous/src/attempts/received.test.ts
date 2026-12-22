@@ -253,6 +253,20 @@ describe("findRecommendation: one that cannot be read", () => {
         });
     });
 
+    it("Unreadable receipt, one that stat accepts: ends the lookup too", async () => {
+        const newest = await attempt("verify", 1, {
+            minute: 2,
+            recommends: "verify",
+            saved: false,
+        });
+        await mkdir(receiptPath(attemptDir(state, newest.id)));
+
+        expect(await find([await earlier(), newest], "verify")).toEqual({
+            recommendation: null,
+            fault: `${PREFIX}persisted.json cannot be read (EISDIR)`,
+        });
+    });
+
     it("the fault is one line of 300 characters at most, without control characters", async () => {
         const text = JSON.stringify({ model: `\u009b2J\n${"x".repeat(1_000)}` });
         const records = [await attempt("verify", 1, { minute: 1, text })];

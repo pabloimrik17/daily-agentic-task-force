@@ -338,9 +338,9 @@ function messageOf(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
-// The text of a file a session leaves. Reading a pipe nobody writes to never ends, and the pending
-// read keeps the process alive after any time limit, so only a regular file is read. A directory
-// goes on to the read for its own EISDIR.
+// The text of a file in an attempt's directory. Reading a pipe nobody writes to never ends, and the
+// pending read keeps the process alive after any time limit, so only a regular file is read. A
+// directory goes on to the read for its own EISDIR.
 export async function readRegularFile(file: string): Promise<string> {
     const found = await stat(file);
     if (!found.isFile() && !found.isDirectory()) {
