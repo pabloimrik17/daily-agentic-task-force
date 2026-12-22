@@ -127,6 +127,7 @@ function fenced(json: string): string {
     return `${fence}json\n${json}\n${fence}`;
 }
 
+// Drops what a caller's wider object also holds, such as `from`, so it never reaches the prompt.
 function opinionOf({ leftBy, model, effort, reason }: AdviceOpinion): AdviceOpinion {
     return { leftBy, model, effort, reason };
 }
