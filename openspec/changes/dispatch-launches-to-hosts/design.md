@@ -131,6 +131,12 @@ The launch limit is 10 minutes because one launch can take 2 for the worktree, 1
 
 A `taken` or a stage label that a host writes to Beads stays in that host's database until something pushes it. The loop would then read the old stage and launch it again. So only the local host can take a Beads task. The rule is one line of D7's function, for DOT-272 to remove.
 
+### D13. A host has a repository when it is cloned there
+
+The `status` answer lists the folders under the host's workspace root, the same names that repository inference reads today. It does not ask GitHub whether the host's account can reach the repository, nor try the other accounts logged in there. The person chose the simplest check for now. A machine with several GitHub accounts can therefore take a task and then have its session use the wrong one. That happens today without hosts too, and choosing the account per repository is a follow-up task of its own.
+
+Alternative: ask GitHub for each repository with each account. Rejected for now: it adds network calls to every iteration, and knowing that some account has access does not make the session use it.
+
 ## Risks / Trade-offs
 
 - [The host's plain `sh` may not find `wt`, `gh`, `openspec` or the tracker tools, or the stage session may die with the temporary Rex session that launched it] → task 1.2 checks both on a real host before any code; D3 and D4 change if either fails.
@@ -138,7 +144,7 @@ A `taken` or a stage label that a host writes to Beads stays in that host's data
 - [A hung host with open attempts adds up to 120 s to every iteration] → it is the price of asking again each time; a host without attempts is asked only while it is in.
 - [A person who launches a stage by hand on a host makes an attempt that the loop knows nothing about, so affinity does not see it] → `taken` still protects the running attempt. The later stage can go to another host, as today between machines.
 - [Pull requests #218 and #222 edit the same steps and requirements] → task 1.1 rebases and copies every MODIFIED block again. After #218, "Scopes with hosts listed" must be reconciled with its "Scope not accepted on this machine" and "Scope tier before stage". After #222, `label-triage` must also run despite a `dispatch` that does not advance.
-- [A host's `gh` or tracker login may be another account than the loop's] → each host answers for its own tools; a failed read there is that host's `failed` or `waits`, with the reason.
+- [A host's active `gh` account may have no access to the task's repository, although the repository is cloned] → not detected before the launch (D13). A read that fails during the launch is that host's `failed` or `waits`, with the reason; one that fails later is told by the session. Task 1.2 checks the accounts of the QA host, and the README says that each host needs the right active account.
 
 ## Migration Plan
 

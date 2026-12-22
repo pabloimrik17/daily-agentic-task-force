@@ -40,7 +40,7 @@
 
 ## 7. Documentation
 
-- [ ] 7.1 Update the README (dispatch, what a host needs to launch, the limits, what puts a host out, the lines, `--discard` and `--transition`, `--host-request`), its text that nothing dispatches yet, and `commands/loop.md` and `commands/run.md` where they list lines and flags. Verify with `bun run lint:markdownlint`, `bun run lint:oxfmt`, `config-readme-order.test.ts` and a read against the specs.
+- [ ] 7.1 Update the README (dispatch, what a host needs to launch, the right active `gh` account included, the limits, what puts a host out, the lines, `--discard` and `--transition`, `--host-request`), its text that nothing dispatches yet, and `commands/loop.md` and `commands/run.md` where they list lines and flags. Verify with `bun run lint:markdownlint`, `bun run lint:oxfmt`, `config-readme-order.test.ts` and a read against the specs.
 
 ## 8. Integration
 
@@ -49,5 +49,6 @@
 
 ## Workflow follow-up
 
+- The GitHub account a session works with, on a machine with several, is a follow-up task.
 - DOT-272 lifts the rule that keeps Beads tasks on the loop's machine.
 - Archive the change with `openspec archive dispatch-launches-to-hosts`.

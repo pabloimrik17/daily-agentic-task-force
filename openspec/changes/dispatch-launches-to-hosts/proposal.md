@@ -23,12 +23,12 @@ The terms Host, Host inventory, Dispatch and Dispatched attempt, and ADR 0018, a
 
 With no host listed and no dispatched attempt on record, nothing changes.
 
-Not in this change: `--host` for named launches and task loops (DOT-268), moving a task to another host (DOT-269), dispatch by load (DOT-248), slot limits per host, and Beads sync (DOT-272).
+Not in this change: `--host` for named launches and task loops (DOT-268), moving a task to another host (DOT-269), dispatch by load (DOT-248), slot limits per host, Beads sync (DOT-272), and choosing the GitHub account a session works with (a follow-up task).
 
 ### Deviations from the task's definition
 
-- **Repositories are known before dispatch.** The definition lets a missing repository fail the launch and count against the host. One uncloned repository would then put a host out at every inventory, so the status answer names the host's repositories and dispatch skips a host without the task's. A launch that still finds it missing counts against the host, as defined. *(Asked; pending the human's answer.)*
-- **`compare`.** With two or more candidates, `select` asks Claude on the loop machine's account. Without local quota that fails and nothing is dispatched, so the comparison runs on a host with quota. *(Asked; pending the human's answer.)*
+- **Repositories are known before dispatch.** The definition lets a missing repository fail the launch and count against the host. One uncloned repository would then put a host out at every inventory, so the status answer names the host's repositories and dispatch skips a host without the task's. A launch that still finds it missing counts against the host, as defined. A repository counts as there when it is cloned under the host's workspace root; which GitHub account can reach it is not checked (design D13). *(Decided by the human.)*
+- **`compare`.** With two or more candidates, `select` asks Claude on the loop machine's account. Without local quota that fails and nothing is dispatched, so the comparison runs on a host with quota. *(Decided by the human.)*
 - **`transition`.** The definition asks that the transition guards read the attempt's host. The whole mode is sent there, which needs its own operation.
 - **Beads tasks stay on the loop's machine until DOT-272**, because what a host writes to Beads does not reach the loop without that sync.
 - **`no quota` ends with the quota.** DOT-270 keeps a host without quota out until the next inventory. The iteration's call reads its quota anyway, so the host comes back as soon as it has some.
