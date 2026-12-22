@@ -11,13 +11,16 @@ steps, in this order:
    limits (see [Slots and the `capacity` step](#slots-and-the-capacity-step)).
 3. `quota-gate` decides whether the [active account](#the-active-account) has
    quota to spend.
-4. `label-triage` reports the tasks missing a label of the contract and, with
+4. `select` chooses the next work unit and explains the choice (see
+   [The `select` step](#the-select-step)).
+5. `launch` starts one managed session for the selected unit (see
+   [The `launch` step](#the-launch-step)).
+6. `label-triage` reports the tasks missing a label of the contract and, with
    `--apply`, writes the labels it is confident about (see
    [The `label-triage` step](#the-label-triage-step)).
-5. `select` chooses the next work unit and explains the choice (see
-   [The `select` step](#the-select-step)).
-6. `launch` starts one managed session for the selected unit (see
-   [The `launch` step](#the-launch-step)).
+
+A run stops at the first step that does not advance. The one exception is
+`label-triage`, which still runs when that step is `select` or `launch`.
 
 With `--apply`, a run can also end with questions for the human, which
 `/autonomous:run` asks and applies in one round (see
@@ -317,6 +320,9 @@ For `/autonomous:run [--force] [--json] [--apply] [--no-handoff]`:
 | 3    | `not-evaluable` — no decision possible: no usable [active account](#the-active-account) (no login, a login with no email address, `claude auth status` unreadable, or no OpenUsage account or more than one with that email address), data missing, incomplete, invalid, outdated, stale or failed, or another run holds the [run lock](#the-run-lock) |
 | 1    | Invalid arguments or a failure of the runner itself                                                                                                                                                                                                                                                                                                    |
 
+The outcome is that of the first step that did not advance. A `label-triage`
+that runs after a `select` or `launch` that did not advance does not change it.
+
 The same codes apply with `--task`. A run that finds the lock held runs no
 step: it prints a report with no steps, outcome `not-evaluable` and, after the
 header, the line `lock: <error>` (in JSON, the report's `lock` field,
@@ -457,7 +463,8 @@ AskUserQuestion call, not a setting), and `remaining`, the number of
 contributed questions left out. Questions are taken in step order and, within
 a step, in that step's own order. A question left out by that limit, or
 contributed to a run that emits no handoff, still appears in its step's own
-report.
+report. `label-triage` runs after `launch`, so one report can carry a launch and
+a handoff.
 
 Each question carries:
 
@@ -727,9 +734,9 @@ by a manual run all end in the next iteration after the interval. The loop
 stops only on a runner error or when its process is asked to stop.
 
 An iteration never waits for an answer. When `label-triage` leaves a scope or
-autonomy group for the human, the iteration marks the task `triage-me` and goes
-on: a marked task is not judged again and is never selected, so the same doubt
-costs one judgement (see [Marking](#marking-the-tasks-left-for-the-human)). The
+autonomy group for the human, the iteration marks the task `triage-me` and
+leaves it: a marked task is not judged again and is never selected, so the same
+doubt costs one judgement (see [Marking](#marking-the-tasks-left-for-the-human)). The
 questions of marked tasks wait for the next `/autonomous:loop --apply` or
 `/autonomous:run --triage-questions`.
 
@@ -1012,10 +1019,15 @@ is due. What happened is one of:
 
 - a launch: `launched <emoji> <stage> <source>:<id>`, with the emoji the stage
   declares;
-- nothing launched: `nothing to launch: <step>: <first reason>`, naming the step
-  that waited;
+- nothing launched: `nothing to launch: <step>: <first reason>`, naming the
+  first step that waited;
 - not evaluable: `not evaluable: <step>: <first reason>`, or
   `not evaluable: <reason>` when the run lock is held by another process.
+
+`label-triage` runs after `select` and `launch`, so it does not replace what
+happened before it: after a launch the line still says `launched`, and after a
+`select` or `launch` that did not advance it says what that step left, its
+reason or the full slots.
 
 When the selection found stuck tasks of the machine scope, the line carries
 `· <n> need you` before `next`, counting all of them, told or not. With none,
@@ -1091,9 +1103,9 @@ example, with locale `es-ES`:
 10:37 ⋯ reconcile · 4 open attempts
 10:37 ⋯ capacity
 10:37 ⋯ quota-gate
-10:37 ⋯ label-triage
 10:37 ⋯ select
 10:37 ⋯ launch 📝 proposal beads:X-12
+10:37 ⋯ label-triage
 10:40 ▶ launched 📝 proposal beads:X-12 · 1 need you · next 10:50
   ✔ linear:DOT-98 grill-me → proposal
   ⚠ stuck beads:X-7: repository prerequisites
@@ -1628,8 +1640,9 @@ checks that no conflict is unresolved. It does this once per phase, never per
 round, in three places: `--triage-questions`, and so `/autonomous:loop --apply`,
 `/autonomous:loop-restart` and `/autonomous:run --triage-questions`; and the
 `label-triage` step of `/autonomous:run --apply`, when it can hand off
-questions. It runs no `bd` sync command when Beads is not enabled, or when
-`--task` names a task of another source. A pull brings in only what the remote
+questions. In such a run `select` and `launch` come first, so they read Beads
+before this pull. It runs no `bd` sync command when Beads is not enabled, or
+when `--task` names a task of another source. A pull brings in only what the remote
 already holds, which is why `--triage-questions` keeps running without
 `--apply`.
 
@@ -4783,7 +4796,18 @@ on git instead of the review.
 
 ## The `label-triage` step
 
-Fourth in the run, after `reconcile`, `capacity` and `quota-gate`. It reads the open tasks of every
+Last in the run, after `launch`, so no launch waits for it. It also runs when
+`select` or `launch` does not advance; `launch` is skipped when `select` does
+not. It does not run when `reconcile`, `capacity` or `quota-gate` does not
+advance, or with `--task`.
+
+The run's outcome is that of the first step that did not advance. When every
+earlier step advanced and this step is `not-evaluable`, the run is
+`not-evaluable` and exits with 3; the report still shows the launch. In a run
+with a handoff, `select` and `launch` read Beads before this step pulls it (see
+[Beads sync around the triage phase](#beads-sync-around-the-triage-phase)).
+
+It reads the open tasks of every
 enabled source — Linear across all teams except completed, canceled and
 `Duplicate` issues, Beads issues that are `open` or `in_progress`, GitHub open
 issues per configured repo — and reports every task missing a label group or
@@ -4801,7 +4825,7 @@ show the write yet is read again, see
 [Read-backs and tracker lag](#read-backs-and-tracker-lag)), and a source stops
 writing on the first mismatch — nothing is removed but the `triage-me` mark (see
 [Marking the tasks left for the human](#marking-the-tasks-left-for-the-human)). An unreadable source
-makes the whole run `not-evaluable`; a failed judgement only drops the LLM's
+makes the step `not-evaluable`; a failed judgement only drops the LLM's
 contribution, and the step itself never blocks the run (`advance`) —
 everything else is still listed for a human.
 
@@ -5123,8 +5147,8 @@ because the prompt carries issue text anyone can write.
 
 ## The `select` step
 
-Fifth in the run, after `reconcile`, `capacity`, `quota-gate` and
-`label-triage`, so it runs only when all four advanced. It chooses the next work unit: a task
+Fourth in the run, after `reconcile`, `capacity` and `quota-gate`, so it runs
+only when all three advanced. It chooses the next work unit: a task
 together with its next stage, which [`launch`](#the-launch-step) then takes. It
 writes nothing to any tracker, except that with `--apply` it finishes a task in
 `ready-to-merge` whose pull request was merged by hand (see
@@ -5146,7 +5170,7 @@ In order, the step:
    prints output that fails validation, or the value is missing or another
    string, the step is `not-evaluable` and its reason names `chezmoi data`.
    This happens before any tracker is read.
-2. Reads the open tasks of every enabled source again, with the same sources,
+2. Reads the open tasks of every enabled source, with the same sources,
    open states, strict validation and 120 s limit that `label-triage` uses, and
    the closed tasks that still carry `ready-to-merge`, for the
    [merged-by-hand rule](#a-pull-request-merged-by-hand) alone. A
@@ -5801,7 +5825,8 @@ attempts, which `occupied`, `attempts` and `full` leave out.
 
 ## The `launch` step
 
-Last in the run, after `select`. It takes the selected work unit, or the task
+Fifth in the run, after `select` and before `label-triage`. It takes the
+selected work unit, or the task
 given with `--task` (see [The supplied task](#the-supplied-task)), reads the
 task again through its source and applies the exclusions of the `select` step,
 so a task that carries `taken`, lacks a scope, autonomy or stage label, is
