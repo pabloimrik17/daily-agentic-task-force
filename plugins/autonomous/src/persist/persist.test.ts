@@ -3,13 +3,16 @@ import { join } from "node:path";
 
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { receivedFile } from "../attempts/received.ts";
 import { OPEN_STATES } from "../attempts/record.ts";
 import {
     attemptDir,
     readRecord,
     receiptPath,
+    receivedRecommendationPath,
     recommendationPath,
     recordPath,
+    writeJsonAtomic,
     writeRecord,
 } from "../attempts/state.ts";
 import { tempState } from "../attempts/test-fixtures.ts";
@@ -1418,6 +1421,23 @@ describe("persist: Session recommendation", () => {
         expect(exitCodeFor(refused.outcome)).toBe(3);
         expect(fake.calls).toEqual(calls);
         expect(fake.comments()).toEqual(comments);
+    });
+
+    it("Own recommendation: the one the attempt was launched with is left unchanged", async () => {
+        const { run, fake, dir } = await arrangeVerify({ recommendation: recommendation() });
+        await writeJsonAtomic(
+            receivedRecommendationPath(dir),
+            receivedFile({
+                from: "linear:DOT-121:implement:1",
+                model: "opus",
+                effort: "max",
+                reason: "Launched.",
+            }),
+        );
+        const received = readFileSync(receivedRecommendationPath(dir), "utf8");
+        expect((await run()).outcome).toBe("advance");
+        expect(readFileSync(receivedRecommendationPath(dir), "utf8")).toBe(received);
+        expect(fake.comments()).toEqual([`${headerOf(VERIFY)}\n\n${SUMMARY}\n${SECTION}`]);
     });
 
     it.each([
