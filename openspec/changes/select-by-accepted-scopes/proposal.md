@@ -27,6 +27,6 @@ None.
 
 ## Impact
 
-- Code in `plugins/autonomous/src/select/` (`step.ts`, `candidates.ts`, `compare.ts`, `validate.ts`, `render.ts`, `types.ts`, `excluded.ts`, `stage.ts`) and `plugins/autonomous/src/loop/notices.ts` plus the loop's summary line, with their tests.
+- Code in `plugins/autonomous/src/select/` (`step.ts`, `candidates.ts`, `compare.ts`, `validate.ts`, `render.ts`, `types.ts`, `stage.ts`) and `plugins/autonomous/src/loop/notices.ts` plus the loop's summary line, with their tests.
 - `plugins/autonomous/README.md` and `plugins/autonomous/GLOSSARY.md` (the glossary change is already committed on this branch).
 - No change to how the machine scope is read (`machineType` from `chezmoi data`), to the classification of tasks without a scope, or to the slot capacity step. No way for a machine to accept the other scope when idle or urgent.
