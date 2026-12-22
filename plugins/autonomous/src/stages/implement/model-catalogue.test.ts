@@ -55,20 +55,31 @@ describe("codexRowsFromModelsCache", () => {
         expect(codexRowsFromModelsCache(undefined)).toEqual({ error: "models cache missing" });
     });
 
-    it("gives an error for invalid JSON and for a models field that is not an array", () => {
-        expect("error" in codexRowsFromModelsCache("{ nope")).toBe(true);
-        expect("error" in codexRowsFromModelsCache(JSON.stringify({ models: {} }))).toBe(true);
-        expect("error" in codexRowsFromModelsCache(JSON.stringify([]))).toBe(true);
+    it("gives an error for invalid JSON and for a cache that is not an object", () => {
+        expect(codexRowsFromModelsCache("{ nope")).toEqual({ error: "models cache unreadable" });
+        expect(codexRowsFromModelsCache(JSON.stringify([]))).toEqual({
+            error: "models cache unreadable",
+        });
+    });
+
+    it("gives an error for a models field that is not an array", () => {
+        expect(codexRowsFromModelsCache(JSON.stringify({ models: {} }))).toEqual({
+            error: "models cache has no model list",
+        });
     });
 
     it("gives an error when no listed model remains", () => {
-        expect("error" in codexRowsFromModelsCache(JSON.stringify({ models: [] }))).toBe(true);
+        expect(codexRowsFromModelsCache(JSON.stringify({ models: [] }))).toEqual({
+            error: "models cache lists no model",
+        });
         const hiddenOnly = JSON.stringify({
             models: [
                 { slug: "model-x", visibility: "hide", supported_reasoning_levels: levels("low") },
             ],
         });
-        expect("error" in codexRowsFromModelsCache(hiddenOnly)).toBe(true);
+        expect(codexRowsFromModelsCache(hiddenOnly)).toEqual({
+            error: "models cache lists no model",
+        });
     });
 });
 

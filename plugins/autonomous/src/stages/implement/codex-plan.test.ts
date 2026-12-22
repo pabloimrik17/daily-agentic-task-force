@@ -53,12 +53,16 @@ describe("planFromAuthFile", () => {
     });
 
     it.each([
-        ["one segment", MARKER],
-        ["an empty payload", "a..c"],
-        ["a payload that is not JSON", `a.${Buffer.from(MARKER).toString("base64url")}.c`],
-    ])("gives an error for a malformed token: %s", (_label, token) => {
+        ["one segment", MARKER, "ID token malformed"],
+        ["an empty payload", "a..c", "ID token malformed"],
+        [
+            "a payload that is not JSON",
+            `a.${Buffer.from(MARKER).toString("base64url")}.c`,
+            "ID token payload unreadable",
+        ],
+    ])("gives an error for a malformed token: %s", (_label, token, error) => {
         const result = planFromAuthFile(JSON.stringify({ tokens: { id_token: token } }));
-        expect("error" in result).toBe(true);
+        expect(result).toEqual({ error });
         expect(JSON.stringify(result)).not.toContain(MARKER);
     });
 
