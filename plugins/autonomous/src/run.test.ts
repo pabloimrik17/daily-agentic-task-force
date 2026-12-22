@@ -48,6 +48,7 @@ import {
     task,
     trackers,
 } from "./label-triage/test-fixtures.ts";
+import { fakeBeadsSync } from "./label-triage/sync-fixtures.ts";
 import type {
     Tracker,
     TrackerLabel,
@@ -1063,6 +1064,34 @@ describe("main with the real steps", () => {
         expect(report.handoff?.questions.map((q) => q.id)).toEqual([
             "label-triage:beads:T-1:autonomy",
         ]);
+    });
+
+    it("Beads pull after the launch: pulls once, after the session starts", async () => {
+        const calls: string[] = [];
+        const { report } = await triaged(["--apply"], calls, {
+            ...launching(calls),
+            beadsSync: () => fakeBeadsSync(calls),
+        });
+        expect(outcomes(report)).toEqual([...LAUNCHED, ["label-triage", "advance"]]);
+        expect(calls.filter((call) => call === "beads-sync:pull")).toHaveLength(1);
+        const started = calls.indexOf("start 5f0c1d2e3a4b5c6d");
+        expect(started).toBeGreaterThan(-1);
+        expect(calls.indexOf("beads-sync:pull")).toBeGreaterThan(started);
+    });
+
+    it("Beads pull that fails after the launch: keeps the launch and says why no question is asked", async () => {
+        const calls: string[] = [];
+        const { exit, report } = await triaged(["--apply"], calls, {
+            ...launching(calls),
+            beadsSync: () =>
+                fakeBeadsSync(calls, { pull: { ok: false, kind: "pull", error: "exit 1" } }),
+        });
+        expect(exit).toBe(0);
+        expect(report.steps.find((s) => s.step === "launch")?.data).toMatchObject(STARTED);
+        expect(report.handoff).toBeUndefined();
+        expect(report.steps.at(-1)?.reasons).toContain(
+            "beads questions skipped: the pull failed: exit 1",
+        );
     });
 
     it("Triage not evaluable after a launch: exits 3 with the launch in the report and its attempt kept", async () => {
