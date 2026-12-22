@@ -162,7 +162,7 @@ interface Plan {
     group: string;
     sessions: SessionManager;
     advice: AttemptAdvice | null; // null for a stage with fixed arguments, or a codex session
-    received: ReceivedRecommendation | null; // null when no judgement is asked
+    received: ReceivedRecommendation | null; // null when none was read
     agentArgs: string[]; // what the record keeps and the session is created with
 }
 
