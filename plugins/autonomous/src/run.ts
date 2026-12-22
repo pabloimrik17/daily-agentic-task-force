@@ -18,7 +18,8 @@ import {
     withDefaults,
 } from "./attempts/discard.ts";
 import { launchStep } from "./attempts/launch.ts";
-import { acquireLock, type LockResult } from "./attempts/lock.ts";
+import { acquireLock } from "./attempts/lock.ts";
+import { lockWhenFree, type WaitedLock } from "./attempts/lock-wait.ts";
 import { reconcileStep } from "./attempts/reconcile.ts";
 import type { AttemptId, TaskRef } from "./attempts/record.ts";
 import { resolveStateDir } from "./attempts/state.ts";
@@ -69,7 +70,7 @@ import { type LoopHosts, ownMarketplace } from "./loop/host-inventory.ts";
 import { intervalMs, updateCheckMinutes } from "./loop/interval.ts";
 import { loopFlags } from "./loop/loop-args.ts";
 import { type LoopIo, type LoopUpdate, runLoop } from "./loop/loop.ts";
-import { RESTART_POLL_MS, restartLoop, type RestartIo } from "./loop/restart.ts";
+import { restartLoop, type RestartIo } from "./loop/restart.ts";
 import { sleep, stopOnSignals, type Wait } from "./loop/signals.ts";
 import { observeSteps } from "./loop/step-observer.ts";
 import { stopLoop } from "./loop/stop.ts";
@@ -296,12 +297,33 @@ function dispatchLoop(args: RunArgs, steps: readonly Step[], deps: MainDeps): Pr
     return runPipeline(args, steps, deps);
 }
 
+type Acquired = { ok: true; release: () => Promise<void> } | { ok: false; error: string };
+
+// How a caller takes the run lock: whether it waits for it, and the name it holds it under.
+type Acquire = (state: string) => Promise<Acquired>;
+
+// Spec stage-sessions, "The wait for the run lock": iterations, runs by hand and discards.
+const RUN_LOCK_WAIT_MS = 5 * 60_000;
+
+const BY_HAND = "a run started by hand";
+const UPDATE_CHECK = "an update check";
+
+const atOnce =
+    (heldAs: string): Acquire =>
+    (state) =>
+        acquireLock(state, undefined, undefined, heldAs);
+
+const waiting =
+    (deps: MainDeps, heldAs: string, limitMs = RUN_LOCK_WAIT_MS) =>
+    (state: string): Promise<WaitedLock> =>
+        lockWhenFree(state, deps, { limitMs, heldAs });
+
 // Design D12: one run at a time reads or writes attempts.
 async function withLock<T>(
     state: string,
+    acquire: Acquire,
     held: () => Promise<T>,
     refused: (error: string) => T | Promise<T>,
-    acquire: (state: string) => Promise<LockResult> = acquireLock,
 ): Promise<T> {
     const lock = await acquire(state);
     if (!lock.ok) {
@@ -317,7 +339,7 @@ async function withLock<T>(
 // How a check takes the run lock and reaches `claude`: the --update-check mode waits for the lock
 // and bounds its calls by its deadline.
 interface CheckBounds {
-    acquire: (state: string) => Promise<LockResult>;
+    acquire: Acquire;
     claude: Exec;
     timeToInstall?: () => boolean;
 }
@@ -330,7 +352,7 @@ async function updateCheck(
     options: UpdateCheckOptions,
     locked = false,
     refused = (error: string) => skippedCheck(deps.copyDir, error),
-    within: CheckBounds = { acquire: acquireLock, claude: deps.claude },
+    within: CheckBounds = { acquire: atOnce(UPDATE_CHECK), claude: deps.claude },
 ): Promise<UpdateCheck> {
     const state = resolveStateDir(deps.env);
     if (updateCheckMinutes(loadConfig(deps.env)) === 0) {
@@ -349,11 +371,8 @@ async function updateCheck(
     if (!options.apply || locked) {
         return check();
     }
-    return withLock(
-        state,
-        check,
-        async (error) => withRootHolds(await refused(error), state, options),
-        within.acquire,
+    return withLock(state, within.acquire, check, async (error) =>
+        withRootHolds(await refused(error), state, options),
     );
 }
 
@@ -365,18 +384,6 @@ const UPDATE_CHECK_LOCK_WAIT_MS = 8 * 60_000;
 // limit with a minute to spare, and starts `claude plugin update` only with 30 s left.
 const UPDATE_CHECK_DEADLINE_MS = 9 * 60_000;
 const INSTALL_MIN_MS = 30_000;
-
-// Design D5: polls from the first refusal on, as a restart waits for the loop; the last try is at
-// the full wait, by the polls or by the clock, and its refusal is the one reported.
-async function lockWhenFree(state: string, deps: MainDeps, until: number): Promise<LockResult> {
-    for (let waited = 0; ; waited += RESTART_POLL_MS) {
-        const lock = await acquireLock(state);
-        if (lock.ok || waited >= UPDATE_CHECK_LOCK_WAIT_MS || deps.now().getTime() >= until) {
-            return lock;
-        }
-        await deps.wait(RESTART_POLL_MS);
-    }
-}
 
 // Each call gets what is left before the deadline, at most CLI_TIMEOUT_MS; none runs after it.
 function claudeBefore(deps: MainDeps, deadline: number): Exec {
@@ -394,10 +401,9 @@ function claudeBefore(deps: MainDeps, deadline: number): Exec {
 }
 
 function deadlineBounds(deps: MainDeps): CheckBounds {
-    const started = deps.now().getTime();
-    const deadline = started + UPDATE_CHECK_DEADLINE_MS;
+    const deadline = deps.now().getTime() + UPDATE_CHECK_DEADLINE_MS;
     return {
-        acquire: (state) => lockWhenFree(state, deps, started + UPDATE_CHECK_LOCK_WAIT_MS),
+        acquire: waiting(deps, UPDATE_CHECK, UPDATE_CHECK_LOCK_WAIT_MS),
         claude: claudeBefore(deps, deadline),
         timeToInstall: () => deadline - deps.now().getTime() >= INSTALL_MIN_MS,
     };
@@ -435,16 +441,19 @@ async function runHostStatusMode(deps: MainDeps): Promise<number> {
 
 // Design D3: the start check runs in the pipeline mode only, in the run's lock section.
 async function runPipeline(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
-    const report = await pipelineReport(args, steps, deps, true);
+    const report = await pipelineReport(args, steps, deps, BY_HAND, true);
     deps.stdout(args.json ? renderJson(report) : renderText(report, steps));
     return exitCodeFor(report.outcome);
 }
 
 // The steps run on the copy that runs whatever the check found; a failed check changes nothing.
+// Their present is the time the lock was taken, and the report's start is the run's (spec
+// stage-sessions, "The clock of a run that waited").
 async function pipelineReport(
     args: RunArgs,
     steps: readonly Step[],
     deps: MainDeps,
+    heldAs: string,
     checked = false,
 ): Promise<RunReport> {
     const startedAt = deps.now();
@@ -454,13 +463,15 @@ async function pipelineReport(
     const uncheckedUpdate = checked ? { update: null } : {};
     return withLock(
         state,
+        waiting(deps, heldAs),
         async () => {
+            const lockedAt = deps.now();
             const check = checked
                 ? await updateCheck(deps, { apply: args.apply, accept: [] }, true)
                 : null;
             const run = await runSteps(
                 stepsFor(args, steps),
-                context(args, startedAt, load, state, deps),
+                context(args, lockedAt, load, state, deps),
             );
             const report = buildReport(startedAt, run, args, defaulted);
             return check === null ? report : { ...report, update: runUpdate(check) };
@@ -477,9 +488,10 @@ async function pipelineReport(
 }
 
 // Design D5: a check that finds the run lock held did not run, and the loop tries again.
-function loopUpdateCheck(deps: MainDeps): Promise<LoopUpdate> {
+function loopUpdateCheck(deps: MainDeps, heldAs: string): Promise<LoopUpdate> {
     return withLock<LoopUpdate>(
         resolveStateDir(deps.env),
+        atOnce(heldAs),
         async () => ({ ran: true, check: await updateCheck(deps, APPLY_CHECK, true) }),
         (reason) => ({ ran: false, reason }),
     );
@@ -504,6 +516,7 @@ async function runLoopMode(args: RunArgs, steps: readonly Step[], deps: MainDeps
         return exitCodeFor("not-evaluable");
     }
     const iterationArgs = { ...args, noHandoff: true };
+    const heldAs = `the ${args.task === undefined ? "loop" : taskLoopName(args.task)}`;
     const version = await readRunningVersion(deps.copyDir);
     const io: LoopIo = {
         state: resolveStateDir(deps.env),
@@ -512,7 +525,7 @@ async function runLoopMode(args: RunArgs, steps: readonly Step[], deps: MainDeps
         wait: deps.wait,
         stopSignal: deps.stopSignal,
         iterate: (observer) =>
-            pipelineReport(iterationArgs, observeSteps(steps, observer, deps.now), deps),
+            pipelineReport(iterationArgs, observeSteps(steps, observer, deps.now), deps, heldAs),
         render: (report) => renderText(report, steps),
         intervalMs: () => intervalMs(args, loadConfig(deps.env)),
         formatTime: timeFormatter(localeFromEnv(deps.env)),
@@ -522,7 +535,7 @@ async function runLoopMode(args: RunArgs, steps: readonly Step[], deps: MainDeps
         root: deps.copyDir,
         version: version.ok ? version.value : null,
         updateMinutes: () => updateCheckMinutes(loadConfig(deps.env)),
-        updateCheck: () => loopUpdateCheck(deps),
+        updateCheck: () => loopUpdateCheck(deps, heldAs),
         orphanedAt: () => readOrphanedAt(deps.copyDir),
     };
     return runLoop(
@@ -551,6 +564,8 @@ function loopHosts(deps: MainDeps): LoopHosts | undefined {
     };
 }
 
+const taskLoopName = ({ source, id }: TaskRef) => `task loop of ${source}:${id}`;
+
 // Design D1 of add-task-loop: a task loop is the loop's driver with the loop files in its own
 // directory, its iterations against the shared state directory, the reason its task can no longer
 // advance (D3, with D4's memory, one per process), a minute's wait after a held run lock (D6) and
@@ -562,7 +577,7 @@ function taskLoopIo(io: LoopIo, task: TaskRef, deps: MainDeps): LoopIo {
         state: taskLoopDir(resolveStateDir(deps.env), task),
         ended: (report) => taskLoopEnd(report, task, memory),
         waitAfter: (report) => taskLoopWaitMs(report, io.intervalMs()),
-        holder: `task loop of ${task.source}:${task.id}`,
+        holder: taskLoopName(task),
     };
 }
 
@@ -1015,6 +1030,7 @@ async function runDiscard(args: RunArgs, deps: MainDeps): Promise<number> {
     };
     return withLock(
         state,
+        waiting(deps, "a discard"),
         async () => {
             const discardDeps = {
                 state,

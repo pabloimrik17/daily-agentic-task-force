@@ -309,25 +309,36 @@ describe("main --loop --task: what a task loop shares with the loop", () => {
         );
     });
 
-    it("A held run lock: not evaluable, the next iteration a minute later, and the summary line says so", async () => {
+    it("A run lock held for 5 minutes: not evaluable, the next iteration a minute later, and the summary line says so", async () => {
         const stateDir = state();
         const startedAt = "2026-10-17T08:59:00.000Z";
         writeFileSync(join(stateDir, "run.lock"), JSON.stringify({ pid: process.pid, startedAt }));
         const log: string[] = [];
         const loop = looped(1);
+        // The polls of the lock move the clock; only the loop's own wait stops it.
+        let elapsed = 0;
         const { d } = deps(stateDir, {
             steps: [probe("reconcile", log)],
             ...loop.overrides,
+            now: () => new Date(NOW.getTime() + elapsed),
+            wait: (ms) => {
+                if (ms !== 250) {
+                    return loop.overrides.wait(ms);
+                }
+                elapsed += ms;
+                return Promise.resolve();
+            },
         });
 
         expect(await main(["--loop", "--apply", "--task", TASK], d)).toBe(0);
 
         expect(log).toEqual([]);
+        expect(elapsed).toBe(300_000);
         expect(loop.waits).toEqual([60_000]);
         const [summary] = notices(loopDirOf(stateDir));
-        expect(summary?.startsWith(`${clock(0)} ✖ not evaluable: another run holds`)).toBe(true);
-        expect(summary?.endsWith(` · next ${clock(1)}`)).toBe(true);
-    });
+        expect(summary?.startsWith(`${clock(5)} ✖ not evaluable: another run holds`)).toBe(true);
+        expect(summary?.endsWith(` · next ${clock(6)}`)).toBe(true);
+    }, 30_000);
 
     it("Release published while the task loop runs: its notices carry the restart line, and it keeps iterating", async () => {
         const home = state();

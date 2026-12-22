@@ -284,7 +284,7 @@ export function stepNotice(time: string, step: string, fact?: StepFact): string 
     return oneLine(`${time} ⋯ ${step}${told}`);
 }
 
-interface LockWait {
+export interface LockWait {
     holder: string; // read from the lock file
     since: Date | null; // null when the lock does not say when it was taken
     until: Date; // when the wait runs out
