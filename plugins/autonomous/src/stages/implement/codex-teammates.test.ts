@@ -215,6 +215,49 @@ describe("Low weekly quota withholds Codex", () => {
         );
     });
 
+    // A weekly window that gives no share is not a low one: Codex is offered. The window is
+    // nearly used up (5% left), so a share of zero would withhold it.
+    describe("a weekly window that gives no share", () => {
+        const OFFERED = "offered: a paid plan from OpenUsage";
+        const nearlyUsedUp = weekly(95);
+        const withWindow = (window: Record<string, unknown>) =>
+            everything({
+                openusage: limits({
+                    "codex@0a0b0c0d": {
+                        ...codexAccount("Pro", null),
+                        resources: { weekly: window },
+                    },
+                }),
+            });
+
+        it("with no limit: offered", async () => {
+            const { limit: _limit, ...window } = nearlyUsedUp;
+
+            expect((await detect(withWindow(window))).reason).toBe(OFFERED);
+        });
+
+        it("with a limit of 0: offered", async () => {
+            const window = { ...nearlyUsedUp, limit: 0 };
+
+            expect((await detect(withWindow(window))).reason).toBe(OFFERED);
+        });
+
+        it("in a unit other than percent and without remaining: offered", async () => {
+            const { remaining: _remaining, ...rest } = nearlyUsedUp;
+            const window = { ...rest, unit: "requests" };
+
+            expect((await detect(withWindow(window))).reason).toBe(OFFERED);
+        });
+
+        it("in a unit other than percent but with remaining: the share comes from remaining", async () => {
+            const window = { ...nearlyUsedUp, unit: "requests", limit: 200, remaining: 20 };
+
+            expect((await detect(withWindow(window))).reason).toBe(
+                "not offered: 10% of the weekly Codex quota is left, under the configured 20%",
+            );
+        });
+    });
+
     it("Two accounts: offered when one, even stale, is paid with enough quota", async () => {
         const openusage = limits({
             "codex@0a0b0c0d": codexAccount("free", 2),
