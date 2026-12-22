@@ -17,6 +17,8 @@ import type { Answer } from "./args.ts";
 import {
     fakeSessions,
     fakeWorkspace,
+    LOCK_POLL_MS,
+    lockClock,
     record,
     resolverOf,
     tempState,
@@ -165,25 +167,9 @@ function heldLock(): { dir: string; error: string } {
     return { dir, error };
 }
 
-const LOCK_POLL_MS = 250;
 const MINUTE_MS = 60_000;
 
-// A clock that only the waits and `passTo` move, so no test sleeps; `onWait` hears the time waited
-// so far.
-function ticking(onWait: (elapsedMs: number) => void = () => {}) {
-    let elapsed = 0;
-    return {
-        now: () => new Date(NOW.getTime() + elapsed),
-        passTo: (elapsedMs: number) => {
-            elapsed = Math.max(elapsed, elapsedMs);
-        },
-        wait: (ms: number) => {
-            elapsed += ms;
-            onWait(elapsed);
-            return Promise.resolve();
-        },
-    };
-}
+const ticking = (onPoll?: (elapsedMs: number) => void) => lockClock(NOW, onPoll);
 
 const holderOf = (dir: string) =>
     (JSON.parse(readFileSync(join(dir, "run.lock"), "utf8")) as { holder?: string }).holder;
@@ -2897,13 +2883,13 @@ describe("main stage-session wiring", () => {
             },
         );
         expect(await main([], d)).toBe(3);
-        expect(time.now().getTime() - NOW.getTime()).toBe(5 * MINUTE_MS);
+        expect(time.elapsed()).toBe(5 * MINUTE_MS);
         expect(log).toEqual([]);
         expect(out).toEqual([
             `autonomous run — started ${NOW.toISOString()}\noutcome: not-evaluable\n\nlock: ${error}`,
         ]);
         expect(existsSync(join(dir, "run.lock"))).toBe(true);
-    }, 30_000);
+    });
 
     it("prints the held lock in one autonomous.run.v2 JSON document with --json", async () => {
         const log: string[] = [];
@@ -2923,7 +2909,7 @@ describe("main stage-session wiring", () => {
             lock: { error },
             update: null,
         });
-    }, 30_000);
+    });
 
     it.each<[string, Step]>([
         ["after the steps ran", named("reconcile", "advance", [])],
@@ -2978,7 +2964,7 @@ describe("main: the wait for the run lock", () => {
             },
         });
         const code = await main(argv, d);
-        return { code, out, holders, present, elapsed: time.now().getTime() - NOW.getTime() };
+        return { code, out, holders, present, elapsed: time.elapsed() };
     }
 
     it.each([
@@ -3009,7 +2995,7 @@ describe("main: the wait for the run lock", () => {
         expect(run.code).toBe(0);
         expect(run.elapsed).toBe(7 * MINUTE_MS);
         expect([...run.holders]).toEqual(["an update check"]);
-    }, 30_000);
+    });
 
     it("reports the run's start, and gives the steps the time the lock was taken", async () => {
         const run = await waited(["--json"], 4 * MINUTE_MS);
@@ -3037,7 +3023,7 @@ describe("main: the wait for the run lock", () => {
             vi.restoreAllMocks();
         }
         expect(log).toEqual(["reconcile"]);
-        expect(time.now().getTime() - NOW.getTime()).toBe(2 * MINUTE_MS);
+        expect(time.elapsed()).toBe(2 * MINUTE_MS);
     });
 
     // The default `wait` rejects, so a wait would fail these runs.
@@ -3151,7 +3137,7 @@ describe("main --discard", () => {
             time,
         );
         expect(await main(argv("--json"), d)).toBe(3);
-        expect(time.now().getTime() - NOW.getTime()).toBe(5 * MINUTE_MS);
+        expect(time.elapsed()).toBe(5 * MINUTE_MS);
         expect(log).toEqual([]);
         expect(calls).toEqual([]);
         expect(sessions.calls).toEqual([]);
@@ -3166,7 +3152,7 @@ describe("main --discard", () => {
             reasons: [error],
             notes: [],
         });
-    }, 30_000);
+    });
 
     it("leaves the record alone when the lock is held", async () => {
         const { dir: held } = heldLock();
@@ -3174,7 +3160,7 @@ describe("main --discard", () => {
         const before = stored();
         expect(await main(argv(), d)).toBe(3);
         expect(stored()).toBe(before);
-    }, 30_000);
+    });
 
     it("discards once the lock is released within 5 minutes, and names itself in it", async () => {
         const { dir: held } = heldLock();
@@ -3509,7 +3495,7 @@ describe("main --loop", () => {
         const text = read(stateDir, "loop.log");
         expect(text.split("outcome: not-evaluable")).toHaveLength(3);
         expect(text).toContain(`lock: ${error}`);
-    }, 30_000);
+    });
 
     it("lets a manual run execute while the loop waits", async () => {
         const stateDir = state();
@@ -3917,22 +3903,19 @@ describe("main update check", () => {
         it("skips the check when another run still holds the run lock after 8 minutes", async () => {
             const { copy, claude } = await cached();
             const { dir: stateDir, error } = heldLock();
-            const waits: number[] = [];
+            const time = ticking();
             const { d, out } = checking(claude, copy, undefined, {
                 env: { AUTONOMOUS_STATE: stateDir },
-                wait: (ms) => {
-                    waits.push(ms);
-                    return Promise.resolve();
-                },
+                now: time.now,
+                wait: time.wait,
             });
 
             expect(await main(["--update-check", "--apply"], d)).toBe(0);
 
-            expect(waits).toHaveLength((8 * 60_000) / 250);
-            expect(new Set(waits)).toEqual(new Set([250]));
+            expect(time.elapsed()).toBe(8 * MINUTE_MS);
             expect(out).toEqual([`update check skipped: ${error}\nroot: ${copy}`]);
             expect(claude.calls).toEqual([]);
-        }, 30_000);
+        });
 
         it("prints one autonomous.update.v1 document with --json", async () => {
             const { home, copy, claude } = await cached(async (home) => {
@@ -4045,8 +4028,8 @@ describe("main update check", () => {
             expect(lines).toContain(JSON.stringify({ ran: false, reason: error }));
             expect(claude.calls).toEqual([]);
             // The iteration's own wait, and nothing after it.
-            expect(time.now().getTime() - NOW.getTime()).toBe(5 * MINUTE_MS);
-        }, 30_000);
+            expect(time.elapsed()).toBe(5 * MINUTE_MS);
+        });
 
         it.each([
             ["the loop", []],

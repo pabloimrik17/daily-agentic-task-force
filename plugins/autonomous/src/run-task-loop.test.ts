@@ -11,6 +11,8 @@ import { attemptDir, resultPath, writeRecord } from "./attempts/state.ts";
 import {
     fakeSessions,
     fakeWorkspace,
+    LOCK_POLL_MS,
+    lockClock,
     record,
     resolverOf,
     tempState,
@@ -175,20 +177,13 @@ function holdRunLock(stateDir: string): void {
 
 // The polls of the run lock move the clock, and `onPoll` hears the time they waited; every other
 // wait is the loop's own.
-function polling(interval: MainDeps["wait"], onPoll: (elapsedMs: number) => void = () => {}) {
-    let elapsed = 0;
+function polling(interval: MainDeps["wait"], onPoll?: (elapsedMs: number) => void) {
+    const clock = lockClock(NOW, onPoll);
     return {
-        elapsed: () => elapsed,
+        elapsed: clock.elapsed,
         overrides: {
-            now: () => new Date(NOW.getTime() + elapsed),
-            wait: (ms: number) => {
-                if (ms !== 250) {
-                    return interval(ms);
-                }
-                elapsed += ms;
-                onPoll(elapsed);
-                return Promise.resolve();
-            },
+            now: clock.now,
+            wait: (ms: number) => (ms === LOCK_POLL_MS ? clock.wait(ms) : interval(ms)),
         },
     };
 }
@@ -369,7 +364,7 @@ describe("main --loop --task: what a task loop shares with the loop", () => {
         expect(waiting).toBe(WAITING);
         expect(summary?.startsWith(`${clock(5)} ✖ not evaluable: another run holds`)).toBe(true);
         expect(summary?.endsWith(` · next ${clock(6)}`)).toBe(true);
-    }, 30_000);
+    });
 
     it("Stopped while waiting: it ends without waiting the 5 minutes out, with its stop line and no summary line", async () => {
         const stateDir = state();

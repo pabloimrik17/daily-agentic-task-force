@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { lockWhenFree } from "../attempts/lock-wait.ts";
-import { tempState } from "../attempts/test-fixtures.ts";
+import { lockClock, tempState } from "../attempts/test-fixtures.ts";
 import { gateOverLogins } from "../quota-gate/iteration-fixtures.ts";
 import { quotaGateStep } from "../quota-gate/step.ts";
 import { renderText, type RunReport } from "../report.ts";
@@ -1095,16 +1095,16 @@ describe("runLoop waiting for the run lock", () => {
         overrides: Partial<LoopIo> = {},
     ) {
         const controller = new AbortController();
-        let elapsed = 0;
+        const clock = lockClock(NOW, (elapsed) => {
+            onPoll(elapsed, controller);
+        });
         const time = {
-            now: () => new Date(NOW.getTime() + elapsed),
+            now: clock.now,
             wait: (ms: number) => {
-                if (ms === INTERVAL_MS) {
-                    controller.abort("received SIGTERM");
-                } else {
-                    elapsed += ms;
-                    onPoll(elapsed, controller);
+                if (ms !== INTERVAL_MS) {
+                    return clock.wait(ms);
                 }
+                controller.abort("received SIGTERM");
                 return Promise.resolve();
             },
         };
@@ -1124,23 +1124,24 @@ describe("runLoop waiting for the run lock", () => {
             },
             ...overrides,
         });
-        return { ...h, elapsed: () => elapsed };
+        return { ...h, elapsed: clock.elapsed };
     }
 
     it("records one waiting line at the minute, with its holder and end (wait of over one minute)", async () => {
         const dir = state();
         holdRunLock(dir, TASK_LOOP);
-        let meanwhile: string[] = [];
+        // The try at the minute writes the line, so it is there at the poll that follows.
+        const meanwhile: Record<number, string[]> = {};
         const h = contended(dir, (elapsed) => {
-            if (elapsed === 60_250) {
-                meanwhile = notices(dir);
+            if (elapsed === 60_000 || elapsed === 65_000) {
+                meanwhile[elapsed] = notices(dir);
             }
             if (elapsed === 240_000) {
                 freeRunLock(dir);
             }
         });
         expect(await runLoop(h.io)).toBe(0);
-        expect(meanwhile).toEqual([waitingLine]);
+        expect(meanwhile).toEqual({ 60_000: [], 65_000: [waitingLine] });
         const lines = [
             waitingLine,
             "09:04 ⏸ nothing to launch · next 09:14",
