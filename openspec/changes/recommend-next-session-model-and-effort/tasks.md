@@ -10,7 +10,7 @@
 - [x] 2.1 Read and check `recommendation.json` in `check` of `persist/persist.ts`, beside the required documents, so an invalid or unreadable one stops persist mode before any write. Test for a `grill-me` and a `verify` attempt: invalid (no tracker write, no receipt, exit 3, every fault named with the missing documents), then corrected and saved. Verify: `persist.test.ts` passes.
 - [x] 2.2 End the comment with the `## Session recommendation` section when there is one. Test: the comment's first line and the summary are unchanged, the section is last, no section without a recommendation, and a rerun posts nothing. Verify: `persist.test.ts` passes.
 - [x] 2.3 Add `recommendation` to `PersistReport`, and the `recommendation:` line to the text report, `none` when there is no valid one. Test both reports, and that `notes` stays empty, for a valid, a missing and a refused recommendation. Verify: `persist.test.ts` passes.
-- [ ] 2.4 Document it in the README's Persist mode section (the table, what it requires, what it writes, the report and its fields) and in `commands/run.md` (what `--persist` saves, and the causes of exit 3). Verify: `bun run lint:markdownlint` and `bun run lint:oxfmt` pass, and the tests that read those files pass.
+- [x] 2.4 Document it in the README's Persist mode section (the table, what it requires, what it writes, the report and its fields) and in `commands/run.md` (what `--persist` saves, and the causes of exit 3). Verify: `bun run lint:markdownlint` and `bun run lint:oxfmt` pass, and the tests that read those files pass.
 
 ## 3. The stage prompts (design D4, D5)
 
@@ -20,7 +20,7 @@
 - [x] 3.4 Give `proposal` its cases, `grill-me` for a return included, and name the file in step 1 of `returnSteps`, saying that a refused recommendation is not the failed run that rule counts. Verify: `proposal.test.ts` passes for `AFK` and `HITL`.
 - [x] 3.5 Add the text to grill-me's section 4 and name the file in step 3 of its closing, for `proposal`. Verify: `grill-me.test.ts` passes, and the section numbers its steps cite are unchanged.
 - [x] 3.6 Add one test over every registered stage: the prompts from `grill-me` to `wrap-up` name `recommendation.json` before the persist command, each stage they name is one persist mode accepts, and the prompts of `ready-to-merge` and `test` name no recommendation. Verify: `stages.test.ts` passes.
-- [ ] 3.7 Document in the README what each stage's closing now writes, in the sections of the eight stages. Verify: `bun run lint:markdownlint` and `bun run lint:oxfmt` pass.
+- [x] 3.7 Document in the README what each stage's closing now writes, in the sections of the eight stages. Verify: `bun run lint:markdownlint` and `bun run lint:oxfmt` pass.
 
 ## 4. The judgement and the launch (design D6 to D9)
 
@@ -29,7 +29,7 @@
 - [x] 4.3 In `adviceFor`, read it beside `readAdviceInputs`, each within its own 15 s, and only when the judgement is asked. Add a fault to `inputs.errors`. Keep the recommendation for a fallback and for the advice's own timeout. Test: one `claude -p` advice call; no read when pinned, disabled, `codex` or `test`; a read that hangs or throws still launches; a stalled `git diff` does not lose the recommendation. Verify: `launch.test.ts` and `launch.advice-deadline.test.ts` pass.
 - [x] 4.4 Write `received-recommendation.json` in the "write the prompt" action, only when there is one. Test: its content beside `advice.json`; no file without a recommendation; and that `record.json`, `launch.json` and `advice.json` hold exactly the keys they hold today, so an earlier version reads them. Verify: `launch.test.ts` and `state.test.ts` pass.
 - [x] 4.5 Add `recommendation` to `LaunchData` and the `recommended` field to `launch-render.ts`, above `session`. Test the text and the JSON in the dry run and with `--apply`, for `advised`, `fallback` and no recommendation. Verify: `launch.test.ts` passes.
-- [ ] 4.6 Document it in the README: the session advice's inputs, the lookup, the report's field, the two files in the state directory's listing, and an upgrade note that an earlier version ignores both files. Verify: `bun run lint:markdownlint` and `bun run lint:oxfmt` pass.
+- [x] 4.6 Document it in the README: the session advice's inputs, the lookup, the report's field, the two files in the state directory's listing, and an upgrade note that an earlier version ignores both files. Verify: `bun run lint:markdownlint` and `bun run lint:oxfmt` pass.
 
 ## 5. Integration
 
