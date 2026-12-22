@@ -1306,6 +1306,7 @@ describe("launch: a failure to mark the task is a warning", () => {
 
         const result = await launchStep.run(ctx);
 
+        expect(result.reasons[0]).toMatch(/^launched beads:X-12:test:1 as /);
         expectWarned(result, result.reasons[0]!, `warning: by-autonomous: ${error}`);
         expect(calls).not.toContain("beads:listLabels");
     });
