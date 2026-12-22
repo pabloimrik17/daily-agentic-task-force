@@ -225,6 +225,10 @@ Decided during the implementation:
 - **A14.** A lookup that times out or fails in an unexpected way is named among the input errors without an attempt or a file: the message of an unexpected error could hold an absolute path (D6).
 - **A15.** `test` and `ready-to-merge` have no other stage to name, so the check would accept only their own; neither leaves a recommendation (D2).
 
+Decided during the verification:
+
+- **A16.** `autonomous-run`'s "Persist mode" and `obsolescence-check`'s "A failed return ends blocked" gain a delta the proposal did not have. The change alters both: the comment also shows the recommendation, and a refused one is not the failed run of a return. Without these deltas, the main specs would disagree once the change is archived.
+
 ## Risks / Trade-offs
 
 - [The judgement copies the recommendation, and nobody contrasts it] → The prompt says that it may underrate the work and that the judgement decides. The report and the attempt keep both pairs, so a later look at the data can tell.

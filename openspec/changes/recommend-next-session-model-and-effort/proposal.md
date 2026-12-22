@@ -34,9 +34,9 @@ Non-goals:
 ### Modified Capabilities
 
 - `session-advice`: the recommendation becomes an input of the judgement, with how its prompt presents it, what a fallback does with it and how the report shows it.
-- `autonomous-run`: persist mode's preconditions refuse an invalid recommendation, and its report carries the recommendation.
+- `autonomous-run`: persist mode's preconditions refuse an invalid recommendation, its stage summary comment also shows a valid one, and its report carries the recommendation.
 - `grill-me-stage`, `proposal-stage`, `implementation-stage`, `verification-stage`, `code-review-stage`, `qa-stage`, `external-review-stage`, `wrap-up-stage`: the closing order writes the recommendation beside the stage summary, and names the stage it is for.
-- `obsolescence-check`: a proposal session that returns its task recommends for `grill-me`.
+- `obsolescence-check`: a proposal session that returns its task recommends for `grill-me`, and a refused recommendation is not the failed run that ends a return blocked.
 
 ## Impact
 

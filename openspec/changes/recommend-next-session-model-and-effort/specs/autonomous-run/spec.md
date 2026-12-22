@@ -2,6 +2,60 @@
 
 ## MODIFIED Requirements
 
+### Requirement: Persist mode
+
+With `--persist <attempt-id>`, the run SHALL run no step and SHALL persist what that attempt's stage defines: for `grill-me`, the definition and the stage summary; for `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` and `wrap-up`, the stage summary only. It SHALL require `--apply` and MAY be combined with `--json` only; any other flag with it, or a malformed attempt id, is a usage error. It SHALL exit 0 when the receipt is written and 3 otherwise. It takes no run lock. The stage summary's comment SHALL also show a valid recommendation the attempt left, for `grill-me` too, as the session-recommendation spec says.
+
+#### Scenario: Persisted
+
+- **WHEN** the run is invoked with `--apply --persist linear:DOT-121:grill-me:1` for a started attempt whose directory holds `definition.md` and `stage-summary.md`
+- **THEN** no step runs, the definition and the comment are written and read back, the receipt is written and the process exits with code 0
+
+#### Scenario: Proposal attempt persisted
+
+- **WHEN** the run is invoked with `--apply --persist linear:DOT-121:proposal:1` for a started attempt whose directory holds `stage-summary.md`
+- **THEN** the comment is written and read back, the task's description is unchanged, the receipt is written and the process exits with code 0
+
+#### Scenario: Implementation attempt persisted
+
+- **WHEN** the run is invoked with `--apply --persist linear:DOT-121:implement:1` for a started attempt whose directory holds `stage-summary.md`
+- **THEN** the comment is written and read back, the task's description is unchanged, the receipt is written and the process exits with code 0
+
+#### Scenario: Verification attempt persisted
+
+- **WHEN** the run is invoked with `--apply --persist linear:DOT-121:verify:1` for a started attempt whose directory holds `stage-summary.md`
+- **THEN** the comment is written and read back, the task's description is unchanged, the receipt is written and the process exits with code 0
+
+#### Scenario: Code review attempt persisted
+
+- **WHEN** the run is invoked with `--apply --persist linear:DOT-121:code-review:1` for a started attempt whose directory holds `stage-summary.md`
+- **THEN** the comment is written and read back, the task's description is unchanged, the receipt is written and the process exits with code 0
+
+#### Scenario: Persist without apply
+
+- **WHEN** the run is invoked with `--persist linear:DOT-121:grill-me:1` and without `--apply`
+- **THEN** the run prints a usage message and exits with code 1
+
+#### Scenario: External review attempt persisted
+
+- **WHEN** the run is invoked with `--apply --persist linear:DOT-121:external-review:2` for a started attempt whose directory holds `stage-summary.md`
+- **THEN** the comment is written and read back, the task's description is unchanged, the receipt is written and the process exits with code 0
+
+#### Scenario: QA attempt persisted
+
+- **WHEN** the run is invoked with `--apply --persist linear:DOT-121:qa:1` for a started attempt whose directory holds `stage-summary.md`
+- **THEN** the task has a new comment whose first line is `autonomous · qa · linear:DOT-121:qa:1 · stage summary saved`, the comment is read back, the task's description is unchanged, the receipt is written and the process exits with code 0
+
+#### Scenario: Wrap-up attempt persisted
+
+- **WHEN** the run is invoked with `--apply --persist linear:DOT-121:wrap-up:2` for a started attempt whose directory holds `stage-summary.md`
+- **THEN** the comment is written and read back, the task's description is unchanged, the receipt is written and the process exits with code 0
+
+#### Scenario: Attempt with a recommendation persisted
+
+- **WHEN** the run is invoked with `--apply --persist linear:DOT-121:implement:1` for a started attempt whose directory holds `stage-summary.md` and a valid `recommendation.json`
+- **THEN** the comment shows the recommendation after the stage summary and is read back, the task's description is unchanged, the receipt is written and the process exits with code 0
+
 ### Requirement: Persist preconditions
 
 Persist mode SHALL write nothing when the attempt is unknown, is not open, or belongs to a stage other than `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` and `wrap-up`, or when its directory lacks a file its stage persists, or that file is empty: `definition.md` and `stage-summary.md` for `grill-me`, `stage-summary.md` for `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` and `wrap-up`. It SHALL also write nothing when the directory holds a `recommendation.json` that the session-recommendation spec refuses; a missing one refuses nothing. It SHALL report the reason and exit 3.

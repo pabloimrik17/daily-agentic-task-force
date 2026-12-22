@@ -25,3 +25,22 @@ When the check finds a task in `proposal` obsolete or drifted, the session SHALL
 
 - **WHEN** a proposal session returns its task to the grill
 - **THEN** it has left a recommendation for `grill-me`, and the next grill's launch can use it
+
+### Requirement: A failed return ends blocked
+
+When persist mode or return mode exits non-zero during a return, the prompt SHALL tell the agent to run it once more and, if it fails again, to end without a result marker and run no other mode, whatever the autonomy, telling the human for an `HITL` task. Reconcile then retains the attempt, so the task is a stuck task until a person acts. A refused recommendation is not such a failed run: the session-recommendation spec's rule for it applies instead.
+
+#### Scenario: Return mode fails twice
+
+- **WHEN** return mode exits 3 twice in an `AFK` proposal session
+- **THEN** no result marker is written, no transition mode is run, and reconcile retains the attempt once the session ends
+
+#### Scenario: Cut-short return finished
+
+- **WHEN** the first run of return mode added `grill-me` and failed to remove `proposal`, and the second run succeeds
+- **THEN** the task carries `grill-me` and no `proposal`, and the agent goes on to the logbook entry and the result marker
+
+#### Scenario: Recommendation refused during a return
+
+- **WHEN** persist mode refuses the recommendation of a proposal session that is returning its task
+- **THEN** the agent follows the session-recommendation spec's rule and goes on with the return, without ending blocked
