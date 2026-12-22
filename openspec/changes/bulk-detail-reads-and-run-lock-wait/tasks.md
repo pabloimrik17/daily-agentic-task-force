@@ -4,7 +4,7 @@ Paths are relative to `plugins/autonomous/`. "Tests" are Vitest files beside the
 
 ## 1. Before the code
 
-- [ ] 1.1 Merge `main`. If `launch-before-label-triage` (#222) or `dispatch-launches-to-hosts` (#224) has landed, bring the current text of "Iteration summary line" and "Step lines in the notices" into this change's `autonomous-loop` delta, keeping this change's edits. Verify with `openspec validate bulk-detail-reads-and-run-lock-wait --strict` and by comparing both blocks with `openspec/specs/autonomous-loop/spec.md`: only this change's edits differ.
+- [x] 1.1 Merge `main`. If `launch-before-label-triage` (#222) or `dispatch-launches-to-hosts` (#224) has landed, bring the current text of "Iteration summary line" and "Step lines in the notices" into this change's `autonomous-loop` delta, keeping this change's edits. Verify with `openspec validate bulk-detail-reads-and-run-lock-wait --strict` and by comparing both blocks with `openspec/specs/autonomous-loop/spec.md`: only this change's edits differ.
 
 ## 2. Bulk detail reads (design D1 to D3)
 
