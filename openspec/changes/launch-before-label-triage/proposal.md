@@ -32,6 +32,7 @@ None.
 - `autonomous-run`: the step order, the label triage running after a `select` or `launch` that does not advance, and the run's outcome in those cases.
 - `work-selection`: `select` runs before `label-triage`; the exclusion "labelled this run" goes away; a mark removed later in the run still excludes its task in that run.
 - `autonomous-loop`: the order of the first iteration's step lines, and what the summary line says when the triage runs after the launch or after nothing to launch.
+- `stage-sessions`: the `launch` step is no longer described as the last one.
 
 ## Impact
 
