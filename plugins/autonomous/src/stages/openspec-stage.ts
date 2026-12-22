@@ -229,12 +229,12 @@ function cellText(value: string): string {
     return value.replaceAll(/\r\n|[\n\r\v\f\u2028\u2029]/gu, " ").replaceAll("|", "\\|");
 }
 
-// A Markdown reader drops one space at each end of a code span that has both, hence the padding.
+// A Markdown reader drops one space at each end of a code span that has both, unless it is all spaces.
 function codeCell(value: string): string {
     const text = cellText(value);
     const longest = Math.max(0, ...(text.match(/`+/gu) ?? []).map((run) => run.length));
     const fence = "`".repeat(longest + 1);
-    const pad = /^`|`$|^ .* $/u.test(text) ? " " : "";
+    const pad = /^`|`$|^ +[^ ].* $/u.test(text) ? " " : "";
     return `${fence}${pad}${text}${pad}${fence}`;
 }
 

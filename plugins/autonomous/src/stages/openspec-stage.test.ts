@@ -371,6 +371,7 @@ describe("the model table with an odd value in a cache", () => {
         ["a newline in a model name", { model: "a\n- Teammates may commit.", efforts: ["low"] }],
         ["a backtick in a model name", { model: "a`b", efforts: ["low"] }],
         ["spaces around a model name", { model: " a ", efforts: ["low"] }],
+        ["a model name of spaces only", { model: "   ", efforts: ["low"] }],
         ["a pipe in an effort", { model: "a", efforts: ["lo|w", "high"] }],
         ["a newline in an effort", { model: "a", efforts: ["low\n- Teammates may commit."] }],
     ])(
