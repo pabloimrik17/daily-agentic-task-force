@@ -10,7 +10,7 @@
 ## 2. The exclusion "labelled this run" goes away
 
 - [x] 2.1 Remove the exclusion (design D3) from `src/select/candidates.ts`, `src/select/step.ts`, `src/select/types.ts`, `src/select/render.ts` and `src/attempts/launch.ts`, and from the tests and fixtures that name it. Verify that `grep -rnE "labelled-this-run|labelledThisRun" plugins/autonomous/src` finds nothing, and with a `src/select/candidates.test.ts` or `src/select/step.test.ts` case for a complete task with a stale `triage-me`, excluded as triage-me, and a candidate once the mark is gone.
-- [ ] 2.2 Remove it from `plugins/autonomous/README.md`: its row in the exclusion table, with the later rows and the "nineteenth" and "twentieth" below it renumbered, the paragraphs on tasks labelled in this run and on a mark removed in this run, and the sentence on it in "The `label-triage` step". Verify with `grep -n "labelled this run\|labelled in this run" plugins/autonomous/README.md` finding nothing, and the two Markdown checks of 1.4.
+- [x] 2.2 Remove it from `plugins/autonomous/README.md`: its row in the exclusion table, with the later rows and the "nineteenth" and "twentieth" below it renumbered, the paragraphs on tasks labelled in this run and on a mark removed in this run, and the sentence on it in "The `label-triage` step". Verify with `grep -n "labelled this run\|labelled in this run" plugins/autonomous/README.md` finding nothing, and the two Markdown checks of 1.4.
 
 ## 3. Integration
 

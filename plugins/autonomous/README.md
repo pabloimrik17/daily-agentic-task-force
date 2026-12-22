@@ -4896,16 +4896,14 @@ step's reasons name the label. A run without `--apply` makes the same check and
 reports the same detail, so a dry run previews what `--apply` would skip. The
 task's other labels and the source's other writes continue. With `--apply`, a
 listing that fails stops the source, as a failed write does; in a dry run it
-adds a reason and stops nothing. A derivation skipped this way was never
-attempted, so `select` does not count its task as labelled this run. After an
-upgrade, run `--bootstrap-labels` to create `proposal`; until then its
-derivation stays proposed on Linear and on GitHub. The first `--apply` after
-that adds `proposal` to every open task that has an autonomy label and no stage
-label. That first run writes several hundred labels, each write being one add
-plus one read-back. Read the list of proposed `proposal` writes in the dry run
-first, then run that `--apply` from a shell
-(`bun plugins/autonomous/src/run.ts --apply`), because the
-command's timeout cannot hold it.
+adds a reason and stops nothing. After an upgrade, run `--bootstrap-labels` to
+create `proposal`; until then its derivation stays proposed on Linear and on
+GitHub. The first `--apply` after that adds `proposal` to every open task that
+has an autonomy label and no stage label. That first run writes several hundred
+labels, each write being one add plus one read-back. Read the list of proposed
+`proposal` writes in the dry run first, then run that `--apply` from a shell
+(`bun plugins/autonomous/src/run.ts --apply`), because the command's timeout
+cannot hold it.
 
 ### Marking the tasks left for the human
 
@@ -5192,36 +5190,31 @@ In order, the step:
     | 4     | taken                    | The task carries `taken`                                                                                                                                                                                                                                |
     | 5     | triage-me                | The task carries `triage-me`                                                                                                                                                                                                                            |
     | 6     | no-loop                  | The task carries `no-loop`; never for a task supplied with `--task`                                                                                                                                                                                     |
-    | 7     | labelled this run        | `label-triage` applied a label to it in this run, or a write to it failed in this run                                                                                                                                                                   |
-    | 8     | unsupported stage        | Its next stage is not supported                                                                                                                                                                                                                         |
-    | 9     | blocked                  | It has an open blocker                                                                                                                                                                                                                                  |
-    | 10    | split                    | It has an open child, or its next stage is `proposal` and it has any child, open or closed                                                                                                                                                              |
-    | 11    | repository               | Repository inference does not find exactly one repository                                                                                                                                                                                               |
-    | 12    | repository prerequisites | Its repository fails a repository prerequisite of its next stage                                                                                                                                                                                        |
-    | 13    | waiting for your replies | Its next stage is `wrap-up` and a decision thread of its latest wrap-up round has no reply of a trusted person, or cannot be read (see [The wait for a person](#the-wait-for-a-person)); never for a task supplied with `--task`, except in a task loop |
-    | 14    | waiting for a review     | Its next stage is `wrap-up` and its report holds nothing open but a trusted person's standing request for changes (see [The wait for a person](#the-wait-for-a-person)); never for a task supplied with `--task`, except in a task loop                 |
-    | 15    | waiting for review bots  | Its next stage is `external-review` or `wrap-up` and its pull request is not settled, or cannot be read (see [The wait](#the-wait)); never for a task supplied with `--task`, except in a task loop                                                     |
-    | 16    | merged                   | Its next stage is `ready-to-merge` and the pull request of its latest attempt's branch was merged (see [A pull request merged by hand](#a-pull-request-merged-by-hand))                                                                                 |
-    | 17    | asked later              | Its next stage is `ready-to-merge` and the human answered `Later` to its merge question, less than `merge.askAgainIterations` intervals ago (see [Answering Later](#answering-later)); never for a task supplied with `--task`, except in a task loop   |
-    | 18    | no free slot             | Only in an iteration of the loop: the slot kind of its next stage is full                                                                                                                                                                               |
+    | 7     | unsupported stage        | Its next stage is not supported                                                                                                                                                                                                                         |
+    | 8     | blocked                  | It has an open blocker                                                                                                                                                                                                                                  |
+    | 9     | split                    | It has an open child, or its next stage is `proposal` and it has any child, open or closed                                                                                                                                                              |
+    | 10    | repository               | Repository inference does not find exactly one repository                                                                                                                                                                                               |
+    | 11    | repository prerequisites | Its repository fails a repository prerequisite of its next stage                                                                                                                                                                                        |
+    | 12    | waiting for your replies | Its next stage is `wrap-up` and a decision thread of its latest wrap-up round has no reply of a trusted person, or cannot be read (see [The wait for a person](#the-wait-for-a-person)); never for a task supplied with `--task`, except in a task loop |
+    | 13    | waiting for a review     | Its next stage is `wrap-up` and its report holds nothing open but a trusted person's standing request for changes (see [The wait for a person](#the-wait-for-a-person)); never for a task supplied with `--task`, except in a task loop                 |
+    | 14    | waiting for review bots  | Its next stage is `external-review` or `wrap-up` and its pull request is not settled, or cannot be read (see [The wait](#the-wait)); never for a task supplied with `--task`, except in a task loop                                                     |
+    | 15    | merged                   | Its next stage is `ready-to-merge` and the pull request of its latest attempt's branch was merged (see [A pull request merged by hand](#a-pull-request-merged-by-hand))                                                                                 |
+    | 16    | asked later              | Its next stage is `ready-to-merge` and the human answered `Later` to its merge question, less than `merge.askAgainIterations` intervals ago (see [Answering Later](#answering-later)); never for a task supplied with `--task`, except in a task loop   |
+    | 17    | no free slot             | Only in an iteration of the loop: the slot kind of its next stage is full                                                                                                                                                                               |
 
-    After the choice (step 5), a nineteenth exclusion, **prerequisites**, applies
-    to the chosen task only. A twentieth, **unreadable prerequisites**, applies
+    After the choice (step 5), an eighteenth exclusion, **prerequisites**, applies
+    to the chosen task only. A nineteenth, **unreadable prerequisites**, applies
     only in an iteration of the loop (see step 6).
 
     Classification counts present contract labels only: an alias or a
     structural rule does not rescue a task here. A task in `grill-me` without an
-    autonomy label is classified: its autonomy is deferred to the grill. A task
-    labelled in this run is left for the next run, and so is a task whose
-    `label-triage` write failed, because some labels may have landed. A task
-    `label-triage` only proposed or asked about is not excluded, and neither is
-    one whose label was skipped because its tracker lacks it. Tracker status does
-    not exclude a task; the labels `taken` and `no-loop` do.
+    autonomy label is classified: its autonomy is deferred to the grill. Tracker
+    status does not exclude a task; the labels `taken` and `no-loop` do.
 
     A marked task is excluded as `triage-me` even when its labels are complete
-    and the mark is only stale, as in a run without `--apply`. A marked task that
-    is also incomplete is excluded under classification. A task from which this
-    run's `label-triage` removed `triage-me` is not excluded for it. The
+    and the mark is only stale. With `--apply`, such a task stays excluded in that
+    run, and the triage then removes the mark so the next run can select it. A
+    marked task that is also incomplete is excluded under classification. The
     selection report names the exclusion `triage-me`, after `taken`.
 
     **No-loop** comes right after `triage-me`, so no detail or repository of the
