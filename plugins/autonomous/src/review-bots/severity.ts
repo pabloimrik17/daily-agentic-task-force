@@ -12,6 +12,9 @@ const CODERABBIT: Readonly<Record<string, Severity>> = {
 };
 const CODERABBIT_MARK = /\b(Critical|Major|Minor|Trivial|Nitpick)\b/u;
 const GREPTILE_BADGE = /<img alt="P(\d+)"/u;
+// A `**P<n>**` prefix, or a badge's `alt` wherever it sits in its `<img>` tag.
+const PULLFROG_PREFIX = /^\*\*P(\d+)\*\*/u;
+const PULLFROG_BADGE = /<img\b[^>]*\salt="P(\d+)"/u;
 
 // The first line that is neither blank nor a hidden HTML comment: CodeRabbit opens with one.
 function firstLine(body: string): string {
@@ -37,11 +40,20 @@ function greptile(line: string): Severity | undefined {
     return level <= 1 ? "CRITICAL" : level === 2 ? "WARNING" : "SUGGESTION";
 }
 
-// Keyed by the shipped bot ids; Pullfrog leaves no mark, so it falls to the default as an
-// unrecognised mark does.
+function pullfrog(line: string): Severity | undefined {
+    const mark = (PULLFROG_PREFIX.exec(line) ?? PULLFROG_BADGE.exec(line))?.[1];
+    if (mark === undefined) {
+        return undefined;
+    }
+    // Pullfrog's scale stops at P2, so a lower level is WARNING, not SUGGESTION.
+    return Number(mark) <= 1 ? "CRITICAL" : "WARNING";
+}
+
+// Keyed by the shipped bot ids.
 const MARKS: Readonly<Record<string, (line: string) => Severity | undefined>> = {
     coderabbit: codeRabbit,
     greptile,
+    pullfrog,
 };
 
 export function botSeverity(bot: string, body: string): Severity {

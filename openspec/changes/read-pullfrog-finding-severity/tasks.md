@@ -2,8 +2,8 @@
 
 ## 1. Severity of an inline comment
 
-- [ ] 1.1 In `plugins/autonomous/src/review-bots/report.test.ts`, add Pullfrog first lines (to `FIRST_LINES` in `test-fixtures.ts`) and one test per Pullfrog scenario of the delta, `P0` and `P1` badges and prefixes included; rename "Pullfrog comment: every Pullfrog comment is WARNING" to say "with no mark". Verify with `bun run test` that the `CRITICAL` cases fail and the CodeRabbit, Greptile, `ci` and human cases still pass
-- [ ] 1.2 Add the Pullfrog parser to `plugins/autonomous/src/review-bots/severity.ts`, leave `GREPTILE_BADGE` as it is, and correct the comment that says Pullfrog leaves no mark; verify that the tests of 1.1 pass
+- [x] 1.1 In `plugins/autonomous/src/review-bots/report.test.ts`, add Pullfrog first lines (to `FIRST_LINES` in `test-fixtures.ts`) and one test per Pullfrog scenario of the delta, `P0` and `P1` badges and prefixes included; rename "Pullfrog comment: every Pullfrog comment is WARNING" to say "with no mark". Verify with `bun run test` that the `CRITICAL` cases fail and the CodeRabbit, Greptile, `ci` and human cases still pass
+- [x] 1.2 Add the Pullfrog parser to `plugins/autonomous/src/review-bots/severity.ts`, leave `GREPTILE_BADGE` as it is, and correct the comment that says Pullfrog leaves no mark; verify that the tests of 1.1 pass
 
 ## 2. Prompt
 
