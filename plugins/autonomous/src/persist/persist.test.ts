@@ -1446,6 +1446,7 @@ describe("persist: Session recommendation", () => {
         const again = await run();
         expect(again.outcome).toBe("advance");
         expect(again.written.comment).toBe("existing");
+        expect(again.recommendation).toEqual({ ...VALID, model: "opus" });
         expect(fake.comments()).toEqual(comments);
 
         const calls = [...fake.calls];
