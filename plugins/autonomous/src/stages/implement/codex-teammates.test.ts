@@ -170,6 +170,22 @@ describe("The Codex plan from the auth file", () => {
         );
     });
 
+    it("an empty plan claim in the auth file gives no plan, not the free plan", async () => {
+        const files = { [AUTH]: authFile("", MARKER) };
+
+        expect((await detect(everything({ openusage: undefined, files }))).reason).toMatch(
+            /^not offered: no Codex plan was found/,
+        );
+    });
+
+    it("control: a `free` plan claim in the auth file still names the free plan", async () => {
+        const files = { [AUTH]: authFile("free", MARKER) };
+
+        expect((await detect(everything({ openusage: undefined, files }))).reason).toBe(
+            "not offered: the Codex plan is free",
+        );
+    });
+
     it("No token leaks: the marker is in neither the context nor the reason", async () => {
         const files = { [AUTH]: authFile(`pro-${MARKER}`, MARKER) };
 
