@@ -36,7 +36,13 @@ import { fakeReader, selectContext, workTask } from "../../select/test-fixtures.
 import type { SessionSpec } from "../../sessions/manager.ts";
 import { SKILLS_PLUGIN } from "../grill-me/prompt.ts";
 import type { StageEnv, StagePrerequisites, StagePromptInput } from "../stage.ts";
-import { gitSync, isolatedGit } from "../test-fixtures.ts";
+import {
+    gitSync,
+    isolatedGit,
+    PERSIST_FAILED,
+    recommendationCases,
+    recommendationStep,
+} from "../test-fixtures.ts";
 import {
     APPLY_WORKFLOW_KEY,
     CHANGE_KEY,
@@ -1090,6 +1096,38 @@ describe("Implementation completion", () => {
 
     it("Task closed: holds whatever its labels", () => {
         expect(implementStage.completed(tracked(["personal", "AFK", "implement"], true))).toBe(
+            true,
+        );
+    });
+});
+
+describe("The session recommendation of the implement prompt", () => {
+    const NEXT = "`verify`, for the next stage, when you close this one.";
+    const RETRY =
+        '`implement`, for a new attempt of this stage, when you follow the section "If you are blocked".';
+
+    it.each([
+        ["AFK", [NEXT, RETRY]],
+        ["HITL", [NEXT]],
+    ] as const)(
+        "Recommendation before persist mode: the %s closing writes it for verify, and settles a refusal before the rule for a failure",
+        (autonomy, cases) => {
+            const text = prompt({ autonomy });
+
+            expect(
+                inOrder(section(text, "Closing"), [
+                    ...recommendationStep("`verify`", ATTEMPT),
+                    PERSIST_FAILED[autonomy],
+                ]),
+            ).toBe(true);
+            expect(recommendationCases(section(text, "Stage summary"))).toEqual(cases);
+        },
+    );
+
+    it("Blocked session: the AFK blocked path writes it for a new attempt of implement", () => {
+        const blocked = section(prompt({ autonomy: "AFK" }), "If you are blocked");
+
+        expect(inOrder(blocked, recommendationStep("a new attempt of `implement`", ATTEMPT))).toBe(
             true,
         );
     });

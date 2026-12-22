@@ -58,6 +58,7 @@ import {
     roundPublishStep,
     roundPushStep,
 } from "../review-round.ts";
+import type { Recommends } from "../recommendation-prompt.ts";
 import type { StagePromptInput } from "../stage.ts";
 import { wrapUpReportLines } from "./report.ts";
 import type { QaTested } from "./qa-tested.ts";
@@ -439,6 +440,8 @@ function publishStep(attempt: string, onFailure: string): string {
 const LOGBOOK_HOLDS =
     "the round's number, the range of commits it pushed or that it pushed none, each review bot's state with the reason of one not reviewing, the threads by outcome, each with its link, each decision thread with its link, the replay's result with its QA comment's link or why it was skipped, and whether the change is archived, listing its unchecked tasks when it is not. When they do not fit the word limit, give their counts instead, and let the stage summary list them";
 
+const RECOMMENDS = { stage: STAGE, rounds: true } as const satisfies Recommends;
+
 function closing(paths: Paths, work: Work, autonomy: Autonomy): Closing {
     return {
         done: "When the round's commits are made, or it has none",
@@ -447,6 +450,7 @@ function closing(paths: Paths, work: Work, autonomy: Autonomy): Closing {
             replayStep(work, autonomy.onFailure),
             publishStep(paths.attempt, autonomy.onFailure),
         ],
+        recommends: RECOMMENDS,
         transition: `A round that acted skips this step: it runs no transition and asks no approval. Only the quiet round runs it. ${autonomy.transition(paths)}`,
         onFailure: autonomy.onFailure,
         logbook: { name: "Wrap-up", holds: LOGBOOK_HOLDS },
@@ -496,7 +500,12 @@ function promptSections(input: StagePromptInput, autonomy: Autonomy): Section[] 
         COMMITS,
         autonomy.section,
         closingSection(paths, closing(paths, work, autonomy)),
-        summarySection(input.context, STAGE, paths.summary, SUMMARY_NAMES),
+        summarySection(input.context, {
+            paths,
+            names: SUMMARY_NAMES,
+            recommends: RECOMMENDS,
+            blocked: true,
+        }),
         blockedSection(paths, blocked(paths.attempt)),
         constraintsSection(
             autonomy.onFailure,

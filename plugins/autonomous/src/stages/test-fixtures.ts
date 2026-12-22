@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { expect, onTestFinished } from "vitest";
 
 import { ATTEMPT_SCHEMA, type AttemptId, type AttemptRecord } from "../attempts/record.ts";
+import { attemptDir } from "../attempts/state.ts";
 import { fakeSessions, fakeWorkspace, resolverOf } from "../attempts/test-fixtures.ts";
 import { emptyContext } from "../context/shared.ts";
 import type { ContextReader } from "../context/types.ts";
@@ -417,6 +418,32 @@ export function promptSection(text: string, title: string): string {
     const rest = text.slice(start + 1);
     return rest.slice(0, rest.search(/^(?:### \d+\. |## Result marker)/m));
 }
+
+// The stages a prompt's session recommendation may be for, as the heading lists them: each case's
+// stage and when it applies.
+export function recommendationCases(text: string): string[] {
+    const { index } = /^- `stage`: the stage of the session that comes next:$/m.exec(text) ?? {};
+    expect(index, "the recommendation's stages").toBeDefined();
+    const [, ...lines] = text.slice(index).split("\n");
+    const end = lines.findIndex((line) => !line.startsWith("    - "));
+    return lines.slice(0, end).map((line) => line.slice("    - ".length));
+}
+
+// What a step that runs persist mode says of the recommendation, in order: the file, for `target`,
+// before the command, and the refusal after it. The step's own rule for a failure comes last.
+export function recommendationStep(target: string, attempt: AttemptId): string[] {
+    return [
+        `Beside it, write your recommendation for ${target} to \`${attemptDir("/state", attempt)}/recommendation.json\``,
+        `\`/autonomous:run --apply --persist ${attempt}\``,
+        "If it refuses the recommendation, settle that first",
+    ];
+}
+
+// That rule in an OpenSpec stage's closing.
+export const PERSIST_FAILED: Record<AutonomyLabel, string> = {
+    AFK: 'If it exits non-zero for any other reason, do not run the transition: treat it as a blocker: follow the section "If you are blocked"',
+    HITL: "If it exits non-zero for any other reason, do not run the transition: tell the human what it reported",
+};
 
 // Whether every needle is found, each after the one before it.
 export function inOrder(text: string, needles: readonly string[]): boolean {

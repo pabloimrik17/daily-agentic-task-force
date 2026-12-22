@@ -46,6 +46,7 @@ import {
     UNCLAIMED,
     UPDATE_WORKFLOW_KEY,
 } from "../openspec-stage.ts";
+import type { Recommends } from "../recommendation-prompt.ts";
 import type { StageContext, StagePromptInput } from "../stage.ts";
 
 export { UPDATE_WORKFLOW_KEY } from "../openspec-stage.ts";
@@ -185,6 +186,8 @@ const COMMITS = fixCommitsSection([
     "- Commit a fix only once its fix check accepts it, and commit an update of the change's artifacts with the fix it belongs to.",
 ]);
 
+const RECOMMENDS = { stage: "verify" } as const satisfies Recommends;
+
 function closing(paths: Paths, autonomy: Autonomy): Closing {
     return {
         done: "When the round's fixes are committed and pushed",
@@ -192,6 +195,7 @@ function closing(paths: Paths, autonomy: Autonomy): Closing {
             confirmStep(autonomy.onFailure),
             ...(autonomy.review === null ? [] : [autonomy.review]),
         ],
+        recommends: RECOMMENDS,
         transition: autonomy.transition(paths),
         onFailure: autonomy.onFailure,
         logbook: {
@@ -230,12 +234,12 @@ export function verifyPrompt(input: StagePromptInput): string {
         COMMITS,
         autonomy.section(work),
         closingSection(paths, closing(paths, autonomy)),
-        summarySection(
-            context,
-            "verify",
-            paths.summary,
-            "Name in it the pull request's URL, the OpenSpec change, the commits, each finding by outcome (fixed, refuted, passed on, deferred or dismissed) with its reason, the findings passed on under a heading per later stage (`Code review`, `QA`), the proposed follow-up tasks, and each deviation from the proposal, with its reason.",
-        ),
+        summarySection(context, {
+            paths,
+            names: "Name in it the pull request's URL, the OpenSpec change, the commits, each finding by outcome (fixed, refuted, passed on, deferred or dismissed) with its reason, the findings passed on under a heading per later stage (`Code review`, `QA`), the proposed follow-up tasks, and each deviation from the proposal, with its reason.",
+            recommends: RECOMMENDS,
+            blocked: autonomy.blocked,
+        }),
         ...(autonomy.blocked ? [blockedSection(paths, BLOCKED)] : []),
         constraintsSection(
             autonomy.onFailure,

@@ -10,7 +10,7 @@ import { ADVICE_EFFORTS, ADVICE_MODELS, normaliseReason } from "./advice.ts";
 export const RECOMMENDATION_SCHEMA = "autonomous.recommendation.v1";
 
 // Twice the judgement's: it carries what the session learnt. The prompts state the limit.
-const RECOMMENDATION_REASON_MAX = 600;
+export const RECOMMENDATION_REASON_MAX = 600;
 
 export interface Recommendation {
     stage: StageId; // of the session it is for

@@ -55,6 +55,7 @@ import {
     summarySection,
     UNCLAIMED,
 } from "../openspec-stage.ts";
+import type { Recommends } from "../recommendation-prompt.ts";
 import type { StagePromptInput } from "../stage.ts";
 import { type QaPullRequest, qaPullRequestOf } from "./read.ts";
 
@@ -424,6 +425,8 @@ function qaCommentStep({ record, receipt, attempt }: Work, onFailure: string): s
     return `Complete the record \`${record}\`: every scenario with its final verdict and QA evidence, the "after" of each accepted fix included. Then run \`/autonomous:run --apply --qa-comment ${attempt}\`. It validates the record and every evidence file, publishes the QA comment on the pull request with the files attached, and writes its receipt, \`${receipt}\`, whose \`comment\` holds the comment's URL and which the transition waits for. Never post the comment or any capture yourself. If its report says that the QA comment it posted lacks an attachment, do not correct \`qa.json\` and do not run it again: that comment stays, no run posts another, and only discarding the attempt recovers, which is for a person to decide, so ${onFailure}. If it refuses the record, correct \`qa.json\` or the evidence as its report names and run it once more; if it fails otherwise, or refuses again, ${onFailure}.`;
 }
 
+const RECOMMENDS = { stage: STAGE } as const satisfies Recommends;
+
 function closing(paths: Paths, work: Work, autonomy: Autonomy): Closing {
     return {
         done: "When the fixes are committed and pushed, or there are none",
@@ -433,6 +436,7 @@ function closing(paths: Paths, work: Work, autonomy: Autonomy): Closing {
             qaCommentStep(work, autonomy.onFailure),
             ...autonomy.review,
         ],
+        recommends: RECOMMENDS,
         transition: autonomy.transition(paths),
         onFailure: autonomy.onFailure,
         logbook: {
@@ -500,7 +504,12 @@ function promptSections(input: StagePromptInput, autonomy: Autonomy): Section[] 
         COMMITS,
         autonomy.section,
         closingSection(paths, closing(paths, work, autonomy)),
-        summarySection(input.context, STAGE, paths.summary, SUMMARY_NAMES),
+        summarySection(input.context, {
+            paths,
+            names: SUMMARY_NAMES,
+            recommends: RECOMMENDS,
+            blocked: autonomy.blocked,
+        }),
         ...(autonomy.blocked ? [blockedSection(paths, blocked(paths.attempt, work.receipt))] : []),
         constraintsSection(
             autonomy.onFailure,

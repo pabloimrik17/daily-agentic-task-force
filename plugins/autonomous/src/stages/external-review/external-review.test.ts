@@ -41,7 +41,10 @@ import {
     inOrder,
     installHandoff,
     loggingReaders,
+    PERSIST_FAILED,
     promptSection as section,
+    recommendationCases,
+    recommendationStep,
     repositoryAdding,
     selectedLaunch,
     temporaryDirectories,
@@ -919,6 +922,41 @@ describe("The stage never merges and never marks ready", () => {
             );
             expect(text).not.toMatch(/gh pr (merge|ready|review)/);
             expect(text).not.toContain("Leave the task's pull request a draft");
+        },
+    );
+});
+
+describe("The session recommendation of the external-review prompt", () => {
+    it.each(["AFK", "HITL"] as const)(
+        "Round that acted, quiet round, blocked session: the %s prompt names the three cases",
+        (autonomy) => {
+            const summary = section(prompt({ autonomy }), "Stage summary");
+
+            expect(recommendationCases(summary)).toEqual([
+                "`external-review`, for the next round, after a round that acted.",
+                "`wrap-up`, for the next stage, after the quiet round.",
+                '`external-review`, for a new attempt of this stage, when you follow the section "If you are blocked".',
+            ]);
+        },
+    );
+
+    it.each(["AFK", "HITL"] as const)(
+        "Before persist mode: the %s closing and blocked path write it, and settle a refusal before the rule for a failure",
+        (autonomy) => {
+            const text = prompt({ autonomy });
+            const target =
+                "`external-review` after a round that acted, or for `wrap-up` after the quiet round,";
+            const blocked = section(text, "If you are blocked");
+
+            expect(
+                inOrder(section(text, "Closing"), [
+                    ...recommendationStep(target, ATTEMPT),
+                    PERSIST_FAILED[autonomy],
+                ]),
+            ).toBe(true);
+            expect(
+                inOrder(blocked, recommendationStep("a new attempt of `external-review`", ATTEMPT)),
+            ).toBe(true);
         },
     );
 });
