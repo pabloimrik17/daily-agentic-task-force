@@ -4,7 +4,7 @@
 
 import { randomUUID } from "node:crypto";
 import type { Dirent } from "node:fs";
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 
@@ -336,6 +336,17 @@ export function parseRecord(input: unknown): AttemptRecord {
 
 function messageOf(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
+}
+
+// The text of a file a session leaves. Reading a pipe nobody writes to never ends, and the pending
+// read keeps the process alive after any time limit, so only a regular file is read. A directory
+// goes on to the read for its own EISDIR.
+export async function readRegularFile(file: string): Promise<string> {
+    const found = await stat(file);
+    if (!found.isFile() && !found.isDirectory()) {
+        throw Object.assign(new Error("EFTYPE: not a regular file"), { code: "EFTYPE" });
+    }
+    return readFile(file, "utf8");
 }
 
 // An Error whose message names the file, for unreadable, non-JSON or non-matching content.

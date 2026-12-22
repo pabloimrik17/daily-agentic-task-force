@@ -1,13 +1,4 @@
-import { execFileSync } from "node:child_process";
-import {
-    closeSync,
-    constants,
-    mkdirSync,
-    mkdtempSync,
-    openSync,
-    readFileSync,
-    writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -35,13 +26,17 @@ import {
 import { fakeSessions, fakeWorkspace, record, resolverOf, tempState } from "./test-fixtures.ts";
 
 // Settled lookups of the recommendation, so a test lets the faked time pass after a real file read.
-const lookups = vi.hoisted(() => ({ settled: 0 }));
+// `hangs` makes one that never settles.
+const lookups = vi.hoisted(() => ({ settled: 0, hangs: false }));
 
 vi.mock("./received.ts", async (importOriginal) => {
     const actual = await importOriginal<typeof import("./received.ts")>();
     return {
         ...actual,
         findRecommendation: async (...args: Parameters<typeof actual.findRecommendation>) => {
+            if (lookups.hangs) {
+                return new Promise<never>(() => undefined);
+            }
             const found = await actual.findRecommendation(...args);
             lookups.settled += 1;
             return found;
@@ -60,6 +55,7 @@ let worktree: string;
 
 beforeEach(() => {
     lookups.settled = 0;
+    lookups.hangs = false;
     state = tempState();
     root = mkdtempSync(join(tmpdir(), "launch-root-"));
     mkdirSync(join(root, "dotfiles", ".git"), { recursive: true });
@@ -230,30 +226,26 @@ describe("launch: a stalled read or judgement and the session recommendation", (
         (await readRecord(recordPath(attemptDir(state, VERIFY)))).advice?.inputs.errors;
 
     it("a recommendation whose read hangs is given up after its own limit, and the judgement made", async () => {
-        const file = await saved();
-        execFileSync("mkfifo", [file]); // opening it waits for a writer that never comes
+        await recommended();
+        lookups.hangs = true;
         const defaultBranch = vi.fn(ok("main"));
         const advice = vi.fn(judging);
 
-        try {
-            const result = await launchedAfter(
-                verifying(defaultBranch, advice),
-                () => defaultBranch.mock.calls.length > 0,
-                READ_LIMIT_MS,
-            );
+        const result = await launchedAfter(
+            verifying(defaultBranch, advice),
+            () => defaultBranch.mock.calls.length > 0,
+            READ_LIMIT_MS,
+        );
 
-            expect(result.data).toMatchObject({
-                recommendation: null,
-                advice: { origin: "advised" },
-                attempt: { state: "started" },
-            });
-            expect(advice).toHaveBeenCalledTimes(1);
-            expect(await inputErrors()).toContain(
-                "reading the session recommendation timed out after 15 s",
-            );
-        } finally {
-            closeSync(openSync(file, constants.O_WRONLY | constants.O_NONBLOCK)); // frees the read
-        }
+        expect(result.data).toMatchObject({
+            recommendation: null,
+            advice: { origin: "advised" },
+            attempt: { state: "started" },
+        });
+        expect(advice).toHaveBeenCalledTimes(1);
+        expect(await inputErrors()).toContain(
+            "reading the session recommendation timed out after 15 s",
+        );
     });
 
     it("a stalled diff does not lose the recommendation", async () => {

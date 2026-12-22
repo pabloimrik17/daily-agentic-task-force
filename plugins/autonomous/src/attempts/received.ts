@@ -2,14 +2,14 @@
 // effort; spec session-recommendation, "Which recommendation a launch uses"): the newest one of the
 // task for the stage it launches, among those persist mode saved.
 
-import { readFile, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { basename } from "node:path";
 
 import { ADVICE_REASON_MAX, normaliseReason } from "../sessions/advice.ts";
 import { parseRecommendation, recommendableStages } from "../sessions/recommendation.ts";
 import type { StageId } from "../stages/stage.ts";
 import { type AttemptId, type AttemptRecord, isTaskRecord, type TaskRef } from "./record.ts";
-import { attemptDir, receiptPath, recommendationPath } from "./state.ts";
+import { attemptDir, readRegularFile, receiptPath, recommendationPath } from "./state.ts";
 
 const RECEIVED_SCHEMA = "autonomous.received-recommendation.v1";
 
@@ -78,7 +78,7 @@ async function lookIn(
         return null;
     }
     const file = recommendationPath(dir);
-    const text = await settle(readFile(file, "utf8"));
+    const text = await settle(readRegularFile(file));
     if (!text.found) {
         return text.error === null ? null : fault(file, `cannot be read (${text.error})`);
     }

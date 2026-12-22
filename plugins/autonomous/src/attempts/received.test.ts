@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { closeSync, constants, openSync } from "node:fs";
 import { mkdir, rm, symlink, writeFile } from "node:fs/promises";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -213,6 +215,27 @@ describe("findRecommendation: one that cannot be read", () => {
             recommendation: null,
             fault: `${PREFIX}recommendation.json cannot be read (EISDIR)`,
         });
+    });
+
+    it("a pipe nobody writes to: ends the lookup at once, without a read left waiting", async () => {
+        const newest = await attempt("verify", 1, { minute: 2 });
+        const file = recommendationPath(attemptDir(state, newest.id));
+        execFileSync("mkfifo", [file]); // reading it waits for a writer that never comes
+        const waiting = new Promise<"still waiting">((done) => {
+            setTimeout(done, 1_000, "still waiting");
+        });
+
+        try {
+            const found = await Promise.race([find([await earlier(), newest], "verify"), waiting]);
+
+            expect(found).toEqual({
+                recommendation: null,
+                fault: expect.stringContaining(`${PREFIX}recommendation.json `) as string,
+            });
+        } finally {
+            // Frees a read that still waits. Unlike O_WRONLY, it does not fail when none does.
+            closeSync(openSync(file, constants.O_RDWR | constants.O_NONBLOCK));
+        }
     });
 
     it("Unreadable receipt: ends the lookup, as nobody can tell whether it was saved", async () => {

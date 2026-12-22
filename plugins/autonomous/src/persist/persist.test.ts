@@ -1,4 +1,14 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+    closeSync,
+    constants,
+    existsSync,
+    mkdirSync,
+    openSync,
+    readFileSync,
+    rmSync,
+    writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1356,6 +1366,29 @@ describe("persist: Session recommendation", () => {
         expect(report.reasons).toEqual([
             expect.stringContaining(`cannot read ${recommendationPath(dir)}: EISDIR`),
         ]);
+    });
+
+    it("a pipe nobody writes to is refused at once, without a read left waiting", async () => {
+        vi.useRealTimers(); // a refusal waits for no read-back
+        const { id, deps, fake, dir } = await arrangeVerify();
+        const file = recommendationPath(dir);
+        execFileSync("mkfifo", [file]); // reading it waits for a writer that never comes
+        const waiting = new Promise<"still waiting">((done) => {
+            setTimeout(done, 1_000, "still waiting");
+        });
+
+        try {
+            const report = await Promise.race([runPersist(id, deps, STARTED), waiting]);
+
+            if (report === "still waiting") {
+                expect.fail("persist mode still waits for the pipe's writer");
+            }
+            expectRefused(report, fake, dir);
+            expect(report.reasons).toEqual([expect.stringContaining(file)]);
+        } finally {
+            // Frees a read that still waits. Unlike O_WRONLY, it does not fail when none does.
+            closeSync(openSync(file, constants.O_RDWR | constants.O_NONBLOCK));
+        }
     });
 
     it.each([

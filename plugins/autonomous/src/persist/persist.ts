@@ -11,6 +11,7 @@ import { readOpenAttempt } from "../attempts/open.ts";
 import { type AttemptId, type AttemptRecord, parseAttemptId } from "../attempts/record.ts";
 import {
     definitionPath,
+    readRegularFile,
     receiptPath,
     recommendationPath,
     stageSummaryPath,
@@ -222,7 +223,7 @@ async function readRecommendation(
     const file = recommendationPath(dir);
     let text: string;
     try {
-        text = await readFile(file, "utf8");
+        text = await readRegularFile(file);
     } catch (error) {
         return (error as NodeJS.ErrnoException).code === "ENOENT"
             ? { ok: true, value: null }
