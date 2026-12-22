@@ -2014,6 +2014,24 @@ describe("launch: the time left of a run that waited for the run lock", () => {
         });
     });
 
+    it("A started sequence is not cut: launches although the deadline passes while it runs", async () => {
+        const deadline = new Date(NOW.getTime() + 10 * 60_000);
+        let now = NOW;
+        const { ctx, calls } = setup({
+            prepare: () => {
+                now = new Date(deadline.getTime() + 1);
+                return Promise.resolve({ ok: true, value: { path: worktree, created: true } });
+            },
+        });
+        const limit = { deadline, waitedMs: 290_000, now: () => now };
+
+        expect(await launchStep.run({ ...ctx, limit })).toMatchObject({
+            outcome: "advance",
+            data: { attempt: { id: ATTEMPT, state: "started" } },
+        });
+        expect(sessionCalls(calls)).toHaveLength(3);
+    });
+
     it("Dry run: reports what it would launch", async () => {
         const { ctx } = waitedRun(0, { apply: false });
 

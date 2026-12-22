@@ -1228,6 +1228,30 @@ describe("main with the real steps", () => {
             expect(workspace.calls).toEqual([]);
         });
 
+        it("leaves the naming and the advice of the launch unbounded", async () => {
+            const { env, time } = freedAt(5 * MINUTE_MS);
+            const seen: RunContext[] = [];
+            const step = named("reconcile", "advance", []);
+            const { d } = deps(
+                [
+                    {
+                        ...step,
+                        run: (ctx) => {
+                            seen.push(ctx);
+                            return step.run(ctx);
+                        },
+                    },
+                ],
+                { env, now: time.now, wait: time.wait },
+            );
+
+            expect(await main([], d)).toBe(0);
+
+            expect(seen[0]?.limit).toBeDefined();
+            expect(seen[0]?.io.naming).toBe(d.naming);
+            expect(seen[0]?.io.advice).toBe(d.advice);
+        });
+
         it.each([
             ["with 30 s left", 30_000, true],
             ["with less than 30 s left", 29_999, false],
