@@ -224,6 +224,31 @@ describe("Low weekly quota withholds Codex", () => {
 
         expect((await detect(everything({ openusage }))).found.codex.offered).toBe(true);
     });
+
+    it("Free account with quota, paid account under the share: withheld", async () => {
+        const openusage = limits({
+            "codex@0a0b0c0d": codexAccount("free", 2),
+            "codex@1a1b1c1d": codexAccount("Pro", 85),
+        });
+
+        expect((await detect(everything({ openusage }))).found.codex).toEqual({
+            offered: false,
+            reason: "not offered: 15% of the weekly Codex quota is left, under the configured 20%",
+        });
+    });
+
+    it("Several paid accounts under the share: withheld, naming the best, rounded down", async () => {
+        const openusage = limits({
+            "codex@0a0b0c0d": codexAccount("Pro", 95),
+            "codex@1a1b1c1d": codexAccount("Business", 88.22),
+            "codex@2a2b2c2d": codexAccount("Plus", 90),
+        });
+
+        expect((await detect(everything({ openusage }))).found.codex).toEqual({
+            offered: false,
+            reason: "not offered: 11.7% of the weekly Codex quota is left, under the configured 20%",
+        });
+    });
 });
 
 describe("The model catalogue in the detection", () => {
