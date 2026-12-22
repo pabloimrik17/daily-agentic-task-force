@@ -51,6 +51,7 @@ A task that is complete but still carries a stale `triage-me` stays excluded as 
 - A2. A task whose stale mark is removed waits one more run (D4). The definition says so for labels, not for the mark.
 - A3. In `/autonomous:run --apply` with a handoff, the Beads pull stays inside `label-triage`, so `select` and `launch` now read Beads before that pull. This is what every iteration of the loop already does, since it never pulls. `triage-sync` only asks for the pull before the questions are listed, so it does not change.
 - A4. The live check counts to the end of the `launch` step in `loop.log`, not to the summary line (see Risks).
+- A5 (implementation). The run recorded in `evals/run-nobody-to-ask.test.ts` keeps the old step order. Its graders read the outcome, the handoff line and the exit code, none of which the order changes, and its own rule asks for a refresh only when the triage's question text changes.
 
 ## Risks / Trade-offs
 

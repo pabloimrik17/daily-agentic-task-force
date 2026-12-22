@@ -14,8 +14,8 @@
 
 ## 3. Integration
 
-- [ ] 3.1 Run a dry iteration (`--loop` without `--apply`) and check that its report lists `label-triage` last, also when `select` or `launch` does not advance, and that nothing was written.
-- [ ] 3.2 Run the repository checks and verify each passes: `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run lint:marketplace`, `bun run typecheck`, `bun run test`, and `openspec validate launch-before-label-triage --strict`.
+- [x] 3.1 Run a dry iteration (`--loop` without `--apply`) and check that its report lists `label-triage` last, also when `select` or `launch` does not advance, and that nothing was written.
+- [x] 3.2 Run the repository checks and verify each passes: `bun run lint:oxfmt`, `bun run lint:eslint`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run lint:marketplace`, `bun run typecheck`, `bun run test`, and `openspec validate launch-before-label-triage --strict`.
 
 ## Workflow follow-up
 
