@@ -4795,10 +4795,12 @@ on git instead of the review.
 
 ## The `label-triage` step
 
-Last in the run, after `launch`, so no launch waits for it. It also runs when
-`select` or `launch` does not advance; `launch` is skipped when `select` does
-not. It does not run when `reconcile`, `capacity` or `quota-gate` does not
-advance, or with `--task`.
+Last in the run, after `launch`, so the run's own launch does not wait for it.
+The run still holds the [run lock](#the-run-lock) during the triage, so another
+run, or an iteration of a loop or task loop, that starts meanwhile is
+`not-evaluable` and runs no step. The step also runs when `select` or `launch`
+does not advance; `launch` is skipped when `select` does not. It does not run
+when `reconcile`, `capacity` or `quota-gate` does not advance, or with `--task`.
 
 The run's outcome is that of the first step that did not advance. When every
 earlier step advanced and this step is `not-evaluable`, the run is
