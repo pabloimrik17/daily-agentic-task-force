@@ -14,7 +14,7 @@ import type { OpenUsageProvider } from "../../quota-gate/parse.ts";
 import type { Check } from "../openspec-stage.ts";
 import type { StageEnv, TeammatesIo } from "../stage.ts";
 import { type CatalogueRow, TEAMMATES_CONTEXT_KEY, type Teammates } from "../teammates.ts";
-import { codexHome, isPaidPlan, planFromAuthFile } from "./codex-plan.ts";
+import { codexHome, isFreePlan, isPaidPlan, planFromAuthFile } from "./codex-plan.ts";
 import {
     CLAUDE_CATALOGUE_DIR,
     claudeRows,
@@ -37,6 +37,7 @@ const notOffered = (why: string): Offer => ({ offered: false, reason: `not offer
 type Plan = { ok: true; source: string } | { ok: false; why: string };
 
 const FREE_PLAN: Plan = { ok: false, why: "the Codex plan is free" };
+const UNKNOWN_PLAN: Plan = { ok: false, why: "the Codex plan is unknown, so it is not paid" };
 
 // D2: each directory of PATH is checked for an executable `codex`, in code; no process is run.
 async function codexOnPath(io: TeammatesIo): Promise<boolean> {
@@ -71,7 +72,7 @@ function weeklyShareLeft({ resources }: OpenUsageProvider): number | undefined {
     return left === undefined ? undefined : (100 * left) / weekly.limit;
 }
 
-// A non-empty plan that is not paid is the free plan (D5).
+// A named plan that is not paid is `free` or `unknown` (D5).
 const hasPlan = ({ plan }: OpenUsageProvider) => plan !== undefined && plan.trim() !== "";
 
 // Offered when any one account is paid and has enough weekly quota: the account Codex is logged
@@ -80,8 +81,9 @@ const hasPlan = ({ plan }: OpenUsageProvider) => plan !== undefined && plan.trim
 function planFromOpenUsage(accounts: readonly OpenUsageProvider[], minimum: number): Plan {
     const paid = accounts.filter((account) => hasPlan(account) && isPaidPlan(account.plan ?? ""));
     if (paid.length === 0) {
+        if (accounts.some((account) => isFreePlan(account.plan ?? ""))) return FREE_PLAN;
         return accounts.some(hasPlan)
-            ? FREE_PLAN
+            ? UNKNOWN_PLAN
             : { ok: false, why: "no Codex plan was found in OpenUsage" };
     }
     const shares = paid.map(weeklyShareLeft);
@@ -101,7 +103,8 @@ function planFromOpenUsage(accounts: readonly OpenUsageProvider[], minimum: numb
 async function planFromAuth(io: TeammatesIo, home: string): Promise<Plan> {
     const read = planFromAuthFile(await io.readFile(join(home, "auth.json")));
     if ("error" in read) return { ok: false, why: `no Codex plan was found (${read.error})` };
-    return isPaidPlan(read.plan) ? { ok: true, source: "the auth file" } : FREE_PLAN;
+    if (isPaidPlan(read.plan)) return { ok: true, source: "the auth file" };
+    return isFreePlan(read.plan) ? FREE_PLAN : UNKNOWN_PLAN;
 }
 
 async function codexPlan(io: TeammatesIo, home: string, minimum: number): Promise<Plan> {

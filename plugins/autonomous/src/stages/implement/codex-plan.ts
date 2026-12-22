@@ -35,9 +35,12 @@ export function planFromAuthFile(text: string | undefined): { plan: string } | {
     return { plan };
 }
 
-// A plan is paid when it is any non-empty string other than `free`: OpenUsage reports human names
-// and the auth file reports ids, so an allowlist would break on each new plan name (design D5).
+// A plan is paid when it is a non-empty string other than `free` or `unknown`: OpenUsage reports
+// human names and the auth file reports ids, so an allowlist would break on each new plan name
+// (design D5).
 export function isPaidPlan(plan: string): boolean {
     const normalised = plan.trim().toLowerCase();
-    return normalised !== "" && normalised !== "free";
+    return normalised !== "" && normalised !== "free" && normalised !== "unknown";
 }
+
+export const isFreePlan = (plan: string): boolean => plan.trim().toLowerCase() === "free";
