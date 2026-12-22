@@ -6776,6 +6776,11 @@ teammate works:
 - When it fails on quota or a rate limit, the orchestrator stops using Codex for
   the rest of the session and gives that block to a Claude teammate.
 
+These are instructions in the prompt: the plugin does not build a teammate's
+`codex exec` command and does not enforce the sandbox, the lack of network or
+the commit rule, and the orchestrator picks the flags. A permission rule that
+allows every `codex exec` command also allows one with a wider sandbox.
+
 The commits section:
 
 - Only the orchestrator commits. A teammate changes files and never stages,
