@@ -376,6 +376,10 @@ describe("The model catalogue in the detection", () => {
         expect(result.ok && result.value[TEAMMATES_REASON_KEY]).toBe(
             "not offered: detection failed",
         );
+        const found = JSON.parse(
+            (result.ok && result.value[TEAMMATES_CONTEXT_KEY]) || "null",
+        ) as Teammates;
+        expect(found.catalogue.claude).toEqual(FALLBACK);
     });
 
     it("without the teammates environment, records that the detection is not configured", async () => {
