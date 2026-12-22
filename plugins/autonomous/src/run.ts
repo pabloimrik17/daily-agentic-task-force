@@ -427,8 +427,9 @@ function checkBefore(deps: MainDeps, limit: Pick<RunLimit, "deadline" | "now">):
     };
 }
 
-// The model calls of label-triage and select. Those of the launch keep their limits, so that the
-// deadline never cuts a launch.
+// The model calls of label-triage and select. Those of the launch, the naming and the advice, are
+// not bounded by the deadline (design A14 of bulk-detail-reads-and-run-lock-wait): they run while
+// `launch` plans, before its one check of the time left (design D9).
 function modelCalls(
     deps: MainDeps,
     limit: RunLimit | undefined,
