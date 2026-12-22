@@ -22,6 +22,15 @@ Measured on 2026-12-22, on an idle machine:
 
 For 30 parents, `bd list --parent <id> --all` returned exactly the tasks whose `parent` is that id in the full listing. In the logs of one machine, 95 launches took 10 s in the median and 37 s at most.
 
+Checked on 2026-12-22 with the implementation: one dry iteration of this change and one of `main`, side by side against the real trackers, each with an empty state directory. Both gave the same 837 exclusions in the same order and the same selection, and neither wrote to a tracker. No comparison ran, because there was one candidate.
+
+| `select` | `main` | This change |
+| --- | --- | --- |
+| Beads detail calls | 1,171 | 1 |
+| Linear detail calls | 210 | 6 |
+| GitHub detail calls | 31 | 31 (18 s) |
+| Time | about 6 min | about 35 s |
+
 Paths below are relative to `plugins/autonomous/`.
 
 ## Goals / Non-Goals

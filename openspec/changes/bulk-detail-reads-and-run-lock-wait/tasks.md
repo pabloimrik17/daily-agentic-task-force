@@ -35,8 +35,8 @@ Paths are relative to `plugins/autonomous/`. "Tests" are Vitest files beside the
 
 ## 6. Whole change
 
-- [ ] 6.1 Run `bun run test`, `bun run typecheck`, `bun run lint:eslint`, `bun run lint:oxfmt`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run lint:fallow` and `bun run lint:marketplace`, and `openspec validate bulk-detail-reads-and-run-lock-wait --strict`. All pass.
-- [ ] 6.2 Run one dry iteration against the real trackers with a temporary state directory, and compare its exclusions with those of the code on `main` at the same moment. Verify that they are the same apart from tasks that changed in between, that `select` takes well under a minute apart from the comparison, and that nothing was written to a tracker.
+- [x] 6.1 Run `bun run test`, `bun run typecheck`, `bun run lint:eslint`, `bun run lint:oxfmt`, `bun run lint:markdownlint`, `bun run lint:knip`, `bun run lint:fallow` and `bun run lint:marketplace`, and `openspec validate bulk-detail-reads-and-run-lock-wait --strict`. All pass.
+- [x] 6.2 Run one dry iteration against the real trackers with a temporary state directory, and compare its exclusions with those of the code on `main` at the same moment. Verify that they are the same apart from tasks that changed in between, that `select` takes well under a minute apart from the comparison, and that nothing was written to a tracker.
 
 ## Workflow follow-up
 
