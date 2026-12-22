@@ -90,7 +90,8 @@ type LaunchWait =
     | "prerequisites" // the stage's prerequisites failed; the step's reason says why
     | "unreadable-prerequisites" // they could not be read
     | "taken" // the task carries taken
-    | "open-attempt"; // an attempt of the task holds it
+    | "open-attempt" // an attempt of the task holds it
+    | "no-time-left"; // a run started by hand that waited for the run lock; never in a loop
 
 const EMPTY: LaunchData = {
     task: null,
@@ -191,11 +192,40 @@ export const launchStep: Step<LaunchData> = {
         if (!ctx.args.apply) {
             return result("advance", dryRun(planned.value), data);
         }
+        const late = noTimeLeft(ctx.limit);
+        if (late !== null) {
+            return stopped(late, data);
+        }
         const launched = await launch(ctx, ctx.config.config, planned.value, data);
         return launched.ok ? result("advance", [launched.value], data) : stopped(launched, data);
     },
     render: renderLaunch,
 };
+
+const LAUNCH_MIN_MS = 2 * 60_000;
+
+// Checked once, before the first write: a launch sequence that has started is never cut (design D9
+// of bulk-detail-reads-and-run-lock-wait).
+function noTimeLeft(limit: RunContext["limit"]): Stop | null {
+    if (limit === undefined || limit.deadline.getTime() - limit.now().getTime() >= LAUNCH_MIN_MS) {
+        return null;
+    }
+    return wait(
+        `too little time left to launch: the run waited ${minutesAndSeconds(limit.waitedMs)} for the run lock; run it again`,
+        "no-time-left",
+    );
+}
+
+// `4 min 50 s`, without the part that is zero.
+function minutesAndSeconds(ms: number): string {
+    const total = Math.round(ms / 1_000);
+    const minutes = Math.floor(total / 60);
+    const rest = total % 60;
+    if (minutes === 0) {
+        return `${rest} s`;
+    }
+    return rest === 0 ? `${minutes} min` : `${minutes} min ${rest} s`;
+}
 
 // `--task` wins: with it, label-triage and select do not run.
 function unitOf(ctx: RunContext): Unit | null {

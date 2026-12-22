@@ -1952,6 +1952,79 @@ describe("launch: which check waited", () => {
     });
 });
 
+// Spec stage-sessions, "No launch without enough time".
+describe("launch: the time left of a run that waited for the run lock", () => {
+    const TWO_MINUTES = 120_000;
+
+    // The clock starts with ten minutes left and has `leftMs` left once the plan has named the
+    // session, so only a check after the plan sees it.
+    function waitedRun(leftMs: number, options: { apply?: boolean; waitedMs?: number } = {}) {
+        const deadline = new Date(NOW.getTime() + 10 * 60_000);
+        let now = NOW;
+        const name = answering("Stage manager");
+        const made = setup({
+            args: { apply: options.apply ?? true },
+            naming: (...args) => {
+                now = new Date(deadline.getTime() - leftMs);
+                return name(...args);
+            },
+        });
+        const waitedMs = options.waitedMs ?? 290_000;
+        return { ...made, ctx: { ...made.ctx, limit: { deadline, waitedMs, now: () => now } } };
+    }
+
+    it("Too little time left: waits with the reason, and leaves no workspace, attempt or taken", async () => {
+        const { ctx, calls, workspace } = waitedRun(TWO_MINUTES - 1);
+
+        const result = await launchStep.run(ctx);
+
+        expect(result).toMatchObject({
+            outcome: "wait",
+            reasons: [
+                "too little time left to launch: the run waited 4 min 50 s for the run lock; run it again",
+            ],
+            data: { waited: "no-time-left", workspace: null, attempt: null },
+        });
+        expect(await readdir(state)).toEqual([]);
+        expect(workspace.calls).toEqual([]);
+        expect(calls.filter((call) => /addLabel|^create|^start/.test(call))).toEqual([]);
+    });
+
+    it("Too little time left: also once the deadline has passed", async () => {
+        const { ctx } = waitedRun(-1);
+
+        expect((await launchStep.run(ctx)).data.waited).toBe("no-time-left");
+    });
+
+    it.each([
+        [300_000, "5 min"],
+        [40_000, "40 s"],
+    ])("says a wait of %i ms as %s", async (waitedMs, text) => {
+        const { ctx } = waitedRun(0, { waitedMs });
+
+        expect((await launchStep.run(ctx)).reasons[0]).toContain(`the run waited ${text} for`);
+    });
+
+    it("Enough time left: launches with exactly 2 minutes left", async () => {
+        const { ctx } = waitedRun(TWO_MINUTES);
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "advance",
+            data: { attempt: { id: ATTEMPT, state: "started" } },
+        });
+    });
+
+    it("Dry run: reports what it would launch", async () => {
+        const { ctx } = waitedRun(0, { apply: false });
+
+        const result = await launchStep.run(ctx);
+
+        expect(result.outcome).toBe("advance");
+        expect(result.reasons[0]).toContain("would launch test for linear:DOT-109");
+        expect(result.data).not.toHaveProperty("waited");
+    });
+});
+
 describe("launch: a blocked task", () => {
     it("waits naming its open blockers", async () => {
         const blocked = workTask("linear", "DOT-109", ["personal", "grill-me"], {
