@@ -1209,6 +1209,14 @@ describe("launch: a failure to mark the task is a warning", () => {
         expectWarned(result, result.reasons[0]!, `warning: by-autonomous: ${error}`);
     });
 
+    it("names --bootstrap-labels when neither the Linear workspace nor a team has the label", async () => {
+        const { ctx } = refusing({ labels: [] });
+
+        const result = await launchStep.run(ctx);
+
+        expectWarned(result, LAUNCHED(), `warning: by-autonomous: ${FAILED}${HINT}`);
+    });
+
     it("Write fails for another reason: warns with the command's error alone", async () => {
         const { ctx } = refusing({ labels: [LABEL] });
 
