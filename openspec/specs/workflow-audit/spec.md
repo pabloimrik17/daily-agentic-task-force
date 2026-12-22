@@ -102,7 +102,7 @@ A daily run of the Workflow audit reports its findings to the Security tab and f
 
 ### Requirement: The Security tab is a view only
 
-For the Workflow audit, the Security tab SHALL be a view only. An Accepted finding SHALL be recorded in the repository, at its line or in `.github/actionlint.yaml`, never by dismissing an alert. Dismissing a Workflow audit alert SHALL accept nothing: the finding still fails the `main` check and the hook.
+For the Workflow audit, the Security tab SHALL be a view only. An Accepted finding SHALL be recorded in the repository, at its line or in `.github/actionlint.yml`, never by dismissing an alert. Dismissing a Workflow audit alert SHALL accept nothing: the finding still fails the `main` check and the hook.
 
 #### Scenario: Dismissed alert
 

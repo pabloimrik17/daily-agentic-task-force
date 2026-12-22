@@ -167,7 +167,7 @@ Every finding blocks, at every severity, until it is fixed or recorded as an Acc
 
 - A zizmor finding: put `# zizmor: ignore[<audit>] <reason>` on the line of the finding.
 - A shellcheck finding: put `# shellcheck disable=SC<code> # <reason>` above the line in the `run:` script.
-- Any other actionlint finding: add an entry to `.github/actionlint.yaml`, scoped by path and message, with a comment that gives the reason. actionlint has no inline form.
+- Any other actionlint finding: add an entry to `.github/actionlint.yml`, scoped by path and message, with a comment that gives the reason. actionlint has no inline form.
 
 Dismissing an alert in the Security tab accepts nothing. The `main` check and the hook read the repository, not the alert, so the finding still fails them.
 

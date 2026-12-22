@@ -124,6 +124,8 @@ export default defineConfig(
             "max-params": ["warn", { max: 10 }],
             "no-alert": "warn",
             "no-array-constructor": "error",
+            // Revisit when a slow loop shows up.
+            "no-await-in-loop": "off",
             "no-bitwise": "error",
             "no-caller": "error",
             "no-constructor-return": "error",
@@ -144,6 +146,8 @@ export default defineConfig(
             "no-return-assign": "error",
             "no-script-url": "error",
             "no-self-compare": "error",
+            // Revisit when it understands callbacks.
+            "no-unmodified-loop-condition": "off",
             "no-unneeded-ternary": "warn",
             "no-unreachable-loop": "error",
             // The typescript-eslint version replaces it.
@@ -230,6 +234,8 @@ export default defineConfig(
                     ignore: [String.raw`\bapplications?\b`],
                 },
             ],
+            // Revisit when `arrow-body-style` is dropped.
+            "unicorn/consistent-arrow-return-style": "off",
             "unicorn/consistent-boolean-name": ["error", { prefixes: { needs: true } }],
             "unicorn/consistent-class-member-order": [
                 "error",
@@ -261,6 +267,8 @@ export default defineConfig(
             "unicorn/empty-brace-spaces": "off",
             "unicorn/explicit-length-check": "warn",
             "unicorn/id-match": "warn",
+            // Revisit when we want one style for optional loop sources.
+            "unicorn/iteration-fallback-style": "off",
             "unicorn/name-replacements": [
                 "warn",
                 {
@@ -306,6 +314,8 @@ export default defineConfig(
                     checkProperties: false,
                 },
             ],
+            // Revisit when its fix respects separate sentences.
+            "unicorn/no-manually-wrapped-comments": "off",
             "unicorn/no-missing-local-resource": "error",
             // Revisit when oxfmt keeps the parentheses.
             "unicorn/no-nested-ternary": "off",
@@ -325,6 +335,8 @@ export default defineConfig(
             "unicorn/prefer-dispose": "warn",
             "unicorn/prefer-export-from": ["error", { checkUsedVariables: false }],
             "unicorn/prefer-import-meta-properties": "warn",
+            // Revisit when TypeScript includes it.
+            "unicorn/prefer-iterator-concat": "off",
             "unicorn/prefer-json-import": "warn",
             "unicorn/prefer-short-arrow-method": "warn",
             "unicorn/prefer-spread": "warn",
