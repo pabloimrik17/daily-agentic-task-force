@@ -440,6 +440,17 @@ describe("The wrap-up prompt", () => {
         );
         expect(section(prompt({ logins: [] }), "The report")).toContain(select("empty"));
     });
+
+    it("Failed review body read: run once more, then a blocker that closes no quiet round", () => {
+        for (const options of [QUIET, { ...QUIET, ...HITL }]) {
+            const text = prompt(options);
+
+            expect(section(text, "The report")).toContain(
+                'If the command exits non-zero, even after printing some reviews, run it once more; if it fails again, the bodies are unread: treat it as a blocker, follow the section "If you are blocked", close no quiet round and run no transition.',
+            );
+            expect(section(text, "If you are blocked")).not.toBe("");
+        }
+    });
 });
 
 describe("An attempt runs one review round", () => {
