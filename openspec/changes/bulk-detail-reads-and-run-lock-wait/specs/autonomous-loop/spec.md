@@ -26,6 +26,15 @@ An iteration whose outcome is `advance`, `wait` or `not-evaluable` SHALL NOT sto
 - **WHEN** the loop's process receives an interrupt or a termination signal
 - **THEN** the loop releases its lock, writes the stop notice and exits with code 0
 
+### Requirement: Iteration log
+
+The loop SHALL append the report of every iteration, unless a stop ended its wait for the run lock, to a log in the state directory, with the iteration's start time, in the form `--json` selects. The log SHALL be the only place where a full iteration report is written. The log SHALL also hold the start line and the step start and end lines that the requirement "Step log lines" describes.
+
+#### Scenario: Iteration recorded
+
+- **WHEN** an iteration ends in `wait` because every slot kind is full
+- **THEN** the log gains that iteration's step start and end lines as each step runs, then that iteration's report, and the loop's standard output gains that iteration's step lines and summary line but not its report
+
 ### Requirement: Iteration summary line
 
 Every iteration SHALL record exactly one summary line, whatever its outcome, unless a stop ended its wait for the run lock, in the form `<time> <symbol> <what happened> · next <time>`. What happened SHALL be the launch, naming the stage and the task; or that slots are full, as the requirement "Full slots in the summary line" says; or that nothing was launched, naming the step that waited and its first reason; or that the iteration was not evaluable, naming the step and its first reason. The loop SHALL record nothing between iterations.
