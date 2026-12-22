@@ -2,12 +2,12 @@
 
 ## 1. Before any code
 
-- [ ] 1.1 Rebase on `main` and copy every MODIFIED block of this change again from the main specs as they then stand. If the launch can by then be dispatched to another host, check that the host that starts the session is the one that adds the label, and correct the design if not. Verify with `openspec validate add-by-autonomous-label --strict`, and `bun run test` and `bun run typecheck` passing before any code change.
+- [x] 1.1 Rebase on `main` and copy every MODIFIED block of this change again from the main specs as they then stand. If the launch can by then be dispatched to another host, check that the host that starts the session is the one that adds the label, and correct the design if not. Verify with `openspec validate add-by-autonomous-label --strict`, and `bun run test` and `bun run typecheck` passing before any code change.
 
 ## 2. The label
 
-- [ ] 2.1 Add `by-autonomous` to `plugins/autonomous/src/label-contract/contract.ts`: the constant, `UNGROUPED_LABELS`, `COLOURS` (`#7c3aed`) and `MEANINGS` (design D1). Verify with one test per scenario of the label-contract requirements "The by-autonomous label", "The by-autonomous label has no aliases and is bootstrapped" and the new scenarios of "One spelling per label" and "Colour of each label", in the contract, detection, configuration and bootstrap tests, and a test in `workspace/infer.test.ts` where the label is not a Beads signal. Existing expectations change only where they count or list every contract label.
-- [ ] 2.2 Leave `bug` and `by-autonomous` out of both judges' prompts through one shared helper (design D5). Verify with tests in `select/compare.test.ts` and `label-triage/step.test.ts` for the scenarios of "Triage and selection ignore by-autonomous" and "Labels left out", and with the existing tests on `bug` unchanged.
+- [x] 2.1 Add `by-autonomous` to `plugins/autonomous/src/label-contract/contract.ts`: the constant, `UNGROUPED_LABELS`, `COLOURS` (`#7c3aed`) and `MEANINGS` (design D1). Verify with one test per scenario of the label-contract requirements "The by-autonomous label", "The by-autonomous label has no aliases and is bootstrapped" and the new scenarios of "One spelling per label" and "Colour of each label", in the contract, detection, configuration and bootstrap tests, and a test in `workspace/infer.test.ts` where the label is not a Beads signal. Existing expectations change only where they count or list every contract label.
+- [x] 2.2 Leave `bug` and `by-autonomous` out of both judges' prompts through one shared helper (design D5). Verify with tests in `select/compare.test.ts` and `label-triage/step.test.ts` for the scenarios of "Triage and selection ignore by-autonomous" and "Labels left out", and with the existing tests on `bug` unchanged.
 - [ ] 2.3 Document the label in `plugins/autonomous/README.md`: the label contract (meaning, who sets it, never removed, no aliases, the inherited label of a Beads subtask), the colour table and the bootstrap's list. Verify with a read against the label-contract delta and `GLOSSARY.md`, and with `bun run lint:markdownlint` and `bun run lint:oxfmt`.
 
 ## 3. The launch

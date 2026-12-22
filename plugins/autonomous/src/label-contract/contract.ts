@@ -20,9 +20,18 @@ export const TAKEN_LABEL = "taken";
 export const TRIAGE_LABEL = "triage-me";
 export const NO_LOOP_LABEL = "no-loop";
 export const BUG_LABEL = "bug";
+const BY_AUTONOMOUS_LABEL = "by-autonomous";
 // The labels outside every group: never required, never missing, never in conflict,
 // and never given an alias.
-const UNGROUPED_LABELS = [TAKEN_LABEL, TRIAGE_LABEL, NO_LOOP_LABEL, BUG_LABEL] as const;
+const UNGROUPED_LABELS = [
+    TAKEN_LABEL,
+    TRIAGE_LABEL,
+    NO_LOOP_LABEL,
+    BUG_LABEL,
+    BY_AUTONOMOUS_LABEL,
+] as const;
+// The marks that neither judge's prompt shows: they say nothing about the task's work.
+const UNJUDGED_LABELS: readonly string[] = [BUG_LABEL, BY_AUTONOMOUS_LABEL];
 
 export type Scope = (typeof SCOPE_LABELS)[number];
 export type AutonomyLabel = (typeof AUTONOMY_LABELS)[number];
@@ -72,6 +81,7 @@ export const COLOURS: Record<ContractLabel, string> = {
     "triage-me": "#f2c94c",
     "no-loop": "#374151",
     bug: "#d73a4a",
+    "by-autonomous": "#7c3aed",
 };
 
 export const MEANINGS: Record<ContractLabel, string> = {
@@ -95,6 +105,8 @@ export const MEANINGS: Record<ContractLabel, string> = {
     "no-loop":
         "A person chose that only a named launch starts the task's stages; selection never chooses it while the label is on.",
     bug: "The pull request, or on Linear the task, belongs to a bug task; no stage, triage or selection rule reads it.",
+    "by-autonomous":
+        "The runner has launched at least one attempt of the task and never removes the label; no stage, triage or selection rule reads it.",
 };
 
 export function isContractLabel(name: string): name is ContractLabel {
@@ -103,6 +115,11 @@ export function isContractLabel(name: string): name is ContractLabel {
 
 export function isUngroupedLabel(name: string): name is UngroupedLabel {
     return (UNGROUPED_LABELS as readonly string[]).includes(name);
+}
+
+// The labels the prompts of the triage judgement and the selection comparison show.
+export function judgedLabels(taskLabels: readonly string[]): string[] {
+    return taskLabels.filter((label) => !UNJUDGED_LABELS.includes(label));
 }
 
 export function isScope(value: string): value is Scope {

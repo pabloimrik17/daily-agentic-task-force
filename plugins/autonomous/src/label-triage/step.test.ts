@@ -9,7 +9,7 @@ import type { RunArgs } from "../args.ts";
 import type { AutonomousConfig } from "../config.ts";
 import { type DecidedGroup, MEANINGS } from "../label-contract/contract.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
-import type { JudgementAnswer, JudgementRequest } from "./judgement.ts";
+import { buildPrompt, type JudgementAnswer, type JudgementRequest } from "./judgement.ts";
 import { labelTriageStep } from "./step.ts";
 import { type FakeSyncOptions, fakeBeadsSync } from "./sync-fixtures.ts";
 import { config, triageContext, fakeJudgement, task, trackers } from "./test-fixtures.ts";
@@ -938,6 +938,45 @@ describe("label triage: the bug label", () => {
         expect(asked(bug)).toEqual(asked(plain));
         expect(asked(bug)?.map(({ id }) => id)).toEqual(["label-triage:linear:DOT-1:autonomy"]);
         expect(bug.data).toEqual(plain.data);
+    });
+});
+
+// Spec label-contract, "Triage and selection ignore by-autonomous".
+describe("label triage: the by-autonomous label", () => {
+    const run = (labels: string[], judgement: ReturnType<typeof fakeJudgement>) =>
+        labelTriageStep.run(
+            triageContext({
+                trackers: trackers([], { linear: [task("linear", "DOT-1", labels)] }),
+                judgement,
+            }),
+        );
+
+    it("Triage of a task that carries by-autonomous: judges it as any task, shows the judge no by-autonomous and never proposes it", async () => {
+        const withoutMark = judgeAll();
+        const withMark = judgeAll();
+        const plain = await run(["personal"], withoutMark);
+        const marked = await run(["personal", "by-autonomous"], withMark);
+
+        expect(withMark.requests).toEqual(withoutMark.requests);
+        expect(withMark.requests).toHaveLength(1);
+        expect(buildPrompt(withMark.requests[0]!.tasks)).not.toContain("by-autonomous");
+        expect(marked.data.records.map((r) => [r.group, r.labels, r.status])).toEqual([
+            ["autonomy", ["AFK"], "proposed"],
+            ["stage", ["proposal"], "proposed"],
+        ]);
+        expect(marked.data).toEqual(plain.data);
+        expect(marked.reasons).toEqual(plain.reasons);
+    });
+
+    it("asks an unsure task that carries by-autonomous the same question as without it, none about by-autonomous", async () => {
+        const plain = await run(["personal"], judgeWith(UNSURE_HITL));
+        const marked = await run(["personal", "by-autonomous"], judgeWith(UNSURE_HITL));
+
+        const asked = (result: typeof marked) =>
+            result.questions?.map(({ id, options }) => ({ id, options }));
+        expect(asked(marked)).toEqual(asked(plain));
+        expect(asked(marked)?.map(({ id }) => id)).toEqual(["label-triage:linear:DOT-1:autonomy"]);
+        expect(marked.data).toEqual(plain.data);
     });
 });
 

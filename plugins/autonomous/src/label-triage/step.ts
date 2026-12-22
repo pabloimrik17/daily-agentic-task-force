@@ -10,11 +10,11 @@
 import { type TaskKey, taskKey } from "../attempts/record.ts";
 import type { AutonomousConfig, Source } from "../config.ts";
 import {
-    BUG_LABEL,
     DECIDED_GROUPS,
     type DecidedGroup,
     GROUPS,
     type Group,
+    judgedLabels,
     TRIAGE_LABEL,
 } from "../label-contract/contract.ts";
 import { type Detection, detect, isComplete } from "../label-contract/detect.ts";
@@ -442,8 +442,8 @@ async function readForJudgement(
             source: task.source,
             title: task.title,
             description,
-            // Hide the `bug` label; on Beads and GitHub the bug mark is the type, not a label.
-            labels: task.labels.filter((label) => label !== BUG_LABEL),
+            // Hides `bug` and `by-autonomous`; on Beads and GitHub the bug mark is the type, not a label.
+            labels: judgedLabels(task.labels),
             groups: candidates.get(detection) ?? [],
         });
     }

@@ -13,6 +13,7 @@ import {
     isUngroupedLabel,
     isValidDecision,
     isValidGroup,
+    judgedLabels,
     LABELS,
     MEANINGS,
     optionsFor,
@@ -26,7 +27,7 @@ function normalise(text: string): string {
 }
 
 describe("LABELS, GROUPS and COLOURS", () => {
-    it("lists exactly the seventeen contract labels", () => {
+    it("lists exactly the eighteen contract labels", () => {
         expect(LABELS).toEqual([
             "work",
             "personal",
@@ -45,6 +46,7 @@ describe("LABELS, GROUPS and COLOURS", () => {
             "triage-me",
             "no-loop",
             "bug",
+            "by-autonomous",
         ]);
     });
 
@@ -89,6 +91,7 @@ describe("LABELS, GROUPS and COLOURS", () => {
             "triage-me": "#f2c94c",
             "no-loop": "#374151",
             bug: "#d73a4a",
+            "by-autonomous": "#7c3aed",
         });
     });
 
@@ -188,6 +191,19 @@ describe("LABELS, GROUPS and COLOURS", () => {
         expect(MEANINGS.bug).toBeTruthy();
     });
 
+    it("keeps by-autonomous in the vocabulary, in no group, with its colour and a meaning", () => {
+        expect(LABELS).toContain("by-autonomous");
+        expect(isContractLabel("by-autonomous")).toBe(true);
+        expect(isUngroupedLabel("by-autonomous")).toBe(true);
+        for (const labels of Object.values(GROUPS)) {
+            expect(labels).not.toContain("by-autonomous");
+        }
+        expect(COLOURS["by-autonomous"]).toBe("#7c3aed");
+        expect(MEANINGS["by-autonomous"]).toContain(
+            "The runner has launched at least one attempt of the task",
+        );
+    });
+
     it("states that taken means someone is advancing the task now", () => {
         expect(MEANINGS.taken).toBe(
             "An agent or a person is advancing the task now; it is not selected until the label is removed.",
@@ -264,6 +280,12 @@ describe("isContractLabel", () => {
     it("Near-miss bug: accepts bug and rejects Bug", () => {
         expect(isContractLabel("bug")).toBe(true);
         expect(isContractLabel("Bug")).toBe(false);
+    });
+
+    it("Near-miss by-autonomous: By-Autonomous does not count as carrying the label", () => {
+        expect(isContractLabel("by-autonomous")).toBe(true);
+        expect(isContractLabel("By-Autonomous")).toBe(false);
+        expect(judgedLabels(["By-Autonomous", "by-autonomous"])).toEqual(["By-Autonomous"]);
     });
 });
 
