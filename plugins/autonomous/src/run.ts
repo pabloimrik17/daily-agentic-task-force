@@ -153,9 +153,9 @@ const STEPS: readonly Step[] = [
     reconcileStep,
     capacityStep,
     quotaGateStep,
-    labelTriageStep,
     selectStep,
     launchStep,
+    labelTriageStep,
 ];
 
 // Spec stage-sessions, "Supplied task": with --task, triage and selection are

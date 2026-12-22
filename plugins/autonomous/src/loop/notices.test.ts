@@ -200,6 +200,28 @@ describe("iterationNotices summary line", () => {
         );
     });
 
+    const unread = stopStep(LABEL_TRIAGE, "not-evaluable", ["beads: bd failed"]);
+
+    it("names the launch when the triage after it is not evaluable (triage after a launch)", () => {
+        const steps = [launched("proposal", "X-12"), unread];
+        expect(summary(report("not-evaluable", steps))).toBe(
+            "10:40 ▶ launched 📝 proposal beads:X-12 · next 10:50",
+        );
+    });
+
+    it.each([
+        ["advanced", triage([])],
+        ["was not evaluable", unread],
+    ])(
+        "names the select that waited when the triage after it %s (triage after nothing to launch)",
+        (_, after) => {
+            const steps = [stopStep("select", "wait", ["no candidate"]), after];
+            expect(summary(report("wait", steps))).toBe(
+                "10:40 ⏸ nothing to launch: select: no candidate · next 10:50",
+            );
+        },
+    );
+
     it("names the step that waited and its first reason (slots full)", () => {
         const steps = [
             reconciled([]),
@@ -444,6 +466,13 @@ describe("iterationNotices of newly marked tasks", () => {
         ]);
     });
 
+    it("names them when the triage follows a launch or a select that waits", () => {
+        const marked = triage([mark("beads", "X-13")]);
+        const line = ["  ⚠ triage-me +1: beads:X-13"];
+        expect(details(report("advance", [launched("proposal", "X-12"), marked]))).toEqual(line);
+        expect(details(report("wait", [selected([]), marked]))).toEqual(line);
+    });
+
     it("names five tasks and ends with an ellipsis when more were marked (many tasks newly marked)", () => {
         const marked = ["a", "b", "c", "d", "e", "f", "g", "h"].map((id) => mark("beads", id));
         expect(details(report("advance", [triage(marked)]))).toEqual([
@@ -479,7 +508,7 @@ describe("iterationNotices of newly marked tasks", () => {
     });
 
     it("records no detail line for an iteration that launches and tells nothing (nothing beyond the summary)", () => {
-        const steps = [reconciled([]), triage([]), launched("proposal", "X-12")];
+        const steps = [reconciled([]), launched("proposal", "X-12"), triage([])];
         expect(iterationNotices(report("advance", steps), [], TIMES)).toHaveLength(1);
     });
 

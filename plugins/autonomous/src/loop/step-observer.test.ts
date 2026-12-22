@@ -125,11 +125,13 @@ describe("observeSteps", () => {
             run: () => Promise.resolve(stepResult("label-triage")),
             render: () => "rendered",
             answer,
+            runsDespite: ["select", "launch"],
         };
         const [observed] = observeSteps([step], recorder([]), clock().now);
         expect(observed?.id).toBe("label-triage");
         expect(observed?.render(stepResult("label-triage"))).toBe("rendered");
         expect(observed).toHaveProperty("answer", answer);
+        expect(observed?.runsDespite).toEqual(["select", "launch"]);
     });
 
     it("ends with error and rethrows the original error of a step that throws", async () => {
