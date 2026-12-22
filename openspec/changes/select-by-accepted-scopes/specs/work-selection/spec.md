@@ -4,7 +4,7 @@
 
 ### Requirement: Scope not accepted on this machine
 
-A `personal` machine SHALL accept only `personal` tasks, and a `work` machine SHALL accept `work` and `personal` tasks. A task of a scope the machine does not accept SHALL be excluded as **scope not accepted on this machine**, after every other exclusion of the candidate list, so a task that another exclusion applies to is reported under that one. The exclusion SHALL apply in a run and in an iteration, and to a task supplied with `--task`. It SHALL NOT make a task stuck, and no machine setting or task state SHALL waive it.
+A `personal` machine SHALL accept only `personal` tasks; a `work` machine SHALL accept `work` and `personal` tasks. A task of a scope the machine does not accept SHALL be excluded as **scope not accepted on this machine** in a run, in an iteration and when supplied with `--task`, after every other exclusion of the candidate list, so another exclusion that applies is reported instead. The exclusion SHALL NOT make a task stuck, and no machine setting or task state SHALL waive it.
 
 #### Scenario: Work task on a personal machine
 
@@ -38,7 +38,7 @@ A `personal` machine SHALL accept only `personal` tasks, and a `work` machine SH
 
 ### Requirement: Scope tier before stage
 
-Among the candidates, the step SHALL consider first the candidates of the machine's first scope tier, before the most advanced stage is decided. On a `work` machine the first tier is the `work` candidates and the second is the `personal` candidates; a `personal` machine has one tier. The second tier SHALL be considered only when no candidate of the first tier can launch: when there is none, or when every one chosen failed its prerequisites. The candidates of a tier not considered SHALL be set aside as **lower scope tier**. No selection SHALL be marked as an exception because of its scope.
+The step SHALL consider the candidates of the machine's first scope tier before deciding the most advanced stage. A `work` machine has two tiers, `work` then `personal`; a `personal` machine has one. The second tier SHALL be considered only when no first-tier candidate can launch: there is none, or every one chosen failed its prerequisites. Candidates of a tier not considered SHALL be set aside as **lower scope tier**. No selection SHALL be marked as an exception for its scope.
 
 #### Scenario: Work grill before personal implementation
 
