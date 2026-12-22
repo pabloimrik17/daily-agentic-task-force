@@ -220,7 +220,7 @@ export function blockedSection(paths: Paths, blocked: Blocked): Section {
     const entryStep = `a logbook entry to \`${entry}\` that says the attempt is blocked and why, then run \`/autonomous:run --apply --log ${attempt}\`.`;
     const steps = [
         ...blocked.steps,
-        `Write the stage summary to \`${summary}\`: what blocks ${blocked.blocks}, what you found, and what a human must decide. ${writeRecommendation(recommendation, `a new attempt of \`${blocked.stage}\``)} Then run \`/autonomous:run --apply --persist ${attempt}\`, which posts both on the task. ${SETTLE_REFUSAL}`,
+        `Write the stage summary to \`${summary}\`: what blocks ${blocked.blocks}, what you found, and what a human must decide. ${writeRecommendation(recommendation, `a new attempt of \`${blocked.stage}\``)} Then run \`/autonomous:run --apply --persist ${attempt}\`, which posts both on the task. ${SETTLE_REFUSAL} ${OTHERWISE_FAILED}, run it once more. If it fails again, do not start this section over: name its error in the stage summary, and in the logbook entry if you write one, and go on to the next step.`,
         blocked.pullRequest === "always"
             ? `Write ${entryStep}`
             : `Only when this workspace's branch has a pull request, write ${entryStep}`,

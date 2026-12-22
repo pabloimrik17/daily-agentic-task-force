@@ -225,7 +225,7 @@ describe("blocked path with a pull request", () => {
     it("puts the stage's own steps first and always publishes the entry", () => {
         expect(lines.slice(2)).toEqual([
             "1. Commit and push what is done.",
-            '2. Write the stage summary to `/state/stage-summary.md`: what blocks the implementation, what you found, and what a human must decide. Beside it, write your recommendation for a new attempt of `implement` to `/state/recommendation.json`, as "Session recommendation" in the stage summary section says. Then run `/autonomous:run --apply --persist linear:DOT-121:implement:1`, which posts both on the task. If it refuses the recommendation, settle that first, as "Session recommendation" says.',
+            '2. Write the stage summary to `/state/stage-summary.md`: what blocks the implementation, what you found, and what a human must decide. Beside it, write your recommendation for a new attempt of `implement` to `/state/recommendation.json`, as "Session recommendation" in the stage summary section says. Then run `/autonomous:run --apply --persist linear:DOT-121:implement:1`, which posts both on the task. If it refuses the recommendation, settle that first, as "Session recommendation" says. If it exits non-zero for any other reason, run it once more. If it fails again, do not start this section over: name its error in the stage summary, and in the logbook entry if you write one, and go on to the next step.',
             "3. Write a logbook entry to `/state/logbook-entry.md` that says the attempt is blocked and why, then run `/autonomous:run --apply --log linear:DOT-121:implement:1`.",
             "4. Run no transition and write no result marker, then stop. The task stays in `implement`, and the attempt is kept once this session ends, so a human finds it with your explanation.",
         ]);
@@ -263,6 +263,29 @@ describe("the session recommendation in the shared sections", () => {
                     "If it refuses the recommendation, settle that first",
                     PERSIST_FAILED[autonomy],
                     "2. Run the transition.",
+                ]),
+            ).toBe(true);
+        },
+    );
+
+    it.each(["always", "maybe"] as const)(
+        "Another failure, blocked with a pull request %s: the step gives its own rule, which goes on and never starts the section over",
+        (pullRequest) => {
+            const { lines } = blockedSection(verifyPaths, {
+                stage: "verify",
+                when: "When you cannot finish the verification. Instead:",
+                steps: [],
+                blocks: "the verification",
+                pullRequest,
+            });
+            const step = lines.find((line) => line.includes("--persist")) ?? "";
+
+            expect(
+                inOrder(step, [
+                    "`/autonomous:run --apply --persist linear:DOT-121:verify:1`",
+                    "If it refuses the recommendation, settle that first",
+                    "If it exits non-zero for any other reason, run it once more",
+                    "If it fails again, do not start this section over: name its error in the stage summary, and in the logbook entry if you write one, and go on to the next step.",
                 ]),
             ).toBe(true);
         },
