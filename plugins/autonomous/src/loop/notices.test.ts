@@ -27,6 +27,8 @@ import {
     stuckNotices,
     updateFailedDetail,
     updateSkippedDetail,
+    waitingLogLine,
+    waitingNotice,
 } from "./notices.ts";
 import {
     attempt,
@@ -892,5 +894,63 @@ describe("inventory notices", () => {
         for (const line of lines) {
             expect(line).not.toMatch(/\p{Cc}/u);
         }
+    });
+});
+
+describe("waiting line", () => {
+    const formatTime = timeFormatter("es-ES", "Europe/Madrid");
+    const at = new Date("2026-12-12T15:07:00.412Z");
+    const wait = {
+        holder: "the loop",
+        since: new Date("2026-12-12T15:05:00.900Z"),
+        until: new Date("2026-12-12T15:11:00.000Z"),
+    };
+    const unnamed = { ...wait, holder: "another run (pid 1234)" };
+    const unowned = { ...wait, holder: "another run", since: null };
+
+    it("tells the holder, since when it holds the lock and when the wait runs out", () => {
+        expect(waitingNotice(formatTime(at), wait, formatTime)).toBe(
+            "16:07 ⋯ busy: run lock held by the loop since 16:05 · waiting until 16:11",
+        );
+    });
+
+    it("names a holder without a name by its process id", () => {
+        expect(waitingNotice("16:07", unnamed, formatTime)).toBe(
+            "16:07 ⋯ busy: run lock held by another run (pid 1234) since 16:05 · waiting until 16:11",
+        );
+    });
+
+    it("leaves out the time the lock was taken when it has no owner", () => {
+        expect(waitingNotice("16:07", unowned, formatTime)).toBe(
+            "16:07 ⋯ busy: run lock held by another run · waiting until 16:11",
+        );
+        expect(waitingLogLine(at, unowned, false)).toBe(
+            "2026-12-12T15:07:00Z ⋯ busy: run lock held by another run · waiting until 2026-12-12T15:11:00Z",
+        );
+        expect(JSON.parse(waitingLogLine(at, unowned, true))).toMatchObject({ since: null });
+    });
+
+    it("logs the same facts with the times in UTC, as text or JSON", () => {
+        expect(waitingLogLine(at, wait, false)).toBe(
+            "2026-12-12T15:07:00Z ⋯ busy: run lock held by the loop since 2026-12-12T15:05:00Z · waiting until 2026-12-12T15:11:00Z",
+        );
+        expect(waitingLogLine(at, wait, true)).toBe(
+            '{"at":"2026-12-12T15:07:00Z","event":"lock-wait","holder":"the loop","since":"2026-12-12T15:05:00Z","until":"2026-12-12T15:11:00Z"}',
+        );
+    });
+
+    it("holds no escape character or line break from the holder", () => {
+        const dirty = { ...wait, holder: "the\x1b loop\nof\x9b one" };
+        const lines = [
+            waitingNotice("16:07", dirty, formatTime),
+            waitingLogLine(at, dirty, false),
+            waitingLogLine(at, dirty, true),
+        ];
+        for (const line of lines) {
+            expect(line).not.toMatch(/\p{Cc}/u);
+        }
+        expect(JSON.parse(waitingLogLine(at, dirty, true))).toMatchObject({
+            holder: "the loop of one",
+        });
     });
 });

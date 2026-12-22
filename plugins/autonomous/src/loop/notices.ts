@@ -4,7 +4,7 @@
 // ▶ launch, ⏸ nothing to launch, ✖ not evaluable, ✔ finalised, ⚠ needs the person, ■ stopped,
 // ↻ an update check the person need not act on, ⏭ the tasks that carry no-loop, ⌂ the host
 // inventory and a host that is in it, ▷ the loop started, ⋯ a step of the running iteration
-// (design D4).
+// (design D4) or its wait for the run lock.
 
 import { parseAttemptId } from "../attempts/record.ts";
 import type { LaunchData } from "../attempts/launch.ts";
@@ -20,6 +20,7 @@ import type { CapacityData } from "../capacity/step.ts";
 import type { HostState } from "../hosts/inventory.ts";
 import { type StuckEntry, UNREAD_ONCE } from "./files.ts";
 import type { ObservedOutcome, StepFact } from "./step-observer.ts";
+import type { FormatTime } from "./time.ts";
 
 const MARKS_NAMED = 5;
 const DETAIL = "  ";
@@ -283,6 +284,18 @@ export function stepNotice(time: string, step: string, fact?: StepFact): string 
     return oneLine(`${time} ⋯ ${step}${told}`);
 }
 
+interface LockWait {
+    holder: string; // read from the lock file
+    since: Date | null; // null when the lock does not say when it was taken
+    until: Date; // when the wait runs out
+}
+
+export function waitingNotice(time: string, wait: LockWait, formatTime: FormatTime): string {
+    const { holder, since, until } = wait;
+    const held = since === null ? holder : `${holder} since ${formatTime(since)}`;
+    return oneLine(`${time} ⋯ busy: run lock held by ${held} · waiting until ${formatTime(until)}`);
+}
+
 // The log forms: ISO 8601 UTC to the second, as text or one JSON object per line.
 const utc = (at: Date) => at.toISOString().replace(/\.\d{3}Z$/, "Z");
 
@@ -290,6 +303,20 @@ export function startLogLine(at: Date, json: boolean): string {
     return json
         ? JSON.stringify({ at: utc(at), event: "loop-started" })
         : oneLine(`${utc(at)} ▷ loop started`);
+}
+
+export function waitingLogLine(at: Date, wait: LockWait, json: boolean): string {
+    if (json) {
+        const { holder, since, until } = wait;
+        return JSON.stringify({
+            at: utc(at),
+            event: "lock-wait",
+            holder: oneLine(holder),
+            since: since === null ? null : utc(since),
+            until: utc(until),
+        });
+    }
+    return waitingNotice(utc(at), wait, utc);
 }
 
 function inventoryHeader(hosts: readonly HostState[], runner: string | null): string {
