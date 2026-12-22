@@ -3829,6 +3829,36 @@ describe("main update check", () => {
             // The iteration's own wait, and nothing after it.
             expect(time.now().getTime() - NOW.getTime()).toBe(5 * MINUTE_MS);
         }, 30_000);
+
+        it.each([
+            ["the loop", []],
+            ["the task loop of linear:DOT-120", ["--task", "linear:DOT-120"]],
+        ])("holds the run lock for its own check as %s", async (holder, flags) => {
+            const { copy, claude } = await cached(async (home) => {
+                await writeCopy(home, "2.8.0");
+                return applyAnswers(home, "2.7.0", "2.8.0");
+            });
+            const stateDir = state();
+            const holders = new Set<string | undefined>();
+            const controller = new AbortController();
+            const { d } = checking(claude, copy, [named("reconcile", "advance", [])], {
+                env: { AUTONOMOUS_STATE: stateDir },
+                claude: (args) => {
+                    holders.add(holderOf(stateDir));
+                    return claude.exec(args);
+                },
+                wait: () => {
+                    controller.abort("received SIGTERM");
+                    return Promise.resolve();
+                },
+                stopSignal: () => controller.signal,
+            });
+
+            expect(await main(["--loop", "--apply", ...flags], d)).toBe(0);
+
+            expect(claude.calls).toContain(PLUGIN_UPDATE);
+            expect([...holders]).toEqual([holder]);
+        });
     });
 });
 

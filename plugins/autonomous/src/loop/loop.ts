@@ -8,7 +8,9 @@
 // written together at its end. The standard output repeats every notice and gets a step line for
 // every step of every iteration (change report-loop-activity, design D3, D6). With hosts listed,
 // the host inventory's lines follow the start line in a record of their own, and the update
-// check's lines in the iteration's record.
+// check's lines in the iteration's record. An iteration that has waited a minute for the run lock
+// records its waiting line then, in the notices, the output and the log; one whose wait a stop ends
+// records nothing else.
 
 import { acquireLoopLock } from "../attempts/lock.ts";
 import { exitCodeFor, type RunReport } from "../report.ts";
@@ -34,6 +36,7 @@ import {
     inventoryLogEntry,
     inventoryNotices,
     iterationNotices,
+    type LockWait,
     noLoopNotice,
     replacedReason,
     restartNotice,
@@ -46,6 +49,8 @@ import {
     stuckNotices,
     updateFailedDetail,
     updateSkippedDetail,
+    waitingLogLine,
+    waitingNotice,
 } from "./notices.ts";
 import type { Wait } from "./signals.ts";
 import type { StepObserver } from "./step-observer.ts";
@@ -59,7 +64,13 @@ export interface LoopIo {
     now: () => Date;
     wait: Wait;
     stopSignal: () => AbortSignal; // called once the loop lock is held
-    iterate: (observer: StepObserver) => Promise<RunReport>; // one pipeline run, with the run lock
+    // One pipeline run, with the run lock: `stop` ends its wait for the lock and nothing after it, and
+    // `onBusy` hears of a wait that lasts a minute. null when the stop ended the wait.
+    iterate: (
+        observer: StepObserver,
+        stop: AbortSignal,
+        onBusy: (wait: LockWait) => Promise<void>,
+    ) => Promise<RunReport | null>;
     render: (report: RunReport) => string; // the text report
     intervalMs: () => number;
     formatTime: FormatTime; // the user's locale and time zone
@@ -121,6 +132,12 @@ function stepObserver(io: LoopIo, memory: LoopMemory): StepObserver {
         ended: (step, outcome, ms) =>
             appendLog(io.state, stepEndedLogLine(io.now(), step, outcome, ms, io.json)),
     };
+}
+
+async function tellWaiting(io: LoopIo, wait: LockWait): Promise<void> {
+    const at = io.now();
+    await appendLog(io.state, waitingLogLine(at, wait, io.json));
+    await tell(io, [waitingNotice(io.formatTime(at), wait, io.formatTime)]);
 }
 
 function messageOf(error: unknown): string {
@@ -317,8 +334,18 @@ async function checkAndInventory(
 // Returns the wait that follows, and the stop reason (a task loop's end, or the stop before
 // removal), if any: the summary line's next time is read from the same wait, taken after the
 // update check. An iteration that ends a task loop runs no check, so no restart line follows it.
-async function iteration(io: LoopIo, stop: AbortSignal, memory: LoopMemory): Promise<Removal> {
-    const report = await io.iterate(stepObserver(io, memory));
+// null when a stop ended the wait for the run lock: the iteration never started.
+async function iteration(
+    io: LoopIo,
+    stop: AbortSignal,
+    memory: LoopMemory,
+): Promise<Removal | null> {
+    const report = await io.iterate(stepObserver(io, memory), stop, (wait) =>
+        tellWaiting(io, wait),
+    );
+    if (report === null) {
+        return null;
+    }
     memory.firstIteration = false;
     await appendLog(io.state, io.json ? JSON.stringify(report) : `${io.render(report)}\n`);
     const stuck = stuckNotices(report, await readStuck(io.state));
@@ -376,7 +403,8 @@ async function removal(
     return { reason: replacedReason(io.version, mark !== null), waitMs: interval };
 }
 
-// A stop request ends the wait at once; during an iteration it is seen when the iteration ends.
+// A stop request ends the wait at once, and an iteration's wait for the run lock too; once an
+// iteration has the lock, the stop is seen when it ends.
 // The wait ends early when the stop before removal falls within it, so no interval outlasts it.
 async function repeat(io: LoopIo, stop: AbortSignal): Promise<string> {
     const memory: LoopMemory = {
@@ -392,7 +420,7 @@ async function repeat(io: LoopIo, stop: AbortSignal): Promise<string> {
     await tell(io, await inventory(io, memory, null, stop));
     while (!stop.aborted) {
         const next = await iteration(io, stop, memory);
-        if (stop.aborted) {
+        if (next === null || stop.aborted) {
             break;
         }
         if (next.reason !== null) {

@@ -5,7 +5,7 @@ import type { LockWait } from "../loop/notices.ts";
 import type { Wait } from "../loop/signals.ts";
 import { acquireLock } from "./lock.ts";
 
-interface LockWaitOptions {
+export interface LockWaitOptions {
     limitMs: number;
     heldAs: string; // written into the lock once it is taken
     stop?: AbortSignal; // ends the wait at once
@@ -14,7 +14,7 @@ interface LockWaitOptions {
 
 // `waited` is false when the first try took the lock. `stopped` tells a wait that its stop signal
 // ended from a refusal.
-export type WaitedLock =
+type WaitedLock =
     | { ok: true; release: () => Promise<void>; waited: boolean }
     | { ok: false; error: string; stopped: boolean };
 

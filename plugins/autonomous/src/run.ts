@@ -19,7 +19,7 @@ import {
 } from "./attempts/discard.ts";
 import { launchStep } from "./attempts/launch.ts";
 import { acquireLock } from "./attempts/lock.ts";
-import { lockWhenFree, type WaitedLock } from "./attempts/lock-wait.ts";
+import { lockWhenFree, type LockWaitOptions } from "./attempts/lock-wait.ts";
 import { reconcileStep } from "./attempts/reconcile.ts";
 import type { AttemptId, TaskRef } from "./attempts/record.ts";
 import { resolveStateDir } from "./attempts/state.ts";
@@ -297,7 +297,12 @@ function dispatchLoop(args: RunArgs, steps: readonly Step[], deps: MainDeps): Pr
     return runPipeline(args, steps, deps);
 }
 
-type Acquired = { ok: true; release: () => Promise<void> } | { ok: false; error: string };
+interface Refusal {
+    error: string;
+    stopped?: boolean; // a stop ended the wait, so nothing refused the lock
+}
+
+type Acquired = { ok: true; release: () => Promise<void> } | ({ ok: false } & Refusal);
 
 // How a caller takes the run lock: whether it waits for it, and the name it holds it under.
 type Acquire = (state: string) => Promise<Acquired>;
@@ -313,21 +318,23 @@ const atOnce =
     (state) =>
         acquireLock(state, undefined, undefined, heldAs);
 
+type RunLockWait = Omit<LockWaitOptions, "limitMs"> & { limitMs?: number };
+
 const waiting =
-    (deps: MainDeps, heldAs: string, limitMs = RUN_LOCK_WAIT_MS) =>
-    (state: string): Promise<WaitedLock> =>
-        lockWhenFree(state, deps, { limitMs, heldAs });
+    (deps: MainDeps, options: RunLockWait): Acquire =>
+    (state) =>
+        lockWhenFree(state, deps, { limitMs: RUN_LOCK_WAIT_MS, ...options });
 
 // Design D12: one run at a time reads or writes attempts.
 async function withLock<T>(
     state: string,
     acquire: Acquire,
     held: () => Promise<T>,
-    refused: (error: string) => T | Promise<T>,
+    refused: (refusal: Refusal) => T | Promise<T>,
 ): Promise<T> {
     const lock = await acquire(state);
     if (!lock.ok) {
-        return refused(lock.error);
+        return refused(lock);
     }
     try {
         return await held();
@@ -371,7 +378,7 @@ async function updateCheck(
     if (!options.apply || locked) {
         return check();
     }
-    return withLock(state, within.acquire, check, async (error) =>
+    return withLock(state, within.acquire, check, async ({ error }) =>
         withRootHolds(await refused(error), state, options),
     );
 }
@@ -403,7 +410,7 @@ function claudeBefore(deps: MainDeps, deadline: number): Exec {
 function deadlineBounds(deps: MainDeps): CheckBounds {
     const deadline = deps.now().getTime() + UPDATE_CHECK_DEADLINE_MS;
     return {
-        acquire: waiting(deps, UPDATE_CHECK, UPDATE_CHECK_LOCK_WAIT_MS),
+        acquire: waiting(deps, { heldAs: UPDATE_CHECK, limitMs: UPDATE_CHECK_LOCK_WAIT_MS }),
         claude: claudeBefore(deps, deadline),
         timeToInstall: () => deadline - deps.now().getTime() >= INSTALL_MIN_MS,
     };
@@ -441,30 +448,39 @@ async function runHostStatusMode(deps: MainDeps): Promise<number> {
 
 // Design D3: the start check runs in the pipeline mode only, in the run's lock section.
 async function runPipeline(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
-    const report = await pipelineReport(args, steps, deps, BY_HAND, true);
+    const { held, refused } = pipeline(args, steps, deps, true);
+    const report = await withLock(
+        resolveStateDir(deps.env),
+        waiting(deps, { heldAs: BY_HAND }),
+        held,
+        ({ error }) => refused(error),
+    );
     deps.stdout(args.json ? renderJson(report) : renderText(report, steps));
     return exitCodeFor(report.outcome);
+}
+
+// One run from now on: its report once it holds the run lock, and its report when it was refused.
+interface Pipeline {
+    held: () => Promise<RunReport>;
+    refused: (error: string) => RunReport;
 }
 
 // The steps run on the copy that runs whatever the check found; a failed check changes nothing.
 // Their present is the time the lock was taken, and the report's start is the run's (spec
 // stage-sessions, "The clock of a run that waited").
-async function pipelineReport(
+function pipeline(
     args: RunArgs,
     steps: readonly Step[],
     deps: MainDeps,
-    heldAs: string,
     checked = false,
-): Promise<RunReport> {
+): Pipeline {
     const startedAt = deps.now();
     const load = loadConfig(deps.env);
     const defaulted = load.ok ? load.defaulted : [];
     const state = resolveStateDir(deps.env);
     const uncheckedUpdate = checked ? { update: null } : {};
-    return withLock(
-        state,
-        waiting(deps, heldAs),
-        async () => {
+    return {
+        held: async () => {
             const lockedAt = deps.now();
             const check = checked
                 ? await updateCheck(deps, { apply: args.apply, accept: [] }, true)
@@ -476,7 +492,7 @@ async function pipelineReport(
             const report = buildReport(startedAt, run, args, defaulted);
             return check === null ? report : { ...report, update: runUpdate(check) };
         },
-        (error) => {
+        refused: (error) => {
             const none = { results: [], questions: [], outcome: "not-evaluable" as const };
             return {
                 ...buildReport(startedAt, none, args, defaulted),
@@ -484,6 +500,21 @@ async function pipelineReport(
                 ...uncheckedUpdate,
             };
         },
+    };
+}
+
+// null when a stop ended the wait for the run lock (spec autonomous-loop, "A stop during the wait
+// for the run lock"); the stop reaches nothing after it.
+function iterationReport(
+    { held, refused }: Pipeline,
+    deps: MainDeps,
+    wait: RunLockWait,
+): Promise<RunReport | null> {
+    return withLock<RunReport | null>(
+        resolveStateDir(deps.env),
+        waiting(deps, wait),
+        held,
+        ({ error, stopped }) => (stopped === true ? null : refused(error)),
     );
 }
 
@@ -493,7 +524,7 @@ function loopUpdateCheck(deps: MainDeps, heldAs: string): Promise<LoopUpdate> {
         resolveStateDir(deps.env),
         atOnce(heldAs),
         async () => ({ ran: true, check: await updateCheck(deps, APPLY_CHECK, true) }),
-        (reason) => ({ ran: false, reason }),
+        ({ error }) => ({ ran: false, reason: error }),
     );
 }
 
@@ -524,8 +555,12 @@ async function runLoopMode(args: RunArgs, steps: readonly Step[], deps: MainDeps
         now: deps.now,
         wait: deps.wait,
         stopSignal: deps.stopSignal,
-        iterate: (observer) =>
-            pipelineReport(iterationArgs, observeSteps(steps, observer, deps.now), deps, heldAs),
+        iterate: (observer, stop, onBusy) =>
+            iterationReport(
+                pipeline(iterationArgs, observeSteps(steps, observer, deps.now), deps),
+                deps,
+                { heldAs, stop, onBusy },
+            ),
         render: (report) => renderText(report, steps),
         intervalMs: () => intervalMs(args, loadConfig(deps.env)),
         formatTime: timeFormatter(localeFromEnv(deps.env)),
@@ -1030,7 +1065,7 @@ async function runDiscard(args: RunArgs, deps: MainDeps): Promise<number> {
     };
     return withLock(
         state,
-        waiting(deps, "a discard"),
+        waiting(deps, { heldAs: "a discard" }),
         async () => {
             const discardDeps = {
                 state,
@@ -1042,7 +1077,7 @@ async function runDiscard(args: RunArgs, deps: MainDeps): Promise<number> {
             };
             return print(await discardAttempt(args, discardDeps, startedAt));
         },
-        (error) => print(lockedDiscard(error, startedAt)),
+        ({ error }) => print(lockedDiscard(error, startedAt)),
     );
 }
 
