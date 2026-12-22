@@ -245,6 +245,15 @@ describe("Low weekly quota withholds Codex", () => {
         });
     });
 
+    it("a share under the minimum in its tenth decimal is withheld", async () => {
+        const window = { ...weekly(80), remaining: 19.9999999999 };
+        const account = { ...codexAccount("Pro", null), resources: { weekly: window } };
+
+        const { found } = await detect(everything({ openusage: limits({ codex: account }) }));
+
+        expect(found.codex.offered).toBe(false);
+    });
+
     // The window is nearly used up (5% left), so Codex is withheld whenever a share can be computed.
     // A window that gives none is not a low one: Codex is offered.
     describe("a weekly window with a field missing", () => {

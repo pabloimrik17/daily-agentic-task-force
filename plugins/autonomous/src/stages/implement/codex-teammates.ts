@@ -74,7 +74,8 @@ function weeklyShareLeft({ resources }: OpenUsageProvider): number | undefined {
     return left === undefined ? undefined : (100 * left) / limit;
 }
 
-const SHARE_EPSILON = 1e-9;
+// Just above the largest rounding error of a computed share (bounded by about 7.4e-14).
+const SHARE_EPSILON = 1e-13;
 
 // A named plan that is not paid is `free` or `unknown` (D5).
 const hasPlan = ({ plan }: OpenUsageProvider) => plan !== undefined && plan.trim() !== "";
