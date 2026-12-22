@@ -27,8 +27,9 @@ function parseOutput(stdout: string): ReadResult {
 
 // OpenUsage 0.8 prints what its app last fetched and never refreshes, so `--force` is never
 // passed: 0.8 ignores it. No non-zero exit carries an account error (design D2): exit 2 is a
-// bad argument or no Claude account, and exit 4 is nothing fetched yet, whose document lists no
-// Claude account. So the output of a non-zero exit is not read, and the CLI failure is the reason.
+// bad argument or no account of the requested provider, and exit 4 is nothing fetched yet, whose
+// document lists no account of that provider. So the output of a non-zero exit is not read, and
+// the CLI failure is the reason.
 export async function readOpenUsage(
     exec: OpenUsageExec,
     provider: string = "claude",
