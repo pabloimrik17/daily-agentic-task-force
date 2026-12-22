@@ -145,6 +145,7 @@ Added by the implementation:
 - A17. The refusals of the loop, logbook and publication locks carry the holder too, because they share the lock's code (D4). Their texts and files do not change.
 - A18. Closed tasks are judged in the second pass, because finishing a merge by hand can write (D3).
 - A19. The waited time in the launch's reason leaves out a part that is zero: `5 min`, `40 s` (D9).
+- A20. The verification added the requirements "Iteration log" and "The command relays only notices" to the change's delta, because a stopped wait logs no report and the waiting line is relayed, which their text in the main spec did not allow; no behaviour changes.
 
 ## Risks / Trade-offs
 
