@@ -173,6 +173,15 @@ describe("The report of a wrap-up round", () => {
             },
         ]);
     });
+
+    it("Pullfrog's severity mark: a thread whose first line marks P1 is a CRITICAL finding", () => {
+        const marked = thread([comment("pullfrog", FIRST_LINES.pullfrogP1)]);
+        const result = report({ threads: [marked] });
+
+        expect(result.findings.map(({ reporters, severity }) => ({ reporters, severity }))).toEqual(
+            [{ reporters: ["pullfrog"], severity: "CRITICAL" }],
+        );
+    });
 });
 
 describe("Resolved threads in the report of a wrap-up", () => {
