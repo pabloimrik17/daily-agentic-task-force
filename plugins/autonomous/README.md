@@ -133,7 +133,8 @@ records why a task for after the merge stays an ordinary checkbox.
   keychain, or `LINEAR_API_KEY`). No official Linear CLI exists.
 - [`chezmoi`](https://www.chezmoi.io) on `PATH`. The `select` step reads the
   machine scope from `chezmoi data`, and so does `launch` for a task supplied
-  with `--task`; without it, that step or that `launch` is `not-evaluable`.
+  with `--task` that its candidate checks admit; without it, that step or that
+  `launch` is `not-evaluable`.
 - [`claude`](https://claude.com/product/claude-code) 2.1.283 or later, for
   `-p`, `--model`, `--effort`, `--output-format json`, `--json-schema`,
   `--safe-mode`, `--tools`, `--strict-mcp-config` and
@@ -6043,11 +6044,12 @@ selected, and that carries `no-loop` when `launch` reads it again, waits,
 naming no-loop.
 
 `launch` also reads the machine scope from `chezmoi data` for a supplied task,
-as `select` does. A task whose scope the machine does not accept waits as
-excluded: `scope not accepted on this machine`, unless its repository cannot be
-inferred or fails the stage's repository prerequisites, which is reported
-instead. When `chezmoi data` cannot be read the launch is `not-evaluable`, with
-the chezmoi reason.
+once the candidate checks admit it: an excluded task, one merged by hand
+included, does not need the scope. A task whose scope the machine does not
+accept waits as excluded: `scope not accepted on this machine`, unless its
+repository cannot be inferred or fails the stage's repository prerequisites,
+which is reported instead. When `chezmoi data` cannot be read the launch of an
+admitted task is `not-evaluable`, with the chezmoi reason.
 
 To validate the cycle end to end, launch the test stage, then run the same
 command again once the session has finished writing the marker; the second run

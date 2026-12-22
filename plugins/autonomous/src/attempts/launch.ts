@@ -402,10 +402,6 @@ async function readUnit(
     if (retained !== null) {
         return retained;
     }
-    const machineScope = await unitScope(ctx, unit);
-    if (!machineScope.ok) {
-        return machineScope;
-    }
     const waits = stageWaits(ctx, config, task, records.value);
     const checked = await selectCandidates([task], {
         config,
@@ -420,13 +416,17 @@ async function readUnit(
         return broken(`${unit.source}: ${checked.error}`);
     }
     const admission = admitted(ctx, unit, checked.value, data);
-    return admission.ok
+    if (!admission.ok) {
+        return admission;
+    }
+    const machineScope = await unitScope(ctx, unit);
+    return machineScope.ok
         ? pass({ ...admission.value, records: records.value, machineScope: machineScope.value })
-        : admission;
+        : machineScope;
 }
 
-// Read before the candidate checks, so an unreadable scope is not-evaluable for any supplied task;
-// `preconditions` judges it. A selected task reuses the scope select read.
+// Read once the candidate checks admit the task, so an excluded one, merged by hand included, never
+// needs it; `preconditions` judges it. A selected task reuses the scope select read.
 async function unitScope(ctx: RunContext, unit: Unit): Promise<Gate<Scope>> {
     const select = ctx.results.find((r) => r.step === "select")?.data as SelectData | undefined;
     const known = unit.input === "selected" ? (select?.machineScope ?? null) : null;
