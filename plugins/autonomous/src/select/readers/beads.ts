@@ -4,7 +4,7 @@ import { listedStatuses, task as beadsTask } from "../../label-triage/trackers/b
 import { runJson } from "../../label-triage/trackers/cli-json.ts";
 import { leftToFinish, MERGE_LABEL } from "../../merge/finish.ts";
 import { array, number, object, optional, string, stringArray } from "../../validate.ts";
-import type { WorkReader, WorkTask } from "../types.ts";
+import { oneByOne, type WorkReader, type WorkTask } from "../types.ts";
 
 function parseListing(value: unknown) {
     return array(value, "$").map((item, index) => {
@@ -110,35 +110,37 @@ export function beadsWorkReader(exec: Exec, config: BeadsConfig): WorkReader {
         },
         // Closed children are not in the listing, so every status is listed; the open children
         // come from the same response, so a child reopened since the listing is not missed.
-        detail(task) {
-            return runJson(
-                exec,
-                `bd list --parent ${task.id} --all --json`,
-                [
-                    "-C",
-                    config.directory,
-                    "list",
-                    "--json",
-                    "--limit",
-                    "0",
-                    "--all",
-                    "--parent",
-                    task.id,
-                ],
-                (value) => {
-                    const all = array(value, "$").map((item, index) =>
-                        beadsTask(object(item, `$[${index}]`), `$[${index}]`),
-                    );
-                    return {
-                        ...task,
-                        children: all
-                            .filter((child) => child.status !== "closed")
-                            .map((child) => child.id),
-                        childCount: all.length,
-                        url: task.url ?? null,
-                        parent: task.parent ?? null,
-                    };
-                },
+        details(tasks) {
+            return oneByOne(tasks, (task) =>
+                runJson(
+                    exec,
+                    `bd list --parent ${task.id} --all --json`,
+                    [
+                        "-C",
+                        config.directory,
+                        "list",
+                        "--json",
+                        "--limit",
+                        "0",
+                        "--all",
+                        "--parent",
+                        task.id,
+                    ],
+                    (value) => {
+                        const all = array(value, "$").map((item, index) =>
+                            beadsTask(object(item, `$[${index}]`), `$[${index}]`),
+                        );
+                        return {
+                            ...task,
+                            children: all
+                                .filter((child) => child.status !== "closed")
+                                .map((child) => child.id),
+                            childCount: all.length,
+                            url: task.url ?? null,
+                            parent: task.parent ?? null,
+                        };
+                    },
+                ),
             );
         },
     };

@@ -139,8 +139,10 @@ async function readTasks(readers: WorkReader[]): Promise<
         tasks.push(...listed.value);
     }
     const bySource = new Map(readers.map((reader) => [reader.source, reader]));
-    const detail = async (task: WorkTask) =>
-        inSource(task.source, await bySource.get(task.source)!.detail(task));
+    const detail = async (task: WorkTask): Promise<TrackerResult<WorkTask>> => {
+        const read = inSource(task.source, await bySource.get(task.source)!.details([task]));
+        return read.ok ? { ok: true, value: read.value[0]! } : read;
+    };
     return { ok: true, value: { tasks, detail } };
 }
 

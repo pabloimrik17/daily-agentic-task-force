@@ -407,7 +407,10 @@ async function readUnit(
     const checked = await selectCandidates([task], {
         config,
         labelledThisRun: labelledThisRun(ctx.results),
-        detail: (listed) => reader.detail(listed),
+        detail: async (listed) => {
+            const read = await reader.details([listed]);
+            return read.ok ? { ok: true, value: read.value[0]! } : read;
+        },
         stage: ctx.args.stage,
         named: ctx.args.task !== undefined,
         ...slots(ctx),

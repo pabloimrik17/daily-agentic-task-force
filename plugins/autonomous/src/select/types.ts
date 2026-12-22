@@ -29,7 +29,23 @@ export interface WorkTask extends TrackerTask {
 export interface WorkReader {
     source: Source;
     list(): Promise<TrackerResult<WorkTask[]>>; // open tasks, as label-triage defines them per source
-    detail(task: WorkTask): Promise<TrackerResult<WorkTask>>; // fills description and children when the listing lacks them
+    // The tasks in the order given, or one error; fills description and children when the listing
+    // lacks them. An empty list makes no call.
+    details(tasks: readonly WorkTask[]): Promise<TrackerResult<WorkTask[]>>;
+}
+
+// Details one task after another; the first failure ends the read.
+export async function oneByOne(
+    tasks: readonly WorkTask[],
+    read: (task: WorkTask) => Promise<TrackerResult<WorkTask>>,
+): Promise<TrackerResult<WorkTask[]>> {
+    const detailed: WorkTask[] = [];
+    for (const task of tasks) {
+        const result = await read(task);
+        if (!result.ok) return result;
+        detailed.push(result.value);
+    }
+    return { ok: true, value: detailed };
 }
 
 export type WorkReaderFactory = (config: AutonomousConfig) => WorkReader[]; // one per enabled source
@@ -62,7 +78,7 @@ type Autonomy = AutonomyLabel;
 
 // A task every check permitted, with what the comparison needs about it.
 export interface Candidate {
-    task: WorkTask; // after detail(): description and children filled
+    task: WorkTask; // after details(): description and children filled
     scope: Scope;
     autonomy: Autonomy | null; // null for a task in grill-me without one
     stage: StageName;

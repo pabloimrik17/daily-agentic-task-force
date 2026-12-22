@@ -78,7 +78,11 @@ async function githubIssue(output: unknown, listed: Record<string, unknown> = {}
     const reader = githubWorkReader(exec, { enabled: true, repos: ["owner/repo"] });
     const result = await reader.list();
     if (!result.ok) throw new Error(result.error);
-    return { exec, tasks: result.value, detail: (task: WorkTask) => reader.detail(task) };
+    const detail = async (task: WorkTask) => {
+        const read = await reader.details([task]);
+        return read.ok ? { ...read, value: read.value[0]! } : read;
+    };
+    return { exec, tasks: result.value, detail };
 }
 
 function triageResult(records: TriageRecord[]): StepResult<LabelTriageData> {

@@ -4,8 +4,15 @@ import blocked from "./fixtures/beads-blocked.json";
 import closedChildren from "./fixtures/beads-children-all.json";
 import listing from "./fixtures/beads-list.json";
 import { beadsWorkReader } from "./beads.ts";
+import type { WorkReader, WorkTask } from "../types.ts";
 
 const config = { enabled: true, directory: "/demo/.beads" };
+
+async function readOne(work: WorkReader, task: WorkTask) {
+    const read = await work.details([task]);
+    return read.ok ? { ...read, value: read.value[0]! } : read;
+}
+
 function reader() {
     const exec = vi
         .fn<Exec>()
@@ -143,7 +150,7 @@ describe("beadsWorkReader", () => {
         if (!listed.ok) throw new Error(listed.error);
         const task = listed.value[1]!;
         expect([task.url, task.parent]).toEqual([null, { id: "demo-a", url: null }]);
-        expect(await work.detail(task)).toEqual({ ok: true, value: { ...task, childCount: 0 } });
+        expect(await readOne(work, task)).toEqual({ ok: true, value: { ...task, childCount: 0 } });
     });
     it("sets a null url and a null parent for a task without a parent", async () => {
         const { exec, work } = reader();
@@ -151,7 +158,7 @@ describe("beadsWorkReader", () => {
         if (!listed.ok) throw new Error(listed.error);
         const task = listed.value[0]!;
         exec.mockResolvedValueOnce({ ok: true, stdout: "[]" });
-        expect(await work.detail(task)).toEqual({
+        expect(await readOne(work, task)).toEqual({
             ok: true,
             value: { ...task, url: null, parent: null, children: [], childCount: 0 },
         });
@@ -169,7 +176,7 @@ describe("beadsWorkReader", () => {
             ok: true,
             stdout: JSON.stringify([...open, ...closedChildren]),
         });
-        const result = await work.detail(listed.value[0]!);
+        const result = await readOne(work, listed.value[0]!);
         expect(result.ok && [result.value.children, result.value.childCount]).toEqual([
             ["demo-c", "demo-d"],
             4,
@@ -197,7 +204,7 @@ describe("beadsWorkReader", () => {
             ok: true,
             stdout: JSON.stringify([{ ...first, status: "open" }, ...rest]),
         });
-        const result = await work.detail(listed.value[1]!);
+        const result = await readOne(work, listed.value[1]!);
         expect(result.ok && [result.value.children, result.value.childCount]).toEqual([
             [first!.id],
             closedChildren.length,
@@ -208,7 +215,7 @@ describe("beadsWorkReader", () => {
         const listed = await work.list();
         if (!listed.ok) throw new Error(listed.error);
         exec.mockResolvedValueOnce({ ok: true, stdout: "[]" });
-        const result = await work.detail(listed.value[1]!);
+        const result = await readOne(work, listed.value[1]!);
         expect(result.ok && result.value.childCount).toBe(0);
     });
     it("names bd list when the children listing fails", async () => {
@@ -216,7 +223,7 @@ describe("beadsWorkReader", () => {
         const listed = await work.list();
         if (!listed.ok) throw new Error(listed.error);
         exec.mockResolvedValueOnce({ ok: false, error: "bd failed" });
-        expect(await work.detail(listed.value[0]!)).toEqual({
+        expect(await readOne(work, listed.value[0]!)).toEqual({
             ok: false,
             error: "bd list --parent demo-a --all --json: bd failed",
         });
@@ -254,7 +261,7 @@ describe("beadsWorkReader", () => {
         const work = beadsWorkReader(exec, config);
         const listed = await work.list();
         if (!listed.ok) throw new Error(listed.error);
-        const result = await work.detail(listed.value[0]!);
+        const result = await readOne(work, listed.value[0]!);
         expect(result.ok && result.value.bug).toBe(true);
     });
     it("names bd blocked when that command fails", async () => {

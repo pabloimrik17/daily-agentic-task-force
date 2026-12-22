@@ -11,7 +11,7 @@ import {
 import type { TrackerResult, TrackerTask } from "../../label-triage/trackers/tracker.ts";
 import { leftToFinish, MERGE_LABEL } from "../../merge/finish.ts";
 import { array, type Json, number, object, ParseError, string } from "../../validate.ts";
-import type { TaskLink, WorkReader, WorkTask } from "../types.ts";
+import { oneByOne, type TaskLink, type WorkReader, type WorkTask } from "../types.ts";
 
 const READER_FIELDS = `${LIST_FIELDS},blockedBy,blocking`;
 
@@ -187,14 +187,16 @@ export function githubWorkReader(exec: Exec, config: GithubConfig): WorkReader {
             tasks.push(...closed.value.filter(leftToFinish).map(unfinishedTask));
             return { ok: true, value: tasks };
         },
-        detail(task) {
-            const { repository, number: issue } = splitId(task.id);
-            return runJson(
-                exec,
-                `gh issue view ${issue} --repo ${repository} --json ${FIELDS}`,
-                ["issue", "view", issue, "--repo", repository, "--json", FIELDS],
-                (value) => parseDetail(value, task, repository, issue),
-            );
+        details(tasks) {
+            return oneByOne(tasks, (task) => {
+                const { repository, number: issue } = splitId(task.id);
+                return runJson(
+                    exec,
+                    `gh issue view ${issue} --repo ${repository} --json ${FIELDS}`,
+                    ["issue", "view", issue, "--repo", repository, "--json", FIELDS],
+                    (value) => parseDetail(value, task, repository, issue),
+                );
+            });
         },
     };
 }

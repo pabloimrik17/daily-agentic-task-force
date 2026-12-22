@@ -4,6 +4,12 @@ import listing from "./fixtures/linear-query.json";
 import subtask from "./fixtures/linear-view-subtask.json";
 import detail from "./fixtures/linear-view.json";
 import { linearWorkReader } from "./linear.ts";
+import type { WorkReader, WorkTask } from "../types.ts";
+
+async function readOne(work: WorkReader, task: WorkTask) {
+    const read = await work.details([task]);
+    return read.ok ? { ...read, value: read.value[0]! } : read;
+}
 
 function reader() {
     const exec = vi
@@ -39,7 +45,7 @@ async function detailOf(view: unknown) {
     const work = readerWith(listing, view);
     const listed = await work.list();
     if (!listed.ok) throw new Error(listed.error);
-    return work.detail(listed.value[2]!);
+    return readOne(work, listed.value[2]!);
 }
 
 describe("linearWorkReader", () => {
@@ -71,7 +77,7 @@ describe("linearWorkReader", () => {
         const { exec, work } = reader();
         const listed = await work.list();
         if (!listed.ok) throw new Error(listed.error);
-        const result = await work.detail(listed.value[2]!);
+        const result = await readOne(work, listed.value[2]!);
         expect(result.ok && result.value.children).toEqual(["DEMO-108", "DEMO-999"]);
         expect(result.ok && result.value.description).toBe(detail.description);
         expect(exec.mock.calls[1]).toEqual([
@@ -103,7 +109,10 @@ describe("linearWorkReader", () => {
         );
         const listed = await work.list();
         if (!listed.ok) throw new Error(listed.error);
-        const result = await work.detail(listed.value.find((task) => task.id === "DEMO-82")!);
+        const result = await readOne(
+            work,
+            listed.value.find((task) => task.id === "DEMO-82")!,
+        );
         expect(result.ok && [result.value.children, result.value.childCount]).toEqual([[], 3]);
     });
     it("reads a child whose state name changed since the listing as open", async () => {
@@ -139,7 +148,7 @@ describe("linearWorkReader", () => {
             [null, null],
             [null, null],
         ]);
-        const result = await work.detail(listed.value[2]!);
+        const result = await readOne(work, listed.value[2]!);
         expect(result.ok && result.value.project).toBe("Dotfiles");
         expect(result.ok && result.value.repository).toBeNull();
     });
@@ -231,7 +240,7 @@ describe("linearWorkReader", () => {
         const work = readerWith(labelled);
         const listed = await work.list();
         if (!listed.ok) throw new Error(listed.error);
-        const result = await work.detail(listed.value[2]!);
+        const result = await readOne(work, listed.value[2]!);
         expect(result.ok && result.value.bug).toBe(true);
     });
     it("names linear auth login for an unauthenticated CLI", async () => {
@@ -239,7 +248,7 @@ describe("linearWorkReader", () => {
         const listed = await work.list();
         if (!listed.ok) throw new Error(listed.error);
         exec.mockReset().mockResolvedValue({ ok: false, error: "No API key configured" });
-        expect(await work.detail(listed.value[0]!)).toEqual({
+        expect(await readOne(work, listed.value[0]!)).toEqual({
             ok: false,
             error: "linear issue view DEMO-108: Linear CLI is not authenticated, run `linear auth login`",
         });

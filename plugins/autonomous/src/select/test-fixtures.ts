@@ -103,7 +103,7 @@ export function candidate(overrides: Partial<Candidate> = {}): Candidate {
 }
 
 interface ReaderOptions {
-    details?: Record<string, Partial<WorkTask>>; // what detail fills in, by task id
+    details?: Record<string, Partial<WorkTask>>; // what details fills in, by task id
     detailErrors?: Record<string, string>;
 }
 
@@ -125,12 +125,17 @@ export function fakeReader(
                     : { ok: true, value: tasks },
             );
         },
-        detail: (listed) => {
-            calls.push(`${source}:detail:${listed.id}`);
-            const error = options.detailErrors?.[listed.id];
+        details: (listed) => {
+            calls.push(`${source}:detail:${listed.map((task) => task.id).join(",")}`);
+            const error = listed
+                .map((task) => options.detailErrors?.[task.id])
+                .find((found) => found !== undefined);
             return Promise.resolve(
                 error === undefined
-                    ? { ok: true, value: { ...listed, ...options.details?.[listed.id] } }
+                    ? {
+                          ok: true,
+                          value: listed.map((task) => ({ ...task, ...options.details?.[task.id] })),
+                      }
                     : { ok: false, error },
             );
         },
