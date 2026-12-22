@@ -180,7 +180,7 @@ describe("selectCandidates", () => {
         });
     });
 
-    it("does not exclude a task read without the mark (the run after the mark is removed)", async () => {
+    it("permits an unmarked work task at proposal", async () => {
         const task = workTask("linear", "TEST-1", ["work", "HITL", "proposal"]);
 
         expect(await evaluate([task])).toMatchObject({
