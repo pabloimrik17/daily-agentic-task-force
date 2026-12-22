@@ -358,7 +358,10 @@ describe("The wrap-up prompt", () => {
 
     it("Finding only in a commenting bot's review body: the round reads the bodies the report leaves out, quiet or not", () => {
         const open = finding("PRRT_x", ["greptile"], "greptile-apps[bot]", "Broken.");
-        for (const text of [prompt(), prompt({ report: { findings: [open], quiet: false } })]) {
+        for (const text of [
+            prompt(QUIET),
+            prompt({ report: { findings: [open], quiet: false } }),
+        ]) {
             const report = section(text, "The report");
 
             expect(report).toContain("only when that review requests changes");
