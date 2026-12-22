@@ -520,6 +520,12 @@ never starts a loop when none is alive
 ([ADR 0010](docs/adr/0010-the-relaying-session-restarts-the-loop.md)).
 _Avoid_: reload, relaunch
 
+**Task's host**:
+The machine that holds the latest attempt of a task, whether the loop's own or
+another. The task's later stages run only there, because each stage reads what
+the one before left on that machine. A task never attempted has none.
+_Avoid_: home host, owner, affinity
+
 **Update hold**:
 A release's declaration that a person must accept it before a loop moves to
 it, with the reason. A loop that finds one not yet accepted on its machine
