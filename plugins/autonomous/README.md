@@ -4052,9 +4052,8 @@ it.
 - Schema: `autonomous.config.v1`.
 - A missing file's error names the path and points to the example at
   `plugins/autonomous/config.example.json`.
-- Without a configuration file the quota gate still runs, but a run it lets
-  through then exits 3 (`not-evaluable`), because `label-triage` cannot be
-  evaluated. This changes the outcome for users who ran only the quota gate.
+- Without a configuration file a run stops at `reconcile`, its first step, and
+  exits 3 (`not-evaluable`).
 
 ```json
 {

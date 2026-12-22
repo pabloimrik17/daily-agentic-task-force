@@ -52,6 +52,8 @@ A task that is complete but still carries a stale `triage-me` stays excluded as 
 - A3. In `/autonomous:run --apply` with a handoff, the Beads pull stays inside `label-triage`, so `select` and `launch` now read Beads before that pull. This is what every iteration of the loop already does, since it never pulls. `triage-sync` only asks for the pull before the questions are listed, so it does not change.
 - A4. The live check counts to the end of the `launch` step in `loop.log`, not to the summary line (see Risks).
 - A5 (implementation). The run recorded in `evals/run-nobody-to-ask.test.ts` keeps the old step order. Its graders read the outcome, the handoff line and the exit code, none of which the order changes, and its own rule asks for a refresh only when the triage's question text changes.
+- A6 (implementation). Task 3.1 ran dry iterations with a temporary state directory and a copy of the configuration, so they neither took the running loop's lock nor counted its attempts. A missing workspace root made `select` not evaluable. The final code was run with a `launch` that advances and with that `select`; the `launch` that waits was seen before the exclusion was removed, and the tests cover it after. "Nothing was written" means trackers, sessions, worktrees and state: a dry run still takes the run lock and may fetch in the repositories, as before this change.
+- A7 (implementation). The README said that a run without a configuration file reaches `label-triage`. It stops at `reconcile`, already before this change; the sentence is corrected here because the new order made it more misleading.
 
 ## Risks / Trade-offs
 
