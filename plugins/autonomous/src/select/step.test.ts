@@ -172,7 +172,7 @@ describe("select: the machine scope", () => {
     });
 });
 
-describe("select: reading the tasks again", () => {
+describe("select: reading the tasks itself", () => {
     it("is not evaluable naming Linear and the command when linear issue view fails", async () => {
         const calls: string[] = [];
         const result = await selectStep.run(
