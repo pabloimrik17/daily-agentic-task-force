@@ -1199,6 +1199,31 @@ describe("runLoop waiting for the run lock", () => {
         expect(read(dir, "loop.log")).not.toContain("outcome:");
         expect(existsSync(join(dir, "loop.lock"))).toBe(false);
     });
+
+    it("logs the waiting line as one JSON object with --json (waiting line in the log)", async () => {
+        const dir = state();
+        holdRunLock(dir, TASK_LOOP);
+        const h = contended(
+            dir,
+            (elapsed) => {
+                if (elapsed === 120_000) {
+                    freeRunLock(dir);
+                }
+            },
+            { json: true },
+        );
+
+        expect(await runLoop(h.io)).toBe(0);
+
+        const busy = read(dir, "loop.log").split("\n")[1] ?? "";
+        expect(JSON.parse(busy)).toEqual({
+            at: "2026-11-14T09:01:00Z",
+            event: "lock-wait",
+            holder: TASK_LOOP,
+            since: "2026-11-14T08:59:00Z",
+            until: "2026-11-14T09:05:00Z",
+        });
+    });
 });
 
 describe("runLoop standard output", () => {

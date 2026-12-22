@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 
@@ -43,5 +43,55 @@ describe("lockWhenFree", () => {
             stopped: false,
         });
         expect(waits).toEqual(Array.from({ length: 8 }, () => LOCK_POLL_MS));
+    });
+
+    it("waits for a fresh lock without an owner as for a live holder, and leaves it as it is (lock being written)", async () => {
+        const file = join(state, "run.lock");
+        writeFileSync(file, "");
+        const waits: number[] = [];
+        const seen = new Set<string>();
+        const io = {
+            now: () => NOW,
+            wait: (ms: number) => {
+                waits.push(ms);
+                seen.add(readFileSync(file, "utf8"));
+                return Promise.resolve();
+            },
+        };
+
+        const lock = await lockWhenFree(state, io, { limitMs: 2_000, heldAs: "a discard" });
+
+        expect(lock).toEqual({
+            ok: false,
+            error: `another run holds ${file}`,
+            stopped: false,
+        });
+        expect(waits).toEqual(Array.from({ length: 8 }, () => LOCK_POLL_MS));
+        expect([...seen]).toEqual([""]);
+    });
+
+    it("gives the stop signal to the sleep between two polls, so a stop ends it at once", async () => {
+        const startedAt = "2026-10-17T11:59:00.000Z";
+        writeFileSync(join(state, "run.lock"), JSON.stringify({ pid: process.pid, startedAt }));
+        const controller = new AbortController();
+        const slept: (AbortSignal | undefined)[] = [];
+        const io = {
+            now: () => NOW,
+            wait: (_ms: number, stop?: AbortSignal) => {
+                slept.push(stop);
+                controller.abort("received SIGTERM");
+                return Promise.resolve();
+            },
+        };
+
+        const lock = await lockWhenFree(state, io, {
+            limitMs: 2_000,
+            heldAs: "the loop",
+            stop: controller.signal,
+        });
+
+        expect(lock).toMatchObject({ ok: false, stopped: true });
+        expect(slept).toHaveLength(1);
+        expect(slept[0]).toBe(controller.signal);
     });
 });
