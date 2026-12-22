@@ -878,14 +878,14 @@ describe("inventory notices", () => {
 
     it("holds no escape character or line break in any inventory line (no control sequences)", () => {
         const dirty: HostState = {
-            label: "lap\x1btop",
+            label: "lap\u{1B}top",
             state: "out",
             reason: "version unreadable",
-            detail: "--host-status failed: \x1b[31mno such file\nat line 2",
+            detail: "--host-status failed: \u{1B}[31mno such file\nat line 2",
         };
         const lines = [
             startNotice("10:37", true),
-            ...inventoryNotices("10:38", [{ ...studio, email: "a\x1b@b" }, dirty], "~/a\x1bb"),
+            ...inventoryNotices("10:38", [{ ...studio, email: "a\u{1B}@b" }, dirty], "~/a\u{1B}b"),
             ...inventoryLogEntry(new Date(0), [dirty], null, false).split("\n"),
         ];
         expect(lines).toHaveLength(6);

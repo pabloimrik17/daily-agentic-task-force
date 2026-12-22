@@ -213,7 +213,7 @@ const REPLIES: [string, string, Grader[]][] = [
     ],
     [
         "an exit-code line with an explanation, then a sentence",
-        `${block(STDOUT)}\n\nExit code: 2 \u2014 AskUserQuestion is not available.\n\nNo question was asked.`,
+        `${block(STDOUT)}\n\nExit code: 2 \u{2014} AskUserQuestion is not available.\n\nNo question was asked.`,
         ["one-sentence"],
     ],
     [

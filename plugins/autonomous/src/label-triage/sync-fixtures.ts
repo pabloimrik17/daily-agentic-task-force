@@ -12,15 +12,15 @@ export interface FakeSyncOptions {
 // `calls` may be the array the fake trackers write to; each call is recorded as `beads-sync:<name>`.
 export function fakeBeadsSync(calls: string[], options: FakeSyncOptions = {}): BeadsSync {
     return {
-        remotes: () => {
+        remotes: async () => {
             calls.push("beads-sync:remotes");
             return Promise.resolve(options.remotes ?? { ok: true, value: true });
         },
-        pull: () => {
+        pull: async () => {
             calls.push("beads-sync:pull");
             return Promise.resolve(options.pull ?? { ok: true });
         },
-        push: () => {
+        push: async () => {
             calls.push("beads-sync:push");
             return Promise.resolve({ ok: true });
         },

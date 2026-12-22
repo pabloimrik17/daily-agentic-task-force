@@ -7,7 +7,7 @@ import { measureDiff } from "../review-team/measure.ts";
 import type { Result } from "../result.ts";
 import { readTaskCounts } from "../stages/openspec-change.ts";
 import type { AdvisedStage } from "../config.ts";
-import { type AdviceInputs, adviceInputsOf } from "./advice.ts";
+import { adviceInputsOf, type AdviceInputs } from "./advice.ts";
 
 export interface AdviceInputsRequest {
     stage: AdvisedStage;
@@ -24,7 +24,7 @@ async function diffOf(request: AdviceInputsRequest): Promise<Result<AdviceInputs
     if (!base.ok) {
         return { ok: false, error: `reading the default branch: ${base.error}` };
     }
-    const inRepository: Exec = (args, input) => git(["-C", repository, ...args], input);
+    const inRepository: Exec = async (args, input) => git(["-C", repository, ...args], input);
     const merged = await inRepository(["merge-base", `origin/${base.value}`, branch]);
     if (!merged.ok) {
         return {

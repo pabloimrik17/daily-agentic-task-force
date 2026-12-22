@@ -15,10 +15,10 @@ import { slots, stageWaitChecks } from "../select/step.ts";
 import type { Excluded, Exclusion, SelectData, WorkReader, WorkTask } from "../select/types.ts";
 import {
     ADVICE_TIMEOUT_MS,
-    type AdviceInputs,
     adviceArgs,
     adviseSession,
     isAdvisedStage,
+    type AdviceInputs,
 } from "../sessions/advice.ts";
 import { readAdviceInputs } from "../sessions/advice-inputs.ts";
 import type { SessionManager } from "../sessions/manager.ts";
@@ -274,7 +274,7 @@ async function adviceFor(
     const stageId = stage.id;
     // Neither a disabled nor a pinned advice asks the judgement, so neither measures its inputs.
     const { model, effort, pin } = config.advice.stages[stageId];
-    const settled = !config.advice.enabled || pin;
+    const isSettled = !config.advice.enabled || pin;
     let inputs = NO_INPUTS;
     // The advice never blocks a launch: a read or a call that throws, or the advice running past
     // its time limit, falls back as a failed judgement does.
@@ -283,14 +283,14 @@ async function adviceFor(
         agentArgs: adviceArgs({ model, effort }),
     });
     const advise = async (): Promise<Pick<Plan, "advice" | "agentArgs">> => {
-        if (!settled) {
+        if (!isSettled) {
             inputs = await within(
                 readAdviceInputs({
                     stage: stageId,
                     repository: repository.path,
                     branch,
                     change: context[CHANGE_KEY] ?? null,
-                    defaultBranch: () => ctx.io.pullRequests(repository.path).defaultBranch(),
+                    defaultBranch: async () => ctx.io.pullRequests(repository.path).defaultBranch(),
                     git: ctx.io.git,
                 }),
                 ADVICE_INPUTS_MS,
@@ -324,7 +324,7 @@ async function adviceFor(
 // The reads get a small share of it, so one that stalls is judged as unknown (D6) with time left.
 const ADVICE_INPUTS_MS = 15_000;
 
-const seconds = (ms: number): number => ms / 1_000;
+const seconds = (ms: number): number => ms / 1000;
 
 // `work`'s outcome, or `late()` once `ms` pass. Work that loses the race is not cancelled: its
 // child process runs on to its own limit.

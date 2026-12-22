@@ -31,7 +31,7 @@ function statusAnswer(version: string): string {
 function contract(list: string, status: string): HostContract {
     const ok = (stdout: string): HostRunResult => ({ kind: "succeeded", stdout, stderr: "" });
     return {
-        run: (_label, argv) =>
+        run: async (_label, argv) =>
             Promise.resolve(
                 argv.some((word) => word.includes("--host-status"))
                     ? ok(status)
@@ -39,8 +39,8 @@ function contract(list: string, status: string): HostContract {
                       ? ok(list)
                       : { kind: "error", reason: `unexpected call ${argv.join(" ")}` },
             ),
-        copyTo: () => Promise.resolve({ kind: "error", reason: "no copy" }),
-        copyFrom: () => Promise.resolve({ kind: "error", reason: "no copy" }),
+        copyTo: async () => Promise.resolve({ kind: "error", reason: "no copy" }),
+        copyFrom: async () => Promise.resolve({ kind: "error", reason: "no copy" }),
     };
 }
 

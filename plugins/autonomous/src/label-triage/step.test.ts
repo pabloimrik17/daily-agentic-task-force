@@ -1720,7 +1720,7 @@ describe("label triage: the pull of a run that hands off questions", () => {
     ) {
         const calls: string[] = [];
         const context = triageContext({
-            ...(options.cfg === undefined ? {} : { config: options.cfg }),
+            ...(options.cfg !== undefined && { config: options.cfg }),
             trackers: trackers(calls, options.listings ?? markedBoth),
             args,
         });
@@ -1729,7 +1729,7 @@ describe("label triage: the pull of a run that hands off questions", () => {
             io: {
                 ...context.io,
                 state,
-                ...(sync === null ? {} : { beadsSync: () => fakeBeadsSync(calls, sync) }),
+                ...(sync !== null && { beadsSync: () => fakeBeadsSync(calls, sync) }),
             },
         });
         return { result, calls };

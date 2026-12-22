@@ -193,12 +193,14 @@ describe("main --answer and the record of unpushed answers", () => {
     const dir = mkdtempSync(join(tmpdir(), "autonomous-answer-record-"));
     const configPath = join(dir, "config.json");
     writeFileSync(configPath, JSON.stringify(config()));
-    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    afterAll(() => {
+        rmSync(dir, { recursive: true, force: true });
+    });
 
     const unused = (): never => {
         throw new Error("unused");
     };
-    const refused = () => Promise.resolve({ ok: false as const, error: "unused" });
+    const refused = async () => Promise.resolve({ ok: false as const, error: "unused" });
     let counter = 0;
 
     // The label-triage step takes the answers and gives each the status listed for its id.
@@ -207,9 +209,9 @@ describe("main --answer and the record of unpushed answers", () => {
         const state = join(dir, `state-${counter}`);
         const step: Step = {
             id: "label-triage",
-            run: () => Promise.reject(new Error("a step ran")),
+            run: async () => Promise.reject(new Error("a step ran")),
             render: () => "",
-            answer: (given) =>
+            answer: async (given) =>
                 Promise.resolve(
                     given.map((one) =>
                         recordOf(one, answers.find(([id]) => id === one.id)?.[1] ?? "failed"),
@@ -239,7 +241,7 @@ describe("main --answer and the record of unpushed answers", () => {
             plannotatorIn: () => refused,
             stdout: () => {},
             stderr: (text) => err.push(text),
-            wait: () => Promise.resolve(),
+            wait: async () => Promise.resolve(),
             stopSignal: () => new AbortController().signal,
             signalLoop: () => {},
             claude: refused,

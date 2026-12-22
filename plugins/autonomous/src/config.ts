@@ -407,7 +407,7 @@ function overlayAdvice(root: Json, defaults: ConfigDefaults, defaulted: string[]
 }
 
 function adviceConfig(entry: Json, path: string): AdviceConfig {
-    const enabled = isFieldTrue(entry, "enabled", path);
+    const isEnabled = isFieldTrue(entry, "enabled", path);
     const judge = selectionConfig(object(entry.judge, `${path}.judge`), `${path}.judge`);
     const given = object(entry.stages, `${path}.stages`);
     const stages = {} as AdviceConfig["stages"];
@@ -419,7 +419,7 @@ function adviceConfig(entry: Json, path: string): AdviceConfig {
             pin: isFieldTrue(value, "pin", stagePath),
         };
     }
-    return { enabled, judge, stages };
+    return { enabled: isEnabled, judge, stages };
 }
 
 function optionalConfig(

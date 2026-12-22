@@ -739,7 +739,7 @@ describe("launch: a grill-me unit", () => {
                 sessions: () => resolverOf(sessions),
                 workspace: () => workspace,
                 naming: answering("Login fix"),
-                advice: () => Promise.resolve({ ok: false, error: "no advice in this test" }),
+                advice: async () => Promise.resolve({ ok: false, error: "no advice in this test" }),
                 context: () => ({ beads: env.context, github: env.context, linear: env.context }),
                 pullRequests: () => env.pullRequests,
                 git: env.git,

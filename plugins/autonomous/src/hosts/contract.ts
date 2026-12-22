@@ -8,15 +8,20 @@ export type HostFailure =
     | { kind: "error"; reason: string };
 
 export type HostRunResult =
+    | HostFailure
     | { kind: "succeeded"; stdout: string; stderr: string }
-    | { kind: "failed"; code: number; stdout: string; stderr: string }
-    | HostFailure;
+    | { kind: "failed"; code: number; stdout: string; stderr: string };
 
-export type CopyResult = { kind: "succeeded" } | HostFailure;
+export type CopyResult = HostFailure | { kind: "succeeded" };
 
 // A path on the host is relative to its home directory unless it is absolute.
 export interface HostContract {
-    run(label: string, argv: readonly string[], limitMs: number): Promise<HostRunResult>;
-    copyTo(label: string, local: string, remote: string, limitMs: number): Promise<CopyResult>;
-    copyFrom(label: string, remote: string, local: string, limitMs: number): Promise<CopyResult>;
+    run: (label: string, argv: readonly string[], limitMs: number) => Promise<HostRunResult>;
+    copyTo: (label: string, local: string, remote: string, limitMs: number) => Promise<CopyResult>;
+    copyFrom: (
+        label: string,
+        remote: string,
+        local: string,
+        limitMs: number,
+    ) => Promise<CopyResult>;
 }

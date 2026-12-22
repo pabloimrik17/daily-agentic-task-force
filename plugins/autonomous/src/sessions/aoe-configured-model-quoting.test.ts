@@ -12,7 +12,7 @@ const INSTRUCTION = "Read the prompt and follow it.";
 
 function recordingExec(): Exec & { calls: string[][] } {
     const calls: string[][] = [];
-    const exec = (args: string[]): Promise<ExecResult> => {
+    const exec = async (args: string[]): Promise<ExecResult> => {
         calls.push(args);
         if (args[0] === "add") {
             return Promise.resolve({ ok: true, stdout: "  ID:      336c83018fca4d13\n" });
@@ -66,7 +66,7 @@ describe("a configured stage model through the AoE adapter", () => {
             task: workTask("linear", "DOT-1", ["personal", "implement"], {}),
             config: parsed.value.advice,
             inputs: { tasks: null, diff: null, errors: [] },
-            exec: () => Promise.reject(new Error("never called when pinned")),
+            exec: async () => Promise.reject(new Error("never called when pinned")),
         });
         expect(agentArgs).toEqual(["--model", model, "--effort", "high"]);
 
@@ -82,7 +82,9 @@ describe("a configured stage model through the AoE adapter", () => {
             instruction: INSTRUCTION,
         });
         const extra = exec.calls.find((call) => call[0] === "add")?.at(-1) ?? "";
-        const words = execFileSync("sh", ["-c", `printf '%s\\n' ${extra}`], { encoding: "utf8" })
+        const words = execFileSync("sh", ["-c", String.raw`printf '%s\n' ${extra}`], {
+            encoding: "utf8",
+        })
             .split("\n")
             .slice(0, -1);
 

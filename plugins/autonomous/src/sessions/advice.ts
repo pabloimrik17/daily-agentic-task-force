@@ -3,11 +3,11 @@
 // invalid answer falls back to the stage's default pair.
 
 import { claudePrint, parseMessage } from "../claude-print.ts";
-import { type AdvisedStage, ADVISED_STAGES, type AdviceConfig } from "../config.ts";
+import { ADVISED_STAGES, type AdviceConfig, type AdvisedStage } from "../config.ts";
 import type { Exec } from "../exec.ts";
 import type { Measure } from "../review-team/types.ts";
 import type { WorkTask } from "../select/types.ts";
-import { choice, type Json, rejectUnknownKeys, string } from "../validate.ts";
+import { choice, rejectUnknownKeys, string, type Json } from "../validate.ts";
 
 // Sized for `sonnet`/`medium` reading a whole definition; naming's 10 s is for four words.
 export const ADVICE_TIMEOUT_MS = 60_000;
@@ -123,8 +123,8 @@ export function buildAdvicePrompt(
         title: task.title,
         description: task.description,
         labels: task.labels,
-        ...(used.tasks ? { tasks: inputs.tasks ?? "unknown" } : {}),
-        ...(used.diff ? { diff: inputs.diff ?? "unknown" } : {}),
+        ...(used.tasks && { tasks: inputs.tasks ?? "unknown" }),
+        ...(used.diff && { diff: inputs.diff ?? "unknown" }),
     };
     return `${INSTRUCTIONS}\n\n${fenced(JSON.stringify(fields, null, 2))}\n`;
 }
@@ -136,8 +136,8 @@ type Answer =
 // The reason reaches the operator's terminal, so control characters (C0, DEL, C1) are dropped;
 // whitespace ones are left for the collapse below.
 function normaliseReason(reason: string): string {
-    const printable = reason.replace(/[^\P{Cc}\s]/gu, "");
-    return [...printable.replace(/\s+/g, " ").trim()].slice(0, REASON_MAX).join("").trim();
+    const printable = reason.replaceAll(/[^\P{Cc}\s]/gu, "");
+    return [...printable.replaceAll(/\s+/g, " ").trim()].slice(0, REASON_MAX).join("").trim();
 }
 
 function payload(root: Json): Answer {

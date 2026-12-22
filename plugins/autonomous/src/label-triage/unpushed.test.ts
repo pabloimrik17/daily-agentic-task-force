@@ -10,7 +10,9 @@ import { clearUnpushed, readUnpushed, recordUnpushedAnswers, setUnpushed } from 
 const AT = new Date("2026-10-17T09:00:00Z");
 
 const root = mkdtempSync(join(tmpdir(), "autonomous-unpushed-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => {
+    rmSync(root, { recursive: true, force: true });
+});
 
 let state = "";
 let counter = 0;

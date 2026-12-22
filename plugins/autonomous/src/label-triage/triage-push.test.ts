@@ -6,16 +6,16 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
 import type { TrackerResult } from "./trackers/tracker.ts";
 import {
+    RETRY_PULL_TIMEOUT_MS,
     type BeadsSync,
     type PullResult,
     type PushResult,
-    RETRY_PULL_TIMEOUT_MS,
 } from "./trackers/beads-sync.ts";
 import {
     renderTriagePushJson,
     renderTriagePushText,
     runTriagePush,
-    type TriagePushDeps,
+    type TriagePushDeps as TriagePushDependencies,
     type TriagePushReport,
 } from "./triage-push.ts";
 import { readUnpushed, setUnpushed } from "./unpushed.ts";
@@ -23,7 +23,9 @@ import { readUnpushed, setUnpushed } from "./unpushed.ts";
 const AT = new Date("2026-10-17T09:00:00Z");
 
 const root = mkdtempSync(join(tmpdir(), "autonomous-triage-push-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(() => {
+    rmSync(root, { recursive: true, force: true });
+});
 
 let state = "";
 let counter = 0;
@@ -44,15 +46,15 @@ function fakeSync(script: Script = {}) {
     const pushes = [...(script.pushes ?? [])];
     const pulls = [...(script.pulls ?? [])];
     const sync: BeadsSync = {
-        remotes() {
+        async remotes() {
             calls.push("remotes");
             return Promise.resolve(script.remotes ?? { ok: true, value: true });
         },
-        pull(timeoutMs) {
+        async pull(timeoutMs) {
             calls.push(`pull:${String(timeoutMs)}`);
             return Promise.resolve(pulls.shift() ?? { ok: true });
         },
-        push() {
+        async push() {
             calls.push("push");
             return Promise.resolve(pushes.shift() ?? { ok: true });
         },
@@ -63,7 +65,7 @@ function fakeSync(script: Script = {}) {
 const behind: PushResult = { ok: false, behind: true, error: "bd dolt push: rejected" };
 const refused: PushResult = { ok: false, behind: false, error: "bd dolt push: unreachable" };
 
-function depsFor(sync: BeadsSync | null): TriagePushDeps {
+function dependenciesFor(sync: BeadsSync | null): TriagePushDependencies {
     return { state, beads: () => ({ ok: true, sync }) };
 }
 
@@ -72,7 +74,7 @@ async function run(script: Script = {}, recorded = true) {
         await setUnpushed(state, AT);
     }
     const { sync, calls } = fakeSync(script);
-    const report = await runTriagePush(depsFor(sync), AT);
+    const report = await runTriagePush(dependenciesFor(sync), AT);
     return { report, calls };
 }
 
@@ -106,7 +108,7 @@ describe("runTriagePush, the rows of the outcome table", () => {
 
     it("no remote: Beads not enabled, or no sync wired, is treated as no remote and clears the record", async () => {
         await setUnpushed(state, AT);
-        const report = await runTriagePush(depsFor(null), AT);
+        const report = await runTriagePush(dependenciesFor(null), AT);
         expect(report).toMatchObject({ outcome: "no remote", retried: false });
         expect(await readUnpushed(state)).toBe(false);
     });
@@ -158,7 +160,7 @@ describe("runTriagePush, the rows of the outcome table", () => {
         chmodSync(state, 0o000);
         try {
             const { sync } = fakeSync();
-            const report = await runTriagePush(depsFor(sync), AT);
+            const report = await runTriagePush(dependenciesFor(sync), AT);
             expect(report.outcome).not.toBe("nothing to push");
         } finally {
             chmodSync(state, 0o755);
@@ -170,7 +172,7 @@ describe("runTriagePush, the rows of the outcome table", () => {
         chmodSync(state, 0o555);
         try {
             const { sync } = fakeSync({ pushes: [refused] });
-            const report = await runTriagePush(depsFor(sync), AT);
+            const report = await runTriagePush(dependenciesFor(sync), AT);
             expect(report).toMatchObject({ outcome: "failed", reason: refused.error });
             expect(report.warning).toBeDefined();
         } finally {
@@ -183,7 +185,7 @@ describe("runTriagePush, the rows of the outcome table", () => {
         chmodSync(state, 0o555);
         try {
             const { sync } = fakeSync();
-            const report = await runTriagePush(depsFor(sync), AT);
+            const report = await runTriagePush(dependenciesFor(sync), AT);
             expect(report.outcome).toBe("pushed");
         } finally {
             chmodSync(state, 0o755);
@@ -196,8 +198,11 @@ describe("runTriagePush, the rows of the outcome table", () => {
         try {
             const lines: string[] = [];
             const stderr = (text: string) => lines.push(text);
-            await runTriagePush({ ...depsFor(fakeSync().sync), stderr }, AT);
-            await runTriagePush({ ...depsFor(fakeSync({ pushes: [refused] }).sync), stderr }, AT);
+            await runTriagePush({ ...dependenciesFor(fakeSync().sync), stderr }, AT);
+            await runTriagePush(
+                { ...dependenciesFor(fakeSync({ pushes: [refused] }).sync), stderr },
+                AT,
+            );
             expect(lines).toEqual([
                 expect.stringContaining("the record of unpushed answers could not be cleared: "),
                 expect.stringContaining("the record of unpushed answers could not be cleared: "),
@@ -281,35 +286,33 @@ describe("the renderers", () => {
     };
 
     it("prints one autonomous.triage-push.v1 document with --json", () => {
-        expect(JSON.parse(renderTriagePushJson(reports.nothing as TriagePushReport))).toEqual({
+        expect(JSON.parse(renderTriagePushJson(reports.nothing!))).toEqual({
             schema: "autonomous.triage-push.v1",
             startedAt: "2026-10-17T09:00:00.000Z",
             outcome: "nothing to push",
             retried: false,
         });
-        expect(JSON.parse(renderTriagePushJson(reports.failed as TriagePushReport))).toEqual(
-            reports.failed,
-        );
+        expect(JSON.parse(renderTriagePushJson(reports.failed!))).toEqual(reports.failed);
     });
 
     it("prints the outcome line first, and no retried line when nothing was pushed", () => {
-        expect(renderTriagePushText(reports.nothing as TriagePushReport)).toBe(
+        expect(renderTriagePushText(reports.nothing!)).toBe(
             ["triage push — started 2026-10-17T09:00:00.000Z", "outcome: nothing to push"].join(
                 "\n",
             ),
         );
-        expect(renderTriagePushText(reports.noRemote as TriagePushReport)).toBe(
+        expect(renderTriagePushText(reports.noRemote!)).toBe(
             ["triage push — started 2026-10-17T09:00:00.000Z", "outcome: no remote"].join("\n"),
         );
     });
 
     it("says whether a push was retried", () => {
-        expect(renderTriagePushText(reports.pushed as TriagePushReport)).toContain("retried: no");
-        expect(renderTriagePushText(reports.retried as TriagePushReport)).toContain("retried: yes");
+        expect(renderTriagePushText(reports.pushed!)).toContain("retried: no");
+        expect(renderTriagePushText(reports.retried!)).toContain("retried: yes");
     });
 
     it("gives the reason and the warning of a failure", () => {
-        expect(renderTriagePushText(reports.failed as TriagePushReport)).toBe(
+        expect(renderTriagePushText(reports.failed!)).toBe(
             [
                 "triage push — started 2026-10-17T09:00:00.000Z",
                 "outcome: failed",

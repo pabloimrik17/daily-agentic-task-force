@@ -4126,7 +4126,9 @@ describe("main --state-mapping", () => {
 
 describe("main --apply --triage-push", () => {
     const dir = mkdtempSync(join(tmpdir(), "autonomous-triage-push-"));
-    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    afterAll(() => {
+        rmSync(dir, { recursive: true, force: true });
+    });
 
     function configAt(name: string, beadsEnabled: boolean): string {
         const path = join(dir, name);
@@ -4168,15 +4170,15 @@ describe("main --apply --triage-push", () => {
         const beadsSync: BeadsSyncFactory = (beads) => {
             built.push(beads.directory);
             return {
-                remotes: () => {
+                remotes: async () => {
                     calls.push("remotes");
                     return Promise.resolve({ ok: true, value: answers.remotes ?? true });
                 },
-                pull: () => {
+                pull: async () => {
                     calls.push("pull");
                     return Promise.resolve({ ok: true });
                 },
-                push: () => {
+                push: async () => {
                     calls.push("push");
                     return Promise.resolve(pushes.shift() ?? { ok: true });
                 },
@@ -4185,7 +4187,7 @@ describe("main --apply --triage-push", () => {
         const counts = { steps: 0, quota: 0, trackers: 0 };
         const step: Step = {
             id: "counted",
-            run: () => {
+            run: async () => {
                 counts.steps++;
                 return Promise.reject(new Error("a step ran"));
             },
@@ -4194,7 +4196,7 @@ describe("main --apply --triage-push", () => {
         const result = dependencies([step], {
             env: { AUTONOMOUS_CONFIG: config, AUTONOMOUS_STATE: dirOfState },
             quota: {
-                read: () => {
+                read: async () => {
                     counts.quota++;
                     return Promise.resolve({ ok: false, error: "unused" });
                 },
@@ -4226,7 +4228,7 @@ describe("main --apply --triage-push", () => {
     it("nothing to push: prints one autonomous.triage-push.v1 document with --json and makes no bd call", async () => {
         const { d, out, calls, built } = pushDependencies({ recorded: false });
         expect(await main(["--apply", "--triage-push", "--json"], d)).toBe(0);
-        expect(JSON.parse(out[0] as string)).toEqual({
+        expect(JSON.parse(out[0]!)).toEqual({
             schema: "autonomous.triage-push.v1",
             startedAt: NOW.toISOString(),
             outcome: "nothing to push",
@@ -4248,7 +4250,7 @@ describe("main --apply --triage-push", () => {
             pushes: [{ ok: false, behind: false, error: "bd dolt push: unreachable" }],
         });
         expect(await main(["--apply", "--triage-push", "--json"], d)).toBe(3);
-        const report = JSON.parse(out[0] as string) as { warning: string };
+        const report = JSON.parse(out[0]!) as { warning: string };
         expect(report).toMatchObject({
             outcome: "failed",
             retried: false,
@@ -4272,7 +4274,7 @@ describe("main --apply --triage-push", () => {
     it("a configuration that cannot be loaded: failed, exit 3, record cleared", async () => {
         const { d, out, stateDir } = pushDependencies({}, join(dir, "absent.json"));
         expect(await main(["--apply", "--triage-push", "--json"], d)).toBe(3);
-        expect(JSON.parse(out[0] as string)).toMatchObject({ outcome: "failed" });
+        expect(JSON.parse(out[0]!)).toMatchObject({ outcome: "failed" });
         expect(existsSync(join(stateDir, "triage-unpushed.json"))).toBe(false);
     });
 
@@ -4309,7 +4311,9 @@ describe("main passes the Beads sync to the triage phase", () => {
             selection: { model: "sonnet", effort: "high" },
         }),
     );
-    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    afterAll(() => {
+        rmSync(dir, { recursive: true, force: true });
+    });
 
     function syncDependencies(pull: PullResult, steps?: Step[]) {
         const calls: string[] = [];
@@ -4317,15 +4321,15 @@ describe("main passes the Beads sync to the triage phase", () => {
         const beadsSync: BeadsSyncFactory = (beads) => {
             built.push(beads.directory);
             return {
-                remotes: () => {
+                remotes: async () => {
                     calls.push("remotes");
                     return Promise.resolve({ ok: true, value: true });
                 },
-                pull: () => {
+                pull: async () => {
                     calls.push("pull");
                     return Promise.resolve(pull);
                 },
-                push: () => {
+                push: async () => {
                     calls.push("push");
                     return Promise.resolve({ ok: true });
                 },
@@ -4394,7 +4398,7 @@ describe("main passes the Beads sync to the triage phase", () => {
     function probe(seen: (string | undefined)[]): Step {
         return {
             id: "probe",
-            run: (ctx) => {
+            run: async (ctx) => {
                 seen.push(
                     ctx.io.beadsSync?.({ enabled: true, directory: "/probe" }) === undefined
                         ? undefined

@@ -62,10 +62,10 @@ import {
 import { recordUnpushedAnswers } from "./label-triage/unpushed.ts";
 import { runLog } from "./logbook/logbook.ts";
 import { renderLogJson, renderLogText, unconfiguredLog } from "./logbook/report.ts";
-import { type BeadsSyncFactory, cliBeadsSync } from "./label-triage/trackers/beads-sync.ts";
+import { cliBeadsSync, type BeadsSyncFactory } from "./label-triage/trackers/beads-sync.ts";
 import { cliTrackers } from "./label-triage/trackers/cli.ts";
 import type { TrackerFactory } from "./label-triage/trackers/tracker.ts";
-import { type LoopHosts, ownMarketplace } from "./loop/host-inventory.ts";
+import { ownMarketplace, type LoopHosts } from "./loop/host-inventory.ts";
 import { intervalMs, updateCheckMinutes } from "./loop/interval.ts";
 import { loopFlags } from "./loop/loop-args.ts";
 import { runLoop, type LoopIo, type LoopUpdate } from "./loop/loop.ts";
@@ -587,7 +587,7 @@ function loopHosts(dependencies: MainDeps): LoopHosts | undefined {
             const load = loadConfig(dependencies.env);
             return load.ok ? load.config.hosts : [];
         },
-        marketplace: () => ownMarketplace(dependencies.claude, dependencies.copyDir),
+        marketplace: async () => ownMarketplace(dependencies.claude, dependencies.copyDir),
         runner: hostRunner(dependencies.env),
         contract,
     };

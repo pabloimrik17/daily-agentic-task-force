@@ -22,7 +22,7 @@ export interface UserInstall {
 // host contract.
 export type ReadFile = (file: string) => Promise<string>;
 
-const readLocalFile: ReadFile = (file) => readFile(file, "utf8");
+const readLocalFile: ReadFile = async (file) => readFile(file, "utf8");
 
 export interface Versions {
     installed: CopyVersion;

@@ -16,14 +16,14 @@ function unpushedPath(state: string): string {
     return join(state, UNPUSHED_FILE);
 }
 
-export function setUnpushed(state: string, at: Date): Promise<void> {
+export async function setUnpushed(state: string, at: Date): Promise<void> {
     return writeJsonAtomic(unpushedPath(state), {
         schema: "autonomous.triage-unpushed.v1",
         at: at.toISOString(),
     });
 }
 
-export function clearUnpushed(state: string): Promise<void> {
+export async function clearUnpushed(state: string): Promise<void> {
     return rm(unpushedPath(state), { force: true });
 }
 
@@ -64,7 +64,7 @@ export async function recordUnpushedAnswers(
         await setUnpushed(state, at);
     } catch (error) {
         warn(
-            `could not record the Beads answers as unpushed: ${error instanceof Error ? error.message : String(error)}; the answers are saved on this machine only and will not be pushed by this phase's push (they go out with the next push of any kind); another machine may ask the same questions`,
+            `could not record the Beads answers as unpushed: ${Error.isError(error) ? error.message : String(error)}; the answers are saved on this machine only and will not be pushed by this phase's push (they go out with the next push of any kind); another machine may ask the same questions`,
         );
     }
 }

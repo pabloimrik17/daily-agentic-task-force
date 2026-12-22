@@ -7,12 +7,12 @@ import { describe, expect, it } from "vitest";
 import type { BeadsConfig } from "../../config.ts";
 import type { ExecResult } from "../../exec.ts";
 import {
-    type BeadsSync,
     beadsSync,
     cliBeadsSync,
+    RETRY_PULL_TIMEOUT_MS,
+    type BeadsSync,
     type PullResult,
     type PushResult,
-    RETRY_PULL_TIMEOUT_MS,
     type SyncExecFactory,
     type SyncExecOptions,
 } from "./beads-sync.ts";
@@ -30,7 +30,7 @@ interface Call {
 
 function fake(handler: (args: string[]) => ExecResult): { sync: BeadsSync; calls: Call[] } {
     const calls: Call[] = [];
-    const execFor: SyncExecFactory = (options) => (args) => {
+    const execFor: SyncExecFactory = (options) => async (args) => {
         calls.push({ options, args });
         return Promise.resolve(handler(args));
     };
@@ -242,9 +242,7 @@ describe("beadsSync with a remote not named origin", () => {
     // `--remote backup` both succeed.
     it("pulls from and pushes to the database's only remote", async () => {
         const { sync, calls } = fake((args) =>
-            args[1] === "remote"
-                ? json([{ name: "backup", url: "file:///r" }])
-                : json(conflictsNone),
+            json(args[1] === "remote" ? [{ name: "backup", url: "file:///r" }] : conflictsNone),
         );
         expect(await sync.remotes()).toEqual({ ok: true, value: true });
         await sync.pull();
@@ -324,7 +322,7 @@ describe("beadsSync.push", () => {
             const { sync } = fake(
                 byCommand({
                     "dolt remote list --json": json(remotes),
-                    [PUSH]: ok("No remote is configured \u2014 skipping.\n"),
+                    [PUSH]: ok("No remote is configured \u{2014} skipping.\n"),
                 }),
             );
             const report = await runTriagePush(

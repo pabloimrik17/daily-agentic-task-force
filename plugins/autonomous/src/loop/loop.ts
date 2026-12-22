@@ -23,11 +23,11 @@ import {
     writeLoopArgs,
 } from "./files.ts";
 import {
-    type HostMemory,
     hostMemory,
     hostsListed,
-    type LoopHosts,
     takeInventory,
+    type HostMemory,
+    type LoopHosts,
 } from "./host-inventory.ts";
 import {
     heldNotice,

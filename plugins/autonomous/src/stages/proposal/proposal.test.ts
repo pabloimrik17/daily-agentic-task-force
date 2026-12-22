@@ -452,7 +452,7 @@ describe("launch: a proposal unit", () => {
                 sessions: () => resolverOf(sessions),
                 workspace: () => workspace,
                 naming,
-                advice: () => Promise.resolve({ ok: false, error: "no advice in this test" }),
+                advice: async () => Promise.resolve({ ok: false, error: "no advice in this test" }),
                 context: () => ({
                     beads: read.context,
                     github: read.context,

@@ -50,7 +50,7 @@ function server() {
         }
         return OK;
     }
-    const exec = (): Exec => (args) => answer(args);
+    const exec = (): Exec => async (args) => answer(args);
     return exec;
 }
 

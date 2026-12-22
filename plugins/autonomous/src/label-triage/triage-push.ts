@@ -4,7 +4,7 @@
 // quota and takes no lock (design D6). The sequence is design D3 and D8: the remote is checked
 // first, one push may be retried after a pull, and a failure only warns.
 
-import { type BeadsSync, RETRY_PULL_TIMEOUT_MS } from "./trackers/beads-sync.ts";
+import { RETRY_PULL_TIMEOUT_MS, type BeadsSync } from "./trackers/beads-sync.ts";
 import { clearUnpushed, readUnpushed } from "./unpushed.ts";
 
 const TRIAGE_PUSH_SCHEMA = "autonomous.triage-push.v1";
@@ -36,7 +36,7 @@ export interface TriagePushDeps {
 type Report = (outcome: TriagePushOutcome, retried?: boolean, reason?: string) => TriagePushReport;
 
 export async function runTriagePush(
-    deps: TriagePushDeps,
+    dependencies: TriagePushDeps,
     startedAt: Date,
 ): Promise<TriagePushReport> {
     const report: Report = (outcome, retried = false, reason = "unknown") => ({
@@ -44,17 +44,17 @@ export async function runTriagePush(
         startedAt: startedAt.toISOString(),
         outcome,
         retried,
-        ...(outcome === "failed" ? { reason, warning: WARNING } : {}),
+        ...(outcome === "failed" && { reason, warning: WARNING }),
     });
     let unpushed: boolean;
     try {
-        unpushed = await readUnpushed(deps.state);
+        unpushed = await readUnpushed(dependencies.state);
     } catch (error) {
         // The record cannot be checked, so it cannot be cleared either: it stays for the next push.
         return report(
             "failed",
             false,
-            `could not read the record of unpushed answers: ${error instanceof Error ? error.message : String(error)}`,
+            `could not read the record of unpushed answers: ${Error.isError(error) ? error.message : String(error)}`,
         );
     }
     if (!unpushed) {
@@ -64,13 +64,13 @@ export async function runTriagePush(
     let result: TriagePushReport;
     let uncleared: string | undefined;
     try {
-        result = await push(deps.beads(), report);
+        result = await push(dependencies.beads(), report);
     } finally {
-        uncleared = await clearFailure(deps.state);
+        uncleared = await clearFailure(dependencies.state);
     }
     if (uncleared !== undefined) {
         // The record left behind is cleared by the next phase start; it never replaces the outcome.
-        deps.stderr?.(`the record of unpushed answers could not be cleared: ${uncleared}`);
+        dependencies.stderr?.(`the record of unpushed answers could not be cleared: ${uncleared}`);
     }
     return result;
 }
@@ -80,7 +80,7 @@ async function clearFailure(state: string): Promise<string | undefined> {
         await clearUnpushed(state);
         return undefined;
     } catch (error) {
-        return error instanceof Error ? error.message : String(error);
+        return Error.isError(error) ? error.message : String(error);
     }
 }
 

@@ -16,7 +16,7 @@ import {
     unconfiguredTriageQuestions,
     type TriageQuestionsReport,
 } from "./questions-mode.ts";
-import { type FakeSyncOptions, fakeBeadsSync } from "./sync-fixtures.ts";
+import { fakeBeadsSync, type FakeSyncOptions } from "./sync-fixtures.ts";
 import { config, task, trackers } from "./test-fixtures.ts";
 import type { Trackers } from "./trackers/tracker.ts";
 import { readUnpushed, setUnpushed } from "./unpushed.ts";
@@ -415,8 +415,8 @@ describe("runTriageQuestions pulls Beads first", () => {
                 config: options.cfg ?? config(),
                 trackers: trackers(calls, listings),
                 state,
-                ...(sync === null ? {} : { beadsSync: fakeBeadsSync(calls, sync) }),
-                ...(options.task === undefined ? {} : { task: options.task }),
+                ...(sync !== null && { beadsSync: fakeBeadsSync(calls, sync) }),
+                ...(options.task !== undefined && { task: options.task }),
             },
             NOW,
         );

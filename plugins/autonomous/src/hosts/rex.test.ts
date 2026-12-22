@@ -165,13 +165,13 @@ function server(host: Host = {}) {
         const command = commands[words(args)[0] ?? ""];
         return command === undefined ? OK : command(args);
     }
-    const exec = (timeoutMs: number): Exec => {
-        return (args) => {
+    const exec =
+        (timeoutMs: number): Exec =>
+        async (args) => {
             calls.push(args);
             timeouts.push(timeoutMs);
             return answer(args);
         };
-    };
     return { exec, calls, timeouts };
 }
 
@@ -438,7 +438,7 @@ describe("rexHostContract", () => {
         });
 
         it("returns a JSON line longer than the terminal's width whole", async () => {
-            const line = JSON.stringify({ plugins: [{ name: "x".repeat(3_000) }] });
+            const line = JSON.stringify({ plugins: [{ name: "x".repeat(3000) }] });
             const host = server({ files: { out: `${line}\n`, err: "", code: "0\n" } });
 
             const result = await contract(host).run(LABEL, PROBE, 60_000);
@@ -706,8 +706,8 @@ describe("rexHostContract", () => {
             const host = server({ files: { out: "", err: "", code: "0\n" } });
             const exec = (timeoutMs: number): Exec => {
                 const inner = host.exec(timeoutMs);
-                return (args) => {
-                    time.advance(5_000);
+                return async (args) => {
+                    time.advance(5000);
                     return inner(args);
                 };
             };
@@ -717,10 +717,10 @@ describe("rexHostContract", () => {
             const wait = host.calls.findIndex((args) => words(args)[0] === "wait");
             expect(wait).toBeGreaterThan(1);
             for (let index = 0; index < wait; index += 1) {
-                expect(host.timeouts[index]).toBe(60_000 - 5_000 * index);
+                expect(host.timeouts[index]).toBe(60_000 - 5000 * index);
             }
-            const spent = 5_000 * wait;
-            expect(host.timeouts[wait]).toBe(60_000 - spent + 5_000);
+            const spent = 5000 * wait;
+            expect(host.timeouts[wait]).toBe(60_000 - spent + 5000);
             expect(host.calls[wait]!.slice(-2)).toEqual(["--for", `${(60_000 - spent) / 1000}s`]);
         });
 

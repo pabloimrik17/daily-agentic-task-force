@@ -7,11 +7,11 @@ import { basename, join } from "node:path";
 
 import type { Exec, ExecResult } from "../exec.ts";
 import {
-    type ReadFile,
     readUserInstalls,
     readVersions,
-    type UserInstall,
     updatePlugin,
+    type ReadFile,
+    type UserInstall,
 } from "../update/install.ts";
 import type { HostContract, HostFailure, HostRunResult } from "./contract.ts";
 
@@ -100,9 +100,9 @@ function ready(install: UserInstall): HostInstall {
 // Reaching the host is its first call: a connection failure or a time limit there is
 // `unreachable`, and anything else the install step's own failure.
 function firstCallFailed(failure: HostFailure | null, error: string): HostInstall {
-    return failure !== null && failure.kind !== "error"
-        ? { kind: "unreachable", reason: failure.reason }
-        : failed(error);
+    return failure === null || failure.kind === "error"
+        ? failed(error)
+        : { kind: "unreachable", reason: failure.reason };
 }
 
 function marketplaceOf(install: UserInstall): string {
@@ -168,11 +168,11 @@ function installsFound(installs: readonly UserInstall[]): string {
 // already the target.
 function alreadyAtTarget(installs: readonly UserInstall[], target: string): HostInstall {
     const install = installs.find((entry) => entry.version === target);
-    return install !== undefined
-        ? ready(install)
-        : failed(
+    return install === undefined
+        ? failed(
               `the loop does not run from an installed copy, so it installs nothing: ${installsFound(installs)}, ${target} wanted`,
-          );
+          )
+        : ready(install);
 }
 
 export async function bringHostToTarget(

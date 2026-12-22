@@ -10,10 +10,10 @@ import type { CapacityData } from "../capacity/step.ts";
 import type { ContextReader } from "../context/types.ts";
 import type { Exec } from "../exec.ts";
 import {
+    shippedAdvice,
     type AdviceConfig,
     type AutonomousConfig,
     type ConfigLoad,
-    shippedAdvice,
 } from "../config.ts";
 import { config, trackers } from "../label-triage/test-fixtures.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
@@ -45,7 +45,7 @@ import type { WorkspaceManager } from "../workspace/manager.ts";
 import { stateWithWorkspace } from "../transition/test-fixtures.ts";
 import { renderMarker } from "../publish/markers.ts";
 import { ALL_PASSED, comment, review, thread } from "../review-bots/test-fixtures.ts";
-import { type LaunchData, launchStep } from "./launch.ts";
+import { launchStep, type LaunchData } from "./launch.ts";
 import { acquireLoopLock } from "./lock.ts";
 import { renderLaunch } from "./launch-render.ts";
 import type { AttemptId, AttemptRecord } from "./record.ts";
@@ -1073,7 +1073,7 @@ describe("launch: session title and group", () => {
 
     it("titles with llm-retry when the second answer is the valid one, at the llm tier", async () => {
         const answers = ["One two three four five", "Stage manager"];
-        const naming: Exec = (args, input) => answering(answers.shift()!)(args, input);
+        const naming: Exec = async (args, input) => answering(answers.shift()!)(args, input);
         const { ctx } = setup({ naming });
 
         const result = await launchStep.run(ctx);
@@ -1094,7 +1094,7 @@ describe("launch: session title and group", () => {
 
     it("says in a dry run that the name came on the second try", async () => {
         const answers = ["One two three four five", "Stage manager"];
-        const naming: Exec = (args, input) => answering(answers.shift()!)(args, input);
+        const naming: Exec = async (args, input) => answering(answers.shift()!)(args, input);
         const { ctx } = setup({ naming, args: { apply: false } });
 
         expect((await launchStep.run(ctx)).reasons[1]).toBe(
@@ -1301,7 +1301,7 @@ function advising(
     answer: object = { model: "fable", effort: "xhigh", reason: "A wide change." },
 ): Exec & { calls: { args: string[]; input: string | undefined }[] } {
     const calls: { args: string[]; input: string | undefined }[] = [];
-    const exec: Exec = (args, input) => {
+    const exec: Exec = async (args, input) => {
         calls.push({ args, input });
         return Promise.resolve({
             ok: true,
@@ -1347,7 +1347,7 @@ describe("launch: session advice", () => {
         const set = setup({
             args: { stage: "grill-me" },
             sessions: {
-                create: (spec) => {
+                create: async (spec) => {
                     specs.push(spec);
                     return Promise.resolve({ ok: true, value: { id: SESSION, group: "Dotfiles" } });
                 },
@@ -1484,7 +1484,7 @@ describe("launch: session advice", () => {
     });
 
     it("a judgement that throws falls back to the stage's default pair, and the launch goes on", async () => {
-        const advice: Exec = () => Promise.reject(new Error("claude: spawn EACCES"));
+        const advice: Exec = async () => Promise.reject(new Error("claude: spawn EACCES"));
         const { ctx, specs } = grilling({ advice });
 
         expect(await launchStep.run(ctx)).toMatchObject({
@@ -1514,13 +1514,13 @@ describe("launch: session advice", () => {
             args: { stage: "implement" },
             advice,
             sessions: {
-                create: (spec) => {
+                create: async (spec) => {
                     specs.push(spec);
                     return Promise.resolve({ ok: true, value: { id: SESSION, group: "Dotfiles" } });
                 },
             },
         });
-        ctx.io.git = () => Promise.reject(new Error("git: not found"));
+        ctx.io.git = async () => Promise.reject(new Error("git: not found"));
 
         expect(await launchStep.run(ctx)).toMatchObject({ outcome: "advance" });
         expect(advice.calls).toEqual([]);
@@ -1541,7 +1541,7 @@ describe("launch: session advice", () => {
         const advice = advising();
         const { ctx, readers } = setup({ args: { stage: "implement" }, advice });
         const git: string[][] = [];
-        readers.git = (args) => {
+        readers.git = async (args) => {
             git.push(args);
             const shown = args.includes("show");
             return Promise.resolve({
@@ -1574,7 +1574,7 @@ describe("launch: session advice", () => {
             defaultBranch: ok("trunk"),
         } as Partial<PullRequests> as PullRequests;
         const git: string[][] = [];
-        readers.git = (args) => {
+        readers.git = async (args) => {
             git.push(args);
             return Promise.resolve({
                 ok: true,
@@ -1736,7 +1736,7 @@ describe("launch: the report shows the advice", () => {
         },
         {
             origin: "fallback",
-            options: () => ({ advice: () => Promise.resolve({ ok: false, error: TIMEOUT }) }),
+            options: () => ({ advice: async () => Promise.resolve({ ok: false, error: TIMEOUT }) }),
             advice: {
                 model: "opus",
                 effort: "high",
