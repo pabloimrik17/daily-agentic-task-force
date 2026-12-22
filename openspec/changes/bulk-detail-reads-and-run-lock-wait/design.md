@@ -140,6 +140,11 @@ Added by the implementation:
 - A12. Sources are detailed one after another, and the first failure ends the read (D3). A failed detail read is therefore reported before a repository or merge lookup of an earlier task that would also have failed.
 - A13. The lock's `startedAt` and the 10 s grace of an ownerless lock keep the machine's clock, because the grace is compared with the file's time.
 - A14. The model calls of the launch itself (the session's name, the advice) are not bounded by the deadline, because a launch sequence is never cut (D9).
+- A15. The update check mode's own deadline says `claude not run: the run's 9 minutes ran out`, the text it shares with a run by hand (D9); it said `the update check's 9 minutes` before.
+- A16. When the 5 minutes run out in the same try in which a stop arrives, the wait counts as refused and leaves a summary line (D7).
+- A17. The refusals of the loop, logbook and publication locks carry the holder too, because they share the lock's code (D4). Their texts and files do not change.
+- A18. Closed tasks are judged in the second pass, because finishing a merge by hand can write (D3).
+- A19. The waited time in the launch's reason leaves out a part that is zero: `5 min`, `40 s` (D9).
 
 ## Risks / Trade-offs
 
