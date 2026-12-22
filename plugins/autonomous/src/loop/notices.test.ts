@@ -192,6 +192,16 @@ describe("iterationNotices summary line", () => {
         );
     });
 
+    it("records the same launch line when the launch warns that by-autonomous was not added", () => {
+        const step = launched("proposal", "X-12");
+        const warned = { ...step, reasons: [...step.reasons, "warning: by-autonomous: exit 1"] };
+        const plain = report("advance", [reconciled([]), step]);
+        const iteration = report("advance", [reconciled([]), warned]);
+        expect(summary(iteration)).toBe("10:40 ▶ launched 📝 proposal beads:X-12 · next 10:50");
+        expect(summary(iteration)).toBe(summary(plain));
+        expect(details(iteration)).toEqual(details(plain));
+    });
+
     it("leaves out the emoji and its space for a stage that declares none", () => {
         withoutImplementation("wrap-up");
         const steps = [launched("wrap-up", "X-12")];

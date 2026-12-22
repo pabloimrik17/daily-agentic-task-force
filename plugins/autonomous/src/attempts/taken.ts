@@ -1,7 +1,8 @@
-// The `taken` label written and removed with a read-back (design D14): a
-// tracker that accepted the command may still have dropped the write, and
-// `taken` is the only evidence that a task is taken, so neither direction is
-// trusted without reading the task again. Triage's own write keeps its path.
+// A label added with a read-back, and the `taken` label written and removed
+// with it (design D14): a tracker that accepted the command may still have
+// dropped the write, and `taken` is the only evidence that a task is taken, so
+// neither direction is trusted without reading the task again. The launch adds
+// `by-autonomous` the same way. Triage's own write keeps its path.
 
 import type { Tracker, TrackerResult } from "../label-triage/trackers/tracker.ts";
 import { READ_BACK_TRIES, readUntil } from "../read-back.ts";
@@ -37,13 +38,17 @@ async function confirmed(
 
 const list = (labels: string[]) => `[${labels.join(", ")}]`;
 
-export async function addTaken(tracker: Tracker, id: string): Promise<LabelWrite> {
-    const write = await tracker.addLabel(id, TAKEN);
+export async function addLabel(tracker: Tracker, id: string, label: string): Promise<LabelWrite> {
+    const write = await tracker.addLabel(id, label);
     return confirmed(tracker, id, write, (labels) =>
-        labels.includes(TAKEN)
+        labels.includes(label)
             ? null
-            : `${TAKEN} missing from ${tracker.source}:${id} after add: ${list(labels)}`,
+            : `${label} missing from ${tracker.source}:${id} after add: ${list(labels)}`,
     );
+}
+
+export function addTaken(tracker: Tracker, id: string): Promise<LabelWrite> {
+    return addLabel(tracker, id, TAKEN);
 }
 
 // A task that no longer carries `taken` (removed by hand, or never written

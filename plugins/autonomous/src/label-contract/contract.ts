@@ -20,7 +20,7 @@ export const TAKEN_LABEL = "taken";
 export const TRIAGE_LABEL = "triage-me";
 export const NO_LOOP_LABEL = "no-loop";
 export const BUG_LABEL = "bug";
-const BY_AUTONOMOUS_LABEL = "by-autonomous";
+export const BY_AUTONOMOUS_LABEL = "by-autonomous";
 // The labels outside every group: never required, never missing, never in conflict,
 // and never given an alias.
 const UNGROUPED_LABELS = [

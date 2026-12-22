@@ -36,9 +36,9 @@ The write reuses the add with read-back of `taken.ts`, made general over the lab
 
 ### D3. The warning is the step's second reason
 
-The step's reasons become the launch line, then `warning: <error>`. Text and JSON both print reasons, so no field is added, and the first reason, which the task loop reads, does not change. The loop's notices do not show the warning: they tell what needs a person, and this does not. It is in `loop.log`.
+The step's reasons become the launch line, then `warning: by-autonomous: <error>`. Text and JSON both print reasons, so no field is added, and the first reason, which the task loop reads, does not change. The loop's notices do not show the warning: they tell what needs a person, and this does not. It is in `loop.log`.
 
-To tell a missing label from another failure, the launch lists the tracker's labels after a failed write, on trackers that create labels, and looks for the exact name where the bootstrap would: the task's repository on GitHub, the workspace or any team on Linear. If it is not there, the warning adds `run /autonomous:run --bootstrap-labels to create it`. Matching the CLIs' error texts was rejected: they differ per tracker and version. If the list cannot be read, the warning gives the write's error alone.
+To tell a missing label from another failure, the launch lists the tracker's labels after a failed write, on trackers that create labels, and looks for the exact name where the bootstrap would: the task's repository on GitHub, the workspace or any team on Linear. If it is not there, the warning ends with `; run /autonomous:run --bootstrap-labels to create it`. Label triage's own check of where a label must exist answers this, so there is no second lookup. Matching the CLIs' error texts was rejected: they differ per tracker and version. If the list cannot be read, or reading it throws, the warning gives the write's error alone.
 
 ### D4. A launch finished by reconcile is not marked
 
@@ -73,6 +73,11 @@ The task is `AFK`, so these were decided without a person:
 - The list of past tasks is not committed, because the repository is public (D6).
 - The checkboxes for after the merge stay, although they stop the `AFK` flow at `implement` (D7).
 - The `work-selection` delta also states that `bug` is left out of the comparison, which the code already does and the spec did not say.
+
+Decided while implementing, also without a person:
+
+- The warning names the label, as `taken`'s failure does, since the write's own error may not (D3).
+- Task 1.1 needed no rebase: the branch already held all of `main`, and #222 and #224 were still open, so a launch still runs on one host only.
 
 ## Risks / Trade-offs
 

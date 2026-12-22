@@ -7,6 +7,7 @@ import { basename } from "node:path";
 
 import type { AutonomousConfig, Source } from "../config.ts";
 import type { Tracker } from "../label-triage/trackers/tracker.ts";
+import { labelCheckFor } from "../label-triage/write.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
 import { inTaskLoop } from "../loop/task-loops.ts";
@@ -25,7 +26,7 @@ import type { SessionManager } from "../sessions/manager.ts";
 import type { SessionManagerName } from "../sessions/names.ts";
 import { type Naming, nameSession } from "../sessions/naming.ts";
 import { selectedManager } from "../sessions/registry.ts";
-import type { StageLabel } from "../label-contract/contract.ts";
+import { BY_AUTONOMOUS_LABEL, type StageLabel } from "../label-contract/contract.ts";
 import { CHANGE_KEY } from "../stages/openspec-stage.ts";
 import { STAGES } from "../stages/registry.ts";
 import {
@@ -55,7 +56,7 @@ import {
     resultPath,
     writeRecord,
 } from "./state.ts";
-import { addTaken, TAKEN } from "./taken.ts";
+import { addLabel, addTaken, TAKEN } from "./taken.ts";
 
 const LAUNCH = "launch";
 
@@ -192,7 +193,7 @@ export const launchStep: Step<LaunchData> = {
             return result("advance", dryRun(planned.value), data);
         }
         const launched = await launch(ctx, ctx.config.config, planned.value, data);
-        return launched.ok ? result("advance", [launched.value], data) : stopped(launched, data);
+        return launched.ok ? result("advance", launched.value, data) : stopped(launched, data);
     },
     render: renderLaunch,
 };
@@ -619,12 +620,14 @@ const SEQUENCE: [name: string, action: Action][] = [
     ["start the session", startSession],
 ];
 
+// The step's reasons: the launch line first, which a task loop's end reads, then the warning of a
+// task left unmarked.
 async function launch(
     ctx: RunContext,
     config: AutonomousConfig,
     plan: Plan,
     data: LaunchData,
-): Promise<Gate<string>> {
+): Promise<Gate<string[]>> {
     const prepared = await ctx.io.workspace(config).prepare(plan.repository.path, plan.branch);
     if (!prepared.ok) {
         return broken(prepared.error);
@@ -638,9 +641,47 @@ async function launch(
             return broken(done.error);
         }
     }
-    return pass(
+    const warning = await markTask(launching);
+    return pass([
         `launched ${launching.record.id} as "${plan.naming.title}" in ${prepared.value.path}`,
-    );
+        ...(warning === null ? [] : [warning]),
+    ]);
+}
+
+// Design D2 and D3 of add-by-autonomous-label: outside SEQUENCE, because the session already works
+// on the task, so a failure is a warning and never stops the launch.
+async function markTask({ plan, tracker }: Launching): Promise<string | null> {
+    const { id, labels } = plan.task;
+    if (labels.includes(BY_AUTONOMOUS_LABEL)) {
+        return null;
+    }
+    const error = await markError(tracker, id);
+    if (error === null) {
+        return null;
+    }
+    const hint = (await lacksMark(tracker, id))
+        ? "; run /autonomous:run --bootstrap-labels to create it"
+        : "";
+    return `warning: ${BY_AUTONOMOUS_LABEL}: ${error}${hint}`;
+}
+
+async function markError(tracker: Tracker, id: string): Promise<string | null> {
+    try {
+        const added = await addLabel(tracker, id, BY_AUTONOMOUS_LABEL);
+        return added.ok ? null : added.error;
+    } catch (error) {
+        return messageOf(error);
+    }
+}
+
+// Labels that cannot be read are not known to lack it, so the warning gives the write's error alone.
+async function lacksMark(tracker: Tracker, id: string): Promise<boolean> {
+    try {
+        const check = await labelCheckFor(tracker);
+        return check.ok && !check.value(BY_AUTONOMOUS_LABEL, id);
+    } catch {
+        return false;
+    }
 }
 
 async function perform(name: string, action: Action, launching: Launching): Promise<Result<void>> {
