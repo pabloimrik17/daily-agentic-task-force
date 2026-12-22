@@ -150,6 +150,7 @@ interface PromptOptions {
     change?: Partial<WrapUpContext["change"]>;
     qa?: QaTested | null;
     pushed?: number;
+    logins?: WrapUpContext["logins"];
 }
 
 function record(id: AttemptId, attempt: number): AttemptRecord {
@@ -168,7 +169,7 @@ function promptInput(options: PromptOptions = {}): StagePromptInput {
     const read: WrapUpContext = {
         head: "0ddba11",
         bots: REPORTED,
-        logins: REPORTED.map(({ bot }) => ({ id: bot, login: `${bot}[bot]` })),
+        logins: options.logins ?? REPORTED.map(({ bot }) => ({ id: bot, login: `${bot}[bot]` })),
         report: { ...QUIET_REPORT, ...OPEN, ...options.report },
         change: { ...ACTIVE, ...options.change },
         qa: options.qa === undefined ? QA_TESTED : options.qa,
@@ -418,6 +419,26 @@ describe("The wrap-up prompt", () => {
             );
             expect(report).toContain("even when the report is quiet");
         }
+    });
+
+    it("Configured review bots: their bodies are read by login, not account type, any login escaped", () => {
+        const select = (logins: string) =>
+            `select(.commit_id == "0ddba11" and (.user.login | strings | rtrimstr("[bot]") | IN(${logins})))`;
+        const logins = [
+            { id: "house", login: "house-reviewer" },
+            { id: "pullfrog", login: "pullfrog[bot]" },
+        ];
+        const hostile = [{ id: "odd", login: String.raw`a'b"c\(d)[bot]` }];
+
+        const report = section(prompt({ logins }), "The report");
+        expect(report).toContain(select(`"house-reviewer","pullfrog"`));
+        expect(report).toContain("`house-reviewer` (`house`), `pullfrog[bot]` (`pullfrog`)");
+        expect(report).not.toContain(".user.type");
+        // `'\''` keeps the apostrophe inside the shell's single quotes.
+        expect(section(prompt({ logins: hostile }), "The report")).toContain(
+            select(String.raw`"a'\''b\"c\\(d)"`),
+        );
+        expect(section(prompt({ logins: [] }), "The report")).toContain(select("empty"));
     });
 });
 
