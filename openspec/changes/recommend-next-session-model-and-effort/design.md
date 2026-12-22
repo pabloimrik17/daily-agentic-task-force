@@ -219,6 +219,11 @@ Decided during the implementation:
 - **A8.** A receipt that exists but cannot be read ends the lookup with a fault when its attempt's recommendation is for the stage: nobody can tell whether it was saved (D6).
 - **A9.** A failed write of `received-recommendation.json` stops the launch as a failed write of the prompt does, before any session exists. Both go to the same directory, and the attempt must keep what it was given (D8).
 - **A10.** When the read of the other inputs throws, the judgement is not asked, as today, but the recommendation is still reported and kept with the fallback (D6, D9).
+- **A11.** The text report's line reads `recommendation: <stage>, --model <model> --effort <effort> (<reason>)` and sits right before `receipt:`. A valid recommendation is still reported when persist mode stops for another cause, and a rerun reports the file as it stands (D3).
+- **A12.** The stage summary's trailing whitespace is dropped only when the section follows it. Without a recommendation the comment is the one of today, byte for byte (D3).
+- **A13.** Two attempts launched at the same time are ordered by attempt number, and a record whose first state has no readable time counts as the oldest (D6).
+- **A14.** A lookup that times out or fails in an unexpected way is named among the input errors without an attempt or a file: the message of an unexpected error could hold an absolute path (D6).
+- **A15.** `test` and `ready-to-merge` have no other stage to name, so the check would accept only their own; neither leaves a recommendation (D2).
 
 ## Risks / Trade-offs
 
