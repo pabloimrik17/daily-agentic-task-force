@@ -11,8 +11,8 @@
 
 ## 3. README
 
-- [ ] 3.1 Update the severity table in `plugins/autonomous/README.md`: add Pullfrog `P0` or `P1` to `CRITICAL` and `P2` to `WARNING`, replace "every Pullfrog comment" with a Pullfrog comment with no mark, and say under it how the mark is read; verify it matches the delta's requirement and passes `bun run lint:markdownlint` and `bun run lint:oxfmt`
+- [x] 3.1 Update the severity table in `plugins/autonomous/README.md`: add Pullfrog `P0` or `P1` to `CRITICAL` and `P2` to `WARNING`, replace "every Pullfrog comment" with a Pullfrog comment with no mark, and say under it how the mark is read; verify it matches the delta's requirement and passes `bun run lint:markdownlint` and `bun run lint:oxfmt`
 
 ## 4. Integration
 
-- [ ] 4.1 Run `bun run typecheck`, `bun run lint:eslint`, `bun run lint:knip`, `bun run test` and `openspec validate read-pullfrog-finding-severity --strict`; all pass
+- [x] 4.1 Run `bun run typecheck`, `bun run lint:eslint`, `bun run lint:knip`, `bun run test` and `openspec validate read-pullfrog-finding-severity --strict`; all pass
