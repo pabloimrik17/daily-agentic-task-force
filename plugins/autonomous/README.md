@@ -6743,8 +6743,10 @@ quota data, so the quota rule does not apply to it.
 
 The decision is made once, when the prerequisites run, and not again during the
 session. Each way Codex is not offered has its own reason. The decision and its
-reason are recorded in the attempt's context, as the `teammates` entry (JSON)
-and the `teammatesReason` entry (text).
+reason are kept in the attempt's context, in memory for that run only, as the
+`teammates` entry (JSON) and the `teammatesReason` entry (text). No file or
+report holds these entries: the attempt's `prompt.md` shows whether Codex is
+offered, not why.
 
 When Codex is not offered, the prompt offers Claude teammates only and lists no
 Codex model. Other stages' orchestration sections are unchanged.
