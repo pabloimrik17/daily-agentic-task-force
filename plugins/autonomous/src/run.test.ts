@@ -95,6 +95,7 @@ import type {
     AnswerRecord,
     AnswerStatus,
     HandoffQuestion,
+    RunContext,
     Step,
     StepOutcome,
     StepResult,
@@ -167,11 +168,15 @@ function heldLock(): { dir: string; error: string } {
 const LOCK_POLL_MS = 250;
 const MINUTE_MS = 60_000;
 
-// A clock that only the waits move, so no test sleeps; `onWait` hears the time waited so far.
+// A clock that only the waits and `passTo` move, so no test sleeps; `onWait` hears the time waited
+// so far.
 function ticking(onWait: (elapsedMs: number) => void = () => {}) {
     let elapsed = 0;
     return {
         now: () => new Date(NOW.getTime() + elapsed),
+        passTo: (elapsedMs: number) => {
+            elapsed = Math.max(elapsed, elapsedMs);
+        },
         wait: (ms: number) => {
             elapsed += ms;
             onWait(elapsed);
@@ -1101,6 +1106,219 @@ describe("main with the real steps", () => {
         expect(out).toHaveLength(1);
         expect(JSON.parse(out[0] as string)).toMatchObject({ schema: "autonomous.run.v2" });
         expect(out[0]).not.toMatch(/"entry"/);
+    });
+
+    // Spec stage-sessions, "Time limit of a run started by hand that waited".
+    describe("a run by hand that waited for the run lock", () => {
+        // The lock that another run frees after `freedMs`, and the clock that the wait moves.
+        function freedAt(freedMs: number) {
+            const { dir: held } = heldLock();
+            const time = ticking((elapsed) => {
+                if (elapsed === freedMs) {
+                    rmSync(join(held, "run.lock"));
+                }
+            });
+            const env = {
+                AUTONOMOUS_CONFIG: configPath,
+                AUTONOMOUS_STATE: held,
+                HOME: dir,
+            };
+            return { env, time };
+        }
+
+        const stepOf = (out: string[], id: string) =>
+            (JSON.parse(out[0] as string) as { steps: StepResult[] }).steps.find(
+                ({ step }) => step === id,
+            );
+
+        it("gives a comparison that starts at minute 6 the 3 minutes left, and select is not evaluable when they run out", async () => {
+            holdInSelectOnly();
+            const { env, time } = freedAt(4 * MINUTE_MS);
+            const limits: number[] = [];
+            const { work, selection, ...reads } = selecting([]);
+            const { d, out } = deps(undefined, {
+                env,
+                now: time.now,
+                wait: time.wait,
+                ...capacity(),
+                ...reads,
+                trackers: emptyTrackers,
+                work: () => {
+                    time.passTo(6 * MINUTE_MS);
+                    return work();
+                },
+                selection,
+                selectionWithin: (ms) => {
+                    limits.push(ms);
+                    return () =>
+                        Promise.resolve({ ok: false, error: `claude timed out after ${ms} ms` });
+                },
+            });
+
+            expect(await main(["--json"], d)).toBe(3);
+
+            expect(limits).toEqual([3 * MINUTE_MS]);
+            expect(selection.requests).toEqual([]);
+            expect(stepOf(out, "select")).toMatchObject({
+                outcome: "not-evaluable",
+                reasons: ["claude timed out after 180000 ms"],
+            });
+        });
+
+        it("gives a judgement batch the time left, and starts none after the deadline", async () => {
+            const oneByOne = join(dir, "one-by-one.json");
+            const example = JSON.parse(readFileSync(EXAMPLE_PATH, "utf8")) as AutonomousConfig;
+            writeFileSync(
+                oneByOne,
+                JSON.stringify({ ...example, judgement: { ...example.judgement, batch: 1 } }),
+            );
+            const { env, time } = freedAt(5 * MINUTE_MS);
+            const limits: number[] = [];
+            const { d, out } = deps(undefined, {
+                env: { ...env, AUTONOMOUS_CONFIG: oneByOne },
+                now: time.now,
+                wait: time.wait,
+                ...capacity(),
+                ...selecting([]),
+                trackers: () =>
+                    trackers([], {
+                        beads: ["B-1", "B-2", "B-3"].map((id) => task("beads", id, ["work"])),
+                    }),
+                judgementWithin: (ms) => {
+                    limits.push(ms);
+                    return () => {
+                        time.passTo(9 * MINUTE_MS);
+                        return Promise.resolve({ ok: false, error: "claude timed out" });
+                    };
+                },
+            });
+
+            await main(["--json"], d);
+
+            expect(limits).toEqual([4 * MINUTE_MS]);
+            const late = "claude not run: the run's 9 minutes ran out";
+            expect(stepOf(out, "label-triage")?.data).toMatchObject({
+                notJudged: [
+                    { taskId: "B-1", reason: "claude timed out" },
+                    { taskId: "B-2", reason: late },
+                    { taskId: "B-3", reason: late },
+                ],
+            });
+        });
+
+        it("launches nothing with less than 2 minutes left, and exits 2 with the reason", async () => {
+            vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+            vi.spyOn(grillMeStage, "prompt").mockReturnValue("THE PROMPT");
+            const { env, time } = freedAt(5 * MINUTE_MS);
+            const { selection, ...reads } = selecting([]);
+            const sessions = fakeSessions({
+                placement: () => Promise.resolve({ ok: true, value: "Dotfiles" }),
+            });
+            const workspace = fakeWorkspace({});
+            const { d, out } = deps(undefined, {
+                env,
+                now: time.now,
+                wait: time.wait,
+                ...capacity(),
+                ...reads,
+                trackers: emptyTrackers,
+                sessions: () => resolverOf(sessions),
+                workspace: () => workspace,
+                selectionWithin: () => (request) => {
+                    time.passTo(7.5 * MINUTE_MS);
+                    return selection(request);
+                },
+            });
+
+            expect(await main(["--apply", "--json"], d)).toBe(2);
+
+            expect(stepOf(out, "launch")).toMatchObject({
+                outcome: "wait",
+                reasons: [
+                    "too little time left to launch: the run waited 5 min for the run lock; run it again",
+                ],
+                data: { waited: "no-time-left", workspace: null, attempt: null },
+            });
+            expect(workspace.calls).toEqual([]);
+        });
+
+        it.each([
+            ["with 30 s left", 30_000, true],
+            ["with less than 30 s left", 29_999, false],
+        ])("installs an update only with enough time: %s", async (_, leftMs, installs) => {
+            const { env, time } = freedAt(4 * MINUTE_MS);
+            const home = state();
+            const copy = await writeCopy(home, "2.7.0");
+            await writeCopy(home, "2.8.0");
+            const claude = fakeClaude(await applyAnswers(home, "2.7.0", "2.8.0"));
+            const timeouts: number[] = [];
+            const log: string[] = [];
+            const { d } = deps([named("reconcile", "advance", log)], {
+                env,
+                now: time.now,
+                wait: time.wait,
+                copyDir: copy,
+                claude: () => Promise.reject(new Error("an unbounded call")),
+                claudeWithin: (ms) => (args) => {
+                    timeouts.push(ms);
+                    time.passTo(9 * MINUTE_MS - leftMs);
+                    return claude.exec(args);
+                },
+            });
+
+            expect(await main(["--apply"], d)).toBe(0);
+
+            expect(timeouts[0]).toBe(2 * MINUTE_MS);
+            expect(timeouts.slice(1).every((ms) => ms === leftMs)).toBe(true);
+            expect(claude.calls.includes(PLUGIN_UPDATE)).toBe(installs);
+            expect(log).toEqual(["reconcile"]);
+        });
+    });
+
+    it.each([
+        ["a run by hand that got the lock at once", ["--apply"], false],
+        ["an iteration of the loop that waited", ["--loop", "--apply"], true],
+    ])("bounds nothing in %s", async (_, argv, waits) => {
+        const stateDir = waits ? heldLock().dir : state();
+        const time = ticking((elapsed) => {
+            if (elapsed === 4 * MINUTE_MS) {
+                rmSync(join(stateDir, "run.lock"));
+            }
+        });
+        const controller = new AbortController();
+        const seen: RunContext[] = [];
+        const step = named("reconcile", "advance", []);
+        const unexpected = () => {
+            throw new Error("a bounded call");
+        };
+        const { d } = deps(
+            [
+                {
+                    ...step,
+                    run: (ctx) => {
+                        seen.push(ctx);
+                        controller.abort("received SIGTERM");
+                        return step.run(ctx);
+                    },
+                },
+            ],
+            {
+                env: { AUTONOMOUS_STATE: stateDir },
+                now: time.now,
+                wait: time.wait,
+                stopSignal: () => controller.signal,
+                claudeWithin: unexpected,
+                judgementWithin: unexpected,
+                selectionWithin: unexpected,
+            },
+        );
+
+        expect(await main(argv, d)).toBe(0);
+
+        expect(seen).toHaveLength(1);
+        expect(seen[0]?.limit).toBeUndefined();
+        expect(seen[0]?.io.judgement).toBe(d.judgement);
+        expect(seen[0]?.io.selection).toBe(d.selection);
     });
 });
 

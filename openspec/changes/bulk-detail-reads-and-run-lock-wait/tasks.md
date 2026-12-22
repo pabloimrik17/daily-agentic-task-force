@@ -29,8 +29,8 @@ Paths are relative to `plugins/autonomous/`. "Tests" are Vitest files beside the
 
 ## 5. The deadline of a run by hand (design D9)
 
-- [ ] 5.1 Give a run by hand that waited its deadline, and bound its judgement, comparison and update check calls with it. Verify in tests with a fake clock: a comparison gets the time left; none starts after the deadline; a run that did not wait and an iteration of a loop get the usual limits; an update is not installed with less than 30 s left.
-- [ ] 5.2 Stop `launch` before its first write when less than 2 minutes are left. Verify in `src/attempts/launch.test.ts`: `wait` with `waited: "no-time-left"` and the reason, with no workspace, attempt or `taken`; enough time launches; a dry run reports what it would launch; and in `src/run.test.ts` that such a run exits with code 2.
+- [x] 5.1 Give a run by hand that waited its deadline, and bound its judgement, comparison and update check calls with it. Verify in tests with a fake clock: a comparison gets the time left; none starts after the deadline; a run that did not wait and an iteration of a loop get the usual limits; an update is not installed with less than 30 s left.
+- [x] 5.2 Stop `launch` before its first write when less than 2 minutes are left. Verify in `src/attempts/launch.test.ts`: `wait` with `waited: "no-time-left"` and the reason, with no workspace, attempt or `taken`; enough time launches; a dry run reports what it would launch; and in `src/run.test.ts` that such a run exits with code 2.
 - [ ] 5.3 Say in `commands/run.md` and the README that a run can wait up to 5 minutes, and what a run that waited does when its time is short. Verify that the tests that read `commands/run.md` pass.
 
 ## 6. Whole change

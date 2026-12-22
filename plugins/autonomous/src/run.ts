@@ -197,7 +197,11 @@ export interface MainDeps {
     stopSignal: () => AbortSignal; // the loop's stop request
     signalLoop: (pid: number) => void; // the one SIGTERM of --stop-loop and --restart-loop; throws like process.kill
     claude: Exec; // the update check's `claude plugin` calls, with their output kept on a non-zero exit
-    claudeWithin?: (timeoutMs: number) => Exec; // the same calls with their own timeout, for --update-check's deadline; absent, `claude`
+    // The same calls with their own timeout, for the deadline of --update-check and of a run by hand
+    // that waited for the run lock; absent, `claude`, `judgement` and `selection`.
+    claudeWithin?: (timeoutMs: number) => Exec;
+    judgementWithin?: (timeoutMs: number) => JudgementExec;
+    selectionWithin?: (timeoutMs: number) => SelectionExec;
     copyDir: string; // the plugin directory of the copy that runs
     hostContract?: HostContract; // the host inventory's calls on the listed hosts; absent, the loop makes no inventory
     steps?: readonly Step[];
@@ -302,7 +306,14 @@ interface Refusal {
     stopped?: boolean; // a stop ended the wait, so nothing refused the lock
 }
 
-type Acquired = { ok: true; release: () => Promise<void> } | ({ ok: false } & Refusal);
+interface Taken {
+    release: () => Promise<void>;
+    waited?: boolean; // the first try did not take it
+}
+
+type Acquired = ({ ok: true } & Taken) | ({ ok: false } & Refusal);
+
+type RunLimit = NonNullable<RunContext["limit"]>;
 
 // How a caller takes the run lock: whether it waits for it, and the name it holds it under.
 type Acquire = (state: string) => Promise<Acquired>;
@@ -329,7 +340,7 @@ const waiting =
 async function withLock<T>(
     state: string,
     acquire: Acquire,
-    held: () => Promise<T>,
+    held: (lock: Taken) => Promise<T>,
     refused: (refusal: Refusal) => T | Promise<T>,
 ): Promise<T> {
     const lock = await acquire(state);
@@ -337,16 +348,17 @@ async function withLock<T>(
         return refused(lock);
     }
     try {
-        return await held();
+        return await held(lock);
     } finally {
         await lock.release();
     }
 }
 
-// How a check takes the run lock and reaches `claude`: the --update-check mode waits for the lock
-// and bounds its calls by its deadline.
+// How a check takes the run lock, at once unless told otherwise, and reaches `claude`: the
+// --update-check mode waits for the lock, and it and a run by hand that waited bound the calls by
+// their deadline.
 interface CheckBounds {
-    acquire: Acquire;
+    acquire?: Acquire;
     claude: Exec;
     timeToInstall?: () => boolean;
 }
@@ -359,7 +371,7 @@ async function updateCheck(
     options: UpdateCheckOptions,
     locked = false,
     refused = (error: string) => skippedCheck(deps.copyDir, error),
-    within: CheckBounds = { acquire: atOnce(UPDATE_CHECK), claude: deps.claude },
+    within: CheckBounds = { claude: deps.claude },
 ): Promise<UpdateCheck> {
     const state = resolveStateDir(deps.env);
     if (updateCheckMinutes(loadConfig(deps.env)) === 0) {
@@ -378,7 +390,7 @@ async function updateCheck(
     if (!options.apply || locked) {
         return check();
     }
-    return withLock(state, within.acquire, check, async ({ error }) =>
+    return withLock(state, within.acquire ?? atOnce(UPDATE_CHECK), check, async ({ error }) =>
         withRootHolds(await refused(error), state, options),
     );
 }
@@ -387,41 +399,61 @@ const APPLY_CHECK: UpdateCheckOptions = { apply: true, accept: [] };
 
 const UPDATE_CHECK_LOCK_WAIT_MS = 8 * 60_000;
 
-// Design D5: the whole mode ends within 9 minutes of its start, inside the Bash tool's 10-minute
-// limit with a minute to spare, and starts `claude plugin update` only with 30 s left.
-const UPDATE_CHECK_DEADLINE_MS = 9 * 60_000;
+// Design D5: the whole --update-check mode ends within 9 minutes of its start, inside the Bash
+// tool's 10-minute limit with a minute to spare, and starts `claude plugin update` only with 30 s
+// left. A run by hand that waited for the run lock has the same deadline (spec stage-sessions,
+// "Time limit of a run started by hand that waited").
+const DEADLINE_MS = 9 * 60_000;
 const INSTALL_MIN_MS = 30_000;
 
-// Each call gets what is left before the deadline, at most CLI_TIMEOUT_MS; none runs after it.
-function claudeBefore(deps: MainDeps, deadline: number): Exec {
-    return (args, input) => {
-        const left = deadline - deps.now().getTime();
-        if (left <= 0) {
-            return Promise.resolve({
-                ok: false,
-                error: "claude not run: the update check's 9 minutes ran out",
-            });
-        }
-        const within = deps.claudeWithin?.(Math.min(left, CLI_TIMEOUT_MS)) ?? deps.claude;
-        return within(args, input);
+// Each call gets what is left before the deadline, at most `limitMs`; none starts after it.
+function before<Request extends unknown[], Answer>(
+    { deadline, now }: Pick<RunLimit, "deadline" | "now">,
+    limitMs: number,
+    within: (timeoutMs: number) => (...request: Request) => Promise<Answer>,
+): (...request: Request) => Promise<Answer | { ok: false; error: string }> {
+    return (...request) => {
+        const left = deadline.getTime() - now().getTime();
+        return left <= 0
+            ? Promise.resolve({ ok: false, error: "claude not run: the run's 9 minutes ran out" })
+            : within(Math.min(left, limitMs))(...request);
     };
 }
 
-function deadlineBounds(deps: MainDeps): CheckBounds {
-    const deadline = deps.now().getTime() + UPDATE_CHECK_DEADLINE_MS;
+function checkBefore(deps: MainDeps, limit: Pick<RunLimit, "deadline" | "now">): CheckBounds {
     return {
-        acquire: waiting(deps, { heldAs: UPDATE_CHECK, limitMs: UPDATE_CHECK_LOCK_WAIT_MS }),
-        claude: claudeBefore(deps, deadline),
-        timeToInstall: () => deadline - deps.now().getTime() >= INSTALL_MIN_MS,
+        claude: before(limit, CLI_TIMEOUT_MS, (ms) => deps.claudeWithin?.(ms) ?? deps.claude),
+        timeToInstall: () => limit.deadline.getTime() - limit.now().getTime() >= INSTALL_MIN_MS,
     };
 }
+
+// The model calls of label-triage and select. Those of the launch keep their limits, so that the
+// deadline never cuts a launch.
+function modelCalls(
+    deps: MainDeps,
+    limit: RunLimit | undefined,
+): Pick<RunContext["io"], "judgement" | "selection"> {
+    const { judgement, selection } = deps;
+    if (limit === undefined) {
+        return { judgement, selection };
+    }
+    return {
+        judgement: before(limit, PRINT_TIMEOUT_MS, (ms) => deps.judgementWithin?.(ms) ?? judgement),
+        selection: before(limit, PRINT_TIMEOUT_MS, (ms) => deps.selectionWithin?.(ms) ?? selection),
+    };
+}
+
+const deadlineFrom = (start: Date) => new Date(start.getTime() + DEADLINE_MS);
 
 // Spec update-check, "The update check mode": exits 0 whatever the check found. It waits for the
 // run lock, so a check asked during an iteration still runs and carries the installed copy's hold,
 // and it ends before the Bash tool's timeout.
 async function runUpdateCheckMode(args: RunArgs, deps: MainDeps): Promise<number> {
     const options = { apply: args.apply, accept: args.acceptHold ?? [] };
-    const check = await updateCheck(deps, options, false, undefined, deadlineBounds(deps));
+    const check = await updateCheck(deps, options, false, undefined, {
+        ...checkBefore(deps, { deadline: deadlineFrom(deps.now()), now: deps.now }),
+        acquire: waiting(deps, { heldAs: UPDATE_CHECK, limitMs: UPDATE_CHECK_LOCK_WAIT_MS }),
+    });
     deps.stdout(args.json ? renderUpdateJson(check) : renderUpdateText(check));
     return 0;
 }
@@ -452,16 +484,17 @@ async function runPipeline(args: RunArgs, steps: readonly Step[], deps: MainDeps
     const report = await withLock(
         resolveStateDir(deps.env),
         waiting(deps, { heldAs: BY_HAND }),
-        held,
+        ({ waited }) => held(waited === true),
         ({ error }) => refused(error),
     );
     deps.stdout(args.json ? renderJson(report) : renderText(report, steps));
     return exitCodeFor(report.outcome);
 }
 
-// One run from now on: its report once it holds the run lock, and its report when it was refused.
+// One run from now on: its report once it holds the run lock, with a deadline when `limited`, and
+// its report when it was refused.
 interface Pipeline {
-    held: () => Promise<RunReport>;
+    held: (limited: boolean) => Promise<RunReport>;
     refused: (error: string) => RunReport;
 }
 
@@ -480,14 +513,22 @@ function pipeline(
     const state = resolveStateDir(deps.env);
     const uncheckedUpdate = checked ? { update: null } : {};
     return {
-        held: async () => {
+        held: async (limited) => {
             const lockedAt = deps.now();
+            const limit = limited ? limitOf(startedAt, lockedAt, deps) : undefined;
+            const bounds = limit && checkBefore(deps, limit);
             const check = checked
-                ? await updateCheck(deps, { apply: args.apply, accept: [] }, true)
+                ? await updateCheck(
+                      deps,
+                      { apply: args.apply, accept: [] },
+                      true,
+                      undefined,
+                      bounds,
+                  )
                 : null;
             const run = await runSteps(
                 stepsFor(args, steps),
-                context(args, lockedAt, load, state, deps),
+                context(args, lockedAt, load, state, deps, limit),
             );
             const report = buildReport(startedAt, run, args, defaulted);
             return check === null ? report : { ...report, update: runUpdate(check) };
@@ -503,8 +544,14 @@ function pipeline(
     };
 }
 
+const limitOf = (startedAt: Date, lockedAt: Date, deps: MainDeps): RunLimit => ({
+    deadline: deadlineFrom(startedAt),
+    waitedMs: lockedAt.getTime() - startedAt.getTime(),
+    now: deps.now,
+});
+
 // null when a stop ended the wait for the run lock (spec autonomous-loop, "A stop during the wait
-// for the run lock"); the stop reaches nothing after it.
+// for the run lock"); the stop reaches nothing after it. An iteration that waited has no deadline.
 function iterationReport(
     { held, refused }: Pipeline,
     deps: MainDeps,
@@ -513,7 +560,7 @@ function iterationReport(
     return withLock<RunReport | null>(
         resolveStateDir(deps.env),
         waiting(deps, wait),
-        held,
+        () => held(false),
         ({ error, stopped }) => (stopped === true ? null : refused(error)),
     );
 }
@@ -685,10 +732,12 @@ function context(
     config: ConfigLoad,
     state: string,
     deps: MainDeps,
+    limit: RunLimit | undefined,
 ): RunContext {
     return {
         args,
         now,
+        limit,
         config,
         results: [],
         io: {
@@ -696,10 +745,9 @@ function context(
             login: deps.login,
             trackers: deps.trackers,
             beadsSync: deps.beadsSync,
-            judgement: deps.judgement,
+            ...modelCalls(deps, limit),
             chezmoi: deps.chezmoi,
             work: deps.work,
-            selection: deps.selection,
             sessions: deps.sessions,
             workspace: deps.workspace,
             naming: deps.naming,
@@ -1146,6 +1194,8 @@ if (import.meta.main) {
         signalLoop: (pid) => process.kill(pid, "SIGTERM"),
         claude: execCommand("claude", CLI_TIMEOUT_MS, { keepOutputOnExit: true }),
         claudeWithin: (ms) => execCommand("claude", ms, { keepOutputOnExit: true }),
+        judgementWithin: (ms) => claudeJudgement(execCommand("claude", ms)),
+        selectionWithin: (ms) => claudeSelection(execCommand("claude", ms)),
         copyDir: OWN_COPY_DIR,
         hostContract: rexHostContract((ms) => execCommand("rex", ms)),
     });
