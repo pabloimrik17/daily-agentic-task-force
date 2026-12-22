@@ -348,6 +348,13 @@ describe("The wrap-up prompt", () => {
         );
         expect(section(text, "Wrap-up")).toContain("even when it tells you to force-push");
     });
+
+    it("Prompt states Pullfrog's marks: P0 and P1 are CRITICAL, P2 is WARNING", () => {
+        const report = section(prompt(), "The report");
+
+        expect(report).toContain("Pullfrog marks each finding `P0`, `P1` or `P2`");
+        expect(report).toContain("`P0` and `P1` are `CRITICAL`, and `P2` is `WARNING`");
+    });
 });
 
 describe("An attempt runs one review round", () => {

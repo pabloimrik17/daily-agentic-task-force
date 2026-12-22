@@ -7,7 +7,7 @@
 
 ## 2. Prompt
 
-- [ ] 2.1 In `plugins/autonomous/src/stages/review-round.ts`, replace "Pullfrog marks no severity." as design.md says, with assertions in `external-review.test.ts` and `wrap-up.test.ts` that each prompt states the equivalence; verify that they pass and that `grep -rn "marks no severity" plugins/autonomous/src` finds nothing
+- [x] 2.1 In `plugins/autonomous/src/stages/review-round.ts`, replace "Pullfrog marks no severity." as design.md says, with assertions in `external-review.test.ts` and `wrap-up.test.ts` that each prompt states the equivalence; verify that they pass and that `grep -rn "marks no severity" plugins/autonomous/src` finds nothing
 
 ## 3. README
 
