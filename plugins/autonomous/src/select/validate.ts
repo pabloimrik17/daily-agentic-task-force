@@ -1,5 +1,4 @@
-// Validate the comparison in design D6's order; identity is the source/id pair. The scope needs no
-// check: the candidates compared are all of one scope tier (design D5 of select-by-accepted-scopes).
+// The caller limits candidates to one accepted scope before comparison.
 
 import type { Candidate, SelectedUnit, SelectionAnswer } from "./types.ts";
 

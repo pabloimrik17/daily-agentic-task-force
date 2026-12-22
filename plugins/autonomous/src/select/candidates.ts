@@ -50,7 +50,7 @@ interface CandidateDeps {
     followed?: readonly LiveTaskLoop[];
     // Judges the task as if it lacked no-loop; absent, the label excludes.
     named?: boolean;
-    machineScope?: Scope; // absent, no task is excluded for its scope
+    machineScope?: Scope; // launch omits this to check the repository before rejecting a scope
 }
 
 export interface RepositoryChecks {
@@ -341,8 +341,7 @@ async function afterDetail(task: WorkTask, deps: CandidateDeps): Promise<Tracker
     };
 }
 
-// Last of all, so a task another exclusion applies to is reported under that one (design D2 of
-// select-by-accepted-scopes).
+// Check scope last so it never masks another exclusion.
 function isAccepted({ scope }: Candidate, { machineScope }: CandidateDeps): boolean {
     return machineScope === undefined || acceptedScopes(machineScope).includes(scope);
 }

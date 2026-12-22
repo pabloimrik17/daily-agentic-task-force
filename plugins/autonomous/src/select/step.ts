@@ -289,8 +289,7 @@ async function round(
     excluded: readonly Excluded[],
 ): Promise<Round> {
     const { machineScope, settings, selection, env } = election;
-    // Design D3 of select-by-accepted-scopes: split again each round, so a failed choice of the
-    // first tier lets the next tier in.
+    // A failed prerequisite may have removed the last work candidate.
     const split = splitForChoice(remaining, acceptedScopes(machineScope));
     const chosen = await choose(split.kept, machineScope, settings, selection);
     if (!chosen.ok) {

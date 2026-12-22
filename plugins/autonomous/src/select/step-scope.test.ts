@@ -1,6 +1,3 @@
-// Accepted scopes in the step (spec work-selection, "Scope not accepted on this machine", "Scope
-// tier before stage").
-
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Exec } from "../exec.ts";
@@ -316,7 +313,6 @@ describe("select: scope tier before stage", () => {
 });
 
 describe("select: the comparison carries no exception", () => {
-    // The print call's envelope with `output` as the structured answer.
     const answering =
         (output: unknown): Exec =>
         () =>

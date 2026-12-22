@@ -40,12 +40,10 @@ export function splitByStage<T extends { stage: StageName }>(
 }
 
 export interface ChoiceSplit<T> {
-    kept: T[]; // the candidates of the first scope tier at its most advanced stage, in their order
-    setAside: { candidate: T; reason: SetAsideReason }[]; // every other candidate, in their order
+    kept: T[];
+    setAside: { candidate: T; reason: SetAsideReason }[];
 }
 
-// Design D3 and D4 of select-by-accepted-scopes: the first tier with a candidate, then its most
-// advanced stage. A candidate of a later tier is set aside for its tier, whatever its stage.
 export function splitForChoice<T extends { stage: StageName; scope: Scope }>(
     candidates: readonly T[],
     tiers: readonly Scope[],

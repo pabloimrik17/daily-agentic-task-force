@@ -148,8 +148,6 @@ function whatHappened(report: RunReport): string {
     return launchedLine(report) ?? notLaunched(report);
 }
 
-// Design D7 of select-by-accepted-scopes: a stuck task is the person's when the machine accepts
-// its scope, so a work machine tells its personal tasks too.
 function ofAcceptedScope({ scope }: Excluded, data: SelectData | undefined): boolean {
     const machine = data?.machineScope ?? null;
     return scope !== null && machine !== null && acceptedScopes(machine).includes(scope);
@@ -157,7 +155,6 @@ function ofAcceptedScope({ scope }: Excluded, data: SelectData | undefined): boo
 
 const counted = (count: number, what: string) => (count === 0 ? "" : ` · ${count} ${what}`);
 
-// Told or not: the person is needed for every stuck task of an accepted scope.
 function needYou(data: SelectData | undefined): string {
     const stuck = (data?.excluded ?? []).filter(
         (task) => task.stuck && ofAcceptedScope(task, data),
@@ -165,7 +162,6 @@ function needYou(data: SelectData | undefined): string {
     return counted(stuck.length, "need you");
 }
 
-// Design D6 of select-by-accepted-scopes: counts only, never a notice, nor a task that needs you.
 function scopeCounts(data: SelectData | undefined): string {
     const excluded = (data?.excluded ?? []).filter(({ reason }) => reason === "scope-not-accepted");
     const behind = (data?.setAside ?? []).filter(({ reason }) => reason === "lower-scope-tier");
@@ -270,8 +266,7 @@ function stuckLines(told: StuckEntry[]): string[] {
     return lines;
 }
 
-// An entry of a scope the machine does not accept is recorded, never told: select reads the
-// recorded prerequisites entries back whatever their scope (design D6 of exclude-stuck-tasks-from-selection).
+// Record every scope because selection reuses prerequisite failures across scopes.
 export function stuckNotices(report: RunReport, recorded: readonly StuckEntry[]): StuckTold {
     const select = report.steps.find((result) => result.step === "select");
     const data = select?.data as SelectData | undefined;

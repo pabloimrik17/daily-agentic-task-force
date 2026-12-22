@@ -425,8 +425,7 @@ async function readUnit(
         : machineScope;
 }
 
-// Read once the candidate checks admit the task, so an excluded one, merged by hand included, never
-// needs it; `preconditions` judges it. A selected task reuses the scope select read.
+// Check admission first so a manual merge can finish even when chezmoi is unavailable.
 async function unitScope(ctx: RunContext, unit: Unit): Promise<Gate<Scope>> {
     const select = ctx.results.find((r) => r.step === "select")?.data as SelectData | undefined;
     const known = unit.input === "selected" ? (select?.machineScope ?? null) : null;
@@ -532,9 +531,6 @@ async function readTask(
         : pass({ task, reader });
 }
 
-// The checks run in this order: the stage is registered, a repository is inferred, the machine
-// accepts the task's scope, the stage's prerequisites hold for the task and that repository, the
-// task carries no `taken` and no attempt of the task is open.
 async function preconditions(
     ctx: RunContext,
     config: AutonomousConfig,
@@ -577,8 +573,7 @@ async function preconditions(
     });
 }
 
-// The repository's own prerequisites come before the scope, as in select: they end a task loop,
-// and the scope exclusion does not.
+// Report repository failures first so the task loop can stop instead of retrying a scope refusal.
 async function scopeRefusal(
     { task, machineScope }: Read,
     stage: Stage,

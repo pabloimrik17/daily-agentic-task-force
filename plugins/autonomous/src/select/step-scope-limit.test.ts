@@ -1,6 +1,3 @@
-// The limit of failed choices on a work machine (design D3 of select-by-accepted-scopes: "The
-// set-aside list of the final round is what the report shows").
-
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { grillMeStage } from "../stages/grill-me/stage.ts";
@@ -66,7 +63,6 @@ describe("select: the limit of failed choices on a work machine", () => {
         expect(result.reasons[0]).toBe("4 choices failed their prerequisites");
         expect(result.data.selected).toBeNull();
         expect(result.data.excluded).toHaveLength(4);
-        // The loop ended after the fourth round, whose split set P-1 aside behind the work tier.
         expect(result.data.setAside).toMatchObject([{ id: "P-1", reason: "lower-scope-tier" }]);
         expect(result.data.candidates).toEqual([]);
     });

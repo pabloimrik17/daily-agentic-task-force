@@ -16,11 +16,6 @@ import { launchStep } from "./launch.ts";
 import type { TaskRef } from "./record.ts";
 import { tempState } from "./test-fixtures.ts";
 
-// Spec work-selection, "Scope not accepted on this machine": another exclusion of the candidate
-// list that applies is reported instead, also for a task supplied with --task. The repository and
-// the repository prerequisites are launch's own checks there, and they end a task loop (spec
-// task-loop, "No repository").
-
 const REF: TaskRef = { source: "linear", id: "DOT-109" };
 
 let state: string;
@@ -36,8 +31,6 @@ afterEach(async () => {
     await Promise.all([state, root].map((dir) => rm(dir, { recursive: true, force: true })));
 });
 
-// An iteration of `--loop --apply --task linear:DOT-109` on a personal machine, for a task with
-// `labels` in the Linear project `project`.
 function iteration(labels: string[], project: string): RunContext {
     const calls: string[] = [];
     const base = selectContext({
@@ -66,8 +59,6 @@ function iteration(labels: string[], project: string): RunContext {
     };
 }
 
-// What launch says of the task, and the stop reason of the task loop after that iteration: null
-// keeps it iterating.
 async function launchedIn(ctx: RunContext) {
     const launch = await launchStep.run(ctx);
     return {

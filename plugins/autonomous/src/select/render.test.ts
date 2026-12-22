@@ -47,7 +47,6 @@ afterEach(async () => {
     await workspace.remove();
 });
 
-// Two candidates on a personal machine and one task excluded under each of four reasons.
 function readers(calls: string[]) {
     return [
         locatedReader(

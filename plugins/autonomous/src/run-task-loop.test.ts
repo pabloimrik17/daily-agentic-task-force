@@ -119,7 +119,7 @@ function deps(stateDir: string, overrides: Partial<MainDeps> = {}) {
         login: failing,
         trackers: unexpected("trackers"),
         judgement: failing,
-        chezmoi: fakeChezmoi({ machineType: "personal" }, []), // a supplied task's launch reads it
+        chezmoi: fakeChezmoi({ machineType: "personal" }, []),
         work: unexpected("work"),
         selection: failing,
         sessions: unexpected("sessions"),

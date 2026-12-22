@@ -14,15 +14,10 @@ import {
 import type { WorkTask } from "../select/types.ts";
 import { launchStep } from "./launch.ts";
 
-// A task loop finishes a pull request merged by hand without launching a session, so the machine
-// scope, which only decides what is launched, must not stop it (spec ready-to-merge-stage, "A pull
-// request merged by hand finishes the task").
-
 const REF = { source: "linear", id: "DOT-109" } as const;
 const LABELS = ["personal", "AFK", "ready-to-merge"];
 const UNREADABLE = "chezmoi: not found";
 
-// An iteration's launch of the task's loop, whose pull request a person merged.
 async function mergedByHand(task: Partial<WorkTask>, machine: Parameters<typeof fakeChezmoi>[0]) {
     const state = await readyToMergeState(REF);
     onTestFinished(() => rm(state, { recursive: true, force: true }));
