@@ -113,14 +113,17 @@ task that is complete.
 ## Steps
 
 1. Run exactly this, once, with the Bash tool's `timeout` set to `600000`
-   (10 minutes, the maximum) and never in the background: a judgement batch
-   alone may take 300 s, and the `select` step's comparison is a second call
-   that may take another 300 s, after reading every tracker again. A run that
-   needs more than one batch, as the shipped `cap` 25 and `batch` 20 allow when
-   many tasks are left to judge, that judges a batch and then compares
-   candidates, or whose chosen tasks fail their prerequisites (up to 4
-   comparisons of up to 300 s each), can exceed the command's timeout; the user
-   should start such a run from a shell, like the first `--apply` (see Rules).
+   (10 minutes, the maximum) and never in the background: the `select` step's
+   comparison alone may take 300 s, and the `label-triage` step, which comes
+   last and reads every tracker again, may take another 300 s for each judgement
+   batch. A run that compares candidates and then judges a batch, that needs
+   more than one batch, as the shipped `cap` 25 and `batch` 20 allow when many
+   tasks are left to judge, or whose chosen tasks fail their prerequisites (up
+   to 4 comparisons of up to 300 s each), can exceed the command's timeout; the
+   user should start such a run from a shell, like the first `--apply` (see
+   Rules). A run cut during the triage prints no report, but a `▶ launched …`
+   line on its stderr means that it launched a session: relay what was printed
+   and do not run it again on your own.
 
     ```bash
     bun "${CLAUDE_PLUGIN_ROOT}/src/run.ts" $ARGUMENTS
