@@ -2051,8 +2051,25 @@ describe("launch: the session recommendation", () => {
             data: { recommendation: null, advice: { origin: "advised" } },
         });
         expect((await readAttempt(VERIFY)).advice?.inputs.errors).toContain(
-            "the lookup of the session recommendation failed",
+            "the lookup of the session recommendation failed (Error)",
         );
+    });
+
+    it.each([
+        [
+            "its code",
+            Object.assign(new Error("EIO: i/o error, read '/Users/x/state'"), { code: "EIO" }),
+            "EIO",
+        ],
+        ["its name without one", new TypeError("cannot read /Users/x/state"), "TypeError"],
+    ])("a lookup that throws leaves %s, never its message", async (_, error, cause) => {
+        lookup.error = error;
+
+        await launchStep.run(launching().ctx);
+
+        const errors = (await readAttempt(VERIFY)).advice?.inputs.errors ?? [];
+        expect(errors).toContain(`the lookup of the session recommendation failed (${cause})`);
+        expect(errors.join()).not.toContain("/Users/x");
     });
 
     it("an inputs read that throws falls back, and does not lose the recommendation", async () => {

@@ -326,13 +326,15 @@ async function settledInputs(
     }
 }
 
-// No recommendation, whatever its state, stops a launch. The error of an unexpected failure is left
-// out, since it may name an absolute path.
+// No recommendation, whatever its state, stops a launch. The message of an unexpected failure is
+// left out, since it may name an absolute path.
 async function lookUp(...request: Parameters<typeof findRecommendation>): Promise<Lookup> {
     try {
         return await findRecommendation(...request);
-    } catch {
-        return { ...NO_RECOMMENDATION, fault: "the lookup of the session recommendation failed" };
+    } catch (error) {
+        const { code, name } = error as NodeJS.ErrnoException;
+        const fault = `the lookup of the session recommendation failed (${code ?? name})`;
+        return { ...NO_RECOMMENDATION, fault };
     }
 }
 
