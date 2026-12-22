@@ -25,6 +25,7 @@ import type {
     ReviewBotsWait,
     SelectData,
     StageName,
+    WorkReader,
     WorkTask,
 } from "./types.ts";
 import type { ReviewBotsCheck, WrapUpCheck } from "./wait.ts";
@@ -35,7 +36,7 @@ import type { ReviewBotsCheck, WrapUpCheck } from "./wait.ts";
 interface CandidateDeps {
     config: AutonomousConfig;
     labelledThisRun: ReadonlySet<TaskKey>;
-    detail: (task: WorkTask) => Promise<TrackerResult<WorkTask>>;
+    details: WorkReader["details"]; // called once, for the tasks the listing alone does not exclude
     stage?: StageId; // supplied by `--stage`: the next stage's support is not checked
     full?: SlotsFull; // set only in a loop iteration; absent, no task is excluded for a slot
     records?: readonly AttemptRecord[]; // absent, no task is excluded for an open attempt
@@ -221,7 +222,7 @@ function hasNoFreeSlot({ stage }: Candidate, { full }: CandidateDeps): boolean {
 
 type Verdict = { found: Candidate } | (ExclusionVerdict & { readyToClose?: boolean });
 
-// Repository after split (design D2): a Linear task's project is known only after detail().
+// Repository after split (design D2): a Linear task's project is known only after details().
 // A prerequisite that cannot be read is an error, not an exclusion (design D8).
 async function repositoryExclusion(
     { task, stage }: Candidate,
@@ -333,34 +334,42 @@ async function afterDetail(task: WorkTask, deps: CandidateDeps): Promise<Tracker
     return { ok: true, value: hasNoFreeSlot(found, deps) ? { reason: "no-free-slot" } : { found } };
 }
 
-// A launch sets `merge` only when named (a task loop always names its task), and a named task
-// never reaches here, so a launch pays no read for this.
-async function judgeNoLoop(
-    task: WorkTask,
-    excluded: ExclusionVerdict,
-    deps: CandidateDeps,
-): Promise<TrackerResult<Verdict>> {
-    if (deps.merge === undefined || nextStage(task.labels) !== "ready-to-merge") {
-        return { ok: true, value: excluded };
-    }
-    const again = await judge(task, { ...deps, named: true });
-    if (!again.ok) {
-        return again;
-    }
-    const merged = "reason" in again.value && again.value.reason === "merged";
-    return merged ? again : { ok: true, value: excluded };
+// What the listing alone says of an open task: excluded, or in need of its detail. A task that needs
+// it although no-loop excludes it keeps that exclusion, which stands unless it was merged by hand.
+type Listed =
+    | { needsDetail: false; excluded: ExclusionVerdict }
+    | { needsDetail: true; excluded: ExclusionVerdict | null };
+
+function judgeListing(task: WorkTask, deps: CandidateDeps): Listed {
+    const excluded = exclusionBeforeDetail(task, deps);
+    return excluded === null || mayBeMerged(task, excluded, deps)
+        ? { needsDetail: true, excluded }
+        : { needsDetail: false, excluded };
 }
 
-async function judge(task: WorkTask, deps: CandidateDeps): Promise<TrackerResult<Verdict>> {
-    const excluded = exclusionBeforeDetail(task, deps);
-    if (excluded?.reason === "no-loop") {
-        return judgeNoLoop(task, excluded, deps);
+// A no-loop task in ready-to-merge that nothing else excludes is judged as if named. A launch sets
+// `merge` only when named (a task loop always names its task), and a named task is never excluded as
+// no-loop, so a launch pays no read for this.
+function mayBeMerged(task: WorkTask, excluded: ExclusionVerdict, deps: CandidateDeps): boolean {
+    return (
+        excluded.reason === "no-loop" &&
+        deps.merge !== undefined &&
+        nextStage(task.labels) === "ready-to-merge" &&
+        exclusionBeforeDetail(task, { ...deps, named: true }) === null
+    );
+}
+
+async function judgeDetailed(
+    detailed: WorkTask,
+    excluded: ExclusionVerdict | null,
+    deps: CandidateDeps,
+): Promise<TrackerResult<Verdict>> {
+    const verdict = await afterDetail(detailed, deps);
+    if (!verdict.ok || excluded === null) {
+        return verdict;
     }
-    if (excluded !== null) {
-        return { ok: true, value: excluded };
-    }
-    const detailed = await deps.detail(task);
-    return detailed.ok ? afterDetail(detailed.value, deps) : detailed;
+    const merged = "reason" in verdict.value && verdict.value.reason === "merged";
+    return merged ? verdict : { ok: true, value: excluded };
 }
 
 function file(selection: Selection, task: WorkTask, verdict: Verdict): void {
@@ -394,13 +403,53 @@ async function judgeClosed(
     return { ok: true, value: verdict.value?.reason === "merged" ? verdict.value : null };
 }
 
+// The detailed task of each task given; no task makes no call.
+async function readDetails(
+    tasks: readonly WorkTask[],
+    { details }: CandidateDeps,
+): Promise<TrackerResult<Map<WorkTask, WorkTask>>> {
+    if (tasks.length === 0) {
+        return { ok: true, value: new Map() };
+    }
+    const read = await details(tasks);
+    return read.ok
+        ? { ok: true, value: new Map(tasks.map((task, index) => [task, read.value[index]!])) }
+        : read;
+}
+
+// Two passes (design D3): the checks on the listing alone, then the verdicts with the details read
+// in one call. Every detail is read before the first merge by hand is finished, so a failed read
+// leaves nothing written.
 export async function selectCandidates(
     tasks: readonly WorkTask[],
     deps: CandidateDeps,
 ): Promise<TrackerResult<Selection>> {
+    const judged = tasks.map((task) => ({
+        task,
+        listed: task.closed ? null : judgeListing(task, deps),
+    }));
+    const needed = judged.filter(({ listed }) => listed?.needsDetail === true);
+    const read = await readDetails(
+        needed.map(({ task }) => task),
+        deps,
+    );
+    if (!read.ok) {
+        return read;
+    }
+    const verdictOf = async (
+        task: WorkTask,
+        listed: Listed | null,
+    ): Promise<TrackerResult<Verdict | null>> => {
+        if (listed === null) {
+            return judgeClosed(task, deps);
+        }
+        return listed.needsDetail
+            ? judgeDetailed(read.value.get(task)!, listed.excluded, deps)
+            : { ok: true, value: listed.excluded };
+    };
     const selection: Selection = { candidates: [], excluded: [], readyToClose: [] };
-    for (const task of tasks) {
-        const verdict = task.closed ? await judgeClosed(task, deps) : await judge(task, deps);
+    for (const { task, listed } of judged) {
+        const verdict = await verdictOf(task, listed);
         if (!verdict.ok) {
             return verdict;
         }
