@@ -8096,7 +8096,8 @@ A bot finding takes its severity from the bot's own mark, never from a model:
 | CodeRabbit `Minor`, `Trivial` or `Nitpick`; Greptile `P3` or lower                                              | `SUGGESTION` |
 
 Pullfrog's mark is read from the comment's first line: `alt="P<n>"` anywhere in
-an `<img>` tag, or `**P<n>**` at its start.
+an `<img>` tag, or `**P<n>**` at its start. A marked finding that the session
+takes from Pullfrog's review body is rated by the session on the same scale.
 
 A human reviewer's finding takes its severity from its mark as in the code
 review. The number of rounds that pushed fixes is read from the pull request:
