@@ -47,14 +47,10 @@ function fallbackRows(): CatalogueRow[] {
     return ADVICE_MODELS.map((model) => ({ model, efforts: [...ADVICE_EFFORTS] }));
 }
 
-// The files `claudeRows` reads from the folder: `<id>-cc.json`, not its badges sidecar nor a
-// `published-` file. The caller reads only these.
+// The files `claudeRows` reads from the folder: `<id>-cc.json`, not a `published-` file. The
+// `-cc.json` suffix already leaves out the `.badges.json` sidecar. The caller reads only these.
 export function isCatalogueFile(name: string): boolean {
-    return (
-        name.endsWith("-cc.json") &&
-        !name.endsWith(".badges.json") &&
-        !name.startsWith("published-")
-    );
+    return name.endsWith("-cc.json") && !name.startsWith("published-");
 }
 
 function catalogueModels(catalogue: Record<string, unknown>): unknown[] {
