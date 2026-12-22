@@ -106,7 +106,10 @@ async function reclaim(file: string, observed: Seen): Promise<boolean> {
     try {
         await rename(file, aside);
     } catch (error) {
-        return (error as NodeJS.ErrnoException).code === "ENOENT";
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return true;
+        }
+        throw error;
     }
     const moved = await readFile(aside, "utf8").catch(() => "");
     const movedStat = await stat(aside).catch(() => null);
