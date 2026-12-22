@@ -123,6 +123,15 @@ A discard gets no deadline: after its 5 minutes of wait it has 5 more for a hand
 - A7. The wording of the waiting line differs from the definition's example, which left it to the proposal (D6).
 - A8. An issue that changed identifier since the listing fails the read (D2).
 
+Added by the implementation:
+
+- A9. A task loop's own update check holds the run lock as `the task loop of <source>:<id>`, and the restart's checks as `an update check`; D5 names only the loop's check.
+- A10. The configuration is read before the wait, as the report of a refused run needs it, so it can be 5 minutes old when the steps start.
+- A11. A Beads task that is missing from the full listing fails the read, as a missing Linear issue does (D1, D2).
+- A12. Sources are detailed one after another, and the first failure ends the read (D3). A failed detail read is therefore reported before a repository or merge lookup of an earlier task that would also have failed.
+- A13. The lock's `startedAt` and the 10 s grace of an ownerless lock keep the machine's clock, because the grace is compared with the file's time.
+- A14. The model calls of the launch itself (the session's name, the advice) are not bounded by the deadline, because a launch sequence is never cut (D9).
+
 ## Risks / Trade-offs
 
 - [Waiting runs have no queue: whoever polls first after a release wins, so a run can be passed over for 5 minutes] → Holds are short once the reads are in bulk, and a refused task loop comes back in a minute. The live hour after the release checks it.

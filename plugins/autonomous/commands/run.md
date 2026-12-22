@@ -118,6 +118,11 @@ task that is complete.
    candidates, or whose chosen tasks fail their prerequisites (up to 4
    comparisons of up to 300 s each), can exceed the command's timeout; the user
    should start such a run from a shell, like the first `--apply` (see Rules).
+   When another run holds the run lock, the script first waits for it, up to
+   5 minutes, and prints nothing meanwhile. A run that waited gives its model
+   calls only the time left of 9 minutes from its start, and with less than
+   2 minutes left it launches nothing: it exits with code 2 and its reason says
+   to run it again.
 
     ```bash
     bun "${CLAUDE_PLUGIN_ROOT}/src/run.ts" $ARGUMENTS
