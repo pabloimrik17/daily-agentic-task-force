@@ -46,6 +46,7 @@ import {
     repositoryAdding,
     selectedLaunch,
     temporaryDirectories,
+    withOfferedCodex,
 } from "../test-fixtures.ts";
 import { EXTERNAL_REVIEW_KEY, type ExternalReviewContext } from "./read.ts";
 import { externalReviewStage } from "./stage.ts";
@@ -495,8 +496,8 @@ describe("What the prerequisites read reaches the prompt", () => {
 });
 
 describe("The external review prompt", () => {
-    it("Orchestration: without teammates of another tool, the section is as it always was", () => {
-        expectClaudeOnlyOrchestration(prompt(), {
+    it("Orchestration: with Codex teammates offered, the section is still as it always was", () => {
+        expectClaudeOnlyOrchestration(externalReviewStage.prompt(withOfferedCodex(promptInput())), {
             each: "a part of a phase of the adversarial review",
             ends: "the external review ends",
         });

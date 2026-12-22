@@ -38,6 +38,7 @@ import {
     selectedLaunch,
     startedAttempt,
     temporaryDirectories,
+    withOfferedCodex,
 } from "../test-fixtures.ts";
 import { ADVERSARIAL_REVIEW_KEY, PLANNOTATOR_KEY, REVIEW_TEAM_KEY } from "./prompt.ts";
 import { codeReviewStage } from "./stage.ts";
@@ -426,8 +427,8 @@ describe("Finding threads read at launch", () => {
 });
 
 describe("The code review prompt", () => {
-    it("Orchestration: without teammates of another tool, the section is as it always was", () => {
-        expectClaudeOnlyOrchestration(prompt(), {
+    it("Orchestration: with Codex teammates offered, the section is still as it always was", () => {
+        expectClaudeOnlyOrchestration(codeReviewStage.prompt(withOfferedCodex(promptInput())), {
             each: "a part of a phase of the adversarial review",
             ends: "the code review ends",
         });

@@ -28,7 +28,8 @@ import type { StageName, WorkTask } from "../select/types.ts";
 import type { SessionSpec } from "../sessions/manager.ts";
 import { SKILLS_PLUGIN } from "./grill-me/prompt.ts";
 import { STAGES } from "./registry.ts";
-import type { Stage, StageEnv, StageId } from "./stage.ts";
+import type { Stage, StageEnv, StageId, StagePromptInput } from "./stage.ts";
+import { TEAMMATES_CONTEXT_KEY, type Teammates } from "./teammates.ts";
 
 const GIT_TIMEOUT_MS = 120_000;
 
@@ -416,6 +417,22 @@ export function promptSection(text: string, title: string): string {
     expect(start, title).toBeGreaterThanOrEqual(0);
     const rest = text.slice(start + 1);
     return rest.slice(0, rest.search(/^(?:### \d+\. |## Result marker)/m));
+}
+
+// The input with a valid `teammates` context value that offers Codex: a stage that does not offer
+// Codex teammates must render the same prompt for it as without the key.
+export function withOfferedCodex(input: StagePromptInput): StagePromptInput {
+    const teammates: Teammates = {
+        codex: { offered: true, reason: "offered: a paid plan from OpenUsage" },
+        catalogue: {
+            claude: [{ model: "opus", efforts: ["low", "high"] }],
+            codex: [{ model: "gpt-5.5", efforts: ["low", "high"] }],
+        },
+    };
+    return {
+        ...input,
+        context: { ...input.context, [TEAMMATES_CONTEXT_KEY]: JSON.stringify(teammates) },
+    };
 }
 
 // A prompt that offers no teammate of another tool carries the Orchestration section it always

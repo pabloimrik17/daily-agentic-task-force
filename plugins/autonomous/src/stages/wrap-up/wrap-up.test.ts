@@ -46,6 +46,7 @@ import {
     repositoryAdding,
     selectedLaunch,
     temporaryDirectories,
+    withOfferedCodex,
 } from "../test-fixtures.ts";
 import type { QaTested } from "./qa-tested.ts";
 import { WRAP_UP_KEY, type WrapUpContext } from "./read.ts";
@@ -305,8 +306,8 @@ describe("What the prerequisites read reaches the prompt", () => {
 });
 
 describe("The wrap-up prompt", () => {
-    it("Orchestration: without teammates of another tool, the section is as it always was", () => {
-        expectClaudeOnlyOrchestration(prompt(), {
+    it("Orchestration: with Codex teammates offered, the section is still as it always was", () => {
+        expectClaudeOnlyOrchestration(wrapUpStage.prompt(withOfferedCodex(promptInput())), {
             each: "a part of a phase of the adversarial review, the merge of the base, or the replay of QA scenarios",
             ends: "the wrap-up ends",
         });
