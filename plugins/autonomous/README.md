@@ -4558,9 +4558,9 @@ at launch and never removes it.
 
 The loop never removes a label, with three exceptions: a transition removes the
 stage it leaves and the autonomy labels its answer replaces, the runner
-removes `taken`, and `label-triage` and its answers remove `triage-me`. Label
-triage and its answers add every other label and remove none. Nothing removes an alias
-or any other label outside the contract.
+removes `taken`, and `label-triage` and its answers remove `triage-me`. Apart
+from that, label triage and its answers only add labels. Nothing removes an
+alias or any other label outside the contract.
 
 Spelling is exact and case-sensitive: `Grill Me` is not `grill-me`, and
 `Proposal` is not `proposal`, `Code Review` is not `code-review`, and
