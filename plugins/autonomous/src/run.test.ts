@@ -1168,6 +1168,30 @@ describe("main with the real steps", () => {
         expect(calls).toContain("judgement");
     });
 
+    it("Mark removed in this run: select excludes it, label-triage removes it, the next run does not", async () => {
+        let labels = ["work", "HITL", "proposal", "triage-me"];
+        const run = () => {
+            const marked = workTask("beads", "B-9", [...labels, "monolab"]);
+            return triaged(["--apply"], [], { work: () => [fakeReader("beads", [marked], [])] }, [
+                task("beads", "B-9", [...labels, "monolab"]),
+            ]);
+        };
+        const excludedOf = (report: TriagedReport) =>
+            (report.steps.find((s) => s.step === "select")!.data as SelectData).excluded.map(
+                ({ id, reason }) => [id, reason],
+            );
+
+        const first = (await run()).report;
+        expect(excludedOf(first)).toContainEqual(["B-9", "triage-me"]);
+        expect(first.steps.find((s) => s.step === "label-triage")?.data).toMatchObject({
+            unmarked: [{ taskId: "B-9", status: "applied" }],
+        });
+
+        labels = labels.filter((label) => label !== "triage-me");
+        // Past the triage-me check, it stops at a later one: its repository has no openspec directory.
+        expect(excludedOf((await run()).report)).toEqual([["B-9", "repository-prerequisites"]]);
+    });
+
     it("Launch does not advance: the triage judges and the run still waits", async () => {
         holdInSelectOnly();
         const calls: string[] = [];
