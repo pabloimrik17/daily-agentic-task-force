@@ -29,4 +29,4 @@
 
 ## Workflow follow-up
 
-- Archive the change by hand once group 5 is done, and check that the archived `label-contract`, `stage-sessions` and `work-selection` specs read as the deltas say.
+- Archive the change by hand once group 5 is done, and check that the archived `label-contract`, `label-triage`, `stage-sessions` and `work-selection` specs read as the deltas say.

@@ -26,6 +26,7 @@ None.
 - `label-contract`: the `by-autonomous` label, who sets it, that triage and selection ignore it, its spelling, colour, aliases and bootstrap.
 - `stage-sessions`: the launch sequence ends by adding the label, and a failure to add it is a warning.
 - `work-selection`: the labels the comparison is given leave out `by-autonomous` (and `bug`, which the code already leaves out).
+- `label-triage`: the labels the judge is given leave out `by-autonomous` (and `bug`, which the code already leaves out).
 
 ## Impact
 

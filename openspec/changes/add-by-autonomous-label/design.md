@@ -79,6 +79,10 @@ Decided while implementing, also without a person:
 - The warning names the label, as `taken`'s failure does, since the write's own error may not (D3).
 - Task 1.1 needed no rebase: the branch already held all of `main`, and #222 and #224 were still open, so a launch still runs on one host only.
 
+Decided in the verification, with a person:
+
+- A `label-triage` delta was added, which the change did not have: the main spec said the judge is given all the existing labels, which contradicts the `label-contract` delta. The code already left both `bug` and `by-autonomous` out, `bug` since before this change.
+
 ## Risks / Trade-offs
 
 - [Every launch on Linear and GitHub warns until the bootstrap runs, and in the loop only `loop.log` shows it] → the upgrade notes put the bootstrap first; launches are unaffected, and each task's next launch adds the label.
