@@ -58,9 +58,6 @@
   "plugins/autonomous/src/args.test.ts": {
     "@typescript-eslint/explicit-function-return-type": {
       "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/args.ts": {
@@ -75,9 +72,6 @@
     },
     "no-plusplus": {
       "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 3
     },
     "unicorn/prefer-iterator-to-array": {
       "count": 1
@@ -150,9 +144,6 @@
       "count": 1
     },
     "@typescript-eslint/no-use-before-define": {
-      "count": 2
-    },
-    "unicorn/consistent-boolean-name": {
       "count": 2
     },
     "unicorn/import-style": {
@@ -336,9 +327,6 @@
       "count": 21
     },
     "@typescript-eslint/use-unknown-in-catch-callback-variable": {
-      "count": 1
-    },
-    "unicorn/consistent-boolean-name": {
       "count": 1
     },
     "unicorn/import-style": {
@@ -659,9 +647,6 @@
     "no-loop-func": {
       "count": 1
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 2
-    },
     "unicorn/import-style": {
       "count": 1
     },
@@ -684,9 +669,6 @@
     },
     "@typescript-eslint/no-use-before-define": {
       "count": 2
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
     },
     "unicorn/prefer-await": {
       "count": 2
@@ -733,9 +715,6 @@
       "count": 2
     },
     "@typescript-eslint/no-shadow": {
-      "count": 2
-    },
-    "unicorn/consistent-boolean-name": {
       "count": 2
     },
     "unicorn/import-style": {
@@ -1085,9 +1064,6 @@
     "@typescript-eslint/strict-void-return": {
       "count": 2
     },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
-    },
     "unicorn/import-style": {
       "count": 1
     },
@@ -1104,9 +1080,6 @@
     },
     "@typescript-eslint/no-use-before-define": {
       "count": 4
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 5
     }
   },
   "plugins/autonomous/src/label-triage/unpushed.test.ts": {
@@ -1121,9 +1094,6 @@
     }
   },
   "plugins/autonomous/src/label-triage/unpushed.ts": {
-    "unicorn/consistent-boolean-name": {
-      "count": 2
-    },
     "unicorn/import-style": {
       "count": 1
     }
@@ -1250,11 +1220,6 @@
     },
     "@typescript-eslint/strict-void-return": {
       "count": 2
-    }
-  },
-  "plugins/autonomous/src/loop/host-inventory.ts": {
-    "unicorn/consistent-boolean-name": {
-      "count": 1
     }
   },
   "plugins/autonomous/src/loop/interval.test.ts": {
@@ -1489,9 +1454,6 @@
     },
     "@typescript-eslint/no-use-before-define": {
       "count": 3
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 2
     },
     "unicorn/no-array-callback-reference": {
       "count": 5
@@ -3147,9 +3109,6 @@
     },
     "no-plusplus": {
       "count": 9
-    },
-    "unicorn/consistent-boolean-name": {
-      "count": 1
     },
     "unicorn/import-style": {
       "count": 1
