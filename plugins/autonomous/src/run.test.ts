@@ -3220,6 +3220,26 @@ describe("main --loop", () => {
         expect(existsSync(join(stateDir, "loop.lock"))).toBe(false);
     });
 
+    it("keeps in loop.log why the triage failed after a select with nothing to launch", async () => {
+        const calls: string[] = [];
+        const stateDir = state();
+        const loop = looped(1);
+        // `select` reads the workspace root even with no candidate.
+        mkdirSync(join(dir, "WebstormProjects"), { recursive: true });
+        const { d, err } = deps(undefined, {
+            ...loop.overrides,
+            env: { AUTONOMOUS_STATE: stateDir, AUTONOMOUS_CONFIG: EXAMPLE_PATH, HOME: dir },
+            ...capacity(),
+            chezmoi: fakeChezmoi({ machineType: "personal" }, calls),
+            work: () => [fakeReader("beads", [], []), fakeReader("linear", [], [])],
+            trackers: () => trackers(calls, { beads: "bd list --json: bd CLI not found on PATH" }),
+        });
+        expect(await main(["--loop", "--apply"], d)).toBe(0);
+        expect(err).toEqual([]);
+        expect(read(stateDir, "loop.notices")).toContain("nothing to launch: select: no open task");
+        expect(read(stateDir, "loop.log")).toContain("bd CLI not found on PATH");
+    });
+
     it("writes one JSON line per iteration with --json, without a handoff", async () => {
         const stateDir = state();
         const loop = looped(2);
