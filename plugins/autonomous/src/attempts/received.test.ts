@@ -116,6 +116,17 @@ describe("findRecommendation", () => {
         expect(await find([two, one], "verify")).toEqual(expected);
     });
 
+    it.each([
+        ["no first state", []],
+        ["a first state without a readable time", [{ state: "pending", at: "not a time" }]],
+    ] as const)("a record with %s counts as the oldest", async (_, history) => {
+        const dated = await attempt("verify", 1, { minute: 1, recommends: "verify" });
+        const undated = await attempt("verify", 2, { minute: 2, recommends: "verify" });
+        const records = [{ ...undated, history: [...history] }, dated];
+
+        expect(await find(records, "verify")).toEqual(from("linear:DOT-109:verify:1", "verify"));
+    });
+
     it("Made for another stage: is ignored, and an earlier one for the stage is found", async () => {
         const made = await attempt("proposal", 1, { minute: 1, recommends: "implement" });
         const other = await attempt("implement", 1, { minute: 2, recommends: "verify" });
