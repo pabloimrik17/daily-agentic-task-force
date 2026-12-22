@@ -11,7 +11,7 @@ The session advice (DOT-119) chooses each session's model and effort from what `
     - It may name any model and effort the session advice accepts, in any combination.
 - **A file that code checks.** The session writes `recommendation.json` in the attempt's directory, beside its stage summary. Persist mode checks it before it writes anything:
     - an invalid one is refused, with what to correct, so the session can correct it while it is still open;
-    - a missing one is noted, and the rest is saved.
+    - a missing one is reported, and the rest is saved.
 - **Shown on the task.** The stage summary comment ends with the recommended stage, model, effort and reason.
 - **The judgement weighs it.** `launch` gives the judgement the newest recommendation made for the stage it launches, inside the fenced data and presented as an opinion that may underrate the work. The judgement still decides, in the one call it makes today.
 - **Never in the way.** A missing, damaged or unreadable recommendation stops no launch and no reading of other attempts. A pinned stage or a switched-off advice behaves as today, and a failed judgement still falls back to the stage's default.

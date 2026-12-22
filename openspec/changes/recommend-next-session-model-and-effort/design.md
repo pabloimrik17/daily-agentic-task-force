@@ -62,10 +62,12 @@ One table in `sessions/recommendation.ts` gives both the check and the stages ea
 | `recommendation.json` | Persist mode |
 | --- | --- |
 | valid | saves; the comment and the report show it |
-| missing | saves; the report's `notes` say there was none |
+| missing | saves; the report says there was none |
 | invalid, or cannot be read | writes nothing, exits 3; the reasons name each fault and what is accepted |
 
-The report gains `recommendation: { stage, model, effort, reason } | null`, and the text report a `recommendation:` line only when there is one. The note carries the missing case, because `notes` already means "what did not stop the persist". A refusal has reasons and no note.
+The report gains `recommendation: { stage, model, effort, reason } | null`, and the text report a `recommendation:` line that is always printed, as `receipt:` is. It reads `none` when persist mode has no valid one: none was left, or the reasons name why it was refused.
+
+*Alternative:* a note for the missing case. Rejected: the specs define a persist with nothing unusual as one without notes, and every attempt of an earlier version would then carry one.
 
 The comment ends with a section of its own, after the stage summary:
 
@@ -77,7 +79,7 @@ For `verify`: model `sonnet`, effort `high`. <reason>
 
 It goes last so that the header and the summary keep their places. The section is text composed by code, never by the session.
 
-A rerun after the comment exists still checks the file and posts nothing, as today. A recommendation written or changed after the comment was posted is therefore used but not shown; the prompt tells the session not to touch the file once it is saved.
+A rerun after the comment exists still checks the file and posts nothing, as today. A recommendation written or changed after the comment was posted is therefore used but not shown; the prompt tells the session not to touch or add the file once the stage summary is saved.
 
 ### D4. A refused recommendation is corrected, not a blocker
 
@@ -116,8 +118,8 @@ it before you run persist mode, in exactly this shape:
 Persist mode checks the file and shows it in the stage summary's comment, so the rules on what the
 stage summary may contain hold for the reason too. If it refuses the recommendation, correct the
 file as it reports and run it again; if it refuses it a second time, delete the file and run it
-once more. Such a refusal is never a blocker. Once persist mode has saved it, leave the file as
-it is.
+once more. Such a refusal is never a blocker. Once persist mode has saved the stage summary,
+leave the file as it is, and add none if you left none.
 ~~~
 
 The stages each prompt names:
@@ -134,17 +136,16 @@ The blocked case appears only in a prompt that has the blocked section, which an
 
 ### D6. Which recommendation `launch` uses
 
-`attempts/received.ts` walks the task's records, which `launch` already holds, from the last launched to the first, by the time of each record's first state. It returns the first recommendation that:
+`attempts/received.ts` walks the task's records, which `launch` already holds, from the last launched to the first, by the time of each record's first state. It passes over an attempt that left no file, and returns the first recommendation that:
 
 - belongs to an attempt whose directory holds the persistence receipt;
-- can be read and is valid for that attempt's stage;
 - names the stage being launched.
 
 The attempt's state does not matter: a blocked attempt is `retained` and then `discarded` before its retry, and its recommendation is the one the retry needs. The order comes from the records, never from the session or from file times.
 
 The receipt settles what "an attempt cut short leaves none" means. A file that persist mode never saved was neither checked nor shown to anyone, so it does not count.
 
-A file that is damaged or cannot be read counts as none left by its attempt. The walk goes on to the one before, as it does for an attempt cut short, and the fault is added to the advice's `inputs.errors`, which is a list of strings an earlier version already reads.
+A saved attempt's file that is damaged or cannot be read ends the walk with no recommendation: the definition has the judgement then work as it does today. Nobody can tell which stage the damaged one was for, so an older one must not pass for the newest. The fault is added to the advice's `inputs.errors`, which is a list of strings an earlier version already reads.
 
 `adviceFor` starts this read beside `readAdviceInputs`, each within its own 15 s, so a stalled `git diff` does not lose the recommendation. Neither runs when the advice is pinned or off. Any error becomes "none"; nothing is thrown. `readRecord` and `listRecords` never open either file.
 
@@ -207,7 +208,7 @@ The definition left these open, or this proposal reads it in one way of several.
 
 - **A1.** A stage that cannot come next is refused like an unknown one (D2).
 - **A2.** A recommendation counts only once persist mode has saved its attempt (D6).
-- **A3.** A damaged recommendation is skipped, and an earlier one for the same stage may be used (D6).
+- **A3.** A damaged recommendation reached before a match ends the lookup with none, even when an earlier one for the stage exists (D6).
 - **A4.** When an `AFK` transition is refused twice, the attempt ends blocked after persist mode already posted the stage summary. Its recommendation stays the one for the next stage, and the retry gets the last one there was for its own stage. Rewriting it would leave the task showing a recommendation that `launch` does not use. The same holds when a human answers "Later".
 - **A5.** A recommendation refused twice is deleted, so that an optional file never blocks a finished stage (D4).
 - **A6.** Sessions leave a recommendation even while the advice is off or the next stage is pinned: the prompt does not know the configuration of a later launch, and the person still sees the opinion on the task.
@@ -224,6 +225,6 @@ The definition left these open, or this proposal reads it in one way of several.
 
 ## Migration Plan
 
-Nothing to migrate: attempts of an earlier version hold no `recommendation.json`. Sessions already open when the plugin is updated keep their old prompt, and persist mode only notes that they left none.
+Nothing to migrate: attempts of an earlier version hold no `recommendation.json`. Sessions already open when the plugin is updated keep their old prompt, and persist mode only reports that they left none.
 
 To roll back, revert the release. The earlier version ignores both new files and still reads every attempt. The section already posted in comments stays as plain text.

@@ -88,4 +88,4 @@ With `--json`, persist mode SHALL print one JSON document identified by `schema:
 #### Scenario: No recommendation in the report
 
 - **WHEN** persist mode saves an attempt that left no recommendation
-- **THEN** the JSON report's `recommendation` is `null`, `notes` holds one note saying there was none, and the text report prints that note and no `recommendation:` line
+- **THEN** the JSON report's `recommendation` is `null`, the text report's `recommendation:` line reads `none`, and `notes` gains nothing for it

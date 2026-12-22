@@ -121,12 +121,12 @@ Persist mode SHALL accept as the stage of a recommendation the attempt's own sta
 
 ### Requirement: A missing recommendation stops nothing
 
-With no `recommendation.json`, persist mode SHALL save everything else as it does today, and its report SHALL say in a note that there was none.
+With no `recommendation.json`, persist mode SHALL save everything else as it does today, and its report SHALL say that there was none.
 
 #### Scenario: None left
 
 - **WHEN** a `qa` attempt's directory holds `stage-summary.md` and no `recommendation.json`
-- **THEN** the comment is posted without a recommendation, the receipt is written, persist mode exits 0 and the report's notes say that there was no recommendation
+- **THEN** the comment is posted without a recommendation, the receipt is written, persist mode exits 0 and the report says that there was no recommendation
 
 ### Requirement: A refused recommendation never blocks a stage
 
@@ -196,17 +196,17 @@ The stage summary comment SHALL end, after the stage summary, with a section hea
 
 ### Requirement: A recommendation that cannot be read
 
-A recommendation that is missing, damaged or unreadable SHALL count as none left by its attempt. It SHALL never stop a launch, delay the launch beyond the advice's own time limit, or affect the reading of any attempt's record. The advice kept with the attempt SHALL name the fault of a damaged or unreadable one among its input errors.
+When the newest saved recommendation that could be for the stage is damaged or unreadable, `launch` SHALL use none, and the advice kept with the attempt SHALL name the fault among its input errors. No recommendation, whatever its state, SHALL stop a launch, delay it beyond the advice's own time limit, or affect the reading of any attempt's record.
 
 #### Scenario: Damaged file
 
 - **WHEN** the newest attempt's `recommendation.json` is not JSON, an earlier attempt saved one for the same stage, and the stage is launched
-- **THEN** the launch goes on, the judgement is given the earlier one, and the advice's input errors name the damaged file
+- **THEN** the launch goes on, the judgement is made as without a recommendation, and the advice's input errors name the damaged file
 
-#### Scenario: Only a damaged file
+#### Scenario: Other attempts
 
-- **WHEN** the only recommendation of a task is damaged
-- **THEN** the judgement is made as without a recommendation, and `reconcile` reads every attempt as before
+- **WHEN** an attempt's recommendation is damaged and `reconcile` runs
+- **THEN** it reads every attempt as before
 
 ### Requirement: When no recommendation is read
 
