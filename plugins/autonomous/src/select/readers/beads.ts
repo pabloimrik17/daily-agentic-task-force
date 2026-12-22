@@ -4,7 +4,7 @@ import { listedStatuses, task as beadsTask } from "../../label-triage/trackers/b
 import { runJson } from "../../label-triage/trackers/cli-json.ts";
 import { leftToFinish, MERGE_LABEL } from "../../merge/finish.ts";
 import { array, number, object, optional, string, stringArray } from "../../validate.ts";
-import { oneByOne, type WorkReader, type WorkTask } from "../types.ts";
+import type { WorkReader, WorkTask } from "../types.ts";
 
 function parseListing(value: unknown) {
     return array(value, "$").map((item, index) => {
@@ -27,6 +27,20 @@ function parseBlocked(value: unknown): Map<string, string[]> {
             return [string(entry, "id", path), stringArray(entry, "blocked_by", path)];
         }),
     );
+}
+
+// The listing of every task is read for the child graph alone, so a malformed field of an
+// unrelated closed task does not fail the read.
+function parseGraph(value: unknown) {
+    return array(value, "$").map((item, index) => {
+        const path = `$[${index}]`;
+        const entry = object(item, path);
+        return {
+            id: string(entry, "id", path),
+            status: string(entry, "status", path),
+            parent: optional(entry, "parent", path, string),
+        };
+    });
 }
 
 export function beadsWorkReader(exec: Exec, config: BeadsConfig): WorkReader {
@@ -108,40 +122,40 @@ export function beadsWorkReader(exec: Exec, config: BeadsConfig): WorkReader {
                 }));
             return { ok: true, value: tasks };
         },
-        // Closed children are not in the listing, so every status is listed; the open children
-        // come from the same response, so a child reopened since the listing is not missed.
-        details(tasks) {
-            return oneByOne(tasks, (task) =>
-                runJson(
-                    exec,
-                    `bd list --parent ${task.id} --all --json`,
-                    [
-                        "-C",
-                        config.directory,
-                        "list",
-                        "--json",
-                        "--limit",
-                        "0",
-                        "--all",
-                        "--parent",
-                        task.id,
-                    ],
-                    (value) => {
-                        const all = array(value, "$").map((item, index) =>
-                            beadsTask(object(item, `$[${index}]`), `$[${index}]`),
-                        );
-                        return {
-                            ...task,
-                            children: all
-                                .filter((child) => child.status !== "closed")
-                                .map((child) => child.id),
-                            childCount: all.length,
-                            url: task.url ?? null,
-                            parent: task.parent ?? null,
-                        };
-                    },
-                ),
+        // Closed children are not in the listing, so every task is listed once for all of them; the
+        // open children come from the same response, so a child reopened since the listing is not
+        // missed.
+        async details(tasks) {
+            if (tasks.length === 0) return { ok: true, value: [] };
+            const command = "bd list --all --json";
+            const all = await runJson(
+                exec,
+                command,
+                ["-C", config.directory, "list", "--json", "--limit", "0", "--all"],
+                parseGraph,
             );
+            if (!all.ok) return all;
+            const ids = new Set(all.value.map((entry) => entry.id));
+            const missing = tasks.find((task) => !ids.has(task.id));
+            if (missing !== undefined) {
+                return {
+                    ok: false,
+                    error: `${command}: ${missing.id} is missing from the listing`,
+                };
+            }
+            const detailed = tasks.map((task) => {
+                const children = all.value.filter((entry) => entry.parent === task.id);
+                return {
+                    ...task,
+                    children: children
+                        .filter((child) => child.status !== "closed")
+                        .map((child) => child.id),
+                    childCount: children.length,
+                    url: task.url ?? null,
+                    parent: task.parent ?? null,
+                };
+            });
+            return { ok: true, value: detailed };
         },
     };
 }

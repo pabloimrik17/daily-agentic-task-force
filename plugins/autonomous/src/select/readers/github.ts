@@ -11,7 +11,7 @@ import {
 import type { TrackerResult, TrackerTask } from "../../label-triage/trackers/tracker.ts";
 import { leftToFinish, MERGE_LABEL } from "../../merge/finish.ts";
 import { array, type Json, number, object, ParseError, string } from "../../validate.ts";
-import { oneByOne, type TaskLink, type WorkReader, type WorkTask } from "../types.ts";
+import type { TaskLink, WorkReader, WorkTask } from "../types.ts";
 
 const READER_FIELDS = `${LIST_FIELDS},blockedBy,blocking`;
 
@@ -164,6 +164,20 @@ async function listRepository(exec: Exec, repo: string): Promise<TrackerResult<W
     } catch (error) {
         return { ok: false, error: parseError(command, error) };
     }
+}
+
+// Details one task after another; the first failure ends the read.
+async function oneByOne(
+    tasks: readonly WorkTask[],
+    read: (task: WorkTask) => Promise<TrackerResult<WorkTask>>,
+): Promise<TrackerResult<WorkTask[]>> {
+    const detailed: WorkTask[] = [];
+    for (const task of tasks) {
+        const result = await read(task);
+        if (!result.ok) return result;
+        detailed.push(result.value);
+    }
+    return { ok: true, value: detailed };
 }
 
 export function githubWorkReader(exec: Exec, config: GithubConfig): WorkReader {

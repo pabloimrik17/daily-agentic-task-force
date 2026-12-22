@@ -34,20 +34,6 @@ export interface WorkReader {
     details(tasks: readonly WorkTask[]): Promise<TrackerResult<WorkTask[]>>;
 }
 
-// Details one task after another; the first failure ends the read.
-export async function oneByOne(
-    tasks: readonly WorkTask[],
-    read: (task: WorkTask) => Promise<TrackerResult<WorkTask>>,
-): Promise<TrackerResult<WorkTask[]>> {
-    const detailed: WorkTask[] = [];
-    for (const task of tasks) {
-        const result = await read(task);
-        if (!result.ok) return result;
-        detailed.push(result.value);
-    }
-    return { ok: true, value: detailed };
-}
-
 export type WorkReaderFactory = (config: AutonomousConfig) => WorkReader[]; // one per enabled source
 
 export type StageName = StageLabel;

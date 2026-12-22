@@ -10,11 +10,14 @@ import {
 import { BUG_LABEL } from "../../label-contract/contract.ts";
 import { leftToFinish } from "../../merge/finish.ts";
 import { array, type Json, number, object, ParseError, string } from "../../validate.ts";
-import { oneByOne, type TaskLink, type WorkReader, type WorkTask } from "../types.ts";
+import type { TaskLink, WorkReader, WorkTask } from "../types.ts";
 
 // linear-cli v4.0.0's issue query reads one page of 100 inverse relations per issue and no
 // more, so a full page may hide more. issue view reads every child.
 const INVERSE_RELATIONS_CAP = 100;
+
+// Every call has the CLI timeout, so a batch is small enough to end on a loaded machine.
+const VIEW_BATCH = 40;
 
 function openState(type: string | undefined): boolean {
     return type !== "completed" && type !== "canceled";
@@ -95,28 +98,54 @@ function parentLink(entry: Json, path: string): TaskLink | null {
 }
 
 function parseDetail(
-    value: unknown,
+    entry: Json,
+    path: string,
     task: WorkTask,
     states: ReadonlyMap<string, ListedState>,
 ): WorkTask {
-    const entry = object(value, "$");
-    const children = array(entry.children, "$.children").map((item, index) => {
-        const path = `$.children[${index}]`;
-        const child = object(item, path);
-        const name = string(object(child.state, `${path}.state`), "name", `${path}.state`);
-        return { id: string(child, "identifier", path), name };
+    const children = array(entry.children, `${path}.children`).map((item, index) => {
+        const childPath = `${path}.children[${index}]`;
+        const child = object(item, childPath);
+        const statePath = `${childPath}.state`;
+        const name = string(object(child.state, statePath), "name", statePath);
+        return { id: string(child, "identifier", childPath), name };
     });
     return {
         ...task,
-        description: nullableDescription(entry, "$"),
+        description: nullableDescription(entry, path),
         children: children
             .filter(({ id, name }) => stillOpen(states.get(id), name))
             .map(({ id }) => id),
         childCount: children.length,
-        project: projectName(entry, "$"),
-        url: nullable(entry, "url", "$"),
-        parent: parentLink(entry, "$"),
+        project: projectName(entry, path),
+        url: nullable(entry, "url", path),
+        parent: parentLink(entry, path),
     };
+}
+
+// issue view prints an object for one issue and an array for several. Each task takes the entry
+// with its identifier, whatever the order.
+function parseViews(
+    value: unknown,
+    tasks: readonly WorkTask[],
+    states: ReadonlyMap<string, ListedState>,
+): WorkTask[] {
+    const items = Array.isArray(value)
+        ? value.map((item: unknown, index) => ({ item, path: `$[${index}]` }))
+        : [{ item: value, path: "$" }];
+    const views = new Map(
+        items.map(({ item, path }) => {
+            const entry = object(item, path);
+            return [string(entry, "identifier", path), { entry, path }];
+        }),
+    );
+    return tasks.map((task) => {
+        const view = views.get(task.id);
+        if (view === undefined) {
+            throw new ParseError(`$ has no issue ${task.id}`);
+        }
+        return parseDetail(view.entry, view.path, task, states);
+    });
 }
 
 export function linearWorkReader(exec: Exec, _config: LinearConfig): WorkReader {
@@ -156,16 +185,21 @@ export function linearWorkReader(exec: Exec, _config: LinearConfig): WorkReader 
             }
             return { ok: true, value: tasks };
         },
-        details(tasks) {
-            return oneByOne(tasks, (task) =>
-                runJson(
+        async details(tasks) {
+            const detailed: WorkTask[] = [];
+            for (let start = 0; start < tasks.length; start += VIEW_BATCH) {
+                const batch = tasks.slice(start, start + VIEW_BATCH);
+                const viewed = await runJson(
                     exec,
-                    `linear issue view ${task.id}`,
-                    ["issue", "view", task.id, "--no-comments", "--json"],
-                    (value) => parseDetail(value, task, states),
+                    "linear issue view",
+                    ["issue", "view", ...batch.map(({ id }) => id), "--no-comments", "--json"],
+                    (value) => parseViews(value, batch, states),
                     mapExecError,
-                ),
-            );
+                );
+                if (!viewed.ok) return viewed;
+                detailed.push(...viewed.value);
+            }
+            return { ok: true, value: detailed };
         },
     };
 }
