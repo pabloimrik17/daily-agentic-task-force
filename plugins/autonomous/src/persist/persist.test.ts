@@ -1368,6 +1368,23 @@ describe("persist: Session recommendation", () => {
         ]);
     });
 
+    // Too deep to be quoted by recursion. The numeric key is on purpose: Node 26 writes plain nested
+    // arrays without recursion, while Bun, which runs the plugin, and earlier Nodes do not.
+    it.each([
+        ["shallow", 10],
+        ["deep", 50_000],
+    ])("a %s nested value is refused, naming the file and the key", async (_, depth) => {
+        const nested = `${'{"0":'.repeat(depth)}1${"}".repeat(depth)}`;
+        const { run, fake, dir } = await arrangeVerify({
+            recommendation: recommendation({ model: "@" }).replace('"@"', nested),
+        });
+
+        const report = await run();
+
+        expectRefused(report, fake, dir);
+        expect(report.reasons).toEqual([expect.stringContaining(fault(dir, MODELS))]);
+    });
+
     it("a pipe nobody writes to is refused at once, without a read left waiting", async () => {
         vi.useRealTimers(); // a refusal waits for no read-back
         const { id, deps, fake, dir } = await arrangeVerify();

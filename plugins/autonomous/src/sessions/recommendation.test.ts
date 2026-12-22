@@ -122,6 +122,27 @@ describe("parseRecommendation", () => {
         ]);
     });
 
+    // Too deep to be quoted by recursion. The numeric key is on purpose: Node 26 writes plain nested
+    // arrays without recursion, while Bun, which runs the plugin, and earlier Nodes do not.
+    it.each([
+        ["shallow", 10],
+        ["deep", 50_000],
+    ])("refuses a %s nested value of any key, naming every key", (_, depth) => {
+        const nested = `${'{"0":'.repeat(depth)}1${"}".repeat(depth)}`;
+        const keys = ["schema", "stage", "model", "effort", "reason"];
+        const text = `{${keys.map((key) => `"${key}":${nested}`).join(",")}}`;
+
+        const parsed = parseRecommendation(text, "verify");
+
+        expect(parsed.ok ? [] : parsed.faults).toEqual([
+            expect.stringContaining("$.schema must be autonomous.recommendation.v1"),
+            expect.stringContaining("$.stage must be one of verify, code-review"),
+            expect.stringContaining(`$.model must be ${MODELS}`),
+            expect.stringContaining(`$.effort must be ${EFFORTS}`),
+            expect.stringContaining("$.reason must be a non-empty string"),
+        ]);
+    });
+
     it("refuses a known stage that cannot come next, naming the accepted ones", () => {
         expect(faultsOf({ ...VALID, stage: "qa" }, "proposal")).toEqual([
             '$.stage must be one of proposal, implement, grill-me (got "qa")',

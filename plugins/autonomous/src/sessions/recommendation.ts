@@ -35,8 +35,17 @@ export function recommendableStages(stage: StageId): StageId[] {
     ];
 }
 
+// JSON.stringify can overflow the stack on a value that JSON.parse read.
+function quote(value: unknown): string {
+    try {
+        return JSON.stringify(value);
+    } catch {
+        return "a value nested too deeply to quote";
+    }
+}
+
 function fault(root: Json, key: string, expected: string): string {
-    const found = key in root ? `got ${JSON.stringify(root[key])}` : "it is missing";
+    const found = key in root ? `got ${quote(root[key])}` : "it is missing";
     return `$.${key} must be ${expected} (${found})`;
 }
 

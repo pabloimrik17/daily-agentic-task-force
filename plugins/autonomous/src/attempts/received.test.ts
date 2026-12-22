@@ -302,6 +302,21 @@ describe("findRecommendation: one that cannot be read", () => {
         expect(fault).not.toMatch(/\p{Cc}/u);
     });
 
+    // Too deep to be quoted by recursion. The numeric key is on purpose: Node 26 writes plain nested
+    // arrays without recursion, while Bun, which runs the plugin, and earlier Nodes do not.
+    it.each([
+        ["shallow", 10],
+        ["deep", 50_000],
+    ])("a %s nested value: ends the lookup, naming the attempt and the file", async (_, depth) => {
+        const nested = `${'{"0":'.repeat(depth)}1${"}".repeat(depth)}`;
+        const newest = await attempt("verify", 1, { minute: 2, text: `{"model":${nested}}` });
+
+        const { recommendation, fault } = await find([await earlier(), newest], "verify");
+
+        expect(recommendation).toBeNull();
+        expect(fault).toContain(`${PREFIX}recommendation.json is invalid: `);
+    });
+
     it("a damaged one of a stage that cannot recommend for this one does not end the lookup", async () => {
         const records = [
             await earlier(),
