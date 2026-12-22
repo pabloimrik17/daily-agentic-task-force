@@ -168,6 +168,7 @@ function promptInput(options: PromptOptions = {}): StagePromptInput {
     const read: WrapUpContext = {
         head: "0ddba11",
         bots: REPORTED,
+        logins: REPORTED.map(({ bot }) => ({ id: bot, login: `${bot}[bot]` })),
         report: { ...QUIET_REPORT, ...OPEN, ...options.report },
         change: { ...ACTIVE, ...options.change },
         qa: options.qa === undefined ? QA_TESTED : options.qa,
@@ -300,6 +301,53 @@ describe("What the prerequisites read reaches the prompt", () => {
 
         expect(report).toContain("1 open thread(s) left out because their author is not trusted");
         expect(report).toContain(`- \`${id}\`; ${link}`);
+    });
+
+    it("Configured bot whose login differs from its id: the prompt shows that login", async () => {
+        const root = dirs.make("root");
+        const repo = join(root, "dotfiles");
+        mkdirSync(repo);
+        repositoryAdding({ directory: repo, origin: dirs.make("origin"), branch: BRANCH }, [
+            ...changeFiles(CHANGE),
+        ]);
+        gitSync(["-C", repo, "push", "origin", BRANCH]);
+        const state = dirs.track(tempState());
+        const calls: string[] = [];
+        const base = loggingReaders(calls, PULL_REQUEST, undefined, {
+            checkRuns: { ok: true, value: ALL_PASSED },
+        });
+        const readers = {
+            ...base,
+            pullRequests: {
+                ...base.pullRequests,
+                commentRecords: () => Promise.resolve({ ok: true as const, value: [] }),
+            },
+        };
+        const ctx = selectedLaunch({
+            calls,
+            task: TASK,
+            stage: "wrap-up",
+            autonomy: "AFK",
+            root,
+            state,
+            home: installHandoff(dirs.make("home"), HANDOFF_BODY),
+            worktree: dirs.make("worktree"),
+            readers,
+            specs: [],
+        });
+        const external = ctx.config.ok ? ctx.config.config.review.external : undefined;
+        if (external === undefined) {
+            throw new Error("no review.external");
+        }
+        external.bots = [
+            { id: "quality", login: "audit-review[bot]", check: "main", mention: null },
+        ];
+
+        await launchStep.run({ ...ctx, now: NOW });
+
+        const written = readFileSync(promptPath(attemptDir(state, ATTEMPT)), "utf8");
+        expect(written).toContain("- `quality`: reported");
+        expect(written).toContain("audit-review");
     });
 });
 
