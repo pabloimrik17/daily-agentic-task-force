@@ -986,6 +986,9 @@ describe("main with the real steps", () => {
 
     const outcomes = (report: TriagedReport) => report.steps.map((s) => [s.step, s.outcome]);
 
+    // What a single run that launches says on stderr before its triage.
+    const TOLD = "▶ launched 🔥 grill-me linear:DOT-120 · label-triage follows";
+
     // The real steps over one Beads task that lacks its autonomy, for the triage to judge; the
     // reads and writes of the triage, the judgement and the sessions share `calls`.
     async function triaged(
@@ -1017,7 +1020,7 @@ describe("main with the real steps", () => {
             ...overrides,
         });
         const exit = await main([...argv, "--json"], d);
-        expect(err).toEqual([]);
+        expect(err).toEqual(calls.some((call) => call.startsWith("start ")) ? [TOLD] : []);
         return { exit, report: JSON.parse(out[0] as string) as TriagedReport, stateDir };
     }
 
@@ -1128,9 +1131,38 @@ describe("main with the real steps", () => {
             ...launching(calls),
         });
         expect(await main(["--apply", "--json"], d)).toBe(1);
-        expect(err).toEqual(["autonomous run failed: boom"]);
+        expect(err).toEqual([TOLD, "autonomous run failed: boom"]);
         const path = recordPath(attemptDir(stateDir, "linear:DOT-120:grill-me:1"));
         expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({ state: "started" });
+    });
+
+    it("Launch before the triage: has told which task it launched by the time label-triage starts", async () => {
+        const calls: string[] = [];
+        let toldBeforeTriage: string | undefined;
+        const { d, out, err } = deps(undefined, {
+            env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: state(), HOME: dir },
+            ...capacity(),
+            trackers: () => {
+                const listed = trackers(calls, {
+                    beads: [task("beads", "T-1", ["personal"])],
+                    linear: [task("linear", "DOT-120", ["personal", "HITL", "grill-me"])],
+                });
+                const listTasks = () => {
+                    toldBeforeTriage ??= [...out, ...err].join("\n");
+                    return listed.beads.listTasks();
+                };
+                return { ...listed, beads: { ...listed.beads, listTasks } };
+            },
+            ...selecting(calls),
+            ...launching(calls),
+        });
+        expect(await main(["--apply"], d)).toBe(0);
+        const started = calls.indexOf("start 5f0c1d2e3a4b5c6d");
+        expect(started).toBeGreaterThan(-1);
+        expect(calls.indexOf("beads:listTasks")).toBeGreaterThan(started);
+        expect([...out, ...err].join("\n")).toContain("DOT-120");
+        // A run cut during the triage prints nothing more.
+        expect(toldBeforeTriage).toContain("DOT-120");
     });
 
     it.each([

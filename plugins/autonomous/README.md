@@ -4802,6 +4802,12 @@ run, or an iteration of a loop or task loop, that starts meanwhile is
 does not advance; `launch` is skipped when `select` does not. It does not run
 when `reconcile`, `capacity` or `quota-gate` does not advance, or with `--task`.
 
+A run prints its report once every step has ended, so a run outside a loop, and
+without `--task`, tells its launch on stderr before this step starts:
+`▶ launched <emoji> <stage> <source>:<id> · label-triage follows`. Such a run,
+cut during this step, prints no report and leaves the session running, and the
+`reconcile` step of a later run takes its attempt up.
+
 The run's outcome is that of the first step that did not advance. When every
 earlier step advanced and this step is `not-evaluable`, the run is
 `not-evaluable` and exits with 3; the report still shows the launch. In a run

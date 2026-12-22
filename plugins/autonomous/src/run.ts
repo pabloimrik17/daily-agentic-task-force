@@ -53,6 +53,7 @@ import {
     runTriageQuestions,
     unconfiguredTriageQuestions,
 } from "./label-triage/questions-mode.ts";
+import { LABEL_TRIAGE } from "./label-triage/question-id.ts";
 import { labelTriageStep } from "./label-triage/step.ts";
 import {
     renderTriagePushJson,
@@ -69,6 +70,7 @@ import { type LoopHosts, ownMarketplace } from "./loop/host-inventory.ts";
 import { intervalMs, updateCheckMinutes } from "./loop/interval.ts";
 import { loopFlags } from "./loop/loop-args.ts";
 import { type LoopIo, type LoopUpdate, runLoop } from "./loop/loop.ts";
+import { launchedLine } from "./loop/notices.ts";
 import { RESTART_POLL_MS, restartLoop, type RestartIo } from "./loop/restart.ts";
 import { sleep, stopOnSignals, type Wait } from "./loop/signals.ts";
 import { observeSteps } from "./loop/step-observer.ts";
@@ -435,9 +437,28 @@ async function runHostStatusMode(deps: MainDeps): Promise<number> {
 
 // Design D3: the start check runs in the pipeline mode only, in the run's lock section.
 async function runPipeline(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
-    const report = await pipelineReport(args, steps, deps, true);
+    const report = await pipelineReport(args, tellLaunch(steps, deps), deps, true);
     deps.stdout(args.json ? renderJson(report) : renderText(report, steps));
     return exitCodeFor(report.outcome);
+}
+
+// The report is printed once every step has ended, so a run cut during the triage would leave its
+// launch untold. Only here: the loop's notices tell a launch.
+function tellLaunch(steps: readonly Step[], deps: MainDeps): readonly Step[] {
+    return steps.map((step) =>
+        step.id === LABEL_TRIAGE
+            ? {
+                  ...step,
+                  run(ctx) {
+                      const launched = launchedLine({ steps: [...ctx.results] });
+                      if (launched !== null) {
+                          deps.stderr(`${launched} · ${LABEL_TRIAGE} follows`);
+                      }
+                      return step.run(ctx);
+                  },
+              }
+            : step,
+    );
 }
 
 // The steps run on the copy that runs whatever the check found; a failed check changes nothing.
