@@ -881,7 +881,7 @@ describe("parseArgs --triage-questions", () => {
 });
 
 describe("parseArgs --triage-push", () => {
-    const REQUIRES_APPLY = "--triage-push requires --apply";
+    const REQUIRE_APPLY = "--triage-push requires --apply";
     const PUSH_ONLY = "--triage-push can only be combined with --apply and --json";
 
     it("reads --apply --triage-push", () => {
@@ -899,7 +899,7 @@ describe("parseArgs --triage-push", () => {
     it.each([[["--triage-push"]], [["--triage-push", "--json"]]])(
         "requires --apply: rejects %j",
         (argv) => {
-            expect(parseArgs(argv)).toEqual({ ok: false, error: REQUIRES_APPLY });
+            expect(parseArgs(argv)).toEqual({ ok: false, error: REQUIRE_APPLY });
         },
     );
 

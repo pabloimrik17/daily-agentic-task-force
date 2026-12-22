@@ -270,8 +270,8 @@ export function stopNotice(time: string, reason: string): string {
     return oneLine(`${time} ■ loop stopped: ${reason}`);
 }
 
-export function startNotice(time: string, hosts = false): string {
-    const running = hosts ? "host inventory running" : "first iteration running";
+export function startNotice(time: string, hasHosts = false): string {
+    const running = hasHosts ? "host inventory running" : "first iteration running";
     return oneLine(`${time} ▷ loop started · ${running}`);
 }
 
@@ -323,9 +323,9 @@ export function inventoryLogEntry(
     at: Date,
     hosts: readonly HostState[],
     runner: string | null,
-    json: boolean,
+    isJson: boolean,
 ): string {
-    return json
+    return isJson
         ? JSON.stringify({ at: utc(at), event: "host-inventory", runner, hosts })
         : inventoryNotices(utc(at), hosts, runner).join("\n");
 }

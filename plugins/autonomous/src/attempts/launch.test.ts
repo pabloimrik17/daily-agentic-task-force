@@ -1543,10 +1543,12 @@ describe("launch: session advice", () => {
         const git: string[][] = [];
         readers.git = async (args) => {
             git.push(args);
-            const shown = args.includes("show");
+            const isShowCall = args.includes("show");
             return Promise.resolve({
                 ok: true,
-                stdout: shown ? "- [x] 1.1 One\n- [ ] 1.2 Two\n- [ ] 1.3 Three\n" : "tasks.md\n",
+                stdout: isShowCall
+                    ? "- [x] 1.1 One\n- [ ] 1.2 Two\n- [ ] 1.3 Three\n"
+                    : "tasks.md\n",
             });
         };
         ctx.io.git = readers.git;
@@ -1751,13 +1753,13 @@ describe("launch: the report shows the advice", () => {
     ];
 
     // The title falls back, so the tier tells whether the advice came from the LLM.
-    function grillReport(options: Setup, apply: boolean) {
+    function grillReport(options: Setup, shouldApply: boolean) {
         vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
         vi.spyOn(grillMeStage, "prompt").mockReturnValue("THE PROMPT");
         return setup({
             naming: timingOut,
             ...options,
-            args: { stage: "grill-me", apply },
+            args: { stage: "grill-me", apply: shouldApply },
         });
     }
 

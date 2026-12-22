@@ -27,7 +27,7 @@ export async function clearUnpushed(state: string): Promise<void> {
     return rm(unpushedPath(state), { force: true });
 }
 
-export async function readUnpushed(state: string): Promise<boolean> {
+export async function hasUnpushed(state: string): Promise<boolean> {
     try {
         await access(unpushedPath(state));
         return true;
@@ -42,7 +42,7 @@ export async function readUnpushed(state: string): Promise<boolean> {
 
 // A transition answer or an answer to another source never counts: the push is for what the
 // label triage wrote to the Beads database.
-function appliedBeadsAnswer(records: readonly AnswerRecord[]): boolean {
+function hasAppliedBeadsAnswer(records: readonly AnswerRecord[]): boolean {
     return records.some((record) => {
         const parsed = parseQuestionId(record.id);
         return parsed.ok && parsed.target.source === "beads" && record.status === "applied";
@@ -57,7 +57,7 @@ export async function recordUnpushedAnswers(
     at: Date,
     warn: (text: string) => void,
 ): Promise<void> {
-    if (!appliedBeadsAnswer(records)) {
+    if (!hasAppliedBeadsAnswer(records)) {
         return;
     }
     try {

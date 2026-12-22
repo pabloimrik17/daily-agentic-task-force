@@ -8,7 +8,7 @@ import { answeringSteps, applyAnswers, type AnswerHandler } from "./answer-mode.
 import type { Answer } from "./args.ts";
 import { config, trackers } from "./label-triage/test-fixtures.ts";
 import { runTriagePush } from "./label-triage/triage-push.ts";
-import { readUnpushed } from "./label-triage/unpushed.ts";
+import { hasUnpushed } from "./label-triage/unpushed.ts";
 import { main, type MainDeps as MainDependencies } from "./run.ts";
 import type { AnswerContext, AnswerRecord, AnswerStatus, Step } from "./runner.ts";
 
@@ -250,7 +250,7 @@ describe("main --answer and the record of unpushed answers", () => {
         };
         const argv = ["--apply", ...answers.flatMap(([id]) => ["--answer", `${id}=AFK`])];
         await main(argv, d);
-        return { set: await readUnpushed(state), err };
+        return { set: await hasUnpushed(state), err };
     }
 
     it("Beads answer applied: sets the record", async () => {

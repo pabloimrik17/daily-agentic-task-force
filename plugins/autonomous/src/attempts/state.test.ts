@@ -465,7 +465,7 @@ describe("writeRecord and readRecord: the advice file", () => {
         await writeRecord(state, written);
         return attemptDir(state, written.id);
     };
-    const exists = async (file: string): Promise<boolean> =>
+    const doesFileExist = async (file: string): Promise<boolean> =>
         readFile(file).then(
             () => true,
             () => false,
@@ -505,7 +505,7 @@ describe("writeRecord and readRecord: the advice file", () => {
         const written = record({ advice: null, agentArgs: ["--model", "opus"] });
         const dir = await write(written);
 
-        expect(await exists(advicePath(dir))).toBe(false);
+        expect(await doesFileExist(advicePath(dir))).toBe(false);
         expect(await readRecord(recordPath(dir))).toEqual(written);
     });
 

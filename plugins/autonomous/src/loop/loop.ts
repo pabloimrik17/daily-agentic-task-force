@@ -23,8 +23,8 @@ import {
     writeLoopArgs,
 } from "./files.ts";
 import {
+    areHostsListed,
     hostMemory,
-    hostsListed,
     takeInventory,
     type HostMemory,
     type LoopHosts,
@@ -410,7 +410,7 @@ async function run(io: LoopIo): Promise<number> {
         await writeLoopArgs(io.state, io.args, io.root);
         const stop = io.stopSignal();
         const started = io.now();
-        await tell(io, [startNotice(io.formatTime(started), hostsListed(io.hosts))]);
+        await tell(io, [startNotice(io.formatTime(started), areHostsListed(io.hosts))]);
         await appendLog(io.state, startLogLine(started, io.json));
         const reason = await repeat(io, stop);
         await tell(io, [stopNotice(io.formatTime(io.now()), reason)]);

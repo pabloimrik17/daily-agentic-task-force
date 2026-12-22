@@ -4130,7 +4130,7 @@ describe("main --apply --triage-push", () => {
         rmSync(dir, { recursive: true, force: true });
     });
 
-    function configAt(name: string, beadsEnabled: boolean): string {
+    function configAt(name: string, isBeadsEnabled: boolean): string {
         const path = join(dir, name);
         writeFileSync(
             path,
@@ -4138,7 +4138,7 @@ describe("main --apply --triage-push", () => {
                 schema: CONFIG_SCHEMA,
                 sources: {
                     linear: { enabled: false },
-                    beads: { enabled: beadsEnabled, directory: "/repo/.beads" },
+                    beads: { enabled: isBeadsEnabled, directory: "/repo/.beads" },
                     github: { enabled: false, repos: [] },
                 },
                 judgement: {

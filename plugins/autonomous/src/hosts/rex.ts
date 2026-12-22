@@ -121,7 +121,7 @@ async function call(
     command: string,
     args: readonly string[],
     timeoutMs: number,
-    cleanup = false,
+    isCleanup = false,
 ): Promise<Step> {
     const result = await op.deps.exec(timeoutMs)(rexArgv(op.label, args));
     if (result.ok) {
@@ -133,7 +133,7 @@ async function call(
         return { ok: false, error, failure: { kind: "unreachable", reason } };
     }
     const failure =
-        !cleanup && left(op) <= 0 ? timedOut(op) : failed(op, `${command}: ${plain(error)}`);
+        !isCleanup && left(op) <= 0 ? timedOut(op) : failed(op, `${command}: ${plain(error)}`);
     return { ok: false, error, failure };
 }
 
@@ -389,8 +389,8 @@ async function run(
     }
     const leftover = worked.leftover ?? killed;
     // A cleanup failure replaces an answer, never another failure.
-    const answered = worked.result.kind === "succeeded" || worked.result.kind === "failed";
-    return answered && leftover !== undefined ? leftover : worked.result;
+    const isAnswered = worked.result.kind === "succeeded" || worked.result.kind === "failed";
+    return isAnswered && leftover !== undefined ? leftover : worked.result;
 }
 
 async function copy(

@@ -188,8 +188,8 @@ async function realTick(): Promise<void> {
 
 // Fake time moves only once every running call waits on a timer, so a file copied back in real
 // time never lets the clock skip ahead of it.
-async function idle(waiting: () => number, settled: () => boolean): Promise<void> {
-    for (let tick = 0; tick < 500 && !settled() && waiting() === 0; tick += 1) {
+async function idle(waiting: () => number, isSettled: () => boolean): Promise<void> {
+    for (let tick = 0; tick < 500 && !isSettled() && waiting() === 0; tick += 1) {
         await realTick();
     }
     await realTick();
@@ -197,14 +197,14 @@ async function idle(waiting: () => number, settled: () => boolean): Promise<void
 
 async function timed<T>(work: Promise<T>, waiting: () => number) {
     const start = Date.now();
-    let settled = false;
+    let isSettled = false;
     const result = work.finally(() => {
-        settled = true;
+        isSettled = true;
     });
-    await idle(waiting, () => settled);
-    while (!settled) {
+    await idle(waiting, () => isSettled);
+    while (!isSettled) {
         await vi.advanceTimersToNextTimerAsync();
-        await idle(waiting, () => settled);
+        await idle(waiting, () => isSettled);
     }
     return { value: await result, seconds: (Date.now() - start) / 1000 };
 }

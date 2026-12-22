@@ -19,7 +19,7 @@ import {
 import { fakeBeadsSync, type FakeSyncOptions } from "./sync-fixtures.ts";
 import { config, task, trackers } from "./test-fixtures.ts";
 import type { Trackers } from "./trackers/tracker.ts";
-import { readUnpushed, setUnpushed } from "./unpushed.ts";
+import { hasUnpushed, setUnpushed } from "./unpushed.ts";
 
 // A state directory that every test of this file may write the record of unpushed answers to.
 let state = "";
@@ -565,15 +565,15 @@ describe("runTriageQuestions pulls Beads first", () => {
 
         it.each(cases)("is cleared with %s", async (_name, sync, target) => {
             await setUnpushed(state, NOW);
-            expect(await readUnpushed(state)).toBe(true);
+            expect(await hasUnpushed(state)).toBe(true);
             await runSync(withBeadsAndLinear, sync, target === undefined ? {} : { task: target });
-            expect(await readUnpushed(state)).toBe(false);
+            expect(await hasUnpushed(state)).toBe(false);
         });
 
         it("is cleared with Beads not enabled", async () => {
             await setUnpushed(state, NOW);
             await runSync(withBeadsAndLinear, {}, { cfg: withoutBeads() });
-            expect(await readUnpushed(state)).toBe(false);
+            expect(await hasUnpushed(state)).toBe(false);
         });
 
         it("a record that cannot be removed does not stop the questions of the other sources", async () => {

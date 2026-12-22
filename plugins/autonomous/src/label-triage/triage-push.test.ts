@@ -18,7 +18,7 @@ import {
     type TriagePushDeps as TriagePushDependencies,
     type TriagePushReport,
 } from "./triage-push.ts";
-import { readUnpushed, setUnpushed } from "./unpushed.ts";
+import { hasUnpushed, setUnpushed } from "./unpushed.ts";
 
 const AT = new Date("2026-10-17T09:00:00Z");
 
@@ -69,8 +69,8 @@ function dependenciesFor(sync: BeadsSync | null): TriagePushDependencies {
     return { state, beads: () => ({ ok: true, sync }) };
 }
 
-async function run(script: Script = {}, recorded = true) {
-    if (recorded) {
+async function run(script: Script = {}, isRecorded = true) {
+    if (isRecorded) {
         await setUnpushed(state, AT);
     }
     const { sync, calls } = fakeSync(script);
@@ -103,14 +103,14 @@ describe("runTriagePush, the rows of the outcome table", () => {
         expect(report.reason).toBeUndefined();
         expect(report.warning).toBeUndefined();
         expect(calls).toEqual(["remotes"]);
-        expect(await readUnpushed(state)).toBe(false);
+        expect(await hasUnpushed(state)).toBe(false);
     });
 
     it("no remote: Beads not enabled, or no sync wired, is treated as no remote and clears the record", async () => {
         await setUnpushed(state, AT);
         const report = await runTriagePush(dependenciesFor(null), AT);
         expect(report).toMatchObject({ outcome: "no remote", retried: false });
-        expect(await readUnpushed(state)).toBe(false);
+        expect(await hasUnpushed(state)).toBe(false);
     });
 
     it("pushed at the first try: one push, not retried, record cleared", async () => {
@@ -118,7 +118,7 @@ describe("runTriagePush, the rows of the outcome table", () => {
         expect(report).toMatchObject({ outcome: "pushed", retried: false });
         expect(report.warning).toBeUndefined();
         expect(calls).toEqual(["remotes", "push"]);
-        expect(await readUnpushed(state)).toBe(false);
+        expect(await hasUnpushed(state)).toBe(false);
     });
 
     it("failed: another push error fails at once, with no pull and no retry", async () => {
@@ -129,7 +129,7 @@ describe("runTriagePush, the rows of the outcome table", () => {
             reason: "bd dolt push: unreachable",
         });
         expect(calls).toEqual(["remotes", "push"]);
-        expect(await readUnpushed(state)).toBe(false);
+        expect(await hasUnpushed(state)).toBe(false);
     });
 
     it("failed: a remote list that fails is a failed push, with no push", async () => {
@@ -142,7 +142,7 @@ describe("runTriagePush, the rows of the outcome table", () => {
             reason: "bd dolt remote list --json: exit 1",
         });
         expect(calls).toEqual(["remotes"]);
-        expect(await readUnpushed(state)).toBe(false);
+        expect(await hasUnpushed(state)).toBe(false);
     });
 
     it("failed: a configuration that cannot be loaded is a failed push and clears the record", async () => {
@@ -152,7 +152,7 @@ describe("runTriagePush, the rows of the outcome table", () => {
             AT,
         );
         expect(report).toMatchObject({ outcome: "failed", reason: "/x/config.json: unreadable" });
-        expect(await readUnpushed(state)).toBe(false);
+        expect(await hasUnpushed(state)).toBe(false);
     });
 
     it("f5: a record that exists but cannot be checked is not reported as nothing to push", async () => {
@@ -218,7 +218,7 @@ describe("runTriagePush, the retry", () => {
         const { report, calls } = await run({ pushes: [behind, { ok: true }] });
         expect(report).toMatchObject({ outcome: "pushed", retried: true });
         expect(calls).toEqual(["remotes", "push", `pull:${RETRY_PULL_TIMEOUT_MS}`, "push"]);
-        expect(await readUnpushed(state)).toBe(false);
+        expect(await hasUnpushed(state)).toBe(false);
     });
 
     it("a retry rejected again fails with exactly two pushes and the second error as the reason", async () => {
@@ -232,7 +232,7 @@ describe("runTriagePush, the retry", () => {
         });
         expect(calls.filter((call) => call === "push")).toHaveLength(2);
         expect(calls).toEqual(["remotes", "push", `pull:${RETRY_PULL_TIMEOUT_MS}`, "push"]);
-        expect(await readUnpushed(state)).toBe(false);
+        expect(await hasUnpushed(state)).toBe(false);
     });
 
     it("a retry pull that leaves a conflict fails with that reason and makes no second push", async () => {
@@ -246,7 +246,7 @@ describe("runTriagePush, the retry", () => {
             reason: "a conflict is unresolved: 1",
         });
         expect(calls).toEqual(["remotes", "push", `pull:${RETRY_PULL_TIMEOUT_MS}`]);
-        expect(await readUnpushed(state)).toBe(false);
+        expect(await hasUnpushed(state)).toBe(false);
     });
 
     it("a failed retry pull fails with the pull's reason and makes no second push", async () => {

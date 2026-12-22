@@ -620,14 +620,14 @@ const hasFlagsOtherThanMapping = (args: RunArgs) =>
     ].some(Boolean);
 
 // Whether the flag was given: a switch turned on, a value read, or a list that is not empty.
-const given = (value: unknown) =>
+const isGiven = (value: unknown) =>
     value !== undefined && value !== false && !(Array.isArray(value) && value.length === 0);
 
 // Any flag but --host-status, which takes none.
-const otherThanHostStatus = (args: RunArgs) =>
-    Object.entries(args).some(([flag, value]) => flag !== "hostStatus" && given(value));
+const hasFlagOtherThanHostStatus = (args: RunArgs) =>
+    Object.entries(args).some(([flag, value]) => flag !== "hostStatus" && isGiven(value));
 // Every flag other than --apply and --json, for the triage push.
-const otherThanTriagePush = (args: RunArgs) =>
+const hasFlagOtherThanTriagePush = (args: RunArgs) =>
     [
         hasOtherFlags(args),
         hasOtherModes(args),
@@ -647,11 +647,11 @@ const otherThanTriagePush = (args: RunArgs) =>
 const COMBINATIONS: readonly (readonly [(args: RunArgs) => boolean, string])[] = [
     [(args) => args.triagePush === true && !args.apply, "--triage-push requires --apply"],
     [
-        (args) => args.triagePush === true && otherThanTriagePush(args),
+        (args) => args.triagePush === true && hasFlagOtherThanTriagePush(args),
         "--triage-push can only be combined with --apply and --json",
     ],
     [
-        (args) => args.hostStatus === true && otherThanHostStatus(args),
+        (args) => args.hostStatus === true && hasFlagOtherThanHostStatus(args),
         "--host-status cannot be combined with any other flag",
     ],
     [

@@ -14,7 +14,7 @@ import { labelTriageStep } from "./step.ts";
 import { fakeBeadsSync, type FakeSyncOptions } from "./sync-fixtures.ts";
 import { config, fakeJudgement, task, trackers, triageContext } from "./test-fixtures.ts";
 import type { Trackers } from "./trackers/tracker.ts";
-import { readUnpushed, setUnpushed } from "./unpushed.ts";
+import { hasUnpushed, setUnpushed } from "./unpushed.ts";
 
 const EMPTY = {
     sources: [],
@@ -1747,7 +1747,7 @@ describe("label triage: the pull of a run that hands off questions", () => {
             "label-triage:beads:bd-1:autonomy",
             "label-triage:github:owner/repo#1:scope",
         ]);
-        expect(await readUnpushed(state)).toBe(false);
+        expect(await hasUnpushed(state)).toBe(false);
     });
 
     it("Pull fails in a run: the handoff carries only the GitHub question, the reasons say why and Beads is still triaged", async () => {
@@ -1761,7 +1761,7 @@ describe("label triage: the pull of a run that hands off questions", () => {
         expect(calls).toContain("beads:listTasks");
         expect(result.data.records.some((record) => record.source === "beads")).toBe(true);
         expect(result.data.sources.map((s) => s.source)).toContain("beads");
-        expect(await readUnpushed(state)).toBe(false);
+        expect(await hasUnpushed(state)).toBe(false);
     });
 
     it("an unresolved conflict drops the Beads questions with its own reason", async () => {
@@ -1819,14 +1819,14 @@ describe("label triage: the pull of a run that hands off questions", () => {
         const { result, calls } = await runWith({ apply: true, noHandoff: true }, {});
         expect(syncCalls(calls)).toEqual([]);
         expect(questionIds(result)).toHaveLength(2);
-        expect(await readUnpushed(state)).toBe(true);
+        expect(await hasUnpushed(state)).toBe(true);
     });
 
     it("Without --apply: no sync call is made and the record is kept", async () => {
         const { result, calls } = await runWith({ apply: false }, {});
         expect(syncCalls(calls)).toEqual([]);
         expect(questionIds(result)).toHaveLength(2);
-        expect(await readUnpushed(state)).toBe(true);
+        expect(await hasUnpushed(state)).toBe(true);
     });
 
     it("Beads not enabled: no sync call, and the record is cleared", async () => {
@@ -1834,14 +1834,14 @@ describe("label triage: the pull of a run that hands off questions", () => {
         config_.sources.beads = { ...config_.sources.beads, enabled: false };
         const { calls } = await runWith({ apply: true }, {}, { cfg: config_ });
         expect(syncCalls(calls)).toEqual([]);
-        expect(await readUnpushed(state)).toBe(false);
+        expect(await hasUnpushed(state)).toBe(false);
     });
 
     it("without a sync dependency the step reads Beads as before and clears the record", async () => {
         const { result, calls } = await runWith({ apply: true }, null);
         expect(syncCalls(calls)).toEqual([]);
         expect(questionIds(result)).toHaveLength(2);
-        expect(await readUnpushed(state)).toBe(false);
+        expect(await hasUnpushed(state)).toBe(false);
     });
 
     it("a record that cannot be removed does not stop the questions of the other sources", async () => {

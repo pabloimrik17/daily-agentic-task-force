@@ -212,8 +212,8 @@ function statusFailure(result: Exclude<HostRunResult, { kind: "succeeded" }>): s
 // In runner mode the status command is the host's first call, so a connection failure or a time
 // limit there is `unreachable`.
 function statusReason(probe: Probe, result: HostRunResult): OutReason {
-    const noAnswer = result.kind === "unreachable" || result.kind === "timed-out";
-    return noAnswer && !probe.reached ? "unreachable" : "version unreadable";
+    const hasNoAnswer = result.kind === "unreachable" || result.kind === "timed-out";
+    return hasNoAnswer && !probe.reached ? "unreachable" : "version unreadable";
 }
 
 async function readStatus(probe: Probe, argv: string[]): Promise<Probed> {

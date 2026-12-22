@@ -125,6 +125,6 @@ export async function takeInventory(
     return inventory.hosts;
 }
 
-export function hostsListed(hosts: LoopHosts | undefined): boolean {
+export function areHostsListed(hosts: LoopHosts | undefined): boolean {
     return (hosts?.listed().length ?? 0) > 0;
 }
