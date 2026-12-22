@@ -253,6 +253,19 @@ describe("findRecommendation: one that cannot be read", () => {
         });
     });
 
+    it.each([
+        ["a recommendation for another stage", { recommends: "code-review" }],
+        ["no recommendation", {}],
+    ] as const)("Unreadable receipt beside %s: an earlier one is used", async (_, left) => {
+        const newest = await attempt("verify", 1, { minute: 2, saved: false, ...left });
+        const receipt = receiptPath(attemptDir(state, newest.id));
+        await symlink(receipt, receipt); // a loop, which stat refuses
+
+        expect(await find([await earlier(), newest], "verify")).toEqual(
+            from("linear:DOT-109:implement:1", "implement"),
+        );
+    });
+
     it("Unreadable receipt, one that stat accepts: ends the lookup too", async () => {
         const newest = await attempt("verify", 1, {
             minute: 2,
