@@ -31,7 +31,7 @@ const UNGROUPED_LABELS = [
     BY_AUTONOMOUS_LABEL,
 ] as const;
 // The marks that neither judge's prompt shows: they say nothing about the task's work.
-const UNJUDGED_LABELS: readonly string[] = [BUG_LABEL, BY_AUTONOMOUS_LABEL];
+const HIDDEN_FROM_JUDGES: readonly string[] = [BUG_LABEL, BY_AUTONOMOUS_LABEL];
 
 export type Scope = (typeof SCOPE_LABELS)[number];
 export type AutonomyLabel = (typeof AUTONOMY_LABELS)[number];
@@ -118,8 +118,8 @@ export function isUngroupedLabel(name: string): name is UngroupedLabel {
 }
 
 // The labels the prompts of the triage judgement and the selection comparison show.
-export function judgedLabels(taskLabels: readonly string[]): string[] {
-    return taskLabels.filter((label) => !UNJUDGED_LABELS.includes(label));
+export function labelsForJudge(taskLabels: readonly string[]): string[] {
+    return taskLabels.filter((label) => !HIDDEN_FROM_JUDGES.includes(label));
 }
 
 export function isScope(value: string): value is Scope {

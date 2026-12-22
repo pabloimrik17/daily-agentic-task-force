@@ -14,8 +14,8 @@ import {
     type DecidedGroup,
     GROUPS,
     type Group,
-    judgedLabels,
     TRIAGE_LABEL,
+    labelsForJudge,
 } from "../label-contract/contract.ts";
 import { type Detection, detect, isComplete } from "../label-contract/detect.ts";
 import type { HandoffQuestion, RunContext, Step, StepResult, StepTier } from "../runner.ts";
@@ -443,7 +443,7 @@ async function readForJudgement(
             title: task.title,
             description,
             // Hides `bug` and `by-autonomous`; on Beads and GitHub the bug mark is the type, not a label.
-            labels: judgedLabels(task.labels),
+            labels: labelsForJudge(task.labels),
             groups: candidates.get(detection) ?? [],
         });
     }

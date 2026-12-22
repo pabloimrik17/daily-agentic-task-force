@@ -3,7 +3,7 @@
 
 import { claudePrint, parseMessage } from "../claude-print.ts";
 import type { Scope } from "../config.ts";
-import { judgedLabels } from "../label-contract/contract.ts";
+import { labelsForJudge } from "../label-contract/contract.ts";
 import type { Exec } from "../exec.ts";
 import type { StepTier } from "../runner.ts";
 import { type Json, ParseError, rejectUnknownKeys, string } from "../validate.ts";
@@ -41,7 +41,7 @@ export function buildSelectionPrompt(request: SelectionRequest): string {
         title: task.title,
         description: task.description,
         // Hides `bug` and `by-autonomous`; on Beads and GitHub the bug mark is the type, not a label.
-        labels: judgedLabels(task.labels),
+        labels: labelsForJudge(task.labels),
         status: task.status,
         priority: task.priority,
         scope,

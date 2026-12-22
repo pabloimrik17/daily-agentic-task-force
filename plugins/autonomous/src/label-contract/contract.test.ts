@@ -13,8 +13,8 @@ import {
     isUngroupedLabel,
     isValidDecision,
     isValidGroup,
-    judgedLabels,
     LABELS,
+    labelsForJudge,
     MEANINGS,
     optionsFor,
     STAGE_ORDER,
@@ -285,7 +285,7 @@ describe("isContractLabel", () => {
     it("Near-miss by-autonomous: By-Autonomous does not count as carrying the label", () => {
         expect(isContractLabel("by-autonomous")).toBe(true);
         expect(isContractLabel("By-Autonomous")).toBe(false);
-        expect(judgedLabels(["By-Autonomous", "by-autonomous"])).toEqual(["By-Autonomous"]);
+        expect(labelsForJudge(["By-Autonomous", "by-autonomous"])).toEqual(["By-Autonomous"]);
     });
 });
 
