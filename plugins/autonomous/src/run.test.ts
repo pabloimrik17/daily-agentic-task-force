@@ -1083,6 +1083,27 @@ describe("main with the real steps", () => {
         expect(calls.filter((call) => call.startsWith("remove "))).toEqual([]);
     });
 
+    it("Triage that throws after a launch: exits 1 with the error and keeps the started attempt", async () => {
+        const calls: string[] = [];
+        const stateDir = state();
+        const { d, err } = deps(undefined, {
+            env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, HOME: dir },
+            ...capacity(),
+            trackers: () =>
+                trackers(calls, {
+                    beads: [task("beads", "T-1", ["personal"])],
+                    linear: [task("linear", "DOT-120", ["personal", "HITL", "grill-me"])],
+                }),
+            judgement: () => Promise.reject(new Error("boom")),
+            ...selecting(calls),
+            ...launching(calls),
+        });
+        expect(await main(["--apply", "--json"], d)).toBe(1);
+        expect(err).toEqual(["autonomous run failed: boom"]);
+        const path = recordPath(attemptDir(stateDir, "linear:DOT-120:grill-me:1"));
+        expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({ state: "started" });
+    });
+
     it.each([
         ["advances", undefined, "advance"],
         ["is not evaluable", "bd list --json: bd CLI not found on PATH", "not-evaluable"],
