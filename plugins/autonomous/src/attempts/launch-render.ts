@@ -1,6 +1,7 @@
 import type { StepResult } from "../runner.ts";
 import { byReason } from "../select/render.ts";
 import type { Excluded } from "../select/types.ts";
+import { adviceArgs } from "../sessions/advice.ts";
 import type { LaunchData } from "./launch.ts";
 
 type Field = [name: string, value: string | null];
@@ -39,6 +40,7 @@ function launchFields(data: LaunchData): Field[] {
         ["manager", manager],
         ["group", group],
         ["title", title && renderTitle(title)],
+        ["recommended", data.recommendation && renderRecommendation(data.recommendation)],
         ["session", session],
         [
             "workspace",
@@ -63,6 +65,12 @@ function renderSession(agentArgs: string[], advice: LaunchData["advice"]): strin
     }
     const detail = advice.origin === "fallback" ? advice.error : advice.reason;
     return `${args} (${advice.origin}${detail === null ? "" : `: ${detail}`})`;
+}
+
+// The recommended pair as the session's arguments, to compare with the line below it.
+function renderRecommendation(recommendation: NonNullable<LaunchData["recommendation"]>): string {
+    const { from, reason } = recommendation;
+    return `${adviceArgs(recommendation).join(" ")} (${from}: ${reason})`;
 }
 
 function renderAttempt(attempt: NonNullable<LaunchData["attempt"]>): string {

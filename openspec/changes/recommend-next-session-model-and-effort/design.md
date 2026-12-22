@@ -89,7 +89,7 @@ Today a non-zero exit of persist mode sends an `AFK` session to the blocked path
 
 `stages/recommendation-prompt.ts` gives the text to both prompt families. It goes under a `#### Session recommendation` heading at the end of each prompt's stage summary section, so no section is added and grill-me's hard-coded section numbers stay right. `Paths` gains the file's path, and each of the four places that write the stage summary names the file and points to the heading.
 
-Draft, for `external-review` (the bracketed cases change with the stage):
+The final wording is the module's. It keeps the draft below and adds that the session settles it without asking the human, that any failure other than a refusal falls under the step's own rule, and that the saved recommendation is final even when the transition is then refused or left for later (A4). Draft, for `external-review` (the bracketed cases change with the stage):
 
 ~~~text
 #### Session recommendation
@@ -136,7 +136,7 @@ The blocked case appears only in a prompt that has the blocked section, which an
 
 ### D6. Which recommendation `launch` uses
 
-`attempts/received.ts` walks the task's records, which `launch` already holds, from the last launched to the first, by the time of each record's first state. It passes over an attempt that left no file, and returns the first recommendation that:
+`attempts/received.ts` walks the task's records, which `launch` already holds, from the last launched to the first, by the time of each record's first state. It passes over an attempt whose stage cannot recommend for the one being launched (D2), without opening its file, and one that left no file, and returns the first recommendation that:
 
 - belongs to an attempt whose directory holds the persistence receipt;
 - names the stage being launched.
@@ -145,7 +145,7 @@ The attempt's state does not matter: a blocked attempt is `retained` and then `d
 
 The receipt settles what "an attempt cut short leaves none" means. A file that persist mode never saved was neither checked nor shown to anyone, so it does not count.
 
-A saved attempt's file that is damaged or cannot be read ends the walk with no recommendation: the definition has the judgement then work as it does today. Nobody can tell which stage the damaged one was for, so an older one must not pass for the newest. The fault is added to the advice's `inputs.errors`, which is a list of strings an earlier version already reads.
+A saved attempt's file that is damaged or cannot be read, and that could be for the stage, ends the walk with no recommendation: the definition has the judgement then work as it does today. Nobody can tell which stage the damaged one was for, so an older one must not pass for the newest. The fault is added to the advice's `inputs.errors`, which is a list of strings an earlier version already reads.
 
 `adviceFor` starts this read beside `readAdviceInputs`, each within its own 15 s, so a stalled `git diff` does not lose the recommendation. Neither runs when the advice is pinned or off. Any error becomes "none"; nothing is thrown. `readRecord` and `listRecords` never open either file.
 
@@ -157,7 +157,7 @@ The fenced data gain one field, only when there is a recommendation:
 "recommendation": { "leftBy": "external-review", "model": "haiku", "effort": "low", "reason": "..." }
 ```
 
-`leftBy` is the stage of the session that left it. The instructions, outside the fence, gain a paragraph, and the sentence on untrusted data names the new field:
+`leftBy` is the stage of the session that left it. The instructions, outside the fence, gain a paragraph, and the sentence on untrusted data names the new field. This is the draft; the final text also explains `leftBy` and tells the two sessions apart:
 
 ~~~text
 The data hold a recommendation: the opinion of the session that did the previous work on this
@@ -208,11 +208,17 @@ The definition left these open, or this proposal reads it in one way of several.
 
 - **A1.** A stage that cannot come next is refused like an unknown one (D2).
 - **A2.** A recommendation counts only once persist mode has saved its attempt (D6).
-- **A3.** A damaged recommendation reached before a match ends the lookup with none, even when an earlier one for the stage exists (D6).
+- **A3.** A damaged recommendation reached before a match ends the lookup with none, even when an earlier one for the stage exists (D6). Decided during the implementation: only one that could be for the stage does, as the spec says. A damaged file of a `code-review` attempt says nothing about a launch of `verify`, so it is passed over.
 - **A4.** When an `AFK` transition is refused twice, the attempt ends blocked after persist mode already posted the stage summary. Its recommendation stays the one for the next stage, and the retry gets the last one there was for its own stage. Rewriting it would leave the task showing a recommendation that `launch` does not use. The same holds when a human answers "Later".
 - **A5.** A recommendation refused twice is deleted, so that an optional file never blocks a finished stage (D4).
 - **A6.** Sessions leave a recommendation even while the advice is off or the next stage is pinned: the prompt does not know the configuration of a later launch, and the person still sees the opinion on the task.
 - **A7.** A reason over 600 characters is cut, not refused (D1).
+
+Decided during the implementation:
+
+- **A8.** A receipt that exists but cannot be read ends the lookup with a fault when its attempt's recommendation is for the stage: nobody can tell whether it was saved (D6).
+- **A9.** A failed write of `received-recommendation.json` stops the launch as a failed write of the prompt does, before any session exists. Both go to the same directory, and the attempt must keep what it was given (D8).
+- **A10.** When the read of the other inputs throws, the judgement is not asked, as today, but the recommendation is still reported and kept with the fallback (D6, D9).
 
 ## Risks / Trade-offs
 

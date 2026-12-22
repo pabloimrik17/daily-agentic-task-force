@@ -5,7 +5,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 
-import type { AutonomousConfig, Source } from "../config.ts";
+import type { AdvisedStage, AutonomousConfig, Source } from "../config.ts";
 import type { Tracker } from "../label-triage/trackers/tracker.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
@@ -39,6 +39,15 @@ import { inferRepository, listRepositories } from "../workspace/infer.ts";
 import { exclusionName, renderLaunch } from "./launch-render.ts";
 import { holdingAttempt, holdingReason } from "./open-attempt.ts";
 import {
+    findRecommendation,
+    keptRecommendation,
+    type KeptRecommendation,
+    type Lookup,
+    NO_RECOMMENDATION,
+    receivedFile,
+    type ReceivedRecommendation,
+} from "./received.ts";
+import {
     ATTEMPT_SCHEMA,
     type AttemptAdvice,
     type AttemptId,
@@ -52,7 +61,9 @@ import {
     listRecords,
     nextAttempt,
     promptPath,
+    receivedRecommendationPath,
     resultPath,
+    writeJsonAtomic,
     writeRecord,
 } from "./state.ts";
 import { addTaken, TAKEN } from "./taken.ts";
@@ -75,6 +86,7 @@ export interface LaunchData {
     group: string | null; // where the manager places the session; once created, where it landed
     title: { value: string; source: "llm" | "llm-retry" | "fallback"; error: string | null } | null;
     advice: Omit<AttemptAdvice, "inputs"> | null; // null for a stage with fixed arguments, or codex
+    recommendation: KeptRecommendation | null; // read for the judgement; null when there was none
     agentArgs: string[] | null; // what the session is, or would be, created with
     workspace: { path: string; created: boolean } | null; // --apply only
     attempt: { id: AttemptId; state: AttemptState; session: string | null } | null; // --apply only; the record's last state
@@ -103,6 +115,7 @@ const EMPTY: LaunchData = {
     group: null,
     title: null,
     advice: null,
+    recommendation: null,
     agentArgs: null,
     workspace: null,
     attempt: null,
@@ -149,8 +162,11 @@ interface Plan {
     group: string;
     sessions: SessionManager;
     advice: AttemptAdvice | null; // null for a stage with fixed arguments, or a codex session
+    received: ReceivedRecommendation | null; // null when no judgement is asked
     agentArgs: string[]; // what the record keeps and the session is created with
 }
+
+type Advised = Pick<Plan, "advice" | "received" | "agentArgs">;
 
 function tierOf(data: LaunchData): StepResult["tier"] {
     return data.title?.source === "llm" ||
@@ -239,6 +255,7 @@ async function plan(
         branch,
         title: titleOf(naming),
         advice: reportedAdvice(advised.advice),
+        recommendation: keptRecommendation(advised.received),
         agentArgs: advised.agentArgs,
     });
     return pass({ ...checked.value, ...placed.value, ...advised, branch, naming });
@@ -255,38 +272,27 @@ function reportedAdvice(advice: AttemptAdvice | null): LaunchData["advice"] {
 
 const NO_INPUTS: AdviceInputs = { tasks: null, diff: null, errors: [] };
 
-// Design D2 and D4: a stage's fixed arguments win; otherwise a `claude` session is advised and a
-// `codex` one gets no flags.
-async function adviceFor(
+type Planned = Pick<Plan, "task" | "stage" | "context" | "records" | "repository" | "branch">;
+
+// What the judgement weighs besides the task.
+interface Given {
+    inputs: AdviceInputs;
+    received: ReceivedRecommendation | null;
+}
+
+// The two reads run side by side, each within its own limit, so neither loses the other's result
+// (design D6). `failed` is why the inputs' read threw.
+async function readGiven(
     ctx: RunContext,
-    config: AutonomousConfig,
-    planned: Pick<Plan, "task" | "stage" | "context" | "repository" | "branch">,
-): Promise<Pick<Plan, "advice" | "agentArgs">> {
-    const { task, stage, context, repository, branch } = planned;
-    const tool = config.sessions.tool;
-    if (stage.agentArgs !== undefined) {
-        return { advice: null, agentArgs: stage.agentArgs(tool) };
-    }
-    if (tool !== "claude" || !isAdvisedStage(stage.id)) {
-        return { advice: null, agentArgs: [] };
-    }
-    // Narrowed here, for the closures below.
-    const stageId = stage.id;
-    // Neither a disabled nor a pinned advice asks the judgement, so neither measures its inputs.
-    const { model, effort, pin } = config.advice.stages[stageId];
-    const settled = !config.advice.enabled || pin;
-    let inputs = NO_INPUTS;
-    // The advice never blocks a launch: a read or a call that throws, or the advice running past
-    // its time limit, falls back as a failed judgement does.
-    const fallback = (error: string): Pick<Plan, "advice" | "agentArgs"> => ({
-        advice: { model, effort, origin: "fallback", reason: null, error, inputs },
-        agentArgs: adviceArgs({ model, effort }),
-    });
-    const advise = async (): Promise<Pick<Plan, "advice" | "agentArgs">> => {
-        if (!settled) {
-            inputs = await within(
+    { task, context, records, repository, branch }: Planned,
+    stage: AdvisedStage,
+): Promise<{ given: Given; failed: string | null }> {
+    const limit = seconds(ADVICE_INPUTS_MS);
+    const [read, lookup] = await Promise.all([
+        settledInputs(
+            within(
                 readAdviceInputs({
-                    stage: stageId,
+                    stage,
                     repository: repository.path,
                     branch,
                     change: context[CHANGE_KEY] ?? null,
@@ -296,20 +302,86 @@ async function adviceFor(
                 ADVICE_INPUTS_MS,
                 () => ({
                     ...NO_INPUTS,
-                    errors: [
-                        `reading the advice inputs timed out after ${seconds(ADVICE_INPUTS_MS)} s`,
-                    ],
+                    errors: [`reading the advice inputs timed out after ${limit} s`],
                 }),
-            );
+            ),
+        ),
+        within(lookUp(ctx.io.state, records, task, stage), ADVICE_INPUTS_MS, () => ({
+            ...NO_RECOMMENDATION,
+            fault: `reading the session recommendation timed out after ${limit} s`,
+        })),
+    ]);
+    const { inputs, failed } = read;
+    const errors = [...inputs.errors, ...(lookup.fault === null ? [] : [lookup.fault])];
+    return { given: { inputs: { ...inputs, errors }, received: lookup.recommendation }, failed };
+}
+
+async function settledInputs(
+    read: Promise<AdviceInputs>,
+): Promise<{ inputs: AdviceInputs; failed: string | null }> {
+    try {
+        return { inputs: await read, failed: null };
+    } catch (error) {
+        return { inputs: NO_INPUTS, failed: messageOf(error) };
+    }
+}
+
+// No recommendation, whatever its state, stops a launch. The error of an unexpected failure is left
+// out, since it may name an absolute path.
+async function lookUp(...request: Parameters<typeof findRecommendation>): Promise<Lookup> {
+    try {
+        return await findRecommendation(...request);
+    } catch {
+        return { ...NO_RECOMMENDATION, fault: "the lookup of the session recommendation failed" };
+    }
+}
+
+// Design D2 and D4: a stage's fixed arguments win; otherwise a `claude` session is advised and a
+// `codex` one gets no flags.
+async function adviceFor(
+    ctx: RunContext,
+    config: AutonomousConfig,
+    planned: Planned,
+): Promise<Advised> {
+    const { task, stage } = planned;
+    const tool = config.sessions.tool;
+    if (stage.agentArgs !== undefined) {
+        return { advice: null, received: null, agentArgs: stage.agentArgs(tool) };
+    }
+    if (tool !== "claude" || !isAdvisedStage(stage.id)) {
+        return { advice: null, received: null, agentArgs: [] };
+    }
+    // Narrowed here, for the closures below.
+    const stageId = stage.id;
+    // Neither a disabled nor a pinned advice asks the judgement, so neither reads what it weighs.
+    const { model, effort, pin } = config.advice.stages[stageId];
+    const settled = !config.advice.enabled || pin;
+    let given: Given = { inputs: NO_INPUTS, received: null };
+    // The advice never blocks a launch: a read or a call that throws, or the advice running past
+    // its time limit, falls back as a failed judgement does, and keeps what was read.
+    const fallback = (error: string): Advised => ({
+        advice: { model, effort, origin: "fallback", reason: null, error, inputs: given.inputs },
+        received: given.received,
+        agentArgs: adviceArgs({ model, effort }),
+    });
+    const advise = async (): Promise<Advised> => {
+        if (!settled) {
+            const read = await readGiven(ctx, planned, stageId);
+            given = read.given;
+            if (read.failed !== null) {
+                return fallback(read.failed);
+            }
         }
+        const { inputs, received } = given;
         const { advice, agentArgs } = await adviseSession({
             stage: stageId,
             task,
             config: config.advice,
             inputs,
+            recommendation: received,
             exec: ctx.io.advice,
         });
-        return { advice: { ...advice, inputs }, agentArgs };
+        return { advice: { ...advice, inputs }, received, agentArgs };
     };
     try {
         return await within(advise(), ADVICE_TIMEOUT_MS, () =>
@@ -734,10 +806,15 @@ async function takeTask(launching: Launching): Promise<Result<void>> {
     return save(launching, { ...record, taken: { ...record.taken, added: at } });
 }
 
-// The prompt is text beside the record, never in the workspace.
+// The prompt is text beside the record, never in the workspace. The recommendation the launch used
+// is kept beside it, apart from the one this attempt's session leaves (design D8).
 async function writePrompt(launching: Launching): Promise<Result<void>> {
     const { plan, dir, record } = launching;
     await mkdir(dir, { recursive: true });
+    const kept = keptRecommendation(plan.received);
+    if (kept !== null) {
+        await writeJsonAtomic(receivedRecommendationPath(dir), receivedFile(kept));
+    }
     const prompt = plan.stage.prompt({
         attempt: record,
         task: plan.task,
