@@ -1219,6 +1219,24 @@ describe("main with the real steps", () => {
         expect(calls).toEqual([]);
     });
 
+    it("Full slots: no triage runs after a capacity that waits", async () => {
+        const calls: string[] = [];
+        const example = JSON.parse(readFileSync(EXAMPLE_PATH, "utf8")) as AutonomousConfig;
+        const full = join(dir, "full-slots.json");
+        const runner = { ...example.runner, grills: 0, parallel: 0, merges: 0 };
+        writeFileSync(full, JSON.stringify({ ...example, runner }));
+        // Only a loop's iteration is held back by full slots.
+        const { exit, report } = await triaged(["--loop"], calls, {
+            env: { AUTONOMOUS_CONFIG: full, AUTONOMOUS_STATE: state(), HOME: dir },
+        });
+        expect(exit).toBe(2);
+        expect(outcomes(report)).toEqual([
+            ["reconcile", "advance"],
+            ["capacity", "wait"],
+        ]);
+        expect(calls).toEqual([]);
+    });
+
     it("Supplied task: runs no triage", async () => {
         const calls: string[] = [];
         const { report } = await triaged(["--task", "beads:B-7"], calls);
