@@ -2,18 +2,14 @@ import { rmSync } from "node:fs";
 
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
-import { type AttemptRecord, taskKey } from "../attempts/record.ts";
+import type { AttemptRecord } from "../attempts/record.ts";
 import { record as attemptRecord, tempState } from "../attempts/test-fixtures.ts";
 import type { Exec } from "../exec.ts";
-import { LABEL_TRIAGE } from "../label-triage/question-id.ts";
-import type { LabelTriageData } from "../label-triage/step.ts";
 import { config } from "../label-triage/test-fixtures.ts";
-import type { TriageRecord } from "../label-triage/write.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
 import { ALL_PASSED, CONFIG, run } from "../review-bots/test-fixtures.ts";
-import type { StepResult } from "../runner.ts";
 import { proposalStage } from "../stages/proposal/stage.ts";
-import { labelledThisRun, repositoryChecks, selectCandidates } from "./candidates.ts";
+import { repositoryChecks, selectCandidates } from "./candidates.ts";
 import subIssues from "./readers/fixtures/github-subissues.json";
 import { githubWorkReader } from "./readers/github.ts";
 import { BRANCH, stateWithWorkspace } from "../transition/test-fixtures.ts";
@@ -47,7 +43,6 @@ function evaluate(
 ) {
     return selectCandidates(tasks, {
         config: config(),
-        labelledThisRun: new Set(),
         detail: (task) => Promise.resolve({ ok: true, value: task }),
         ...overrides,
     });
@@ -79,43 +74,6 @@ async function githubIssue(output: unknown, listed: Record<string, unknown> = {}
     const result = await reader.list();
     if (!result.ok) throw new Error(result.error);
     return { exec, tasks: result.value, detail: (task: WorkTask) => reader.detail(task) };
-}
-
-function triageResult(records: TriageRecord[]): StepResult<LabelTriageData> {
-    return {
-        step: LABEL_TRIAGE,
-        outcome: "advance",
-        tier: "code",
-        reasons: [],
-        data: {
-            sources: [],
-            records,
-            conflicts: [],
-            notJudged: [],
-            remainder: 0,
-            judgement: null,
-            failures: [],
-            marked: [],
-            unmarked: [],
-            markedRead: 0,
-        },
-    };
-}
-
-function record(overrides: Partial<TriageRecord> = {}): TriageRecord {
-    return {
-        source: "linear",
-        taskId: "TEST-1",
-        title: "Task TEST-1",
-        group: "stage",
-        labels: ["grill-me"],
-        confidence: 1,
-        reason: "Test classification",
-        tier: "code",
-        status: "applied",
-        detail: null,
-        ...overrides,
-    };
 }
 
 describe("selectCandidates", () => {
@@ -195,22 +153,34 @@ describe("selectCandidates", () => {
         });
     });
 
-    it("excludes a marked task as triage-me before labelled this run and detail", async () => {
+    it("excludes a marked task as triage-me before blocked and detail", async () => {
         const task = workTask("linear", "TEST-1", ["personal", "AFK", "implement", "triage-me"], {
             blockedBy: ["TEST-0"],
         });
         const detail = vi.fn(() => Promise.reject(new Error("detail must not be read")));
 
-        expect(
-            await evaluate([task], { detail, labelledThisRun: new Set(["linear:TEST-1"]) }),
-        ).toMatchObject({
+        expect(await evaluate([task], { detail })).toMatchObject({
             ok: true,
             value: { candidates: [], excluded: [{ reason: "triage-me" }] },
         });
         expect(detail).not.toHaveBeenCalled();
     });
 
-    it("does not exclude a task read without the mark, nothing written to it (mark removed in this run)", async () => {
+    it("excludes a complete task with a stale mark as triage-me, and permits it once the mark is gone", async () => {
+        const marked = workTask("linear", "TEST-1", ["personal", "grill-me", "triage-me"]);
+        const unmarked = workTask("linear", "TEST-1", ["personal", "grill-me"]);
+
+        expect(await evaluate([marked])).toMatchObject({
+            ok: true,
+            value: { candidates: [], excluded: [{ reason: "triage-me" }] },
+        });
+        expect(await evaluate([unmarked])).toMatchObject({
+            ok: true,
+            value: { candidates: [{ task: unmarked }], excluded: [] },
+        });
+    });
+
+    it("does not exclude a task read without the mark (the run after the mark is removed)", async () => {
         const task = workTask("linear", "TEST-1", ["work", "HITL", "proposal"]);
 
         expect(await evaluate([task])).toMatchObject({
@@ -234,21 +204,6 @@ describe("selectCandidates", () => {
         expect(await evaluate([task])).toMatchObject({
             ok: true,
             value: { candidates: [{ task, scope: "work" }], excluded: [] },
-        });
-    });
-
-    it("excludes a task labelled this run, and permits it next run", async () => {
-        const task = workTask();
-
-        expect(
-            await evaluate([task], { labelledThisRun: new Set([taskKey(task.source, task.id)]) }),
-        ).toMatchObject({
-            ok: true,
-            value: { candidates: [], excluded: [{ reason: "labelled-this-run" }] },
-        });
-        expect(await evaluate([task])).toMatchObject({
-            ok: true,
-            value: { candidates: [{ task }], excluded: [] },
         });
     });
 
@@ -306,10 +261,9 @@ describe("selectCandidates", () => {
     it.each([
         { labels: ["grill-me", "taken"], reason: "classification" },
         { labels: ["personal", "grill-me", "taken"], reason: "taken" },
-        { labels: ["personal", "grill-me"], reason: "labelled-this-run", labelled: true },
         { labels: ["personal", "AFK", "wrap-up"], reason: "unsupported-stage" },
         { labels: ["personal", "grill-me"], reason: "blocked", blocked: true },
-    ])("never reads detail for $reason", async ({ labels, reason, labelled, blocked }) => {
+    ])("never reads detail for $reason", async ({ labels, reason, blocked }) => {
         notSupported("wrap-up");
         const task = workTask("linear", "TEST-1", labels, {
             blockedBy: blocked ? ["TEST-0"] : [],
@@ -317,12 +271,7 @@ describe("selectCandidates", () => {
         });
         const detail = vi.fn(() => Promise.reject(new Error("detail must not be read")));
 
-        expect(
-            await evaluate([task], {
-                detail,
-                labelledThisRun: new Set(labelled ? ["linear:TEST-1"] : []),
-            }),
-        ).toMatchObject({
+        expect(await evaluate([task], { detail })).toMatchObject({
             ok: true,
             value: { candidates: [], excluded: [{ reason }] },
         });
@@ -426,7 +375,7 @@ describe("selectCandidates", () => {
             children: ["TEST-2"],
         });
 
-        expect(await evaluate([task], { labelledThisRun: new Set(["linear:TEST-1"]) })).toEqual({
+        expect(await evaluate([task])).toEqual({
             ok: true,
             value: {
                 candidates: [],
@@ -586,43 +535,6 @@ describe("selectCandidates", () => {
             value: { candidates: [{ task }], excluded: [] },
         });
     });
-
-    it("matches labelled-this-run by source as well as id", async () => {
-        expect(
-            await evaluate([workTask()], { labelledThisRun: new Set(["beads:TEST-1"]) }),
-        ).toMatchObject({
-            ok: true,
-            value: { candidates: [{ task: { source: "linear", id: "TEST-1" } }] },
-        });
-    });
-
-    it("excludes a task whose triage write failed after adding grill-me", async () => {
-        const task = workTask();
-        const failed = record({ status: "failed", detail: "linear: add label failed" });
-
-        expect(
-            await evaluate([task], { labelledThisRun: labelledThisRun([triageResult([failed])]) }),
-        ).toMatchObject({
-            ok: true,
-            value: { candidates: [], excluded: [{ reason: "labelled-this-run" }] },
-        });
-    });
-
-    it.each<TriageRecord["status"]>(["proposed", "asked"])(
-        "does not exclude a task triage only left %s",
-        async (status) => {
-            const task = workTask();
-
-            expect(
-                await evaluate([task], {
-                    labelledThisRun: labelledThisRun([triageResult([record({ status })])]),
-                }),
-            ).toMatchObject({
-                ok: true,
-                value: { candidates: [{ task }], excluded: [] },
-            });
-        },
-    );
 
     it("passes a detail error through unchanged and stops reading", async () => {
         const detail = vi.fn(() =>
@@ -924,48 +836,6 @@ describe("selectCandidates: waiting for review bots", () => {
             ok: true,
             value: { candidates: [{ task, stage: "external-review" }], excluded: [] },
         });
-    });
-});
-
-describe("labelledThisRun", () => {
-    it("takes applied and failed records from label-triage and deduplicates task keys", () => {
-        const results: StepResult[] = [
-            { step: "quota-gate", tier: "code", outcome: "advance", reasons: [], data: null },
-            triageResult([
-                record(),
-                record({ group: "scope", labels: ["personal"] }),
-                record({ source: "beads" }),
-                record({ taskId: "TEST-2", status: "proposed" }),
-                record({ taskId: "TEST-3", status: "asked" }),
-                record({ taskId: "TEST-4", status: "failed" }),
-            ]),
-        ];
-
-        expect(labelledThisRun(results)).toEqual(
-            new Set(["linear:TEST-1", "beads:TEST-1", "linear:TEST-4"]),
-        );
-    });
-
-    it("counts a failed record as labelled, since a write was attempted", () => {
-        const failed = record({ status: "failed", detail: "linear: add label failed" });
-
-        expect(labelledThisRun([triageResult([failed])])).toEqual(new Set(["linear:TEST-1"]));
-    });
-
-    it("does not count a proposed record skipped after a write failure", () => {
-        const skipped = record({
-            status: "proposed",
-            detail: "skipped after a write failure",
-        });
-
-        expect(labelledThisRun([triageResult([skipped])])).toEqual(new Set());
-    });
-
-    it("returns no labelled tasks without an applied record", () => {
-        expect(labelledThisRun([])).toEqual(new Set());
-        expect(labelledThisRun([triageResult([record({ status: "proposed" })])])).toEqual(
-            new Set(),
-        );
     });
 });
 
@@ -1475,14 +1345,10 @@ describe("selectCandidates: no-loop", () => {
         });
     });
 
-    it("comes before labelled this run, an unsupported stage and blocked", async () => {
-        const labelled = noLoop(["personal", "AFK", "implement"]);
+    it("comes before an unsupported stage and blocked", async () => {
         const unsupported = noLoop(["personal", "AFK", "wrap-up"]);
         const blocked = noLoop(["personal", "AFK", "implement"], { blockedBy: ["TEST-0"] });
 
-        expect(
-            await evaluate([labelled], { labelledThisRun: new Set(["linear:TEST-1"]) }),
-        ).toMatchObject({ value: { excluded: [{ reason: "no-loop" }] } });
         expect(await evaluate([unsupported])).toMatchObject({
             value: { excluded: [{ reason: "no-loop" }] },
         });

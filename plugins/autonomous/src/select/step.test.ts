@@ -6,12 +6,10 @@ import { join } from "node:path";
 import { writeRecord } from "../attempts/state.ts";
 import { record } from "../attempts/test-fixtures.ts";
 import type { Exec } from "../exec.ts";
-import type { LabelTriageData } from "../label-triage/step.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { appendStuck, UNREAD_ONCE } from "../loop/files.ts";
 import { exitCodeFor } from "../report.ts";
 import { ALL_PASSED } from "../review-bots/test-fixtures.ts";
-import type { StepResult } from "../runner.ts";
 import { externalReviewStage } from "../stages/external-review/stage.ts";
 import { grillMeStage } from "../stages/grill-me/stage.ts";
 import { implementStage } from "../stages/implement/stage.ts";
@@ -246,48 +244,6 @@ describe("select: reading the tasks again", () => {
         expect(calls.filter((call) => call.includes(":detail:"))).toEqual([
             "beads:detail:B-7",
             "linear:detail:DOT-120",
-        ]);
-    });
-
-    it("excludes a task label-triage applied a label to in this run", async () => {
-        const calls: string[] = [];
-        const triage: StepResult<Pick<LabelTriageData, "records">> = {
-            step: "label-triage",
-            tier: "code",
-            outcome: "advance",
-            reasons: [],
-            data: {
-                records: [
-                    {
-                        source: "linear",
-                        taskId: "DOT-120",
-                        title: "Task DOT-120",
-                        group: "stage",
-                        labels: ["grill-me"],
-                        confidence: 1,
-                        reason: "rule",
-                        tier: "code",
-                        status: "applied",
-                        detail: null,
-                    },
-                ],
-            },
-        };
-        const result = await selectStep.run(
-            selectContext({ workspace, calls, readers: twoCandidates(calls), results: [triage] }),
-        );
-        expect(result.outcome).toBe("advance");
-        expect(result.data.selected?.id).toBe("B-7");
-        expect(result.data.excluded).toEqual([
-            {
-                source: "linear",
-                id: "DOT-120",
-                title: "Task DOT-120",
-                reason: "labelled-this-run",
-                detail: null,
-                stuck: false,
-                scope: "personal",
-            },
         ]);
     });
 });
