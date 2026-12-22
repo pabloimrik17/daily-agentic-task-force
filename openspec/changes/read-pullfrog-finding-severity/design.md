@@ -26,6 +26,7 @@ Pullfrog's inline `P1` opens with `<a href="https://pullfrog.com/docs/pr-reviews
 
 - A `P0` badge has the same markup as `P1`'s; none has been seen on a real pull request.
 - The text form counts only at the start of the line, so a comment that merely mentions `**P1**` later is not raised.
+- A first line with both a text prefix and a badge takes the prefix's level.
 - The spec also requires the prompts to state the Pullfrog equivalence, since that is how a review body's mark is rated.
 
 ## Risks / Trade-offs

@@ -12,7 +12,6 @@ const CODERABBIT: Readonly<Record<string, Severity>> = {
 };
 const CODERABBIT_MARK = /\b(Critical|Major|Minor|Trivial|Nitpick)\b/u;
 const GREPTILE_BADGE = /<img alt="P(\d+)"/u;
-// A `**P<n>**` prefix, or a badge's `alt` wherever it sits in its `<img>` tag.
 const PULLFROG_PREFIX = /^\*\*P(\d+)\*\*/u;
 const PULLFROG_BADGE = /<img\b[^>]*\salt="P(\d+)"/u;
 
