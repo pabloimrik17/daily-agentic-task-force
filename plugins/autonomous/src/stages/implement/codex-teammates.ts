@@ -62,14 +62,16 @@ async function openUsageAccounts(io: TeammatesIo): Promise<OpenUsageProvider[] |
 }
 
 // The share of the weekly window left, as a percentage of its limit: `remaining` when present,
-// else `limit - used` for a `percent` unit. `undefined` without a weekly window, or with one that
-// gives no share, and then the quota rule does not withhold Codex (D3).
+// else `limit - used`. A `percent` window with no limit has a limit of 100. `undefined` without a
+// weekly window, or with one that gives no share, and then the quota rule does not withhold Codex
+// (D3).
 function weeklyShareLeft({ resources }: OpenUsageProvider): number | undefined {
     const weekly = resources["weekly"];
-    if (weekly === undefined || weekly.limit === undefined || weekly.limit <= 0) return undefined;
-    const used = weekly.unit === "percent" ? weekly.used : undefined;
-    const left = weekly.remaining ?? (used === undefined ? undefined : weekly.limit - used);
-    return left === undefined ? undefined : (100 * left) / weekly.limit;
+    if (weekly === undefined) return undefined;
+    const limit = weekly.limit ?? (weekly.unit === "percent" ? 100 : undefined);
+    if (limit === undefined || limit <= 0) return undefined;
+    const left = weekly.remaining ?? (weekly.used === undefined ? undefined : limit - weekly.used);
+    return left === undefined ? undefined : (100 * left) / limit;
 }
 
 const SHARE_EPSILON = 1e-9;

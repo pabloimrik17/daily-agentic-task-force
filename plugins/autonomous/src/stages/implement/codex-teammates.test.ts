@@ -245,10 +245,11 @@ describe("Low weekly quota withholds Codex", () => {
         });
     });
 
-    // A weekly window that gives no share is not a low one: Codex is offered. The window is
-    // nearly used up (5% left), so a share of zero would withhold it.
-    describe("a weekly window that gives no share", () => {
+    // The window is nearly used up (5% left), so Codex is withheld whenever a share can be computed.
+    // A window that gives none is not a low one: Codex is offered.
+    describe("a weekly window with a field missing", () => {
         const OFFERED = "offered: a paid plan from OpenUsage";
+        const LOW = "not offered: 5% of the weekly Codex quota is left, under the configured 20%";
         const nearlyUsedUp = weekly(95);
         const withWindow = (window: Record<string, unknown>) =>
             everything({
@@ -260,10 +261,18 @@ describe("Low weekly quota withholds Codex", () => {
                 }),
             });
 
-        it("with no limit: offered", async () => {
+        it("in percent with no limit: the limit is 100", async () => {
             const { limit: _limit, ...window } = nearlyUsedUp;
+            const { remaining: _remaining, ...usedOnly } = window;
 
-            expect((await detect(withWindow(window))).reason).toBe(OFFERED);
+            expect((await detect(withWindow(window))).reason).toBe(LOW);
+            expect((await detect(withWindow(usedOnly))).reason).toBe(LOW);
+        });
+
+        it("in a unit other than percent with no limit: offered", async () => {
+            const { limit: _limit, ...rest } = nearlyUsedUp;
+
+            expect((await detect(withWindow({ ...rest, unit: "requests" }))).reason).toBe(OFFERED);
         });
 
         it("with a limit of 0: offered", async () => {
@@ -272,9 +281,15 @@ describe("Low weekly quota withholds Codex", () => {
             expect((await detect(withWindow(window))).reason).toBe(OFFERED);
         });
 
-        it("in a unit other than percent and without remaining: offered", async () => {
+        it("in a unit other than percent and without remaining: the share comes from used", async () => {
             const { remaining: _remaining, ...rest } = nearlyUsedUp;
-            const window = { ...rest, unit: "requests" };
+            const window = { ...rest, unit: "tokens", limit: 1000, used: 950 };
+
+            expect((await detect(withWindow(window))).reason).toBe(LOW);
+        });
+
+        it("with neither remaining nor used: offered", async () => {
+            const { remaining: _remaining, used: _used, ...window } = nearlyUsedUp;
 
             expect((await detect(withWindow(window))).reason).toBe(OFFERED);
         });

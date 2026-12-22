@@ -110,7 +110,7 @@ When OpenUsage cannot be run, fails, or reports no Codex account, the detection 
 
 ### Requirement: Low weekly quota withholds Codex
 
-When OpenUsage reports a weekly window for the paid Codex account, the detection SHALL withhold Codex teammates when the share of that window left is under `teammates.codex.minWeeklyRemainingPercent` (default 20). Without a weekly window, it SHALL NOT withhold Codex for quota. The decision SHALL be made once, when the prerequisites run, and not again during the session.
+When OpenUsage reports a weekly window for the paid Codex account, the detection SHALL withhold Codex teammates when the share of that window left is under `teammates.codex.minWeeklyRemainingPercent` (default 20). Without a weekly window, or with one from which no share can be computed, it SHALL NOT withhold Codex for quota. The decision SHALL be made once, when the prerequisites run, and not again during the session.
 
 #### Scenario: Quota low
 
@@ -125,6 +125,21 @@ When OpenUsage reports a weekly window for the paid Codex account, the detection
 #### Scenario: No weekly window
 
 - **WHEN** OpenUsage reports the paid Codex account with no weekly resource
+- **THEN** the quota rule does not withhold Codex
+
+#### Scenario: Weekly window without the amount remaining
+
+- **WHEN** the weekly window reports 950 of 1000 tokens used and not what remains, and the configured share is 20
+- **THEN** Codex teammates are not offered
+
+#### Scenario: Weekly window in percent without a limit
+
+- **WHEN** the weekly window reports 5 percent remaining and no limit, and the configured share is 20
+- **THEN** Codex teammates are not offered
+
+#### Scenario: Weekly window that gives no share
+
+- **WHEN** the weekly window reports neither what remains nor what was used
 - **THEN** the quota rule does not withhold Codex
 
 ### Requirement: The model catalogue

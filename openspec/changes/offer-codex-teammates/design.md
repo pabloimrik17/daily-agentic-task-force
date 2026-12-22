@@ -60,8 +60,8 @@ The detection runs `openusage codex` with the existing `CLI_TIMEOUT_MS` exec, th
 
 - **Several Codex accounts.** Codex is offered when at least one account has a paid plan and enough weekly quota. The CLI's logged-in account cannot be matched to an OpenUsage account without reading the email, which the detection avoids.
 - **Stale account.** A `stale: true` account is used as is. The quota rule is a soft guard, and the runtime fallback (D8) covers a quota that ran out since.
-- **Share left.** The share left is `remaining` when present, else `limit - used` for a `percent` unit, as a percentage of `limit`.
-- **No weekly window.** Codex is not withheld for quota.
+- **Share left.** The share left is `remaining` when present, else `limit - used` in any unit, as a percentage of `limit`. A `percent` window with no `limit` has a limit of 100.
+- **No weekly window, or one that gives no share.** Codex is not withheld for quota.
 
 The fallback to the auth file is taken when any of these hold:
 
@@ -161,7 +161,7 @@ The implementation stage (AFK) decided these without a human:
 - **I2. Deviation from task 3.4:** there is no bare `io.openusage` binding. The run's dependencies gain an optional `openusage` exec, bound to the existing OpenUsage exec with `CLI_TIMEOUT_MS`, and the run's `io` gains an optional `teammates` (`TeammatesIo`: openusage, env, readFile, listDirectory, isExecutable), built from that exec and the run's environment. `StageEnv.teammates` is set only when `io.teammates` is. Reason: the other io fixtures stay unchanged, and no test can reach the real `PATH` or `~/.codex`. Launch and selection both get it through the stage env.
 - **I3.** The check is `codexTeammatesCheck`, and the context keys are `teammates` (the JSON of D1) and `teammatesReason` (plain text).
 - **I4.** An OpenUsage Codex account that reports no plan counts as no paid plan; the auth file is then not tried, because OpenUsage did list a Codex account (A2).
-- **I5.** A weekly window with no usable `limit` does not withhold Codex, like a missing window (A3).
+- **I5.** A weekly window that gives no share does not withhold Codex, like a missing window (A3): a `limit` of 0 or less, no `limit` in a unit other than percent, or neither `remaining` nor `used`. Corrected after QA by a human decision: before, a window in another unit without `remaining`, and a percent window without `limit`, did not withhold Codex either.
 - **I6.** With several accounts all under the share, the reason shows the best share rounded down to 0.1; the comparison uses the unrounded value, so exactly the configured share passes (A4).
 - **I7.** Anything thrown inside the detection gives "not offered: detection failed" with the Claude rows; the check still passes (D1).
 - **I8.** `catalogue.codex` is empty when Codex is not offered.

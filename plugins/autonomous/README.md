@@ -6728,8 +6728,8 @@ The orchestrator may start Codex teammates only when all of these hold:
   plan `free` in any case, count as no paid plan.
 - When the plan comes from OpenUsage and the account reports a weekly window,
   the share of it left is at least `teammates.codex.minWeeklyRemainingPercent`.
-  A share exactly at the minimum passes. Without a weekly window, quota never
-  withholds Codex.
+  A share exactly at the minimum passes. Without a weekly window, or with one
+  from which no share can be computed, quota never withholds Codex.
 - Codex's model cache, `models_cache.json` in `$CODEX_HOME` (`~/.codex` by
   default), lists at least one model.
 
