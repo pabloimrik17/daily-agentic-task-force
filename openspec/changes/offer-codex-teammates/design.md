@@ -48,9 +48,9 @@ The checks run in this order, and the first that fails is the reason:
 1. The mode: `off` means not offered, and nothing is read.
 2. `codex` on `PATH`: each directory of `PATH` is checked for an executable file, in code. No process is run.
 3. The plan and the quota from OpenUsage (D3), or the plan from the auth file (D4).
-4. The model cache (D5).
+4. The model cache (D6).
 
-The Claude rows of the catalogue (D6) are read whatever the outcome, because the table is shown either way.
+The Claude rows of the catalogue (D7) are read whatever the outcome, because the table is shown either way.
 
 ### D3. OpenUsage reading generalised to a provider
 
