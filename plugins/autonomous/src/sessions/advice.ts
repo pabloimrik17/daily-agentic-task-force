@@ -134,10 +134,11 @@ type Answer =
     | { ok: false; error: string };
 
 // The reason reaches the operator's terminal, so control characters (C0, DEL, C1) are dropped;
-// whitespace ones are left for the collapse below.
-function normaliseReason(reason: string): string {
+// whitespace ones are left for the collapse below. A session recommendation's reason is read the
+// same way, with a longer cut.
+export function normaliseReason(reason: string, max: number): string {
     const printable = reason.replace(/[^\P{Cc}\s]/gu, "");
-    return [...printable.replace(/\s+/g, " ").trim()].slice(0, REASON_MAX).join("").trim();
+    return [...printable.replace(/\s+/g, " ").trim()].slice(0, max).join("").trim();
 }
 
 function payload(root: Json): Answer {
@@ -145,7 +146,7 @@ function payload(root: Json): Answer {
         rejectUnknownKeys(root, ["model", "effort", "reason"], "$");
         const model = choice(root, "model", "$", ADVICE_MODELS);
         const effort = choice(root, "effort", "$", ADVICE_EFFORTS);
-        const reason = normaliseReason(string(root, "reason", "$"));
+        const reason = normaliseReason(string(root, "reason", "$"), REASON_MAX);
         if (reason === "") {
             return {
                 ok: false,

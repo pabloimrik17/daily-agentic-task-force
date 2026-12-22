@@ -109,6 +109,16 @@ export function receiptPath(dir: string): string {
     return join(dir, "persisted.json");
 }
 
+// The session recommendation this attempt's session leaves, and the one its launch was given.
+// Neither is part of the record: readRecord and listRecords never open them.
+export function recommendationPath(dir: string): string {
+    return join(dir, "recommendation.json");
+}
+
+export function receivedRecommendationPath(dir: string): string {
+    return join(dir, "received-recommendation.json");
+}
+
 export function transitionedPath(dir: string): string {
     return join(dir, "transition.json");
 }
