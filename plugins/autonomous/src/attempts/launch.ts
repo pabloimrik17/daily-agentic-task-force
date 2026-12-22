@@ -11,7 +11,8 @@ import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
 import { inTaskLoop } from "../loop/task-loops.ts";
 import { labelledThisRun, selectCandidates } from "../select/candidates.ts";
-import { readMachineScope } from "../select/machine-scope.ts";
+import { excludedTask, scopeOf } from "../select/excluded.ts";
+import { acceptedScopes, readMachineScope } from "../select/machine-scope.ts";
 import { slots, stageWaitChecks } from "../select/step.ts";
 import type { Excluded, Exclusion, SelectData, WorkReader, WorkTask } from "../select/types.ts";
 import {
@@ -216,7 +217,7 @@ async function plan(
     if (!read.ok) {
         return read;
     }
-    const checked = await preconditions(ctx, config, read.value);
+    const checked = await preconditions(ctx, config, read.value, data);
     if (!checked.ok) {
         return checked;
     }
@@ -370,6 +371,7 @@ interface Read {
     task: WorkTask;
     stage: LaunchStage;
     records: AttemptRecord[];
+    machineScope: Scope;
 }
 
 type StageWaits = Pick<
@@ -411,18 +413,20 @@ async function readUnit(
         detail: (listed) => reader.detail(listed),
         stage: ctx.args.stage,
         named: ctx.args.task !== undefined,
-        machineScope: machineScope.value,
         ...slots(ctx),
         ...waits,
     });
     if (!checked.ok) {
         return broken(`${unit.source}: ${checked.error}`);
     }
-    return admitted(ctx, unit, checked.value, records.value, data);
+    const admission = admitted(ctx, unit, checked.value, data);
+    return admission.ok
+        ? pass({ ...admission.value, records: records.value, machineScope: machineScope.value })
+        : admission;
 }
 
-// A supplied task is excluded for a scope the machine does not accept, as select would exclude it
-// (design D2 of select-by-accepted-scopes); a selected one reuses the scope select read.
+// Read before the candidate checks, so an unreadable scope is not-evaluable for any supplied task;
+// `preconditions` judges it. A selected task reuses the scope select read.
 async function unitScope(ctx: RunContext, unit: Unit): Promise<Gate<Scope>> {
     const select = ctx.results.find((r) => r.step === "select")?.data as SelectData | undefined;
     const known = unit.input === "selected" ? (select?.machineScope ?? null) : null;
@@ -462,23 +466,26 @@ function admitted(
     ctx: RunContext,
     unit: Unit,
     selection: Selection,
-    records: AttemptRecord[],
     data: LaunchData,
-): Gate<Read> {
+): Gate<Pick<Read, "task" | "stage">> {
     const [excluded] = selection.excluded;
     if (excluded !== undefined) {
-        data.excluded = excluded;
-        return wait(
-            `${unit.source}:${unit.id} is excluded: ${exclusionText(excluded)}`,
-            "excluded",
-        );
+        return excludedWait(excluded, data);
     }
     const [candidate] = selection.candidates;
     if (candidate === undefined) {
         return wait(`${unit.source}:${unit.id} is not an open task`, "not-open");
     }
     data.stage = ctx.args.stage ?? candidate.stage;
-    return pass({ task: candidate.task, stage: data.stage, records });
+    return pass({ task: candidate.task, stage: data.stage });
+}
+
+function excludedWait(excluded: Excluded, data: LaunchData): Stop {
+    data.excluded = excluded;
+    return wait(
+        `${excluded.source}:${excluded.id} is excluded: ${exclusionText(excluded)}`,
+        "excluded",
+    );
 }
 
 const PERSON_WAITS: readonly Exclusion[] = ["waiting-for-replies", "waiting-for-review"];
@@ -525,13 +532,14 @@ async function readTask(
         : pass({ task, reader });
 }
 
-// The checks run in this order: the stage is registered, a repository is inferred, the
-// stage's prerequisites hold for the task and that repository, the task carries no `taken`
-// and no attempt of the task is open.
+// The checks run in this order: the stage is registered, a repository is inferred, the machine
+// accepts the task's scope, the stage's prerequisites hold for the task and that repository, the
+// task carries no `taken` and no attempt of the task is open.
 async function preconditions(
     ctx: RunContext,
     config: AutonomousConfig,
     read: Read,
+    data: LaunchData,
 ): Promise<Gate<Pick<Plan, "task" | "stage" | "context" | "records" | "repository">>> {
     const { task } = read;
     const stage = isStageId(read.stage) ? STAGES.get(read.stage) : undefined;
@@ -541,6 +549,10 @@ async function preconditions(
     const repository = await inferFor(config.workspace.root, task);
     if (!repository.ok) {
         return repository;
+    }
+    const refused = await scopeRefusal(read, stage, repository.value.path, data);
+    if (refused !== null) {
+        return refused;
     }
     const { records } = read;
     const env = stageEnv(ctx, config, task, repository.value.path, records);
@@ -563,6 +575,23 @@ async function preconditions(
         records,
         repository: repository.value,
     });
+}
+
+// The repository's own prerequisites come before the scope, as in select: they end a task loop,
+// and the scope exclusion does not.
+async function scopeRefusal(
+    { task, machineScope }: Read,
+    stage: Stage,
+    repository: string,
+    data: LaunchData,
+): Promise<Stop | null> {
+    if (acceptedScopes(machineScope).includes(scopeOf(task))) {
+        return null;
+    }
+    const held = await stage.repositoryPrerequisites?.(repository);
+    return held?.ok === false
+        ? unmet(held)
+        : excludedWait(excludedTask(task, { reason: "scope-not-accepted" }), data);
 }
 
 function unmet(failed: Extract<StagePrerequisites, { ok: false }>): Stop {

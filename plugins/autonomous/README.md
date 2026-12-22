@@ -6044,8 +6044,10 @@ naming no-loop.
 
 `launch` also reads the machine scope from `chezmoi data` for a supplied task,
 as `select` does. A task whose scope the machine does not accept waits as
-excluded: `scope not accepted on this machine`, and when `chezmoi data` cannot
-be read the launch is `not-evaluable`, with the chezmoi reason.
+excluded: `scope not accepted on this machine`, unless its repository cannot be
+inferred or fails the stage's repository prerequisites, which is reported
+instead. When `chezmoi data` cannot be read the launch is `not-evaluable`, with
+the chezmoi reason.
 
 To validate the cycle end to end, launch the test stage, then run the same
 command again once the session has finished writing the marker; the second run
