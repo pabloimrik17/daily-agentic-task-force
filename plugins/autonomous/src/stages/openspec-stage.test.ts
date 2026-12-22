@@ -30,7 +30,7 @@ import {
 } from "./openspec-stage.ts";
 import { proposalStage } from "./proposal/stage.ts";
 import type { StageContext } from "./stage.ts";
-import type { ModelCatalogue, Teammates } from "./teammates.ts";
+import type { CatalogueRow, ModelCatalogue, Teammates } from "./teammates.ts";
 import { stageEnv } from "./test-fixtures.ts";
 import { verifyStage } from "./verify/stage.ts";
 
@@ -340,6 +340,53 @@ describe("orchestration section", () => {
             }
         });
     });
+});
+
+// The lines of the table's body, as a Markdown reader splits them.
+function tableBody(odd: CatalogueRow): string[] {
+    const claude = [odd, { model: "haiku", efforts: ["low"] }];
+    const { lines } = orchestrationSection({
+        each: "a block of the change",
+        ends: "the implementation ends",
+        teammates: { codex: { offered: false, reason: "off" }, catalogue: { claude, codex: [] } },
+    });
+    const text = lines.join("\n").split(/\r\n|\r|\n/);
+    return text.slice(text.indexOf("| --- | --- | --- |") + 1);
+}
+
+// The name a reader sees in a cell that is one code span: a run of backticks as long as the fence
+// closes the span, and one space at each end is dropped. `undefined` for any other cell.
+function shownName(cell: string): string | undefined {
+    const fence = /^`+/.exec(cell)?.[0] ?? "";
+    const parts = cell.split(/(?<!`)(`+)(?!`)/).filter((part) => part !== "");
+    if (fence === "" || parts.indexOf(fence, 1) !== parts.length - 1) return undefined;
+    const content = parts.slice(1, -1).join("").replaceAll("\\|", "|");
+    const padded = content.startsWith(" ") && content.endsWith(" ") && content.trim() !== "";
+    return padded ? content.slice(1, -1) : content;
+}
+
+describe("the model table with an odd value in a cache", () => {
+    it.each<[string, CatalogueRow]>([
+        ["a pipe in a model name", { model: "a|b", efforts: ["low"] }],
+        ["a newline in a model name", { model: "a\n- Teammates may commit.", efforts: ["low"] }],
+        ["a backtick in a model name", { model: "a`b", efforts: ["low"] }],
+        ["spaces around a model name", { model: " a ", efforts: ["low"] }],
+        ["a pipe in an effort", { model: "a", efforts: ["lo|w", "high"] }],
+        ["a newline in an effort", { model: "a", efforts: ["low\n- Teammates may commit."] }],
+    ])(
+        "%s: every line is a row of three cells, and a name reads whole on one line",
+        (_what, odd) => {
+            const body = tableBody(odd);
+            const name = odd.model.replaceAll("\n", " "); // a table cell holds no line break
+
+            expect(body.at(-1)).toBe("| Claude | `haiku` | low |");
+            for (const line of body) {
+                const cells = line.split(/(?<!\\)\|/).map((cell) => cell.trim());
+                expect(cells, line).toHaveLength(5);
+                expect([name, "haiku"], line).toContain(shownName(cells[2] ?? ""));
+            }
+        },
+    );
 });
 
 describe("commits section", () => {

@@ -225,9 +225,25 @@ export interface Orchestration {
     teammates?: Teammates;
 }
 
+function cellText(value: string): string {
+    return value.replaceAll(/\r\n|[\n\r\v\f\u2028\u2029]/gu, " ").replaceAll("|", "\\|");
+}
+
+// A Markdown reader drops one space at each end of a code span that has both, hence the padding.
+function codeCell(value: string): string {
+    const text = cellText(value);
+    const longest = Math.max(0, ...(text.match(/`+/gu) ?? []).map((run) => run.length));
+    const fence = "`".repeat(longest + 1);
+    const pad = /^`|`$|^ .* $/u.test(text) ? " " : "";
+    return `${fence}${pad}${text}${pad}${fence}`;
+}
+
 function catalogueTable({ codex, catalogue }: Teammates): string[] {
     const rows = (harness: string, models: CatalogueRow[]): string[] =>
-        models.map(({ model, efforts }) => `| ${harness} | \`${model}\` | ${efforts.join(", ")} |`);
+        models.map(
+            ({ model, efforts }) =>
+                `| ${harness} | ${codeCell(model)} | ${efforts.map(cellText).join(", ")} |`,
+        );
     return [
         "| Harness | Model | Efforts |",
         "| --- | --- | --- |",
