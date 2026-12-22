@@ -22,7 +22,8 @@ import {
     isCatalogueFile,
 } from "./model-catalogue.ts";
 
-// The reason again, in plain text, so the attempt record shows it without parsing (D1).
+// The reason again, in plain text, in the stage context for the prerequisites and tests to read
+// without parsing (D1). The attempt record does not keep it.
 export const TEAMMATES_REASON_KEY = "teammatesReason";
 
 type Offer =
