@@ -8343,7 +8343,9 @@ the external review's (see [The reported findings](#the-reported-findings)):
 - **Failed checks.** One finding of the reviewer `ci` per failed check of the
   head commit.
 - **Requests for changes.** Each review bot's review in the state
-  `CHANGES_REQUESTED`, with its body quoted as material.
+  `CHANGES_REQUESTED`, with its body quoted as material. The report holds no
+  other body of a bot's review: the prompt tells the session to read those left
+  on the head commit, as material too.
 - **The merge state.** Whether the pull request conflicts with the default branch
   or is behind it.
 - **Decision threads.** Each with the person's latest reply as its decision, or

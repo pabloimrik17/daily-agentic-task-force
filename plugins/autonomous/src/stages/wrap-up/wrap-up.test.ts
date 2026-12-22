@@ -355,6 +355,19 @@ describe("The wrap-up prompt", () => {
         expect(report).toContain("Pullfrog marks each finding `P0`, `P1` or `P2`");
         expect(report).toContain("`P0` and `P1` are `CRITICAL`, and `P2` is `WARNING`");
     });
+
+    it("Finding only in a commenting bot's review body: the round reads the bodies the report leaves out, quiet or not", () => {
+        const open = finding("PRRT_x", ["greptile"], "greptile-apps[bot]", "Broken.");
+        for (const text of [prompt(), prompt({ report: { findings: [open], quiet: false } })]) {
+            const report = section(text, "The report");
+
+            expect(report).toContain("only when that review requests changes");
+            expect(report).toContain(
+                "read the body of every other review a review bot left on the head commit",
+            );
+            expect(report).toContain("even when the report is quiet");
+        }
+    });
 });
 
 describe("An attempt runs one review round", () => {
