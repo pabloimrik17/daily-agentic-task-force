@@ -4549,7 +4549,7 @@ A tracker status such as Beads `in_progress` does not count as either, so work
 done by hand without `no-loop` can still be selected. Add `taken` by hand only
 to block every launch, your own named launches included. A configuration that
 declares aliases for `taken`, `triage-me`, `no-loop`, `bug` or `by-autonomous`
-is rejected, and so is one that uses `by-autonomous` as an alias of another
+is rejected, and so is one that uses any contract label as an alias of another
 label. The runner adds and removes `taken`
 only for the attempts it launches (see [The `taken` label](#the-taken-label));
 `label-triage` never does, and a `taken` you added by hand stays until you
