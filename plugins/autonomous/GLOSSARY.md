@@ -476,6 +476,12 @@ and why. The stage's default model and effort, set in the configuration,
 are its fallback.
 _Avoid_: tier, level, profile
 
+**Session recommendation**:
+What a stage's session, as it closes, proposes for the session that comes next
+on its task: the stage it is for, a model, an effort and why. It is an opinion:
+the session advice weighs it at launch and decides.
+_Avoid_: advice, suggestion, next-stage advice
+
 **Slot**:
 The unit of capacity for managed sessions. An open attempt occupies one, until
 it is finalised or discarded, when selection chose its task; an attempt of a
