@@ -72,6 +72,8 @@ function weeklyShareLeft({ resources }: OpenUsageProvider): number | undefined {
     return left === undefined ? undefined : (100 * left) / weekly.limit;
 }
 
+const SHARE_EPSILON = 1e-9;
+
 // A named plan that is not paid is `free` or `unknown` (D5).
 const hasPlan = ({ plan }: OpenUsageProvider) => plan !== undefined && plan.trim() !== "";
 
@@ -87,7 +89,9 @@ function planFromOpenUsage(accounts: readonly OpenUsageProvider[], minimum: numb
             : { ok: false, why: "no Codex plan was found in OpenUsage" };
     }
     const shares = paid.map(weeklyShareLeft);
-    if (shares.some((share) => share === undefined || share >= minimum)) {
+    // A share equal to the minimum up to float error (limit 100, used 79.9 leaves 20.099999999999994)
+    // is not under it.
+    if (shares.some((share) => share === undefined || share >= minimum - SHARE_EPSILON)) {
         return { ok: true, source: "OpenUsage" };
     }
     // Rounded down for the reason only, so a share just under the minimum never reads as equal.

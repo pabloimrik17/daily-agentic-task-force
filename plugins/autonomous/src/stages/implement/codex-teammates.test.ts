@@ -231,6 +231,20 @@ describe("Low weekly quota withholds Codex", () => {
         );
     });
 
+    it("limit 100, used 79.9, no remaining, minimum 20.1: offered", async () => {
+        const { remaining: _remaining, ...noRemaining } = weekly(79.9);
+        const account = { ...codexAccount("Pro", null), resources: { weekly: noRemaining } };
+
+        const { found } = await detect(everything({ openusage: limits({ codex: account }) }), {
+            minWeeklyRemainingPercent: 20.1,
+        });
+
+        expect(found.codex).toEqual({
+            offered: true,
+            reason: "offered: a paid plan from OpenUsage",
+        });
+    });
+
     // A weekly window that gives no share is not a low one: Codex is offered. The window is
     // nearly used up (5% left), so a share of zero would withhold it.
     describe("a weekly window that gives no share", () => {
