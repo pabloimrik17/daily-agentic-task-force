@@ -230,6 +230,17 @@ describe("beadsWorkReader", () => {
             error: "bd list --all --json: demo-b is missing from the listing",
         });
     });
+    it("fails on a malformed entry of the listing of every task, naming its index", async () => {
+        const { exec, work } = reader();
+        const listed = await work.list();
+        if (!listed.ok) throw new Error(listed.error);
+        const noStatus = { id: "demo-z", parent: "demo-a" };
+        exec.mockResolvedValueOnce({ ok: true, stdout: JSON.stringify([listing[0], noStatus]) });
+        expect(await readOne(work, listed.value[0]!)).toEqual({
+            ok: false,
+            error: "bd list --all --json: output does not match the expected shape: $[1].status must be a string",
+        });
+    });
     it("makes no call for an empty list", async () => {
         const exec = vi.fn<Exec>();
         expect(await beadsWorkReader(exec, config).details([])).toEqual({ ok: true, value: [] });

@@ -358,6 +358,18 @@ describe("linearWorkReader", () => {
             error: "linear issue view: output does not match the expected shape: $ has no issue DEMO-2",
         });
     });
+    it.each([
+        [{ identifier: 2 }, "$[1].identifier must be a string"],
+        [{ project: "Dotfiles" }, "$[1].project must be an object"],
+    ])("fails on a malformed entry of an answer, naming its index: %j", async (field, error) => {
+        const views = [viewOf("DEMO-1"), { ...viewOf("DEMO-2"), ...field }];
+        const exec = vi.fn<Exec>().mockResolvedValue({ ok: true, stdout: JSON.stringify(views) });
+        const work = linearWorkReader(exec, { enabled: true });
+        expect(await work.details(numbered(2))).toEqual({
+            ok: false,
+            error: `linear issue view: output does not match the expected shape: ${error}`,
+        });
+    });
     it("ends the read at a failing batch, naming the command and the CLI's reason", async () => {
         const reason = "linear failed: Failed to fetch issue DEMO-50: Issue not found: DEMO-50";
         const answers = viewer();
