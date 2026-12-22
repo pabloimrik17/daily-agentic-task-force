@@ -1183,6 +1183,32 @@ describe("launch: a failure to mark the task is a warning", () => {
         expectWarned(result, result.reasons[0]!, `warning: by-autonomous: ${error}${HINT}`);
     });
 
+    it("warns with the command's error alone when the task's GitHub repository has the label", async () => {
+        const error = "gh issue edit 12 --add-label by-autonomous: HTTP 503";
+        const { ctx } = setup({
+            source: "github",
+            tasks: [
+                workTask("github", "owner/dotfiles#12", ["personal", "grill-me"], {
+                    title: "Stage session manager",
+                    repository: "owner/dotfiles",
+                }),
+            ],
+            args: { task: { source: "github", id: "owner/dotfiles#12" } },
+            tracker: {
+                github: {
+                    createsLabels: true,
+                    addLabelErrors: { "by-autonomous": error },
+                    labels: [{ ...LABEL, scope: "owner/dotfiles" }],
+                },
+            },
+        });
+
+        const result = await launchStep.run(ctx);
+
+        expect(result.reasons[0]).toMatch(/^launched github:owner\/dotfiles#12:test:1 as /);
+        expectWarned(result, result.reasons[0]!, `warning: by-autonomous: ${error}`);
+    });
+
     it("Write fails for another reason: warns with the command's error alone", async () => {
         const { ctx } = refusing({ labels: [LABEL] });
 
