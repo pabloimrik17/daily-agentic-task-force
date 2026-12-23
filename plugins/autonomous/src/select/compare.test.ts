@@ -145,7 +145,7 @@ describe("buildSelectionPrompt", () => {
             ],
             {
                 config: config(),
-                detail: (task) => Promise.resolve({ ok: true, value: task }),
+                details: (tasks) => Promise.resolve({ ok: true, value: [...tasks] }),
             },
         );
         if (!selected.ok) throw new Error(selected.error);
