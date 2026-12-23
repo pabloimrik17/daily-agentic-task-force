@@ -416,7 +416,7 @@ async function copy(
     return step.ok ? (killed ?? { kind: "succeeded" }) : step.failure;
 }
 
-function shortHostname(): string {
+export function shortHostname(): string {
     return hostname().split(".")[0] ?? "";
 }
 

@@ -14,7 +14,6 @@ type Host = NonNullable<ReturnType<typeof taskHost>>;
 
 type OutReason =
     | Extract<HostState, { state: "out" }>["reason"]
-    | "launch failed"
     | "cannot be read"
     | "not in the inventory yet"
     | "no longer listed";

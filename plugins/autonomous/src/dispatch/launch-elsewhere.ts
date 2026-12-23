@@ -3,7 +3,6 @@
 // the pointer keeps the task and its slot until a `status` answer settles it.
 
 import { randomUUID } from "node:crypto";
-import { hostname } from "node:os";
 
 import { holdingAttempt, holdingReason } from "../attempts/open-attempt.ts";
 import { type AttemptTask, taskKey } from "../attempts/record.ts";
@@ -11,6 +10,7 @@ import { listRecords } from "../attempts/state.ts";
 import type { HostReply } from "../hosts/ask.ts";
 import type { LaunchReport } from "../hosts/request-launch.ts";
 import { HOST_REQUEST_SCHEMA, type LaunchRequest } from "../hosts/request.ts";
+import { shortHostname } from "../hosts/rex.ts";
 import type { Result } from "../result.ts";
 import type { RunContext } from "../runner.ts";
 import type { StageName } from "../select/types.ts";
@@ -144,7 +144,7 @@ export async function launchElsewhere(
         schema: HOST_REQUEST_SCHEMA,
         op: "launch",
         launch: pointer.launch,
-        loopMachine: hostname().split(".")[0] || "unknown", // a host rejects an empty name
+        loopMachine: shortHostname() || "unknown", // a host rejects an empty name
         task: { source: task.source, id: task.id },
         stage,
     });
