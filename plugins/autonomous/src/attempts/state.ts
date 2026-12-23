@@ -175,7 +175,7 @@ function attemptState(parent: Json, key: string, path: string): AttemptState {
     return choice(parent, key, path, ATTEMPT_STATES);
 }
 
-function parseTask(task: Json, path: string): AttemptTask {
+export function parseTask(task: Json, path: string): AttemptTask {
     rejectUnknownKeys(task, ["source", "id", "title"], path);
     return {
         source: choice(task, "source", path, ["linear", "beads", "github"]),
