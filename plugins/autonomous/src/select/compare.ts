@@ -40,7 +40,6 @@ export function buildSelectionPrompt(request: SelectionRequest): string {
         id: task.id,
         title: task.title,
         description: task.description,
-        // Hides `bug` and `by-autonomous`; on Beads and GitHub the bug mark is the type, not a label.
         labels: labelsForJudge(task.labels),
         status: task.status,
         priority: task.priority,

@@ -941,7 +941,6 @@ describe("label triage: the bug label", () => {
     });
 });
 
-// Spec label-contract, "Triage and selection ignore by-autonomous".
 describe("label triage: the by-autonomous label", () => {
     const run = (labels: string[], judgement: ReturnType<typeof fakeJudgement>) =>
         labelTriageStep.run(

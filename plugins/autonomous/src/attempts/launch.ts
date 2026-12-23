@@ -620,8 +620,6 @@ const SEQUENCE: [name: string, action: Action][] = [
     ["start the session", startSession],
 ];
 
-// The step's reasons: the launch line first, which a task loop's end reads, then the warning of a
-// task left unmarked.
 async function launch(
     ctx: RunContext,
     config: AutonomousConfig,
@@ -648,8 +646,6 @@ async function launch(
     ]);
 }
 
-// Design D2 and D3 of add-by-autonomous-label: outside SEQUENCE, because the session already works
-// on the task, so a failure is a warning and never stops the launch.
 async function markTask({ plan, tracker }: Launching): Promise<string | null> {
     const { id, labels } = plan.task;
     if (labels.includes(BY_AUTONOMOUS_LABEL)) {
@@ -674,7 +670,6 @@ async function markError(tracker: Tracker, id: string): Promise<string | null> {
     }
 }
 
-// Labels that cannot be read are not known to lack it, so the warning gives the write's error alone.
 async function lacksMark(tracker: Tracker, id: string): Promise<boolean> {
     try {
         const check = await labelCheckFor(tracker);

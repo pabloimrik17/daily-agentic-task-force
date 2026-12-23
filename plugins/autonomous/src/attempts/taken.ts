@@ -1,8 +1,5 @@
-// A label added with a read-back, and the `taken` label written and removed
-// with it (design D14): a tracker that accepted the command may still have
-// dropped the write, and `taken` is the only evidence that a task is taken, so
-// neither direction is trusted without reading the task again. The launch adds
-// `by-autonomous` the same way. Triage's own write keeps its path.
+// Every write here is confirmed by a read-back: a tracker that accepted the command may still have
+// dropped it, and `taken` is the only evidence that a task is taken.
 
 import type { Tracker, TrackerResult } from "../label-triage/trackers/tracker.ts";
 import { READ_BACK_TRIES, readUntil } from "../read-back.ts";

@@ -992,7 +992,6 @@ describe("reconcile: finalisation", () => {
         expect(labels.ok && labels.value.labels).toEqual(["grill-me"]);
     });
 
-    // Spec label-contract, "Who sets the by-autonomous label": a finalisation never removes it.
     it("finalisation removes taken and keeps by-autonomous", async () => {
         await given(record());
         await marker();
@@ -1495,8 +1494,6 @@ describe("reconcile: recovery of a pending attempt", () => {
         expect((await stored()).history.at(-1)).toEqual({ state: "started", at: AT });
     });
 
-    // Spec stage-sessions, "Reconcile does not mark the task", "Launch cut short after the session
-    // was created".
     it("Launch cut short after the session was created: adopts and starts it without by-autonomous", async () => {
         await given(pending());
         const calls: string[] = [];

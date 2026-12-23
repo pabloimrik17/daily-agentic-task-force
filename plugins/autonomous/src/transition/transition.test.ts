@@ -481,7 +481,6 @@ describe("transition mode: Transition mode", () => {
         ]);
     });
 
-    // Spec label-contract, "Who sets the by-autonomous label", "Transition".
     it("Transition of a task that carries by-autonomous: verify replaces implement and by-autonomous stays", async () => {
         const calls: string[] = [];
         const given = linear(calls, ["personal", "AFK", "implement", "by-autonomous"]);
@@ -1216,7 +1215,6 @@ describe("transition answers: Transition answers", () => {
         ]);
     });
 
-    // Spec label-contract, "Who sets the by-autonomous label": an answer never removes it.
     it("Proposal approved on a task that carries by-autonomous: by-autonomous stays", async () => {
         const calls: string[] = [];
         const given = linear(calls, ["personal", "HITL", "proposal", "by-autonomous"]);

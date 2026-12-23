@@ -235,7 +235,6 @@ describe("discardAttempt by attempt id", () => {
         expect(deps.workspace.calls).toEqual([]);
     });
 
-    // Spec label-contract, "Who sets the by-autonomous label", "Discarded attempt".
     it("Discarded attempt: the only attempt's discard removes taken and keeps by-autonomous", async () => {
         const { deps } = await setup({ labels: ["AFK", "taken", "by-autonomous"] });
 

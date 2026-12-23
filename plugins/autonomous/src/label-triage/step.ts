@@ -442,7 +442,6 @@ async function readForJudgement(
             source: task.source,
             title: task.title,
             description,
-            // Hides `bug` and `by-autonomous`; on Beads and GitHub the bug mark is the type, not a label.
             labels: labelsForJudge(task.labels),
             groups: candidates.get(detection) ?? [],
         });

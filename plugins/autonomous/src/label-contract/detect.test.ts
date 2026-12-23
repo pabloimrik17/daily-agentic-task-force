@@ -445,7 +445,6 @@ describe("detect: the bug label", () => {
     });
 });
 
-// Spec label-contract, "The by-autonomous label".
 describe("detect: the by-autonomous label", () => {
     it("Task without by-autonomous: complete for every group and nothing reports by-autonomous missing", () => {
         const detection = detect(task(["work", "AFK", "proposal"]), rules());

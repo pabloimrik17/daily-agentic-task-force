@@ -157,7 +157,6 @@ describe("Return mode", () => {
         ]);
     });
 
-    // Spec label-contract, "Who sets the by-autonomous label": a return never removes it.
     it("a return of a task that carries by-autonomous keeps it", async () => {
         const arranged = await arrange(["personal", "AFK", "proposal", "by-autonomous"]);
         const report = await run(arranged);

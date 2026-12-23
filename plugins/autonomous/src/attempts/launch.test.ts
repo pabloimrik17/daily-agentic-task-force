@@ -185,7 +185,7 @@ function capacityResult(full: { grill: boolean; work: boolean }): StepResult<Cap
 }
 
 interface Setup {
-    source?: Source; // of `tasks`; linear by default
+    source?: Source;
     tasks?: WorkTask[] | string;
     details?: Record<string, Partial<WorkTask>>;
     args?: Partial<RunArgs>;
@@ -199,7 +199,6 @@ interface Setup {
     config?: ConfigLoad;
 }
 
-// A string is the error of a source that cannot be listed: its tracker holds no task.
 const trackedTasks = (tasks: WorkTask[] | string) => (typeof tasks === "string" ? [] : tasks);
 
 // `--apply --task linear:DOT-109 --stage test` by default, over a workspace
@@ -280,7 +279,6 @@ const SELECTED_PATH = { args: { task: undefined, stage: undefined } };
 const sessionCalls = (calls: readonly string[]) =>
     calls.filter((call) => /^(?:placement|create|start)\b/.test(call));
 
-// The launch's writes of `by-autonomous`, whatever the source and the task.
 const markWrites = (calls: readonly string[]) =>
     calls.filter((call) => call.includes(":addLabel:") && call.endsWith(":by-autonomous"));
 
@@ -993,7 +991,6 @@ describe("launch: the sequence", () => {
     );
 });
 
-// Spec stage-sessions, "The launch marks the task as worked on".
 describe("launch: marks the task as worked on", () => {
     const MARK = "linear:addLabel:DOT-109:by-autonomous";
     const MARKED = { ...TASK, labels: [...TASK.labels, "by-autonomous"] };
@@ -1043,7 +1040,6 @@ describe("launch: marks the task as worked on", () => {
         expect(result.reasons).toHaveLength(1);
         const read = await tracked.linear.readTask("DOT-142");
         expect(read.ok && read.value.labels).toContain("by-autonomous");
-        // A write that worked needs no listing.
         expect(calls).not.toContain("linear:listLabels");
     });
 
@@ -1065,7 +1061,6 @@ describe("launch: marks the task as worked on", () => {
         const run = reportOf(result);
         expect(renderText(run, [launchStep])).not.toContain("warning");
         expect(renderJson(run)).not.toContain("warning");
-        // The only write and read-back are those of taken.
         expect(calls.filter((call) => /:(?:addLabel|readTask|listLabels)/.test(call))).toEqual([
             "linear:addLabel:DOT-109:taken",
             "linear:readTask:DOT-109",
@@ -1100,7 +1095,6 @@ describe("launch: marks the task as worked on", () => {
     });
 });
 
-// Spec stage-sessions, "A failure to mark the task is a warning".
 describe("launch: a failure to mark the task is a warning", () => {
     const LAUNCHED = () =>
         `launched ${ATTEMPT} as "auto 🧪 Stage manager (DOT-109)" in ${worktree}`;
@@ -1113,8 +1107,6 @@ describe("launch: a failure to mark the task is a warning", () => {
         vi.restoreAllMocks();
     });
 
-    // The launch succeeded with `launched` and then `warning` as its reasons, in the text report
-    // and with --json.
     function expectWarned(result: StepResult<LaunchData>, launched: string, warning: string): void {
         expect(result).toMatchObject({
             outcome: "advance",
@@ -1129,7 +1121,6 @@ describe("launch: a failure to mark the task is a warning", () => {
 
     type LinearOptions = NonNullable<Setup["tracker"]>["linear"];
 
-    // The write of by-autonomous fails with FAILED; that of taken works.
     const refusing = (options: LinearOptions = {}) =>
         setup({
             tracker: {
@@ -1141,7 +1132,6 @@ describe("launch: a failure to mark the task is a warning", () => {
             },
         });
 
-    // `write` stands for the write of by-autonomous; that of taken stays the fake's.
     function marking(
         { calls, trackers: tracked }: ReturnType<typeof setup>,
         write: () => ReturnType<typeof tracked.linear.addLabel>,
@@ -1171,7 +1161,6 @@ describe("launch: a failure to mark the task is a warning", () => {
                 github: {
                     createsLabels: true,
                     addLabelErrors: { "by-autonomous": error },
-                    // Another repository has it, which does not serve this task.
                     labels: [{ ...LABEL, scope: "owner/other" }],
                 },
             },
