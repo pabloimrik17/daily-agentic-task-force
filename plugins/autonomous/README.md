@@ -869,10 +869,12 @@ anywhere. For example, for a task with no host:
     - linear:DOT-9 goes to studio because it has the fewest open attempts of this loop, 1
 ```
 
-When the hosts were listed after the last inventory, the task stays on the loop's
-machine, `because no inventory has the listed hosts yet`. In a dry iteration the
-step chooses nothing and says `the other hosts are asked only with --apply`; the
-`launch` step then reports what this machine would launch.
+A host listed after the last inventory takes no task until the next one, and is
+named as `laptop is out: not in the inventory yet`. When that is so of every listed
+host, the task stays on the loop's machine, `because no inventory has the listed
+hosts yet`. In a dry iteration the step chooses nothing and says `the other hosts
+are asked only with --apply`; the `launch` step then reports what this machine would
+launch.
 
 **What dispatches.** Only an iteration of the loop with `--apply`. A run, a
 [named launch](#the-supplied-task), a [task loop](#the-task-loop) and a dry
@@ -1079,8 +1081,9 @@ fails. That failure is the host's one reason:
 Between inventories, a launch that fails on a host puts it out too, as
 `launch failed`. No check gives that reason, and the inventory's lines never show
 it: the reports of `select` and `dispatch` do, as in
-`studio is out: launch failed: <reason>`. A host that is out gets no launch, but
-the loop still follows the [attempts it holds](#attempts-on-a-host).
+`studio is out: launch failed: <reason>`. In the same reports, a host listed since
+the last inventory is out as `not in the inventory yet`. A host that is out gets no
+launch, but the loop still follows the [attempts it holds](#attempts-on-a-host).
 
 A host that passes every check is in, with its version, its scope and its
 account. A host that is out carries one reason and its detail as one plain line.

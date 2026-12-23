@@ -1,10 +1,11 @@
 // The hosts of an iteration as `eligibleHosts` takes them, once each one's answer is in.
 
+import type { AutonomousConfig } from "../config.ts";
 import type { HostTask } from "../hosts/request-host-task.ts";
-import type { HostEntry } from "./eligible.ts";
+import { type HostEntry, sameHost } from "./eligible.ts";
 import type { IterationHost, StatusReply } from "./iteration-hosts.ts";
 
-// A host of the inventory, with what it answered of the tasks it holds.
+// A listed host, with what it answered of the tasks it holds.
 export interface AnsweredHost extends HostEntry {
     tasks: readonly HostTask[] | null; // null when it checked none
 }
@@ -45,13 +46,26 @@ async function entryOf({
     ];
 }
 
-// This machine first, then the hosts of the inventory in its order. One asked only for the attempts
-// it holds is left out: no task can go there.
+// A host listed since the last inventory: no task can go there until the next one.
+const notYet = (label: string): AnsweredHost => ({
+    host: { kind: "host", label },
+    inventory: { state: "out", reason: "not in the inventory yet" },
+    status: null,
+    waits: [],
+    tasks: null,
+});
+
+// This machine first, then the hosts of the inventory in its order, then the listed ones it does not
+// have. One no longer listed, asked only for the attempts it holds, is left out.
 export async function hostEntries(
     hosts: readonly IterationHost[],
+    listed: AutonomousConfig["hosts"],
     local: NonNullable<HostEntry["status"]>,
 ): Promise<AnsweredHost[]> {
-    const others = await Promise.all(hosts.map(entryOf));
+    const others = (await Promise.all(hosts.map(entryOf))).flat();
+    const missing = listed
+        .map(({ label }) => notYet(label))
+        .filter(({ host }) => !others.some((other) => sameHost(other.host, host)));
     const here: AnsweredHost = {
         host: { kind: "local" },
         inventory: { state: "in" },
@@ -59,5 +73,5 @@ export async function hostEntries(
         waits: [],
         tasks: null,
     };
-    return [here, ...others.flat()];
+    return [here, ...others, ...missing];
 }

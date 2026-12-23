@@ -111,11 +111,24 @@ function notAsked(selected: SelectedUnit, listed: AutonomousConfig["hosts"]) {
 }
 
 // Hosts listed since the last inventory: `select` had only this machine to choose for.
-function onlyHere(selected: SelectedUnit): StepResult<DispatchData> {
+function onlyHere(
+    selected: SelectedUnit,
+    listed: AutonomousConfig["hosts"],
+): StepResult<DispatchData> {
     const task = taskKey(selected.source, selected.id);
     const why = "no inventory has the listed hosts yet";
     const reason = `${task} goes to ${nameOf(LOCAL)} because ${why}`;
-    return result("advance", [reason], { ...EMPTY, task, host: LOCAL, why });
+    const others = listed.map(({ label }) => {
+        const host = { kind: "host", label } as const;
+        const refusal = {
+            host,
+            out: true,
+            reason: "not in the inventory yet",
+            detail: null,
+        } as const;
+        return { host, why: refusalText(refusal) };
+    });
+    return result("advance", [reason], { task, host: LOCAL, why, others });
 }
 
 function dataOf<D>(ctx: RunContext, step: string): D | null {
@@ -166,9 +179,8 @@ export const dispatchStep: Step<DispatchData> = {
         if (!ctx.args.apply) {
             return notAsked(selected, hosts);
         }
-        return ctx.hosts === undefined
-            ? onlyHere(selected)
-            : place(ctx, selected, placement, hosts);
+        const inventoried = ctx.hosts?.some(({ inventory }) => inventory !== null) ?? false;
+        return inventoried ? place(ctx, selected, placement, hosts) : onlyHere(selected, hosts);
     },
     render: ({ step, outcome, tier, reasons, data }) =>
         [

@@ -28,7 +28,7 @@ export async function dispatchingOf(
     if (ctx.hosts === undefined && !(loop && apply && task === undefined)) {
         return null;
     }
-    const hosts = await hostEntries(ctx.hosts ?? [], {
+    const hosts = await hostEntries(ctx.hosts ?? [], ctx.config.ok ? ctx.config.config.hosts : [], {
         scope: { ok: true, scope: machineScope },
         quota: { outcome: localQuota(ctx), reason: "" },
         repositories: { ok: true, names: [...repositories] },

@@ -15,6 +15,7 @@ type Host = NonNullable<ReturnType<typeof taskHost>>;
 type OutReason =
     | Extract<HostState, { state: "out" }>["reason"]
     | "launch failed"
+    | "not in the inventory yet"
     | "no longer listed";
 
 type TaskReason = "repository" | "scope" | "not the task's host" | "Beads" | "prerequisites";
