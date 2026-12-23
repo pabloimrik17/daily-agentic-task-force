@@ -11,6 +11,7 @@ import type { PullRequestsFactory } from "./pull-request/port.ts";
 import type { QuotaSource } from "./quota-gate/source.ts";
 import type { SelectionExec, WorkReaderFactory } from "./select/types.ts";
 import type { SessionResolverFactory } from "./sessions/manager.ts";
+import type { TeammatesIo } from "./stages/stage.ts";
 import type { WorkspaceManagerFactory } from "./workspace/manager.ts";
 
 // Provisional contract (design D2): expected to change as further steps land.
@@ -74,6 +75,7 @@ export interface RunContext {
         git: Exec; // run with `-C <directory>`
         state: string; // the resolved state directory
         home: string; // the home directory, where stage prerequisites look for installed tools
+        teammates?: TeammatesIo;
     };
 }
 

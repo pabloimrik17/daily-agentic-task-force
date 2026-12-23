@@ -3,6 +3,7 @@ import { type OpenUsageLimits, type OpenUsageProvider, parseLimits } from "./par
 import type { QuotaAccount, QuotaSource } from "./source.ts";
 
 export type OpenUsageExec = Exec;
+type OpenUsageProviderName = "claude" | "codex";
 
 type ReadResult = { ok: true; limits: OpenUsageLimits } | { ok: false; error: string };
 
@@ -25,12 +26,13 @@ function parseOutput(stdout: string): ReadResult {
     return parsed.ok ? { ok: true, limits: parsed.value } : { ok: false, error: parsed.error };
 }
 
-// OpenUsage 0.8 prints what its app last fetched and never refreshes, so `--force` is never
-// passed: 0.8 ignores it. No non-zero exit carries an account error (design D2): exit 2 is a
-// bad argument or no Claude account, and exit 4 is nothing fetched yet, whose document lists no
-// Claude account. So the output of a non-zero exit is not read, and the CLI failure is the reason.
-export async function readOpenUsage(exec: OpenUsageExec): Promise<ReadResult> {
-    const result = await exec(["claude"]);
+// OpenUsage 0.8 ignores `--force` and returns the last fetch. Neither exit 2
+// (bad argument or missing account) nor exit 4 (no fetch yet) reports account errors.
+export async function readOpenUsage(
+    exec: OpenUsageExec,
+    provider: OpenUsageProviderName = "claude",
+): Promise<ReadResult> {
+    const result = await exec([provider]);
     if (result.ok) {
         return parseOutput(result.stdout);
     }
@@ -73,7 +75,7 @@ function toAccount(id: string, provider: OpenUsageProvider): QuotaAccount {
 export function openUsageSource(exec: OpenUsageExec): QuotaSource {
     return {
         async read() {
-            const read = await readOpenUsage(exec);
+            const read = await readOpenUsage(exec, "claude");
             if (!read.ok) return read;
             const accounts = Object.entries(read.limits.providers)
                 .filter(([key]) => isClaudeKey(key))

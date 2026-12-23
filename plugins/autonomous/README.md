@@ -4364,38 +4364,40 @@ judged labels, and `/autonomous:run` is not evaluable.
 
 ### Optional blocks
 
-`sessions`, `workspace`, `naming`, `runner`, `review`, `merge`, `obsolescence`, `hosts` and `advice` are optional. The plugin ships
+`sessions`, `workspace`, `naming`, `runner`, `review`, `merge`, `obsolescence`, `hosts`, `advice` and `teammates` are optional. The plugin ships
 `plugins/autonomous/config.defaults.json`, and a key missing from the user's
 file, or a whole missing block, takes the shipped value for that key. A
 mistyped or unknown key is still an error naming its path, so a file written
 for an earlier version keeps working unchanged. ADR 0003 records why these
 blocks have defaults while `selection` stayed required. The shipped defaults:
 
-| Key                                   | Default              | Meaning                                                                                                                                                                                    |
-| ------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `sessions.tool`                       | `claude`             | The agent each session runs: `claude` or `codex`. Any other value is rejected                                                                                                              |
-| `sessions.manager`                    | `rex`                | The [session manager](#session-managers): `rex` or `aoe`. Optional. The `--session-manager` flag replaces it for a run. Any other value is rejected                                        |
-| `sessions.profile`                    | `null`               | A setting of AoE only: the profile passed to every `aoe` command; `null` leaves `aoe`'s default. Accepted and ignored with Rex                                                             |
-| `sessions.binary`                     | `null`               | The agent binary or wrapper, passed as `--cmd-override` in AoE and run as the terminal's command in Rex (`~` is expanded in both); `null` uses the tool's own                              |
-| `workspace.root`                      | `~/WebstormProjects` | The directory whose git repositories a task is inferred against; `~` uses `HOME`                                                                                                           |
-| `naming.model`                        | `haiku`              | `--model` of the `claude -p` call that names a session                                                                                                                                     |
-| `naming.effort`                       | `low`                | `--effort` of that call                                                                                                                                                                    |
-| `runner.grills`                       | `1`                  | The limit of [grill slots](#slots-and-the-capacity-step): an integer of 0 or more                                                                                                          |
-| `runner.parallel`                     | `3`                  | The limit of work slots: an integer of 0 or more                                                                                                                                           |
-| `runner.merges`                       | `2`                  | The limit of [merge slots](#slots-and-the-capacity-step): an integer of 0 or more                                                                                                          |
-| `runner.intervalMinutes`              | `10`                 | The minutes between two iterations of the loop: an integer of 1 or more                                                                                                                    |
-| `runner.updateCheckMinutes`           | `60`                 | The minutes between two [update checks](#the-update-check) of the loop: an integer of 0 or more. `0` turns every update check off. No flag sets it                                         |
-| `review.tiers`                        | S 150/5, M 600/20    | The changed lines and files a diff may have to stay in tier `S`, then `M`                                                                                                                  |
-| `review.team`                         | see below            | The reviewers each tier runs, with their model, effort and level                                                                                                                           |
-| `review.security`                     | see below            | The path and line patterns that add the security reviewer, and its model and effort                                                                                                        |
-| `review.external`                     | see below            | The review bots the external review waits for, its wait, its answer wait and its round limit                                                                                               |
-| `merge.method`                        | `squash`             | How the ready to merge stage merges a pull request: `squash`, `merge` or `rebase`                                                                                                          |
-| `merge.askAgainIterations`            | `10`                 | The iterations of the loop a task waits after the answer `Later` before it is asked again: an integer of 1 or more                                                                         |
-| `obsolescence.fullJudgementAfterDays` | `30`                 | The age in days of a task's [last definition](GLOSSARY.md) above which the [obsolescence check](#the-obsolescence-check-in-the-grill) also makes a full judgement: an integer of 1 or more |
-| `hosts`                               | `[]`                 | The Rex hosts the loop may launch on, besides its own machine: a list of entries with only `label`. `[]` launches everything on the loop's machine                                         |
-| `advice.enabled`                      | `true`               | Whether a launch advises each session's model and effort; `false` keeps the default pair                                                                                                   |
-| `advice.judge`                        | `sonnet`, `medium`   | The `model` and `effort` of the judgement's `claude -p` call                                                                                                                               |
-| `advice.stages`                       | see below            | The default `model` and `effort` of each advised stage, and its `pin`                                                                                                                      |
+| Key                                         | Default              | Meaning                                                                                                                                                                                    |
+| ------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sessions.tool`                             | `claude`             | The agent each session runs: `claude` or `codex`. Any other value is rejected                                                                                                              |
+| `sessions.manager`                          | `rex`                | The [session manager](#session-managers): `rex` or `aoe`. Optional. The `--session-manager` flag replaces it for a run. Any other value is rejected                                        |
+| `sessions.profile`                          | `null`               | A setting of AoE only: the profile passed to every `aoe` command; `null` leaves `aoe`'s default. Accepted and ignored with Rex                                                             |
+| `sessions.binary`                           | `null`               | The agent binary or wrapper, passed as `--cmd-override` in AoE and run as the terminal's command in Rex (`~` is expanded in both); `null` uses the tool's own                              |
+| `workspace.root`                            | `~/WebstormProjects` | The directory whose git repositories a task is inferred against; `~` uses `HOME`                                                                                                           |
+| `naming.model`                              | `haiku`              | `--model` of the `claude -p` call that names a session                                                                                                                                     |
+| `naming.effort`                             | `low`                | `--effort` of that call                                                                                                                                                                    |
+| `runner.grills`                             | `1`                  | The limit of [grill slots](#slots-and-the-capacity-step): an integer of 0 or more                                                                                                          |
+| `runner.parallel`                           | `3`                  | The limit of work slots: an integer of 0 or more                                                                                                                                           |
+| `runner.merges`                             | `2`                  | The limit of [merge slots](#slots-and-the-capacity-step): an integer of 0 or more                                                                                                          |
+| `runner.intervalMinutes`                    | `10`                 | The minutes between two iterations of the loop: an integer of 1 or more                                                                                                                    |
+| `runner.updateCheckMinutes`                 | `60`                 | The minutes between two [update checks](#the-update-check) of the loop: an integer of 0 or more. `0` turns every update check off. No flag sets it                                         |
+| `review.tiers`                              | S 150/5, M 600/20    | The changed lines and files a diff may have to stay in tier `S`, then `M`                                                                                                                  |
+| `review.team`                               | see below            | The reviewers each tier runs, with their model, effort and level                                                                                                                           |
+| `review.security`                           | see below            | The path and line patterns that add the security reviewer, and its model and effort                                                                                                        |
+| `review.external`                           | see below            | The review bots the external review waits for, its wait, its answer wait and its round limit                                                                                               |
+| `merge.method`                              | `squash`             | How the ready to merge stage merges a pull request: `squash`, `merge` or `rebase`                                                                                                          |
+| `merge.askAgainIterations`                  | `10`                 | The iterations of the loop a task waits after the answer `Later` before it is asked again: an integer of 1 or more                                                                         |
+| `obsolescence.fullJudgementAfterDays`       | `30`                 | The age in days of a task's [last definition](GLOSSARY.md) above which the [obsolescence check](#the-obsolescence-check-in-the-grill) also makes a full judgement: an integer of 1 or more |
+| `hosts`                                     | `[]`                 | The Rex hosts the loop may launch on, besides its own machine: a list of entries with only `label`. `[]` launches everything on the loop's machine                                         |
+| `advice.enabled`                            | `true`               | Whether a launch advises each session's model and effort; `false` keeps the default pair                                                                                                   |
+| `advice.judge`                              | `sonnet`, `medium`   | The `model` and `effort` of the judgement's `claude -p` call                                                                                                                               |
+| `advice.stages`                             | see below            | The default `model` and `effort` of each advised stage, and its `pin`                                                                                                                      |
+| `teammates.codex.mode`                      | `auto`               | Whether the implementation orchestrator may offer a Codex teammate: `auto` or `off`. Any other value is rejected                                                                           |
+| `teammates.codex.minWeeklyRemainingPercent` | `20`                 | The share of Codex's weekly allowance that must remain for a teammate to be offered: a number from 0 to 100                                                                                |
 
 When a run used a default, the text report's header gains a third line,
 `defaults: sessions.tool, sessions.manager, naming.model`, listing the dotted keys in the order
@@ -6946,10 +6948,15 @@ The first seven are those of proposal preparation (see
   The check fetches nothing: it reads the branch and `origin/<base>` as the
   repository has them.
 
+Once every one of these holds, a last step detects whether Codex teammates are
+offered (see [Codex teammates](#codex-teammates)). It never makes the
+prerequisites fail.
+
 The stage's context carries the `handoff` skill's body, the names of the apply
 and update workflows as the prompt writes them (`/openspec-apply-change` or
 `/opsx:apply`, `/openspec-update-change` or `/opsx:update`), the task's context
-as one JSON string, the open pull request and the change's name.
+as one JSON string, the open pull request, the change's name, and the outcome of the
+Codex detection.
 
 ### What the orchestrator does
 
@@ -6998,9 +7005,74 @@ the model and the effort level its block needs, and the prompt says it may set
 any model and any effort level, from the cheapest up, so that no block costs
 more than it needs. It keeps its own context under about 30% until the
 implementation ends, leaving the reading, the writing and the checking to
-teammates. Every teammate is a Claude agent started from the session. The
-prompt fixes no number of teammates, no agent definition and no format for
-briefs or reports.
+teammates. A teammate is a Claude agent started from the session or, when Codex
+teammates are offered, a headless Codex process. The prompt fixes no number of
+teammates, no agent definition and no format for briefs or reports, and it says
+nothing about which model or harness suits which block.
+
+### Codex teammates
+
+The orchestrator may start Codex teammates only when all of these hold:
+
+- `teammates.codex.mode` is `auto`. With `off`, nothing below is read.
+- The `codex` binary is on `PATH`. The check looks for an executable file in
+  each directory of `PATH` and runs nothing.
+- A paid Codex plan is found. A missing, unknown or unparseable plan, and the
+  plan `free` in any case, count as no paid plan.
+- When the plan comes from OpenUsage and the account reports a weekly window,
+  the share of it left is at least `teammates.codex.minWeeklyRemainingPercent`.
+  A share exactly at the minimum passes. Without a weekly window, or with one
+  from which no share can be computed, quota never withholds Codex.
+- Codex's model cache, `models_cache.json` in `$CODEX_HOME` (`~/.codex` by
+  default), lists at least one model.
+
+The plan comes from OpenUsage first (`openusage codex`). When OpenUsage cannot
+be run, fails or reports no Codex account, it comes from Codex's auth file,
+`auth.json` in the same folder. The plan is decoded locally from that file.
+Only the plan is kept: no token and no other claim of the file reaches the
+context, the prompt, a reason, a log or the attempt record. An auth file that
+holds only an API key gives no plan. A plan read from the auth file carries no
+quota data, so the quota rule does not apply to it.
+
+The decision is made once, when the prerequisites run, and not again during the
+session. Each way Codex is not offered has its own reason. The decision and its
+reason are kept in the attempt's context, in memory for that run only, as the
+`teammates` entry (JSON) and the `teammatesReason` entry (text). No file or
+report holds these entries: the attempt's `prompt.md` shows whether Codex is
+offered, not why.
+
+When Codex is not offered, the prompt offers Claude teammates only and lists no
+Codex model. Other stages' orchestration sections are unchanged.
+
+The orchestration section lists the models in one table of harness, model and
+efforts:
+
+- Claude rows come from Claude Code's local model catalogue cache. When it is
+  missing or does not have the expected shape, they are `haiku`, `sonnet`,
+  `opus` and `fable`, each with `low`, `medium`, `high`, `xhigh` and `max`, the
+  models and efforts session advice accepts. The launch never waits for it.
+- Codex rows appear only when Codex is offered. They come from Codex's model
+  cache, and only models it marks as listed appear, each with its own efforts.
+
+When Codex is offered, the section also tells the orchestrator how a Codex
+teammate works:
+
+- It runs headless with `codex exec`, given its model, its effort and a
+  `workspace-write` sandbox. The exact flags are the orchestrator's call, checked
+  against `codex exec --help`.
+- It writes its report to a file its brief names. The orchestrator reads it when
+  the process exits, and the exit code and stderr tell whether the run failed.
+- It has no network and is limited to the workspace, so work that needs network
+  stays with the orchestrator.
+- It never commits. The commits section still says only the orchestrator
+  commits.
+- When it fails on quota or a rate limit, the orchestrator stops using Codex for
+  the rest of the session and gives that block to a Claude teammate.
+
+These are instructions in the prompt: the plugin does not build a teammate's
+`codex exec` command and does not enforce the sandbox, the lack of network or
+the commit rule, and the orchestrator picks the flags. A permission rule that
+allows every `codex exec` command also allows one with a wider sandbox.
 
 The commits section:
 
@@ -8383,11 +8455,15 @@ lists the accounted ones apart.
 
 A bot finding takes its severity from the bot's own mark, never from a model:
 
-| Mark                                                                      | Severity     |
-| ------------------------------------------------------------------------- | ------------ |
-| CodeRabbit `Critical`; Greptile `P0` or `P1`; a failed check              | `CRITICAL`   |
-| CodeRabbit `Major`; Greptile `P2`; every Pullfrog comment; any other mark | `WARNING`    |
-| CodeRabbit `Minor`, `Trivial` or `Nitpick`; Greptile `P3` or lower        | `SUGGESTION` |
+| Mark                                                                                                            | Severity     |
+| --------------------------------------------------------------------------------------------------------------- | ------------ |
+| CodeRabbit `Critical`; Greptile or Pullfrog `P0` or `P1`; a failed check                                        | `CRITICAL`   |
+| CodeRabbit `Major`; Greptile or Pullfrog `P2`; a Pullfrog comment with no mark or another level; any other mark | `WARNING`    |
+| CodeRabbit `Minor`, `Trivial` or `Nitpick`; Greptile `P3` or lower                                              | `SUGGESTION` |
+
+Pullfrog's mark is read from the comment's first line: `alt="P<n>"` anywhere in
+an `<img>` tag, or `**P<n>**` at its start. A marked finding that the session
+takes from Pullfrog's review body is rated by the session on the same scale.
 
 A human reviewer's finding takes its severity from its mark as in the code
 review. The number of rounds that pushed fixes is read from the pull request:
@@ -8635,6 +8711,10 @@ the external review's (see [The reported findings](#the-reported-findings)):
   head commit.
 - **Requests for changes.** Each review bot's review in the state
   `CHANGES_REQUESTED`, with its body quoted as material.
+- **Other review bodies.** The body of each other review a review bot left on the
+  head commit, quoted as material too: Pullfrog only comments, so a finding can
+  sit in its body alone. A body is no finding by itself and does not keep the
+  report from being quiet; the session triages what it takes from one.
 - **The merge state.** Whether the pull request conflicts with the default branch
   or is behind it.
 - **Decision threads.** Each with the person's latest reply as its decision, or

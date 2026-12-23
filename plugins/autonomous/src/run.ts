@@ -130,6 +130,7 @@ import type { SessionResolverFactory } from "./sessions/manager.ts";
 import { ADVICE_TIMEOUT_MS } from "./sessions/advice.ts";
 import { NAMING_TIMEOUT_MS } from "./sessions/naming.ts";
 import { sharedSessionResolver } from "./sessions/registry.ts";
+import { localTeammatesIo } from "./stages/implement/codex-teammates.ts";
 import {
     applyStateMappings,
     renderStateMappingsJson,
@@ -203,6 +204,8 @@ export interface MainDeps {
     // `openspec` finds its root from its working directory and has no flag to name another.
     openspecIn: (directory: string) => Exec;
     git: Exec; // run with `-C <directory>`
+    // Omit in tests to avoid probing the host's PATH and local model caches.
+    openusage?: Exec;
     plannotatorIn: (directory: string) => Exec; // `plannotator` reads git from its working directory
     stdout: (text: string) => void;
     stderr: (text: string) => void;
@@ -709,6 +712,9 @@ function context(
             git: deps.git,
             state,
             home: deps.env.HOME ?? homedir(),
+            ...(deps.openusage === undefined
+                ? {}
+                : { teammates: localTeammatesIo(deps.openusage, deps.env) }),
         },
     };
 }
@@ -1190,6 +1196,7 @@ if (import.meta.main) {
         openspec: execCommand("openspec"),
         openspecIn: (directory) => execCommand("openspec", CLI_TIMEOUT_MS, { cwd: directory }),
         git: execCommand("git"),
+        openusage: execOpenUsage,
         plannotatorIn: (directory) =>
             execCommand("plannotator", CLI_TIMEOUT_MS, { cwd: directory }),
         stdout: (text) => process.stdout.write(`${text}\n`),
