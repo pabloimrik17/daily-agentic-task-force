@@ -235,6 +235,16 @@ describe("discardAttempt by attempt id", () => {
         expect(deps.workspace.calls).toEqual([]);
     });
 
+    it("Discarded attempt: the only attempt's discard removes taken and keeps by-autonomous", async () => {
+        const { deps } = await setup({ labels: ["AFK", "taken", "by-autonomous"] });
+
+        const report = await discardAttempt(args("linear:DOT-109:test:1"), deps, STARTED);
+
+        expect(report.outcome).toBe("advance");
+        const after = await deps.trackers.linear.readTask("DOT-109");
+        expect(after.ok && after.value.labels).toEqual(["AFK", "by-autonomous"]);
+    });
+
     it("saves the capture and the conversation id before it removes a live session", async () => {
         const { state, calls, deps } = await setup({
             sessions: {

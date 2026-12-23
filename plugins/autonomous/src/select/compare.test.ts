@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 import type { Exec } from "../exec.ts";
+import { config } from "../label-triage/test-fixtures.ts";
+import { selectCandidates } from "./candidates.ts";
 import { buildSelectionPrompt, choose, claudeSelection, SELECTION_SCHEMA } from "./compare.ts";
 import { candidate, workTask } from "./test-fixtures.ts";
 import type { SelectionAnswer, SelectionExec, SelectionRequest } from "./types.ts";
@@ -121,6 +123,42 @@ describe("buildSelectionPrompt", () => {
         const shown = JSON.parse(prompt.split("Candidates:\n\n")[1]!) as { labels: string[] }[];
 
         expect(shown.flatMap((entry) => entry.labels)).not.toContain("bug");
+    });
+
+    it("Labels left out: of personal, AFK, proposal, bug and by-autonomous it shows the first three", () => {
+        const labels = ["personal", "AFK", "proposal", "bug", "by-autonomous"];
+        const prompt = buildSelectionPrompt({
+            ...SETTINGS,
+            machineScope: "personal",
+            candidates: [candidate({ task: workTask("linear", "TEST-6", labels) })],
+        });
+        const shown = JSON.parse(prompt.split("Candidates:\n\n")[1]!) as { labels: string[] }[];
+
+        expect(shown.map((entry) => entry.labels)).toEqual([["personal", "AFK", "proposal"]]);
+    });
+
+    it("Selection between two tasks: by-autonomous excludes neither and both show the same labels", async () => {
+        const selected = await selectCandidates(
+            [
+                workTask("linear", "TEST-1", ["personal", "grill-me"]),
+                workTask("linear", "TEST-2", ["personal", "grill-me", "by-autonomous"]),
+            ],
+            {
+                config: config(),
+                detail: (task) => Promise.resolve({ ok: true, value: task }),
+            },
+        );
+        if (!selected.ok) throw new Error(selected.error);
+        const { candidates, excluded } = selected.value;
+        const prompt = buildSelectionPrompt({ ...SETTINGS, machineScope: "personal", candidates });
+        const shown = JSON.parse(prompt.split("Candidates:\n\n")[1]!) as { labels: string[] }[];
+
+        expect(excluded).toEqual([]);
+        expect(shown.map((entry) => entry.labels)).toEqual([
+            ["personal", "grill-me"],
+            ["personal", "grill-me"],
+        ]);
+        expect(prompt).not.toContain("by-autonomous");
     });
 });
 

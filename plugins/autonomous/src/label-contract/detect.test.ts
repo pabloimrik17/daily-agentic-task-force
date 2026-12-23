@@ -445,6 +445,23 @@ describe("detect: the bug label", () => {
     });
 });
 
+describe("detect: the by-autonomous label", () => {
+    it("Task without by-autonomous: complete for every group and nothing reports by-autonomous missing", () => {
+        const detection = detect(task(["work", "AFK", "proposal"]), rules());
+        expect(Object.values(detection.groups).every(isComplete)).toBe(true);
+        expect(JSON.stringify(detection.groups)).not.toContain("by-autonomous");
+        expect(isCompleteLabelSet(["work", "AFK", "proposal"])).toBe(true);
+    });
+
+    it("Task with by-autonomous: complete for every group and nothing reports by-autonomous in conflict", () => {
+        const labels = ["personal", "HITL", "implement", "by-autonomous"];
+        const detection = detect(task(labels), rules());
+        expect(Object.values(detection.groups).every(isComplete)).toBe(true);
+        expect(JSON.stringify(detection.groups)).not.toContain("by-autonomous");
+        expect(isCompleteLabelSet(labels)).toBe(true);
+    });
+});
+
 describe("isCompleteLabelSet", () => {
     it("is true with a scope, an autonomy and a stage", () => {
         expect(isCompleteLabelSet(["work", "AFK", "proposal"])).toBe(true);
