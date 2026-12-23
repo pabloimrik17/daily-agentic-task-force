@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { ADVICE_EFFORTS, ADVICE_MODELS } from "./advice.ts";
 import { parseRecommendation, RECOMMENDATION_SCHEMA } from "./recommendation.ts";
 
 const VALID = {
@@ -27,6 +28,24 @@ describe.each([
         const faults = parsed.ok ? [] : parsed.faults;
         expect(faults).toEqual([expect.stringContaining(`$.${key} `)]);
         expect(faults.join("")).not.toContain(MARK);
+        expect(faults.join("").length).toBeLessThan(500);
+    });
+});
+
+describe("parseRecommendation: a large string where an accepted value goes", () => {
+    it.each([
+        ["schema", RECOMMENDATION_SCHEMA],
+        ["stage", "verify, code-review"],
+        ["model", ADVICE_MODELS.join(", ")],
+        ["effort", ADVICE_EFFORTS.join(", ")],
+    ])("$.%s: one short fault names the key and the accepted values", (key, accepted) => {
+        const text = JSON.stringify({ ...VALID, [key]: "x".repeat(10_000) });
+
+        const parsed = parseRecommendation(text, "verify");
+
+        const faults = parsed.ok ? [] : parsed.faults;
+        expect(faults).toEqual([expect.stringContaining(`$.${key} `)]);
+        expect(faults.join("")).toContain(accepted);
         expect(faults.join("").length).toBeLessThan(500);
     });
 });

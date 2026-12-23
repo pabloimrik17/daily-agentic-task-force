@@ -24,6 +24,9 @@ type ParsedRecommendation = { ok: true; value: Recommendation } | { ok: false; f
 
 const KEYS = ["schema", "stage", "model", "effort", "reason"];
 
+// In UTF-16 units. JSON escapes one as up to six characters, and a fault has to stay short.
+const QUOTE_MAX = 60;
+
 // The stages an attempt of `stage` may recommend for: its own, the one its transition leads to and,
 // for a proposal that returns its task, `grill-me`.
 export function recommendableStages(stage: StageId): StageId[] {
@@ -39,6 +42,11 @@ export function recommendableStages(stage: StageId): StageId[] {
 function quote(value: unknown): string {
     if (Array.isArray(value)) {
         return "an array";
+    }
+    if (typeof value === "string" && value.length > QUOTE_MAX) {
+        // A code point above U+FFFF at the last kept unit is a surrogate pair across the cut.
+        const end = (value.codePointAt(QUOTE_MAX - 1) ?? 0) > 0xffff ? QUOTE_MAX - 1 : QUOTE_MAX;
+        return `${JSON.stringify(value.slice(0, end))}…`;
     }
     return typeof value === "object" && value !== null ? "an object" : JSON.stringify(value);
 }
