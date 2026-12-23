@@ -110,6 +110,19 @@ function reports(): RunReport[] {
         .map((line) => JSON.parse(line) as RunReport);
 }
 
+// The detail lines of each iteration, in order.
+function details(): string[][] {
+    const told: string[][] = [];
+    for (const line of readFileSync(join(state, "loop.notices"), "utf8").split("\n")) {
+        if (line.includes(" · next ")) {
+            told.push([]);
+        } else if (line.startsWith("  ")) {
+            told.at(-1)?.push(line);
+        }
+    }
+    return told;
+}
+
 const reconciled = (report: RunReport | undefined) => report?.steps[0]?.data as ReconcileData;
 
 describe("The loop's pointer to a dispatched attempt", () => {
@@ -188,5 +201,69 @@ describe("A host that does not answer keeps its attempts", () => {
         }
         expect(reconciled(fourth).hosts).toMatchObject([{ unanswered: null, open: [] }]);
         expect(fourth?.steps[1]?.data).toMatchObject({ work: { occupied: 0 } });
+    });
+});
+
+describe("A host that keeps failing to reconcile an attempt", () => {
+    const failing = (error: string) => {
+        const launch = { ...followed({}), error };
+        return status({ launches: [launch] });
+    };
+    const NO_REX = failing("rex: no server");
+    const FINE = status({ launches: [followed({})] });
+    const TOLD = `  ⚠ cannot reconcile ${ATTEMPT} on studio: rex: no server · it keeps its slot`;
+
+    it("tells it once, in the second iteration in a row that fails, and again after one that does not", async () => {
+        await dispatched(state);
+        const answers = [NO_REX, FINE, NO_REX, NO_REX, NO_REX, FINE, NO_REX, NO_REX];
+        await run(["--loop", "--apply"], (iteration) => answers[iteration - 1]!, answers.length);
+        expect(details()).toEqual([[], [], [], [TOLD], [], [], [], [TOLD]]);
+    });
+
+    const completed = { before: "completed", state: "completed" } as const;
+    const owed = (detail: string) => {
+        const launch = followed({ ...completed, action: "cleanup-pending", detail }, true);
+        return status({ launches: [launch] });
+    };
+    const toldOf = (cause: string) => TOLD.replace("rex: no server", cause);
+    const warnings = () => details().map((lines) => lines.filter((line) => line.includes("⚠")));
+
+    it("tells a session it keeps failing to remove, not counting what it answers from its records", async () => {
+        await dispatched(state);
+        const locked = status({ launches: [followed(completed, true)], tasks: null });
+        const busy = owed("rex: busy");
+        const answers = [busy, locked, busy, busy];
+        await run(["--loop", "--apply"], (iteration) => answers[iteration - 1]!, answers.length);
+        expect(warnings()).toEqual([[], [], [toldOf("rex: busy")], []]);
+    });
+
+    it("counts a `taken` it cannot remove in the same row as an error", async () => {
+        await dispatched(state);
+        const limited = owed("linear: rate limited");
+        const answers = [NO_REX, limited, limited];
+        await run(["--loop", "--apply"], (iteration) => answers[iteration - 1]!, answers.length);
+        expect(warnings()).toEqual([[], [toldOf("linear: rate limited")], []]);
+    });
+
+    it("counts neither way an iteration in which the host's run lock was held", async () => {
+        await dispatched(state);
+        const locked = status({ launches: [followed({})], tasks: null });
+        const answers = [NO_REX, locked, NO_REX, locked, NO_REX, NO_REX];
+        await run(["--loop", "--apply"], (iteration) => answers[iteration - 1]!, answers.length);
+        expect(details()).toEqual([[], [], [TOLD], [], [], []]);
+    });
+
+    it("does not tell it again for another error, nor after an iteration the host did not answer", async () => {
+        await dispatched(state);
+        const answers = [NO_REX, NO_REX, failing("rex: timed out"), UNREACHABLE, NO_REX, NO_REX];
+        await run(["--loop", "--apply"], (iteration) => answers[iteration - 1]!, answers.length);
+        expect(details().map((lines) => lines.filter((line) => line.includes("⚠")))).toEqual([
+            [],
+            [TOLD],
+            [],
+            [],
+            [],
+            [],
+        ]);
     });
 });

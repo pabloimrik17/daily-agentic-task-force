@@ -30,6 +30,7 @@ export interface Dispatched {
     attempt: AttemptId | null; // null until the host named it
     state: AttemptState | null; // as the host last answered; `completed` while its cleanup is owed
     needsHuman: boolean; // false when the host was not heard
+    error?: string; // why its host could not reconcile it, or finish its cleanup, in this run
 }
 
 type Silence = { kind: "not-asked" | Exclude<StatusReply["kind"], "answered">; reason: string };
@@ -37,6 +38,7 @@ type Silence = { kind: "not-asked" | Exclude<StatusReply["kind"], "answered">; r
 export interface FollowedHost {
     host: string;
     unanswered: Silence | null; // why nothing is known of its attempts in this run
+    asRecorded?: true; // another run held its run lock, so it reconciled nothing
     errors: string[]; // of attempts it could not reconcile
     notes: string[]; // of launches with no attempt to report
     open: Dispatched[]; // still open once this run had followed them
@@ -65,6 +67,15 @@ interface Settled {
     error?: string;
     note?: string;
     failure?: string;
+}
+
+function errorOf(pointer: Pointer, status: LaunchStatus | undefined): Pick<Dispatched, "error"> {
+    if (status?.kind !== "attempt" || !isOfPointer(status.attempt.id, pointer)) {
+        return {};
+    }
+    // A session or a `taken` that could not be removed is no error there, only the detail.
+    const error = status.error ?? (status.cleanupPending ? status.attempt.detail : null);
+    return error === null ? {} : { error };
 }
 
 type Changes = Parameters<typeof updatePointer>[2];
@@ -203,11 +214,15 @@ async function followHost(state: string, host: IterationHost): Promise<Followed>
             {
                 host: label,
                 unanswered: null,
+                ...(reply.answer.tasks === null ? { asRecorded: true as const } : {}),
                 errors: given(settled.map(({ error }) => error)),
                 notes: given(settled.map(({ note }) => note)),
                 open: settled
                     .filter(({ pointer }) => pointer.open)
-                    .map(({ pointer, needsHuman }) => dispatchedOf(pointer, needsHuman)),
+                    .map(({ pointer, needsHuman }) => ({
+                        ...dispatchedOf(pointer, needsHuman),
+                        ...errorOf(pointer, answers.get(pointer.launch)),
+                    })),
             },
         ],
         failures: given(settled.map(({ failure }) => failure)),

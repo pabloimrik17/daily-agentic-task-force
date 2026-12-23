@@ -14,6 +14,7 @@ import { acquireLoopLock } from "../attempts/lock.ts";
 import { exitCodeFor, type RunReport } from "../report.ts";
 import { rootHeldLine } from "../update/check.ts";
 import type { UpdateCheck } from "../update/types.ts";
+import { type FailingAttempts, failingAttemptNotices } from "./failing-attempts.ts";
 import {
     appendLog,
     appendNotices,
@@ -98,6 +99,7 @@ interface LoopMemory extends HostMemory {
     firstOther: Date | null; // the first check that found another installed version
     firstIteration: boolean; // until the process's first iteration ends, even with no step run
     silent: SilentHosts; // the hosts told as not answering
+    failing: FailingAttempts; // the dispatched attempts their host could not reconcile
     withheld: readonly StuckEntry[]; // the stuck tasks recorded and not told yet
 }
 
@@ -287,6 +289,12 @@ function silentLines(report: RunReport, memory: LoopMemory): string[] {
     return notices;
 }
 
+function failingLines(report: RunReport, memory: LoopMemory): string[] {
+    const { notices, failing } = failingAttemptNotices(report, memory.failing);
+    memory.failing = failing;
+    return notices;
+}
+
 // The inventory's lines, timed when it ended, go to the log here and to the notices with the
 // record they belong to; a stop during it leaves none.
 async function inventory(
@@ -349,7 +357,12 @@ async function iteration(io: LoopIo, stop: AbortSignal, memory: LoopMemory): Pro
     const told: CheckNotices & { hosts: string[] } = stop.aborted
         ? { ...NO_CHECK, hosts: [] }
         : { ...updates, hosts };
-    const last = [...told.details, ...noLoopLines(report, memory), ...silentLines(report, memory)];
+    const last = [
+        ...told.details,
+        ...noLoopLines(report, memory),
+        ...silentLines(report, memory),
+        ...failingLines(report, memory),
+    ];
     const lines = iterationNotices(report, stuck.notices, times, last);
     await tell(io, [...lines, ...told.announced, ...told.hosts]);
     return next;
@@ -401,6 +414,7 @@ async function repeat(io: LoopIo, stop: AbortSignal): Promise<string> {
         firstOther: null,
         firstIteration: true,
         silent: new Set(),
+        failing: new Map(),
         withheld: [],
     };
     await tell(io, await inventory(io, memory, null, stop));

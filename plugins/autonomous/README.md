@@ -1220,7 +1220,8 @@ did not run, it carries no count.
 
 After the summary line come the detail lines: the lines of the attempts, attempt
 by attempt, then the `triage-me` line, then the stuck tasks, then the no-loop
-line, then the hosts that stopped answering or answer again:
+line, then the hosts that stopped answering or answer again, then the attempts
+a host keeps failing to reconcile:
 
 - an iteration finalises an attempt: `✔ <source>:<task> <stage> → <stage now>`,
   where the last part is the stage label the task now carries, or `closed`. A line
@@ -1259,6 +1260,16 @@ answering and one when it answers again, and none in between. The first is
 `⌂ <host> unreachable: <reason> · its 2 attempts keep their slots`, or
 `⌂ <host> cannot be read: …` when it answered nothing the loop can use. The second
 is `⌂ <host> answers again`.
+
+A host that answers but cannot reconcile an open attempt of the loop, or cannot
+remove the session or `taken` of one it completed, gets one detail line in the
+second iteration in a row that fails either way:
+`⚠ cannot reconcile <attempt> on <host>: <reason> · it keeps its slot`. It is told
+once, even if the reason changes, and again only after an iteration in which the
+host reconciled the attempt, followed by two more that fail. An iteration in which
+the host does not answer, or reconciles nothing because another run holds its run
+lock, neither counts as a failed one nor ends the row. A new loop process counts
+from zero. The attempt is not stuck, and `need you` does not count it.
 
 A session that waits for the person produces no line. The summary line and the
 detail lines of an iteration are recorded in one write, the summary line first;
