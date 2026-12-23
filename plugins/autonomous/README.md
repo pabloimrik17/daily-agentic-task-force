@@ -2655,7 +2655,9 @@ comment and writes its receipt.
     summary, whose trailing whitespace is then dropped. A code fence or an HTML
     comment that the summary clearly leaves open is closed first, so that it
     does not hide the section. When persist mode cannot be sure that one is
-    open, it adds nothing, and the section may not show. The section is:
+    open, it adds nothing, and the section may not show. A `<` in the reason that
+    could start an HTML tag is escaped, so that no word of it is hidden. The
+    section is:
 
     ```markdown
     ## Session recommendation

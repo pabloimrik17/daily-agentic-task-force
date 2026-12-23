@@ -1337,6 +1337,19 @@ describe("persist: Session recommendation", () => {
         expect(fake.comments()).toEqual([]);
     });
 
+    // GitHub hides what reads as an HTML tag or comment.
+    it.each([
+        ["It returns Promise<string>.", "It returns Promise\\<string>."],
+        ["<!--hidden-->", "\\<!--hidden-->"],
+        ["`Map<K, V>` and Set<T>.", "`Map<K, V>` and Set\\<T>."],
+        ["Already \\<b>, and 1 < 2.", "Already \\<b>, and 1 < 2."],
+    ])("the comment shows all of the reason %j", async (reason, shown) => {
+        const { run, fake } = await arrangeVerify({ recommendation: recommendation({ reason }) });
+        const report = await run();
+        expect(fake.comments()[0]).toContain(`effort \`high\`. ${shown}\n`);
+        expect(report.recommendation?.reason).toBe(reason);
+    });
+
     it("Known stage that cannot come next: a proposal is told the three it may name", async () => {
         const { run, fake, dir } = await arrange({
             stage: "proposal",

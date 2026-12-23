@@ -329,6 +329,14 @@ async function saveComment(persisting: Persisting): Promise<string | null> {
     return (await postComment(persisting)) ?? (await confirmComment(persisting));
 }
 
+// Escaped characters and code spans, which stay as they are, or a `<` that may open an HTML tag.
+const TAG_OPENER = /\\.|(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)|<(?=[a-z/!?])/giu;
+
+// Renderers drop what reads as HTML, such as the `<string>` of `Promise<string>`.
+function escapeTags(text: string): string {
+    return text.replace(TAG_OPENER, (found) => (found === "<" ? "\\<" : found));
+}
+
 // A code fence or HTML comment that the summary leaves open would swallow the section, so it is
 // closed first.
 function commentBody({ header, summary, recommendation }: Persisting): string {
@@ -336,7 +344,7 @@ function commentBody({ header, summary, recommendation }: Persisting): string {
         return `${header}\n\n${summary}`;
     }
     const { stage, model, effort, reason } = recommendation;
-    const line = `For \`${stage}\`: model \`${model}\`, effort \`${effort}\`. ${reason}`;
+    const line = `For \`${stage}\`: model \`${model}\`, effort \`${effort}\`. ${escapeTags(reason)}`;
     const shown = summary.trimEnd();
     const closer = closingLine(shown);
     const closed = closer === null ? shown : `${shown}\n${closer}`;
