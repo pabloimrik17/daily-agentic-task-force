@@ -13,20 +13,19 @@ import {
 } from "../dispatch/eligible.ts";
 import type { AnsweredHost } from "../dispatch/host-entries.ts";
 import { firstInOrder } from "../dispatch/order.ts";
-import { openPointers, type Pointer, taskHost } from "../dispatch/pointers.ts";
+import { type HostRef, openPointers, type Pointer, taskHost } from "../dispatch/pointers.ts";
 import type { HostExclusion, HostTask } from "../hosts/request-host-task.ts";
 import type { ExclusionVerdict } from "./excluded.ts";
 import { acceptedScopes } from "./machine-scope.ts";
 import type { Candidate, Excluded } from "./types.ts";
 
-type Host = Placement["able"][number];
 type Refusal = Placement["refused"][number];
 type Unit = Pick<Candidate, "task" | "stage">;
 
 // What an iteration of the loop knows of where a task can go.
 export interface Dispatching {
     hosts: readonly AnsweredHost[]; // this machine first
-    open: (host: Host) => number; // the attempts of this loop open on it
+    open: (host: HostRef) => number; // the attempts of this loop open on it
 }
 
 export interface HostChecks {
@@ -120,7 +119,7 @@ function mergedOn(label: string, { task, scope, check }: HostTask): Excluded[] {
 }
 
 type Judged = Omit<HostChecks, "openAttempt">;
-type HolderOf = (task: TaskRef) => ReturnType<typeof taskHost>;
+type HolderOf = (task: TaskRef) => HostRef | null;
 
 function staying(holderOf: HolderOf): Judged {
     return {

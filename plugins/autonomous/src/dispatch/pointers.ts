@@ -179,11 +179,11 @@ export function openPointers(pointers: readonly Pointer[]): Pointer[] {
     return pointers.filter((pointer) => pointer.open);
 }
 
-type TaskHost = { kind: "local" } | { kind: "host"; label: string };
+export type HostRef = { kind: "local" } | { kind: "host"; label: string };
 
 interface Held {
     at: string; // when its attempt was made
-    host: TaskHost;
+    host: HostRef;
 }
 
 // The holder of the task's latest attempt that had a session; null when none had one.
@@ -191,7 +191,7 @@ export function taskHost(
     task: TaskRef,
     records: readonly AttemptRecord[],
     pointers: readonly Pointer[],
-): TaskHost | null {
+): HostRef | null {
     const local = records
         .filter((record) => isTaskRecord(record, task) && (record.session?.id ?? null) !== null)
         .map((record): Held => ({ at: record.history[0]?.at ?? "", host: { kind: "local" } }));

@@ -10,20 +10,18 @@ import type { SelectData, SelectedUnit } from "../select/types.ts";
 import { errorText } from "../update/copy.ts";
 import { type Placement, refusalText, sameHost } from "./eligible.ts";
 import { firstInOrder, openAttempts } from "./order.ts";
-import { readPointers, taskHost } from "./pointers.ts";
-
-type Host = Placement["able"][number];
+import { type HostRef, readPointers, taskHost } from "./pointers.ts";
 
 export interface DispatchData {
     task: TaskKey | null;
-    host: Host | null; // the chosen one
+    host: HostRef | null; // the chosen one
     why: string | null;
-    others: { host: Host; why: string }[]; // each `why` names its host
+    others: { host: HostRef; why: string }[]; // each `why` names its host
 }
 
 const DISPATCH = "dispatch";
 
-const LOCAL: Host = { kind: "local" };
+const LOCAL: HostRef = { kind: "local" };
 
 // Why a dry iteration decides nothing about the other hosts.
 export const ONLY_WITH_APPLY = "the other hosts are asked only with --apply";
@@ -43,10 +41,10 @@ function result(
     return { step: DISPATCH, tier: "code", outcome, reasons, data };
 }
 
-const nameOf = (host: Host) => (host.kind === "local" ? "this machine" : host.label);
+const nameOf = (host: HostRef) => (host.kind === "local" ? "this machine" : host.label);
 
 // The local host, then the listed ones as the configuration lists them.
-function turnOf(listed: AutonomousConfig["hosts"]): (host: Host) => number {
+function turnOf(listed: AutonomousConfig["hosts"]): (host: HostRef) => number {
     return (host) => {
         if (host.kind === "local") {
             return -1;
@@ -56,11 +54,11 @@ function turnOf(listed: AutonomousConfig["hosts"]): (host: Host) => number {
     };
 }
 
-type Open = (host: Host) => number;
+type Open = (host: HostRef) => number;
 
 const attempts = (count: number) => `${plural(count, "open attempt")} of this loop`;
 
-function whyChosen(chosen: Host, others: readonly Host[], open: Open, held: boolean): string {
+function whyChosen(chosen: HostRef, others: readonly HostRef[], open: Open, held: boolean): string {
     const local = chosen.kind === "local";
     if (held) {
         return `its earlier attempts are ${local ? "here" : "there"}`;
@@ -76,7 +74,7 @@ function whyChosen(chosen: Host, others: readonly Host[], open: Open, held: bool
 function chooseHost(
     selected: SelectedUnit,
     placement: Placement,
-    { open, turn }: { open: Open; turn: (host: Host) => number },
+    { open, turn }: { open: Open; turn: (host: HostRef) => number },
     held: boolean,
 ): StepResult<DispatchData> {
     const task = taskKey(selected.source, selected.id);
@@ -198,7 +196,7 @@ export const dispatchStep: Step<DispatchData> = {
 export function dispatchedTo(
     results: RunContext["results"],
     selected: { source: SelectedUnit["source"]; id: string },
-): Host | null {
+): HostRef | null {
     const dispatch = results.find(({ step }) => step === DISPATCH);
     const data = dispatch?.outcome === "advance" ? (dispatch.data as DispatchData) : null;
     return data?.task === taskKey(selected.source, selected.id) ? data.host : null;

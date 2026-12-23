@@ -3,12 +3,11 @@
 
 import type { CapacityData } from "../capacity/step.ts";
 import type { StepResult } from "../runner.ts";
-import { type Placement, sameHost } from "./eligible.ts";
-
-type Host = Placement["able"][number];
+import { sameHost } from "./eligible.ts";
+import type { HostRef } from "./pointers.ts";
 
 // As the `capacity` step counted them, by host.
-export function openAttempts(results: readonly StepResult[]): (host: Host) => number {
+export function openAttempts(results: readonly StepResult[]): (host: HostRef) => number {
     const capacity = results.find(({ step }) => step === "capacity")?.data as
         | CapacityData
         | null
@@ -23,7 +22,10 @@ export function openAttempts(results: readonly StepResult[]): (host: Host) => nu
 }
 
 // `able` as `eligibleHosts` gives it: this machine first, then the order of the `hosts` block.
-export function firstInOrder(able: readonly Host[], open: (host: Host) => number): Host | null {
+export function firstInOrder(
+    able: readonly HostRef[],
+    open: (host: HostRef) => number,
+): HostRef | null {
     const fewest = Math.min(...able.map(open));
     return able.find((host) => open(host) === fewest) ?? null;
 }

@@ -8,9 +8,7 @@ import { scopeOf } from "../select/excluded.ts";
 import { acceptedScopes } from "../select/machine-scope.ts";
 import type { StageName, WorkTask } from "../select/types.ts";
 import { inferRepository } from "../workspace/infer.ts";
-import type { taskHost } from "./pointers.ts";
-
-type Host = NonNullable<ReturnType<typeof taskHost>>;
+import type { HostRef } from "./pointers.ts";
 
 type OutReason =
     | Extract<HostState, { state: "out" }>["reason"]
@@ -24,7 +22,7 @@ type Answer = Pick<StatusReport, "scope" | "quota" | "repositories">;
 
 // The loop's machine is one entry too: always in, with what it reads of itself as its answer.
 export interface HostEntry {
-    host: Host;
+    host: HostRef;
     // `detail`: the cause, one plain line; absent or empty when none is known.
     inventory: { state: "in" } | { state: "out"; reason: OutReason; detail?: string };
     status: Answer | null; // null when this iteration's call had no answer
@@ -33,14 +31,14 @@ export interface HostEntry {
 }
 
 // `out`: the reason is about the host, whatever the task.
-type Refusal = { host: Host; detail: string | null } & (
+type Refusal = { host: HostRef; detail: string | null } & (
     | { out: true; reason: OutReason | "unreachable" | "no quota" }
     | { out: false; reason: TaskReason }
 );
 
 // Where a task can go: the hosts that can take it, and why each other one cannot.
 export interface Placement {
-    able: Host[];
+    able: HostRef[];
     refused: Refusal[];
 }
 
@@ -49,14 +47,14 @@ type Out = Omit<Extract<Refusal, { out: true }>, "host">;
 interface Asked {
     task: WorkTask;
     stage: StageName;
-    holder: Host | null;
+    holder: HostRef | null;
 }
 
 type Objection = Pick<Extract<Refusal, { out: false }>, "out" | "reason" | "detail">;
 
 type Check = (
     asked: Asked,
-    host: Host,
+    host: HostRef,
     answer: Answer,
     waits: HostEntry["waits"],
 ) => Objection | null;
@@ -68,7 +66,7 @@ const against = (reason: TaskReason, detail: string | null = null): Objection =>
 });
 
 // Host labels are unique ignoring case.
-export const sameHost = (a: Host, b: Host): boolean =>
+export const sameHost = (a: HostRef, b: HostRef): boolean =>
     a.kind === "local"
         ? b.kind === "local"
         : b.kind === "host" && a.label.toLowerCase() === b.label.toLowerCase();
@@ -145,11 +143,11 @@ function refusal(asked: Asked, entry: HostEntry): Refusal | null {
 export function eligibleHosts(
     task: WorkTask,
     stage: StageName,
-    holderOfTask: Host | null,
+    holderOfTask: HostRef | null,
     hosts: readonly HostEntry[],
 ): Placement {
     const asked = { task, stage, holder: holderOfTask };
-    const able: Host[] = [];
+    const able: HostRef[] = [];
     const refused: Refusal[] = [];
     for (const entry of hosts) {
         const found = refusal(asked, entry);
@@ -181,7 +179,7 @@ export function someHasRepository(task: WorkTask, hosts: readonly HostEntry[]): 
     });
 }
 
-const nameOf = (host: Host): string => (host.kind === "local" ? "this machine" : host.label);
+const nameOf = (host: HostRef): string => (host.kind === "local" ? "this machine" : host.label);
 
 const OBJECTIONS: Record<TaskReason, (name: string, detail: string) => string> = {
     repository: (name, detail) => `${name}: ${detail}`,
