@@ -80,7 +80,7 @@ Every current reader of attempt records or workspaces, and what changes:
 | `transition` | task and `from`, or the answer to its question | the transition or answer report |
 | `compare` | model, effort, machine scope, candidates | the raw answer, validated by the loop |
 
-A launch's `failed` is the `ok: false` answer itself, and such an answer has `op: null` when the request named no known operation. A host that cannot read a request's schema adds `unread`, with that schema, to its `ok: false` answer. `waits` carries the code of the wait, so that a prerequisite is told from the rest. `compare` carries the machine scope because the comparison's prompt prints it. Each attempt in a `status` answer says whether a session was ever created for it, which decides the task's host.
+A launch's `failed` is the `ok: false` answer itself, and such an answer has `op: null` when the request named no known operation. A host that cannot read a request's schema adds `unread`, with that schema, to its `ok: false` answer. `waits` carries the code of the wait, so that a prerequisite is told from the rest. `compare` carries the machine scope because the comparison's prompt prints it. Each attempt in a `status` answer says whether a session was ever created for it, which decides the task's host. `waits` has the code `stage-moved` for a task that is no longer in the requested stage. A waiting task whose list or detail could not be read is told as `unreadable`, with no stage when it is not known. `tasks` is null when the run lock was held. A task that the host leaves out of its waiting tasks, such as one that carries `taken`, is left for the next iteration.
 
 The host's runner starts in the contract's interactive block, so its checks find the tools that the person's terminal finds there, `openspec` among them.
 
@@ -90,7 +90,7 @@ Alternative: extending `--host-status` to v2. Rejected: every release that touch
 
 ### D4. The path of the host's runner
 
-`HostState` keeps the runner path that the inventory found, or `AUTONOMOUS_HOST_RUNNER`'s. A host with open attempts must also be asked when no inventory of this process reached it, and `--discard` and `--transition` have no inventory at all. For those, the same call finds the path on the host: a small `sh` line reads `claude plugin list --json` there and runs the `run.ts` of the install the inventory's rule picks, without updating it. That is the user-scope install of the loop's own marketplace or, for a loop run from a checkout, the first user-scope install with the loop's version. With none, the request fails with a reason that says so. It stays one contract call.
+`HostState` keeps the runner path that the inventory found, or `AUTONOMOUS_HOST_RUNNER`'s. A host with open attempts must also be asked when no inventory of this process reached it, and `--discard` and `--transition` have no inventory at all. For those, the same call finds the path on the host: a small `sh` line reads `claude plugin list --json` there and runs the `run.ts` of the install the inventory's rule picks, without updating it. That is the user-scope install of the loop's own marketplace or, for a loop run from a checkout, the first user-scope install with the loop's version. With none, the request fails with a reason that says so. It stays one contract call. The runner path is kept once the host's status was read, and never reaches a report, a notice or the JSON log.
 
 ### D5. Pointers, written before the request
 
@@ -98,8 +98,10 @@ Alternative: extending `--host-status` to v2. Rejected: every release that touch
 
 1. Write the pointer, open, with no attempt id.
 2. Ask the host. It writes the identifier and the loop machine's name in `dispatch.json` beside the record, before the record itself, as `launch.json` is.
-3. `launched`: save the attempt id. `waits`, `busy` or `failed`: close the pointer. No answer: leave it.
-4. The next `status` names every open identifier. The host answers the attempt or `none`, which settles an open question either way. A launch still running there holds the host's run lock, and a `status` that finds the lock held answers `unknown` for an identifier with no attempt, so a pointer is never closed under a launch in progress.
+3. `launched`: save the attempt id. `waits` or `busy`: close the pointer. `failed` or no answer: leave it open, since the launch can fail after its record, `taken` or its session exists. Until a `status` answer settles it, the task and its slot are held.
+4. The next `status` names every open identifier, to a host that is out too. The host answers the attempt, which the loop then follows, or `none`, which closes the pointer. A launch still running there holds the host's run lock, and a `status` that finds the lock held answers `unknown` for an identifier with no attempt, so a pointer is never closed under a launch in progress.
+
+The file also keeps whether the attempt had a session and the last state the host answered.
 
 A closed pointer with no attempt id, or whose attempt never had a session, does not make a host the task's host. The others are kept for good; they are small, and the rule that ties a task to its host needs them.
 
@@ -119,6 +121,8 @@ The answers live in `RunContext` as one `hosts` value that only the loop sets. W
 
 If eligibility were only in the step, the most advanced task on a sleeping host would be selected in every iteration and nothing would ever launch, because `launch` never tries another task.
 
+`no host` also covers a task with a host that is in and has quota but cannot take it for a reason of the task: its scope is not accepted there, or it is a Beads task and the host is not the local one. A task whose own host lacks the repository is excluded as repository, from that host's answer.
+
 `its host is out` comes before the repository checks and the waits, since only the host can answer those. `no host` comes after them, so a task that is also blocked or has no repository says so.
 
 ### D8. What puts a host out
@@ -126,7 +130,7 @@ If eligibility were only in the step, the most advanced task on a sleeping host 
 | What happened | Effect |
 | --- | --- |
 | `status` past 120 s, or no connection | unreachable for this iteration |
-| `launch`: `failed`, no answer, past 10 minutes | out, `launch failed`, until the next inventory |
+| `launch`: `failed`, no answer, past 10 minutes | out, `launch failed`, until the next inventory; the pointer stays open until a `status` answer settles it (D5) |
 | `launch`: `waits` on a prerequisite | this host does not take this task at this stage until the next inventory |
 | `launch`: `waits` for another reason, or `busy` | nothing; the next iteration reads again |
 | Schema not read, either way | out, `version unreadable`, until the loop ends (`StickyHosts`) |
@@ -166,6 +170,7 @@ Alternative: ask GitHub for each repository with each account. Rejected for now:
 - [A host whose startup files end the shell or wait for input fails every call] → the inventory shows it as that host's reason, before any launch. A call that waits ends at its limit.
 - [Killing the block at a time limit may leave the host's runner alive, holding its run lock] → the trial found no live process, and the lock it left was taken by the next `acquireLock`.
 - [A hung host with open attempts adds up to 120 s to every iteration] → it is the price of asking again each time; a host without attempts is asked only while it is in.
+- [A single tracker command that hangs on the host can use the whole limit of the `status` call] → the host then counts as unreachable for that iteration, and its attempts keep their slots. A host judges at most 4 waiting tasks at once.
 - [A person who launches a stage by hand on a host makes an attempt that the loop knows nothing about, so it does not count as the task's host] → `taken` still protects the running attempt. The later stage can go to another host, as today between machines.
 - [The iteration holds the loop machine's run lock through its host calls, up to 10 minutes for a launch, and a person's run there finds it held] → as with a slow local launch today. [#199](https://github.com/pabloimrik17/daily-agentic-task-force/pull/199) makes a run wait a few minutes for the lock.
 - [A host that runs a loop of its own is `busy` for much of the time, and its loop can launch the next stage of a dispatched task itself] → not supported: one loop per group of machines, said in the README. `taken` still prevents two sessions on one task.
@@ -182,3 +187,5 @@ None. Without `hosts`, and with no pointer, no path changes. Rollback: empty the
 - The contract's block that runs the command is an interactive one, as the Rex app's own terminals and stage sessions are. Reason: `openspec` and `pnpm` were missing without it, and the host's runner needs the environment of the person's terminal there. It takes about 2 s more per call, the inventory's calls included. Rejected: reading the login shell's `PATH` in a line of our own, which takes the same time, is more code, and goes on silently without the tools when a startup file fails. Decided by the human.
 - In its cleanup, the contract takes a block that Rex says is already closed as gone, and the released inventory gains the same fix. Reason: a good answer was lost when a cleanup block closed while the contract waited for it. Over the local socket 11 of 139 calls lost theirs, and none of 30 calls to the host did. Decided by the human.
 - The path of the runner found on the host (D4) follows the inventory's rule for the install. Reason: the request then runs the same copy that the inventory would have brought to the target. Decided by the human.
+- A launch that the host answers as `failed` leaves the loop's pointer open; only `waits` and `busy` close it (D5, D8). Reason: the launch can fail after its record, `taken` or its session exists, and the next `status` answer settles it. Decided by the human.
+- A task with a host that is in and has quota, but cannot take it for a reason of the task, is excluded as `no host` and is not stuck (D7). Reason: no exclusion covered it, so it could be selected in every iteration and never launch. Decided by the human.

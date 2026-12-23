@@ -22,12 +22,17 @@ For each launch it asks of another host, the loop SHALL keep a pointer in its st
 
 ### Requirement: A launch whose answer is lost
 
-The loop SHALL write the pointer, open, before it asks the host to launch, and SHALL close it when the host answers that it launched nothing. When no answer comes, the pointer SHALL stay open, hold its task and occupy its slot until a `status` answer gives the launch's attempt, which the pointer then names, or says that the host has none, which closes it.
+The loop SHALL write the pointer, open, before it asks the host to launch, and SHALL close it when the host answers `waits` or `busy`. When the host answers `failed` or no answer comes, the pointer SHALL stay open, hold its task and occupy its slot until a `status` answer gives the launch's attempt, which the pointer then names, or says that the host has none, which closes it.
 
 #### Scenario: Launched, but the answer was lost
 
 - **WHEN** the connection to `studio` drops after it launched `linear:DOT-9:implement:1`
 - **THEN** the next `status` answer names that attempt for the launch, the loop follows it, and no second session is launched for the task
+
+#### Scenario: Failed after its session exists
+
+- **WHEN** `studio` answers `failed` for a launch whose session it had already created
+- **THEN** the pointer stays open, the next `status` answer names the attempt, the loop follows it, and no second session is launched for the task
 
 #### Scenario: Never launched
 

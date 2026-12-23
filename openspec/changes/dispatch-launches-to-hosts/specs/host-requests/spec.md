@@ -8,7 +8,7 @@ The versioned exchange by which the loop's machine asks the runner of another ho
 
 ### Requirement: The host request mode
 
-`run.ts --host-request <json>`, run on a host, SHALL carry out one request and print one JSON answer. The request SHALL carry the schema `autonomous.host-request.v1` and one operation: `status`, `launch`, `discard`, `transition` or `compare`. The answer SHALL carry `autonomous.host-answer.v1` and the same operation. The mode SHALL exit 0 whenever it printed an answer, and SHALL be combinable with no other flag.
+`run.ts --host-request <json>`, run on a host, SHALL carry out one request and print one JSON answer. The request SHALL carry the schema `autonomous.host-request.v1` and one operation: `status`, `launch`, `discard`, `transition` or `compare`. The answer SHALL carry `autonomous.host-answer.v1` and, when the request named one, the same operation. The mode SHALL exit 0 whenever it printed an answer, and SHALL be combinable with no other flag.
 
 #### Scenario: Status asked
 

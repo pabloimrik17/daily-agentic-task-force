@@ -88,12 +88,17 @@ In an iteration, a task whose host cannot take it now, because it is out, did no
 
 ### Requirement: A task no host can take is excluded
 
-In an iteration of a loop with hosts listed, a task with no host that no host can take SHALL be excluded as **no host**, after every other exclusion but no free slot and scope not accepted on this machine. The exclusion SHALL give each host's reason, the local host's included. It SHALL NOT make the task stuck.
+In an iteration of a loop with hosts listed, a task SHALL be excluded as **no host**, with each host's reason, when it has no host and none can take it, or its host is in with quota but refuses its scope, or it is a Beads task whose host is not the local one. This comes after every other exclusion but no free slot and scope not accepted, and SHALL NOT make the task stuck. When the task's host lacks its repository, the exclusion SHALL be repository, from that host's answer.
 
 #### Scenario: No work host
 
 - **WHEN** the loop's machine is `personal`, `studio` is `work` and out as `not logged in`, and a `work` task is otherwise a candidate
 - **THEN** the task is excluded as no host, saying that this machine is `personal` and that `studio` is out: not logged in
+
+#### Scenario: The task's host no longer accepts its scope
+
+- **WHEN** the loop's machine is `personal`, a task's host is `studio`, which is in with quota and is now `personal`, and the task was relabelled `work`
+- **THEN** the task is excluded as no host, with each host's reason, and is not stuck
 
 #### Scenario: Another candidate goes on
 
@@ -187,12 +192,12 @@ After a `waits` answer, the iteration's `launch` SHALL be `wait` with the host a
 
 ### Requirement: A launch that fails puts the host out
 
-A `failed` answer, a call that ends without an answer or one past its time limit SHALL put the host out with `launch failed` until the next inventory. The iteration's `launch` SHALL be `not-evaluable` with the host and the reason. The host's open attempts SHALL still be followed.
+A `failed` answer, a call that ends without an answer or one past its time limit SHALL put the host out with `launch failed` until the next inventory. The iteration's `launch` SHALL be `not-evaluable` with the host and the reason. The host's open attempts SHALL still be followed, and the launch's own pointer stays open until a `status` answer settles it, as "A launch whose answer is lost" says.
 
 #### Scenario: Worktree cannot be prepared
 
 - **WHEN** `studio` answers `failed` because its worktree could not be created
-- **THEN** `studio` is out with `launch failed` and that reason, and the next iteration can dispatch the task to another host when the task has none
+- **THEN** `studio` is out with `launch failed` and that reason, is still asked about the launch, and once its `status` answer has closed the pointer, an iteration can dispatch the task to another host when the task has none
 
 #### Scenario: Next inventory
 

@@ -4,7 +4,7 @@
 
 ### Requirement: A task without a single repository is excluded
 
-A task for which repository inference does not find exactly one repository SHALL be excluded as **repository**, after split and before no free slot. In an iteration with hosts listed, the exclusion SHALL apply only when no host that is in, the local host included, has exactly one repository for the task. The exclusion SHALL carry the reason that `launch` would give on the loop's machine: the signals that matched nothing, or the repositories that matched.
+A task for which repository inference does not find exactly one repository SHALL be excluded as **repository**, after split and before no free slot. In an iteration with hosts listed, the exclusion SHALL apply only when no host that is in, the local host included, has exactly one repository for the task; for a task with a host, only that host counts. The exclusion SHALL carry the reason that `launch` would give on the loop's machine: the signals that matched nothing, or the repositories that matched.
 
 #### Scenario: No signal
 
