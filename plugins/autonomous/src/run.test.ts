@@ -499,7 +499,7 @@ describe("main --bootstrap-labels", () => {
             [
                 `label bootstrap — started ${NOW.toISOString()}`,
                 "outcome: advance",
-                "  linear    workspace: created work, personal, AFK, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug",
+                "  linear    workspace: created work, personal, AFK, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug, by-autonomous",
             ].join("\n"),
         ]);
     });
@@ -547,7 +547,7 @@ describe("main --bootstrap-labels", () => {
             [
                 `label bootstrap — started ${NOW.toISOString()}`,
                 "outcome: not-evaluable",
-                `  linear    workspace: present work, personal, AFK, HITL, grill-me, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug; failed proposal (${error})`,
+                `  linear    workspace: present work, personal, AFK, HITL, grill-me, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug, by-autonomous; failed proposal (${error})`,
             ].join("\n"),
         ]);
     });
@@ -560,7 +560,7 @@ describe("main --bootstrap-labels", () => {
             [
                 `label bootstrap — started ${NOW.toISOString()}`,
                 "outcome: advance",
-                "  linear    workspace: recoloured AFK (was #000000); present work, personal, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug",
+                "  linear    workspace: recoloured AFK (was #000000); present work, personal, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug, by-autonomous",
             ].join("\n"),
         ]);
     });
@@ -589,7 +589,7 @@ describe("main --bootstrap-labels", () => {
             [
                 `label bootstrap — started ${NOW.toISOString()}`,
                 "outcome: not-evaluable",
-                `  linear    workspace: present work, personal, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug; failed AFK (${error})`,
+                `  linear    workspace: present work, personal, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug, by-autonomous; failed AFK (${error})`,
             ].join("\n"),
         ]);
     });
@@ -2327,6 +2327,7 @@ describe("main --persist", () => {
             task: { source: "linear", id: "DOT-121", title: "Fix the login" },
             written: { description: true, comment: "posted" },
             readBack: { description: true, comment: true },
+            recommendation: null,
             notes: [],
             reasons: [],
             receipt: receiptOf(stateDir),
@@ -2404,6 +2405,7 @@ describe("main --persist", () => {
             task: null,
             written: { description: false, comment: "none" },
             readBack: { description: false, comment: false },
+            recommendation: null,
             notes: [],
             reasons: [],
             receipt: null,

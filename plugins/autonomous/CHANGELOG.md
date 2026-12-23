@@ -1,5 +1,19 @@
 # Changelog
 
+## [3.12.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.11.0...autonomous--v3.12.0) (2026-12-23)
+
+
+### Features
+
+* **autonomous:** mark the tasks the runner launches with by-autonomous (DOT-185) ([#225](https://github.com/pabloimrik17/daily-agentic-task-force/issues/225)) ([8f1238c](https://github.com/pabloimrik17/daily-agentic-task-force/commit/8f1238c1f915c73838ac1a1fabbecfd2657efb9e))
+
+## [3.11.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.10.0...autonomous--v3.11.0) (2026-12-23)
+
+
+### Features
+
+* **autonomous:** launch before the label triage (DOT-228) ([#222](https://github.com/pabloimrik17/daily-agentic-task-force/issues/222)) ([178bb16](https://github.com/pabloimrik17/daily-agentic-task-force/commit/178bb1644c42bf419484e936e43f2835c7b394f6))
+
 ## [3.10.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.9.0...autonomous--v3.10.0) (2026-12-23)
 
 

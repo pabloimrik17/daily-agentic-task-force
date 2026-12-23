@@ -11,7 +11,9 @@ import { readOpenAttempt } from "../attempts/open.ts";
 import { type AttemptId, type AttemptRecord, parseAttemptId } from "../attempts/record.ts";
 import {
     definitionPath,
+    readRegularFile,
     receiptPath,
+    recommendationPath,
     stageSummaryPath,
     writeJsonAtomic,
 } from "../attempts/state.ts";
@@ -19,8 +21,11 @@ import type { AutonomousConfig } from "../config.ts";
 import type { Tracker, Trackers } from "../label-triage/trackers/tracker.ts";
 import { READ_BACK_TRIES, readUntil } from "../read-back.ts";
 import type { Result } from "../result.ts";
+import { normaliseReason } from "../sessions/advice.ts";
+import { parseRecommendation, type Recommendation } from "../sessions/recommendation.ts";
 import type { StageId } from "../stages/stage.ts";
 import { sameBytes, sameText } from "./compare.ts";
+import { closingLine } from "./open-markdown.ts";
 import { blank, type PersistReport } from "./report.ts";
 import { spliceDefinition } from "./splice.ts";
 
@@ -41,9 +46,13 @@ interface Ready {
     dir: string;
     definition: string; // empty for a stage that persists none
     summary: string;
+    recommendation: Recommendation | null;
 }
 
-type Checked = { ok: true; value: Ready; plan: Plan } | { ok: false; reasons: string[] };
+// The report shows a valid recommendation even when something else was refused.
+type Checked =
+    | { ok: true; value: Ready; plan: Plan }
+    | { ok: false; reasons: string[]; recommendation?: Recommendation | null };
 
 interface Persisting extends Ready {
     tracker: Tracker;
@@ -117,9 +126,11 @@ export async function runPersist(
     const report = blank(attempt, startedAt);
     const checked = await check(attempt, deps);
     if (!checked.ok) {
-        return { ...report, reasons: checked.reasons };
+        const { reasons, recommendation = null } = checked;
+        return { ...report, reasons, recommendation };
     }
     const { value, plan } = checked;
+    report.recommendation = value.recommendation;
     const persisting: Persisting = {
         ...value,
         tracker: deps.trackers[value.record.task.source],
@@ -154,12 +165,17 @@ async function check(attempt: AttemptId, deps: PersistDeps): Promise<Checked> {
             ],
         };
     }
-    const read = await readRequired(dir, plan);
-    if (!read.ok) {
-        return { ok: false, reasons: read.errors };
+    const [read, left] = await Promise.all([
+        readRequired(dir, plan),
+        readRecommendation(dir, record.stage),
+    ]);
+    const recommendation = left.ok ? left.value : null;
+    if (!read.ok || !left.ok) {
+        const reasons = [...(read.ok ? [] : read.errors), ...(left.ok ? [] : left.errors)];
+        return { ok: false, reasons, recommendation };
     }
     const { definition, summary } = read.texts;
-    return { ok: true, value: { record, dir, definition, summary }, plan };
+    return { ok: true, value: { record, dir, definition, summary, recommendation }, plan };
 }
 
 // Reads every file the stage requires, so that all the missing ones are named at once.
@@ -198,6 +214,30 @@ async function readDocument(file: string): Promise<Result<string>> {
     return text.trim() === ""
         ? { ok: false, error: `${file} is empty` }
         : { ok: true, value: text };
+}
+
+async function readRecommendation(
+    dir: string,
+    stage: StageId,
+): Promise<{ ok: true; value: Recommendation | null } | { ok: false; errors: string[] }> {
+    const file = recommendationPath(dir);
+    let text: string;
+    try {
+        text = await readRegularFile(file);
+    } catch (error) {
+        return (error as NodeJS.ErrnoException).code === "ENOENT"
+            ? { ok: true, value: null }
+            : { ok: false, errors: [`cannot read ${file}: ${messageOf(error)}`] };
+    }
+    const parsed = parseRecommendation(text, stage);
+    if (parsed.ok) {
+        return parsed;
+    }
+    // A fault quotes the file, whose control characters must not reach the terminal.
+    const errors = parsed.faults.map(
+        (fault) => `${file}: ${normaliseReason(fault, Number.POSITIVE_INFINITY)}`,
+    );
+    return { ok: false, errors };
 }
 
 async function writeText(file: string, text: string): Promise<string | null> {
@@ -289,10 +329,32 @@ async function saveComment(persisting: Persisting): Promise<string | null> {
     return (await postComment(persisting)) ?? (await confirmComment(persisting));
 }
 
+// Escaped characters and code spans, which stay as they are, or a `<` that may open an HTML tag.
+const TAG_OPENER = /\\.|(?<!`)(`+)(?!`).+?(?<!`)\1(?!`)|<(?=[a-z/!?])/giu;
+
+// Renderers drop what reads as HTML, such as the `<string>` of `Promise<string>`.
+function escapeTags(text: string): string {
+    return text.replace(TAG_OPENER, (found) => (found === "<" ? "\\<" : found));
+}
+
+// A code fence or HTML comment that the summary leaves open would swallow the section, so it is
+// closed first.
+function commentBody({ header, summary, recommendation }: Persisting): string {
+    if (recommendation === null) {
+        return `${header}\n\n${summary}`;
+    }
+    const { stage, model, effort, reason } = recommendation;
+    const line = `For \`${stage}\`: model \`${model}\`, effort \`${effort}\`. ${escapeTags(reason)}`;
+    const shown = summary.trimEnd();
+    const closer = closingLine(shown);
+    const closed = closer === null ? shown : `${shown}\n${closer}`;
+    return `${header}\n\n${closed}\n\n## Session recommendation\n\n${line}\n`;
+}
+
 async function postComment(persisting: Persisting): Promise<string | null> {
-    const { tracker, record, dir, header, summary, report } = persisting;
+    const { tracker, record, dir, report } = persisting;
     const file = join(dir, COMMENT_FILE);
-    const failed = await writeText(file, `${header}\n\n${summary}`);
+    const failed = await writeText(file, commentBody(persisting));
     if (failed !== null) {
         return failed;
     }

@@ -30,7 +30,10 @@ import {
     inOrder,
     installHandoff,
     loggingReaders,
+    PERSIST_FAILED,
     promptSection as section,
+    recommendationCases,
+    recommendationStep,
     provideWorkflow,
     repositoryAdding,
     selectedLaunch,
@@ -882,5 +885,37 @@ describe("Verification completion", () => {
 
     it("Task closed: holds whatever its labels", () => {
         expect(verifyStage.completed(tracked(["personal", "AFK", "verify"], true))).toBe(true);
+    });
+});
+
+describe("The session recommendation of the verify prompt", () => {
+    const NEXT = "`code-review`, for the next stage, when you close this one.";
+    const RETRY =
+        '`verify`, for a new attempt of this stage, when you follow the section "If you are blocked".';
+
+    it.each([
+        ["AFK", [NEXT, RETRY]],
+        ["HITL", [NEXT]],
+    ] as const)(
+        "Recommendation before persist mode: the %s closing writes it for code-review, and settles a refusal before the rule for a failure",
+        (autonomy, cases) => {
+            const text = prompt({ autonomy });
+
+            expect(
+                inOrder(section(text, "Closing"), [
+                    ...recommendationStep("`code-review`", ATTEMPT),
+                    PERSIST_FAILED[autonomy],
+                ]),
+            ).toBe(true);
+            expect(recommendationCases(section(text, "Stage summary"))).toEqual(cases);
+        },
+    );
+
+    it("Blocked session: the AFK blocked path writes it for a new attempt of verify", () => {
+        const blocked = section(prompt({ autonomy: "AFK" }), "If you are blocked");
+
+        expect(inOrder(blocked, recommendationStep("a new attempt of `verify`", ATTEMPT))).toBe(
+            true,
+        );
     });
 });

@@ -19,19 +19,24 @@ import {
     blockedSection,
     changeCheck,
     type Check,
+    closingSection,
     commitsSection,
     constraintsSection,
     DEVIATION,
+    HANDOFF_SKILL,
     hitlTransition,
+    ON_FAILURE,
     openspecChecks,
     orchestrationSection,
     type Paths,
     PULL_REQUEST_KEY,
+    summarySection,
 } from "./openspec-stage.ts";
 import { proposalStage } from "./proposal/stage.ts";
+import { recommendationLines } from "./recommendation-prompt.ts";
 import type { StageContext } from "./stage.ts";
 import type { CatalogueRow, ModelCatalogue, Teammates } from "./teammates.ts";
-import { stageEnv } from "./test-fixtures.ts";
+import { inOrder, PERSIST_FAILED, stageEnv } from "./test-fixtures.ts";
 import { verifyStage } from "./verify/stage.ts";
 
 const BRANCH = "feature/DOT-121-login-fix";
@@ -206,6 +211,7 @@ describe("blocked path with a pull request", () => {
         attempt: "linear:DOT-121:implement:1",
         task: "linear:DOT-121",
         summary: "/state/stage-summary.md",
+        recommendation: "/state/recommendation.json",
         entry: "/state/logbook-entry.md",
     } as const;
 
@@ -220,7 +226,7 @@ describe("blocked path with a pull request", () => {
     it("puts the stage's own steps first and always publishes the entry", () => {
         expect(lines.slice(2)).toEqual([
             "1. Commit and push what is done.",
-            "2. Write the stage summary to `/state/stage-summary.md`: what blocks the implementation, what you found, and what a human must decide. Then run `/autonomous:run --apply --persist linear:DOT-121:implement:1`, which posts it on the task.",
+            '2. Write the stage summary to `/state/stage-summary.md`: what blocks the implementation, what you found, and what a human must decide. Beside it, write your recommendation for a new attempt of `implement` to `/state/recommendation.json`, as "Session recommendation" in the stage summary section says. But when a report of persist mode already says `comment: posted` or `comment: already posted`, leave that file as it is, or absent. Then run `/autonomous:run --apply --persist linear:DOT-121:implement:1`, also when it already failed before this section; it posts both on the task, unless the comment is already posted. If it refuses the recommendation, settle that first, as "Session recommendation" says. If it exits non-zero for any other reason, do not run it again and do not start this section over: name its error in the stage summary, and in the logbook entry if you write one, and go on to the next step.',
             "3. Write a logbook entry to `/state/logbook-entry.md` that says the attempt is blocked and why, then run `/autonomous:run --apply --log linear:DOT-121:implement:1`.",
             "4. Run no transition and write no result marker, then stop. The task stays in `implement`, and the attempt is kept once this session ends, so a human finds it with your explanation.",
         ]);
@@ -231,8 +237,80 @@ const verifyPaths: Paths = {
     attempt: "linear:DOT-121:verify:1",
     task: "linear:DOT-121",
     summary: "/state/stage-summary.md",
+    recommendation: "/state/recommendation.json",
     entry: "/state/logbook-entry.md",
 };
+
+describe("the session recommendation in the shared sections", () => {
+    const recommends = { stage: "verify" } as const;
+
+    it.each(["AFK", "HITL"] as const)(
+        "Refused once, %s: the closing writes the file, runs persist mode and settles a refusal, then gives its own rule for a failure",
+        (autonomy) => {
+            const { lines } = closingSection(verifyPaths, {
+                done: "When the fixes are pushed",
+                steps: [],
+                recommends,
+                transition: "Run the transition.",
+                onFailure: ON_FAILURE[autonomy],
+                logbook: { name: "Verification", holds: "list the findings" },
+            });
+
+            expect(
+                inOrder(lines.join("\n"), [
+                    "1. Write the stage summary to `/state/stage-summary.md`",
+                    "write your recommendation for `code-review` to `/state/recommendation.json`",
+                    "`/autonomous:run --apply --persist linear:DOT-121:verify:1`",
+                    "If it refuses the recommendation, settle that first",
+                    PERSIST_FAILED[autonomy],
+                    "2. Run the transition.",
+                ]),
+            ).toBe(true);
+        },
+    );
+
+    it.each(["always", "maybe"] as const)(
+        "Another failure, blocked with a pull request %s: the step gives its own rule, which goes on and never starts the section over",
+        (pullRequest) => {
+            const { lines } = blockedSection(verifyPaths, {
+                stage: "verify",
+                when: "When you cannot finish the verification. Instead:",
+                steps: [],
+                blocks: "the verification",
+                pullRequest,
+            });
+            const step = lines.find((line) => line.includes("--persist")) ?? "";
+
+            expect(
+                inOrder(step, [
+                    "Then run `/autonomous:run --apply --persist linear:DOT-121:verify:1`, also when it already failed before this section;",
+                    "If it refuses the recommendation, settle that first",
+                    "If it exits non-zero for any other reason, do not run it again and do not start this section over: name its error in the stage summary, and in the logbook entry if you write one, and go on to the next step.",
+                ]),
+            ).toBe(true);
+        },
+    );
+
+    it.each([true, false])(
+        "the stage summary section ends with it, its blocked case only with the blocked section (%s)",
+        (blocked) => {
+            const { lines } = summarySection(
+                { [HANDOFF_SKILL]: "Write a handoff document." },
+                { paths: verifyPaths, names: "Name the pull request.", recommends, blocked },
+            );
+            const heading = lines.indexOf("#### Session recommendation");
+
+            expect(lines[heading - 2]).toContain("Name the pull request.");
+            expect(lines.slice(heading)).toEqual(
+                recommendationLines(
+                    "/state/recommendation.json",
+                    recommends,
+                    blocked ? "If you are blocked" : null,
+                ),
+            );
+        },
+    );
+});
 
 describe("orchestration section", () => {
     it("what each teammate works on and what ends reach the text", () => {

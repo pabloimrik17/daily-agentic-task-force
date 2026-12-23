@@ -482,6 +482,12 @@ and why. The stage's default model and effort, set in the configuration,
 are its fallback.
 _Avoid_: tier, level, profile
 
+**Session recommendation**:
+What a stage's session, as it closes, proposes for the session that comes next
+on its task: the stage it is for, a model, an effort and why. It is an opinion:
+the session advice weighs it at launch and decides.
+_Avoid_: advice, suggestion, next-stage advice
+
 **Slot**:
 The unit of capacity for managed sessions. An open attempt occupies one, until
 it is finalised or discarded, when selection chose its task; an attempt of a
@@ -675,6 +681,14 @@ _Avoid_: manual, exclusion label
 It belongs to no group: it is never required, never missing and never in
 conflict. Like the taken label, it is neither a property nor a stage.
 _Avoid_: Bug
+
+**By-autonomous label**:
+`by-autonomous`: marks a task the runner has launched at least one attempt of,
+whether selection or a named launch chose it and however the attempt ended. The
+runner adds it and never removes it, so it still tells the task apart from one
+done by hand once the task is closed. Only people read it: no stage, triage or
+selection rule does. Like the taken label, it is neither a property nor a stage.
+_Avoid_: autonomous (in Beads, the topic of tasks about this plugin)
 
 **Stage prompt**:
 The instructions the runner gives the agent session it opens for a task's

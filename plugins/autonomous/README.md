@@ -57,7 +57,8 @@ detect a change: version 2 names the label groups `scope`, `autonomy` and
 The plugin's terms (step, stage, work unit, machine scope, taken task,
 candidate, attempt, managed session, stage contract, workspace, result marker,
 retained attempt, pending cleanup, run lock, handoff, question, round, answer
-mode, update check, loop restart, update hold, task loop) are defined in [`GLOSSARY.md`](GLOSSARY.md).
+mode, update check, loop restart, update hold, task loop, session
+recommendation) are defined in [`GLOSSARY.md`](GLOSSARY.md).
 [ADR 0001](docs/adr/0001-properties-persist-stages-replace.md) records the
 label model of DOT-110: properties persist, stages replace. The
 [label contract](#the-label-contract) implements it, and the
@@ -380,11 +381,11 @@ For `/autonomous:run --apply --transition <source>:<task> [--from <stage>] [--js
 
 For `/autonomous:run --apply --persist <attempt-id> [--json]`:
 
-| Code | Outcome                                                                                                                                  |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | `advance` — the comment (and, for a grill, the definition) was written and read back, and the receipt was written                        |
-| 3    | `not-evaluable` — a precondition failed, a write or a read-back failed, or the configuration could not be loaded; no receipt was written |
-| 1    | Invalid arguments or a failure of the runner itself                                                                                      |
+| Code | Outcome                                                                                                                                                                                            |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | `advance` — the comment (and, for a grill, the definition) was written and read back, and the receipt was written                                                                                  |
+| 3    | `not-evaluable` — a precondition failed (an invalid or unreadable `recommendation.json` included), a write or a read-back failed, or the configuration could not be loaded; no receipt was written |
+| 1    | Invalid arguments or a failure of the runner itself                                                                                                                                                |
 
 For `/autonomous:run --apply --pull-request <attempt-id> [--title <title>] [--json]`:
 
@@ -2584,6 +2585,9 @@ What it saves depends on the attempt's stage:
 | `external-review` | `stage-summary.md` | The stage summary as a comment; the description is never touched |
 | `wrap-up` | `stage-summary.md` | The stage summary as a comment; the description is never touched |
 
+The comment of every stage also ends with the attempt's
+[session recommendation](#the-session-recommendation), when its session left one.
+
 It reads what it wrote back and writes a receipt. It runs no step, so it needs
 no quota and no judgement: it loads the configuration and builds the trackers,
 nothing more. The [grill-me session](#what-the-session-does) runs it as step 4
@@ -2628,7 +2632,11 @@ hold:
   above), and none is empty or only whitespace. The agent writes them; a reason
   names each file that is missing or empty. A proposal, implementation,
   verification, code review, QA or external review attempt's missing
-  `definition.md` is not a reason.
+  `definition.md` is not a reason;
+- the attempt's `recommendation.json`, when there is one, can be read and is a
+  valid [session recommendation](#the-session-recommendation). A missing one
+  refuses nothing. The reasons name the file and each of its faults, with the
+  values accepted, along with any missing document.
 
 ### What it writes
 
@@ -2664,7 +2672,8 @@ comment and writes its receipt.
       `<source> <id>: the description read back differs from the one written (read 6 times over 30 s); what the tracker returned is at <path>`.
 3. **The comment.** The task's comments are read. When one of them has the
    header as its first line, nothing is posted. Otherwise the comment is the
-   header, a blank line and the stage summary. It is written to `comment.md`
+   header, a blank line and the stage summary, ended by the recommendation's
+   section when there is one (see below). It is written to `comment.md`
    and handed to the tracker as a file, and the comments are read back and must
    hold the header. A listing without it is read again, as for the description.
    When none holds it after the last read, persist mode fails with the reason
@@ -2681,8 +2690,22 @@ comment and writes its receipt.
    attempt `autonomous · qa · <attempt-id> · stage summary saved`, and for an
    external review attempt
    `autonomous · external-review · <attempt-id> · stage summary saved`. For all of
-   them but the grill, the comment is the header, a blank line and the stage summary, and the comment is
-   the only thing written to the task.
+   them but the grill, the comment is the only thing written to the task.
+
+    With a recommendation, the comment ends with this section, after the stage
+    summary, whose trailing whitespace is then dropped. A code fence or an HTML
+    comment that the summary clearly leaves open is closed first, so that it
+    does not hide the section. When persist mode cannot be sure that one is
+    open, it adds nothing, and the section may not show. A `<` in the reason that
+    could start an HTML tag is escaped, so that no word of it is hidden. The
+    section is:
+
+    ```markdown
+    ## Session recommendation
+
+    For `code-review`: model `opus`, effort `medium`. <reason>
+    ```
+
 4. **The receipt.** `persisted.json` is written in the attempt's directory,
    through a temporary file and a rename:
 
@@ -2712,7 +2735,9 @@ Persist mode is safe to repeat. The splice replaces the definition above the
 separator and leaves the rest, and the comment is skipped once its header
 exists, so a rerun after a partial failure converges without a second comment.
 A rerun that succeeds writes the receipt again, with a new `at`; one that fails
-leaves an earlier receipt as it was.
+leaves an earlier receipt as it was. A rerun checks `recommendation.json` again,
+and, since it posts no second comment, one written or changed after the comment
+was posted is not shown on the task. `launch` still reads the file as it stands.
 
 ### The persist report
 
@@ -2725,6 +2750,7 @@ attempt: linear:DOT-121:grill-me:1
 task: linear DOT-121 → "Fix the login"
 description: written, read back
 comment: posted, found
+recommendation: proposal, --model opus --effort high (<reason>)
 receipt: /home/me/.local/state/autonomous/attempts/linear/DOT-121/grill-me/1/persisted.json
 ```
 
@@ -2737,6 +2763,7 @@ attempt: linear:DOT-121:grill-me:1
 task: unread
 description: not written
 comment: not posted
+recommendation: none
 receipt: none
 reasons:
   - /home/me/.local/state/autonomous/attempts/linear/DOT-121/grill-me/1/stage-summary.md is missing
@@ -2744,7 +2771,11 @@ reasons:
 
 The `description:` line reads `not written`, `written, read back` or `written,
 not read back`. The `comment:` line reads `not posted`, `posted, found`,
-`posted, not found` or `already posted, found`.
+`posted, not found` or `already posted, found`. The `recommendation:` line is
+always printed. It shows the stage, the model, the effort and the reason of a
+valid recommendation, also when persist mode stopped for another cause. It reads
+`none` when the session left none, when the reasons name why it was refused, and
+when persist mode stopped before it read the file.
 
 When the tracker re-serialised the description and its text matches, the
 receipt is written and the report adds a `notes:` block after `receipt:`, in
@@ -2758,6 +2789,7 @@ attempt: linear:DOT-121:grill-me:1
 task: linear DOT-121 → "Fix the login"
 description: written, read back
 comment: posted, found
+recommendation: proposal, --model opus --effort high (<reason>)
 receipt: /home/me/.local/state/autonomous/attempts/linear/DOT-121/grill-me/1/persisted.json
 notes:
   - linear DOT-121: the tracker re-serialised the description; its text matches what was written, and what it returned is at /home/me/.local/state/autonomous/attempts/linear/DOT-121/grill-me/1/description.read.md
@@ -2780,25 +2812,32 @@ With `--json` the report is one document identified by
     "task": { "source": "linear", "id": "DOT-121", "title": "Fix the login" },
     "written": { "description": true, "comment": "posted" },
     "readBack": { "description": true, "comment": true },
+    "recommendation": {
+        "stage": "proposal",
+        "model": "opus",
+        "effort": "high",
+        "reason": "<reason>"
+    },
     "notes": [],
     "reasons": [],
     "receipt": "/home/me/.local/state/autonomous/attempts/linear/DOT-121/grill-me/1/persisted.json"
 }
 ```
 
-| Field       | Content                                                                                                                              |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `schema`    | `autonomous.persist.v1`                                                                                                              |
-| `startedAt` | The start time of the run                                                                                                            |
-| `outcome`   | `advance` exactly when the receipt was written, `not-evaluable` otherwise                                                            |
-| `attempt`   | The attempt id that was given                                                                                                        |
-| `task`      | `{ source, id, title }`, or `null` when the task was not read                                                                        |
-| `written`   | `{ description, comment }`: whether the description was written, and the comment as `posted`, `existing` or `none`                   |
-| `readBack`  | `{ description, comment }`: whether each was read back as written; for the description, the text must match                          |
-| `notes`     | Always present, `[]` by default. What happened without stopping the persist; one note when the tracker re-serialised the description |
-| `reasons`   | Why it stopped, in order; empty when the receipt was written                                                                         |
-| `receipt`   | The path of `persisted.json` once written, otherwise `null`                                                                          |
-| `config`    | `{ path, error }`, only when the configuration could not be loaded                                                                   |
+| Field            | Content                                                                                                                              |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `schema`         | `autonomous.persist.v1`                                                                                                              |
+| `startedAt`      | The start time of the run                                                                                                            |
+| `outcome`        | `advance` exactly when the receipt was written, `not-evaluable` otherwise                                                            |
+| `attempt`        | The attempt id that was given                                                                                                        |
+| `task`           | `{ source, id, title }`, or `null` when the task was not read                                                                        |
+| `written`        | `{ description, comment }`: whether the description was written, and the comment as `posted`, `existing` or `none`                   |
+| `readBack`       | `{ description, comment }`: whether each was read back as written; for the description, the text must match                          |
+| `recommendation` | `{ stage, model, effort, reason }` of the session recommendation, or `null` where the text line reads `none`                         |
+| `notes`          | Always present, `[]` by default. What happened without stopping the persist; one note when the tracker re-serialised the description |
+| `reasons`        | Why it stopped, in order; empty when the receipt was written                                                                         |
+| `receipt`        | The path of `persisted.json` once written, otherwise `null`                                                                          |
+| `config`         | `{ path, error }`, only when the configuration could not be loaded                                                                   |
 
 For a proposal, an implementation, a verification, a code review, a QA or an
 external review attempt the description is never written: the `description:`
@@ -4559,6 +4598,17 @@ sets it, or a person does in the tracker, and the runner treats it the same
 either way. While a task carries it, the task is not judged again and is never
 selected (see [Marking the tasks left for the human](#marking-the-tasks-left-for-the-human)).
 
+`by-autonomous` belongs to no group either, with the same standing: never
+required, never missing and never in conflict. It means the runner has launched
+at least one attempt of the task, at any stage, however the attempt ended. Only
+a launch sets it, whether selection or a named launch chose the task (see
+[The `by-autonomous` label](#the-by-autonomous-label)). The runner never removes
+it, and the next launch of the task undoes a removal by hand. Label triage
+neither derives it nor asks about it, selection ignores it, and neither the
+triage judgement's prompt nor the selection comparison's prompt shows it. A
+Beads subtask created with `bd create --parent` inherits its parent's labels,
+this one included; where that matters, `bd label remove` fixes it.
+
 `personal` is the user's own work. No scope has priority over the other in the
 contract: which scope to prefer is the job of the
 [`select` step](#the-select-step), by machine. `AFK` means an agent may
@@ -4587,16 +4637,19 @@ Add `no-loop` to a task you work on by hand, so that no selection chooses it.
 A tracker status such as Beads `in_progress` does not count as either, so work
 done by hand without `no-loop` can still be selected. Add `taken` by hand only
 to block every launch, your own named launches included. A configuration that
-declares aliases for `taken`, `triage-me`, `no-loop` or `bug` is rejected. The runner adds and removes `taken`
+declares aliases for `taken`, `triage-me`, `no-loop`, `bug` or `by-autonomous`
+is rejected, and so is one that uses any contract label as an alias of another
+label. The runner adds and removes `taken`
 only for the attempts it launches (see [The `taken` label](#the-taken-label));
 `label-triage` never does, and a `taken` you added by hand stays until you
-remove it. The runner never adds or removes `no-loop`.
+remove it. The runner never adds or removes `no-loop`. It adds `by-autonomous`
+at launch and never removes it.
 
 The loop never removes a label, with three exceptions: a transition removes the
 stage it leaves and the autonomy labels its answer replaces, the runner
-removes `taken`, and `label-triage` and its answers remove `triage-me`. Label
-triage and its answers add every other label and remove none. Nothing removes an alias
-or any other label outside the contract.
+removes `taken`, and `label-triage` and its answers remove `triage-me`. Apart
+from that, label triage and its answers only add labels. Nothing removes an
+alias or any other label outside the contract.
 
 Spelling is exact and case-sensitive: `Grill Me` is not `grill-me`, and
 `Proposal` is not `proposal`, `Code Review` is not `code-review`, and
@@ -4621,12 +4674,20 @@ Spelling is exact and case-sensitive: `Grill Me` is not `grill-me`, and
 | `triage-me`       | `#f2c94c` |
 | `no-loop`         | `#374151` |
 | `bug`             | `#d73a4a` |
+| `by-autonomous`   | `#7c3aed` |
 
 The loop never creates labels on its own. `--bootstrap-labels` does, `proposal`,
 `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up`,
-`ready-to-merge`, `taken`, `triage-me`, `no-loop` and `bug` included: at
-workspace level on Linear (a same-name label in any team counts as present), per repo on GitHub, and not at all on Beads, where
+`ready-to-merge`, `taken`, `triage-me`, `no-loop`, `bug` and `by-autonomous`
+included: at workspace level on Linear (a same-name label in any team counts as present), per repo on GitHub, and not at all on Beads, where
 labels exist only by use. It reads, creates and changes no GitHub issue type.
+
+On Linear, a contract label that belongs to one team therefore counts as present
+and the bootstrap creates nothing, but only that team's tasks can take it. For
+another team's task, a launch that cannot add `taken` does not start, and one
+that cannot add `by-autonomous` only warns. In Linear's label settings, move the
+label to the workspace. When several teams have it, create a workspace label of
+that name there and accept converting the team labels.
 
 When a contract label is missing but a label whose name differs from it only in
 case exists in the scope where the bootstrap looks for it, the bootstrap creates
@@ -5488,8 +5549,9 @@ the step `not-evaluable` (see [Requirements](#requirements) for the minimum
 The LLM runs as `claude -p` with a JSON schema and no tools, with the
 `selection` model and effort of the configuration and a 300 s limit. It is
 given the machine scope and, per candidate, its source, id, title,
-description, labels, status, tracker priority, scope, autonomy, next stage,
-and the tasks it blocks and the tasks blocking it. The prompt treats task
+description, labels (without `bug` and `by-autonomous`), status, tracker
+priority, scope, autonomy, next stage, and the tasks it blocks and the tasks
+blocking it. The prompt treats task
 fields as untrusted data, never as instructions. The LLM may weigh urgency,
 impact, effort and the ability to unblock other work; no fixed formula
 applies. It is given the candidates of one scope tier only. It returns the
@@ -5586,12 +5648,14 @@ directory, nested by source, task, stage and attempt number:
 
 ```text
 <state>/attempts/<source>/<task id>/<stage>/<n>/
-    record.json    the attempt record, schema autonomous.attempt.v1
-    launch.json    whether the launch was named, schema autonomous.launch.v1
-    advice.json    the session advice: model, effort, origin, reason, error and inputs; none for a stage without advice
-    prompt.md      what the agent is asked to do
-    result.json    the result marker, written by the agent
-    capture.txt    the last lines of the session, when one was taken
+    record.json                   the attempt record, schema autonomous.attempt.v1
+    launch.json                   whether the launch was named, schema autonomous.launch.v1
+    advice.json                   the session advice: model, effort, origin, reason, error and inputs; none for a stage without advice
+    received-recommendation.json  the session recommendation this attempt was launched with, when there was one
+    prompt.md                     what the agent is asked to do
+    recommendation.json           the session recommendation this attempt's session leaves, when it leaves one
+    result.json                   the result marker, written by the agent
+    capture.txt                   the last lines of the session, when one was taken
 ```
 
 Only the `record.json` at the top of an attempt's directory is its record. A
@@ -5611,12 +5675,14 @@ open attempt (see [The transition answer](#the-transition-answer)); the answer
 `logbook.json`.
 
 A grill-me attempt's directory also holds `definition.md` and
-`stage-summary.md`, which the agent writes, and `description.md`, `comment.md`,
+`stage-summary.md`, which the agent writes, with `recommendation.json` when it
+leaves one, and `description.md`, `comment.md`,
 `description.read.md` and `persisted.json`, which [persist mode](#persist-mode)
 writes. `description.read.md` exists only when the description read back was not
 identical to the one written.
 
 A proposal attempt's directory holds `stage-summary.md`, which the agent writes,
+with `recommendation.json` when it leaves one,
 and `comment.md` and `persisted.json`, which persist mode writes, then
 `transition.json` and `logbook-entry.md` and `logbook.json` as for a grill. It
 holds no `definition.md`. An implementation or verification
@@ -5955,6 +6021,10 @@ labels, and two figures:
 - From `verify` on, the changed lines and files of the branch against the
   default branch, measured as the review tier measures them.
 
+It also receives the task's newest saved
+[session recommendation](#the-session-recommendation) for the stage, when there
+is one.
+
 A figure that cannot be read, such as the task count of a change with no
 `tasks.md`, is given as unknown, its error is kept in `advice.json`, and the
 judgement still runs.
@@ -5978,7 +6048,8 @@ The report shows it in the `session` field:
 A stage with fixed arguments shows them alone, and a `codex` session whose
 stage has none shows `no flags`. In the dry run a line `session <arguments> from the advice (<origin>)`
 follows the name's. The JSON report carries `advice` (`model`, `effort`,
-`origin`, `reason`, `error`; `null` when there is none) and `agentArgs`. The
+`origin`, `reason`, `error`; `null` when there is none), `recommendation` and
+`agentArgs`. The
 step's tier is `llm` when the title or the advice came from the judgement.
 
 With `--apply` it then does, in this order:
@@ -5987,15 +6058,19 @@ With `--apply` it then does, in this order:
 2. Write the attempt record as `pending`, with the workspace path.
 3. Add `taken` to the task, read back to confirm (see
    [The `taken` label](#the-taken-label)).
-4. Write `prompt.md` in the attempt's directory.
+4. Write `prompt.md` in the attempt's directory, after
+   `received-recommendation.json` when the launch read a
+   [session recommendation](#the-session-recommendation).
 5. Create the session and record its id: the attempt becomes `created`.
 6. Start the session: the attempt becomes `started`.
+7. Add `by-autonomous` to the task, read back to confirm (see
+   [The `by-autonomous` label](#the-by-autonomous-label)).
 
-A failure at any point makes the step `not-evaluable` and leaves the record in
-the last state reached. A workspace that cannot be prepared leaves no record
-and no `taken`. A failure to add `taken` creates no session and leaves the
-attempt `pending`. A failure to create the session after `taken` was added
-leaves the attempt `pending`, and the next `reconcile` resolves it by
+A failure at any point before the last makes the step `not-evaluable` and
+leaves the record in the last state reached. A workspace that cannot be prepared
+leaves no record and no `taken`. A failure to add `taken` creates no session and
+leaves the attempt `pending`. A failure to create the session after `taken` was
+added leaves the attempt `pending`, and the next `reconcile` resolves it by
 [recovery](#what-it-does-to-each-attempt). The attempt number is the highest
 existing number for that task and stage, plus one.
 
@@ -6084,6 +6159,90 @@ With `--json`, the step's `data` carries:
 | `attempt`    | `{ id, state, session }` with `--apply`: the record's last state and the session id, otherwise `null` |
 
 The step's tier is `llm` when the LLM named the session and `code` otherwise.
+
+### The session recommendation
+
+A stage's session, as it closes, proposes a model and an effort for the session
+that comes next on its task. The session advice weighs that opinion at launch
+and decides. The prompt of every stage from `grill-me` to `wrap-up` asks for it;
+`ready-to-merge` and `test` ask for none, and no prompt asks the person to
+confirm it.
+
+**The file.** Where the session writes its stage summary, it also writes
+`recommendation.json` in the attempt's directory, before
+[persist mode](#persist-mode) runs:
+
+```json
+{
+    "schema": "autonomous.recommendation.v1",
+    "stage": "code-review",
+    "model": "opus",
+    "effort": "medium",
+    "reason": "<one to three sentences>"
+}
+```
+
+- `stage` is the stage of the session that comes next: the attempt's own stage,
+  the stage its transition leads to or, for a `proposal` attempt, `grill-me`.
+  Any other stage is refused.
+- `model` and `effort` are those the session advice accepts, in any combination.
+  Neither the session's own pair nor the stage's usual one is a reference.
+- `reason` says what the session learnt that the task's text and the size of its
+  change do not show. It is shown on the task, so the stage summary's rules on
+  what a public text may hold apply to it. It is read as one line without
+  control characters, cut to 600 characters.
+
+A missing or unknown key, another schema, an empty reason or text that is not
+JSON makes the file invalid. Persist mode then writes nothing and names every
+fault. The prompt has the agent correct the file and run persist mode again and,
+if it is refused a second time, delete it and run persist mode once more. Such a
+refusal is not a blocker, and does not count as the failed run of a proposal's
+return. Once persist mode has posted the stage summary, even in a run that then
+failed, the agent leaves the file as it is, and adds none if it left none, also
+when it ends blocked.
+
+**The lookup.** `launch` reads a recommendation only when it asks the judgement,
+so none when the stage is pinned, the advice is off, the session is `codex` or
+the stage is `test`. It walks the task's attempts from the last launched to the
+first, whatever their state, and takes the first recommendation that names the
+stage being launched and belongs to an attempt with a persistence receipt. An
+attempt cut short before persist mode saved it does not count. A recommendation
+made for another stage is never used.
+
+A file that could be for the stage and is invalid or unreadable ends the lookup
+with none, rather than let an older one pass for the newest. So does a receipt
+that cannot be read, beside a recommendation for the stage. The fault is kept
+among the input errors in `advice.json`. No recommendation stops a launch. The
+read has its own 15 s limit, beside that of the other inputs.
+
+**The judgement.** The recommendation joins the untrusted data as `leftBy` (the
+stage of the session that left it), `model`, `effort` and `reason`. The
+instructions call it an opinion that the judgement may follow, take part of or
+overrule. Without one, the prompt says nothing of a recommendation.
+
+**What is kept and shown.** An attempt launched with a recommendation keeps it
+in `received-recommendation.json`:
+
+```json
+{
+    "schema": "autonomous.received-recommendation.v1",
+    "from": "linear:DOT-121:implement:1",
+    "model": "haiku",
+    "effort": "low",
+    "reason": "<reason>"
+}
+```
+
+`advice.json` holds what the judgement chose. The launch report shows the
+recommendation in a `recommended` field, right above `session`:
+
+```text
+--model haiku --effort low (linear:DOT-121:implement:1: <reason>)
+```
+
+It is shown for a `fallback` too. The JSON report carries `recommendation`
+(`from`, `model`, `effort`, `reason`), which is `null` when there was none or
+nothing was read.
 
 ### The supplied task
 
@@ -6196,6 +6355,37 @@ removed by hand.
 [ADR 0002](docs/adr/0002-remove-taken-on-finalisation.md) records why the
 runner removes it.
 
+### The `by-autonomous` label
+
+The last step of a launch, after the session has started, adds `by-autonomous`
+to the task and reads it back, waiting out the tracker's lag (see
+[Read-backs and tracker lag](#read-backs-and-tracker-lag)). It does so at every
+stage, for a selected and a supplied task alike. When the task, as the launch
+read it, already carries the label, the launch writes nothing. A dry run adds
+nothing.
+
+A failure to add the label, or a read-back that does not show it, does not fail
+the launch. The step is `advance`, the attempt stays `started`, and the step's
+second reason, in the text report and with `--json`, is:
+
+```text
+warning: by-autonomous: <error>
+```
+
+When the label is missing where the task needs it, the reason goes on with
+`; run /autonomous:run --bootstrap-labels to create it`. That place is the
+task's repository on GitHub, and the workspace or any team on Linear: with the
+label only in a team that is not the task's, the warning has no such hint and the
+bootstrap creates nothing (see [The label contract](#the-label-contract)). Beads
+never gets this hint. If the tracker's labels cannot be read either, the warning
+gives the error of the write alone. The task's next launch tries again.
+
+The loop's [notices](#notices) do not show the warning. The iteration's full
+report in `loop.log` does (see [Files](#files)).
+
+A launch cut short and finished by `reconcile` does not mark the task:
+`reconcile` never adds `by-autonomous`. The task's next launch adds it.
+
 ## The grill-me stage
 
 The grill-me stage 🔥 refines one task with the human. A managed `claude`
@@ -6258,9 +6448,13 @@ or reorder a step:
    [Documentation commits](#documentation-commits)).
 3. Write `definition.md` and `stage-summary.md` in the attempt's directory, and
    create the subtasks of a confirmed split.
+   Beside `stage-summary.md`, write the
+   [session recommendation](#the-session-recommendation) for the `proposal`
+   session, before persist mode runs.
 4. Run `/autonomous:run --apply --persist <attempt-id>`, which is
    [persist mode](#persist-mode). If it exits non-zero, tell the human what it
-   reported and do not run the transition.
+   reported and do not run the transition. A refused recommendation is settled
+   first.
 5. Show the human the task's URL, or its id when the task has no URL.
 6. Run `/autonomous:run --apply --transition <source>:<task>`, which is
    [transition mode](#transition-mode): it asks the human for the task's
@@ -6611,7 +6805,13 @@ one step fewer and the numbering that follows is shifted by one.
    naming the OpenSpec change and its files.
 7. Write the result marker, only once the entry is published.
 
-A failed push, pull-request mode or persist mode goes to the human for an `HITL`
+Beside `stage-summary.md`, before persist mode, the agent writes its
+[session recommendation](#the-session-recommendation) for the
+`implement` session that follows the closing, for `grill-me` when it returns the
+task, or, for `AFK`, for a new `proposal` attempt when it ends blocked.
+
+A failed push, pull-request mode or persist mode (a refused recommendation
+aside) goes to the human for an `HITL`
 task, who decides whether the stage continues; for an `AFK` task it is a
 blocker (see [A blocked AFK agent](#a-blocked-afk-agent)), and no transition
 runs. When the transition is not applied, the agent publishes no entry, writes
@@ -6660,7 +6860,8 @@ prompt tells the agent, in this order:
 
 The task then carries `grill-me` and its autonomy label and no `proposal`, and
 its grill opens with the stage summary. If persist mode or return mode exits
-non-zero, the agent runs it once more; if it fails again, it ends without a
+non-zero, a refused recommendation aside, the agent runs it once more; if it
+fails again, it ends without a
 result marker and runs no other mode, and tells the human for an `HITL` task.
 Reconcile then retains the attempt, so the task is a stuck task until a person
 finishes persist mode and then reruns return mode, or discards the attempt.
@@ -6964,7 +7165,12 @@ pull-request mode: the pull request already exists.
    subject.
 6. Write the result marker, only once the entry is published.
 
-A failed persist mode or push is a blocker for an `AFK` task and goes to the
+Beside `stage-summary.md`, before persist mode, the orchestrator writes its
+[session recommendation](#the-session-recommendation) for the
+`verify` session that follows the closing or, for `AFK`, for a new `implement`
+attempt when it ends blocked.
+
+A failed persist mode (a refused recommendation aside) or push is a blocker for an `AFK` task and goes to the
 human for an `HITL` task; no transition runs. When an `HITL` transition is not
 applied, or the human answers `Later`, the orchestrator publishes no entry,
 writes no result marker and leaves the session open, so the human can come back
@@ -7266,7 +7472,7 @@ The persist comment's first line is
 `autonomous · verify · <attempt-id> · stage summary saved`, and a comment with
 that line is never posted twice. It changes no description.
 
-A failed persist mode or push is a blocker for an `AFK` task and goes to the
+A failed persist mode (a refused recommendation aside) or push is a blocker for an `AFK` task and goes to the
 human for an `HITL` task; no transition runs. When an `HITL` transition is not
 applied, or the human answers `Later`, the orchestrator publishes no entry,
 writes no result marker and leaves the session open. The task keeps `verify`.
@@ -7284,6 +7490,11 @@ leave the pull request a draft. It forbids absolute paths and other details of
 the machine in the commits, the change's artifacts, the stage summary, the
 logbook entry and any follow-up task, for every source, because the repository
 and its pull request may be public (see [Public content](#public-content)).
+
+Beside `stage-summary.md`, before persist mode, the orchestrator writes its
+[session recommendation](#the-session-recommendation) for the
+`code-review` session that follows the closing or, for `AFK`, for a new `verify`
+attempt when it ends blocked.
 
 ### Leaving verify
 
@@ -7632,6 +7843,11 @@ leave the pull request a draft. It forbids absolute paths and other details of
 the machine in the commits, `findings.json`, the stage summary, the logbook entry
 and any follow-up task, for every source, because the repository and its pull
 request may be public (see [Public content](#public-content)).
+
+Beside `stage-summary.md`, before persist mode, the orchestrator writes its
+[session recommendation](#the-session-recommendation) for the
+`qa` session that follows the closing or, for `AFK`, for a new `code-review`
+attempt when it ends blocked.
 
 ### Leaving code-review
 
@@ -8041,6 +8257,11 @@ or after the marker. When an `HITL` human answers `Later`, the orchestrator
 publishes no entry, writes no result marker and leaves the session open. The task
 keeps `qa`.
 
+Beside `stage-summary.md`, before persist mode, the orchestrator writes its
+[session recommendation](#the-session-recommendation) for the
+`external-review` session that follows the closing or, for `AFK`, for a new `qa`
+attempt when it ends blocked.
+
 ### A blocked AFK QA
 
 When an `AFK` orchestrator cannot finish the QA, because a fix is rejected twice,
@@ -8384,6 +8605,11 @@ commits it pushed, each bot's state (a bot that was not reviewing is named with
 its reason) and the threads by outcome, each with its link. The stage summary
 holds the same with every finding's reason, the pull request's URL and the
 change.
+
+Whenever it writes `stage-summary.md`, the orchestrator writes its
+[session recommendation](#the-session-recommendation) beside it,
+before persist mode: for `external-review` after a round that acted
+or a blocked one, and for `wrap-up` after the quiet round.
 
 ### The round limit
 
@@ -8794,6 +9020,11 @@ or why it was skipped, and whether the change is archived (with its unchecked
 tasks when it is not). The stage summary holds the same with every finding's
 reason.
 
+Whenever it writes `stage-summary.md`, the agent writes its
+[session recommendation](#the-session-recommendation) beside it,
+before persist mode: for `wrap-up` after a round that acted
+or a blocked one, and for `ready-to-merge` after the quiet round.
+
 ### The wrap-up round limit
 
 When as many wrap-up rounds have pushed fixes as `review.external.rounds` and the
@@ -9128,6 +9359,16 @@ nothing. An advice file names the time of its record's first state, so one
 left beside a record the previous version wrote is not read as that record's
 after rolling forward.
 
+### Upgrading to the session recommendation
+
+The [session recommendation](#the-session-recommendation) adds two files to an
+attempt's directory, `recommendation.json` and `received-recommendation.json`,
+and no key or value to the files an earlier version reads. An earlier version
+ignores both and reads every attempt. There is nothing to migrate and no new configuration key. A session
+already open when the plugin is updated keeps its old prompt, and persist mode
+reports that it left none. To roll back, revert the release; the sections
+already posted in comments stay as plain text.
+
 ### Upgrading to the no-loop label
 
 The label ships as a minor release, with no update hold: nothing changes until
@@ -9162,6 +9403,28 @@ A configuration that declares aliases for `bug` is rejected. So is one that
 lists `bug` as an alias value of another label, which loaded before this
 release; remove it. On Beads, `bug` stops counting as a signal of the
 repository once it is a contract label.
+
+### Upgrading to the by-autonomous label
+
+The release is a minor one. `by-autonomous` is a new label of the contract. In
+this order:
+
+1. Install the release.
+2. Run `/autonomous:run --bootstrap-labels`. It creates `by-autonomous` with the
+   colour `#7c3aed` on Linear, at workspace level unless a team already has a
+   label of that name (see [The label contract](#the-label-contract)), and on
+   each configured GitHub repository that lacks it. Beads needs no bootstrap.
+
+Until the label exists where the task can take it, each launch on Linear and
+GitHub of a task without it warns, and still succeeds (see
+[The `by-autonomous` label](#the-by-autonomous-label)).
+
+A configuration that declares aliases for `by-autonomous` is rejected. So is one
+that lists `by-autonomous` as an alias value of another label, which loaded
+before this release. In that case, before step 2 and before the first launch,
+rename the old `by-autonomous` label in the tracker and put its new name in the
+alias. On Beads, which has no label rename, add the new name to each task that
+carries it and remove `by-autonomous`.
 
 ## The adversarial review
 
@@ -9899,6 +10162,7 @@ Each read-back says what shows the write:
 | ------------------------------------------------ | ------------------------------------------- |
 | The transition, after its additions and removals | The task's labels equal the expected set    |
 | `taken`, added or removed                        | The labels do not contradict the write      |
+| `by-autonomous`, added by the launch             | The label is present                        |
 | Label triage's writes, in the step and answers   | Every expected label is present             |
 | Persist mode's description                       | Its text equals the text written            |
 | Persist mode's comment                           | The first line of one comment is the header |

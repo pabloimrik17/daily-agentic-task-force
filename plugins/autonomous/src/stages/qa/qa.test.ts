@@ -36,7 +36,10 @@ import {
     inOrder,
     installHandoff,
     loggingReaders,
+    PERSIST_FAILED,
     promptSection as section,
+    recommendationCases,
+    recommendationStep,
     repositoryAdding,
     selectedLaunch,
     startedAttempt,
@@ -1391,5 +1394,35 @@ describe("QA completion", () => {
         expect(readdirSync(dir)).toEqual([]);
         expect(await readMarker(resultPath(dir), ATTEMPT)).toMatchObject({ ok: false });
         expect("roundEnded" in qaStage).toBe(false);
+    });
+});
+
+describe("The session recommendation of the qa prompt", () => {
+    const NEXT = "`external-review`, for the next stage, when you close this one.";
+    const RETRY =
+        '`qa`, for a new attempt of this stage, when you follow the section "If you are blocked".';
+
+    it.each([
+        ["AFK", [NEXT, RETRY]],
+        ["HITL", [NEXT]],
+    ] as const)(
+        "Recommendation before persist mode: the %s closing writes it for external-review, and settles a refusal before the rule for a failure",
+        (autonomy, cases) => {
+            const text = prompt({ autonomy });
+
+            expect(
+                inOrder(section(text, "Closing"), [
+                    ...recommendationStep("`external-review`", ATTEMPT),
+                    PERSIST_FAILED[autonomy],
+                ]),
+            ).toBe(true);
+            expect(recommendationCases(section(text, "Stage summary"))).toEqual(cases);
+        },
+    );
+
+    it("Blocked session: the AFK blocked path writes it for a new attempt of qa", () => {
+        const blocked = section(prompt({ autonomy: "AFK" }), "If you are blocked");
+
+        expect(inOrder(blocked, recommendationStep("a new attempt of `qa`", ATTEMPT))).toBe(true);
     });
 });
