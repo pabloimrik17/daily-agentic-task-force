@@ -204,17 +204,20 @@ async function copyRequest(
 }
 
 // The line on the host removes the copy when it ends. With no answer nothing says that it did, so
-// the copy is removed again, unless the host cannot be reached.
+// the copy is removed again, unless the host cannot be reached. True when that removal did not
+// succeed.
 async function removeCopy(
     contract: HostContract,
     label: string,
     remote: string,
     result: HostRunResult | CopyResult,
-): Promise<void> {
-    if (result.kind === "timed-out" || result.kind === "error") {
-        const argv = ["sh", "-c", 'rm -f "$HOME/$1"', "sh", remote];
-        await contract.run(label, argv, REMOVE_MS).catch(() => undefined);
+): Promise<boolean> {
+    if (result.kind !== "timed-out" && result.kind !== "error") {
+        return false;
     }
+    const argv = ["sh", "-c", 'rm -f "$HOME/$1"', "sh", remote];
+    const removed = await contract.run(label, argv, REMOVE_MS).catch(() => undefined);
+    return removed?.kind !== "succeeded";
 }
 
 function sending(take: string, located: Locator, word: string): string[] {
@@ -227,7 +230,7 @@ async function sendCopied(
     json: string,
     located: Locator,
     deadline: number,
-): Promise<HostRunResult> {
+): Promise<{ result: HostRunResult; mayRemain: boolean }> {
     // In the home itself, since `rex cp` does not say that it creates a missing folder.
     const remote = `.autonomous-request-${randomUUID()}.json`;
     const copied = await copyRequest(contract, label, json, remote, deadline - Date.now());
@@ -235,8 +238,7 @@ async function sendCopied(
         copied.kind === "succeeded"
             ? await sendBefore(contract, label, sending(COPIED, located, remote), deadline)
             : copied;
-    await removeCopy(contract, label, remote, result);
-    return result;
+    return { result, mayRemain: await removeCopy(contract, label, remote, result) };
 }
 
 async function sendBefore(
@@ -249,6 +251,21 @@ async function sendBefore(
     return left <= 0
         ? { kind: "timed-out", reason: `${label}: no time left for the request` }
         : contract.run(label, argv, left);
+}
+
+// A large request goes as a copy.
+async function send(
+    contract: HostContract,
+    label: string,
+    json: string,
+    located: Locator,
+    deadline: number,
+): Promise<{ result: HostRunResult; mayRemain: boolean }> {
+    if (Buffer.byteLength(json) >= LARGE_BYTES) {
+        return sendCopied(contract, label, json, located, deadline);
+    }
+    const argv = sending(INLINE, located, json);
+    return { result: await sendBefore(contract, label, argv, deadline), mayRemain: false };
 }
 
 async function ask<R extends HostRequest>(
@@ -264,16 +281,17 @@ async function ask<R extends HostRequest>(
         return failed(label, located.error);
     }
     const json = JSON.stringify(request);
-    const result =
-        Buffer.byteLength(json) < LARGE_BYTES
-            ? await sendBefore(contract, label, sending(INLINE, located.value, json), deadline)
-            : await sendCopied(contract, label, json, located.value, deadline);
+    const { result, mayRemain } = await send(contract, label, json, located.value, deadline);
     if (result.kind === "succeeded") {
         return readAnswer(label, result.stdout, request);
     }
-    return result.kind === "failed"
-        ? runnerFailed(label, result, located.value)
-        : noAnswer(label, result, limitMs);
+    if (result.kind === "failed") {
+        return runnerFailed(label, result, located.value);
+    }
+    const none = noAnswer(label, result, limitMs);
+    return mayRemain
+        ? { ...none, reason: `${none.reason}; its copy of the request may remain there` }
+        : none;
 }
 
 // One contract call for the request, besides the copy of a large one. It never rejects.

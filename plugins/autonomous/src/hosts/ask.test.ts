@@ -431,6 +431,21 @@ describe("A large request", () => {
             ["sh", "-c", 'rm -f "$HOME/$1"', "sh", copies[0]?.remote],
         ]);
     });
+
+    it.each<[string, Run]>([
+        ["fails", () => ({ kind: "unreachable", reason: "studio could not be reached" })],
+        ["rejects", () => Promise.reject(new Error("the session is gone"))],
+    ])("says that its copy may remain when the removal %s", async (_, removal) => {
+        let runs = 0;
+        const { contract } = fakeContract((call) =>
+            ++runs === 1 ? { kind: "timed-out", reason: "late" } : removal(call),
+        );
+
+        const reply = await askHost(asker(contract), "studio", LARGE);
+
+        expect(reply.kind).toBe("unreachable");
+        expect(JSON.stringify(reply)).toMatch(/no answer within 330 s.+\bcopy\b/);
+    });
 });
 
 // The lines themselves, in the `sh` of this machine, with a home and a `claude` made for the test.
