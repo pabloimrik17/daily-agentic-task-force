@@ -72,7 +72,7 @@ An iteration whose outcome is `advance`, `wait` or `not-evaluable` SHALL NOT sto
 
 #### Scenario: Run lock held by a manual run
 
-- **WHEN** an iteration starts while a manual run holds the run lock
+- **WHEN** an iteration starts while a manual run holds the run lock, and the run still holds it when the iteration's wait runs out
 - **THEN** the iteration is `not-evaluable` and the loop continues
 
 #### Scenario: Stopped by the person
@@ -101,7 +101,7 @@ A loop SHALL hold a loop lock in the state directory from its start to its end. 
 
 ### Requirement: Iteration log
 
-The loop SHALL append the report of every iteration to a log in the state directory, with the iteration's start time, in the form `--json` selects. The log SHALL be the only place where a full iteration report is written. The log SHALL also hold the start line and the step start and end lines that the requirement "Step log lines" describes.
+The loop SHALL append the report of every iteration, unless a stop ended its wait for the run lock, to a log in the state directory, with the iteration's start time, in the form `--json` selects. The log SHALL be the only place where a full iteration report is written. The log SHALL also hold the start line and the step start and end lines that the requirement "Step log lines" describes.
 
 #### Scenario: Iteration recorded
 
@@ -142,12 +142,12 @@ When `--notices <n>` finds no live loop, it SHALL first wait up to 10 seconds fo
 
 #### Scenario: Quiet day
 
-- **WHEN** the loop runs for a day with no hosts listed and no iteration launches, finalises, retains, marks or tells anything
+- **WHEN** the loop runs for a day with no hosts listed, no iteration waits a minute for the run lock and no iteration launches, finalises, retains, marks or tells anything
 - **THEN** the agent that started it receives the start line, the step lines of the first iteration, one summary line per iteration and nothing else
 
 #### Scenario: Quiet day with hosts
 
-- **WHEN** the loop runs for a day with hosts listed and no iteration launches, finalises, retains, marks or tells anything
+- **WHEN** the loop runs for a day with hosts listed, no iteration waits a minute for the run lock and no iteration launches, finalises, retains, marks or tells anything
 - **THEN** the agent that started it receives the start line, the inventory's lines that follow it, the step lines of the first iteration, one summary line per iteration, the inventory's lines after each update check and nothing else
 
 #### Scenario: Notice relayed
@@ -425,7 +425,7 @@ When an iteration's selection is `not-evaluable` and names a task whose prerequi
 
 ### Requirement: Iteration summary line
 
-Every iteration SHALL record exactly one summary line, whatever its outcome, in the form `<time> <symbol> <what happened> · next <time>`. What happened SHALL be the launch, naming the stage and the task; or that slots are full, as the requirement "Full slots in the summary line" says; or that nothing was launched, naming the step that waited and its first reason; or that the iteration was not evaluable, naming the step and its first reason. The loop SHALL record nothing between iterations.
+Every iteration SHALL record exactly one summary line, whatever its outcome, unless a stop ended its wait for the run lock, in the form `<time> <symbol> <what happened> · next <time>`. What happened SHALL be the launch, naming the stage and the task; or that slots are full, as the requirement "Full slots in the summary line" says; or that nothing was launched, naming the step that waited and its first reason; or that the iteration was not evaluable, naming the step and its first reason. The loop SHALL record nothing between iterations.
 
 #### Scenario: Launch
 
@@ -439,7 +439,7 @@ Every iteration SHALL record exactly one summary line, whatever its outcome, in 
 
 #### Scenario: Not evaluable
 
-- **WHEN** an iteration finds the run lock held by another process
+- **WHEN** an iteration finds the run lock still held by another process once its wait has run out
 - **THEN** its summary line carries `✖ not evaluable:` and the reason
 
 #### Scenario: Between iterations
@@ -1107,8 +1107,8 @@ In the first iteration of the loop's process, the loop SHALL record a step line 
 
 #### Scenario: First iteration finds the run lock held
 
-- **WHEN** the first iteration of a loop finds the run lock held by another process, so no step runs
-- **THEN** its notices hold the start line and its summary line, and the second iteration records no step line
+- **WHEN** the first iteration of a loop finds the run lock held by another process until its wait runs out, so no step runs
+- **THEN** its notices hold the start line, its waiting line and its summary line and no step line, and the second iteration records no step line
 
 ### Requirement: Facts on the step lines
 
@@ -1203,3 +1203,46 @@ When the iteration's selection excluded tasks as scope not accepted on this mach
 
 - **WHEN** an iteration's selection excluded no task for its scope and set none aside as lower scope tier
 - **THEN** the summary line carries neither count
+
+### Requirement: The waiting line
+
+When an iteration of the loop has waited one minute for the run lock, the loop SHALL record one line `<time> ⋯ busy: run lock held by <holder> since <time> · waiting until <time>`, in its own write. The holder SHALL be the one at that moment, the first time when the line is recorded, the second when that holder took the lock, and the third when the wait runs out. An iteration SHALL record at most one waiting line, and a shorter wait SHALL record none.
+
+#### Scenario: Wait of over one minute
+
+- **WHEN** an iteration of the task loop of `linear:DOT-120` starts to wait at 16:06 for the lock that the loop took at 16:05, and gets it at 16:10
+- **THEN** its notices gain `16:07 ⋯ busy: run lock held by the loop since 16:05 · waiting until 16:11` at 16:07, no other line about the wait, and then the lines of the iteration
+
+#### Scenario: Short wait
+
+- **WHEN** an iteration gets the run lock after 40 seconds
+- **THEN** its notices gain no line about the wait
+
+#### Scenario: Holder changes
+
+- **WHEN** the lock passes from the loop to the task loop of `linear:DOT-98` after an iteration's waiting line was recorded, and the iteration goes on waiting
+- **THEN** no second waiting line is recorded
+
+#### Scenario: Holder without a name
+
+- **WHEN** the lock names no holder, only the process id 1234
+- **THEN** the waiting line says `held by another run (pid 1234)`
+
+#### Scenario: Waiting line in the log
+
+- **WHEN** an iteration records a waiting line
+- **THEN** the loop's log gains the same facts with the time in UTC, as one JSON object with `--json`
+
+### Requirement: A stop during the wait for the run lock
+
+A stop request SHALL end an iteration's wait for the run lock at once. The loop SHALL then run no step, record its stop line and no summary line for that iteration, release its loop lock and exit with code 0. This SHALL hold for a task loop too.
+
+#### Scenario: Stopped while waiting
+
+- **WHEN** `--stop-loop` is invoked while the loop has waited two minutes for the run lock
+- **THEN** the loop's last notice is its stop line, no summary line follows the waiting line, and the command prints `loop stopped`
+
+#### Scenario: Stopped after the lock is taken
+
+- **WHEN** the stop request arrives just after the waiting iteration got the run lock
+- **THEN** the iteration ends as usual before the loop stops
