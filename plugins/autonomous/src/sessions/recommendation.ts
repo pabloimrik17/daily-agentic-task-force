@@ -27,6 +27,9 @@ const KEYS = ["schema", "stage", "model", "effort", "reason"];
 // In UTF-16 units. JSON escapes one as up to six characters, and a fault has to stay short.
 const QUOTE_MAX = 60;
 
+// A reason made of these alone shows nothing, though it is not an empty string.
+const UNSEEN = /^[\p{White_Space}\p{Default_Ignorable_Code_Point}]*$/u;
+
 // The stages an attempt of `stage` may recommend for: its own, the one its transition leads to and,
 // for a proposal that returns its task, `grill-me`.
 export function recommendableStages(stage: StageId): StageId[] {
@@ -102,7 +105,7 @@ export function parseRecommendation(text: string, attemptStage: StageId): Parsed
         typeof root.reason === "string"
             ? normaliseReason(root.reason, RECOMMENDATION_REASON_MAX)
             : "";
-    if (reason === "") {
+    if (UNSEEN.test(reason)) {
         faults.push(fault(root, "reason", "a non-empty string"));
     }
     if (faults.length > 0 || stage === null || model === null || effort === null) {
