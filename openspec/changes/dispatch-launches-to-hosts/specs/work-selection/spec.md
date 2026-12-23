@@ -36,6 +36,30 @@ A task for which repository inference does not find exactly one repository SHALL
 - **WHEN** the workspace root cannot be listed
 - **THEN** the step is `not-evaluable` with that error
 
+### Requirement: A task whose repository fails a stage's repository prerequisites is excluded
+
+A task whose inferred repository fails a repository prerequisite of the task's next stage SHALL be excluded as **repository prerequisites**, after repository and before no free slot, with the prerequisite's reason. The check SHALL be made once per stage and repository in a run. A repository prerequisite that cannot be read SHALL make the step `not-evaluable` with the read error, and SHALL exclude no task. In an iteration with hosts listed, a task that dispatch will send to another host SHALL NOT be checked on the loop's machine: that host checks its repository when it is asked to launch.
+
+#### Scenario: Repository without an OpenSpec root
+
+- **WHEN** two tasks in `proposal` belong to a repository that has no OpenSpec root
+- **THEN** both are excluded as repository prerequisites with the reason naming the repository, and the repository is checked once
+
+#### Scenario: Grill in the same repository
+
+- **WHEN** a task in `grill-me` belongs to a repository that has no OpenSpec root
+- **THEN** it is not excluded as repository prerequisites
+
+#### Scenario: OpenSpec root cannot be read
+
+- **WHEN** the OpenSpec root of a task's repository cannot be read for a reason other than its absence
+- **THEN** the step is `not-evaluable` with the read error and the task is not excluded
+
+#### Scenario: Task that goes to another host
+
+- **WHEN** a task in `proposal` with no host belongs to a repository that has no OpenSpec root on the loop's machine, and dispatch will send the task to `studio`
+- **THEN** it is not excluded as repository prerequisites, no repository is checked for it on the loop's machine, and `studio` checks its own copy of the repository before it launches anything
+
 ### Requirement: The chosen task's prerequisites are checked
 
 After a choice, the step SHALL check the prerequisites of the chosen task's stage, as `launch` does, unless dispatch will send the task to another host: that host then checks them when it is asked to launch. When they fail, the task SHALL be excluded as **prerequisites** with the prerequisite's reason, and the step SHALL choose again among the remaining candidates, applying the most-advanced-stage rule again. The step SHALL check at most 4 chosen tasks in a run. A prerequisite that cannot be read SHALL make the step `not-evaluable`.
