@@ -269,6 +269,38 @@ describe("Checks, requests for changes and conflicts in the report of a wrap-up"
         ]);
         expect(result.personRequests).toEqual([]);
     });
+
+    it("Commenting bot's review body: Pullfrog's body on the head commit is quoted, and the report stays quiet", () => {
+        const result = report({
+            reviews: [review("pullfrog[bot]", "### P1 The retry is unbounded")],
+        });
+
+        expect(result.bodies).toEqual([
+            {
+                reporter: "pullfrog",
+                author: "pullfrog[bot]",
+                state: "COMMENTED",
+                url: "https://example.test/pull/7#review-r1",
+                body: "### P1 The retry is unbounded",
+            },
+        ]);
+        expect(result.findings).toEqual([]);
+        expect(result.quiet).toBe(true);
+    });
+
+    it("Bodies left out: an earlier commit's, an empty one, a person's and one already listed as a request for changes", () => {
+        const result = report({
+            reviews: [
+                review("pullfrog[bot]", "Old.", { commit: "0ld" }),
+                review("greptile-apps[bot]", " "),
+                review("octocat", "Nice.", { association: "OWNER" }),
+                review("coderabbitai[bot]", "Changes.", { state: "CHANGES_REQUESTED" }),
+            ],
+        });
+
+        expect(result.bodies).toEqual([]);
+        expect(result.botRequests).toHaveLength(1);
+    });
 });
 
 describe("A person's request for changes in the report of a wrap-up", () => {

@@ -344,6 +344,20 @@ The report of a wrap-up round SHALL also hold: one finding of the reviewer `ci` 
 - **WHEN** CodeRabbit's review on the head commit is `CHANGES_REQUESTED`
 - **THEN** the report lists it with CodeRabbit's body as quoted material
 
+### Requirement: Other review bodies in the report of a wrap-up
+
+The report of a wrap-up round SHALL quote, as material, the body of each review a review bot left on the head commit in a state other than `CHANGES_REQUESTED`, with its state, author and URL. Code SHALL build no finding from a body, and a body alone SHALL NOT keep the report from being quiet. The prompt SHALL tell the agent to triage a finding it takes from a body as any other.
+
+#### Scenario: Commenting bot's review body
+
+- **WHEN** nothing is open and Pullfrog's review on the head commit is `COMMENTED`, with a `P1` heading in its body
+- **THEN** the report quotes the body under Pullfrog's name and is quiet, and the prompt tells the agent to triage the finding
+
+#### Scenario: Body of an earlier commit
+
+- **WHEN** a review bot's `COMMENTED` review was left on a commit that is no longer the head
+- **THEN** the report does not quote its body
+
 ### Requirement: A person's request for changes in the report of a wrap-up
 
 The report of a wrap-up round SHALL list each trusted person's standing request for changes, review bots aside, with its body as quoted material. Such a request SHALL stand until that person approves in a later review, or someone dismisses it. A later review of theirs that only comments, or requests changes again, leaves it standing. It is not a finding: the round answers that person's threads as any other. Reading the reviews SHALL read each reviewer's association with the repository.

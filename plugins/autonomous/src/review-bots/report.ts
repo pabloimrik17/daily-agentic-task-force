@@ -226,7 +226,7 @@ export function failedCheck({ name, title, summary, url }: CheckRun): CheckFindi
     return { reporter: "ci", severity: "CRITICAL", name, title, summary, url };
 }
 
-function bodiesOf(input: ReportInput): ReviewBody[] {
+export function bodiesOf(input: ReportInput): ReviewBody[] {
     return input.reviews.flatMap(({ author, state, url, body, commit }) => {
         const bot = botOf(author, input.bots);
         return bot === null || commit !== input.head || body.trim() === ""

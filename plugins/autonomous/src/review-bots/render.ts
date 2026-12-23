@@ -67,7 +67,7 @@ function passedOnLines({
     return [head, "", ...quote(statement), ""];
 }
 
-function bodyLines({ reporter, author, state, url, body }: ReviewBody): string[] {
+export function bodyLines({ reporter, author, state, url, body }: ReviewBody): string[] {
     return [`- \`${reporter}\` (\`${author}\`), ${state}, ${url}:`, "", ...quote(body), ""];
 }
 

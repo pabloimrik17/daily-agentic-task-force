@@ -7,7 +7,7 @@ import type {
     ReviewBody,
     ThreadLink,
 } from "../../review-bots/report.ts";
-import { MATERIAL_NOTICE } from "../../review-bots/render.ts";
+import { bodyLines, MATERIAL_NOTICE } from "../../review-bots/render.ts";
 import type { PersonRequest, WrapUpReport } from "../../review-bots/wrap-up-report.ts";
 
 type Finding = WrapUpReport["findings"][number];
@@ -131,6 +131,7 @@ export function wrapUpReportLines(report: WrapUpReport): string[] {
         ...part("Decisions a person made in a decision thread", report.decisions, decisionLines),
         ...part("Decision threads still waiting for a reply", report.waiting, waitingLine),
         ...part("Review bots' requests for changes", report.botRequests, botRequestLines),
+        ...part("Review bots' other review bodies on the head commit", report.bodies, bodyLines),
         ...part(
             "Persons' standing requests for changes",
             report.personRequests,

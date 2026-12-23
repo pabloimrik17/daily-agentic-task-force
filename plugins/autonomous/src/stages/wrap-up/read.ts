@@ -3,7 +3,6 @@
 
 import type { BotStatus } from "../../review-bots/classify.ts";
 import { readWrapUp } from "../../review-bots/read.ts";
-import type { ReviewBot } from "../../review-bots/types.ts";
 import type { WrapUpReport } from "../../review-bots/wrap-up-report.ts";
 import { settledRound } from "../external-review/read.ts";
 import { type BranchChange, readBranchChange } from "../openspec-change.ts";
@@ -20,7 +19,6 @@ const STAGE = "wrap-up";
 export interface WrapUpContext {
     head: string; // the head commit's id
     bots: BotStatus[];
-    logins: Pick<ReviewBot, "id" | "login">[]; // of the configured review bots
     report: WrapUpReport;
     change: BranchChange;
     qa: QaTested | null; // null when the pull request holds no QA comment
@@ -75,8 +73,7 @@ export const wrapUpCheck: Check = async (env, read) => {
     }
     const { head, bots, report } = round;
     const rounds = { pushed: report.fixedRounds, limit: config.rounds };
-    const logins = config.bots.map(({ id, login }) => ({ id, login }));
-    const value: WrapUpContext = { head, bots, logins, report, ...plan.value, rounds };
+    const value: WrapUpContext = { head, bots, report, ...plan.value, rounds };
     return { ok: true, value: { [WRAP_UP_KEY]: JSON.stringify(value) } };
 };
 

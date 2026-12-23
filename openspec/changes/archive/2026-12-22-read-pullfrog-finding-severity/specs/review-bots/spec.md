@@ -47,3 +47,19 @@ A Pullfrog comment's mark SHALL be read from its first line: `alt="P<n>"` anywhe
 
 - **WHEN** the run builds the prompt of an external review or a wrap-up
 - **THEN** the prompt says that Pullfrog marks its findings `P0`, `P1` or `P2`, that `P0` and `P1` are `CRITICAL` and that `P2` is `WARNING`
+
+## ADDED Requirements
+
+### Requirement: Other review bodies in the report of a wrap-up
+
+The report of a wrap-up round SHALL quote, as material, the body of each review a review bot left on the head commit in a state other than `CHANGES_REQUESTED`, with its state, author and URL. Code SHALL build no finding from a body, and a body alone SHALL NOT keep the report from being quiet. The prompt SHALL tell the agent to triage a finding it takes from a body as any other.
+
+#### Scenario: Commenting bot's review body
+
+- **WHEN** nothing is open and Pullfrog's review on the head commit is `COMMENTED`, with a `P1` heading in its body
+- **THEN** the report quotes the body under Pullfrog's name and is quiet, and the prompt tells the agent to triage the finding
+
+#### Scenario: Body of an earlier commit
+
+- **WHEN** a review bot's `COMMENTED` review was left on a commit that is no longer the head
+- **THEN** the report does not quote its body

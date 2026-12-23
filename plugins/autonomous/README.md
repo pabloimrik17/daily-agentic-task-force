@@ -8343,10 +8343,11 @@ the external review's (see [The reported findings](#the-reported-findings)):
 - **Failed checks.** One finding of the reviewer `ci` per failed check of the
   head commit.
 - **Requests for changes.** Each review bot's review in the state
-  `CHANGES_REQUESTED`, with its body quoted as material. The report holds no
-  other body of a bot's review: the prompt tells the session to read those left
-  on the head commit by the configured bot logins (a trailing `[bot]` ignored),
-  and by no other author, as material too.
+  `CHANGES_REQUESTED`, with its body quoted as material.
+- **Other review bodies.** The body of each other review a review bot left on the
+  head commit, quoted as material too: Pullfrog only comments, so a finding can
+  sit in its body alone. A body is no finding by itself and does not keep the
+  report from being quiet; the session triages what it takes from one.
 - **The merge state.** Whether the pull request conflicts with the default branch
   or is behind it.
 - **Decision threads.** Each with the person's latest reply as its decision, or

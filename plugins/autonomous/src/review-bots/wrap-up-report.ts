@@ -18,6 +18,7 @@ import {
 } from "./decisions.ts";
 import { bareLogin, botOf, type RoundStage, roundReply } from "./identify.ts";
 import {
+    bodiesOf,
     type CheckFinding,
     failedCheck,
     fixedRounds,
@@ -78,6 +79,7 @@ export interface WrapUpReport {
     findings: WrapUpFinding[];
     failedChecks: CheckFinding[];
     botRequests: ReviewBody[];
+    bodies: ReviewBody[]; // of the review bots' other reviews on the head commit
     personRequests: PersonRequest[];
     conflict: string | null; // the merge state when it conflicts with the base or is behind it
     leftOut: ThreadLink[]; // the open threads untrusted authors started, never quoted
@@ -382,6 +384,7 @@ export function buildWrapUpReport(input: WrapUpInput): WrapUpReport {
         findings: sorted.findings,
         failedChecks,
         botRequests: botRequests(input),
+        bodies: bodiesOf(input).filter(({ state }) => state !== "CHANGES_REQUESTED"),
         personRequests: persons,
         conflict,
         leftOut: sorted.leftOut,

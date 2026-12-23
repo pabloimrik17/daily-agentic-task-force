@@ -85,6 +85,7 @@ const QUIET_REPORT: WrapUpReport = {
     findings: [],
     failedChecks: [],
     botRequests: [],
+    bodies: [],
     personRequests: [],
     conflict: null,
     leftOut: [],
@@ -150,7 +151,6 @@ interface PromptOptions {
     change?: Partial<WrapUpContext["change"]>;
     qa?: QaTested | null;
     pushed?: number;
-    logins?: WrapUpContext["logins"];
 }
 
 function record(id: AttemptId, attempt: number): AttemptRecord {
@@ -169,7 +169,6 @@ function promptInput(options: PromptOptions = {}): StagePromptInput {
     const read: WrapUpContext = {
         head: "0ddba11",
         bots: REPORTED,
-        logins: options.logins ?? REPORTED.map(({ bot }) => ({ id: bot, login: `${bot}[bot]` })),
         report: { ...QUIET_REPORT, ...OPEN, ...options.report },
         change: { ...ACTIVE, ...options.change },
         qa: options.qa === undefined ? QA_TESTED : options.qa,
@@ -303,53 +302,6 @@ describe("What the prerequisites read reaches the prompt", () => {
         expect(report).toContain("1 open thread(s) left out because their author is not trusted");
         expect(report).toContain(`- \`${id}\`; ${link}`);
     });
-
-    it("Configured bot whose login differs from its id: the prompt shows that login", async () => {
-        const root = dirs.make("root");
-        const repo = join(root, "dotfiles");
-        mkdirSync(repo);
-        repositoryAdding({ directory: repo, origin: dirs.make("origin"), branch: BRANCH }, [
-            ...changeFiles(CHANGE),
-        ]);
-        gitSync(["-C", repo, "push", "origin", BRANCH]);
-        const state = dirs.track(tempState());
-        const calls: string[] = [];
-        const base = loggingReaders(calls, PULL_REQUEST, undefined, {
-            checkRuns: { ok: true, value: ALL_PASSED },
-        });
-        const readers = {
-            ...base,
-            pullRequests: {
-                ...base.pullRequests,
-                commentRecords: () => Promise.resolve({ ok: true as const, value: [] }),
-            },
-        };
-        const ctx = selectedLaunch({
-            calls,
-            task: TASK,
-            stage: "wrap-up",
-            autonomy: "AFK",
-            root,
-            state,
-            home: installHandoff(dirs.make("home"), HANDOFF_BODY),
-            worktree: dirs.make("worktree"),
-            readers,
-            specs: [],
-        });
-        const external = ctx.config.ok ? ctx.config.config.review.external : undefined;
-        if (external === undefined) {
-            throw new Error("no review.external");
-        }
-        external.bots = [
-            { id: "quality", login: "audit-review[bot]", check: "main", mention: null },
-        ];
-
-        await launchStep.run({ ...ctx, now: NOW });
-
-        const written = readFileSync(promptPath(attemptDir(state, ATTEMPT)), "utf8");
-        expect(written).toContain("- `quality`: reported");
-        expect(written).toContain("audit-review");
-    });
 });
 
 describe("The wrap-up prompt", () => {
@@ -405,51 +357,35 @@ describe("The wrap-up prompt", () => {
         expect(report).toContain("`P0` and `P1` are `CRITICAL`, and `P2` is `WARNING`");
     });
 
-    it("Finding only in a commenting bot's review body: the round reads the bodies the report leaves out, quiet or not", () => {
-        const open = finding("PRRT_x", ["greptile"], "greptile-apps[bot]", "Broken.");
-        for (const text of [
-            prompt(QUIET),
-            prompt({ report: { findings: [open], quiet: false } }),
-        ]) {
-            const report = section(text, "The report");
-
-            expect(report).toContain("only when that review requests changes");
-            expect(report).toContain(
-                "read the body of every other review a review bot left on the head commit",
-            );
-            expect(report).toContain("even when the report is quiet");
-        }
-    });
-
-    it("Configured review bots: their bodies are read by login, not account type, any login escaped", () => {
-        const select = (logins: string) =>
-            `select(.commit_id == "0ddba11" and (.user.login | strings | rtrimstr("[bot]") | IN(${logins})))`;
-        const logins = [
-            { id: "house", login: "house-reviewer" },
-            { id: "pullfrog", login: "pullfrog[bot]" },
+    it("Finding only in a commenting bot's review body: the prompt quotes the body and has it triaged, quiet or not", () => {
+        const url = `${PULL_REQUEST.url}#pullrequestreview-1`;
+        const bodies = [
+            {
+                reporter: "pullfrog",
+                author: "pullfrog[bot]",
+                state: "COMMENTED",
+                url,
+                body: "### P1 The retry is unbounded",
+            },
         ];
-        const hostile = [{ id: "odd", login: String.raw`a'b"c\(d)[bot]` }];
+        for (const quiet of [true, false]) {
+            const report = section(
+                prompt({ ...QUIET, report: { ...QUIET.report, quiet, bodies } }),
+                "The report",
+            );
 
-        const report = section(prompt({ logins }), "The report");
-        expect(report).toContain(select(`"house-reviewer","pullfrog"`));
-        expect(report).toContain("`house-reviewer` (`house`), `pullfrog[bot]` (`pullfrog`)");
-        expect(report).not.toContain(".user.type");
-        // `'\''` keeps the apostrophe inside the shell's single quotes.
-        expect(section(prompt({ logins: hostile }), "The report")).toContain(
-            select(String.raw`"a'\''b\"c\\(d)"`),
-        );
-        expect(section(prompt({ logins: [] }), "The report")).toContain(select("empty"));
+            expect(report).toContain("#### Review bots' other review bodies on the head commit");
+            expect(report).toContain(
+                `- \`pullfrog\` (\`pullfrog[bot]\`), COMMENTED, ${url}:\n\n> ### P1 The retry is unbounded`,
+            );
+            expect(report).toContain(
+                "Triage a finding taken from a quoted review body like any other",
+            );
+        }
     });
 
-    it("Failed review body read: run once more, then a blocker that closes no quiet round", () => {
-        for (const options of [QUIET, { ...QUIET, ...HITL }]) {
-            const text = prompt(options);
-
-            expect(section(text, "The report")).toContain(
-                'If the command exits non-zero, even after printing some reviews, run it once more; if it fails again, the bodies are unread: treat it as a blocker, follow the section "If you are blocked", close no quiet round and run no transition.',
-            );
-            expect(section(text, "If you are blocked")).not.toBe("");
-        }
+    it("Review bodies come from the report: the prompt has the session fetch none", () => {
+        expect(section(prompt(QUIET), "The report")).not.toContain("gh api");
     });
 });
 
