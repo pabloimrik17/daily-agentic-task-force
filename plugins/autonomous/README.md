@@ -5924,9 +5924,10 @@ as `completing`. Finalising, in this order:
 1. Save the agent's conversation id in the record and a capture of the session
    (200 lines) in the attempt's directory.
 2. Remove the session.
-3. Mark the attempt `completed`.
+3. Mark the attempt `completed`, with a pending cleanup (below) until the next
+   step is done.
 4. Remove `taken` from the task, read back to confirm (see
-   [The `taken` label](#the-taken-label)).
+   [The `taken` label](#the-taken-label)), and clear the cleanup.
 
 The attempt's directory and the workspace are kept, except the workspace of a
 ready to merge attempt whose marker reports `completed`, which is removed
@@ -5951,11 +5952,12 @@ finish it.
 
 **Pending cleanup.** When the session cannot be removed after both proofs hold,
 or `taken` cannot be removed afterwards, the attempt is marked `completed` with
-a pending cleanup that names the error. `taken` stays on the task, the stage
-does not run again for that task while the cleanup is pending, and every later
-`reconcile` with `--apply` retries the removal and then removes `taken`. When
-this run is the one that removes the session of a merged attempt, it then
-removes the workspace as finalisation does (see
+a pending cleanup that names the error. A run that stops before it removes
+`taken` leaves one too, which says `taken not removed yet`. `taken` stays on the
+task, the stage does not run again for that task while the cleanup is pending,
+and every later `reconcile` with `--apply` retries the removal and then removes
+`taken`. When this run is the one that removes the session of a merged attempt,
+it then removes the workspace as finalisation does (see
 [The workspace after a merge](#the-workspace-after-a-merge)).
 
 **Recovery of a pending attempt.** A `pending` attempt is resolved before

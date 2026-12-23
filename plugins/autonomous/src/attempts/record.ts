@@ -82,7 +82,7 @@ export interface AttemptRecord {
     workspace: AttemptWorkspace;
     session: AttemptSession | null;
     observed: AttemptObservation | null;
-    cleanup: { pending: true; error: string } | null; // completed, session still to remove
+    cleanup: { pending: true; error: string } | null; // completed, session or taken still to remove
     retained: { at: string; reason: string } | null;
     agentArgs: string[] | null; // null in records written before the field existed
     named: boolean | null; // kept in launch.json, not record.json; null for older attempts

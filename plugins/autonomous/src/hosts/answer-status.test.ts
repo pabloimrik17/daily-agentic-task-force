@@ -686,4 +686,27 @@ describe("The host's run lock, held by another run", () => {
             { attempt: { state: "completed" }, cleanupPending: true },
         ]);
     });
+
+    it("tells the cleanup still owed while the other run removes taken, which then fails", async () => {
+        await keep(dispatched());
+        mark();
+        const tasks = [task("verify", { labels: ["personal", "AFK", "verify", "taken"] })];
+        const tracked = trackers([], { linear: tasks });
+        let during: StatusAnswer | undefined;
+        tracked.linear.removeLabel = async () => {
+            during = await host({ tasks }).ask();
+            return { ok: false, error: "rate limited" };
+        };
+
+        await host({ tasks, trackers: () => tracked }).ask();
+
+        expect(await recorded()).toMatchObject({
+            state: "completed",
+            cleanup: { pending: true, error: "rate limited" },
+        });
+        expect(during).toMatchObject({
+            launches: [{ attempt: { state: "completed" }, cleanupPending: true }],
+            tasks: null,
+        });
+    });
 });

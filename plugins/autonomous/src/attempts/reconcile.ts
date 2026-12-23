@@ -692,7 +692,10 @@ async function finalise(r: Reconciler, target: Target): Promise<Reconciled> {
             detail: joined([...notes, removed.error]),
         });
     }
-    const completed = await save(r, current, { state: "completed" });
+    // Owed until `releaseTaken` settles it: another run can read the record meanwhile, and this one
+    // can die before it does.
+    const cleanup = { pending: true as const, error: "taken not removed yet" };
+    const completed = await save(r, current, { state: "completed", cleanup });
     const after = await releaseTaken(r, completed);
     const action = after.cleanup === null ? "finalised" : "cleanup-pending";
     const kept = await removeMergedWorkspace(r, record, target.outcome);
@@ -779,7 +782,7 @@ async function reconcileCleanup(
 
 // A merge whose session removal failed at its finalisation still owes its workspace, removed once
 // this run removes the session. A session already gone was removed by finalise, which went on to
-// the workspace itself.
+// the workspace itself unless its run died first; the workspace is then kept.
 async function removeOwedWorkspace(
     r: Reconciler,
     record: AttemptRecord,
