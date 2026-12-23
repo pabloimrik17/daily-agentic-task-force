@@ -241,6 +241,25 @@ describe("A launch whose answer is lost", () => {
     });
 });
 
+describe("An attempt discarded on its host", () => {
+    it("is told as ended since the loop last knew it, its pointer closed and its slot free", async () => {
+        const gone = followed({
+            before: "discarded",
+            state: "discarded",
+            action: "none",
+            session: null,
+            marker: null,
+        });
+        const { reconcile, work } = await heard(await dispatched(state), gone);
+        expect(reconcile.data.attempts).toMatchObject([
+            { id: ATTEMPT, host: "studio", before: "started", state: "discarded" },
+        ]);
+        expect(reconcile.reasons).not.toContain("nothing changed");
+        expect((await pointersOf(state))[0]).toMatchObject({ open: false, state: "discarded" });
+        expect(work).toMatchObject({ occupied: 0, attempts: [] });
+    });
+});
+
 describe("A host that does not answer keeps its attempts", () => {
     it.each([
         ["unreachable", asleep("studio"), "is unreachable"],
