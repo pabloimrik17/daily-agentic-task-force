@@ -5,7 +5,7 @@
 See proposal.md for the motivation, and [pull request #207](https://github.com/pabloimrik17/daily-agentic-task-force/pull/207) for the terms and ADR 0018. What exists today:
 
 - **The inventory** (`hosts/inventory.ts`, `loop/host-inventory.ts`) is kept in the loop's memory as `HostState[]`, and nothing reads it. It knows each host's install path when it reaches the status step, but `HostState` does not keep it.
-- **The host contract** (`hosts/rex.ts`) runs a command in a detached block of a temporary Rex session, with a time limit, and kills that session at the end. It runs a plain `sh` with `~/.bun/bin` and `~/.local/bin` added to the `PATH`.
+- **The host contract** (`hosts/rex.ts`) runs a command in a detached block of a temporary Rex session, with a time limit, and kills that session at the end. It runs `sh` with `~/.bun/bin` and `~/.local/bin` added to the `PATH`. The block goes through the account's login shell, but not through its interactive startup files.
 - **The steps** share a `RunContext`. `reconcile` returns `ReconciledAttempt[]`, and `capacity` counts from them, by attempt id.
 - **Records** are read strictly: an unknown key rejects the file, and one unreadable record makes `listRecords`, and so the run, fail. Extra facts already live beside the record (`launch.json`, `advice.json`).
 - **`launch` tries one task** and waits when a precondition fails (spec stage-sessions, "Launch never tries another task").
@@ -22,6 +22,22 @@ See proposal.md for the motivation, and [pull request #207](https://github.com/p
 
 - Recovering a host's attempts after the loop's state directory is lost, or when the loop moves to another machine (DOT-264).
 - Cancelling host calls on a stop (DOT-276).
+
+## Trial on a real host
+
+Task 1.2 ran on one real host, with the person.
+
+| Check | Result |
+| --- | --- |
+| Tools resolve | In the block as it was, `wt`, `gh`, `git`, `rex`, `claude` and the enabled trackers' tools resolved, and `openspec` and `pnpm` did not. In an interactive block `openspec` resolved in every call; `pnpm` was seen with the login interactive shell's `PATH` |
+| Tools are logged in | `gh` and `claude` were logged in, one read of each enabled tracker succeeded, and the active `gh` account saw every GitHub repository cloned on the host |
+| A stage session | A session created by `rexSessions` landed in a window of the project's session, which was already open, and was alive after the temporary session had gone |
+| A command past its time limit | With a child process, and with a holder of the plugin's lock, no process was left alive, both in the block as it was and in an interactive one. The lock file stayed, and the next `acquireLock` took it |
+| The `sh` line of D4 | It found the runner, and `--host-status` gave a readable answer. It also did with the inventory's rule for the install, run in the block as it was with the login shell's `PATH` added |
+
+An interactive block took about 2 s more per call than the block as it was. Its output, errors and exit code came back as before.
+
+Not covered: a real launch with `wt` and its hooks, a project with no open Rex session, the agent itself running in the session, and `bd` synchronisation with its remote. `--host-request` did not exist yet. The D4 line with the inventory's rule and no `PATH` part was not run in an interactive block.
 
 ## Decisions
 
@@ -59,10 +75,14 @@ Every current reader of attempt records or workspaces, and what changes:
 | Operation | Request | Answer |
 | --- | --- | --- |
 | `status` | open launch identifiers, `askAgainMinutes` | version, scope, quota, repositories, one entry per launch, waiting tasks |
-| `launch` | identifier, the loop machine's name, task, stage | `launched` / `waits` / `busy` / `failed` |
-| `discard` | launch identifier, `releaseWorkspace` | the discard report |
+| `launch` | identifier, the loop machine's name, task, stage | `launched` / `waits` / `busy` |
+| `discard` | launch identifier, `releaseWorkspace` | the discard report, or `busy` |
 | `transition` | task and `from`, or the answer to its question | the transition or answer report |
-| `compare` | model, effort, candidates | the raw answer, validated by the loop |
+| `compare` | model, effort, machine scope, candidates | the raw answer, validated by the loop |
+
+A launch's `failed` is the `ok: false` answer itself, and such an answer has `op: null` when the request named no known operation. A host that cannot read a request's schema adds `unread`, with that schema, to its `ok: false` answer. `waits` carries the code of the wait, so that a prerequisite is told from the rest. `compare` carries the machine scope because the comparison's prompt prints it. Each attempt in a `status` answer says whether a session was ever created for it, which decides the task's host.
+
+The host's runner starts in the contract's interactive block, so its checks find the tools that the person's terminal finds there, `openspec` among them.
 
 `askAgainMinutes` is `merge.askAgainIterations` times the loop's effective interval, since the host has neither the loop's flags nor its file. A request under 64 KB travels in the command line; a larger one, in practice only `compare`, is copied with `copyTo` first and named by path.
 
@@ -70,7 +90,7 @@ Alternative: extending `--host-status` to v2. Rejected: every release that touch
 
 ### D4. The path of the host's runner
 
-`HostState` keeps the runner path that the inventory found, or `AUTONOMOUS_HOST_RUNNER`'s. A host with open attempts must also be asked when no inventory of this process reached it, and `--discard` and `--transition` have no inventory at all. For those, the same call finds the path on the host: a small `sh` line reads `claude plugin list --json` there and runs the `run.ts` of the user-scope install. It stays one contract call.
+`HostState` keeps the runner path that the inventory found, or `AUTONOMOUS_HOST_RUNNER`'s. A host with open attempts must also be asked when no inventory of this process reached it, and `--discard` and `--transition` have no inventory at all. For those, the same call finds the path on the host: a small `sh` line reads `claude plugin list --json` there and runs the `run.ts` of the install the inventory's rule picks, without updating it. That is the user-scope install of the loop's own marketplace or, for a loop run from a checkout, the first user-scope install with the loop's version. With none, the request fails with a reason that says so. It stays one contract call.
 
 ### D5. Pointers, written before the request
 
@@ -112,6 +132,8 @@ If eligibility were only in the step, the most advanced task on a sleeping host 
 | Schema not read, either way | out, `version unreadable`, until the loop ends (`StickyHosts`) |
 | Quota spent | not chosen in this iteration |
 
+A call past its limit leaves no live process on the host, and the lock file it may leave does not make the next request `busy`. A cleanup block that Rex says is already closed counts as gone: otherwise a launch that worked would count as one with no answer.
+
 These live in the loop's memory beside the inventory. With update checks off (`runner.updateCheckMinutes` 0) the next inventory is the next start, as DOT-270 already has it.
 
 The launch limit is 10 minutes because one launch can take 2 for the worktree, 1 for the advice, 20 seconds for the name, 20 for the terminal, and the tracker calls.
@@ -140,14 +162,15 @@ Alternative: ask GitHub for each repository with each account. Rejected for now:
 
 ## Risks / Trade-offs
 
-- [The host's plain `sh` may not find `wt`, `gh`, `openspec` or the tracker tools, or the stage session may die with the temporary Rex session that launched it] → task 1.2 checks both on a real host before any code; D3 and D4 change if either fails.
-- [Killing the block at a time limit may leave the host's runner alive, holding its run lock] → 1.2 checks it. A live holder makes later requests `busy`, never a second launch.
+- [A tool may be missing in the contract's block, or the stage session may die with the temporary Rex session that launched it] → the trial found `openspec` and `pnpm` missing in a non-interactive block, which the interactive one settles, and a session that survived. Not covered: a real launch with `wt` and its hooks, a project with no open Rex session, and the agent itself running.
+- [A host whose startup files end the shell or wait for input fails every call] → the inventory shows it as that host's reason, before any launch. A call that waits ends at its limit.
+- [Killing the block at a time limit may leave the host's runner alive, holding its run lock] → the trial found no live process, and the lock it left was taken by the next `acquireLock`.
 - [A hung host with open attempts adds up to 120 s to every iteration] → it is the price of asking again each time; a host without attempts is asked only while it is in.
 - [A person who launches a stage by hand on a host makes an attempt that the loop knows nothing about, so it does not count as the task's host] → `taken` still protects the running attempt. The later stage can go to another host, as today between machines.
 - [The iteration holds the loop machine's run lock through its host calls, up to 10 minutes for a launch, and a person's run there finds it held] → as with a slow local launch today. [#199](https://github.com/pabloimrik17/daily-agentic-task-force/pull/199) makes a run wait a few minutes for the lock.
 - [A host that runs a loop of its own is `busy` for much of the time, and its loop can launch the next stage of a dispatched task itself] → not supported: one loop per group of machines, said in the README. `taken` still prevents two sessions on one task.
 - [Pull requests #218 and #222 edit the same steps and requirements] → #218 has merged. It changed none of the requirements that this change modified then, and "Scopes with hosts listed" is reconciled with its "Scope not accepted on this machine" and "Scope tier before stage" (D10). #222 has not merged: task 1.1 copies every MODIFIED block again if it does. After #222, `label-triage` must also run despite a `dispatch` that does not advance.
-- [A host's active `gh` account may have no access to the task's repository, although the repository is cloned] → not detected before the launch (D13). A read that fails during the launch is that host's `failed` or `waits`, with the reason; one that fails later is told by the session. Task 1.2 checks the accounts of the QA host, and the README says that each host needs the right active account.
+- [A host's active `gh` account may have no access to the task's repository, although the repository is cloned] → not detected before the launch (D13). A read that fails during the launch is that host's `failed` or `waits`, with the reason; one that fails later is told by the session. On the host of the trial the active account saw every cloned repository, and the README says that each host needs the right active account.
 
 ## Migration Plan
 
@@ -156,3 +179,6 @@ None. Without `hosts`, and with no pointer, no path changes. Rollback: empty the
 ## Deviations during implementation
 
 - Task 1.1 merged `main` into the branch instead of rebasing on it. The branch's commits were already pushed, and pushed commits are never rewritten.
+- The contract's block that runs the command is an interactive one, as the Rex app's own terminals and stage sessions are. Reason: `openspec` and `pnpm` were missing without it, and the host's runner needs the environment of the person's terminal there. It takes about 2 s more per call, the inventory's calls included. Rejected: reading the login shell's `PATH` in a line of our own, which takes the same time, is more code, and goes on silently without the tools when a startup file fails. Decided by the human.
+- In its cleanup, the contract takes a block that Rex says is already closed as gone, and the released inventory gains the same fix. Reason: a good answer was lost when a cleanup block closed while the contract waited for it. Over the local socket 11 of 139 calls lost theirs, and none of 30 calls to the host did. Decided by the human.
+- The path of the runner found on the host (D4) follows the inventory's rule for the install. Reason: the request then runs the same copy that the inventory would have brought to the target. Decided by the human.

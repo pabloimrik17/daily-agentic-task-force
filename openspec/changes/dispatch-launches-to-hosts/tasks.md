@@ -3,13 +3,14 @@
 ## 1. Before any code
 
 - [x] 1.1 Merge `main` once #218 has merged. Depending on what else has (#207, #222), match the glossary and ADR 0018, copy every MODIFIED block again from the main specs, and reconcile "Scopes with hosts listed" with #218's requirements and the step order with #222's (design Risks). Verify with `openspec validate dispatch-launches-to-hosts --strict`, and `bun run test`, `bun run typecheck` and `bun run lint:fallow` passing before any code change.
-- [ ] 1.2 Spike on one real host, with the person, through the host contract: `wt`, `gh`, `git`, `rex`, `openspec`, `claude` and the enabled trackers' tools resolve and are logged in; a session that `rexSessions` creates there lands in a visible window of the project's group and survives the end of the temporary session; a command killed at its time limit leaves no live process; the `sh` line of design D4 finds the runner. Verify by recording each result in design.md, with no host label or machine detail, and adjusting D3, D4 and D8 where one does not hold.
+- [x] 1.2 Spike on one real host, with the person, through the host contract: `wt`, `gh`, `git`, `rex`, `openspec`, `claude` and the enabled trackers' tools resolve and are logged in; a session that `rexSessions` creates there lands in a visible window of the project's group and survives the end of the temporary session; a command killed at its time limit leaves no live process; the `sh` line of design D4 finds the runner. Verify by recording each result in design.md, with no host label or machine detail, and adjusting D3, D4 and D8 where one does not hold.
 
 ## 2. The exchange
 
 - [x] 2.1 Add `hosts/request.ts`: the two schemas, the five operations and strict parsers, with an unread schema told apart from a malformed one (design D3). Verify with round-trip tests per operation and one test per scenario of "A schema the other side does not read".
 - [ ] 2.2 Add `--host-request` to `args.ts` and `run.ts`, taking the JSON or a path to it, with the run lock for `status`, `launch` and `discard`. Verify with one test per scenario of "The host request mode" and "The host's run lock".
 - [ ] 2.3 Add the loop's side, `hosts/ask.ts`: one contract call per request with its limit, the runner path from the inventory or found on the host (design D4), and `copyTo` for a large request. Verify on a fake host contract with one test per scenario of "Time limits of host requests", and tests of the path lookup and the large request.
+- [ ] 2.4 Give the contract's command block the interactive environment, and keep an answer whose cleanup block is already closed (Deviations). Verify in `hosts/rex.test.ts`.
 
 ## 3. The host's side
 
