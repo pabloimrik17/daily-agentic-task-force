@@ -8,6 +8,7 @@ import type { AttemptId } from "../attempts/record.ts";
 import { writeRecord } from "../attempts/state.ts";
 import { record, tempState } from "../attempts/test-fixtures.ts";
 import { attempt, holding } from "../capacity/test-fixtures.ts";
+import type { Asking } from "./ask-for.ts";
 import { type Placement, refusalText } from "./eligible.ts";
 import {
     capacityOf,
@@ -40,8 +41,13 @@ const onStudio = { hosts: [holding(ATTEMPT)] };
 
 const all: Placement = { able: [LOCAL, STUDIO, LAPTOP], refused: [] };
 
-async function dispatch(placement: Placement | undefined, capacity: Capacity = {}) {
-    const ctx = loopContext(state, [await capacityOf(capacity), selecting(placement)]);
+async function dispatch(
+    placement: Placement | undefined,
+    capacity: Capacity = {},
+    askHost?: Asking["ask"],
+) {
+    const results = [await capacityOf(capacity), selecting(placement)];
+    const ctx = loopContext(state, results, askHost);
     const result = await dispatchStep.run(ctx);
     return { ...result, text: dispatchStep.render(result) };
 }
@@ -141,7 +147,12 @@ describe("The dispatch step", () => {
     });
 
     it("writes nothing and makes no host call", async () => {
-        await dispatch(all);
+        const asked: string[] = [];
+        await dispatch(all, {}, (label) => {
+            asked.push(label);
+            return Promise.resolve({ kind: "unreachable", reason: label });
+        });
+        expect(asked).toEqual([]);
         expect(readdirSync(state)).toEqual([]);
     });
 
