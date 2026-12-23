@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { DiscardReport } from "../attempts/discard.ts";
 import type { AttemptId } from "../attempts/record.ts";
-import { attemptDir, recordPath, writeRecord } from "../attempts/state.ts";
+import { attemptDir, readRecord, recordPath, writeRecord } from "../attempts/state.ts";
 import {
     fakeSessions,
     fakeWorkspace,
@@ -13,11 +13,15 @@ import {
     resolverOf,
     tempState,
 } from "../attempts/test-fixtures.ts";
+import { answerHostRequest } from "../hosts/answer.ts";
 import type { HostContract, HostRunResult } from "../hosts/contract.ts";
 import type { HostRequest } from "../hosts/request.ts";
 import { answers, AT, ATTEMPT, LEFT, TASK } from "../hosts/request-fixtures.ts";
 import { config, task, trackers } from "../label-triage/test-fixtures.ts";
 import { main, type MainDeps } from "../run.ts";
+import { selectContext } from "../select/test-fixtures.ts";
+import type { GuardTools } from "../transition/guards.ts";
+import { PULL_REQUEST, stateInReview, workTools } from "../transition/test-fixtures.ts";
 import { createPointer, type Pointer, readPointers, updatePointer } from "./pointers.ts";
 
 const NOW = new Date("2026-10-18T12:00:00.000Z");
@@ -43,7 +47,7 @@ const NO_CONNECTION: HostRunResult = { kind: "unreachable", reason: "studio: no 
 
 // The loop's machine, whose other hosts reply with `reply`. Each request they get is recorded.
 function machine(
-    reply: (request: HostRequest) => HostRunResult = () => NO_CONNECTION,
+    reply: (request: HostRequest) => HostRunResult | Promise<HostRunResult> = () => NO_CONNECTION,
     labels: string[] = ["work", "HITL", "implement"],
 ) {
     const asked: { label: string; request: HostRequest }[] = [];
@@ -240,6 +244,30 @@ describe("Discarding a dispatched attempt", () => {
 
         expect(out[0]).toContain("host: studio");
         expect(out[0]).toContain(reason);
+        expect(await pointer()).toEqual(before);
+    });
+
+    it.each([
+        ["already discarded", `attempt ${ATTEMPT} is already discarded`],
+        ["finished", `attempt ${ATTEMPT} is completed; nothing to discard`],
+        ["never made", `attempt of launch ${STUDIO_LAUNCH} not found`],
+    ])("says the host has no such open attempt when it was %s there", async (_, reason) => {
+        await dispatched();
+        const before = await pointer();
+        const none = { session: false, taken: false, workspace: false };
+        const answer = discarded({
+            outcome: "not-evaluable",
+            attempt: null,
+            task: null,
+            removed: none,
+            reasons: [reason],
+        });
+        const { run, out } = machine(() => succeeded(answer));
+
+        expect(await run(...DISCARD)).toBe(3);
+
+        expect(out[0]).toContain(reason);
+        expect(out[0]).toContain("studio has no such open attempt");
         expect(await pointer()).toEqual(before);
     });
 
@@ -497,5 +525,153 @@ describe("Stopping the loop leaves dispatched attempts", () => {
         expect(signals).toEqual([process.pid]);
         expect(asked).toEqual([]);
         expect(await pointer()).toEqual(before);
+    });
+});
+
+// The other host: the plugin's own answer to a request, over a state directory of its own.
+function studio(hostState: string, labels: string[], tools: GuardTools) {
+    const calls: string[] = [];
+    const tracked = trackers(
+        calls,
+        { linear: [task("linear", "DOT-9", labels)] },
+        { linear: { labels: [{ scope: "workspace", name: "external-review", colour: null }] } },
+    );
+    const base = selectContext({
+        calls,
+        readers: [],
+        state: hostState,
+        trackers: tracked,
+        config: config(),
+        args: { apply: true },
+        git: tools.git,
+        pullRequests: tools.pullRequests,
+    });
+    const open = {
+        state: "open",
+        status: "idle",
+        busy: false,
+        needsHuman: false,
+        agentSessionId: null,
+    } as const;
+    const sessions = fakeSessions({
+        observe: () => Promise.resolve({ ok: true, value: open }),
+        capture: () => Promise.resolve({ ok: true, value: "the pane" }),
+        remove: () => Promise.resolve({ ok: true, value: undefined }),
+    });
+    const io = {
+        ...base.io,
+        sessions: () => resolverOf(sessions),
+        workspace: () => fakeWorkspace({}),
+    };
+    const reply = async (request: HostRequest) =>
+        succeeded(
+            await answerHostRequest(JSON.stringify(request), {
+                ctx: { ...base, io },
+                now: () => NOW,
+                copyDir: hostState,
+                openspecIn: tools.openspecIn,
+            }),
+        );
+    const labelsNow = async () => {
+        const read = await tracked.linear.readTask("DOT-9");
+        return read.ok ? read.value.labels : read.error;
+    };
+    return { reply, sessions, labelsNow };
+}
+
+describe("The two machines together", () => {
+    const made: string[] = [];
+
+    afterEach(() => {
+        for (const directory of made.splice(0)) {
+            rmSync(directory, { recursive: true, force: true });
+        }
+    });
+
+    // The attempt runs on `studio`, and the loop's machine has its pointer.
+    async function running() {
+        const hostState = tempState();
+        made.push(hostState);
+        await dispatched();
+        await writeRecord(
+            hostState,
+            record({
+                id: ATTEMPT,
+                task: { ...TASK, title: "Dispatch" },
+                stage: "implement",
+                dispatch: { launch: STUDIO_LAUNCH, loopMachine: "laptop" },
+            }),
+        );
+        const tools = workTools({ pullRequest: false });
+        const host = studio(hostState, ["work", "AFK", "implement", "taken"], tools);
+        const stateThere = async () =>
+            (await readRecord(recordPath(attemptDir(hostState, ATTEMPT)))).state;
+        return { ...host, stateThere };
+    }
+
+    it("discards the attempt there and closes its pointer here", async () => {
+        const { reply, sessions, labelsNow, stateThere } = await running();
+        const { run, out, writes } = machine(reply);
+
+        expect(await run(...DISCARD)).toBe(0);
+
+        expect(out[0]).toContain("host: studio");
+        expect(out[0]).toContain("removed: session yes, taken yes, workspace no");
+        expect(sessions.calls.some((call) => call.startsWith("remove "))).toBe(true);
+        expect(await labelsNow()).toEqual(["work", "AFK", "implement"]);
+        expect(await stateThere()).toBe("discarded");
+        expect(await pointer()).toMatchObject({ open: false, state: "discarded" });
+        expect(writes).toEqual([]);
+    });
+
+    it("keeps the pointer open when the answer to a discard is lost, and says so if asked again", async () => {
+        const { reply, stateThere } = await running();
+        const before = await pointer();
+        let lost = true;
+        const { run, out } = machine(async (request) => {
+            const answer = await reply(request);
+            return lost ? { kind: "timed-out", reason: "studio: run sh did not end" } : answer;
+        });
+
+        expect(await run(...DISCARD)).toBe(3);
+
+        expect(out[0]).toContain("studio: no answer within 180 s");
+        expect(await stateThere()).toBe("discarded");
+        expect(await pointer()).toEqual(before);
+
+        lost = false;
+        expect(await run(...DISCARD)).toBe(3);
+
+        expect(out[1]).toContain(`attempt ${ATTEMPT} is already discarded`);
+        expect(out[1]).toContain("studio has no such open attempt");
+        expect(await pointer()).toEqual(before);
+    });
+
+    it("asks here the question of the host's transition, and applies its answer there", async () => {
+        const review = await stateInReview(TASK, { stage: "qa" });
+        made.push(review.state, review.workspace);
+        await dispatched({ stage: "qa" });
+        const read: string[] = [];
+        const tools = workTools({ draft: true }, read);
+        const { reply, labelsNow } = studio(review.state, ["personal", "HITL", "qa"], tools);
+        const { run, out, writes } = machine(reply);
+
+        expect(await run(...TRANSITION, "--json")).toBe(0);
+
+        const { host, handoff } = documentOf(out[0]) as {
+            host: string;
+            handoff: NonNullable<typeof LEFT.report.handoff>;
+        };
+        const [question] = handoff.questions;
+        expect(host).toBe("studio");
+        expect(await labelsNow()).toEqual(["personal", "HITL", "qa"]);
+
+        const answer = `${question?.id}=${question?.options[0]?.value}`;
+        expect(await run("--apply", "--answer", answer)).toBe(0);
+
+        expect(out[1]).toContain("studio: ");
+        expect(await labelsNow()).toEqual(["personal", "HITL", "external-review"]);
+        expect(read).toContain(`pr ready ${PULL_REQUEST}`);
+        expect(writes).toEqual([]);
     });
 });

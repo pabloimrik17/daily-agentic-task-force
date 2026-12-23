@@ -86,6 +86,9 @@ export async function discardOnHost(
     return { host: pointer.host, report };
 }
 
+const noneOpen = (host: string) =>
+    `${host} has no such open attempt; the loop's next iteration settles it here`;
+
 async function askDiscard(
     pointer: Pointer,
     releaseWorkspace: boolean,
@@ -113,8 +116,14 @@ async function askDiscard(
         return undone([`${host} is busy: another run holds its run lock`]);
     }
     const { report } = answer;
-    // One that failed may be discarded there all the same, which the loop's next iteration learns.
-    return report.outcome === "advance" ? close(state, pointer, report) : report;
+    if (report.outcome === "advance") {
+        return close(state, pointer, report);
+    }
+    // The pointer stays open: the attempt may have ended there all the same, which the loop's next
+    // iteration learns. A report that names no attempt found none to discard.
+    return report.attempt === null && report.config?.error === undefined
+        ? { ...report, reasons: [...report.reasons, noneOpen(host)] }
+        : report;
 }
 
 // The attempt is discarded whether or not the pointer can be written, so a failure is a note.
