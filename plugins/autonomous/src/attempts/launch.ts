@@ -47,6 +47,7 @@ import {
     type AttemptRecord,
     type AttemptState,
     attemptId,
+    type Dispatch,
 } from "./record.ts";
 import { branchOf, stageEnv } from "./stage-env.ts";
 import {
@@ -175,29 +176,39 @@ function stopped(stop: Stop, data: LaunchData): StepResult<LaunchData> {
     return result(stop.outcome, [stop.reason], { ...data, ...waited });
 }
 
-export const launchStep: Step<LaunchData> = {
-    id: LAUNCH,
-    async run(ctx) {
-        if (!ctx.config.ok) {
-            return result("not-evaluable", [ctx.config.error], EMPTY);
-        }
-        const unit = unitOf(ctx);
-        if (unit === null) {
-            return result("wait", ["nothing selected"], EMPTY);
-        }
-        const data: LaunchData = { ...EMPTY, input: unit.input };
-        const planned = await plan(ctx, ctx.config.config, unit, data);
-        if (!planned.ok) {
-            return stopped(planned, data);
-        }
-        if (!ctx.args.apply) {
-            return result("advance", dryRun(planned.value), data);
-        }
-        const launched = await launch(ctx, ctx.config.config, planned.value, data);
-        return launched.ok ? result("advance", [launched.value], data) : stopped(launched, data);
-    },
-    render: renderLaunch,
-};
+export const launchStep: Step<LaunchData> = launchStepFor(null);
+
+// With `dispatch`, the attempt keeps which launch of another machine's loop it is.
+export function launchStepFor(dispatch: Dispatch | null): Step<LaunchData> {
+    return {
+        id: LAUNCH,
+        run: (ctx) => runLaunch(ctx, dispatch),
+        render: renderLaunch,
+    };
+}
+
+async function runLaunch(
+    ctx: RunContext,
+    dispatch: Dispatch | null,
+): Promise<StepResult<LaunchData>> {
+    if (!ctx.config.ok) {
+        return result("not-evaluable", [ctx.config.error], EMPTY);
+    }
+    const unit = unitOf(ctx);
+    if (unit === null) {
+        return result("wait", ["nothing selected"], EMPTY);
+    }
+    const data: LaunchData = { ...EMPTY, input: unit.input };
+    const planned = await plan(ctx, ctx.config.config, unit, data);
+    if (!planned.ok) {
+        return stopped(planned, data);
+    }
+    if (!ctx.args.apply) {
+        return result("advance", dryRun(planned.value), data);
+    }
+    const launched = await launch(ctx, ctx.config.config, planned.value, data, dispatch);
+    return launched.ok ? result("advance", [launched.value], data) : stopped(launched, data);
+}
 
 // `--task` wins: with it, label-triage and select do not run.
 function unitOf(ctx: RunContext): Unit | null {
@@ -666,13 +677,14 @@ async function launch(
     config: AutonomousConfig,
     plan: Plan,
     data: LaunchData,
+    dispatch: Dispatch | null,
 ): Promise<Gate<string>> {
     const prepared = await ctx.io.workspace(config).prepare(plan.repository.path, plan.branch);
     if (!prepared.ok) {
         return broken(prepared.error);
     }
     data.workspace = prepared.value;
-    const launching = begin(ctx, config, plan, prepared.value.path);
+    const launching = begin(ctx, config, plan, prepared.value.path, dispatch);
     for (const [name, action] of SEQUENCE) {
         const done = await perform(name, action, launching);
         progress(data, launching.written);
@@ -705,7 +717,13 @@ function summary(record: AttemptRecord | null): LaunchData["attempt"] {
         : { id: record.id, state: record.state, session: record.session?.id ?? null };
 }
 
-function begin(ctx: RunContext, config: AutonomousConfig, plan: Plan, path: string): Launching {
+function begin(
+    ctx: RunContext,
+    config: AutonomousConfig,
+    plan: Plan,
+    path: string,
+    dispatch: Dispatch | null,
+): Launching {
     const { task, stage, records, repository, branch, manager, group, naming } = plan;
     const n = nextAttempt(records, task, stage.id);
     const id = attemptId(task, stage.id, n);
@@ -742,6 +760,7 @@ function begin(ctx: RunContext, config: AutonomousConfig, plan: Plan, path: stri
         agentArgs: plan.agentArgs,
         named: ctx.args.task !== undefined,
         advice: plan.advice,
+        ...(dispatch === null ? {} : { dispatch }),
     };
     const tracker = ctx.io.trackers(config)[task.source];
     return {

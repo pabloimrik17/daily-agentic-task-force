@@ -430,6 +430,63 @@ describe("capacity: named launches occupy no slot", () => {
     });
 });
 
+describe("capacity: attempts another machine's loop dispatched here", () => {
+    const IMPLEMENT = "linear:DOT-9:implement:1";
+
+    it("Dispatched attempt on its host: occupies no slot", async () => {
+        const result = await capacityStep.run(
+            capacityContext({ attempts: [attempt(IMPLEMENT)], dispatchedHere: [IMPLEMENT] }),
+        );
+        expect(result.data?.work).toMatchObject({
+            occupied: 0,
+            attempts: [],
+            named: [],
+            dispatchedHere: [IMPLEMENT],
+            full: false,
+        });
+        expect(result.reasons).toContain("work slots 0/2");
+    });
+
+    it("leaves the host's own attempts counted", async () => {
+        const result = await capacityStep.run(
+            capacityContext({
+                attempts: [attempt(IMPLEMENT), attempt(TEST)],
+                dispatchedHere: [IMPLEMENT],
+            }),
+        );
+        expect(result.data?.work).toMatchObject({
+            occupied: 1,
+            attempts: [TEST],
+            dispatchedHere: [IMPLEMENT],
+        });
+    });
+
+    it("lists one that is also named only as dispatched", async () => {
+        const result = await capacityStep.run(
+            capacityContext({
+                attempts: [attempt(IMPLEMENT)],
+                named: [IMPLEMENT],
+                dispatchedHere: [IMPLEMENT],
+            }),
+        );
+        expect(result.data?.work).toMatchObject({
+            occupied: 0,
+            named: [],
+            dispatchedHere: [IMPLEMENT],
+        });
+    });
+
+    it("lists none that is no longer open", async () => {
+        const result = await capacityStep.run(
+            capacityContext({
+                attempts: [attempt(IMPLEMENT, "started", { action: "finalised" })],
+                dispatchedHere: [IMPLEMENT],
+            }),
+        );
+        expect(result.data?.work).not.toHaveProperty("dispatchedHere");
+    });
+});
+
 describe("capacity: not evaluable", () => {
     it("names the path when the configuration cannot be loaded", async () => {
         const path = "/home/me/.config/autonomous/config.json";

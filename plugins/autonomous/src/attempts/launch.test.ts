@@ -46,7 +46,7 @@ import type { WorkspaceManager } from "../workspace/manager.ts";
 import { stateWithWorkspace } from "../transition/test-fixtures.ts";
 import { renderMarker } from "../publish/markers.ts";
 import { ALL_PASSED, comment, review, thread } from "../review-bots/test-fixtures.ts";
-import { type LaunchData, launchStep } from "./launch.ts";
+import { type LaunchData, launchStep, launchStepFor } from "./launch.ts";
 import { acquireLoopLock } from "./lock.ts";
 import { renderLaunch } from "./launch-render.ts";
 import type { AttemptId, AttemptRecord } from "./record.ts";
@@ -2124,6 +2124,36 @@ describe("launch: the launch kind in the record", () => {
         await launchStep.run(ctx);
 
         expect((await readAttempt(GRILL)).named).toBe(false);
+    });
+});
+
+describe("launch: asked by the loop of another machine", () => {
+    const DISPATCH = { launch: "6f1c2f0e-3a52-4a55-9a0c-0f6f4f0b7a11", loopMachine: "laptop" };
+
+    it("keeps the launch and the loop's machine from before the session exists", async () => {
+        const written: AttemptRecord["dispatch"][] = [];
+        const { ctx } = setup({
+            sessions: {
+                create: async () => {
+                    written.push((await readAttempt()).dispatch);
+                    return { ok: true, value: { id: SESSION, group: "Dotfiles" } };
+                },
+            },
+        });
+
+        const result = await launchStepFor(DISPATCH).run(ctx);
+
+        expect(result.outcome).toBe("advance");
+        expect(written).toEqual([DISPATCH]);
+        expect(await readAttempt()).toMatchObject({ state: "started", dispatch: DISPATCH });
+    });
+
+    it("keeps nothing of the kind for a launch of this machine", async () => {
+        const { ctx } = setup();
+
+        await launchStep.run(ctx);
+
+        expect(await readAttempt()).not.toHaveProperty("dispatch");
     });
 });
 

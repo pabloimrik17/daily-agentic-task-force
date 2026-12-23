@@ -14,6 +14,7 @@ export interface KindCapacity {
     source: SettingSource;
     attempts: AttemptId[]; // the open attempts that occupy the slots, in id order
     named: AttemptId[]; // open attempts of named launches, not counted, in id order
+    dispatchedHere?: AttemptId[]; // open ones a loop on another machine launched here, not counted; absent when none
     full: boolean; // occupied >= limit; a limit of 0 is full
 }
 
@@ -35,16 +36,19 @@ function result(
 
 function kindOf(
     ids: readonly AttemptId[],
-    named: readonly AttemptId[],
+    { named = [], dispatchedHere = [] }: Pick<ReconcileData, "named" | "dispatchedHere">,
     { value, source }: Setting,
 ): KindCapacity {
-    const counted = ids.filter((id) => !named.includes(id));
+    const elsewhere = ids.filter((id) => dispatchedHere.includes(id));
+    const here = ids.filter((id) => !dispatchedHere.includes(id));
+    const counted = here.filter((id) => !named.includes(id));
     return {
         occupied: counted.length,
         limit: value,
         source,
         attempts: counted,
-        named: ids.filter((id) => named.includes(id)),
+        named: here.filter((id) => named.includes(id)),
+        ...(elsewhere.length === 0 ? {} : { dispatchedHere: elsewhere }),
         full: counted.length >= value,
     };
 }
@@ -85,17 +89,16 @@ export const capacityStep: Step<CapacityData | null> = {
             );
         }
         const reconciled = reconcile.data as ReconcileData;
-        const { named = [] } = reconciled;
         const open = openIds(reconciled);
         const settings = resolveRunnerSettings(ctx.args, ctx.config);
         const data = {
-            grill: kindOf(open.filter(isGrill), named, settings.grills),
+            grill: kindOf(open.filter(isGrill), reconciled, settings.grills),
             work: kindOf(
                 open.filter((id) => !isGrill(id) && !isMerge(id)),
-                named,
+                reconciled,
                 settings.parallel,
             ),
-            merge: kindOf(open.filter(isMerge), named, settings.merges),
+            merge: kindOf(open.filter(isMerge), reconciled, settings.merges),
         };
         const sums = [
             summary("grill slots", data.grill),

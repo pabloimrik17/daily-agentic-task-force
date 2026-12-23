@@ -27,6 +27,7 @@ import {
     type AttemptSession,
     type AttemptState,
     holdsTask,
+    isDispatchedHere,
     isTaskRecord,
     OPEN_STATES,
     taskKey,
@@ -93,6 +94,7 @@ export interface ReconcileData {
     errors: string[]; // manager/tracker command failures, one per attempt that hit one
     leftOpen?: AttemptId[]; // open attempts this run left to another runner
     named?: AttemptId[]; // named attempts that held their task when read, taken or left open
+    dispatchedHere?: AttemptId[]; // the same, launched here for a loop on another machine
 }
 
 const EMPTY: ReconcileData = {
@@ -192,13 +194,17 @@ async function takenBy(
 function carriedIds(
     records: readonly AttemptRecord[],
     leftOpen: readonly AttemptId[],
-): Pick<ReconcileData, "leftOpen" | "named"> {
+): Pick<ReconcileData, "leftOpen" | "named" | "dispatchedHere"> {
     const named = records
         .filter((record) => record.named === true && holdsTask(record))
+        .map(({ id }) => id);
+    const dispatchedHere = records
+        .filter((record) => isDispatchedHere(record) && holdsTask(record))
         .map(({ id }) => id);
     return {
         ...(leftOpen.length === 0 ? {} : { leftOpen: [...leftOpen] }),
         ...(named.length === 0 ? {} : { named }),
+        ...(dispatchedHere.length === 0 ? {} : { dispatchedHere }),
     };
 }
 
@@ -765,7 +771,7 @@ async function removeOwedWorkspace(
 function summarise(
     done: readonly Reconciled[],
     ctx: RunContext,
-    carried: Pick<ReconcileData, "leftOpen" | "named">,
+    carried: Pick<ReconcileData, "leftOpen" | "named" | "dispatchedHere">,
 ): StepResult<ReconcileData> {
     const attempts = done.map((entry) => entry.attempt);
     const ids = (keep: (entry: Reconciled) => boolean) =>

@@ -19,6 +19,9 @@ function renderKind(label: string, kind: KindCapacity): string[] {
         `${head}${state(kind)}`,
         ...kind.attempts.map((id) => `    ${id}`),
         ...kind.named.map((id) => `    ${id}  named, not counted`),
+        ...(kind.dispatchedHere ?? []).map(
+            (id) => `    ${id}  dispatched by another machine, not counted`,
+        ),
     ];
 }
 

@@ -30,6 +30,7 @@ function reconciled(
     cleanups: AttemptId[] = [],
     leftOpen: AttemptId[] = [],
     named: AttemptId[] = [],
+    dispatchedHere: AttemptId[] = [],
 ): StepResult<ReconcileData> {
     return {
         step: "reconcile",
@@ -44,6 +45,7 @@ function reconciled(
             errors: [],
             ...(leftOpen.length === 0 ? {} : { leftOpen }),
             ...(named.length === 0 ? {} : { named }),
+            ...(dispatchedHere.length === 0 ? {} : { dispatchedHere }),
         },
     };
 }
@@ -53,6 +55,7 @@ interface Options {
     cleanups?: AttemptId[];
     leftOpen?: AttemptId[];
     named?: AttemptId[];
+    dispatchedHere?: AttemptId[];
     args?: Partial<RunArgs>;
     config?: AutonomousConfig;
     defaulted?: string[];
@@ -72,7 +75,13 @@ export function capacityContext(options: Options = {}): RunContext {
             defaulted: options.defaulted ?? [],
         },
         results: [
-            reconciled(options.attempts ?? [], options.cleanups, options.leftOpen, options.named),
+            reconciled(
+                options.attempts ?? [],
+                options.cleanups,
+                options.leftOpen,
+                options.named,
+                options.dispatchedHere,
+            ),
         ],
     };
 }
