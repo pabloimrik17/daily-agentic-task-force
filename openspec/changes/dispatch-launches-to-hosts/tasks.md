@@ -8,14 +8,14 @@
 ## 2. The exchange
 
 - [x] 2.1 Add `hosts/request.ts`: the two schemas, the five operations and strict parsers, with an unread schema told apart from a malformed one (design D3). Verify with round-trip tests per operation and one test per scenario of "A schema the other side does not read".
-- [ ] 2.2 Add `--host-request` to `args.ts` and `run.ts`, taking the JSON or a path to it, with the run lock for `status`, `launch` and `discard`. Verify with one test per scenario of "The host request mode" and "The host's run lock".
+- [x] 2.2 Add `--host-request` to `args.ts` and `run.ts`, taking the JSON or a path to it, with the run lock for `status`, `launch` and `discard`. Verify with one test per scenario of "The host request mode" and "The host's run lock".
 - [ ] 2.3 Add the loop's side, `hosts/ask.ts`: one contract call per request with its limit, the runner path from the inventory or found on the host (design D4), and `copyTo` for a large request. Verify on a fake host contract with one test per scenario of "Time limits of host requests", and tests of the path lookup and the large request.
 - [x] 2.4 Give the contract's command block the interactive environment, and keep an answer whose cleanup block is already closed (Deviations). Verify in `hosts/rex.test.ts`.
 
 ## 3. The host's side
 
 - [x] 3.1 Keep the launch identifier and the loop machine's name in `dispatch.json` beside the record, written before it, and leave dispatched attempts out of the host's slots (design D5). Verify with one test per scenario of "A launch request is carried out once" and the dispatched scenarios of "What occupies a slot", and a test that the record parser of the released version reads the record.
-- [ ] 3.2 Carry out `launch`: the existing launch step for a given unit that is neither named nor bound by slots, its result mapped to `launched`, `waits`, `busy` or `failed`, the scope checked again, and `⌂` in the title (design D8, D11). Verify with one test per scenario of "Launch on another host", "What a host answers to a launch" and the new scenario of "Session title and group", and "Scope changed on the host".
+- [x] 3.2 Carry out `launch`: the existing launch step for a given unit that is neither named nor bound by slots, its result mapped to `launched`, `waits`, `busy` or `failed`, the scope checked again, and `⌂` in the title (design D8, D11). Verify with one test per scenario of "Launch on another host", "What a host answers to a launch" and the new scenario of "Session title and group", and "Scope changed on the host".
 - [ ] 3.3 Carry out `status`: reconcile the named launches with `--apply`, read scope, quota and repositories, and judge the host's waiting tasks with the checks of `select` (design D1, D2). Verify with one test per scenario of "The status answer" and "The status call reconciles on the host", and one that a held run lock answers `unknown` for an identifier with no attempt.
 - [ ] 3.4 Carry out `discard`, `transition` (with its answer) and `compare` with the existing modules. Verify with a test per operation that the host's report comes back whole and that a `compare` calls `claude` once with the given model and effort.
 

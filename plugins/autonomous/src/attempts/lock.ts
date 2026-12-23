@@ -9,7 +9,10 @@ import { dirname, join } from "node:path";
 
 import { number, object, string } from "../validate.ts";
 
-export type LockResult = { ok: true; release: () => Promise<void> } | { ok: false; error: string };
+// `unusable` when the lock file could not be read or written, so no other holder is known.
+export type LockResult =
+    | { ok: true; release: () => Promise<void> }
+    | { ok: false; error: string; unusable?: true };
 
 interface LockOwner {
     pid: number;
@@ -156,12 +159,30 @@ export async function acquireLockAt(
         return await acquire(file, pid, now, holder);
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        return { ok: false, error: `cannot take ${file}: ${message}` };
+        return { ok: false, error: `cannot take ${file}: ${message}`, unusable: true };
     }
 }
 
 export function acquireLock(state: string, pid?: number, now?: Date): Promise<LockResult> {
     return acquireLockAt(lockFile(state, RUN_LOCK), pid, now);
+}
+
+// Design D12: one run at a time reads or writes attempts.
+export async function withLock<T>(
+    state: string,
+    held: () => Promise<T>,
+    refused: (error: string, unusable: boolean) => T | Promise<T>,
+    acquireRun: (state: string) => Promise<LockResult> = acquireLock,
+): Promise<T> {
+    const lock = await acquireRun(state);
+    if (!lock.ok) {
+        return refused(lock.error, lock.unusable === true);
+    }
+    try {
+        return await held();
+    } finally {
+        await lock.release();
+    }
 }
 
 // `holder` names who holds it in a refusal: a task loop is "task loop of <source>:<id>" (design D2

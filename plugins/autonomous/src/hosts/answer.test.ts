@@ -1,0 +1,148 @@
+import { existsSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { tempState } from "../attempts/test-fixtures.ts";
+import { selectContext } from "../select/test-fixtures.ts";
+import { answerCompare } from "./answer-compare.ts";
+import { answerDiscard } from "./answer-discard.ts";
+import { answerStatus } from "./answer-status.ts";
+import { answerTransition } from "./answer-transition.ts";
+import { answerHostRequest } from "./answer.ts";
+import type { AnsweringHost } from "./answering-host.ts";
+import {
+    COMPARE,
+    DISCARD,
+    LAUNCH,
+    LEAVE,
+    status as statusAnswer,
+    STATUS,
+} from "./request-fixtures.ts";
+import { failedAnswer, type HostRequest } from "./request.ts";
+
+vi.mock("./answer-compare.ts");
+vi.mock("./answer-discard.ts");
+vi.mock("./answer-status.ts");
+vi.mock("./answer-transition.ts");
+
+let state: string;
+let lock: string;
+let host: AnsweringHost;
+
+beforeEach(() => {
+    state = tempState();
+    lock = join(state, "run.lock");
+    host = {
+        ctx: selectContext({ calls: [], readers: [], state }),
+        now: () => new Date(),
+        copyDir: "/unused/copy",
+        openspecIn: () => () => Promise.resolve({ ok: false, error: "unused" }),
+    };
+});
+
+afterEach(async () => {
+    vi.resetAllMocks();
+    await rm(state, { recursive: true, force: true });
+});
+
+// As another live run would.
+const holdLock = () => {
+    writeFileSync(lock, JSON.stringify({ pid: process.pid, startedAt: "2026-01-01T10:00:00Z" }));
+};
+
+const ask = (request: HostRequest) => answerHostRequest(JSON.stringify(request), host);
+
+describe("The host's run lock", () => {
+    it.each([LAUNCH, DISCARD])(
+        "Person's run on the host: $op does nothing and answers busy",
+        async (request) => {
+            holdLock();
+
+            expect(await ask(request)).toEqual({
+                schema: "autonomous.host-answer.v1",
+                op: request.op,
+                ok: true,
+                outcome: "busy",
+            });
+            expect(answerDiscard).not.toHaveBeenCalled();
+            expect(existsSync(lock)).toBe(true);
+        },
+    );
+
+    it("Launch still running on the host: status answers without the lock, told that it does not hold it", async () => {
+        holdLock();
+        vi.mocked(answerStatus).mockResolvedValue(statusAnswer());
+
+        expect(await ask(STATUS)).toEqual(statusAnswer());
+        expect(vi.mocked(answerStatus).mock.calls).toEqual([[STATUS, host, false]]);
+        expect(existsSync(lock)).toBe(true);
+    });
+
+    it("is held while status reads and writes attempts, and released after", async () => {
+        const held: boolean[] = [];
+        vi.mocked(answerStatus).mockImplementation((_request, _host, locked) => {
+            held.push(locked, existsSync(lock));
+            return Promise.resolve(statusAnswer());
+        });
+
+        await ask(STATUS);
+
+        expect(held).toEqual([true, true]);
+        expect(existsSync(lock)).toBe(false);
+    });
+
+    it("is held while discard writes an attempt, and released when it throws", async () => {
+        const held: boolean[] = [];
+        vi.mocked(answerDiscard).mockImplementation(() => {
+            held.push(existsSync(lock));
+            return Promise.reject(new Error("no such record"));
+        });
+
+        expect(await ask(DISCARD)).toEqual(failedAnswer("discard", "no such record"));
+        expect(held).toEqual([true]);
+        expect(existsSync(lock)).toBe(false);
+    });
+
+    it("does not stop transition nor compare", async () => {
+        holdLock();
+        vi.mocked(answerTransition).mockResolvedValue(failedAnswer("transition", "asked"));
+        vi.mocked(answerCompare).mockResolvedValue(failedAnswer("compare", "asked"));
+
+        expect(await ask(LEAVE)).toEqual(failedAnswer("transition", "asked"));
+        expect(await ask(COMPARE)).toEqual(failedAnswer("compare", "asked"));
+    });
+});
+
+describe("a request that is not carried out", () => {
+    it("is malformed: answers so with no operation", async () => {
+        const answer = await answerHostRequest('{"schema": ', host);
+
+        expect(answer).toMatchObject({ op: null, ok: false });
+        expect(!answer.ok && answer.reason).toContain("the request is malformed: not valid JSON");
+    });
+
+    it("has a schema this version does not read: names it and carries out nothing", async () => {
+        const request = { ...STATUS, schema: "autonomous.host-request.v2" };
+
+        expect(await answerHostRequest(JSON.stringify(request), host)).toEqual({
+            schema: "autonomous.host-answer.v1",
+            op: "status",
+            ok: false,
+            reason: "this version does not read autonomous.host-request.v2",
+            unread: "autonomous.host-request.v2",
+        });
+        expect(answerStatus).not.toHaveBeenCalled();
+        expect(existsSync(lock)).toBe(false);
+    });
+
+    it("is in a file that cannot be read: answers so, naming it", async () => {
+        const file = join(state, "missing.json");
+
+        const answer = await answerHostRequest(file, host);
+
+        expect(answer).toMatchObject({ op: null, ok: false });
+        expect(!answer.ok && answer.reason).toContain(file);
+    });
+});

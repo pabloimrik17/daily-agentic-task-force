@@ -18,7 +18,7 @@ import {
     withDefaults,
 } from "./attempts/discard.ts";
 import { launchStep } from "./attempts/launch.ts";
-import { acquireLock, type LockResult } from "./attempts/lock.ts";
+import { acquireLock, type LockResult, withLock } from "./attempts/lock.ts";
 import { reconcileStep } from "./attempts/reconcile.ts";
 import type { AttemptId, TaskRef } from "./attempts/record.ts";
 import { resolveStateDir } from "./attempts/state.ts";
@@ -41,6 +41,7 @@ import {
     renderBootstrapText,
     unconfiguredBootstrap,
 } from "./label-contract/bootstrap.ts";
+import { answerHostRequest } from "./hosts/answer.ts";
 import type { HostContract } from "./hosts/contract.ts";
 import { readHostStatus } from "./hosts/host-status.ts";
 import { hostRunner } from "./hosts/inventory.ts";
@@ -274,8 +275,16 @@ function dispatchRest(args: RunArgs, steps: readonly Step[], deps: MainDeps): Pr
     if (args.updateCheck) {
         return runUpdateCheckMode(args, deps);
     }
+    return dispatchHost(args, steps, deps);
+}
+
+// The modes the loop of another machine runs here.
+function dispatchHost(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
     if (args.hostStatus === true) {
         return runHostStatusMode(deps);
+    }
+    if (args.hostRequest !== undefined) {
+        return runHostRequestMode(args.hostRequest, args, deps);
     }
     return dispatchLoop(args, steps, deps);
 }
@@ -294,24 +303,6 @@ function dispatchLoop(args: RunArgs, steps: readonly Step[], deps: MainDeps): Pr
         return runLoopMode(args, steps, deps);
     }
     return runPipeline(args, steps, deps);
-}
-
-// Design D12: one run at a time reads or writes attempts.
-async function withLock<T>(
-    state: string,
-    held: () => Promise<T>,
-    refused: (error: string) => T | Promise<T>,
-    acquire: (state: string) => Promise<LockResult> = acquireLock,
-): Promise<T> {
-    const lock = await acquire(state);
-    if (!lock.ok) {
-        return refused(lock.error);
-    }
-    try {
-        return await held();
-    } finally {
-        await lock.release();
-    }
 }
 
 // How a check takes the run lock and reaches `claude`: the --update-check mode waits for the lock
@@ -430,6 +421,21 @@ async function runHostStatusMode(deps: MainDeps): Promise<number> {
         now: deps.now(),
     });
     deps.stdout(JSON.stringify(status));
+    return 0;
+}
+
+// One JSON answer and exit 0, whatever the request or the host's state. An operation runs as a run
+// with --apply would, and takes the run lock itself when it needs it.
+async function runHostRequestMode(given: string, args: RunArgs, deps: MainDeps): Promise<number> {
+    const load = loadConfig(deps.env);
+    const applying = { ...args, apply: true };
+    const answer = await answerHostRequest(given, {
+        ctx: context(applying, deps.now(), load, resolveStateDir(deps.env), deps),
+        now: deps.now,
+        copyDir: deps.copyDir,
+        openspecIn: deps.openspecIn,
+    });
+    deps.stdout(JSON.stringify(answer));
     return 0;
 }
 

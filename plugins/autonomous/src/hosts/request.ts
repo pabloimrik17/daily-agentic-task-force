@@ -266,7 +266,11 @@ export function parseHostAnswer<R extends HostRequest>(
 
 function failedOf(root: Json, op: FailedAnswer["op"]): FailedAnswer {
     only(root, ["ok", "reason"]);
-    return { schema: HOST_ANSWER_SCHEMA, op, ok: false, reason: string(root, "reason", ROOT) };
+    return failedAnswer(op, string(root, "reason", ROOT));
+}
+
+export function failedAnswer(op: FailedAnswer["op"], reason: string): FailedAnswer {
+    return { schema: HOST_ANSWER_SCHEMA, op, ok: false, reason };
 }
 
 function doneOf(root: Json, request: HostRequest): DoneAnswer {

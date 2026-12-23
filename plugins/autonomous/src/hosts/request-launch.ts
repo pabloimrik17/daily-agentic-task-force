@@ -7,9 +7,8 @@ import { attemptIdOf, attemptState } from "./request-task.ts";
 
 type LaunchedAttempt = NonNullable<LaunchData["attempt"]>;
 
-// The check that stopped it; `stage-moved` when the task is no longer in the stage asked for. A
-// repository missing on the host is the host's own failure.
-type HostWait = Exclude<NonNullable<LaunchData["waited"]>, "repository"> | "stage-moved";
+// The check that stopped it. A repository missing on the host is the host's own failure.
+type HostWait = Exclude<NonNullable<LaunchData["waited"]>, "repository">;
 
 export type LaunchReport =
     | { outcome: "launched"; attempt: LaunchedAttempt }
