@@ -11,7 +11,7 @@ import type { AnswerRecord } from "../runner.ts";
 import { blankTransition, parseTransitionId, type TransitionReport } from "../transition/mode.ts";
 import type { TransitionStage } from "../transition/table.ts";
 import { askFor, type Asking, type HostedReport } from "./ask-for.ts";
-import { readPointers, taskHost } from "./pointers.ts";
+import { openPointers, readPointers, taskHost } from "./pointers.ts";
 
 // null when the task is this machine's. The records are read only for a task that was dispatched.
 async function otherHost(ref: TaskRef, state: string): Promise<Result<string | null>> {
@@ -24,6 +24,10 @@ async function otherHost(ref: TaskRef, state: string): Promise<Result<string | n
     );
     if (pointers.length === 0) {
         return { ok: true, value: null };
+    }
+    const [open] = openPointers(pointers);
+    if (open !== undefined) {
+        return { ok: true, value: open.host };
     }
     try {
         const records = (await listRecords(state)).filter((record) => isTaskRecord(record, ref));

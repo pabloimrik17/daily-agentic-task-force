@@ -1998,7 +1998,8 @@ workspace, that the work is finished (see [The guards on leaving implement,
 verify, code-review, qa or external-review](#the-guards-on-leaving-implement-verify-code-review-qa-or-external-review)).
 It does not check that a stage took place otherwise.
 
-For a task whose [host](#dispatch) is another one, that host does all of this: it
+For a task with a launch still open on a host, and otherwise for one whose
+[host](#dispatch) is another one, that host does all of this: it
 reads its own workspace and receipts, writes the labels and marks the pull request
 ready. The report printed here is the host's, with a `host: <label>` line after its
 first line, or a `host` field with `--json`. Its question is asked here, and the
