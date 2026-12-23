@@ -443,6 +443,16 @@ describe("Dispatched attempts exclude their task", () => {
         expect(exclusionOf(result)).toMatchObject({ reason: "open-attempt", stuck: true });
     });
 
+    it("names the cleanup still pending on the host", async () => {
+        await dispatched(workspace.state, { state: "completed" });
+        const result = await select([DOT9], { hosts: [studio()] });
+        expect(exclusionOf(result)).toEqual({
+            reason: "open-attempt",
+            detail: `attempt ${ATTEMPT} is completed with a pending cleanup on studio`,
+            stuck: false,
+        });
+    });
+
     it("names the launch while its attempt is not known", async () => {
         await dispatched(workspace.state, { attempt: null });
         const result = await select([DOT9], { hosts: [studio()] });
