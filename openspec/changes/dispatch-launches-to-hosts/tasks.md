@@ -27,7 +27,7 @@
 
 ## 5. Dispatch
 
-- [ ] 5.1 Add `dispatch/eligible.ts` as one pure function (design D7, D10, D12). Verify with a table test of scope, inventory, quota, the task's host, repository and Beads, covering every scenario of "Hosts that can take a task".
+- [x] 5.1 Add `dispatch/eligible.ts` as one pure function (design D7, D10, D12). Verify with a table test of scope, inventory, quota, the task's host, repository and Beads, covering every scenario of "Hosts that can take a task".
 - [ ] 5.2 Use it in `select`: the exclusions `its host is out` and `no host`, the accepted scopes and their order, the repository exclusion, the host's answers in place of the local checks, and no local prerequisites for a task that leaves this machine. Verify with one test per scenario of the two exclusions, "Scopes with hosts listed", "Checks of a task on its host", "Dispatched attempts exclude their task", "Runs that do not dispatch" and the new scenarios of the modified `work-selection` requirements.
 - [ ] 5.3 Add the `dispatch` step, only with hosts listed, with its report and JSON, and the remote launch in `launch` (design D5). Verify with one test per scenario of "The dispatch order", "The dispatch step", "An iteration", "Ordered steps stop at the first non-advance", "The launch step" and "Launch on another host", and a crash test that stops after each action of D5 and shows one session at most.
 - [ ] 5.4 Keep the hosts' failures in the loop's memory (design D8). Verify with one test per scenario of "A launch that waits on a host", "A launch that fails puts the host out" and the modified "How long a host stays out" and "Listed hosts".
