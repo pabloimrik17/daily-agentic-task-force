@@ -38,6 +38,7 @@ const said = (report: LaunchReport): Reply => ({
 const LAUNCHED = said({
     outcome: "launched",
     attempt: { id: ATTEMPT, state: "started", session: "session-1" },
+    warnings: [],
 });
 const BUSY = said({ outcome: "busy" });
 const WAITS = said({ outcome: "waits", waited: "prerequisites", reason: "no proposal" });
@@ -102,6 +103,22 @@ describe("Launch on another host", () => {
         expect(await listRecords(state)).toEqual([]);
     });
 
+    it("Label not added there: advances, with the host's warning after the launch", async () => {
+        const warning = "warning: by-autonomous: linear issue update DOT-9: 503";
+        const { outcome, reasons, text } = await launch(
+            said({
+                outcome: "launched",
+                attempt: { id: ATTEMPT, state: "started", session: "session-1" },
+                warnings: [warning],
+            }),
+        );
+
+        expect(outcome).toBe("advance");
+        expect(reasons).toEqual([`launched ${ATTEMPT} on studio`, `studio: ${warning}`]);
+        expect(text).toContain(`studio: ${warning}`);
+        expect(await only()).toMatchObject({ attempt: ATTEMPT, open: true });
+    });
+
     it.each([
         ["a grill-me stage", { stage: "grill-me", autonomy: null }],
         ["an HITL task", { stage: "implement", autonomy: "HITL" }],
@@ -132,6 +149,7 @@ describe("The loop's pointer to a dispatched attempt", () => {
             said({
                 outcome: "launched",
                 attempt: { id: ATTEMPT, state: "pending", session: null },
+                warnings: [],
             }),
         );
         expect(await only()).toMatchObject({ attempt: ATTEMPT, session: false, open: true });
@@ -168,6 +186,7 @@ describe("The loop's pointer to a dispatched attempt", () => {
             said({
                 outcome: "launched",
                 attempt: { id: "linear:DOT-7:implement:1", state: "started", session: "s" },
+                warnings: [],
             }),
         );
         expect(outcome).toBe("not-evaluable");

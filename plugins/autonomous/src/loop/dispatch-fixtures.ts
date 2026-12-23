@@ -43,6 +43,7 @@ export const LAUNCHED = {
     op: "launch",
     outcome: "launched",
     attempt: { id: ATTEMPT, state: "started", session: "session-1" },
+    warnings: [],
 };
 
 export const noAttempts = ({ launches }: StatusRequest): StatusAnswer =>

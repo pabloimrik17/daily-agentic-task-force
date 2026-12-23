@@ -23,11 +23,11 @@ import {
     updatePointer,
 } from "./pointers.ts";
 
-type Launched = Extract<LaunchReport, { outcome: "launched" }>["attempt"];
+type Launched = Extract<LaunchReport, { outcome: "launched" }>;
 type Waits = Extract<LaunchReport, { outcome: "waits" }>["waited"];
 
 type Elsewhere = { outcome: "advance" | "wait" | "not-evaluable"; reasons: string[] } & {
-    attempt?: Launched;
+    attempt?: Launched["attempt"];
     waited?: Waits; // the check that stopped it, here or on the host
 };
 
@@ -75,13 +75,21 @@ async function save(
     }
 }
 
-async function launched(state: string, pointer: Pointer, attempt: Launched): Promise<Elsewhere> {
+async function launched(
+    state: string,
+    pointer: Pointer,
+    { attempt, warnings }: Launched,
+): Promise<Elsewhere> {
     const failures = await save(state, pointer, {
         attempt: attempt.id,
         state: attempt.state,
         ...(attempt.session === null ? {} : { session: true }),
     });
-    const reasons = [`launched ${attempt.id} on ${pointer.host}`, ...failures];
+    const reasons = [
+        `launched ${attempt.id} on ${pointer.host}`,
+        ...warnings.map((warning) => `${pointer.host}: ${warning}`),
+        ...failures,
+    ];
     return { outcome: failures.length === 0 ? "advance" : "not-evaluable", reasons, attempt };
 }
 
@@ -99,7 +107,7 @@ async function settle(
         return broken(`${host}: ${answer.reason}`);
     }
     if (answer.outcome === "launched") {
-        return launched(state, pointer, answer.attempt);
+        return launched(state, pointer, answer);
     }
     const failures = await save(state, pointer, { open: false });
     return answer.outcome === "busy"

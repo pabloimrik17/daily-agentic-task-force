@@ -75,7 +75,7 @@ Every current reader of attempt records or workspaces, and what changes:
 | Operation | Request | Answer |
 | --- | --- | --- |
 | `status` | open launch identifiers, `askAgainMinutes` | version, scope, quota, repositories, one entry per launch, waiting tasks |
-| `launch` | identifier, the loop machine's name, task, stage | `launched` / `waits` / `busy` |
+| `launch` | identifier, the loop machine's name, task, stage | `launched`, with its warnings / `waits` / `busy` |
 | `discard` | launch identifier, `releaseWorkspace` | the discard report and whether the attempt ever had a session, or `busy` |
 | `transition` | task and `from`, or the answer to its question | the transition or answer report |
 | `compare` | model, effort, machine scope, candidates | the raw answer, validated by the loop |
@@ -210,3 +210,4 @@ None. Without `hosts`, and with no pointer, no path changes. Rollback: empty the
 - Requirement texts that dispatch made untrue were corrected in the deltas: the two checks of prerequisites that failed, or could not be read, earlier in the loop; the stuck task notice and `need you` count of a retained `work` task whose host is out; and "An attempt", whose number counts on the machine that launches it, so two hosts can hold the same id. Reason: each said something that no longer holds with hosts listed. Decided by the human.
 - A task whose launch on another host is still open is moved by that host, as a task whose host it is. Reason: its guards read what is there, and moving it on the loop's machine checked nothing. Decided by the human.
 - `--discard` with an attempt id that no record on this machine and no pointer names, while the launch of that task and stage on another host has no answer, is refused and names the host. Reason: the loop does not know the id of that launch's attempt yet, and guessing could discard another one. Decided by the human.
+- `main` was merged a third time, for #225, whose launch adds `by-autonomous` and only warns when it cannot. A `launched` answer now carries the launch's warnings, which the loop reports with the host's name. Reason: the answer held only the attempt, so that warning was lost for every launch on a host. A host asked again for the same launch answers with none, since they are not in the record. Decided by the human.

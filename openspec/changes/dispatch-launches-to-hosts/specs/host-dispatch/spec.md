@@ -164,12 +164,17 @@ When dispatch chose another host, `launch` SHALL ask that host to launch the sta
 
 ### Requirement: What a host answers to a launch
 
-A host SHALL answer a launch request as `launched`, with the attempt; as `waits`, with the reason, when a precondition about the task fails, such as a prerequisite, `taken` or an open attempt; as `busy`; or as `failed`, with the reason, when the host could not do its part: its configuration, a missing repository, its workspace, its tracker access or its session manager.
+A host SHALL answer a launch request as `launched`, with the attempt and the launch's warnings, if any; as `waits`, with the reason, when a precondition about the task fails, such as a prerequisite, `taken` or an open attempt; as `busy`; or as `failed`, with the reason, when the host could not do its part: its configuration, a missing repository, its workspace, its tracker access or its session manager.
 
 #### Scenario: Prerequisite not met
 
 - **WHEN** the stage's prerequisites fail on `studio`
 - **THEN** the answer is `waits` with the prerequisite's reason, and nothing was written there
+
+#### Scenario: Label not added on the host
+
+- **WHEN** the session starts on `studio` and adding `by-autonomous` to the task fails there
+- **THEN** the answer is `launched` with that warning, the iteration's `launch` is `advance`, and its report gives the warning after the launch, naming `studio`
 
 #### Scenario: Repository gone since the status call
 

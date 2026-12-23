@@ -225,6 +225,7 @@ describe("round trip of each operation", () => {
                 op: "launch",
                 outcome: "launched",
                 attempt: { id: ATTEMPT, state: "started", session: "session-1" },
+                warnings: ["warning: by-autonomous: 503"],
             },
         ],
         [

@@ -21,7 +21,7 @@ export async function answerLaunch(
     // Whatever became of it: one that never got its session is for `reconcile` to settle.
     const made = attemptOfLaunch(await listRecords(ctx.io.state), launch);
     if (made !== null) {
-        return { ...DONE, outcome: "launched", attempt: launchedAttempt(made) };
+        return { ...DONE, outcome: "launched", attempt: launchedAttempt(made), warnings: [] };
     }
     // The launch step would say that the task is not open.
     const unread = ctx.config.ok ? whyNotRead(ctx.config.config, task) : null;
@@ -51,7 +51,9 @@ function whyNotRead(
 function answerOf({ outcome, reasons, data }: StepResult<LaunchData>): Answer {
     const reason = reasons.join("; ");
     if (outcome === "advance" && data.attempt !== null) {
-        return { ...DONE, outcome: "launched", attempt: data.attempt };
+        // The first reason names the launch, which the loop tells in its own words.
+        const warnings = reasons.slice(1);
+        return { ...DONE, outcome: "launched", attempt: data.attempt, warnings };
     }
     return data.waited === undefined || data.waited === "repository"
         ? failedAnswer("launch", reason)

@@ -66,13 +66,18 @@ interface Machine {
     prepare?: WorkspaceManager["prepare"];
     config?: (own: AutonomousConfig) => AutonomousConfig | ConfigLoad;
     readers?: WorkReader[];
+    addLabelErrors?: Record<string, string>;
 }
 
 // A host that can launch DOT-9, a personal task in `implement`, in its own repository.
 function host(options: Machine = {}) {
     const calls: string[] = [];
     const tasks = options.tasks ?? [workTask("linear", "DOT-9", LABELS)];
-    const tracked = trackers(calls, { linear: tasks });
+    const tracked = trackers(
+        calls,
+        { linear: tasks },
+        { linear: { createsLabels: true, addLabelErrors: options.addLabelErrors ?? {} } },
+    );
     const sessions = fakeSessions({
         calls,
         placement: succeed("Repo"),
@@ -130,6 +135,7 @@ const launched = (state: AttemptState, session: string | null) => ({
     op: "launch",
     outcome: "launched",
     attempt: { id: ATTEMPT, state, session },
+    warnings: [],
 });
 
 const dispatched = (state: AttemptState, session: AttemptRecord["session"]): AttemptRecord =>
@@ -159,6 +165,21 @@ describe("Launch on another host, on that host", () => {
         );
         const read = await tracked.linear.readTask("DOT-9");
         expect(read.ok && read.value.labels).toContain("taken");
+        expect(read.ok && read.value.labels).toContain("by-autonomous");
+    });
+
+    it("Label not added: answers launched with the warning", async () => {
+        const { ask } = host({ addLabelErrors: { "by-autonomous": "linear issue update: 503" } });
+
+        const answer = await ask();
+
+        expect(answer).toMatchObject({
+            ...launched("started", SESSION),
+            warnings: [expect.stringMatching(/^warning: by-autonomous: linear issue update: 503/)],
+        });
+        expect((await own()).state).toBe("started");
+        // Asked again, the attempt is the answer; the warning belonged to the launch.
+        expect(await ask()).toMatchObject(launched("started", SESSION));
     });
 
     it.each([

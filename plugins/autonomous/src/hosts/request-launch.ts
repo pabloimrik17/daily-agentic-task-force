@@ -1,8 +1,17 @@
 // What a host answers to a `launch` request it could do its part of.
 
 import type { LaunchData } from "../attempts/launch.ts";
-import { type Json, string } from "../validate.ts";
-import { field, nullable, only, ROOT, shape, type ValueReader, valuesOf } from "./request-json.ts";
+import { type Json, ParseError, string } from "../validate.ts";
+import {
+    field,
+    list,
+    nullable,
+    only,
+    ROOT,
+    shape,
+    type ValueReader,
+    valuesOf,
+} from "./request-json.ts";
 import { attemptIdOf, attemptState } from "./request-task.ts";
 
 type LaunchedAttempt = NonNullable<LaunchData["attempt"]>;
@@ -11,7 +20,8 @@ type LaunchedAttempt = NonNullable<LaunchData["attempt"]>;
 type HostWait = Exclude<NonNullable<LaunchData["waited"]>, "repository">;
 
 export type LaunchReport =
-    | { outcome: "launched"; attempt: LaunchedAttempt }
+    // `warnings`: what the launch could not do without failing for it.
+    | { outcome: "launched"; attempt: LaunchedAttempt; warnings: string[] }
     | { outcome: "waits"; waited: HostWait; reason: string }
     | { outcome: "busy" }; // another run holds the host's run lock
 
@@ -41,12 +51,23 @@ const launchedAttempt: ValueReader<LaunchedAttempt> = (value, path) => {
     };
 };
 
+const text: ValueReader<string> = (value, path) => {
+    if (typeof value !== "string") {
+        throw new ParseError(`${path} must be a string`);
+    }
+    return value;
+};
+
 export function launchReport(root: Json): LaunchReport {
     const outcome = launchOutcome(root, "outcome", ROOT);
     switch (outcome) {
         case "launched":
-            only(root, ["ok", "outcome", "attempt"]);
-            return { outcome, attempt: field(launchedAttempt)(root, "attempt", ROOT) };
+            only(root, ["ok", "outcome", "attempt", "warnings"]);
+            return {
+                outcome,
+                attempt: field(launchedAttempt)(root, "attempt", ROOT),
+                warnings: list(text)(root, "warnings", ROOT),
+            };
         case "waits":
             only(root, ["ok", "outcome", "waited", "reason"]);
             return {
