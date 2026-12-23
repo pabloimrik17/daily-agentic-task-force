@@ -43,7 +43,6 @@ export type Exclusion =
     | "taken"
     | "triage-me"
     | "no-loop"
-    | "labelled-this-run"
     | "unsupported-stage"
     | "blocked"
     | "split"

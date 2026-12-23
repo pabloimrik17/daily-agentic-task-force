@@ -26,6 +26,11 @@ An iteration SHALL run the steps of a run without a supplied task, in the same o
 - **WHEN** `label-triage` cannot decide the scope of a task during an iteration
 - **THEN** the iteration's report lists the group as left for the human and carries no handoff
 
+#### Scenario: Launch before the triage
+
+- **WHEN** an iteration launches a session and 20 tasks lack a label
+- **THEN** the session is launched before `label-triage` judges any of them
+
 ### Requirement: Step lines in the notices
 
 In the first iteration of the loop's process, the loop SHALL record a step line `<time> ⋯ <step>` in its notices as each step that runs starts, in step order. Later iterations of the same process SHALL record no step line in the notices. A restarted loop is a new process, so its first iteration records step lines again.
@@ -33,7 +38,7 @@ In the first iteration of the loop's process, the loop SHALL record a step line 
 #### Scenario: First iteration that launches
 
 - **WHEN** the first iteration of a loop runs every step and launches a session
-- **THEN** after the start line its notices hold, in order, the step lines of `reconcile`, `capacity`, `quota-gate`, `label-triage`, `select` and `launch`, then the summary line
+- **THEN** after the start line its notices hold, in order, the step lines of `reconcile`, `capacity`, `quota-gate`, `select`, `launch` and `label-triage`, then the summary line
 
 #### Scenario: Only the steps that run
 
@@ -54,6 +59,11 @@ In the first iteration of the loop's process, the loop SHALL record a step line 
 
 - **WHEN** the first iteration of a loop finds the run lock held by another process, so no step runs
 - **THEN** its notices hold the start line and its summary line, and the second iteration records no step line
+
+#### Scenario: First iteration with nothing to launch
+
+- **WHEN** the first iteration of a loop waits at `select`
+- **THEN** its notices hold the step lines of `reconcile`, `capacity`, `quota-gate`, `select` and `label-triage`, in that order, and none of `launch`
 
 #### Scenario: First iteration with hosts listed
 
@@ -107,6 +117,16 @@ Every iteration SHALL record exactly one summary line, whatever its outcome, in 
 
 - **WHEN** the loop waits out its interval
 - **THEN** no line is recorded
+
+#### Scenario: Triage after a launch
+
+- **WHEN** an iteration launches `beads:X-12` for `proposal` and its `label-triage` step is then not evaluable
+- **THEN** its summary line carries `▶ launched 📝 proposal beads:X-12`, and the log holds the outcome of `label-triage`
+
+#### Scenario: Triage after nothing to launch
+
+- **WHEN** an iteration waits at `select` and its `label-triage` step then runs
+- **THEN** its summary line names `select` and its first reason, or the full slots, and not `label-triage`
 
 #### Scenario: Launch on another host
 

@@ -482,7 +482,7 @@ describe("renderSelect: candidates set aside", () => {
                         source: "linear",
                         id: "L-1",
                         title: "Done now",
-                        reason: "labelled-this-run",
+                        reason: "unsupported-stage",
                         detail: null,
                         stuck: false,
                         scope: "personal",
@@ -493,7 +493,7 @@ describe("renderSelect: candidates set aside", () => {
 
         expect(text).toContain("    triage-me: 1\n      linear → M-1 → Doubtful");
         expect(text.indexOf("triage-me: 1")).toBeGreaterThan(text.indexOf("taken: 1"));
-        expect(text.indexOf("triage-me: 1")).toBeLessThan(text.indexOf("labelled this run: 1"));
+        expect(text.indexOf("triage-me: 1")).toBeLessThan(text.indexOf("unsupported stage: 1"));
     });
 
     // Spec work-selection, "No-loop task in the report".
@@ -501,7 +501,7 @@ describe("renderSelect: candidates set aside", () => {
         const excluded = (
             id: string,
             title: string,
-            reason: "triage-me" | "no-loop" | "labelled-this-run",
+            reason: "triage-me" | "no-loop" | "unsupported-stage",
         ) => ({
             source: "linear" as const,
             id,
@@ -519,7 +519,7 @@ describe("renderSelect: candidates set aside", () => {
             data: {
                 ...data,
                 excluded: [
-                    excluded("L-1", "Done now", "labelled-this-run"),
+                    excluded("L-1", "Done now", "unsupported-stage"),
                     excluded("DOT-142", "Keep the loop off", "no-loop"),
                     excluded("M-1", "Doubtful", "triage-me"),
                 ],
@@ -529,7 +529,7 @@ describe("renderSelect: candidates set aside", () => {
         expect(text).toContain("    no-loop: 1\n      linear → DOT-142 → Keep the loop off");
         expect(text).not.toContain("stuck");
         expect(text.indexOf("no-loop: 1")).toBeGreaterThan(text.indexOf("triage-me: 1"));
-        expect(text.indexOf("no-loop: 1")).toBeLessThan(text.indexOf("labelled this run: 1"));
+        expect(text.indexOf("no-loop: 1")).toBeLessThan(text.indexOf("unsupported stage: 1"));
     });
 
     it("names the no-free-slot exclusion last", () => {

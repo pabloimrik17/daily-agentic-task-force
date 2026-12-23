@@ -19,12 +19,7 @@ import { type MergeCheck, mergeCheck } from "../merge/wait.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult, StepTier } from "../runner.ts";
 import { listRepositories } from "../workspace/infer.ts";
-import {
-    labelledThisRun,
-    repositoryChecks,
-    selectCandidates,
-    type SlotsFull,
-} from "./candidates.ts";
+import { repositoryChecks, selectCandidates, type SlotsFull } from "./candidates.ts";
 import { choose } from "./compare.ts";
 import { type Comparison, comparisonOf, dispatchingOf } from "./dispatching.ts";
 import { type HostChecks, hostChecks } from "./host-checks.ts";
@@ -267,7 +262,6 @@ async function selectAmong(
             : { ...own, acceptedScopes: read.value.hosts.scopes(machineScope) };
     const found = await selectCandidates(tasks, {
         config,
-        labelledThisRun: labelledThisRun(ctx.results),
         detail,
         followed: loops.live,
         hosts: read.value.hosts,

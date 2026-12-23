@@ -1,5 +1,5 @@
 ---
-description: Run the autonomous loop's reconcile, gate, label triage, select and launch steps, or launch a supplied task, or discard an attempt, or bootstrap the label contract, or hand off its state mapping questions, or save a state mapping, or hand off the transition question of a task in grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up or ready-to-merge (for ready-to-merge, the merge question), or move an AFK task in proposal, implement, verify, code-review, qa, external-review or wrap-up, or save a grill-me, proposal, implementation, verification, code review, QA, external review or wrap-up attempt's stage summary, and a grill's definition, to its task, or open the pull request of an attempt's branch, or publish an attempt's logbook entry, or publish a code review, QA, external review or wrap-up attempt's findings as threads on its pull request, or publish a QA or wrap-up attempt's QA comment, with its evidence, on its pull request, or return a proposal attempt's task to grill-me, or close a grill-me attempt's task as done or cancelled, or list the questions of the tasks marked `triage-me`, or push the Beads answers a triage phase saved, report the outcome, and ask the user the questions the run hands off
+description: Run the autonomous loop's reconcile, gate, select, launch and label triage steps, or launch a supplied task, or discard an attempt, or bootstrap the label contract, or hand off its state mapping questions, or save a state mapping, or hand off the transition question of a task in grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up or ready-to-merge (for ready-to-merge, the merge question), or move an AFK task in proposal, implement, verify, code-review, qa, external-review or wrap-up, or save a grill-me, proposal, implementation, verification, code review, QA, external review or wrap-up attempt's stage summary, and a grill's definition, to its task, or open the pull request of an attempt's branch, or publish an attempt's logbook entry, or publish a code review, QA, external review or wrap-up attempt's findings as threads on its pull request, or publish a QA or wrap-up attempt's QA comment, with its evidence, on its pull request, or return a proposal attempt's task to grill-me, or close a grill-me attempt's task as done or cancelled, or list the questions of the tasks marked `triage-me`, or push the Beads answers a triage phase saved, report the outcome, and ask the user the questions the run hands off
 argument-hint: "[--task <source>:<id> [--stage <stage>]] [--force] [--json] [--apply] [--no-handoff] [--session-manager <rex|aoe>] | --apply --discard <attempt> [--release-workspace] [--json] | --bootstrap-labels [--json] | --apply --state-mapping <id>=<answer> [--state-mapping <id>=<answer>]... [--json] | --triage-questions [--json] | --apply --triage-push [--json] | --apply --transition <source>:<task> [--from <stage>] [--json] | --apply --persist <attempt> [--json] | --apply --pull-request <attempt> [--title <title>] [--json] | --apply --log <attempt> [--json] | --apply --publish <attempt> [--json] | --apply --qa-comment <attempt> [--json] | --apply --return <attempt> [--json] | --apply --close <attempt> --as done|cancelled --reason <text> [--link <ref>] [--json]"
 allowed-tools: Bash(bun:*)
 ---
@@ -17,10 +17,13 @@ usage error in every mode that launches nothing, such as `--discard`.
 Every decision is made by the script; this
 command only runs it, relays what it prints, and asks the user the questions
 the report hands off. The steps are `reconcile`, `capacity`, `quota-gate`,
-`label-triage`, `select` and `launch`: `reconcile` brings earlier attempts up
+`select`, `launch` and `label-triage`: `reconcile` brings earlier attempts up
 to date, `capacity` counts the ones that occupy slots (a named launch, `--task` or a task loop, occupies none, and the report lists its attempts apart as `named, not counted`), `select`
 chooses the next work unit and writes nothing, except what `--apply` lets it finish (below), and `launch` starts one session
-for it. `--task` supplies a task to `launch` in place of `label-triage` and
+for it. `label-triage` runs last, and still runs when `select` or `launch` does
+not advance; the run's outcome is that of the first step that did not advance,
+and in a run with a handoff `select` and `launch` read Beads before the pull
+`label-triage` makes. `--task` supplies a task to `launch` in place of `label-triage` and
 `select`; `--discard` discards an attempt and runs no step. A run launches only on
 this machine. For an attempt or a task that the loop sent to another host,
 `--discard`, `--transition` and the answer to its question are carried out by that
@@ -113,14 +116,17 @@ task that is complete.
 ## Steps
 
 1. Run exactly this, once, with the Bash tool's `timeout` set to `600000`
-   (10 minutes, the maximum) and never in the background: a judgement batch
-   alone may take 300 s, and the `select` step's comparison is a second call
-   that may take another 300 s, after reading every tracker again. A run that
-   needs more than one batch, as the shipped `cap` 25 and `batch` 20 allow when
-   many tasks are left to judge, that judges a batch and then compares
-   candidates, or whose chosen tasks fail their prerequisites (up to 4
-   comparisons of up to 300 s each), can exceed the command's timeout; the user
-   should start such a run from a shell, like the first `--apply` (see Rules).
+   (10 minutes, the maximum) and never in the background: the `select` step's
+   comparison alone may take 300 s, and the `label-triage` step, which comes
+   last and reads every tracker again, may take another 300 s for each judgement
+   batch. A run that compares candidates and then judges a batch, that needs
+   more than one batch, as the shipped `cap` 25 and `batch` 20 allow when many
+   tasks are left to judge, or whose chosen tasks fail their prerequisites (up
+   to 4 comparisons of up to 300 s each), can exceed the command's timeout; the
+   user should start such a run from a shell, like the first `--apply` (see
+   Rules). A run cut during the triage prints no report, but a `▶ launched …`
+   line on its stderr means that it launched a session: relay what was printed
+   and do not run it again on your own.
 
     ```bash
     bun "${CLAUDE_PLUGIN_ROOT}/src/run.ts" $ARGUMENTS

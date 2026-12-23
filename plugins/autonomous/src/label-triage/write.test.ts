@@ -719,7 +719,6 @@ describe("applyDerivations: labels missing on a tracker", () => {
             trackersOf(linear, linear, linear),
             true,
         );
-        // Selection excludes a task as labelled this run only on an applied or failed record.
         expect(records.map((r) => r.status)).toEqual(["proposed"]);
         expect(failures).toEqual([]);
         expect(calls.filter((call) => call.includes("addLabel"))).toEqual([]);

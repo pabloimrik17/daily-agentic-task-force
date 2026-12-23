@@ -493,7 +493,6 @@ describe("Runs that do not dispatch", () => {
         const { config } = selectContext({ calls: [], readers: [] });
         const found = await selectCandidates([personalDot9], {
             config: (config as Extract<typeof config, { ok: true }>).config,
-            labelledThisRun: new Set(),
             detail: (task) => Promise.resolve({ ok: true, value: task }),
             named: true,
             hosts: hostChecks([], pointers, null),

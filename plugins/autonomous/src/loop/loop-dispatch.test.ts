@@ -153,7 +153,7 @@ describe("Ordered steps stop at the first non-advance", () => {
     // The steps a run has when the test gives none.
     it("Iteration with hosts listed", async () => {
         const { ran, created } = await loop({ steps: undefined });
-        expect(ran[0]?.slice(3)).toEqual(["label-triage", "select", "dispatch", "launch"]);
+        expect(ran[0]?.slice(3)).toEqual(["select", "dispatch", "launch", "label-triage"]);
         expect(created).toEqual([ATTEMPT]);
     });
 
@@ -174,7 +174,7 @@ describe("Ordered steps stop at the first non-advance", () => {
 describe("The dispatch step", () => {
     it("No host listed: the same steps and lines as before, launching here", async () => {
         const { ran, stepLines, log, created } = await loop({ hosts: [], steps: undefined });
-        const order = ["reconcile", "capacity", "quota-gate", "label-triage", "select", "launch"];
+        const order = ["reconcile", "capacity", "quota-gate", "select", "launch", "label-triage"];
         expect(ran).toEqual([order]);
         expect(stepLines).toEqual(order);
         expect(log).not.toContain("dispatch");
@@ -185,7 +185,7 @@ describe("The dispatch step", () => {
         const other = { source: "linear", id: "DOT-7", title: "Other" } as const;
         await dispatched(machine.state, { task: other, attempt: null });
         const { ran, log, created, launches } = await loop({ hosts: [], steps: undefined });
-        expect(ran[0]?.slice(-2)).toEqual(["select", "launch"]);
+        expect(ran[0]?.slice(-3)).toEqual(["select", "launch", "label-triage"]);
         expect(log).not.toContain('"dispatch"');
         expect([launches, created]).toEqual([[], [ATTEMPT]]);
     });

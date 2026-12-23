@@ -78,7 +78,6 @@ async function judgeAll(
 ): Promise<HostTask[]> {
     const checks: Checks = {
         config,
-        labelledThisRun: new Set(),
         followed: (await liveTaskLoops(ctx.io.state)).live,
         records,
         ...(folders.ok ? { workspace: repositoryChecks(folders.paths) } : {}),

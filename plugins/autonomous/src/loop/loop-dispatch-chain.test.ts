@@ -30,10 +30,10 @@ const STEPS = [
     "reconcile",
     "capacity",
     "quota-gate",
-    "label-triage",
     "select",
     "dispatch",
     "launch",
+    "label-triage",
 ];
 
 let machine: SelectWorkspace;
@@ -166,10 +166,11 @@ describe("The whole chain with a host, this machine out of quota", () => {
                     : LAUNCHED,
         });
 
-        expect(ran).toEqual([STEPS.slice(0, 5)]);
+        expect(ran).toEqual([[...STEPS.slice(0, 4), "label-triage"]]);
         expect(asked).toEqual(["studio status"]);
         expect(prepared).toEqual([]);
-        const { excluded } = reports[0]!.steps.at(-1)!.data as SelectData;
+        const { excluded } = reports[0]!.steps.find(({ step }) => step === "select")!
+            .data as SelectData;
         expect(excluded).toMatchObject([{ id: "DOT-9", reason: "no-host", stuck: false }]);
         expect(excluded[0]?.detail).toMatch(
             /^this machine is out: no quota.*; studio is personal$/,

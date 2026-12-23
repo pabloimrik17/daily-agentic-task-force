@@ -4,10 +4,12 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { tempState } from "../attempts/test-fixtures.ts";
+import { labelTriageStep } from "../label-triage/step.ts";
+import { trackers, triageContext } from "../label-triage/test-fixtures.ts";
 import { gateOverLogins } from "../quota-gate/iteration-fixtures.ts";
 import { quotaGateStep } from "../quota-gate/step.ts";
 import { renderText, type RunReport } from "../report.ts";
-import type { StepOutcome } from "../runner.ts";
+import { runSteps, type Step, type StepOutcome, type StepResult } from "../runner.ts";
 import type { UpdateCheck } from "../update/types.ts";
 import { readLoopArgs } from "./files.ts";
 import { loopFlags } from "./loop-args.ts";
@@ -22,10 +24,11 @@ import {
     report,
     RUNNING,
     selected,
+    stopStep,
     stuckTask,
     updateResult,
 } from "./test-fixtures.ts";
-import type { StepFact, StepObserver } from "./step-observer.ts";
+import { observeSteps, type StepFact, type StepObserver } from "./step-observer.ts";
 import type { FormatTime } from "./time.ts";
 
 const STATES: string[] = [];
@@ -943,7 +946,7 @@ const LAUNCHING = {
     separator: " ",
 } as const satisfies StepFact;
 const FACTS: Partial<Record<string, StepFact>> = { reconcile: REASONS, launch: LAUNCHING };
-const EVERY_STEP = ["reconcile", "capacity", "quota-gate", "label-triage", "select", "launch"];
+const EVERY_STEP = ["reconcile", "capacity", "quota-gate", "select", "launch", "label-triage"];
 const step = (id: string) => {
     const fact = FACTS[id];
     return `09:00 ⋯ ${id}${fact === undefined ? "" : `${fact.separator}${fact.text}`}`;
@@ -992,6 +995,85 @@ describe("runLoop start line", () => {
         expect(start).toMatch(/^09:00 ▷ /);
         expect(reconcile).toMatch(/^09:00 ⋯ /);
         expect(`${start}${reconcile}`).not.toContain(String.fromCharCode(27));
+    });
+});
+
+// An iteration of steps with these results, run and observed as the loop runs its own.
+function piped(results: readonly StepResult[]) {
+    const steps = results.map((result): Step => {
+        const base = result.step === "label-triage" ? labelTriageStep : { id: result.step };
+        return { ...base, run: () => Promise.resolve(result), render: () => "" };
+    });
+    return async (n: number, _stop: AbortController, observer: StepObserver) => {
+        const observed = observeSteps(steps, observer, () => NOW);
+        const run = await runSteps(observed, triageContext({ trackers: trackers([], {}) }));
+        return report(run.outcome, run.results, at(n));
+    };
+}
+
+const PASSED = ["reconcile", "capacity", "quota-gate"].map((id) => stopStep(id, "advance", []));
+const stepIds = (dir: string) =>
+    allNotices(dir)
+        .filter(isStep)
+        .map((line) => line.split(" ")[2]);
+
+describe("runLoop with the triage after the launch", () => {
+    it("Triage after a launch: the step lines in order, ▶ launched, and the triage's outcome in the log", async () => {
+        const dir = state();
+        const results = [
+            ...PASSED,
+            stopStep("select", "advance", []),
+            launched("proposal", "X-12"),
+            stopStep("label-triage", "not-evaluable", ["beads: bd failed"]),
+        ];
+        await runLoop(harness(dir, piped(results), 1).io);
+        expect(stepIds(dir)).toEqual(EVERY_STEP);
+        expect(notices(dir).at(-2)).toBe(summary("▶ launched 📝 proposal beads:X-12"));
+        expect(logLines(dir)).toContain(
+            "2026-11-14T09:00:00Z ⋯ label-triage ended: not-evaluable in 0.0s",
+        );
+    });
+
+    it("First iteration with nothing to launch: label-triage's step line follows select's, and the summary names select", async () => {
+        const dir = state();
+        const results = [
+            ...PASSED,
+            stopStep("select", "wait", ["no candidate"]),
+            launched("proposal", "X-12"),
+            stopStep("label-triage", "not-evaluable", ["beads: bd failed"]),
+        ];
+        await runLoop(harness(dir, piped(results), 1).io);
+        expect(stepIds(dir)).toEqual([
+            "reconcile",
+            "capacity",
+            "quota-gate",
+            "select",
+            "label-triage",
+        ]);
+        expect(notices(dir).at(-2)).toBe(summary(`${SELECT}: no candidate`));
+    });
+
+    it("Dispatch with no host for the task: label-triage runs, launch does not, and the summary names dispatch", async () => {
+        const dir = state();
+        const results = [
+            ...PASSED,
+            stopStep("select", "advance", []),
+            stopStep("dispatch", "wait", ["no host can take beads:X-12"]),
+            launched("proposal", "X-12"),
+            stopStep("label-triage", "advance", []),
+        ];
+        await runLoop(harness(dir, piped(results), 1).io);
+        expect(stepIds(dir)).toEqual([
+            "reconcile",
+            "capacity",
+            "quota-gate",
+            "select",
+            "dispatch",
+            "label-triage",
+        ]);
+        expect(notices(dir).at(-2)).toBe(
+            summary("⏸ nothing to launch: dispatch: no host can take beads:X-12"),
+        );
     });
 });
 
