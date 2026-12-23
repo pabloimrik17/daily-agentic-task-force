@@ -10057,8 +10057,10 @@ logged in as when the gate runs. It reads the login with `claude auth status`
 and matches it to OpenUsage's accounts by email address, which OpenUsage carries
 in the account's display name. The run never chooses an account, never switches
 the login and never uses another account of this machine when the active one is
-exhausted: it waits, or the loop launches on another host ([ADR
-0006](docs/adr/0006-the-run-follows-the-active-account.md)).
+exhausted: it waits
+([ADR 0006](docs/adr/0006-the-run-follows-the-active-account.md)). An iteration
+with hosts listed can still launch on [another host](#dispatch), with the account
+that host is logged in as.
 
 The gate is `not-evaluable` when Claude Code reports no login, when its login
 has no email address, when `claude auth status` cannot be read, or when
