@@ -971,7 +971,7 @@ That puts a host in. To be launched on, it also needs:
 - `wt`, `gh`, `git`, `openspec` and the tools of the trackers it enables, each
   logged in where it has a login;
 - its session manager ready, as [Requirements](#requirements) says, with the
-  workspace root trusted;
+  workspace root and each repository [trusted](#trust-of-the-workspace);
 - the task's repository cloned directly under its `workspace.root`;
 - the right active `gh` account, when it has several.
 
@@ -9882,6 +9882,10 @@ Claude Code must already trust the workspace root. A new worktree under a
 trusted folder inherits the trust. On a machine where the root is not trusted,
 Claude Code asks about the folder, no argument avoids it, and while it waits it
 reports no status, so the session reads as busy.
+
+Under a trusted root, Claude Code can still ask once about a repository, the first
+time a session opens in it. That session reads as blocked and needs a person. Open
+Claude Code once in each repository to answer beforehand.
 
 #### The Rex hook
 

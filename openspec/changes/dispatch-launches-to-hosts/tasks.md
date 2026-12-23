@@ -45,8 +45,8 @@
 
 ## 8. Integration
 
-- [ ] 8.1 QA on two real hosts, with the person, both running this branch through `AUTONOMOUS_HOST_RUNNER`: a stage launched on the other host and finalised from there; its next stage on the same host; the loop's machine out of quota; the other host unreachable with an open attempt, then back; `--discard` and `--transition` from the loop's machine; no visible block left by the calls. Record the evidence under the change's `evidence/` with placeholder host labels and no machine detail.
-- [ ] 8.2 Run the full toolchain (`bun run test`, `bun run typecheck`, `bun run lint:eslint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run lint:oxfmt`, `bun run lint:markdownlint`, `bun run lint:marketplace`) and `openspec validate dispatch-launches-to-hosts --strict`. Verify that all pass.
+- [x] 8.1 QA on two real hosts, with the person, both running this branch through `AUTONOMOUS_HOST_RUNNER`: a stage launched on the other host and finalised from there; its next stage on the same host; the loop's machine out of quota; the other host unreachable with an open attempt, then back; `--discard` and `--transition` from the loop's machine; no visible block left by the calls. Record the evidence under the change's `evidence/` with placeholder host labels and no machine detail.
+- [x] 8.2 Run the full toolchain (`bun run test`, `bun run typecheck`, `bun run lint:eslint`, `bun run lint:knip`, `bun run lint:fallow`, `bun run lint:oxfmt`, `bun run lint:markdownlint`, `bun run lint:marketplace`) and `openspec validate dispatch-launches-to-hosts --strict`. Verify that all pass.
 
 ## Workflow follow-up
 
