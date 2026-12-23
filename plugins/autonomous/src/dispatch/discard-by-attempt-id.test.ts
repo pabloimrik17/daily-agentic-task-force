@@ -66,12 +66,16 @@ async function endedThere(): Promise<void> {
 
 const unanswered = () => dispatched(state, { attempt: null });
 
+const THERE = `attempt ${ATTEMPT} is on studio`;
+const UNANSWERED =
+    "the launch of linear:DOT-9 implement on studio has no answer yet; --discard linear:DOT-9 discards it";
+
 describe("Discard by the id of an attempt that only another host holds", () => {
-    it.each<[string, (() => Promise<unknown>)[]]>([
-        ["the attempt ended there", [endedThere]],
-        ["the launch of its stage has no answer yet", [unanswered]],
-        ["it ended there and a later launch has no answer yet", [endedThere, unanswered]],
-    ])("changes nothing and names the host when %s", async (_, before) => {
+    it.each<[string, (() => Promise<unknown>)[], string]>([
+        ["the attempt ended there", [endedThere], THERE],
+        ["the launch of its stage has no answer yet", [unanswered], UNANSWERED],
+        ["it ended there and a later launch has no answer yet", [endedThere, unanswered], THERE],
+    ])("changes nothing and names the host when %s", async (_, before, reason) => {
         for (const make of before) {
             await make();
         }
@@ -83,7 +87,7 @@ describe("Discard by the id of an attempt that only another host holds", () => {
         expect(discards).toEqual([]);
         expect(moves()).toEqual([]);
         expect(await pointersOf(state)).toEqual(pointers);
-        expect(out.join("\n")).toContain("studio");
+        expect(out.join("\n")).toContain(reason);
     });
 });
 
