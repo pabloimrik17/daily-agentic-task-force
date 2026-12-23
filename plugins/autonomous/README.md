@@ -5433,7 +5433,7 @@ In order, the step:
     | 7     | unsupported stage        | Its next stage is not supported                                                                                                                                                                                                                         |
     | 8     | blocked                  | It has an open blocker                                                                                                                                                                                                                                  |
     | 9     | split                    | It has an open child, or its next stage is `proposal` and it has any child, open or closed                                                                                                                                                              |
-    | 10    | its host is out          | The [task's host](#dispatch) is another one and cannot take it now: it is out, did not answer, has no quota or is no longer listed. In a run and in a dry iteration, whenever the task's host is another one                                            |
+    | 10    | its host is out          | The [task's host](#dispatch) is out, did not answer, has no quota (this machine too) or is no longer listed, or, on another machine, did not check the task (see below). In a run or a dry iteration, whenever the task's host is another machine       |
     | 11    | repository               | Repository inference does not find exactly one repository                                                                                                                                                                                               |
     | 12    | repository prerequisites | Its repository fails a repository prerequisite of its next stage                                                                                                                                                                                        |
     | 13    | waiting for your replies | Its next stage is `wrap-up` and a decision thread of its latest wrap-up round has no reply of a trusted person, or cannot be read (see [The wait for a person](#the-wait-for-a-person)); never for a task supplied with `--task`, except in a task loop |
@@ -5507,9 +5507,11 @@ In order, the step:
     prerequisites, the review bots, the replies and reviews of a person, a merge by hand and a merge
     asked later come from what its host answered, with the loop's interval and
     `merge.askAgainIterations`. With `--apply`, the host marks its draft ready or
-    finishes its merge, as this step does here. A task the host could
-    not check, because another run held its run lock or a read failed, or whose stage
-    has changed since, is left for the next iteration, also as its host is out.
+    finishes its merge, as this step does here. The task is excluded as **its host
+    is out** for this iteration when its host could not check it (another run held
+    its run lock, or a read failed), left it out of its answer, or checked it for
+    another stage. In the last two cases, a host without exactly one repository for
+    the task excludes it as **repository** instead.
 
     **Repository** comes after split, so a blocked or split task keeps that
     reason. Its reason is the one `launch` gives: the signals that matched
