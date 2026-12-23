@@ -9021,14 +9021,16 @@ this order:
 
 1. Install the release.
 2. Run `/autonomous:run --bootstrap-labels`. It creates `by-autonomous` with the
-   colour `#7c3aed` on Linear, at workspace level, and on each configured GitHub
-   repository that lacks it. Beads needs no bootstrap.
+   colour `#7c3aed` on Linear, at workspace level unless a team already has that
+   name (see [The label contract](#the-label-contract)), and on each configured
+   GitHub repository that lacks it. Beads needs no bootstrap.
 
 Until then, every launch on Linear and GitHub of a task without the label warns,
 and still succeeds (see [The `by-autonomous` label](#the-by-autonomous-label)).
 
 A configuration that declares aliases for `by-autonomous` is rejected. So is one
-that lists `by-autonomous` as an alias value of another label.
+that lists `by-autonomous` as an alias value of another label, which loaded
+before this release; remove it.
 
 ## The adversarial review
 
