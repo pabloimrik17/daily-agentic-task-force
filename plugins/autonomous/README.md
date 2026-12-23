@@ -1554,7 +1554,12 @@ loop records its stop line, releases its lock and exits with 0:
 | It carries `triage-me`                                                                                                           | `needs you: marked triage-me`                                                                |
 | It is split                                                                                                                      | `split into <subtask refs>`; `split; every subtask closed, ready to close` when none is open |
 | It carries `taken` and no attempt of it is open, here or on another host                                                         | `taken by someone else`                                                                      |
+| Its host is another machine and no attempt of it is open there                                                                   | `the task's attempts are on <host>, and only the loop with --apply launches there`           |
 | No repository, repository prerequisites or prerequisites fail, or its prerequisites could not be read in two iterations in a row | `needs you: <reason>`                                                                        |
+
+Once a task loop has ended because the task's [host](#dispatch) is another
+machine, the loop can launch the task's next stage on that host, unless the task
+carries `no-loop`.
 
 A merge by hand whose finish failed, closing the task or removing `ready-to-merge`, does not end it: the next iteration tries the finish again. The `: <reason>` of a retained attempt is dropped when none is known. A stage label with no stage behind it reads as `reached <stage>, which has no stage yet`, and a missing group list as `needs you: lacks a label group`. A task
 that is closed, that no enabled source lists and that belongs to a disabled
@@ -1579,6 +1584,8 @@ the replies to decision threads, a person's new review, a merge answered `Later`
 the wait reason names each one, so the summary line of every iteration does:
 `linear:DOT-120 is excluded: blocked by DOT-119, DOT-118`. The task loop goes on
 by itself once the blocker closes, and `/autonomous:loop-stop --task` ends it.
+When the task's host is another machine and no attempt of it is open there, the
+task loop ends instead of waiting for the review bots, replies, a review or `Later`.
 An open attempt may be on another host, a launch that host has not named yet included. A task that is no longer open also keeps it waiting while an attempt of it is open: the merge closes the task before its `ready-to-merge` session ends, and the iteration that finalises the attempt records `→ closed` and ends the task loop. A task a person closes by hand while a session waits for them keeps the task loop waiting until that session ends or `/autonomous:loop-stop --task` stops it.
 When an iteration is `not-evaluable` because another process holds the run lock,
 the next one starts one minute after it ended instead of the interval, and the

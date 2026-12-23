@@ -199,3 +199,4 @@ None. Without `hosts`, and with no pointer, no path changes. Rollback: empty the
 - The data of `select` gains `acceptedScopes`, only in an iteration that knows other hosts. Reason: the notices need the scopes that the iteration accepted.
 - Every launch on this machine checks the pointers, the loop's own included, except one that another machine's loop asked for. Reason: a second guard after `select`, since the pointer is what prevents a second session.
 - A launch that the host made but whose pointer cannot be saved is `not-evaluable` and names the attempt. The pointer stays open for the next `status` (D5).
+- A task loop ends when its task's host is another machine and no attempt of it is open there, with a reason that names the host. Reason: only the loop launches on that host, and it leaves a followed task alone, so the task loop waited for ever and nobody launched the task. Decided by the human.

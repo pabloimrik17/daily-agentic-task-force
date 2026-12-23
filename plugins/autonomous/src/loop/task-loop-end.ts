@@ -112,6 +112,10 @@ const split: Row = (pass) => {
         : `split into ${subtasks}`;
 };
 
+// A task loop asks no host, so `host-out` there only says that the task's host is another machine.
+// Only the loop launches there, and it leaves a followed task alone.
+const hostElsewhere: Row = (pass) => (excludedAs(pass, "host-out") ? detailOf(pass) : null);
+
 // An open attempt or a pending cleanup of the task holds `taken` too: only one is left to
 // someone else.
 function holdsOpen({ attempts, elsewhere, cleanups }: Pass): boolean {
@@ -147,6 +151,7 @@ const ROWS: readonly Row[] = [
     marked,
     split,
     taken,
+    hostElsewhere,
     stuck,
     unreadableTwice,
 ];

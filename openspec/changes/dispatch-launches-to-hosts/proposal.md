@@ -52,6 +52,7 @@ Not in this change: `--host` for named launches and task loops (DOT-268), moving
 - `work-selection`: the repository and prerequisite checks of a task that another host would run, and the scopes an iteration accepts with hosts listed.
 - `autonomous-run`: the `dispatch` step in the order of steps.
 - `autonomous-loop`: the `dispatch` step in an iteration, and the host in the step, summary and detail lines.
+- `task-loop`: a task loop ends when its task's host is another machine with no attempt open there, and attempts on other hosts count for how it ends.
 - `stage-sessions`: the title of a dispatched session, who checks a dispatched launch, which attempts a status request reconciles, and discard on another host.
 
 ## Impact

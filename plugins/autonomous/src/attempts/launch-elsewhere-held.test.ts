@@ -7,8 +7,6 @@ import type { RunArgs } from "../args.ts";
 import { dispatched, pointersOf } from "../dispatch/test-fixtures.ts";
 import { updatePointer } from "../dispatch/pointers.ts";
 import { trackers } from "../label-triage/test-fixtures.ts";
-import { stopStep } from "../loop/test-fixtures.ts";
-import { taskLoopEnd } from "../loop/task-loop-end.ts";
 import {
     fakeChezmoi,
     holdPrerequisites,
@@ -99,19 +97,6 @@ describe("Runs that do not dispatch", () => {
         expect(reasons[0]).toMatch(/linear:DOT-9:implement:1 .* on studio$/);
         expect(data.excluded?.reason).toBe("open-attempt");
         expect(workspace.calls).toEqual([]);
-    });
-
-    it("a task loop keeps waiting for a task on another host", async () => {
-        await dispatched(machine.state);
-        await updatePointer(machine.state, "launch-1", { state: "completed", open: false });
-        const launch = await launchStep.run(setUp({ task: TASK, loop: true }).ctx);
-        const report = {
-            schema: "autonomous.run.v2" as const,
-            startedAt: "",
-            steps: [stopStep("reconcile", "advance", []), launch],
-            outcome: launch.outcome,
-        };
-        expect(taskLoopEnd(report, TASK, { unreadable: false })).toBeNull();
     });
 
     it("a pointer that cannot be read stops the launch", async () => {
