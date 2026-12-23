@@ -557,7 +557,11 @@ describe("A host in the inventory", () => {
 
         const inventory = await makeInventory(input(hosts.contract, ["host-a"]));
 
-        expect(inventory).toEqual({ kind: "done", hosts: [hostIn("host-a")], sticky: new Map() });
+        expect(inventory).toEqual({
+            kind: "done",
+            hosts: [{ ...hostIn("host-a"), runner: `${copyPath(home, "3.9.0")}/src/run.ts` }],
+            sticky: new Map(),
+        });
         expect(hosts.calls).toEqual([`host-a: claude ${LIST}`, statusCall("host-a")]);
         expect(hosts.limits).toEqual([30_000, 30_000]);
     });
@@ -596,6 +600,36 @@ describe("A host in the inventory", () => {
     });
 });
 
+describe("The path of a host's runner", () => {
+    it("is kept for every host whose status was read, in or out", async () => {
+        const quota = { outcome: "wait", reason: "weekly window at 100%" };
+        const hosts = fakeHosts({
+            studio: await atTarget(),
+            laptop: await atTarget(status({ quota })),
+        });
+
+        const inventory = await makeInventory(input(hosts.contract, ["studio", "laptop"]));
+
+        const runner = `${copyPath(home, "3.9.0")}/src/run.ts`;
+        expect(inventory).toMatchObject({
+            hosts: [
+                { label: "studio", state: "in", runner },
+                { label: "laptop", state: "out", reason: "no quota", runner },
+            ],
+        });
+    });
+
+    it("is AUTONOMOUS_HOST_RUNNER's as it was given", async () => {
+        const hosts = fakeHosts({ studio: { [STATUS]: status() } });
+
+        const inventory = await makeInventory(
+            input(hosts.contract, ["studio"], { runner: RUNNER }),
+        );
+
+        expect(inventory).toMatchObject({ hosts: [{ label: "studio", runner: RUNNER }] });
+    });
+});
+
 describe("How long a host stays out", () => {
     it("Host back after a reboot", async () => {
         const refused: Answer = { result: { kind: "unreachable", reason: "host-a: refused" } };
@@ -630,7 +664,7 @@ describe("How long a host stays out", () => {
                     reason: "version unreadable",
                     detail: "the host answers with autonomous.host-status.v2, which this loop does not read",
                 },
-                hostIn("host-b"),
+                { ...hostIn("host-b"), runner: `${copyPath(home, "3.9.0")}/src/run.ts` },
             ],
             sticky: new Map([["host-a", "autonomous.host-status.v2"]]),
         });

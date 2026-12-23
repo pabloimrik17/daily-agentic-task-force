@@ -20,9 +20,13 @@ type OutReason =
     | "scope unreadable"
     | "no quota";
 
-export type HostState =
-    | { label: string; state: "in"; version: string; scope: Scope; email: string }
-    | { label: string; state: "out"; reason: OutReason; detail: string }; // detail: one plain line
+export type HostState = (
+    | { state: "in"; version: string; scope: Scope; email: string }
+    | { state: "out"; reason: OutReason; detail: string } // detail: one plain line
+) & {
+    label: string;
+    runner?: string; // the path on the host of the runner that gave a status the loop could read
+};
 
 // The hosts kept out until the loop's process ends, each with the status schema it answered.
 export type StickyHosts = ReadonlyMap<string, string>;
@@ -140,16 +144,20 @@ function newProbe(input: InventoryInput, label: string): Probe {
 
 // `~` is the host's home, which a shell-quoted word never expands, so a path under it is passed
 // to a shell as an argument and joined to `$HOME` there.
+export function underHome(path: string): string {
+    return path.startsWith("~/") ? path.slice(2) : path;
+}
+
 function runnerCommand(path: string): string[] {
-    const relative = path.startsWith("~/") ? path.slice(2) : path;
+    const relative = underHome(path);
     return relative.startsWith("/")
         ? ["bun", relative, "--host-status"]
         : ["sh", "-c", 'exec bun "$HOME/$1" --host-status', "sh", relative];
 }
 
-async function statusCommand(probe: Probe): Promise<string[] | HostState> {
+async function runnerPath(probe: Probe): Promise<string | HostState> {
     if (probe.input.runner !== null) {
-        return runnerCommand(probe.input.runner);
+        return probe.input.runner;
     }
     const { contract, label, limits, input } = probe;
     const installed = await bringHostToTarget(
@@ -160,7 +168,7 @@ async function statusCommand(probe: Probe): Promise<string[] | HostState> {
         limits,
     );
     if (installed.kind === "ready") {
-        return ["bun", `${installed.installPath}/src/run.ts`, "--host-status"];
+        return `${installed.installPath}/src/run.ts`;
     }
     const reason = installed.kind === "unreachable" ? "unreachable" : "plugin install failed";
     return out(probe.label, reason, installed.reason);
@@ -190,14 +198,14 @@ function otherSchema(label: string, schema: string): HostState {
     );
 }
 
-function readAnswer(label: string, stdout: string, wanted: string | null): Probed {
+function readAnswer(label: string, stdout: string, wanted: string | null, runner: string): Probed {
     const parsed = parseHostStatus(stdout);
     if (parsed.kind === "other-schema") {
         return { state: otherSchema(label, parsed.schema), schema: parsed.schema };
     }
     const state =
         parsed.kind === "status"
-            ? judge(label, parsed.status, wanted)
+            ? { ...judge(label, parsed.status, wanted), runner }
             : out(label, "version unreadable", `--host-status: ${parsed.error}`);
     return { state, schema: null };
 }
@@ -215,12 +223,16 @@ function statusReason(probe: Probe, result: HostRunResult): OutReason {
     return noAnswer && !probe.reached ? "unreachable" : "version unreadable";
 }
 
-async function readStatus(probe: Probe, argv: string[]): Promise<Probed> {
+async function readStatus(probe: Probe, runner: string): Promise<Probed> {
     probe.step = "version unreadable";
-    const result = await probe.contract.run(probe.label, argv, probe.limits.read());
+    const result = await probe.contract.run(
+        probe.label,
+        runnerCommand(runner),
+        probe.limits.read(),
+    );
     if (result.kind === "succeeded") {
         const wanted = probe.input.runner === null ? probe.input.target : null;
-        return readAnswer(probe.label, result.stdout, wanted);
+        return readAnswer(probe.label, result.stdout, wanted, runner);
     }
     return {
         state: out(probe.label, statusReason(probe, result), statusFailure(result)),
@@ -229,8 +241,8 @@ async function readStatus(probe: Probe, argv: string[]): Promise<Probed> {
 }
 
 async function probeSteps(probe: Probe): Promise<Probed> {
-    const command = await statusCommand(probe);
-    return Array.isArray(command) ? readStatus(probe, command) : { state: command, schema: null };
+    const runner = await runnerPath(probe);
+    return typeof runner === "string" ? readStatus(probe, runner) : { state: runner, schema: null };
 }
 
 // The step the probe is on when its 5 minutes pass fails, which gives the host's reason. A stop

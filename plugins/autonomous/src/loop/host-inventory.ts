@@ -86,6 +86,11 @@ function noneInstalled(
     );
 }
 
+// The runner's path is one of the person's machine, and the JSON log prints a state whole.
+function toReport(host: HostState): HostState {
+    return { ...host, runner: undefined };
+}
+
 // The hosts' states, or null when no host is listed or a stop ended the inventory: the loop then
 // records no line, and the memory keeps the last inventory that ended.
 export async function takeInventory(
@@ -123,7 +128,7 @@ export async function takeInventory(
     }
     memory.hostInventory = inventory.hosts;
     memory.sticky = inventory.sticky;
-    return inventory.hosts;
+    return inventory.hosts.map(toReport);
 }
 
 export function hostsListed(hosts: LoopHosts | undefined): boolean {
