@@ -28,7 +28,7 @@
 
 ### Requirement: Candidates and exclusions
 
-A task SHALL be a candidate, whatever its scope, unless an exclusion applies. Each excluded task SHALL be reported once, under the first that applies, in this order: classification, taken, unsupported stage, blocked, split, waiting for review bots. "Classification exclusion", "Taken, unsupported, blocked and split tasks" and "Waiting for review bots" define when each applies.
+A task SHALL be a candidate unless an exclusion applies. Each excluded task SHALL be reported once, under the first that applies, in this order: classification, taken, unsupported stage, blocked, split, waiting for review bots, and, after every other exclusion of the candidate list, scope not accepted on this machine. "Classification exclusion", "Taken, unsupported, blocked and split tasks", "Waiting for review bots" and "Scope not accepted on this machine" define when each applies.
 
 #### Scenario: Small task that unblocks others
 
