@@ -49,3 +49,16 @@ describe("parseRecommendation: a large string where an accepted value goes", () 
         expect(faults.join("").length).toBeLessThan(500);
     });
 });
+
+describe("parseRecommendation: a large unknown key", () => {
+    it("one short fault starts to name the key and lists the accepted fields", () => {
+        const text = JSON.stringify({ ...VALID, ["k".repeat(100_000)]: 1 });
+
+        const parsed = parseRecommendation(text, "verify");
+
+        const faults = parsed.ok ? [] : parsed.faults;
+        expect(faults).toEqual([expect.stringContaining("k".repeat(20))]);
+        expect(faults.join("")).toContain(KEYS.join(", "));
+        expect(faults.join("").length).toBeLessThan(500);
+    });
+});

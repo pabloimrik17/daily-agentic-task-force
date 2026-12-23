@@ -38,15 +38,22 @@ export function recommendableStages(stage: StageId): StageId[] {
     ];
 }
 
+function cut(text: string, show: (kept: string) => string): string {
+    if (text.length <= QUOTE_MAX) {
+        return show(text);
+    }
+    // A code point above U+FFFF at the last kept unit is a surrogate pair across the cut.
+    const end = (text.codePointAt(QUOTE_MAX - 1) ?? 0) > 0xffff ? QUOTE_MAX - 1 : QUOTE_MAX;
+    return `${show(text.slice(0, end))}…`;
+}
+
 // Serialising a large or deep value is synchronous, so no time limit of a launch can interrupt it.
 function quote(value: unknown): string {
     if (Array.isArray(value)) {
         return "an array";
     }
-    if (typeof value === "string" && value.length > QUOTE_MAX) {
-        // A code point above U+FFFF at the last kept unit is a surrogate pair across the cut.
-        const end = (value.codePointAt(QUOTE_MAX - 1) ?? 0) > 0xffff ? QUOTE_MAX - 1 : QUOTE_MAX;
-        return `${JSON.stringify(value.slice(0, end))}…`;
+    if (typeof value === "string") {
+        return cut(value, JSON.stringify);
     }
     return typeof value === "object" && value !== null ? "an object" : JSON.stringify(value);
 }
@@ -83,7 +90,10 @@ export function parseRecommendation(text: string, attemptStage: StageId): Parsed
     }
     const faults = Object.keys(root)
         .filter((key) => !KEYS.includes(key))
-        .map((key) => `$.${key} is not a recognised field: the fields are ${KEYS.join(", ")}`);
+        .map(
+            (key) =>
+                `$.${cut(key, String)} is not a recognised field: the fields are ${KEYS.join(", ")}`,
+        );
     oneOf(root, "schema", [RECOMMENDATION_SCHEMA], faults);
     const stage = oneOf(root, "stage", recommendableStages(attemptStage), faults);
     const model = oneOf(root, "model", ADVICE_MODELS, faults);
