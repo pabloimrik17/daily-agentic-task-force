@@ -121,6 +121,8 @@ The answers live in `RunContext` as one `hosts` value that only the loop sets. W
 
 If eligibility were only in the step, the most advanced task on a sleeping host would be selected in every iteration and nothing would ever launch, because `launch` never tries another task.
 
+With hosts listed but none in an inventory yet, the task stays on this machine.
+
 `no host` also covers a task with a host that is in and has quota but cannot take it for a reason of the task: its scope is not accepted there, or it is a Beads task and the host is not the local one. A task whose own host lacks the repository is excluded as repository, from that host's answer.
 
 `its host is out` comes before the repository checks and the waits, since only the host can answer those. `no host` comes after them, so a task that is also blocked or has no repository says so.
@@ -176,6 +178,9 @@ Alternative: ask GitHub for each repository with each account. Rejected for now:
 - [A host that runs a loop of its own is `busy` for much of the time, and its loop can launch the next stage of a dispatched task itself] → not supported: one loop per group of machines, said in the README. `taken` still prevents two sessions on one task.
 - [Pull requests #218 and #222 edit the same steps and requirements] → #218 has merged. It changed none of the requirements that this change modified then, and "Scopes with hosts listed" is reconciled with its "Scope not accepted on this machine" and "Scope tier before stage" (D10). #222 has not merged: task 1.1 copies every MODIFIED block again if it does. After #222, `label-triage` must also run despite a `dispatch` that does not advance.
 - [A host's active `gh` account may have no access to the task's repository, although the repository is cloned] → not detected before the launch (D13). A read that fails during the launch is that host's `failed` or `waits`, with the reason; one that fails later is told by the session. On the host of the trial the active account saw every cloned repository, and the README says that each host needs the right active account.
+- [The loop dies right after it asks for a launch, and restarts before the host's runner takes its run lock] → `status` can answer that there is no attempt, which closes the pointer, and that session then runs without the loop following it. `taken` still prevents a second one.
+- [A task that would stay on this machine and fails a prerequisite here is told as stuck, even if another host could take it] → accepted: the reason names the prerequisite to fix.
+- [Only an unmet prerequisite is remembered for a host, not one that could not be read there] → such a task can be tried again in each iteration.
 
 ## Migration Plan
 

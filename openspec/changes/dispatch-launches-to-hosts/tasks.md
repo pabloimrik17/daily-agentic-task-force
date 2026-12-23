@@ -41,7 +41,7 @@
 
 ## 7. Documentation
 
-- [ ] 7.1 Update the README (dispatch, one loop per group of machines, what a host needs to launch, the right active `gh` account included, the limits, what puts a host out, the lines, `--discard` and `--transition`, `--host-request`), its text that nothing dispatches yet, and `commands/loop.md` and `commands/run.md` where they list lines and flags. Verify with `bun run lint:markdownlint`, `bun run lint:oxfmt`, `config-readme-order.test.ts` and a read against the specs.
+- [x] 7.1 Update the README (dispatch, one loop per group of machines, what a host needs to launch, the right active `gh` account included, the limits, what puts a host out, the lines, `--discard` and `--transition`, `--host-request`), its text that nothing dispatches yet, and `commands/loop.md` and `commands/run.md` where they list lines and flags. Verify with `bun run lint:markdownlint`, `bun run lint:oxfmt`, `config-readme-order.test.ts` and a read against the specs.
 
 ## 8. Integration
 

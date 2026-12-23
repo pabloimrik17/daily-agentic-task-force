@@ -21,7 +21,10 @@ the report hands off. The steps are `reconcile`, `capacity`, `quota-gate`,
 to date, `capacity` counts the ones that occupy slots (a named launch, `--task` or a task loop, occupies none, and the report lists its attempts apart as `named, not counted`), `select`
 chooses the next work unit and writes nothing, except what `--apply` lets it finish (below), and `launch` starts one session
 for it. `--task` supplies a task to `launch` in place of `label-triage` and
-`select`; `--discard` discards an attempt and runs no step. `--apply` lets the
+`select`; `--discard` discards an attempt and runs no step. A run launches only on
+this machine. For an attempt or a task that the loop sent to another host,
+`--discard`, `--transition` and the answer to its question are carried out by that
+host, and the report names it. `--apply` lets the
 `label-triage` step write labels and hand off questions, which `--no-handoff`
 suppresses, and lets the `select` step mark ready for review a draft pull
 request it finds for a task in `external-review`, which it reports (without
@@ -152,7 +155,10 @@ task that is complete.
    check of the head commit of a pull request that enters or leaves
    `external-review` failed or, on leaving, has not ended, marking the pull
    request ready failed, the
-   `AFK` transition was not applied or the configuration could not be loaded.
+   `AFK` transition was not applied, the task's host did not answer or could not
+   carry it out, or the configuration could not be loaded. With `--discard`, 0
+   means the attempt was discarded and 3 means it was not, the host that holds it
+   not answering or being busy included.
    With `--persist`, 0 means the receipt was written and 3 means it was not:
    the attempt is unknown, not open or not a `grill-me`, `proposal`,
    `implement`, `verify`, `code-review`, `qa`, `external-review` or `wrap-up` attempt, a file is missing or empty, a tracker call or read-back
@@ -249,7 +255,7 @@ task that is complete.
     verbatim, in a code block, followed by its exit code: 0 every answer
     applied or skipped, 3 an answer rejected or failed (such as a `verify`,
     `code-review`, `qa`, `external-review` or `wrap-up` approval the guards, the publish
-    receipt or the QA comment receipt refuse because the work is unfinished, or a `merge@<head commit>` whose guards, head commit or merge failed) or the
+    receipt or the QA comment receipt refuse because the work is unfinished, or a `merge@<head commit>` whose guards, head commit or merge failed, or a transition answer whose host did not answer) or the
     configuration could not be loaded, 1 usage or runner error. Outside them,
     write at most one short sentence, as in step 2. Then, when step 7 does not
     run, end the command.
