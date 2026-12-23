@@ -14,12 +14,14 @@ import {
     type AutonomousConfig,
     type ConfigLoad,
     shippedAdvice,
+    type Source,
 } from "../config.ts";
 import { config, trackers } from "../label-triage/test-fixtures.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
 import type { RunContext, StepResult } from "../runner.ts";
 import { taskLoopDir } from "../loop/task-loops.ts";
 import { writeLoopArgs } from "../loop/files.ts";
+import { renderJson, renderText, type RunReport } from "../report.ts";
 import {
     closingTrackers,
     fakeChezmoi,
@@ -183,6 +185,7 @@ function capacityResult(full: { grill: boolean; work: boolean }): StepResult<Cap
 }
 
 interface Setup {
+    source?: Source;
     tasks?: WorkTask[] | string;
     details?: Record<string, Partial<WorkTask>>;
     args?: Partial<RunArgs>;
@@ -196,11 +199,14 @@ interface Setup {
     config?: ConfigLoad;
 }
 
+const trackedTasks = (tasks: WorkTask[] | string) => (typeof tasks === "string" ? [] : tasks);
+
 // `--apply --task linear:DOT-109 --stage test` by default, over a workspace
 // root holding `dotfiles`. Reader, tracker and Agent of Empires calls share `calls`;
 // Rex logs its own, and `resolved` the managers the launch asked for.
 function setup(options: Setup = {}) {
     const calls: string[] = [];
+    const source = options.source ?? "linear";
     const tasks = options.tasks ?? [TASK];
     const sessions = fakeSessions({
         calls,
@@ -215,14 +221,10 @@ function setup(options: Setup = {}) {
     const workspace = fakeWorkspace({
         prepare: options.prepare ?? ok({ path: worktree, created: true }),
     });
-    const tracked = trackers(
-        calls,
-        { linear: typeof tasks === "string" ? [] : tasks },
-        options.tracker,
-    );
+    const tracked = trackers(calls, { [source]: trackedTasks(tasks) }, options.tracker);
     const base = selectContext({
         calls,
-        readers: [fakeReader("linear", tasks, calls, { details: options.details ?? DETAILS })],
+        readers: [fakeReader(source, tasks, calls, { details: options.details ?? DETAILS })],
         config: options.config ?? { ...config(), workspace: { root } },
         results: options.results ?? [],
         args: {
@@ -276,6 +278,16 @@ const SELECTED_PATH = { args: { task: undefined, stage: undefined } };
 // Session manager calls only: readers and trackers log to the same list.
 const sessionCalls = (calls: readonly string[]) =>
     calls.filter((call) => /^(?:placement|create|start)\b/.test(call));
+
+const markWrites = (calls: readonly string[]) =>
+    calls.filter((call) => call.includes(":addLabel:") && call.endsWith(":by-autonomous"));
+
+const reportOf = (result: StepResult): RunReport => ({
+    schema: "autonomous.run.v2",
+    startedAt: NOW.toISOString(),
+    steps: [result],
+    outcome: result.outcome,
+});
 
 const readAttempt = (id: AttemptId = ATTEMPT): Promise<AttemptRecord> =>
     readRecord(recordPath(attemptDir(state, id)));
@@ -836,7 +848,7 @@ describe("launch: dry run", () => {
 });
 
 describe("launch: the sequence", () => {
-    it("launches: taken on the task, the record started with the session id", async () => {
+    it("launches: taken and by-autonomous on the task, the record started with the session id", async () => {
         const { ctx, calls, workspace, trackers: tracked } = setup();
 
         const result = await launchStep.run(ctx);
@@ -851,6 +863,7 @@ describe("launch: the sequence", () => {
         });
         const read = await tracked.linear.readTask("DOT-109");
         expect(read.ok && read.value.labels).toContain("taken");
+        expect(read.ok && read.value.labels).toContain("by-autonomous");
         const launched = await readAttempt();
         expect(launched).toMatchObject({
             state: "started",
@@ -877,6 +890,7 @@ describe("launch: the sequence", () => {
             "linear:addLabel:DOT-109:taken",
             "create",
             "start",
+            "linear:addLabel:DOT-109:by-autonomous",
         ]);
     });
 
@@ -903,7 +917,7 @@ describe("launch: the sequence", () => {
     });
 
     it("creates no session and stays pending when taken cannot be written", async () => {
-        const { ctx, sessions } = setup({
+        const { ctx, calls, sessions } = setup({
             tracker: { linear: { addLabelError: "linear issue update DOT-109: 503" } },
         });
 
@@ -918,10 +932,11 @@ describe("launch: the sequence", () => {
             taken: { added: null },
             session: { id: null },
         });
+        expect(markWrites(calls)).toEqual([]);
     });
 
     it("stays pending when creating the session fails after taken was added", async () => {
-        const { ctx, sessions } = setup({ sessions: { create: fail("aoe add: exit 1") } });
+        const { ctx, calls, sessions } = setup({ sessions: { create: fail("aoe add: exit 1") } });
 
         expect(await launchStep.run(ctx)).toMatchObject({
             outcome: "not-evaluable",
@@ -933,10 +948,11 @@ describe("launch: the sequence", () => {
             taken: { added: NOW.toISOString() },
         });
         expect(sessions.calls.some((call) => call.startsWith("start"))).toBe(false);
+        expect(markWrites(calls)).toEqual([]);
     });
 
     it("stays created with the session id when starting fails", async () => {
-        const { ctx } = setup({
+        const { ctx, calls } = setup({
             sessions: { start: fail(`aoe session start ${SESSION}: exit 1`) },
         });
 
@@ -946,6 +962,7 @@ describe("launch: the sequence", () => {
             data: { attempt: { state: "created", session: SESSION } },
         });
         expect(await readAttempt()).toMatchObject({ state: "created", session: { id: SESSION } });
+        expect(markWrites(calls)).toEqual([]);
     });
 
     it("numbers the attempt after a discarded attempt 1", async () => {
@@ -972,6 +989,316 @@ describe("launch: the sequence", () => {
             });
         },
     );
+});
+
+describe("launch: marks the task as worked on", () => {
+    const MARK = "linear:addLabel:DOT-109:by-autonomous";
+    const MARKED = { ...TASK, labels: [...TASK.labels, "by-autonomous"] };
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    function grilling(): void {
+        vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+        vi.spyOn(grillMeStage, "prompt").mockReturnValue("THE PROMPT");
+    }
+
+    it("First launch by selection: the task carries by-autonomous", async () => {
+        grilling();
+        const {
+            ctx,
+            calls,
+            trackers: tracked,
+        } = setup({ ...SELECTED_PATH, results: [selectResult()] });
+
+        const result = await launchStep.run(ctx);
+
+        expect(result).toMatchObject({ outcome: "advance", data: { input: "selected" } });
+        expect(result.reasons).toHaveLength(1);
+        expect(markWrites(calls)).toEqual([MARK]);
+        const read = await tracked.linear.readTask("DOT-109");
+        expect(read.ok && read.value.labels).toContain("by-autonomous");
+    });
+
+    it("Named launch: the task carries by-autonomous", async () => {
+        grilling();
+        const {
+            ctx,
+            calls,
+            trackers: tracked,
+        } = setup({
+            tasks: [workTask("linear", "DOT-142", ["personal", "grill-me"])],
+            details: { "DOT-142": { project: "Dotfiles" } },
+            args: { task: { source: "linear", id: "DOT-142" }, stage: "grill-me" },
+            tracker: { linear: { createsLabels: true } },
+        });
+
+        const result = await launchStep.run(ctx);
+
+        expect(result).toMatchObject({ outcome: "advance", data: { input: "supplied" } });
+        expect(result.reasons).toHaveLength(1);
+        const read = await tracked.linear.readTask("DOT-142");
+        expect(read.ok && read.value.labels).toContain("by-autonomous");
+        expect(calls).not.toContain("linear:listLabels");
+    });
+
+    it("Later launch: makes no tracker call for the label and gives no warning", async () => {
+        const { ctx, calls } = setup({
+            tasks: [MARKED],
+            tracker: {
+                linear: {
+                    createsLabels: true,
+                    addLabelErrors: { "by-autonomous": "not expected" },
+                },
+            },
+        });
+
+        const result = await launchStep.run(ctx);
+
+        expect(result.outcome).toBe("advance");
+        expect(result.reasons).toHaveLength(1);
+        const run = reportOf(result);
+        expect(renderText(run, [launchStep])).not.toContain("warning");
+        expect(renderJson(run)).not.toContain("warning");
+        expect(calls.filter((call) => /:(?:addLabel|readTask|listLabels)/.test(call))).toEqual([
+            "linear:addLabel:DOT-109:taken",
+            "linear:readTask:DOT-109",
+        ]);
+    });
+
+    it("Removed by a person: the next launch adds the label back", async () => {
+        await writeRecord(state, record({ state: "completed" }));
+        const { ctx, calls } = setup();
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "advance",
+            data: { attempt: { id: "linear:DOT-109:test:2", state: "started" } },
+        });
+        expect(markWrites(calls)).toEqual([MARK]);
+    });
+
+    it("adds the label to a task that carries it in another letter case", async () => {
+        const { ctx, calls } = setup({
+            tasks: [{ ...TASK, labels: [...TASK.labels, "By-Autonomous"] }],
+        });
+
+        expect((await launchStep.run(ctx)).reasons).toHaveLength(1);
+        expect(markWrites(calls)).toEqual([MARK]);
+    });
+
+    it("does not add the label in a dry run", async () => {
+        const { ctx, calls } = setup({ args: { apply: false } });
+
+        expect((await launchStep.run(ctx)).outcome).toBe("advance");
+        expect(markWrites(calls)).toEqual([]);
+    });
+});
+
+describe("launch: a failure to mark the task is a warning", () => {
+    const LAUNCHED = () =>
+        `launched ${ATTEMPT} as "auto 🧪 Stage manager (DOT-109)" in ${worktree}`;
+    const FAILED = "linear issue update DOT-109: 503";
+    const HINT = "; run /autonomous:run --bootstrap-labels to create it";
+    const LABEL = { scope: "workspace", name: "by-autonomous", colour: null };
+
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+    });
+
+    function expectWarned(result: StepResult<LaunchData>, launched: string, warning: string): void {
+        expect(result).toMatchObject({
+            outcome: "advance",
+            data: { attempt: { state: "started", session: SESSION } },
+        });
+        const run = reportOf(result);
+        const text = renderText(run, [launchStep]);
+        expect(text.endsWith(`\n  reasons:\n    - ${launched}\n    - ${warning}`)).toBe(true);
+        const [json] = (JSON.parse(renderJson(run)) as RunReport).steps;
+        expect(json?.reasons).toEqual([launched, warning]);
+    }
+
+    type LinearOptions = NonNullable<Setup["tracker"]>["linear"];
+
+    const refusing = (options: LinearOptions = {}) =>
+        setup({
+            tracker: {
+                linear: {
+                    createsLabels: true,
+                    addLabelErrors: { "by-autonomous": FAILED },
+                    ...options,
+                },
+            },
+        });
+
+    function marking(
+        { calls, trackers: tracked }: ReturnType<typeof setup>,
+        write: () => ReturnType<typeof tracked.linear.addLabel>,
+    ): void {
+        const addLabel = tracked.linear.addLabel.bind(tracked.linear);
+        vi.spyOn(tracked.linear, "addLabel").mockImplementation((id, label) => {
+            if (label !== "by-autonomous") {
+                return addLabel(id, label);
+            }
+            calls.push(`linear:addLabel:${id}:${label}`);
+            return write();
+        });
+    }
+
+    it("Label missing on the tracker: warns naming the failed write and --bootstrap-labels", async () => {
+        const error = "gh issue edit 12 --add-label by-autonomous: 'by-autonomous' not found";
+        const { ctx } = setup({
+            source: "github",
+            tasks: [
+                workTask("github", "owner/dotfiles#12", ["personal", "grill-me"], {
+                    title: "Stage session manager",
+                    repository: "owner/dotfiles",
+                }),
+            ],
+            args: { task: { source: "github", id: "owner/dotfiles#12" } },
+            tracker: {
+                github: {
+                    createsLabels: true,
+                    addLabelErrors: { "by-autonomous": error },
+                    labels: [{ ...LABEL, scope: "owner/other" }],
+                },
+            },
+        });
+
+        const result = await launchStep.run(ctx);
+
+        expect(result.reasons[0]).toMatch(/^launched github:owner\/dotfiles#12:test:1 as /);
+        expectWarned(result, result.reasons[0]!, `warning: by-autonomous: ${error}${HINT}`);
+    });
+
+    it("warns with the command's error alone when the task's GitHub repository has the label", async () => {
+        const error = "gh issue edit 12 --add-label by-autonomous: HTTP 503";
+        const { ctx } = setup({
+            source: "github",
+            tasks: [
+                workTask("github", "owner/dotfiles#12", ["personal", "grill-me"], {
+                    title: "Stage session manager",
+                    repository: "owner/dotfiles",
+                }),
+            ],
+            args: { task: { source: "github", id: "owner/dotfiles#12" } },
+            tracker: {
+                github: {
+                    createsLabels: true,
+                    addLabelErrors: { "by-autonomous": error },
+                    labels: [{ ...LABEL, scope: "owner/dotfiles" }],
+                },
+            },
+        });
+
+        const result = await launchStep.run(ctx);
+
+        expect(result.reasons[0]).toMatch(/^launched github:owner\/dotfiles#12:test:1 as /);
+        expectWarned(result, result.reasons[0]!, `warning: by-autonomous: ${error}`);
+    });
+
+    it("names --bootstrap-labels when neither the Linear workspace nor a team has the label", async () => {
+        const { ctx } = refusing({ labels: [] });
+
+        const result = await launchStep.run(ctx);
+
+        expectWarned(result, LAUNCHED(), `warning: by-autonomous: ${FAILED}${HINT}`);
+    });
+
+    it("Write fails for another reason: warns with the command's error alone", async () => {
+        const { ctx } = refusing({ labels: [LABEL] });
+
+        const result = await launchStep.run(ctx);
+
+        expectWarned(result, LAUNCHED(), `warning: by-autonomous: ${FAILED}`);
+        expect((await readAttempt()).state).toBe("started");
+    });
+
+    it("The tracker's labels cannot be read: warns with the error of the write alone", async () => {
+        const { ctx, calls } = refusing({ labels: "linear label list: 503" });
+
+        const result = await launchStep.run(ctx);
+
+        expectWarned(result, LAUNCHED(), `warning: by-autonomous: ${FAILED}`);
+        expect(calls).toContain("linear:listLabels");
+    });
+
+    it("warns with the error of the write alone when reading the labels throws", async () => {
+        const { ctx, trackers: tracked } = refusing();
+        const listing = vi
+            .spyOn(tracked.linear, "listLabels")
+            .mockRejectedValue(new Error("spawn linear EMFILE"));
+
+        const result = await launchStep.run(ctx);
+
+        expectWarned(result, LAUNCHED(), `warning: by-autonomous: ${FAILED}`);
+        expect(listing).toHaveBeenCalledOnce();
+    });
+
+    it("Next launch: tries again to add the label", async () => {
+        const first = await launchStep.run(refusing({ labels: [LABEL] }).ctx);
+        expect(first.reasons).toHaveLength(2);
+        await writeRecord(state, { ...(await readAttempt()), state: "completed" });
+        const { ctx, trackers: tracked } = setup();
+
+        const next = await launchStep.run(ctx);
+
+        expect(next).toMatchObject({
+            outcome: "advance",
+            data: { attempt: { id: "linear:DOT-109:test:2" } },
+        });
+        expect(next.reasons).toHaveLength(1);
+        const read = await tracked.linear.readTask("DOT-109");
+        expect(read.ok && read.value.labels).toContain("by-autonomous");
+    });
+
+    it("warns with the message when the write throws, and the launch still succeeds", async () => {
+        const run = setup({ tracker: { linear: { createsLabels: true, labels: [LABEL] } } });
+        marking(run, () => Promise.reject(new Error("spawn linear EMFILE")));
+
+        const result = await launchStep.run(run.ctx);
+
+        expectWarned(result, LAUNCHED(), "warning: by-autonomous: spawn linear EMFILE");
+        expect((await readAttempt()).state).toBe("started");
+    });
+
+    it("warns with the labels found when no read shows the label", async () => {
+        const run = setup({ tracker: { linear: { createsLabels: true, labels: [LABEL] } } });
+        marking(run, () => Promise.resolve({ ok: true, value: undefined }));
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+        const running = launchStep.run(run.ctx);
+        await vi.waitFor(
+            () => {
+                expect(markWrites(run.calls)).toHaveLength(1);
+            },
+            { timeout: 4_000 },
+        );
+        await vi.advanceTimersByTimeAsync(30_000);
+
+        expectWarned(
+            await running,
+            LAUNCHED(),
+            "warning: by-autonomous: by-autonomous missing from linear:DOT-109 after add: [personal, grill-me, taken] (read 6 times over 30 s)",
+        );
+    });
+
+    it("gives no bootstrap hint on Beads, which has no labels to create", async () => {
+        const error = "bd label add X-12 by-autonomous: exit 1";
+        const { ctx, calls } = setup({
+            source: "beads",
+            tasks: [workTask("beads", "X-12", ["personal", "grill-me", "dotfiles"])],
+            args: { task: { source: "beads", id: "X-12" } },
+            tracker: { beads: { addLabelErrors: { "by-autonomous": error } } },
+        });
+
+        const result = await launchStep.run(ctx);
+
+        expect(result.reasons[0]).toMatch(/^launched beads:X-12:test:1 as /);
+        expectWarned(result, result.reasons[0]!, `warning: by-autonomous: ${error}`);
+        expect(calls).not.toContain("beads:listLabels");
+    });
 });
 
 describe("launch: the branch of a task", () => {

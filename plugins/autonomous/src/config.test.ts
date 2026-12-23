@@ -265,6 +265,26 @@ describe("parseConfig", () => {
         });
     });
 
+    it("Alias for by-autonomous: rejects a Linear alias for by-autonomous with the alias's path", () => {
+        const input = valid();
+        (input.sources.linear.aliases as Record<string, string[]>)["by-autonomous"] = ["bot"];
+        const result = parseConfig(input);
+        expect(result).toEqual({
+            ok: false,
+            error: "configuration does not match autonomous.config.v1: $.sources.linear.aliases.by-autonomous is not a recognised field",
+        });
+    });
+
+    it("Alias value: rejects by-autonomous as an alias of AFK with the path of AFK's aliases", () => {
+        const input = valid();
+        (input.sources.linear.aliases as Record<string, string[]>).AFK = ["by-autonomous"];
+        const result = parseConfig(input);
+        expect(result).toEqual({
+            ok: false,
+            error: "configuration does not match autonomous.config.v1: $.sources.linear.aliases.AFK must hold legacy names, not contract labels",
+        });
+    });
+
     it("returns the selection settings", () => {
         const result = parseConfig(valid());
         expect(result.ok && result.value.selection).toEqual({ model: "sonnet", effort: "high" });

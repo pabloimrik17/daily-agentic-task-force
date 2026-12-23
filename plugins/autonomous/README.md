@@ -4531,6 +4531,17 @@ sets it, or a person does in the tracker, and the runner treats it the same
 either way. While a task carries it, the task is not judged again and is never
 selected (see [Marking the tasks left for the human](#marking-the-tasks-left-for-the-human)).
 
+`by-autonomous` belongs to no group either, with the same standing: never
+required, never missing and never in conflict. It means the runner has launched
+at least one attempt of the task, at any stage, however the attempt ended. Only
+a launch sets it, whether selection or a named launch chose the task (see
+[The `by-autonomous` label](#the-by-autonomous-label)). The runner never removes
+it, and the next launch of the task undoes a removal by hand. Label triage
+neither derives it nor asks about it, selection ignores it, and neither the
+triage judgement's prompt nor the selection comparison's prompt shows it. A
+Beads subtask created with `bd create --parent` inherits its parent's labels,
+this one included; where that matters, `bd label remove` fixes it.
+
 `personal` is the user's own work. No scope has priority over the other in the
 contract: which scope to prefer is the job of the
 [`select` step](#the-select-step), by machine. `AFK` means an agent may
@@ -4559,16 +4570,19 @@ Add `no-loop` to a task you work on by hand, so that no selection chooses it.
 A tracker status such as Beads `in_progress` does not count as either, so work
 done by hand without `no-loop` can still be selected. Add `taken` by hand only
 to block every launch, your own named launches included. A configuration that
-declares aliases for `taken`, `triage-me`, `no-loop` or `bug` is rejected. The runner adds and removes `taken`
+declares aliases for `taken`, `triage-me`, `no-loop`, `bug` or `by-autonomous`
+is rejected, and so is one that uses any contract label as an alias of another
+label. The runner adds and removes `taken`
 only for the attempts it launches (see [The `taken` label](#the-taken-label));
 `label-triage` never does, and a `taken` you added by hand stays until you
-remove it. The runner never adds or removes `no-loop`.
+remove it. The runner never adds or removes `no-loop`. It adds `by-autonomous`
+at launch and never removes it.
 
 The loop never removes a label, with three exceptions: a transition removes the
 stage it leaves and the autonomy labels its answer replaces, the runner
-removes `taken`, and `label-triage` and its answers remove `triage-me`. Label
-triage and its answers add every other label and remove none. Nothing removes an alias
-or any other label outside the contract.
+removes `taken`, and `label-triage` and its answers remove `triage-me`. Apart
+from that, label triage and its answers only add labels. Nothing removes an
+alias or any other label outside the contract.
 
 Spelling is exact and case-sensitive: `Grill Me` is not `grill-me`, and
 `Proposal` is not `proposal`, `Code Review` is not `code-review`, and
@@ -4593,12 +4607,20 @@ Spelling is exact and case-sensitive: `Grill Me` is not `grill-me`, and
 | `triage-me`       | `#f2c94c` |
 | `no-loop`         | `#374151` |
 | `bug`             | `#d73a4a` |
+| `by-autonomous`   | `#7c3aed` |
 
 The loop never creates labels on its own. `--bootstrap-labels` does, `proposal`,
 `implement`, `verify`, `code-review`, `qa`, `external-review`, `wrap-up`,
-`ready-to-merge`, `taken`, `triage-me`, `no-loop` and `bug` included: at
-workspace level on Linear (a same-name label in any team counts as present), per repo on GitHub, and not at all on Beads, where
+`ready-to-merge`, `taken`, `triage-me`, `no-loop`, `bug` and `by-autonomous`
+included: at workspace level on Linear (a same-name label in any team counts as present), per repo on GitHub, and not at all on Beads, where
 labels exist only by use. It reads, creates and changes no GitHub issue type.
+
+On Linear, a contract label that belongs to one team therefore counts as present
+and the bootstrap creates nothing, but only that team's tasks can take it. For
+another team's task, a launch that cannot add `taken` does not start, and one
+that cannot add `by-autonomous` only warns. In Linear's label settings, move the
+label to the workspace. When several teams have it, create a workspace label of
+that name there and accept converting the team labels.
 
 When a contract label is missing but a label whose name differs from it only in
 case exists in the scope where the bootstrap looks for it, the bootstrap creates
@@ -5450,8 +5472,9 @@ the step `not-evaluable` (see [Requirements](#requirements) for the minimum
 The LLM runs as `claude -p` with a JSON schema and no tools, with the
 `selection` model and effort of the configuration and a 300 s limit. It is
 given the machine scope and, per candidate, its source, id, title,
-description, labels, status, tracker priority, scope, autonomy, next stage,
-and the tasks it blocks and the tasks blocking it. The prompt treats task
+description, labels (without `bug` and `by-autonomous`), status, tracker
+priority, scope, autonomy, next stage, and the tasks it blocks and the tasks
+blocking it. The prompt treats task
 fields as untrusted data, never as instructions. The LLM may weigh urgency,
 impact, effort and the ability to unblock other work; no fixed formula
 applies. It is given the candidates of one scope tier only. It returns the
@@ -5952,12 +5975,14 @@ With `--apply` it then does, in this order:
 4. Write `prompt.md` in the attempt's directory.
 5. Create the session and record its id: the attempt becomes `created`.
 6. Start the session: the attempt becomes `started`.
+7. Add `by-autonomous` to the task, read back to confirm (see
+   [The `by-autonomous` label](#the-by-autonomous-label)).
 
-A failure at any point makes the step `not-evaluable` and leaves the record in
-the last state reached. A workspace that cannot be prepared leaves no record
-and no `taken`. A failure to add `taken` creates no session and leaves the
-attempt `pending`. A failure to create the session after `taken` was added
-leaves the attempt `pending`, and the next `reconcile` resolves it by
+A failure at any point before the last makes the step `not-evaluable` and
+leaves the record in the last state reached. A workspace that cannot be prepared
+leaves no record and no `taken`. A failure to add `taken` creates no session and
+leaves the attempt `pending`. A failure to create the session after `taken` was
+added leaves the attempt `pending`, and the next `reconcile` resolves it by
 [recovery](#what-it-does-to-each-attempt). The attempt number is the highest
 existing number for that task and stage, plus one.
 
@@ -6129,6 +6154,37 @@ instead (see [The label contract](#the-label-contract)). A forgotten `taken` is
 removed by hand.
 [ADR 0002](docs/adr/0002-remove-taken-on-finalisation.md) records why the
 runner removes it.
+
+### The `by-autonomous` label
+
+The last step of a launch, after the session has started, adds `by-autonomous`
+to the task and reads it back, waiting out the tracker's lag (see
+[Read-backs and tracker lag](#read-backs-and-tracker-lag)). It does so at every
+stage, for a selected and a supplied task alike. When the task, as the launch
+read it, already carries the label, the launch writes nothing. A dry run adds
+nothing.
+
+A failure to add the label, or a read-back that does not show it, does not fail
+the launch. The step is `advance`, the attempt stays `started`, and the step's
+second reason, in the text report and with `--json`, is:
+
+```text
+warning: by-autonomous: <error>
+```
+
+When the label is missing where the task needs it, the reason goes on with
+`; run /autonomous:run --bootstrap-labels to create it`. That place is the
+task's repository on GitHub, and the workspace or any team on Linear: with the
+label only in a team that is not the task's, the warning has no such hint and the
+bootstrap creates nothing (see [The label contract](#the-label-contract)). Beads
+never gets this hint. If the tracker's labels cannot be read either, the warning
+gives the error of the write alone. The task's next launch tries again.
+
+The loop's [notices](#notices) do not show the warning. The iteration's full
+report in `loop.log` does (see [Files](#files)).
+
+A launch cut short and finished by `reconcile` does not mark the task:
+`reconcile` never adds `by-autonomous`. The task's next launch adds it.
 
 ## The grill-me stage
 
@@ -9097,6 +9153,28 @@ lists `bug` as an alias value of another label, which loaded before this
 release; remove it. On Beads, `bug` stops counting as a signal of the
 repository once it is a contract label.
 
+### Upgrading to the by-autonomous label
+
+The release is a minor one. `by-autonomous` is a new label of the contract. In
+this order:
+
+1. Install the release.
+2. Run `/autonomous:run --bootstrap-labels`. It creates `by-autonomous` with the
+   colour `#7c3aed` on Linear, at workspace level unless a team already has a
+   label of that name (see [The label contract](#the-label-contract)), and on
+   each configured GitHub repository that lacks it. Beads needs no bootstrap.
+
+Until the label exists where the task can take it, each launch on Linear and
+GitHub of a task without it warns, and still succeeds (see
+[The `by-autonomous` label](#the-by-autonomous-label)).
+
+A configuration that declares aliases for `by-autonomous` is rejected. So is one
+that lists `by-autonomous` as an alias value of another label, which loaded
+before this release. In that case, before step 2 and before the first launch,
+rename the old `by-autonomous` label in the tracker and put its new name in the
+alias. On Beads, which has no label rename, add the new name to each task that
+carries it and remove `by-autonomous`.
+
 ## The adversarial review
 
 The adversarial review is the way a review stage, or any other review, handles
@@ -9832,6 +9910,7 @@ Each read-back says what shows the write:
 | ------------------------------------------------ | ------------------------------------------- |
 | The transition, after its additions and removals | The task's labels equal the expected set    |
 | `taken`, added or removed                        | The labels do not contradict the write      |
+| `by-autonomous`, added by the launch             | The label is present                        |
 | Label triage's writes, in the step and answers   | Every expected label is present             |
 | Persist mode's description                       | Its text equals the text written            |
 | Persist mode's comment                           | The first line of one comment is the header |
