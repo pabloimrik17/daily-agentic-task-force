@@ -242,6 +242,7 @@ async function loop(options: Options = {}) {
     const notices = readFileSync(join(machine.state, "loop.notices"), "utf8").split("\n");
     return {
         log,
+        notices,
         reports,
         created,
         launches: requests
@@ -264,6 +265,19 @@ describe("An iteration", () => {
         expect([launches, created]).toEqual([["studio"], []]);
         expect(await listRecords(machine.state)).toEqual([]);
         expect(await pointersOf(machine.state)).toMatchObject([{ attempt: ATTEMPT, open: true }]);
+    });
+
+    it("First iteration with hosts listed: the launch's lines name the host", async () => {
+        const { notices, log } = await loop();
+        const told = notices.filter((line) => line.includes("DOT-9"));
+        expect(told).toEqual([
+            expect.stringMatching(/ ⋯ launch \S+ implement linear:DOT-9 on studio$/),
+            expect.stringMatching(/ ▶ launched \S+ implement linear:DOT-9 on studio · next /),
+        ]);
+        // The inventory's own lines say where the hosts run from.
+        const after = (text: string, mark: string) => text.slice(text.indexOf(mark));
+        expect(after(notices.join("\n"), "⋯ reconcile")).not.toContain("/opt/autonomous");
+        expect(after(log, '"step-started"')).not.toContain("/opt/autonomous");
     });
 
     it("Several hosts with free capacity: launches one session, on one host", async () => {

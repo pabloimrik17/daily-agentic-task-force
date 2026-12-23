@@ -135,6 +135,7 @@ export type SetAsideReason = "lower-scope-tier" | "less-advanced-stage";
 
 export interface SelectData {
     machineScope: Scope | null;
+    acceptedScopes?: readonly Scope[]; // only in an iteration with other hosts, whose scopes count too
     selected: SelectedUnit | null;
     candidates: Summary[]; // Only the most advanced stage in the first eligible scope.
     setAside: (Summary & { reason: SetAsideReason })[];

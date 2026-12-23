@@ -241,6 +241,15 @@ describe("stepFact", () => {
         });
     });
 
+    it.each([
+        ["Launch on another host", { kind: "host", label: "studio" }, " on studio"],
+        ["a launch that dispatch keeps on this machine", { kind: "local" }, ""],
+    ])("%s", async (_name, host, there) => {
+        const dispatch = { ...stepResult("dispatch"), data: { task: "linear:DOT-227", host } };
+        const fact = await stepFact("launch", contextOf({}, [selectResult(unit()), dispatch]));
+        expect(fact?.text).toBe(`${stageFor("grill-me")?.emoji} grill-me linear:DOT-227${there}`);
+    });
+
     it("leaves out the emoji of a stage that declares none", async () => {
         const ctx = contextOf({}, [selectResult(unit({ stage: "no-such-stage" as never }))]);
         expect(await stepFact("launch", ctx)).toEqual({

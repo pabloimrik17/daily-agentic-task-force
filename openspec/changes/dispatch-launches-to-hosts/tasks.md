@@ -32,7 +32,7 @@
 - [x] 5.3 Add the `dispatch` step, only with hosts listed, with its report and JSON, and the remote launch in `launch` (design D5). Verify with one test per scenario of "The dispatch order", "The dispatch step", "An iteration", "Ordered steps stop at the first non-advance", "The launch step" and "Launch on another host", and a crash test that stops after each action of D5 and shows one session at most.
 - [x] 5.4 Keep the hosts' failures in the loop's memory (design D8). Verify with one test per scenario of "A launch that waits on a host", "A launch that fails puts the host out" and the modified "How long a host stays out" and "Listed hosts".
 - [x] 5.5 Run the comparison on a host without local quota (design D9). Verify with one test per scenario of "Comparison without local quota".
-- [ ] 5.6 Name the host in the summary, step and detail lines, and tell once that a host stopped or began to answer. Verify in `notices.test.ts` with one test per new scenario of the modified "Step lines in the notices", "Facts on the step lines", "Iteration summary line" and "Detail lines", and a run of the loop's existing notice tests unchanged with no hosts listed.
+- [x] 5.6 Name the host in the summary, step and detail lines, and tell once that a host stopped or began to answer. Verify in `notices.test.ts` with one test per new scenario of the modified "Step lines in the notices", "Facts on the step lines", "Iteration summary line" and "Detail lines", and a run of the loop's existing notice tests unchanged with no hosts listed.
 
 ## 6. From the loop's machine
 

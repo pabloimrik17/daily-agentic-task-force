@@ -4,6 +4,7 @@
 import { OPEN_STATES, isTaskRecord } from "../attempts/record.ts";
 import { listRecords } from "../attempts/state.ts";
 import { openPointers, readPointers } from "../dispatch/pointers.ts";
+import { dispatchedTo } from "../dispatch/step.ts";
 import type { RunContext, Step, StepOutcome } from "../runner.ts";
 import type { SelectData } from "../select/types.ts";
 import { stageFor } from "../stages/registry.ts";
@@ -63,7 +64,9 @@ function launchFact(ctx: RunContext): StepFact | undefined {
         return undefined;
     }
     const emoji = isStageId(selected.stage) ? stageFor(selected.stage)?.emoji : undefined;
-    const text = [emoji, selected.stage, `${selected.source}:${selected.id}`]
+    const host = dispatchedTo(ctx.results, selected);
+    const there = host?.kind === "host" ? `on ${host.label}` : undefined;
+    const text = [emoji, selected.stage, `${selected.source}:${selected.id}`, there]
         .filter(Boolean)
         .join(" ");
     return { text, separator: " " };

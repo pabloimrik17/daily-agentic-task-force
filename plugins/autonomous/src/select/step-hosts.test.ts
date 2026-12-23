@@ -309,6 +309,15 @@ describe("Scopes with hosts listed", () => {
         });
     });
 
+    it("tells the scopes the iteration accepts, and none in a run that knows no host", async () => {
+        const scopes = async (run: Run) => (await select([DOT9], run)).data.acceptedScopes;
+        expect(await scopes({ hosts: [studio()] })).toEqual(["personal", "work"]);
+        expect(await scopes({ hosts: [iterationHost("studio", [], asleep("studio"))] })).toEqual([
+            "personal",
+        ]);
+        expect(await scopes({})).toBeUndefined();
+    });
+
     it("Work task with a work host in: it is not excluded for its scope", async () => {
         const result = await select([DOT9], { hosts: [studio()] });
         expect(result.data.excluded).toEqual([]);

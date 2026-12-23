@@ -256,11 +256,15 @@ async function selectAmong(
     given: SelectData,
 ): Promise<StepResult<SelectData>> {
     const loops = await liveTaskLoops(ctx.io.state);
-    const known = withUnreadable(given, loops);
+    const own = withUnreadable(given, loops);
     const read = await readChecks(ctx, config, machineScope);
     if (!read.ok) {
-        return result("not-evaluable", [read.error], known);
+        return result("not-evaluable", [read.error], own);
     }
+    const known =
+        ctx.hosts === undefined
+            ? own
+            : { ...own, acceptedScopes: read.value.hosts.scopes(machineScope) };
     const found = await selectCandidates(tasks, {
         config,
         labelledThisRun: labelledThisRun(ctx.results),
