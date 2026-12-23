@@ -1,45 +1,33 @@
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { launchStep } from "../attempts/launch.ts";
 import { reconcileStep } from "../attempts/reconcile.ts";
 import { listRecords } from "../attempts/state.ts";
-import { fakeSessions, fakeWorkspace, resolverOf } from "../attempts/test-fixtures.ts";
 import { capacityStep } from "../capacity/step.ts";
 import { eligibleHosts } from "../dispatch/eligible.ts";
 import { type DispatchData, dispatchStep } from "../dispatch/step.ts";
 import { selecting } from "../dispatch/launch-fixtures.ts";
 import { ATTEMPT, dispatched, pointersOf } from "../dispatch/test-fixtures.ts";
-import type { HostContract, HostRunResult } from "../hosts/contract.ts";
-import { answers, status } from "../hosts/request-fixtures.ts";
-import { type HostRequest, parseHostRequest } from "../hosts/request.ts";
-import { config, trackers } from "../label-triage/test-fixtures.ts";
-import { openUsageSource } from "../quota-gate/openusage.ts";
-import {
-    ANA,
-    fakeExec,
-    fakeLogin,
-    limits,
-    NOW,
-    provider,
-    session,
-    weekly,
-} from "../quota-gate/test-fixtures.ts";
+import { answers } from "../hosts/request-fixtures.ts";
 import type { RunReport } from "../report.ts";
-import { main, type MainDeps } from "../run.ts";
+import { main } from "../run.ts";
 import type { RunContext, Step } from "../runner.ts";
 import {
-    fakeChezmoi,
     holdPrerequisites,
-    locatedReader,
     type SelectWorkspace,
     selectWorkspace,
     workTask,
 } from "../select/test-fixtures.ts";
 import { STAGES } from "../stages/registry.ts";
 import { writeCopy } from "../update/fixtures/fake-cache.ts";
+import {
+    type Answering,
+    type Edges,
+    LAUNCHED,
+    loopEdges,
+    loopFile,
+    noAttempts,
+} from "./dispatch-fixtures.ts";
 
 let machine: SelectWorkspace;
 let copyDir: string;
@@ -55,64 +43,6 @@ afterEach(async () => {
     vi.restoreAllMocks();
     await machine.remove();
 });
-
-const succeed = <T>(value: T) => Promise.resolve({ ok: true as const, value });
-const refused = () => Promise.resolve({ ok: false as const, error: "unused" });
-
-const HOST_STATUS = JSON.stringify({
-    schema: "autonomous.host-status.v1",
-    version: "3.9.0",
-    login: { ok: true, email: "person@example.com" },
-    scope: { ok: true, scope: "personal" },
-    quota: { outcome: "advance", reason: "" },
-});
-
-type LaunchReply = object | HostRunResult;
-
-const LAUNCHED = {
-    ...answers,
-    op: "launch",
-    outcome: "launched",
-    attempt: { id: ATTEMPT, state: "started", session: "session-1" },
-};
-
-const printed = (value: object): HostRunResult => ({
-    kind: "succeeded",
-    stdout: JSON.stringify(value),
-    stderr: "",
-});
-
-// Hosts that are in and answer `launch` with what `launching` gives; no launch reached one unless
-// its answer says so.
-function fakeHosts(launching: (label: string) => LaunchReply) {
-    const requests: { label: string; request: HostRequest }[] = [];
-    const none = () => Promise.resolve({ kind: "error" as const, reason: "unused" });
-    const answer = (label: string, text: string): HostRunResult => {
-        const parsed = parseHostRequest(text);
-        if (parsed.kind !== "request") {
-            throw new Error(`not a request: ${text}`);
-        }
-        const { request } = parsed;
-        requests.push({ label, request });
-        if (request.op === "status") {
-            const launches = request.launches.map((launch) => ({ launch, kind: "none" }) as const);
-            return printed(status({ launches }));
-        }
-        const reply = launching(label);
-        return "kind" in reply ? reply : printed(reply);
-    };
-    const contract: HostContract = {
-        run: (label, argv) =>
-            Promise.resolve(
-                argv.some((word) => word.includes("--host-request"))
-                    ? answer(label, argv.at(-1)!)
-                    : { kind: "succeeded", stdout: HOST_STATUS, stderr: "" },
-            ),
-        copyTo: none,
-        copyFrom: none,
-    };
-    return { contract, requests };
-}
 
 const task = workTask("linear", "DOT-9", ["personal", "AFK", "implement"], { project: "repo" });
 
@@ -142,85 +72,18 @@ const select: Step = {
     render: () => "[select]",
 };
 
-interface Options {
-    hosts?: string[];
-    iterations?: number;
-    steps?: Step[];
-    launching?: (label: string) => LaunchReply;
+interface Options extends Pick<Edges, "hosts" | "iterations" | "steps"> {
+    launching?: (label: string) => ReturnType<Answering>;
 }
 
-function setUp(options: Options) {
-    const { hosts = ["studio"], iterations = 1, launching = () => LAUNCHED } = options;
-    const base = config();
-    const settings = {
-        ...base,
-        hosts: hosts.map((label) => ({ label })),
-        workspace: { root: machine.root },
-        runner: { ...base.runner, updateCheckMinutes: 0 },
-    };
-    const file = join(machine.state, "config.json");
-    writeFileSync(file, JSON.stringify(settings));
-    const controller = new AbortController();
-    const { contract, requests } = fakeHosts(launching);
-    const created: string[] = [];
-    const sessions = fakeSessions({
-        placement: () => succeed("Repo"),
-        create: ({ attempt }) => {
-            created.push(attempt);
-            return succeed({ id: "session-here", group: "Repo" });
-        },
-        start: () => succeed(undefined),
+// The hosts have no attempt of any launch, whatever they answered to it.
+function setUp({ launching = () => LAUNCHED, ...options }: Options) {
+    return loopEdges(machine, copyDir, {
+        ...("steps" in options ? options : { ...options, steps: STEPS }),
+        tasks: () => [task],
+        answering: (label, request) =>
+            request.op === "status" ? noAttempts(request) : launching(label),
     });
-    const workspace = fakeWorkspace({
-        prepare: () => succeed({ path: join(machine.root, "wt"), created: true }),
-    });
-    let waited = 0;
-    const out: string[] = [];
-    const deps: MainDeps = {
-        now: () => NOW,
-        env: {
-            AUTONOMOUS_CONFIG: file,
-            AUTONOMOUS_STATE: machine.state,
-            AUTONOMOUS_HOST_RUNNER: "/opt/autonomous/src/run.ts",
-            HOME: join(machine.state, "absent-home"),
-        },
-        quota: openUsageSource(
-            fakeExec(limits({ claude: provider({ session: session(20), weekly: weekly(30) }) })),
-        ),
-        login: fakeLogin(ANA),
-        advice: refused,
-        trackers: () => trackers([], { linear: [task] }),
-        judgement: refused,
-        chezmoi: fakeChezmoi({ machineType: "personal" }, []),
-        work: () => [locatedReader("linear", [task], [])],
-        selection: refused,
-        sessions: () => resolverOf(sessions),
-        workspace: () => workspace,
-        naming: refused,
-        // Built before the mocked prerequisites, which read nothing.
-        pullRequests: () => ({}) as ReturnType<MainDeps["pullRequests"]>,
-        context: () => ({}) as ReturnType<MainDeps["context"]>,
-        openspec: refused,
-        openspecIn: () => refused,
-        git: refused,
-        plannotatorIn: () => refused,
-        stdout: (text) => out.push(text),
-        stderr: () => undefined,
-        wait: () => {
-            waited += 1;
-            if (waited === iterations) {
-                controller.abort("received SIGTERM");
-            }
-            return Promise.resolve();
-        },
-        stopSignal: () => controller.signal,
-        signalLoop: () => {},
-        claude: refused,
-        copyDir,
-        hostContract: contract,
-        ...("steps" in options ? { steps: options.steps } : { steps: STEPS }),
-    };
-    return { deps, requests, created, out };
 }
 
 // One run that is no loop, or a dry iteration of one.
@@ -234,12 +97,12 @@ async function once(argv: string[], options: Options = {}) {
 async function loop(options: Options = {}) {
     const { deps, requests, created } = setUp(options);
     expect(await main(["--loop", "--apply", "--json"], deps)).toBe(0);
-    const log = readFileSync(join(machine.state, "loop.log"), "utf8");
+    const log = loopFile(machine, "loop.log");
     const reports = log
         .split("\n")
         .filter((line) => line.includes('"autonomous.run.v2"'))
         .map((line) => JSON.parse(line) as RunReport);
-    const notices = readFileSync(join(machine.state, "loop.notices"), "utf8").split("\n");
+    const notices = loopFile(machine, "loop.notices").split("\n");
     return {
         log,
         notices,
