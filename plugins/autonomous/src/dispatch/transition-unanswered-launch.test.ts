@@ -1,4 +1,4 @@
-import { rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -115,6 +115,24 @@ describe("Transition while a launch on another host has no answer", () => {
 
         expect(out.join("\n")).toContain("studio could not be reached");
         expect(code).toBe(3);
+        expect(moves()).toEqual([]);
+    });
+});
+
+describe("Transition while a pointer cannot be read", () => {
+    it.each([
+        ["the transition", TRANSITION],
+        ["the answer to its question", ANSWER],
+    ])("fails %s, carrying it out neither here nor on a host", async (_, argv) => {
+        mkdirSync(join(state, "dispatched"));
+        writeFileSync(join(state, "dispatched", "broken.json"), "{");
+        const { run, asked, out, moves } = machine(away);
+
+        const code = await run(...argv);
+
+        expect(out.join("\n")).toContain("dispatched pointer broken.json");
+        expect(code).toBe(3);
+        expect(asked).toEqual([]);
         expect(moves()).toEqual([]);
     });
 });
