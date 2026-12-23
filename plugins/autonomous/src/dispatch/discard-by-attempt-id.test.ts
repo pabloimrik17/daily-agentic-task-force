@@ -1,0 +1,129 @@
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { writeRecord } from "../attempts/state.ts";
+import { record, tempState } from "../attempts/test-fixtures.ts";
+import type { HostRequest } from "../hosts/request.ts";
+import { AT, TASK } from "../hosts/request-fixtures.ts";
+import { config, task, trackers } from "../label-triage/test-fixtures.ts";
+import { main, type MainDeps } from "../run.ts";
+import { updatePointer } from "./pointers.ts";
+import { ATTEMPT, dispatched, pointersOf } from "./test-fixtures.ts";
+
+let state: string;
+
+beforeEach(() => {
+    state = tempState();
+    writeFileSync(join(state, "config.json"), JSON.stringify(config()));
+});
+
+afterEach(() => {
+    rmSync(state, { recursive: true, force: true });
+});
+
+// The loop's machine, whose other hosts cannot be reached.
+function machine() {
+    const discards: string[] = [];
+    const calls: string[] = [];
+    const out: string[] = [];
+    const deps = {
+        now: () => new Date(AT),
+        env: {
+            AUTONOMOUS_CONFIG: join(state, "config.json"),
+            AUTONOMOUS_STATE: state,
+            AUTONOMOUS_HOST_RUNNER: "~/src/run.ts",
+        },
+        trackers: () =>
+            trackers(calls, { linear: [task("linear", "DOT-9", ["implement", "taken"])] }),
+        sessions: () => () => ({}),
+        workspace: () => ({}),
+        pullRequests: () => ({}),
+        stdout: (text: string) => out.push(text),
+        stderr: (text: string) => out.push(text),
+        copyDir: state,
+        hostContract: {
+            run: (label: string, argv: readonly string[]) => {
+                const request = JSON.parse(argv.at(-1) ?? "") as HostRequest;
+                if (request.op === "discard") {
+                    discards.push(`${label} ${request.launch}`);
+                }
+                return Promise.resolve({ kind: "unreachable", reason: `${label}: no Rex server` });
+            },
+        },
+        steps: [],
+    } as unknown as MainDeps;
+    const discard = (reference: string) => main(["--apply", "--discard", reference], deps);
+    const moves = () => calls.filter((call) => /:(?:add|remove)Label:/.test(call));
+    return { discard, discards, out, moves };
+}
+
+async function endedThere(): Promise<void> {
+    const { launch } = await dispatched(state, { launch: "launch-0" });
+    await updatePointer(state, launch, { state: "completed", open: false });
+}
+
+const unanswered = () => dispatched(state, { attempt: null });
+
+describe("Discard by the id of an attempt that only another host holds", () => {
+    it.each<[string, (() => Promise<unknown>)[]]>([
+        ["the attempt ended there", [endedThere]],
+        ["the launch of its stage has no answer yet", [unanswered]],
+        ["it ended there and a later launch has no answer yet", [endedThere, unanswered]],
+    ])("changes nothing and names the host when %s", async (_, before) => {
+        for (const make of before) {
+            await make();
+        }
+        const pointers = await pointersOf(state);
+        const { discard, discards, out, moves } = machine();
+
+        expect(await discard(ATTEMPT)).toBe(3);
+
+        expect(discards).toEqual([]);
+        expect(moves()).toEqual([]);
+        expect(await pointersOf(state)).toEqual(pointers);
+        expect(out.join("\n")).toContain("studio");
+    });
+});
+
+describe("Discard of an attempt that another host does not hold alone", () => {
+    it("tells the ended one here over an ended one there", async () => {
+        await endedThere();
+        await writeRecord(
+            state,
+            record({
+                id: ATTEMPT,
+                task: { ...TASK, title: "Dispatch" },
+                stage: "implement",
+                state: "aborted",
+            }),
+        );
+        const { discard, discards, out } = machine();
+
+        expect(await discard(ATTEMPT)).toBe(3);
+
+        expect(discards).toEqual([]);
+        expect(out.join("\n")).toContain(`attempt ${ATTEMPT} is aborted; nothing to discard`);
+    });
+
+    it("still finds no attempt of an id that no machine knows", async () => {
+        const { discard, discards, out } = machine();
+
+        expect(await discard(ATTEMPT)).toBe(3);
+
+        expect(discards).toEqual([]);
+        expect(out.join("\n")).toContain(`attempt ${ATTEMPT} not found`);
+    });
+});
+
+describe("Discard by task id while a launch has no answer", () => {
+    it("asks the host to discard what the launch made", async () => {
+        await unanswered();
+        const { discard, discards } = machine();
+
+        await discard("linear:DOT-9");
+
+        expect(discards).toEqual(["studio launch-1"]);
+    });
+});

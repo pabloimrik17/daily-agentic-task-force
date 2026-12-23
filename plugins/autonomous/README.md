@@ -9735,6 +9735,9 @@ host's, with a `host: <label>` line after its first line, or a `host` field with
 or fails, the loop still counts the attempt as open, and the run exits 3 with
 the reason. An attempt here and one on a host that both match are several:
 nothing changes, and the reason names each with its place.
+Nothing changes either, and the reason names the host, when this machine has no
+record of the id and it is of an attempt that ended on a host, or of a task and
+stage whose launch on a host has no answer yet.
 
 It does these, in this order, and stops at the first failure:
 

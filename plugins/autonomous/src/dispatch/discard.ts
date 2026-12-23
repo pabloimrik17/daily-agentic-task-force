@@ -1,6 +1,8 @@
 // Discard mode for an attempt that another host holds: that host discards it, and its pointer here
 // is closed.
 
+import { existsSync } from "node:fs";
+
 import { blankDiscard, type DiscardReport } from "../attempts/discard.ts";
 import {
     type AttemptId,
@@ -8,8 +10,9 @@ import {
     isTaskRecord,
     parseAttemptId,
     parseTaskRef,
+    taskKey,
 } from "../attempts/record.ts";
-import { listRecords } from "../attempts/state.ts";
+import { attemptDir, listRecords, recordPath } from "../attempts/state.ts";
 import { HOST_REQUEST_SCHEMA } from "../hosts/request.ts";
 import { askFor, type Asking, type HostedReport } from "./ask-for.ts";
 import { openPointers, type Pointer, readPointers, updatePointer } from "./pointers.ts";
@@ -39,8 +42,34 @@ function names({ id, task }: Named, pointer: Pointer): boolean {
 const placeOf = ({ attempt, stage, host }: Pointer) =>
     `${attempt ?? `a launch of ${stage} whose attempt is not known yet`} on ${host}`;
 
-// null when no open pointer is named: the discard is this machine's own. Called with the run lock
-// held, since the loop's iteration writes the pointers too.
+// Why an attempt id that no open pointer names is a host's all the same; null when the discard is
+// this machine's own. An unanswered launch has no known attempt, so the id is never taken for it.
+function notHere(reference: string, pointers: readonly Pointer[], state: string): string | null {
+    const named = parseAttemptId(reference);
+    // Ids can repeat across hosts, so a record of this machine wins.
+    if (named === null || existsSync(recordPath(attemptDir(state, named.id)))) {
+        return null;
+    }
+    const { id, task, stage } = named;
+    const ended = pointers.find((pointer) => pointer.attempt === id);
+    if (ended !== undefined) {
+        return `attempt ${id} is on ${ended.host}`;
+    }
+    const unanswered = openPointers(pointers).find(
+        (pointer) =>
+            pointer.attempt === null &&
+            pointer.stage === stage &&
+            names({ id: null, task }, pointer),
+    );
+    if (unanswered === undefined) {
+        return null;
+    }
+    const key = taskKey(task.source, task.id);
+    return `the launch of ${key} ${stage} on ${unanswered.host} has no answer yet; --discard ${key} discards it`;
+}
+
+// null when the discard is this machine's own. Called with the run lock held, since the loop's
+// iteration writes the pointers too.
 export async function discardOnHost(
     reference: string,
     releaseWorkspace: boolean,
@@ -62,7 +91,8 @@ export async function discardOnHost(
     const pointers = openPointers(read.value).filter((pointer) => names(named, pointer));
     const [pointer] = pointers;
     if (pointer === undefined) {
-        return null;
+        const reason = notHere(reference, read.value, state);
+        return reason === null ? null : refused([reason]);
     }
     let local: AttemptId[];
     try {
