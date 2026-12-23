@@ -10,7 +10,7 @@
 - [x] 2.1 Add `hosts/request.ts`: the two schemas, the five operations and strict parsers, with an unread schema told apart from a malformed one (design D3). Verify with round-trip tests per operation and one test per scenario of "A schema the other side does not read".
 - [ ] 2.2 Add `--host-request` to `args.ts` and `run.ts`, taking the JSON or a path to it, with the run lock for `status`, `launch` and `discard`. Verify with one test per scenario of "The host request mode" and "The host's run lock".
 - [ ] 2.3 Add the loop's side, `hosts/ask.ts`: one contract call per request with its limit, the runner path from the inventory or found on the host (design D4), and `copyTo` for a large request. Verify on a fake host contract with one test per scenario of "Time limits of host requests", and tests of the path lookup and the large request.
-- [ ] 2.4 Give the contract's command block the interactive environment, and keep an answer whose cleanup block is already closed (Deviations). Verify in `hosts/rex.test.ts`.
+- [x] 2.4 Give the contract's command block the interactive environment, and keep an answer whose cleanup block is already closed (Deviations). Verify in `hosts/rex.test.ts`.
 
 ## 3. The host's side
 

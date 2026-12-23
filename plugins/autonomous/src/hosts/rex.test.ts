@@ -54,6 +54,12 @@ const CLOSE_NOT_FOUND: ExecResult = {
     error: `rex failed: Error: stream response "control-3" failed: block not found: ${BLOCK} (status=404 code=not_found)`,
 };
 
+// What `wait` answers for a block that closes while it is attached. Rex itself prints the id cut
+// to an ellipsis and its last six characters.
+function waitClosed(block: string): ExecResult {
+    return { ok: false, error: `rex failed: Error: block …${block.slice(-6)} closed` };
+}
+
 // The text of a kill of a session already gone was not observed: assumed.
 const KILL_NOT_FOUND: ExecResult = {
     ok: false,
@@ -502,6 +508,64 @@ describe("rexHostContract", () => {
             expect(scripts(host.calls)[1]).toBe(`d="$HOME/${DIR}"; rm -rf "$d"`);
             const waits = host.calls.filter((args) => words(args)[0] === "wait");
             expect(waits.map((args) => args.at(-3))).toEqual([BLOCK, RM_BLOCK]);
+        });
+
+        it("creates the command's block interactive, and the cleanup's block not", async () => {
+            const host = server({ files: { out: "", err: "", code: "0\n" } });
+
+            await contract(host).run(LABEL, PROBE, 60_000);
+
+            const interactive = host.calls
+                .filter((args) => method(args) === "api call session.new_block")
+                .map((args) => (payload(args) as { options: object }).options)
+                .map((options) => "interactive" in options && options.interactive);
+            expect(interactive).toEqual([true, false]);
+        });
+
+        it.each([
+            ["0\n", { kind: "succeeded", stdout: "ok\n", stderr: "" }],
+            ["7\n", { kind: "failed", code: 7, stdout: "ok\n", stderr: "" }],
+        ])(
+            "keeps the answer when the cleanup's wait says closed, exit %j",
+            async (code, answer) => {
+                const host = server({
+                    files: { out: "ok\n", err: "", code },
+                    wait: (block) => (block === BLOCK ? WAIT_NOT_FOUND : waitClosed(block)),
+                });
+
+                const result = await contract(host).run(LABEL, PROBE, 60_000);
+
+                expect(result).toEqual(answer);
+            },
+        );
+
+        it("replaces the answer when the cleanup's wait fails for another reason", async () => {
+            const host = server({
+                files: { out: "ok\n", err: "", code: "0\n" },
+                wait: (block) =>
+                    block === BLOCK
+                        ? WAIT_NOT_FOUND
+                        : { ok: false, error: "rex failed: Error: connection closed" },
+            });
+
+            const result = await contract(host).run(LABEL, PROBE, 60_000);
+
+            expect(result).toEqual({
+                kind: "error",
+                reason: "host-a: run claude: rex wait: connection closed",
+            });
+        });
+
+        it("fails when the command's block closed before its answer was copied", async () => {
+            const host = server({
+                wait: waitClosed,
+            });
+
+            const result = await contract(host).run(LABEL, PROBE, 60_000);
+
+            expect(result.kind).toBe("error");
+            expect(reasonOf(result)).toContain("the exit code file is missing");
+            expect(reasonOf(result)).toContain(`rex wait: block …${BLOCK.slice(-6)} closed`);
         });
 
         it("counts a session already gone as removed", async () => {
