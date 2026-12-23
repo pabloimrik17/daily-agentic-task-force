@@ -1,5 +1,4 @@
-// Severity comes from the reporter's own mark, never from a model (spec review-bots, "Severity
-// comes from the reporter's own mark"; design D8).
+// Severity comes from the reporter's own mark, never from a model.
 
 import type { Severity } from "../review-team/types.ts";
 
@@ -15,7 +14,7 @@ const GREPTILE_BADGE = /<img alt="P(\d+)"/u;
 const PULLFROG_PREFIX = /^\*\*P(\d+)\*\*/u;
 const PULLFROG_BADGE = /<img\b[^>]*\salt="P(\d+)"/u;
 
-// The first line that is neither blank nor a hidden HTML comment: CodeRabbit opens with one.
+// CodeRabbit opens its comments with a hidden HTML comment.
 function firstLine(body: string): string {
     return (
         body
@@ -48,7 +47,6 @@ function pullfrog(line: string): Severity | undefined {
     return Number(mark) <= 1 ? "CRITICAL" : "WARNING";
 }
 
-// Keyed by the shipped bot ids.
 const MARKS: Readonly<Record<string, (line: string) => Severity | undefined>> = {
     coderabbit: codeRabbit,
     greptile,

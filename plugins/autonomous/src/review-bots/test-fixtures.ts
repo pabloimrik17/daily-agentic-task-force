@@ -55,7 +55,6 @@ export function run(name: string, change: Partial<CheckRun> = {}): CheckRun {
     };
 }
 
-// Every configured bot reported and every check passed.
 export const ALL_PASSED: CheckRun[] = [
     run("CodeRabbit"),
     run("Greptile Review"),
@@ -118,7 +117,7 @@ export function externalReply(attempt: number, finding: string, state: string): 
     return `Status: not published (refuted): the guard already covers it\n${marker}`;
 }
 
-// A wrap-up attempt's reply, posted with the person's own account, so its author is trusted.
+// Posted with the person's own account, so its author is trusted.
 export function wrapUpReply(
     attempt: number,
     finding: string,

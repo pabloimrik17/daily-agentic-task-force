@@ -173,7 +173,6 @@ function botFinding(id: string, reporter = "coderabbit", body = "Bound the retry
     };
 }
 
-// A round with one CodeRabbit finding, unless `report` says otherwise.
 const ROUND_REPORT: ExternalReviewReport = {
     ...QUIET_REPORT,
     findings: [botFinding("PRRT_1")],
@@ -223,7 +222,7 @@ const autonomyTitle = (autonomy: "AFK" | "HITL") =>
 
 const tracked = (labels: string[], closed = false) => task("linear", "DOT-121", labels, { closed });
 
-// A review bot's thread: its first comment the bot's, GraphQL naming it without `[bot]`.
+// GraphQL names a review bot without `[bot]`.
 const botThread = (author: string, body: string, change: Partial<ReviewThread> = {}) =>
     thread([comment(author, body)], change);
 

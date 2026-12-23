@@ -78,12 +78,11 @@ type Shape = "round" | "limit" | "requests" | "archive" | "quiet";
 interface Work {
     attempt: string;
     pullRequest: PullRequest;
-    dir: string; // the attempt's directory
+    dir: string;
     read: WrapUpContext;
     shape: Shape;
 }
 
-// Nothing is left to archive when the change is archived or has an unchecked task.
 const nothingToArchive = ({ archived, unchecked }: BranchChange) =>
     archived || unchecked.length > 0;
 
@@ -134,8 +133,8 @@ const roundStatement = ({ read, shape }: Work) => ROUND_STATEMENTS[shape](read);
 interface Autonomy {
     section: Section;
     unclaimed: string;
-    decide: string; // how a decision only the person makes is put to them
-    untrusted: string; // what becomes of the threads of untrusted authors
+    decide: string;
+    untrusted: string;
     followUps: string;
     human: string; // the adversarial review's parameter "whether a human follows the review"
     transition: (paths: Paths) => string;
@@ -190,8 +189,6 @@ const FIXES: Record<Shape, string> = {
     quiet: "Fix a finding taken from the report's material, or a failed replayed scenario, that survives the refutation by the rules of the commits section: the round has then acted, and is no longer the quiet round.",
 };
 
-// What becomes of a contested finding the second refutation does not refute: past the limit
-// nothing is fixed.
 const CONTESTED_SURVIVES: Record<Shape, string> = {
     round: "fix it in this round.",
     limit: "fix nothing: record it as `blocked`, with the reason that the round limit is reached.",
@@ -281,7 +278,6 @@ function reportSection(work: Work): Section {
     };
 }
 
-// An earlier replay holds only the scenarios it replayed, so it is never the plan itself.
 function planSource({ plan, attempt }: QaTested): string {
     if (plan !== undefined) {
         return `It is a replay and holds only the scenarios it replayed: the last QA plan is the scenarios of the QA's own comment, ${plan.comment}, of \`${plan.attempt}\`.`;
@@ -478,7 +474,6 @@ const SUMMARY_NAMES =
 const INTRO =
     "Run one round of wrap-up of the task above's OpenSpec change as the orchestrator: settle everything still open on its pull request, replay the QA scenarios later commits touched, archive the change when nothing is left open, have publish mode answer every thread the round accounts for, then close the round. Read every section before you start.";
 
-// Never a rebase; a merge only of the base, as the wrap-up section says.
 const MERGE_RULE =
     "- Never rebase the branch and never rewrite its history: merge the pull request's base into it only as the wrap-up section says.";
 

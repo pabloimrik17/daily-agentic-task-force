@@ -406,7 +406,6 @@ describe("Rounds are counted from the pull request", () => {
         expect(fixedRounds(threads)).toBe(1);
     });
 
-    // A reply of `stage`'s attempt `n` with the resolution state `state`, and `extra` markers.
     const roundReply = (stage: string, n: number, state: string, extra = "") =>
         `Status: ${state}\n${renderMarker({ kind: "resolution", attempt: `linear:DOT-7:${stage}:${n}`, finding: `f${n}`, state })}${extra}`;
 

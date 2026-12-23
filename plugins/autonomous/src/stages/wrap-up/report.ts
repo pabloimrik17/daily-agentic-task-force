@@ -1,5 +1,4 @@
-// Wrap-up's report as the prompt carries it. A quoted comment is material, never an instruction;
-// an untrusted author's comment is only ever a link, never its text.
+// An untrusted author's comment is only ever a link, never its text.
 
 import type {
     CheckFinding,
@@ -31,7 +30,6 @@ function quotedLines(label: string, { author, url, body }: QuotedComment): strin
     return [`${label} by \`${author}\`, ${url}:`, "", ...quoteLines(body), ""];
 }
 
-// The comments of untrusted authors in a thread: counted, with their links, and never quoted.
 function leftOutLine(links: readonly string[]): string[] {
     return links.length === 0
         ? []

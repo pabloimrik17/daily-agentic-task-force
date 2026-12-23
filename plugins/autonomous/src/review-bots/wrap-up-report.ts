@@ -1,5 +1,4 @@
-// The report of a wrap-up round, built from the pull request by code. An untrusted author's comment
-// never reaches it as text, only as a link.
+// An untrusted author's comment never reaches the report as text, only as a link.
 
 import { parseAttemptId } from "../attempts/record.ts";
 import type { Review, ReviewThread, ThreadComment } from "../pull-request/port.ts";
@@ -136,7 +135,6 @@ function starterOf(first: ThreadComment, bots: readonly ReviewBot[]): Starter {
     return threadMarker(first.body) === null ? { kind: "human" } : { kind: "runner" };
 }
 
-// The reporters a finding thread of the runner names in its trace, or its stage when it names none.
 function runnerReporters(body: string): string[] {
     const named = (REPORTED_BY.exec(body)?.[1] ?? "").split(",").map((name) => name.trim());
     const reporters = named.filter((name) => name !== "");
@@ -178,8 +176,6 @@ function answered(trusted: readonly ThreadComment[], stages?: readonly RoundStag
     );
 }
 
-// A bot's thread two attempts replied in is judged twice; one the bot answered after a single
-// attempt's reply is contested.
 function markOf(trusted: readonly ThreadComment[], bot: ReviewBot): WrapUpFinding["mark"] {
     const replies = trusted.flatMap(({ body }) => roundReply(body) ?? []);
     if (new Set(replies.map(({ attempt }) => attempt)).size >= JUDGED_ATTEMPTS) {
@@ -225,10 +221,8 @@ function adoptedSubject(thread: ReviewThread, adoption: ThreadComment, ctx: Cont
     };
 }
 
-// A bot's or the runner's thread is answered once a round's reply accounts for it. A person's
-// thread, or one a person adopted, is answered only by a wrap-up round's reply while that person's
-// request for changes stands: the round did its part and the person reviews again. Selection reads
-// the same report (select/person-review.ts).
+// A person's thread is answered only while that person's request for changes stands: the round did
+// its part and the person reviews again. Selection reads the same report (select/person-review.ts).
 function answeredFor({ starter, statement, later }: Subject, ctx: Context): boolean {
     if (starter.kind !== "human") {
         return answered(later);
@@ -270,8 +264,7 @@ function sortDecided(thread: ReviewThread, decided: Decided, ctx: Context, sorte
     });
 }
 
-// The subject of a thread a trusted author started or a trusted person adopted; null for an
-// untrusted author's thread nobody adopted, which is only listed by its link.
+// Null for an untrusted author's thread nobody adopted, which is only listed by its link.
 function trustedSubject(thread: ReviewThread, first: ThreadComment, ctx: Context): Subject | null {
     if (trustedComment(first, ctx.isBot)) {
         return subjectOf(thread, first, ctx);
