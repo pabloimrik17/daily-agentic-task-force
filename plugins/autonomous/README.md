@@ -9031,7 +9031,10 @@ GitHub of a task without it warns, and still succeeds (see
 
 A configuration that declares aliases for `by-autonomous` is rejected. So is one
 that lists `by-autonomous` as an alias value of another label, which loaded
-before this release; remove it.
+before this release. In that case, before step 2 and before the first launch,
+rename the old `by-autonomous` label in the tracker and put its new name in the
+alias. On Beads, which has no label rename, add the new name to each task that
+carries it and remove `by-autonomous`.
 
 ## The adversarial review
 
