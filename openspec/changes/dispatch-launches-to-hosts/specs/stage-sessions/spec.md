@@ -130,7 +130,7 @@ In an iteration of a task loop, `reconcile` SHALL take only the attempts of that
 
 ### Requirement: Discard mode
 
-With `--apply --discard <attempt-id>`, the run SHALL run no step and SHALL, in order: remove the attempt's session when it still exists, remove `taken` from the task, and mark the attempt `discarded`, keeping its directory. A pending cleanup of the attempt SHALL be cleared when it is discarded. An attempt that another host holds SHALL be discarded by that host, in the same order. With `--release-workspace` it SHALL also release the workspace, keeping the branch.
+With `--apply --discard <attempt-id>`, the run SHALL run no step and SHALL, in order: remove the attempt's session when it still exists, remove `taken` from the task, and mark the attempt `discarded`, keeping its directory. A pending cleanup of the attempt SHALL be cleared when it is discarded. An attempt that another host holds SHALL be discarded by that host, in the same order, as "Discarding a dispatched attempt" says. With `--release-workspace` it SHALL also release the workspace, keeping the branch.
 
 #### Scenario: Discard a retained attempt
 

@@ -134,11 +134,13 @@ With hosts listed but none in an inventory yet, the task stays on this machine.
 | What happened | Effect |
 | --- | --- |
 | `status` past 120 s, or no connection | unreachable for this iteration |
+| `status`: from a host that is in, or out only for its quota, an answer that the loop cannot use | out for this iteration, `cannot be read`, with the reason |
 | `launch`: `failed`, no answer, past 10 minutes | out, `launch failed`, until the next inventory; the pointer stays open until a `status` answer settles it (D5) |
 | `launch`: `waits` on a prerequisite | this host does not take this task at this stage until the next inventory |
 | `launch`: `waits` for another reason, or `busy` | nothing; the next iteration reads again |
 | Schema not read, either way | out, `version unreadable`, until the loop ends (`StickyHosts`) |
 | Quota spent | not chosen in this iteration |
+| Listed host that no inventory has yet | takes no task, `not in the inventory yet`, until the next inventory |
 
 A call past its limit leaves no live process on the host, and the lock file it may leave does not make the next request `busy`. A cleanup block that Rex says is already closed counts as gone: otherwise a launch that worked would count as one with no answer.
 
@@ -201,6 +203,10 @@ None. Without `hosts`, and with no pointer, no path changes. Rollback: empty the
 - The data of `select` gains `acceptedScopes`, only in an iteration that knows other hosts. Reason: the notices need the scopes that the iteration accepted.
 - Every launch on this machine checks the pointers, the loop's own included, except one that another machine's loop asked for. Reason: a second guard after `select`, since the pointer is what prevents a second session.
 - A launch that the host made but whose pointer cannot be saved is `not-evaluable` and names the attempt. The pointer stays open for the next `status` (D5).
-- A task loop ends when its task's host is another machine and no attempt of it is open there, with a reason that names the host. Reason: only the loop launches on that host, and it leaves a followed task alone, so the task loop waited for ever and nobody launched the task. Decided by the human.
+- A task loop ends when its task's host is another machine and no attempt of it is open there, with a reason that names the host. So the scenarios of "A task loop keeps waiting" are of a task whose host is this machine, or that has no host. Reason: only the loop launches on that host, and it leaves a followed task alone, so the task loop waited for ever and nobody launched the task. Decided by the human.
 - The main requirement on a repository that fails a stage's repository prerequisites is modified; the proposal's first delta had no block for it. Reason: D2, D7 and D8 leave the check of a task that leaves this machine to the host that launches it, and, for a task with no attempt on it, a host's `status` answer does not say whether its repository meets a stage's prerequisites. Rejected: checking it on this machine before the choice, which would leave out tasks that another host can do. Decided by the human.
-- `main` was merged again during the verification, and every MODIFIED block was compared with the main specs again; the five whose requirement had changed were copied again. Reason: #222 had merged after task 1.1.
+- `main` was merged again during the verification, and every MODIFIED block was compared with the main specs again; the five whose requirement had changed were copied again. The order of the steps is D6's. Reason: #222 had merged after task 1.1.
+- The delta of `stage-sessions` says that the loop follows its attempts on other hosts even when a task loop follows their task, and the delta of `autonomous-loop` modifies "Notice symbols", so that `⌂` also marks a host that stops answering or answers again. Reason: a task loop asks no host, and the main requirement gave `⌂` only to the host inventory and a host that is in it. Decided by the human.
+- Requirement texts that dispatch made untrue were corrected in the deltas: the two checks of prerequisites that failed, or could not be read, earlier in the loop; the stuck task notice and `need you` count of a retained `work` task whose host is out; and "An attempt", whose number counts on the machine that launches it, so two hosts can hold the same id. Reason: each said something that no longer holds with hosts listed. Decided by the human.
+- A task whose launch on another host is still open is moved by that host, as a task whose host it is. Reason: its guards read what is there, and moving it on the loop's machine checked nothing. Decided by the human.
+- `--discard` with an attempt id that no record on this machine and no pointer names, while the launch of that task and stage on another host has no answer, is refused and names the host. Reason: the loop does not know the id of that launch's attempt yet, and guessing could discard another one. Decided by the human.

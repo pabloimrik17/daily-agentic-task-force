@@ -102,7 +102,7 @@ For a task whose host is another one and which has no open attempt, `select` SHA
 
 ### Requirement: Discarding a dispatched attempt
 
-`--discard` on the loop's machine, for an attempt or a task whose open attempt is on another host, SHALL be sent to that host with `--release-workspace` when given. The host SHALL discard it as it discards its own, and the loop's machine SHALL print that report, naming the host, and close the pointer. When the host does not answer, is busy or fails, the pointer SHALL stay as it was and the run SHALL exit with code 3 and the reason.
+`--discard` on the loop's machine, for a task whose open attempt is on another host, or for that attempt once a pointer names it, SHALL be sent to that host with `--release-workspace` when given. The host SHALL discard it as it discards its own, and the loop's machine SHALL print that report, naming the host, and close the pointer. When the host does not answer, is busy or fails, the pointer SHALL stay as it was and the run SHALL exit with code 3 and the reason.
 
 #### Scenario: Discard by attempt
 
@@ -130,12 +130,17 @@ For a task whose host is another one and which has no open attempt, `select` SHA
 
 ### Requirement: Stage commands of an attempt on another host
 
-A mode that takes an attempt id and is given one that only another host holds SHALL change nothing, and its error SHALL name that host.
+Except `--discard` of an open one, a mode that takes an attempt id and is given one that only another host holds SHALL change nothing, and its error SHALL name that host. `--discard`, given an id that no record of this machine and no pointer names, while the launch of that task and stage on another host has no answer yet, SHALL also change nothing, and its error SHALL name that host and how to discard by task.
 
 #### Scenario: Persist on the wrong machine
 
 - **WHEN** `--persist linear:DOT-9:implement:1` runs on the loop's machine and the attempt is on `studio`
 - **THEN** the run exits with code 3 and says that the attempt is on `studio`
+
+#### Scenario: Discard by id while the launch has no answer
+
+- **WHEN** `--apply --discard linear:DOT-9:implement:1` runs on the loop's machine, no record there and no pointer names that id, and the launch of `linear:DOT-9` for `implement` on `studio` has no answer yet
+- **THEN** the run sends and changes nothing, exits with code 3, and names `studio` and `--discard linear:DOT-9`
 
 ### Requirement: Stopping the loop leaves dispatched attempts
 
