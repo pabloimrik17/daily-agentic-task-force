@@ -71,7 +71,7 @@ describe("A refused recommendation never blocks a stage", () => {
                 "a second time, delete the file and run persist mode once more",
                 "never a blocker and never counts as a failed run of persist mode",
                 "Any other failure, one left after these runs included, falls under the rule of the step you came from.",
-                "Once persist mode has saved the stage summary, the recommendation is final",
+                "Once persist mode has posted the stage summary, even in a run that then failed, the recommendation is final",
             ]),
         ).toBe(true);
     });

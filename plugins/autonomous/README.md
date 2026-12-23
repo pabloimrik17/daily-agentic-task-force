@@ -6076,8 +6076,9 @@ JSON makes the file invalid. Persist mode then writes nothing and names every
 fault. The prompt has the agent correct the file and run persist mode again and,
 if it is refused a second time, delete it and run persist mode once more. Such a
 refusal is not a blocker, and does not count as the failed run of a proposal's
-return. Once persist mode has saved the stage summary, the agent leaves the file
-as it is, and adds none if it left none.
+return. Once persist mode has posted the stage summary, even in a run that then
+failed, the agent leaves the file as it is, and adds none if it left none, also
+when it ends blocked.
 
 **The lookup.** `launch` reads a recommendation only when it asks the judgement,
 so none when the stage is pinned, the advice is off, the session is `codex` or

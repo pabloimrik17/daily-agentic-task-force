@@ -220,7 +220,7 @@ export function blockedSection(paths: Paths, blocked: Blocked): Section {
     const entryStep = `a logbook entry to \`${entry}\` that says the attempt is blocked and why, then run \`/autonomous:run --apply --log ${attempt}\`.`;
     const steps = [
         ...blocked.steps,
-        `Write the stage summary to \`${summary}\`: what blocks ${blocked.blocks}, what you found, and what a human must decide. ${writeRecommendation(recommendation, `a new attempt of \`${blocked.stage}\``)} Then run \`/autonomous:run --apply --persist ${attempt}\`, also when it already failed before this section; it posts both on the task. ${SETTLE_REFUSAL} ${OTHERWISE_FAILED}, do not run it again and do not start this section over: name its error in the stage summary, and in the logbook entry if you write one, and go on to the next step.`,
+        `Write the stage summary to \`${summary}\`: what blocks ${blocked.blocks}, what you found, and what a human must decide. ${writeRecommendation(recommendation, `a new attempt of \`${blocked.stage}\``)} But when a report of persist mode already says \`comment: posted\` or \`comment: already posted\`, leave that file as it is, or absent. Then run \`/autonomous:run --apply --persist ${attempt}\`, also when it already failed before this section; it posts both on the task, unless the comment is already posted. ${SETTLE_REFUSAL} ${OTHERWISE_FAILED}, do not run it again and do not start this section over: name its error in the stage summary, and in the logbook entry if you write one, and go on to the next step.`,
         blocked.pullRequest === "always"
             ? `Write ${entryStep}`
             : `Only when this workspace's branch has a pull request, write ${entryStep}`,

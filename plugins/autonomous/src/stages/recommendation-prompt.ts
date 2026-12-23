@@ -87,7 +87,7 @@ const REFUSED =
     "Persist mode checks the file before it saves anything, and has refused the recommendation when its report names a fault in `recommendation.json`: correct the file as the report says and run persist mode again. If it refuses the recommendation a second time, delete the file and run persist mode once more. A refusal is never a blocker and never counts as a failed run of persist mode. Any other failure, one left after these runs included, falls under the rule of the step you came from.";
 
 const SAVED =
-    "Once persist mode has saved the stage summary, the recommendation is final: leave the file as it is, or absent, even when the transition is then refused or left for later.";
+    "Once persist mode has posted the stage summary, even in a run that then failed, the recommendation is final: leave the file as it is, or absent, even when the transition is then refused or left for later.";
 
 // `path` is the file's; `blockedTitle` the title of the prompt's blocked section, null without one.
 export function recommendationLines(
