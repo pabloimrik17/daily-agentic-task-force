@@ -15,7 +15,6 @@ describe("closingLine", () => {
         ["a comment right after a paragraph", "Done.\n<!-- note\n\nmore", "-->"],
         ["CRLF", "Done.\r\n\r\n```sh\r\nls", "```"],
         ["a fence after a list", "- a\n\n```\nls", "```"],
-        ["a raw HTML block", "<pre>\nls", "</pre>"],
     ])("closes what is open: %s", (_name, markdown, closer) => {
         expect(closingLine(markdown)).toBe(closer);
     });
@@ -34,8 +33,17 @@ describe("closingLine", () => {
         ["the same in an ordered list", "1. ```sh\n   ls\n   ```"],
         ["a fence that its list item ends", "- a\n  ```\n  ls\n\nDone."],
         ["a fence that its block quote ends", "> ```\n> ls"],
-        ["a fence marker inside a raw HTML block", "<pre>\n```\n</pre>"],
     ])("is null when nothing is open: %s", (_name, markdown) => {
+        expect(closingLine(markdown)).toBeNull();
+    });
+
+    it.each([
+        ["an HTML block that holds a fence marker", "<div>\n```\n</div>\n\nDone."],
+        ["an HTML block before an open fence", "<details>\n\n</details>\n\n```\nls"],
+        ["an open HTML block", "<pre>\nls"],
+        ["an indented fence after a list item", "- a\ntext\n  ```\nls"],
+        ["an open fence after a list item that holds one", "- a\n  ```\n  ls\n  ```\n\n```\nls"],
+    ])("is null where it cannot tell: %s", (_name, markdown) => {
         expect(closingLine(markdown)).toBeNull();
     });
 });

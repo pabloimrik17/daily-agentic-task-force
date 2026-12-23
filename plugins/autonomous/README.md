@@ -2653,8 +2653,9 @@ comment and writes its receipt.
 
     With a recommendation, the comment ends with this section, after the stage
     summary, whose trailing whitespace is then dropped. A code fence or an HTML
-    comment that the summary leaves open is closed first, so that it does not
-    hide the section:
+    comment that the summary clearly leaves open is closed first, so that it
+    does not hide the section. When persist mode cannot be sure that one is
+    open, it adds nothing, and the section may not show. The section is:
 
     ```markdown
     ## Session recommendation

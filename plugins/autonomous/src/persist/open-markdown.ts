@@ -1,57 +1,42 @@
-// What CommonMark still holds open at the end of a text, and the line that closes it.
-
-interface Open {
-    closer: string;
-    endsOn: (line: string) => boolean;
-}
-
 // A backtick fence opens only when the rest of its line holds no backtick: ```code``` is a code span.
 const FENCE = /^ {0,3}(`{3,}(?!.*`)|~{3,})/u;
 const FENCE_END = /^ {0,3}(`{3,}|~{3,})[ \t]*$/u;
 const COMMENT = /^ {0,3}<!--/u;
-// The tags whose block runs to an end tag, across blank lines: a fence marker in one is only text.
-const RAW_TAG = /^ {0,3}<(pre|script|style|textarea)(?=[\s>]|$)/iu;
-const RAW_TAG_END = /<\/(?:pre|script|style|textarea)>/iu;
-// Up to the column where the item's content starts.
-const LIST_ITEM = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?: {1,4}(?=[^ ])| |$)/u;
+const OTHER_HTML = /^ {0,3}<(?!!--)[a-z/?!]/iu;
+const LIST_ITEM = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/u;
 
-function htmlBlock(line: string): Open | null {
-    if (COMMENT.test(line)) {
-        return { closer: "-->", endsOn: (next) => next.includes("-->") };
-    }
-    const tag = RAW_TAG.exec(line)?.[1];
-    return tag === undefined
-        ? null
-        : { closer: `</${tag}>`, endsOn: (next) => RAW_TAG_END.test(next) };
+// The line that closes what `line` opens, or null when it leaves nothing open.
+function closerFor(line: string): string | null {
+    const comment = COMMENT.test(line) && !line.includes("-->");
+    return FENCE.exec(line)?.[1] ?? (comment ? "-->" : null);
 }
 
-// What is still open after `line`: an HTML block can end on the line that opens it, a fence cannot.
-function openedBy(line: string): Open | null {
-    const fence = FENCE.exec(line)?.[1];
-    if (fence !== undefined) {
-        const endsOn = (next: string) => FENCE_END.exec(next)?.[1]?.startsWith(fence) === true;
-        return { closer: fence, endsOn };
-    }
-    const block = htmlBlock(line);
-    return block?.endsOn(line) === true ? null : block;
+function closes(line: string, closer: string): boolean {
+    return closer === "-->"
+        ? line.includes(closer)
+        : FENCE_END.exec(line)?.[1]?.startsWith(closer) === true;
 }
 
-/** The line that closes the code fence or HTML block `markdown` ends inside, or null when none is open. */
+/**
+ * The line that closes the code fence or HTML comment `markdown` ends inside, by CommonMark's
+ * rules, or null when none is open. Also null where telling needs a full parser, because a closing
+ * fence with nothing to close opens a new one.
+ */
 export function closingLine(markdown: string): string | null {
-    let open: Open | null = null;
-    let itemColumn = 0; // where the content of the list item being read starts; 0 outside a list
+    let closer: string | null = null;
+    let afterItem = false;
     for (const line of markdown.split(/\r\n?|\n/u)) {
-        if (open !== null) {
-            open = open.endsOn(line) ? null : open;
+        if (closer !== null) {
+            closer = closes(line, closer) ? null : closer;
             continue;
         }
-        const indent = line.search(/\S/u);
-        // What a list item holds ends with the item, so it is never open at the end.
-        if (indent === -1 || (itemColumn > 0 && indent >= itemColumn)) {
-            continue;
+        closer = closerFor(line);
+        // An indented one may belong to the list item, and end with it.
+        const maybeInItem = closer !== null && afterItem && line.startsWith(" ");
+        if (maybeInItem || OTHER_HTML.test(line)) {
+            return null;
         }
-        itemColumn = LIST_ITEM.exec(line)?.[0].length ?? 0;
-        open = openedBy(line);
+        afterItem ||= LIST_ITEM.test(line);
     }
-    return open?.closer ?? null;
+    return closer;
 }

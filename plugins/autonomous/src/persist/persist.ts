@@ -331,7 +331,7 @@ async function saveComment(persisting: Persisting): Promise<string | null> {
 }
 
 // The recommendation goes last, so that the header and the summary keep their places. A code fence
-// or HTML block that the summary leaves open would swallow it, so it is closed first.
+// or HTML comment that the summary leaves open would swallow it, so it is closed first.
 function commentBody({ header, summary, recommendation }: Persisting): string {
     if (recommendation === null) {
         return `${header}\n\n${summary}`;
