@@ -65,6 +65,7 @@ import {
     trackersWith,
 } from "./persist/test-fixtures.ts";
 import type { Exec, ExecResult } from "./exec.ts";
+import type { TeammatesIo } from "./stages/stage.ts";
 import type { PullRequests, ReviewThread } from "./pull-request/port.ts";
 import { FINDINGS_FILE, PUBLISH_RECEIPT_FILE } from "./publish/receipt.ts";
 import { QA_RECEIPT_FILE } from "./qa-comment/receipt.ts";
@@ -2693,6 +2694,42 @@ describe("main stage-session wiring", () => {
         const { d } = deps([step], { env: { AUTONOMOUS_STATE: dir } });
         await main([], d);
         expect(existsSync(join(dir, "run.lock"))).toBe(false);
+    });
+});
+
+describe("main gives the steps the Codex teammates I/O", () => {
+    function probe(seen: (TeammatesIo | undefined)[]): Step {
+        return {
+            id: "probe",
+            run: (ctx) => {
+                seen.push(ctx.io.teammates);
+                return Promise.resolve({
+                    step: "probe",
+                    tier: "code",
+                    outcome: "advance",
+                    reasons: [],
+                    data: {},
+                });
+            },
+            render: () => "",
+        };
+    }
+
+    it("builds it over the openusage dependency and the run's environment", async () => {
+        const seen: (TeammatesIo | undefined)[] = [];
+        const openusage = fakeExec(CAPACITY);
+        const { d } = deps([probe(seen)], { openusage, env: { PATH: "/probe/bin" } });
+        expect(await main([], d)).toBe(0);
+        expect(seen).toHaveLength(1);
+        expect(seen[0]?.openusage).toBe(openusage);
+        expect(seen[0]?.env["PATH"]).toBe("/probe/bin");
+    });
+
+    it("leaves it out without the openusage dependency", async () => {
+        const seen: (TeammatesIo | undefined)[] = [];
+        const { d } = deps([probe(seen)]);
+        expect(await main([], d)).toBe(0);
+        expect(seen).toEqual([undefined]);
     });
 });
 

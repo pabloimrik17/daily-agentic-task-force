@@ -555,8 +555,10 @@ code review and the QA each have one.
 _Avoid_: main agent, lead
 
 **Teammate**:
-An agent the orchestrator starts within its session for one block of work,
-with the model and effort that block needs. It never commits.
+An agent the orchestrator starts for one block of work, with the model and
+effort that block needs. It is a Claude agent started within the session or, in
+the implementation stage when Codex is offered, a headless Codex process. It
+never commits.
 _Avoid_: subagent, worker
 
 **Stage contract**:
