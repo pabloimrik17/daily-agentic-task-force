@@ -35,13 +35,12 @@ export function recommendableStages(stage: StageId): StageId[] {
     ];
 }
 
-// JSON.stringify can overflow the stack on a value that JSON.parse read.
+// Serialising a large or deep value is synchronous, so no time limit of a launch can interrupt it.
 function quote(value: unknown): string {
-    try {
-        return JSON.stringify(value);
-    } catch {
-        return "a value nested too deeply to quote";
+    if (Array.isArray(value)) {
+        return "an array";
     }
+    return typeof value === "object" && value !== null ? "an object" : JSON.stringify(value);
 }
 
 function fault(root: Json, key: string, expected: string): string {
