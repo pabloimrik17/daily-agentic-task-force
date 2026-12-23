@@ -737,6 +737,84 @@ describe("selectCandidates: no free slot", () => {
     });
 });
 
+describe("selectCandidates: scope not accepted on this machine", () => {
+    const work = workTask("linear", "W-1", ["work", "grill-me"]);
+    const personal = workTask("linear", "P-1", ["personal", "grill-me"]);
+
+    it("excludes a work task on a personal machine, after every other check, and not as stuck", async () => {
+        const result = await evaluate([work, personal], { machineScope: "personal" });
+
+        expect(result).toEqual({
+            ok: true,
+            value: {
+                candidates: [expect.objectContaining({ task: personal, scope: "personal" })],
+                excluded: [
+                    {
+                        source: "linear",
+                        id: "W-1",
+                        title: "Task W-1",
+                        reason: "scope-not-accepted",
+                        detail: null,
+                        stuck: false,
+                        scope: "work",
+                    },
+                ],
+                readyToClose: [],
+            },
+        });
+    });
+
+    it("keeps both scopes on a work machine", async () => {
+        const result = await evaluate([work, personal], { machineScope: "work" });
+
+        expect(result).toMatchObject({
+            ok: true,
+            value: { candidates: [{ task: work }, { task: personal }], excluded: [] },
+        });
+    });
+
+    it("excludes nothing for its scope when no machine scope is given", async () => {
+        const result = await evaluate([work]);
+
+        expect(result).toMatchObject({ ok: true, value: { candidates: [{ task: work }] } });
+    });
+
+    it("reports a work task that another exclusion applies to under that one (repository)", async () => {
+        const unplaced = workTask("linear", "W-2", ["work", "grill-me"]);
+        const result = await evaluate([unplaced], {
+            machineScope: "personal",
+            workspace: repositoryChecks([]),
+        });
+
+        expect(result).toMatchObject({
+            ok: true,
+            value: {
+                candidates: [],
+                excluded: [{ id: "W-2", reason: "repository", scope: "work" }],
+            },
+        });
+    });
+
+    it("reports a blocked work task as blocked", async () => {
+        const blocked = workTask("linear", "W-3", ["work", "grill-me"], { blockedBy: ["X-1"] });
+        const result = await evaluate([blocked], { machineScope: "personal" });
+
+        expect(result).toMatchObject({ ok: true, value: { excluded: [{ reason: "blocked" }] } });
+    });
+
+    it("Task of another scope with no free slot: excluded as no free slot", async () => {
+        const result = await evaluate([work], {
+            machineScope: "personal",
+            full: { grill: true, work: false, merge: false },
+        });
+
+        expect(result).toMatchObject({
+            ok: true,
+            value: { candidates: [], excluded: [{ id: "W-1", reason: "no-free-slot" }] },
+        });
+    });
+});
+
 describe("selectCandidates: waiting for review bots", () => {
     const kept: string[] = [];
     const task = workTask("linear", "DOT-7", ["personal", "AFK", "external-review"]);

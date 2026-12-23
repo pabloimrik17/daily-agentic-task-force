@@ -383,7 +383,6 @@ describe("launch: a proposal unit", () => {
                 autonomy: "AFK",
                 scope: "personal",
                 explanation: "The only candidate.",
-                exception: null,
             },
             candidates: [],
             setAside: [],

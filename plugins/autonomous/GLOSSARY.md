@@ -362,10 +362,16 @@ _Avoid_: stage, run step
 ### Selection
 
 **Machine scope**:
-The scope, `work` or `personal`, that a machine prefers when work is selected
-on it. Work from the other scope is selected only as a visible, justified
-exception.
+The scope of a machine, `work` or `personal`. It decides which scopes the
+machine accepts and, on a `work` machine, which scope is considered first.
 _Avoid_: machine type, work-first
+
+**Accepted scopes**:
+The scopes whose tasks a machine may launch: only `personal` on a `personal`
+machine, and `work` and `personal` on a `work` machine, where `work` tasks
+are considered before `personal` ones. A task of another scope is never a
+candidate there, and nothing selects it as an exception.
+_Avoid_: allowed scopes, scope filter
 
 **Taken task**:
 A task that carries the taken label: an agent or a person has declared that
