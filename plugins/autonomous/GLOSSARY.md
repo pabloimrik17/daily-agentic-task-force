@@ -508,7 +508,8 @@ _Avoid_: single-task run, full run, drive
 
 **Iteration**:
 One pass of a loop or a task loop: it brings its open attempts up to date and
-then launches at most one session, into a free slot for the loop.
+then launches at most one session, into a free slot for the loop. The loop's
+label triage comes last, so a launch never waits for it.
 _Avoid_: tick, cycle, round
 
 **Update check**:

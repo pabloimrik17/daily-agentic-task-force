@@ -85,14 +85,14 @@ function stepData<D>(report: RunReport, step: string): D | undefined {
 }
 
 // Only a launch that recorded its attempt (design D3).
-function launchData(report: RunReport): Partial<LaunchData> | null {
+function launchData(report: Pick<RunReport, "steps">): Partial<LaunchData> | null {
     const launch = report.steps.find((result) => result.step === "launch");
     return launch?.outcome === "advance" && launch.data !== null
         ? (launch.data as Partial<LaunchData>)
         : null;
 }
 
-function launchedLine(report: RunReport): string | null {
+export function launchedLine(report: Pick<RunReport, "steps">): string | null {
     const { task, stage, attempt } = launchData(report) ?? {};
     if (!attempt || !task || !stage) {
         return null;

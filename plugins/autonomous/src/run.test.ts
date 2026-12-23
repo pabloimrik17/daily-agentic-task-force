@@ -48,6 +48,7 @@ import {
     task,
     trackers,
 } from "./label-triage/test-fixtures.ts";
+import { fakeBeadsSync } from "./label-triage/sync-fixtures.ts";
 import type {
     Tracker,
     TrackerLabel,
@@ -912,10 +913,10 @@ describe("main with the real steps", () => {
             ["reconcile", "advance"],
             ["capacity", "advance"],
             ["quota-gate", "advance"],
-            ["label-triage", "advance"],
             ["select", "not-evaluable"],
+            ["label-triage", "advance"],
         ]);
-        const select = report.steps[4]!;
+        const select = report.steps.find((s) => s.step === "select")!;
         expect(select.tier).toBe("llm");
         expect(select.reasons).toEqual([expect.stringContaining(REGISTRY_REASON())]);
         expect(select.data.selected).toBeNull();
@@ -940,7 +941,7 @@ describe("main with the real steps", () => {
         expect(calls.filter((call) => call.includes("detail:B-7"))).toEqual(["beads:detail:B-7"]);
     });
 
-    it("runs reconcile, capacity, quota-gate, label-triage, select and launch, in that order", async () => {
+    it("runs reconcile, capacity, quota-gate, select, launch and label-triage, in that order", async () => {
         holdInSelectOnly();
         const { d, out } = deps(undefined, {
             env: { AUTONOMOUS_CONFIG: configPath, HOME: dir },
@@ -954,9 +955,9 @@ describe("main with the real steps", () => {
             "reconcile",
             "capacity",
             "quota-gate",
-            "label-triage",
             "select",
             "launch",
+            "label-triage",
         ]);
     });
 
@@ -977,25 +978,308 @@ describe("main with the real steps", () => {
         ]);
     });
 
-    it("does not run the select step when label-triage is not evaluable because bd cannot be executed", async () => {
-        const calls: string[] = [];
-        const { d, out } = deps(undefined, {
-            env: { AUTONOMOUS_CONFIG: configPath, HOME: dir },
+    interface TriagedReport {
+        outcome: string;
+        steps: { step: string; outcome: string; reasons: string[]; data: unknown }[];
+        handoff?: { questions: HandoffQuestion[] };
+    }
+
+    const outcomes = (report: TriagedReport) => report.steps.map((s) => [s.step, s.outcome]);
+
+    // What a single run that launches says on stderr before its triage.
+    const TOLD = "▶ launched 🔥 grill-me linear:DOT-120 · label-triage follows";
+
+    // The real steps over one Beads task that lacks its autonomy, for the triage to judge; the
+    // reads and writes of the triage, the judgement and the sessions share `calls`.
+    async function triaged(
+        argv: string[],
+        calls: string[],
+        overrides: Partial<MainDeps> = {},
+        listing: TrackerTask[] | string = [task("beads", "T-1", ["personal"])],
+    ) {
+        const stateDir = state();
+        const { d, out, err } = deps(undefined, {
+            env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, HOME: dir },
             ...capacity(),
-            trackers: () => trackers(calls, { beads: "bd list --json: bd CLI not found on PATH" }),
+            trackers: () =>
+                trackers(calls, {
+                    beads: listing,
+                    linear: [task("linear", "DOT-120", ["personal", "HITL", "grill-me"])],
+                }),
+            judgement: (request) => {
+                calls.push("judgement");
+                return Promise.resolve({
+                    ok: true,
+                    answers: request.tasks.map(({ id }) => ({
+                        id,
+                        autonomy: { labels: ["HITL"], confidence: 0.8, reason: "needs a decision" },
+                    })),
+                });
+            },
             ...selecting(calls),
+            ...overrides,
         });
-        expect(await main(["--json"], d)).toBe(3);
-        const report = JSON.parse(out[0] as string) as {
-            steps: { step: string; outcome: string }[];
+        const exit = await main([...argv, "--json"], d);
+        expect(err).toEqual(calls.some((call) => call.startsWith("start ")) ? [TOLD] : []);
+        return { exit, report: JSON.parse(out[0] as string) as TriagedReport, stateDir };
+    }
+
+    // What `launch` needs to start a session of the task `selecting` chooses.
+    function launching(calls: string[]): Partial<MainDeps> {
+        vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+        vi.spyOn(grillMeStage, "prompt").mockReturnValue("the prompt");
+        const sessions = fakeSessions({
+            calls,
+            placement: () => Promise.resolve({ ok: true, value: "Dotfiles" }),
+            create: () =>
+                Promise.resolve({ ok: true, value: { id: "5f0c1d2e3a4b5c6d", group: "Dotfiles" } }),
+            start: () => Promise.resolve({ ok: true, value: undefined }),
+        });
+        const prepared = { path: join(dir, "WebstormProjects", "dotfiles"), created: true };
+        return {
+            sessions: () => resolverOf(sessions),
+            workspace: () =>
+                fakeWorkspace({ prepare: () => Promise.resolve({ ok: true, value: prepared }) }),
         };
-        expect(report.steps.map((s) => [s.step, s.outcome])).toEqual([
+    }
+
+    const LAUNCHED = ["reconcile", "capacity", "quota-gate", "select", "launch"].map((id) => [
+        id,
+        "advance",
+    ]);
+    const STARTED = { attempt: { state: "started" }, task: { id: "DOT-120" } };
+
+    it("Launch before the triage: starts the session before label-triage lists or judges a task", async () => {
+        const calls: string[] = [];
+        const { exit, report } = await triaged(["--apply"], calls, launching(calls));
+        expect(outcomes(report)).toEqual([...LAUNCHED, ["label-triage", "advance"]]);
+        expect(exit).toBe(0);
+        const started = calls.indexOf("start 5f0c1d2e3a4b5c6d");
+        expect(started).toBeGreaterThan(-1);
+        expect(calls.indexOf("beads:listTasks")).toBeGreaterThan(started);
+        expect(calls.indexOf("judgement")).toBeGreaterThan(started);
+    });
+
+    it("Questions after the launch: --apply hands off the triage's question with the launch in the report", async () => {
+        const calls: string[] = [];
+        const { report } = await triaged(["--apply"], calls, launching(calls));
+        expect(report.steps.find((s) => s.step === "launch")?.data).toMatchObject(STARTED);
+        expect(report.handoff?.questions.map((q) => q.id)).toEqual([
+            "label-triage:beads:T-1:autonomy",
+        ]);
+    });
+
+    it("Beads pull after the launch: pulls once, after the session starts", async () => {
+        const calls: string[] = [];
+        const { report } = await triaged(["--apply"], calls, {
+            ...launching(calls),
+            beadsSync: () => fakeBeadsSync(calls),
+        });
+        expect(outcomes(report)).toEqual([...LAUNCHED, ["label-triage", "advance"]]);
+        expect(calls.filter((call) => call === "beads-sync:pull")).toHaveLength(1);
+        const started = calls.indexOf("start 5f0c1d2e3a4b5c6d");
+        expect(started).toBeGreaterThan(-1);
+        expect(calls.indexOf("beads-sync:pull")).toBeGreaterThan(started);
+    });
+
+    it("Beads pull that fails after the launch: keeps the launch and says why no question is asked", async () => {
+        const calls: string[] = [];
+        const { exit, report } = await triaged(["--apply"], calls, {
+            ...launching(calls),
+            beadsSync: () =>
+                fakeBeadsSync(calls, { pull: { ok: false, kind: "pull", error: "exit 1" } }),
+        });
+        expect(exit).toBe(0);
+        expect(report.steps.find((s) => s.step === "launch")?.data).toMatchObject(STARTED);
+        expect(report.handoff).toBeUndefined();
+        expect(report.steps.at(-1)?.reasons).toContain(
+            "beads questions skipped: the pull failed: exit 1",
+        );
+    });
+
+    it("Triage not evaluable after a launch: exits 3 with the launch in the report and its attempt kept", async () => {
+        const calls: string[] = [];
+        const failure = "bd list --json: bd CLI not found on PATH";
+        const { exit, report, stateDir } = await triaged(
+            ["--apply"],
+            calls,
+            launching(calls),
+            failure,
+        );
+        expect(exit).toBe(3);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(outcomes(report)).toEqual([...LAUNCHED, ["label-triage", "not-evaluable"]]);
+        expect(report.steps.find((s) => s.step === "launch")?.data).toMatchObject(STARTED);
+        const path = recordPath(attemptDir(stateDir, "linear:DOT-120:grill-me:1"));
+        expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({ state: "started" });
+        expect(calls.filter((call) => call.startsWith("remove "))).toEqual([]);
+    });
+
+    it("Triage that throws after a launch: exits 1 with the error and keeps the started attempt", async () => {
+        const calls: string[] = [];
+        const stateDir = state();
+        const { d, err } = deps(undefined, {
+            env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, HOME: dir },
+            ...capacity(),
+            trackers: () =>
+                trackers(calls, {
+                    beads: [task("beads", "T-1", ["personal"])],
+                    linear: [task("linear", "DOT-120", ["personal", "HITL", "grill-me"])],
+                }),
+            judgement: () => Promise.reject(new Error("boom")),
+            ...selecting(calls),
+            ...launching(calls),
+        });
+        expect(await main(["--apply", "--json"], d)).toBe(1);
+        expect(err).toEqual([TOLD, "autonomous run failed: boom"]);
+        const path = recordPath(attemptDir(stateDir, "linear:DOT-120:grill-me:1"));
+        expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({ state: "started" });
+    });
+
+    it("Launch before the triage: has told which task it launched by the time label-triage starts", async () => {
+        const calls: string[] = [];
+        let toldBeforeTriage: string | undefined;
+        const { d, out, err } = deps(undefined, {
+            env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: state(), HOME: dir },
+            ...capacity(),
+            trackers: () => {
+                const listed = trackers(calls, {
+                    beads: [task("beads", "T-1", ["personal"])],
+                    linear: [task("linear", "DOT-120", ["personal", "HITL", "grill-me"])],
+                });
+                const listTasks = () => {
+                    toldBeforeTriage ??= [...out, ...err].join("\n");
+                    return listed.beads.listTasks();
+                };
+                return { ...listed, beads: { ...listed.beads, listTasks } };
+            },
+            ...selecting(calls),
+            ...launching(calls),
+        });
+        expect(await main(["--apply"], d)).toBe(0);
+        const started = calls.indexOf("start 5f0c1d2e3a4b5c6d");
+        expect(started).toBeGreaterThan(-1);
+        expect(calls.indexOf("beads:listTasks")).toBeGreaterThan(started);
+        expect([...out, ...err].join("\n")).toContain("DOT-120");
+        // A run cut during the triage prints nothing more.
+        expect(toldBeforeTriage).toContain("DOT-120");
+    });
+
+    it.each([
+        ["advances", undefined, "advance"],
+        ["is not evaluable", "bd list --json: bd CLI not found on PATH", "not-evaluable"],
+    ])(
+        "Nothing to launch: a select that waits keeps its outcome when the triage after it %s",
+        async (_, listing, triageOutcome) => {
+            const calls: string[] = [];
+            const { exit, report } = await triaged(
+                [],
+                calls,
+                { work: () => [fakeReader("beads", [], []), fakeReader("linear", [], [])] },
+                listing,
+            );
+            expect(exit).toBe(2);
+            expect(report.outcome).toBe("wait");
+            expect(outcomes(report).slice(3)).toEqual([
+                ["select", "wait"],
+                ["label-triage", triageOutcome],
+            ]);
+            expect(calls).toContain("beads:listTasks");
+        },
+    );
+
+    it("Selection not evaluable: the triage judges and the run stays not evaluable", async () => {
+        const calls: string[] = [];
+        const { exit, report } = await triaged([], calls);
+        expect(exit).toBe(3);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(outcomes(report).slice(3)).toEqual([
+            ["select", "not-evaluable"],
+            ["label-triage", "advance"],
+        ]);
+        expect(calls).toContain("judgement");
+    });
+
+    it("Mark removed in this run: select excludes it, label-triage removes it, the next run does not", async () => {
+        let labels = ["work", "HITL", "proposal", "triage-me"];
+        const run = () => {
+            const marked = workTask("beads", "B-9", [...labels, "monolab"]);
+            return triaged(["--apply"], [], { work: () => [fakeReader("beads", [marked], [])] }, [
+                task("beads", "B-9", [...labels, "monolab"]),
+            ]);
+        };
+        const excludedOf = (report: TriagedReport) =>
+            (report.steps.find((s) => s.step === "select")!.data as SelectData).excluded.map(
+                ({ id, reason }) => [id, reason],
+            );
+
+        const first = (await run()).report;
+        expect(excludedOf(first)).toContainEqual(["B-9", "triage-me"]);
+        expect(first.steps.find((s) => s.step === "label-triage")?.data).toMatchObject({
+            unmarked: [{ taskId: "B-9", status: "applied" }],
+        });
+
+        labels = labels.filter((label) => label !== "triage-me");
+        // Past the triage-me check, it stops at a later one: its repository has no openspec directory.
+        expect(excludedOf((await run()).report)).toEqual([["B-9", "repository-prerequisites"]]);
+    });
+
+    it("Launch does not advance: the triage judges and the run still waits", async () => {
+        holdInSelectOnly();
+        const calls: string[] = [];
+        const { exit, report } = await triaged([], calls);
+        expect(exit).toBe(2);
+        expect(report.outcome).toBe("wait");
+        expect(outcomes(report).slice(3)).toEqual([
+            ["select", "advance"],
+            ["launch", "wait"],
+            ["label-triage", "advance"],
+        ]);
+        expect(calls).toContain("judgement");
+    });
+
+    it("Gate does not advance: no triage runs", async () => {
+        const calls: string[] = [];
+        const spent = limits({ claude: provider({ session: session(100), weekly: weekly(30) }) });
+        const { exit, report } = await triaged([], calls, capacity(fakeExec(spent)));
+        expect(exit).toBe(2);
+        expect(outcomes(report)).toEqual([
             ["reconcile", "advance"],
             ["capacity", "advance"],
-            ["quota-gate", "advance"],
-            ["label-triage", "not-evaluable"],
+            ["quota-gate", "wait"],
         ]);
-        expect(calls).toEqual(["beads:listTasks"]);
+        expect(calls).toEqual([]);
+    });
+
+    it("Full slots: no triage runs after a capacity that waits", async () => {
+        const calls: string[] = [];
+        const example = JSON.parse(readFileSync(EXAMPLE_PATH, "utf8")) as AutonomousConfig;
+        const full = join(dir, "full-slots.json");
+        const runner = { ...example.runner, grills: 0, parallel: 0, merges: 0 };
+        writeFileSync(full, JSON.stringify({ ...example, runner }));
+        // Only a loop's iteration is held back by full slots.
+        const { exit, report } = await triaged(["--loop"], calls, {
+            env: { AUTONOMOUS_CONFIG: full, AUTONOMOUS_STATE: state(), HOME: dir },
+        });
+        expect(exit).toBe(2);
+        expect(outcomes(report)).toEqual([
+            ["reconcile", "advance"],
+            ["capacity", "wait"],
+        ]);
+        expect(calls).toEqual([]);
+    });
+
+    it("Supplied task: runs no triage", async () => {
+        const calls: string[] = [];
+        const { report } = await triaged(["--task", "beads:B-7"], calls);
+        expect(report.steps.map((s) => s.step)).toEqual([
+            "reconcile",
+            "capacity",
+            "quota-gate",
+            "launch",
+        ]);
+        expect(calls).not.toContain("beads:listTasks");
+        expect(calls).not.toContain("judgement");
     });
 
     it("writes nothing and carries no question from the select step with --apply", async () => {
@@ -1029,8 +1313,7 @@ describe("main with the real steps", () => {
         const report = JSON.parse(out[0] as string) as {
             steps: { step: string; tier: string; outcome: string; data: unknown }[];
         };
-        const select = report.steps[4];
-        expect(select?.step).toBe("select");
+        const select = report.steps.find((s) => s.step === "select");
         expect(select?.tier).toBe("llm");
         expect(select?.data).toEqual({
             machineScope: "personal",
@@ -1901,7 +2184,7 @@ function named(id: string, outcome: StepOutcome, log: string[], data: unknown = 
     };
 }
 
-const FIVE = ["reconcile", "quota-gate", "label-triage", "select", "launch"];
+const FIVE = ["reconcile", "quota-gate", "select", "launch", "label-triage"];
 
 function fakePullRequests(log: string[]): PullRequests {
     const ok = <T>(name: string, value: T) => {
@@ -3044,6 +3327,26 @@ describe("main --loop", () => {
         );
         expect(out).toEqual([start, ...steps, summary, ...steps, summary, stop]);
         expect(existsSync(join(stateDir, "loop.lock"))).toBe(false);
+    });
+
+    it("keeps in loop.log why the triage failed after a select with nothing to launch", async () => {
+        const calls: string[] = [];
+        const stateDir = state();
+        const loop = looped(1);
+        // `select` reads the workspace root even with no candidate.
+        mkdirSync(join(dir, "WebstormProjects"), { recursive: true });
+        const { d, err } = deps(undefined, {
+            ...loop.overrides,
+            env: { AUTONOMOUS_STATE: stateDir, AUTONOMOUS_CONFIG: EXAMPLE_PATH, HOME: dir },
+            ...capacity(),
+            chezmoi: fakeChezmoi({ machineType: "personal" }, calls),
+            work: () => [fakeReader("beads", [], []), fakeReader("linear", [], [])],
+            trackers: () => trackers(calls, { beads: "bd list --json: bd CLI not found on PATH" }),
+        });
+        expect(await main(["--loop", "--apply"], d)).toBe(0);
+        expect(err).toEqual([]);
+        expect(read(stateDir, "loop.notices")).toContain("nothing to launch: select: no open task");
+        expect(read(stateDir, "loop.log")).toContain("bd CLI not found on PATH");
     });
 
     it("writes one JSON line per iteration with --json, without a handoff", async () => {

@@ -33,7 +33,6 @@ describe("isStuck", () => {
             "open-attempt",
             "taken",
             "triage-me",
-            "labelled-this-run",
             "unsupported-stage",
             "blocked",
             "split",
