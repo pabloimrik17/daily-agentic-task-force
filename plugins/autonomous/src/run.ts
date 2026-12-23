@@ -38,6 +38,7 @@ import { type Asking, type HostedReport, renderHosted } from "./dispatch/ask-for
 import { discardOnHost } from "./dispatch/discard.ts";
 import { answeringOnHost, transitionOnHost } from "./dispatch/transition.ts";
 import { askHosts } from "./dispatch/iteration-hosts.ts";
+import { dispatches, dispatchStep } from "./dispatch/step.ts";
 import { CLI_TIMEOUT_MS, type Exec, execCommand } from "./exec.ts";
 import {
     bootstrapLabels,
@@ -71,7 +72,13 @@ import { renderLogJson, renderLogText, unconfiguredLog } from "./logbook/report.
 import { type BeadsSyncFactory, cliBeadsSync } from "./label-triage/trackers/beads-sync.ts";
 import { cliTrackers } from "./label-triage/trackers/cli.ts";
 import type { TrackerFactory } from "./label-triage/trackers/tracker.ts";
-import { type HostMemory, type LoopHosts, ownMarketplace } from "./loop/host-inventory.ts";
+import {
+    type HostMemory,
+    type LoopHosts,
+    ownMarketplace,
+    rememberedHosts,
+    rememberingAsk,
+} from "./loop/host-inventory.ts";
 import { intervalMs, updateCheckMinutes } from "./loop/interval.ts";
 import { loopFlags } from "./loop/loop-args.ts";
 import { type LoopIo, type LoopUpdate, runLoop } from "./loop/loop.ts";
@@ -161,6 +168,7 @@ const STEPS: readonly Step[] = [
     quotaGateStep,
     labelTriageStep,
     selectStep,
+    dispatchStep,
     launchStep,
 ];
 
@@ -451,7 +459,7 @@ async function runPipeline(args: RunArgs, steps: readonly Step[], deps: MainDeps
     return exitCodeFor(report.outcome);
 }
 
-type AskHosts = (load: ConfigLoad, state: string) => Promise<RunContext["hosts"]>;
+type AskHosts = (load: ConfigLoad, state: string) => Promise<Pick<RunContext, "hosts" | "askHost">>;
 
 // The steps run on the copy that runs whatever the check found; a failed check changes nothing.
 async function pipelineReport(
@@ -473,11 +481,8 @@ async function pipelineReport(
                 ? await updateCheck(deps, { apply: args.apply, accept: [] }, true)
                 : null;
             const ctx = context(args, startedAt, load, state, deps);
-            const hosts = await ask?.(load, state);
-            const run = await runSteps(
-                stepsFor(args, steps),
-                hosts === undefined ? ctx : { ...ctx, hosts },
-            );
+            const asked = (await ask?.(load, state)) ?? {};
+            const run = await runSteps(stepsFor(steps, ctx), { ...ctx, ...asked });
             const report = buildReport(startedAt, run, args, defaulted);
             return check === null ? report : { ...report, update: runUpdate(check) };
         },
@@ -556,12 +561,21 @@ async function runLoopMode(args: RunArgs, steps: readonly Step[], deps: MainDeps
 function asksHosts(
     args: RunArgs,
     { contract, runner, marketplace }: LoopHosts,
-    { hostInventory }: HostMemory,
+    memory: HostMemory,
     version: string | null,
 ): AskHosts {
-    const asker = { contract, runner, marketplace, version, inventory: hostInventory };
-    return (load, state) =>
-        load.ok ? askHosts(asker, load, args, state) : Promise.resolve(undefined);
+    const asker = { contract, runner, marketplace, version, inventory: memory.hostInventory };
+    return async (load, state) => {
+        const hosts = load.ok ? await askHosts(asker, load, args, state) : undefined;
+        return hosts === undefined
+            ? {}
+            : {
+                  hosts: rememberedHosts(memory, hosts),
+                  askHost: rememberingAsk(memory, (label, request) =>
+                      askHost(asker, label, request),
+                  ),
+              };
+    };
 }
 
 // Design D7 of add-host-inventory: the listed hosts are read at each inventory, and a
@@ -657,8 +671,11 @@ function restartChecks(deps: MainDeps): Pick<RestartIo, "updateCheck" | "recheck
     };
 }
 
-function stepsFor(args: RunArgs, steps: readonly Step[]): readonly Step[] {
-    return args.task === undefined ? steps : steps.filter((s) => SUPPLIED_TASK_STEPS.has(s.id));
+function stepsFor(steps: readonly Step[], ctx: RunContext): readonly Step[] {
+    if (ctx.args.task !== undefined) {
+        return steps.filter((s) => SUPPLIED_TASK_STEPS.has(s.id));
+    }
+    return dispatches(ctx) ? steps : steps.filter((s) => s.id !== dispatchStep.id);
 }
 
 function context(

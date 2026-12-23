@@ -7,11 +7,15 @@ import { basename } from "node:path";
 
 import type { AutonomousConfig, Scope, Source } from "../config.ts";
 import type { Tracker } from "../label-triage/trackers/tracker.ts";
+import { launchElsewhere } from "../dispatch/launch-elsewhere.ts";
+import { readPointers } from "../dispatch/pointers.ts";
+import { dispatchedTo, dispatches, ONLY_WITH_APPLY } from "../dispatch/step.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
 import { inTaskLoop } from "../loop/task-loops.ts";
 import { labelledThisRun, selectCandidates } from "../select/candidates.ts";
 import { excludedTask, scopeOf } from "../select/excluded.ts";
+import { type HostChecks, hostChecks } from "../select/host-checks.ts";
 import { acceptedScopes, readMachineScope } from "../select/machine-scope.ts";
 import { nextStage } from "../select/stage.ts";
 import { slots, stageWaitChecks } from "../select/step.ts";
@@ -84,6 +88,7 @@ export interface LaunchData {
     workspace: { path: string; created: boolean } | null; // --apply only
     attempt: { id: AttemptId; state: AttemptState; session: string | null } | null; // --apply only; the record's last state
     waited?: LaunchWait; // set when a check below stopped the step with `wait`
+    host?: string; // the host dispatch chose; absent when it is this machine
 }
 
 // Design D3 of add-task-loop: which check stopped `launch` with `wait`, read by a task loop's end.
@@ -198,6 +203,9 @@ export function launchStepFor(dispatch: Dispatch | null, asked?: AskedUnit): Ste
     };
 }
 
+const HERE = { kind: "local" } as const;
+const UNASKED = { kind: "local" } as const; // a dry iteration's plan, with no other host asked
+
 async function runLaunch(
     ctx: RunContext,
     dispatch: Dispatch | null,
@@ -211,15 +219,63 @@ async function runLaunch(
         return result("wait", ["nothing selected"], EMPTY);
     }
     const data: LaunchData = { ...EMPTY, input: unit.input };
-    const planned = await plan(ctx, ctx.config.config, unit, data, dispatch);
+    const host = placeOf(ctx, unit);
+    if (host === null) {
+        return result("wait", ["the dispatch step chose no host for the task"], data);
+    }
+    if (host.kind === "host") {
+        return launchThere(ctx, host.label, data);
+    }
+    const here = await launchHere(ctx, ctx.config.config, unit, data, dispatch);
+    return host === UNASKED
+        ? { ...here, reasons: [...here.reasons, `for this machine: ${ONLY_WITH_APPLY}`] }
+        : here;
+}
+
+// Null when dispatch, which has to choose, did not.
+function placeOf(ctx: RunContext, unit: Unit): ReturnType<typeof dispatchedTo> {
+    if (unit.asked !== undefined || !dispatches(ctx)) {
+        return HERE;
+    }
+    return ctx.args.apply ? dispatchedTo(ctx.results, unit) : UNASKED;
+}
+
+async function launchHere(
+    ctx: RunContext,
+    config: AutonomousConfig,
+    unit: Unit,
+    data: LaunchData,
+    dispatch: Dispatch | null,
+): Promise<StepResult<LaunchData>> {
+    const planned = await plan(ctx, config, unit, data, dispatch);
     if (!planned.ok) {
         return stopped(planned, data);
     }
     if (!ctx.args.apply) {
         return result("advance", dryRun(planned.value), data);
     }
-    const launched = await launch(ctx, ctx.config.config, planned.value, data, dispatch);
+    const launched = await launch(ctx, config, planned.value, data, dispatch);
     return launched.ok ? result("advance", [launched.value], data) : stopped(launched, data);
+}
+
+// Nothing of the task is read or prepared here: its host does it all.
+async function launchThere(
+    ctx: RunContext,
+    host: string,
+    data: LaunchData,
+): Promise<StepResult<LaunchData>> {
+    const { source, id, title, stage } = selectedOf(ctx)!; // what dispatch placed
+    const task = { source, id, title };
+    const launched = await launchElsewhere(ctx, host, { task, stage });
+    const { outcome, reasons, attempt = null, waited } = launched;
+    return result(outcome, reasons, {
+        ...data,
+        task,
+        stage,
+        host,
+        attempt,
+        ...(waited === undefined ? {} : { waited }),
+    });
 }
 
 function askedUnit({ task, stage }: AskedUnit): Unit {
@@ -231,11 +287,15 @@ function unitOf(ctx: RunContext): Unit | null {
     if (ctx.args.task !== undefined) {
         return { ...ctx.args.task, input: "supplied" };
     }
-    const select = ctx.results.find((r) => r.step === "select");
-    const selected = (select?.data as SelectData | undefined)?.selected ?? null;
+    const selected = selectedOf(ctx);
     return selected === null
         ? null
         : { source: selected.source, id: selected.id, input: "selected" };
+}
+
+function selectedOf(ctx: RunContext): SelectData["selected"] {
+    const select = ctx.results.find((r) => r.step === "select");
+    return (select?.data as SelectData | undefined)?.selected ?? null;
 }
 
 async function plan(
@@ -434,6 +494,10 @@ async function readUnit(
     if (early !== null) {
         return early;
     }
+    const hosts = await otherHosts(ctx, unit, records.value);
+    if (!hosts.ok) {
+        return hosts;
+    }
     const waits = stageWaits(ctx, config, task, records.value);
     const checked = await selectCandidates([task], {
         config,
@@ -443,6 +507,7 @@ async function readUnit(
         named: ctx.args.task !== undefined,
         ...slots(ctx),
         ...waits,
+        hosts: hosts.value,
     });
     if (!checked.ok) {
         return broken(`${unit.source}: ${checked.error}`);
@@ -455,6 +520,21 @@ async function readUnit(
     return machineScope.ok
         ? pass({ ...admission.value, records: records.value, machineScope: machineScope.value })
         : machineScope;
+}
+
+// A launch here leaves alone a task whose attempts are on another host. One that another machine's
+// loop asked for passes: that loop knows where the task is, and this machine's pointers are its own
+// loop's.
+async function otherHosts(
+    ctx: RunContext,
+    unit: Unit,
+    records: readonly AttemptRecord[],
+): Promise<Gate<HostChecks | undefined>> {
+    if (unit.asked !== undefined) {
+        return pass(undefined);
+    }
+    const pointers = await readPointers(ctx.io.state);
+    return pointers.ok ? pass(hostChecks(records, pointers.value, null)) : broken(pointers.error);
 }
 
 // Before the exclusions, which judge the stage the task is in now.
@@ -540,10 +620,15 @@ function excludedWait(excluded: Excluded, data: LaunchData): Stop {
     );
 }
 
-const PERSON_WAITS: readonly Exclusion[] = ["waiting-for-replies", "waiting-for-review"];
+const TOLD_BY_DETAIL: readonly Exclusion[] = [
+    "waiting-for-replies",
+    "waiting-for-review",
+    "open-attempt",
+    "host-out",
+];
 
-// A blocked task names its open blockers; a task waiting for a person gives its wait detail as the
-// whole reason.
+// A blocked task names its open blockers; a task that waits for a person, or whose attempts are on
+// another host, gives its detail as the whole reason.
 function exclusionText(excluded: Excluded): string {
     const name = exclusionName(excluded);
     if (excluded.detail === null) {
@@ -552,7 +637,7 @@ function exclusionText(excluded: Excluded): string {
     if (excluded.reason === "blocked") {
         return `${name} by ${excluded.detail}`;
     }
-    return PERSON_WAITS.includes(excluded.reason) ? excluded.detail : name;
+    return TOLD_BY_DETAIL.includes(excluded.reason) ? excluded.detail : name;
 }
 
 // In a task loop a closed task that still carries ready-to-merge goes on to the merged-by-hand

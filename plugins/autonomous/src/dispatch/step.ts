@@ -1,0 +1,193 @@
+// The dispatch step: which host runs the unit `select` chose, among those that can take it. It
+// reads what this machine keeps of the task, writes nothing and calls no host.
+
+import { type TaskKey, taskKey } from "../attempts/record.ts";
+import { listRecords } from "../attempts/state.ts";
+import type { AutonomousConfig } from "../config.ts";
+import { plural } from "../label-triage/render.ts";
+import type { RunContext, Step, StepResult } from "../runner.ts";
+import type { SelectData, SelectedUnit } from "../select/types.ts";
+import { errorText } from "../update/copy.ts";
+import { type Placement, refusalText, sameHost } from "./eligible.ts";
+import { firstInOrder, openAttempts } from "./order.ts";
+import { readPointers, taskHost } from "./pointers.ts";
+
+type Host = Placement["able"][number];
+
+export interface DispatchData {
+    task: TaskKey | null;
+    host: Host | null; // the chosen one
+    why: string | null;
+    others: { host: Host; why: string }[]; // each `why` names its host
+}
+
+const DISPATCH = "dispatch";
+
+const LOCAL: Host = { kind: "local" };
+
+// Why a dry iteration decides nothing about the other hosts.
+export const ONLY_WITH_APPLY = "the other hosts are asked only with --apply";
+
+// An iteration of the loop, a dry one included, with hosts listed.
+export function dispatches({ args, config }: Pick<RunContext, "args" | "config">): boolean {
+    return args.loop && args.task === undefined && config.ok && config.config.hosts.length > 0;
+}
+
+const EMPTY: DispatchData = { task: null, host: null, why: null, others: [] };
+
+function result(
+    outcome: StepResult["outcome"],
+    reasons: string[],
+    data: DispatchData,
+): StepResult<DispatchData> {
+    return { step: DISPATCH, tier: "code", outcome, reasons, data };
+}
+
+const nameOf = (host: Host) => (host.kind === "local" ? "this machine" : host.label);
+
+// The local host, then the listed ones as the configuration lists them.
+function turnOf(listed: AutonomousConfig["hosts"]): (host: Host) => number {
+    return (host) => {
+        if (host.kind === "local") {
+            return -1;
+        }
+        const index = listed.findIndex(({ label }) => sameHost(host, { kind: "host", label }));
+        return index === -1 ? listed.length : index;
+    };
+}
+
+type Open = (host: Host) => number;
+
+const attempts = (count: number) => `${plural(count, "open attempt")} of this loop`;
+
+function whyChosen(chosen: Host, others: readonly Host[], open: Open, held: boolean): string {
+    const local = chosen.kind === "local";
+    if (held) {
+        return `its earlier attempts are ${local ? "here" : "there"}`;
+    }
+    if (others.length === 0) {
+        return "no other host can take it";
+    }
+    return others.every((host) => open(host) > open(chosen))
+        ? `it has the fewest open attempts of this loop, ${open(chosen)}`
+        : `no other host has fewer than its ${attempts(open(chosen))}, and ${local ? "this machine" : "the first listed"} wins a tie`;
+}
+
+function chooseHost(
+    selected: SelectedUnit,
+    placement: Placement,
+    { open, turn }: { open: Open; turn: (host: Host) => number },
+    held: boolean,
+): StepResult<DispatchData> {
+    const task = taskKey(selected.source, selected.id);
+    const able = placement.able.toSorted((a, b) => turn(a) - turn(b));
+    const chosen = firstInOrder(able, open);
+    const passed = able.filter((host) => host !== chosen);
+    const others = [
+        ...passed.map((host) => ({
+            host,
+            why: `${nameOf(host)} can take it, with ${attempts(open(host))}`,
+        })),
+        ...placement.refused.map((refusal) => ({ host: refusal.host, why: refusalText(refusal) })),
+    ].sort((a, b) => turn(a.host) - turn(b.host));
+    if (chosen === null) {
+        const reasons = [`no host can take ${task}`, ...others.map(({ why }) => why)];
+        return result("wait", reasons, { ...EMPTY, task, others });
+    }
+    const why = whyChosen(chosen, passed, open, held);
+    const reason = `${task} goes to ${nameOf(chosen)} because ${why}`;
+    return result("advance", [reason], { task, host: chosen, why, others });
+}
+
+// Whether another host would take the task is not known, so the step sends it nowhere.
+function notAsked(selected: SelectedUnit, listed: AutonomousConfig["hosts"]) {
+    const task = taskKey(selected.source, selected.id);
+    const others = listed.map(({ label }) => ({
+        host: { kind: "host", label } as const,
+        why: `${label} was not asked`,
+    }));
+    const reason = `${ONLY_WITH_APPLY}, so a dry iteration cannot say where ${task} would go`;
+    return result("advance", [reason], { ...EMPTY, task, others });
+}
+
+// Hosts listed since the last inventory: `select` had only this machine to choose for.
+function onlyHere(selected: SelectedUnit): StepResult<DispatchData> {
+    const task = taskKey(selected.source, selected.id);
+    const why = "no inventory has the listed hosts yet";
+    const reason = `${task} goes to ${nameOf(LOCAL)} because ${why}`;
+    return result("advance", [reason], { ...EMPTY, task, host: LOCAL, why });
+}
+
+function dataOf<D>(ctx: RunContext, step: string): D | null {
+    return (ctx.results.find((done) => done.step === step)?.data as D | null | undefined) ?? null;
+}
+
+async function hasHost(ctx: RunContext, selected: SelectedUnit): Promise<boolean> {
+    const { state } = ctx.io;
+    const pointers = await readPointers(state);
+    if (!pointers.ok) {
+        throw new Error(pointers.error);
+    }
+    return taskHost(selected, await listRecords(state), pointers.value) !== null;
+}
+
+async function place(
+    ctx: RunContext,
+    selected: SelectedUnit,
+    placement: Placement | undefined,
+    listed: AutonomousConfig["hosts"],
+): Promise<StepResult<DispatchData>> {
+    if (placement === undefined) {
+        return result("not-evaluable", ["select did not say which hosts can take the task"], EMPTY);
+    }
+    if (dataOf(ctx, "capacity") === null) {
+        return result("not-evaluable", ["the capacity step has not run"], EMPTY);
+    }
+    try {
+        const held = await hasHost(ctx, selected);
+        const order = { open: openAttempts(ctx.results), turn: turnOf(listed) };
+        return chooseHost(selected, placement, order, held);
+    } catch (error) {
+        return result("not-evaluable", [errorText(error)], EMPTY);
+    }
+}
+
+export const dispatchStep: Step<DispatchData> = {
+    id: DISPATCH,
+    async run(ctx) {
+        if (!ctx.config.ok) {
+            return result("not-evaluable", [ctx.config.error], EMPTY);
+        }
+        const { hosts } = ctx.config.config;
+        const { selected = null, placement } = dataOf<SelectData>(ctx, "select") ?? {};
+        if (selected === null) {
+            return result("not-evaluable", ["select chose no task"], EMPTY);
+        }
+        if (!ctx.args.apply) {
+            return notAsked(selected, hosts);
+        }
+        return ctx.hosts === undefined
+            ? onlyHere(selected)
+            : place(ctx, selected, placement, hosts);
+    },
+    render: ({ step, outcome, tier, reasons, data }) =>
+        [
+            `[${step}] ${outcome} (${tier})`,
+            ...(data.task === null ? [] : [`  task   ${data.task}`]),
+            ...(data.host === null ? [] : [`  host   ${nameOf(data.host)}`]),
+            ...(data.others.length === 0 ? [] : ["  not chosen:"]),
+            ...data.others.map(({ why }) => `    - ${why}`),
+            "  reasons:",
+            ...reasons.map((reason) => `    - ${reason}`),
+        ].join("\n"),
+};
+
+// Where the unit goes; null unless the step sent this very task somewhere.
+export function dispatchedTo(
+    results: RunContext["results"],
+    selected: { source: SelectedUnit["source"]; id: string },
+): Host | null {
+    const dispatch = results.find(({ step }) => step === DISPATCH);
+    const data = dispatch?.outcome === "advance" ? (dispatch.data as DispatchData) : null;
+    return data?.task === taskKey(selected.source, selected.id) ? data.host : null;
+}

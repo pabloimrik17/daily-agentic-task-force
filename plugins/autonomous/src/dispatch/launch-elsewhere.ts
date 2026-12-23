@@ -1,0 +1,152 @@
+// A launch on another host. The pointer is written, open, before the host is asked, and only an
+// answer that nothing was launched closes it. After any other end the host may hold the attempt, so
+// the pointer keeps the task and its slot until a `status` answer settles it.
+
+import { randomUUID } from "node:crypto";
+import { hostname } from "node:os";
+
+import { holdingAttempt, holdingReason } from "../attempts/open-attempt.ts";
+import { type AttemptTask, taskKey } from "../attempts/record.ts";
+import { listRecords } from "../attempts/state.ts";
+import type { HostReply } from "../hosts/ask.ts";
+import type { LaunchReport } from "../hosts/request-launch.ts";
+import { HOST_REQUEST_SCHEMA, type LaunchRequest } from "../hosts/request.ts";
+import type { Result } from "../result.ts";
+import type { RunContext } from "../runner.ts";
+import type { StageName } from "../select/types.ts";
+import { errorText } from "../update/copy.ts";
+import {
+    createPointer,
+    openPointers,
+    type Pointer,
+    readPointers,
+    updatePointer,
+} from "./pointers.ts";
+
+type Launched = Extract<LaunchReport, { outcome: "launched" }>["attempt"];
+type Waits = Extract<LaunchReport, { outcome: "waits" }>["waited"];
+
+type Elsewhere = { outcome: "advance" | "wait" | "not-evaluable"; reasons: string[] } & {
+    attempt?: Launched;
+    waited?: Waits; // the check that stopped it, here or on the host
+};
+
+const broken = (...reasons: string[]): Elsewhere => ({ outcome: "not-evaluable", reasons });
+
+// Why an attempt holds the task, on this machine or on another; null when none does.
+async function holder(state: string, task: AttemptTask): Promise<Result<string | null>> {
+    const pointers = await readPointers(state);
+    if (!pointers.ok) {
+        return pointers;
+    }
+    const here = holdingAttempt(await listRecords(state), task);
+    if (here !== null) {
+        return { ok: true, value: holdingReason(here) };
+    }
+    const there = openPointers(pointers.value).find(
+        (pointer) => pointer.task.source === task.source && pointer.task.id === task.id,
+    );
+    return {
+        ok: true,
+        value: there === undefined ? null : `${launchName(there)} is open on ${there.host}`,
+    };
+}
+
+function launchName({ attempt, task, stage }: Pointer): string {
+    return attempt === null
+        ? `the launch of ${taskKey(task.source, task.id)} ${stage}`
+        : `attempt ${attempt}`;
+}
+
+// The reason when it cannot be saved: the pointer then stays as it was, open, for `status` to settle.
+async function save(
+    state: string,
+    pointer: Pointer,
+    changes: Parameters<typeof updatePointer>[2],
+): Promise<string[]> {
+    try {
+        await updatePointer(state, pointer.launch, changes);
+        return [];
+    } catch (error) {
+        const { code, message } = error as NodeJS.ErrnoException;
+        return [
+            `the pointer to ${launchName(pointer)} on ${pointer.host} cannot be saved: ${code ?? message}`,
+        ];
+    }
+}
+
+async function launched(state: string, pointer: Pointer, attempt: Launched): Promise<Elsewhere> {
+    const failures = await save(state, pointer, {
+        attempt: attempt.id,
+        state: attempt.state,
+        ...(attempt.session === null ? {} : { session: true }),
+    });
+    const reasons = [`launched ${attempt.id} on ${pointer.host}`, ...failures];
+    return { outcome: failures.length === 0 ? "advance" : "not-evaluable", reasons, attempt };
+}
+
+async function settle(
+    state: string,
+    pointer: Pointer,
+    reply: HostReply<LaunchRequest>,
+): Promise<Elsewhere> {
+    const { host } = pointer;
+    if (reply.kind !== "answered") {
+        return broken(reply.reason);
+    }
+    const { answer } = reply;
+    if (!answer.ok) {
+        return broken(`${host}: ${answer.reason}`);
+    }
+    if (answer.outcome === "launched") {
+        return launched(state, pointer, answer.attempt);
+    }
+    const failures = await save(state, pointer, { open: false });
+    return answer.outcome === "busy"
+        ? {
+              outcome: "wait",
+              reasons: [`${host} is busy: another run holds its run lock`, ...failures],
+          }
+        : {
+              outcome: "wait",
+              reasons: [`${host}: ${answer.reason}`, ...failures],
+              waited: answer.waited,
+          };
+}
+
+// The host checks everything else about the task itself.
+export async function launchElsewhere(
+    { io, now, askHost }: RunContext,
+    host: string,
+    { task, stage }: { task: AttemptTask; stage: StageName },
+): Promise<Elsewhere> {
+    if (askHost === undefined) {
+        return broken(`this run cannot ask ${host}`);
+    }
+    let pointer: Pointer;
+    try {
+        const held = await holder(io.state, task);
+        if (!held.ok) {
+            return broken(held.error);
+        }
+        if (held.value !== null) {
+            return { outcome: "wait", reasons: [held.value], waited: "open-attempt" };
+        }
+        pointer = await createPointer(
+            io.state,
+            { host, task, stage },
+            { newId: randomUUID, now: () => now },
+        );
+    } catch (error) {
+        return broken(errorText(error));
+    }
+    const reply = await askHost(host, {
+        schema: HOST_REQUEST_SCHEMA,
+        op: "launch",
+        launch: pointer.launch,
+        loopMachine: hostname().split(".")[0] || "unknown", // a host rejects an empty name
+        task: { source: task.source, id: task.id },
+        stage,
+    });
+    return settle(io.state, pointer, reply);
+}

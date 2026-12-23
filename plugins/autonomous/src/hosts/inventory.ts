@@ -11,14 +11,15 @@ const PROBE_MS = 300_000;
 const READ_MS = 30_000; // a listing, a file copied back, the status command
 const CHANGE_MS = 180_000; // the marketplace refresh and the update
 
-// In the order its checks run.
+// In the order its checks run; no check gives the last one, a launch that failed since then.
 type OutReason =
     | "unreachable"
     | "plugin install failed"
     | "version unreadable"
     | "not logged in"
     | "scope unreadable"
-    | "no quota";
+    | "no quota"
+    | "launch failed";
 
 export type HostState = (
     | { state: "in"; version: string; scope: Scope; email: string }

@@ -1,7 +1,12 @@
 // Made when the loop starts and after each update check it runs, only when hosts are listed. What
-// it found is kept in the loop's memory alone.
+// it found is kept in the loop's memory alone, with what the requests to the hosts teach until the
+// next one.
 
+import type { Asking } from "../dispatch/ask-for.ts";
+import type { HostEntry } from "../dispatch/eligible.ts";
+import type { IterationHost } from "../dispatch/iteration-hosts.ts";
 import type { Exec } from "../exec.ts";
+import type { HostReply } from "../hosts/ask.ts";
 import type { HostContract } from "../hosts/contract.ts";
 import {
     type HostState,
@@ -10,9 +15,10 @@ import {
     stickyState,
     untilStopped,
 } from "../hosts/inventory.ts";
+import type { LaunchRequest } from "../hosts/request.ts";
 import { targetVersion } from "../hosts/target-version.ts";
 import { isInstalledCopy } from "../update/copy.ts";
-import { readUserInstalls } from "../update/install.ts";
+import { oneLine, readUserInstalls } from "../update/install.ts";
 import type { UpdateCheck } from "../update/types.ts";
 
 // Given only to a loop with --apply and no task: a dry loop and a task loop make no inventory.
@@ -29,11 +35,111 @@ type OwnMarketplace = { ok: true; value: string | null } | { ok: false; error: s
 // One per loop process, so a restarted loop holds no inventory until it makes one.
 export interface HostMemory {
     hostInventory: HostState[] | null; // the last inventory that ended
-    sticky: StickyHosts; // the hosts out until the process ends, for a status schema it cannot read
+    sticky: StickyHosts; // the hosts out until the process ends, for a schema one side cannot read
+    // The two by host label in lower case. `unread`: why, for a host a request found to be sticky.
+    unread: ReadonlyMap<string, string>;
+    waits: ReadonlyMap<string, Waits>; // since the last inventory
 }
 
+type Waits = HostEntry["waits"];
+
 export function hostMemory(): HostMemory {
-    return { hostInventory: null, sticky: new Map() };
+    return { hostInventory: null, sticky: new Map(), unread: new Map(), waits: new Map() };
+}
+
+const keyOf = (label: string) => label.toLowerCase();
+
+const withEntry = <T>(map: ReadonlyMap<string, T>, label: string, value: T) =>
+    new Map(map).set(keyOf(label), value);
+
+type OutReason = Extract<HostState, { state: "out" }>["reason"];
+
+// At once, since with the update checks off no later inventory of this process would do it.
+function putOut(memory: HostMemory, label: string, reason: OutReason, detail: string): void {
+    memory.hostInventory =
+        memory.hostInventory?.map((host) =>
+            keyOf(host.label) === keyOf(label) ? outState(host, reason, detail) : host,
+        ) ?? null;
+}
+
+function outState({ label, runner }: HostState, reason: OutReason, detail: string): HostState {
+    const known = runner === undefined ? {} : { runner };
+    return { label, state: "out", reason, detail: oneLine(detail), ...known };
+}
+
+function noteUnread(
+    memory: HostMemory,
+    label: string,
+    { schema, reason }: { schema: string; reason: string },
+): void {
+    memory.sticky = withEntry(memory.sticky, label, schema);
+    memory.unread = withEntry(memory.unread, label, reason);
+    putOut(memory, label, "version unreadable", reason);
+}
+
+type LaunchReply = Exclude<HostReply<LaunchRequest>, { kind: "other-schema" }>;
+
+function noteLaunch(
+    memory: HostMemory,
+    label: string,
+    { task, stage }: LaunchRequest,
+    reply: LaunchReply,
+): void {
+    if (reply.kind !== "answered") {
+        putOut(memory, label, "launch failed", reply.reason);
+        return;
+    }
+    const { answer } = reply;
+    if (!answer.ok) {
+        putOut(memory, label, "launch failed", answer.reason);
+    } else if (answer.outcome === "waits" && answer.waited === "prerequisites") {
+        const held = memory.waits.get(keyOf(label)) ?? [];
+        const wait = { task, stage, reason: answer.reason };
+        memory.waits = withEntry(memory.waits, label, [...held, wait]);
+    }
+}
+
+// The hosts of an iteration with what the loop remembers of them; what their `status` calls bring
+// is kept too.
+export function rememberedHosts(
+    memory: HostMemory,
+    hosts: readonly IterationHost[],
+): IterationHost[] {
+    return hosts.map((host) => {
+        const waits = memory.waits.get(keyOf(host.label));
+        const status =
+            host.status?.then((reply) => {
+                if (reply.kind === "other-schema") {
+                    noteUnread(memory, host.label, reply);
+                }
+                return reply;
+            }) ?? null;
+        return { ...host, status, ...(waits === undefined ? {} : { waits }) };
+    });
+}
+
+export function rememberingAsk(memory: HostMemory, ask: Asking["ask"]): Asking["ask"] {
+    return async (label, request) => {
+        const reply = await ask(label, request);
+        if (reply.kind === "other-schema") {
+            noteUnread(memory, label, reply);
+        } else if (request.op === "launch") {
+            // The operation is the request's, which the compiler cannot carry over to the reply.
+            noteLaunch(memory, label, request, reply as LaunchReply);
+        }
+        return reply;
+    };
+}
+
+// What an inventory found, in place of what was remembered since the one before it.
+function keep(memory: HostMemory, hosts: readonly HostState[]): HostState[] {
+    const kept = hosts.map((host) => {
+        const reason = memory.unread.get(keyOf(host.label));
+        return reason === undefined ? host : outState(host, "version unreadable", reason);
+    });
+    memory.hostInventory = kept;
+    memory.waits = new Map();
+    return kept;
 }
 
 // The marketplace the update check follows: that of the user-scope install the copy that runs
@@ -109,8 +215,7 @@ export async function takeInventory(
         return null;
     }
     if (!source.ok) {
-        memory.hostInventory = noneInstalled(listed, memory.sticky, source.why);
-        return memory.hostInventory;
+        return keep(memory, noneInstalled(listed, memory.sticky, source.why));
     }
     const { target, marketplace } = source;
     const { runner, contract } = hosts;
@@ -126,9 +231,8 @@ export async function takeInventory(
     if (inventory.kind === "aborted") {
         return null;
     }
-    memory.hostInventory = inventory.hosts;
     memory.sticky = inventory.sticky;
-    return inventory.hosts.map(toReport);
+    return keep(memory, inventory.hosts).map(toReport);
 }
 
 export function hostsListed(hosts: LoopHosts | undefined): boolean {
