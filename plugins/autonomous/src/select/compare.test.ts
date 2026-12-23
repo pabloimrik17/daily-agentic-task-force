@@ -145,7 +145,6 @@ describe("buildSelectionPrompt", () => {
             ],
             {
                 config: config(),
-                labelledThisRun: new Set(),
                 detail: (task) => Promise.resolve({ ok: true, value: task }),
             },
         );
