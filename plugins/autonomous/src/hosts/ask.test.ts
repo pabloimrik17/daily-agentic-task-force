@@ -181,6 +181,27 @@ describe("Time limits of host requests", () => {
         expect(copies.map((copy) => copy.limitMs)).toEqual([330_000]);
         expect(calls.map((call) => call.limitMs)).toEqual([300_000]);
     });
+
+    it("sends no request after a copy that used up the limit, and removes the copy", async () => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        const { contract, calls, copies } = fakeContract(
+            () => ok("{}"),
+            () => {
+                vi.setSystemTime(Date.now() + 330_000);
+                return { kind: "succeeded" };
+            },
+        );
+
+        const reply = await askHost(asker(contract), "studio", LARGE);
+
+        expect(reply).toEqual({
+            kind: "unreachable",
+            reason: "studio: no answer within 330 s",
+        });
+        expect(calls.map((call) => call.argv)).toEqual([
+            ["sh", "-c", 'rm -f "$HOME/$1"', "sh", copies[0]?.remote],
+        ]);
+    });
 });
 
 describe("What a host's reply means", () => {
@@ -381,6 +402,21 @@ describe("A large request", () => {
             kind: "unreachable",
         });
         expect(calls).toEqual([]);
+    });
+
+    it.each([
+        ["timed-out", "unreachable"],
+        ["error", "failed"],
+    ] as const)("removes what a copy that ends as %s may have left", async (kind, told) => {
+        const { contract, calls, copies } = fakeContract(answersStatus, () => ({
+            kind,
+            reason: "late",
+        }));
+
+        expect(await askHost(asker(contract), "studio", LARGE)).toMatchObject({ kind: told });
+        expect(calls.map((call) => call.argv)).toEqual([
+            ["sh", "-c", 'rm -f "$HOME/$1"', "sh", copies[0]?.remote],
+        ]);
     });
 
     it("its copy is removed when the request gives no answer", async () => {
