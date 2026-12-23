@@ -14,7 +14,7 @@ See proposal.md for the motivation. What shapes the approach:
 
 **Goals:**
 
-- What `launch` uses is what persist mode checked and saved.
+- What `launch` uses comes only from an attempt that persist mode saved.
 - One text for the instructions of every stage, so the prompts cannot drift.
 - With no recommendation, the judgement's prompt is the one of today, character for character.
 
