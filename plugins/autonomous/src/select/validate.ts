@@ -1,13 +1,10 @@
-// Validate the comparison in design D6's order; identity is the source/id
-// pair, and an in-scope selection never carries a scope exception.
+// The caller limits candidates to one accepted scope before comparison.
 
-import type { Scope } from "../config.ts";
 import type { Candidate, SelectedUnit, SelectionAnswer } from "./types.ts";
 
 export function validateSelection(
     answer: SelectionAnswer,
     candidates: readonly Candidate[],
-    machineScope: Scope,
 ): { ok: true; selected: SelectedUnit } | { ok: false; error: string } {
     const chosen = candidates.find(
         ({ task }) => task.source === answer.source && task.id === answer.id,
@@ -19,14 +16,6 @@ export function validateSelection(
     if (explanation === "") {
         return { ok: false, error: "selection explanation must be non-empty" };
     }
-    const outsideScope = chosen.scope !== machineScope;
-    const exception = outsideScope ? (answer.exception?.trim() ?? "") : null;
-    if (outsideScope && exception === "") {
-        return {
-            ok: false,
-            error: `selection ${answer.source}:${answer.id} is outside machine scope ${machineScope} and needs a non-empty exception`,
-        };
-    }
     return {
         ok: true,
         selected: {
@@ -37,7 +26,6 @@ export function validateSelection(
             autonomy: chosen.autonomy,
             scope: chosen.scope,
             explanation,
-            exception,
         },
     };
 }

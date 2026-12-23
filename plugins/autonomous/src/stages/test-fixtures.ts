@@ -28,7 +28,8 @@ import type { StageName, WorkTask } from "../select/types.ts";
 import type { SessionSpec } from "../sessions/manager.ts";
 import { SKILLS_PLUGIN } from "./grill-me/prompt.ts";
 import { STAGES } from "./registry.ts";
-import type { Stage, StageEnv, StageId } from "./stage.ts";
+import type { Stage, StageEnv, StageId, StagePromptInput } from "./stage.ts";
+import { TEAMMATES_CONTEXT_KEY, type Teammates } from "./teammates.ts";
 
 const GIT_TIMEOUT_MS = 120_000;
 
@@ -335,7 +336,6 @@ function selected({ task, stage, autonomy }: SelectedLaunch) {
         autonomy,
         scope: "personal",
         explanation: "The only candidate.",
-        exception: null,
     };
 }
 
@@ -416,6 +416,40 @@ export function promptSection(text: string, title: string): string {
     expect(start, title).toBeGreaterThanOrEqual(0);
     const rest = text.slice(start + 1);
     return rest.slice(0, rest.search(/^(?:### \d+\. |## Result marker)/m));
+}
+
+// Only the implementation stage may act on a Codex offer. Other stages must ignore it.
+export function withOfferedCodex(input: StagePromptInput): StagePromptInput {
+    const teammates: Teammates = {
+        codex: { offered: true, reason: "offered: a paid plan from OpenUsage" },
+        catalogue: {
+            claude: [{ model: "opus", efforts: ["low", "high"] }],
+            codex: [{ model: "gpt-5.5", efforts: ["low", "high"] }],
+        },
+    };
+    return {
+        ...input,
+        context: { ...input.context, [TEAMMATES_CONTEXT_KEY]: JSON.stringify(teammates) },
+    };
+}
+
+export function expectClaudeOnlyOrchestration(
+    text: string,
+    { each, ends }: { each: string; ends: string },
+): void {
+    const body = promptSection(text, "Orchestration").split("\n").slice(2).join("\n").trimEnd();
+
+    expect(body).toBe(
+        [
+            "You are the orchestrator: you plan the work, delegate it to teammates, review what they hand back, and commit it. Every teammate is a Claude agent you start from this session.",
+            "",
+            `- Delegate the work to as many teammates as you see fit, each on ${each}.`,
+            "- Give each teammate the model and the effort level its block needs. You may set any model and any effort level for a teammate, from the cheapest up, not only levels near your own. No block should cost more than it needs: choose the cheapest that does it well.",
+            `- Keep your own context under about 30% until ${ends}: leave the reading, the writing and the checking to teammates, and keep for yourself the plan, the review of their work and the commits.`,
+        ].join("\n"),
+    );
+    expect(text).not.toMatch(/codex/i);
+    expect(text).not.toContain("A teammate accepts these models and efforts");
 }
 
 // Whether every needle is found, each after the one before it.

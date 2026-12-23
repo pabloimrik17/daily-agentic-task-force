@@ -38,5 +38,8 @@ export function stageEnv(
         },
         externalReview: { config: config.review.external, now },
         obsolescence: { config: config.obsolescence, now },
+        ...(io.teammates === undefined
+            ? {}
+            : { teammates: { config: config.teammates, io: io.teammates } }),
     };
 }

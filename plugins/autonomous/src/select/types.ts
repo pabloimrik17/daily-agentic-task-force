@@ -56,6 +56,7 @@ export type Exclusion =
     | "merged" // a ready-to-merge task whose pull request is merged
     | "asked-later" // a ready-to-merge task whose merge question was answered `later`
     | "no-free-slot"
+    | "scope-not-accepted" // Other candidate exclusions take precedence.
     | "prerequisites" // checked for the chosen task only, after the comparison
     | "unreadable-prerequisites" // only in a loop, for a task whose read failed before
     | "task-loop"; // only in select: a live task loop follows the task (design D5 of add-task-loop)
@@ -105,7 +106,6 @@ export interface SelectionAnswer {
     source: Source;
     id: string;
     explanation: string;
-    exception: string | null;
 }
 
 type SelectionResult = { ok: true; answer: SelectionAnswer } | { ok: false; error: string };
@@ -120,7 +120,6 @@ export interface SelectedUnit {
     autonomy: Autonomy | null;
     scope: Scope;
     explanation: string;
-    exception: string | null; // non-null only when scope differs from the machine scope
 }
 
 export interface Unreadable {
@@ -131,11 +130,13 @@ export interface Unreadable {
 
 type Summary = { source: Source; id: string; title: string; scope: Scope; stage: StageName };
 
+export type SetAsideReason = "lower-scope-tier" | "less-advanced-stage";
+
 export interface SelectData {
     machineScope: Scope | null;
     selected: SelectedUnit | null;
-    candidates: Summary[]; // the candidates compared: those at the most advanced stage
-    setAside: Summary[]; // candidates at a less advanced stage, left for a later run
+    candidates: Summary[]; // Only the most advanced stage in the first eligible scope.
+    setAside: (Summary & { reason: SetAsideReason })[];
     excluded: Excluded[];
     readyToClose: { source: Source; id: string; title: string }[]; // split parents whose children are all closed
     noLoop?: { source: Source; id: string; title: string }[]; // every open task read that carries no-loop, whatever its exclusion; absent until the tasks are read

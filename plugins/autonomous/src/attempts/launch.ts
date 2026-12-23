@@ -5,12 +5,14 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 
-import type { AutonomousConfig, Source } from "../config.ts";
+import type { AutonomousConfig, Scope, Source } from "../config.ts";
 import type { Tracker } from "../label-triage/trackers/tracker.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
 import { inTaskLoop } from "../loop/task-loops.ts";
 import { labelledThisRun, selectCandidates } from "../select/candidates.ts";
+import { excludedTask, scopeOf } from "../select/excluded.ts";
+import { acceptedScopes, readMachineScope } from "../select/machine-scope.ts";
 import { slots, stageWaitChecks } from "../select/step.ts";
 import type { Excluded, Exclusion, SelectData, WorkReader, WorkTask } from "../select/types.ts";
 import {
@@ -249,7 +251,7 @@ async function plan(
     if (!read.ok) {
         return read;
     }
-    const checked = await preconditions(ctx, config, read.value);
+    const checked = await preconditions(ctx, config, read.value, data);
     if (!checked.ok) {
         return checked;
     }
@@ -403,6 +405,7 @@ interface Read {
     task: WorkTask;
     stage: LaunchStage;
     records: AttemptRecord[];
+    machineScope: Scope;
 }
 
 type StageWaits = Pick<
@@ -446,7 +449,25 @@ async function readUnit(
     if (!checked.ok) {
         return broken(`${unit.source}: ${checked.error}`);
     }
-    return admitted(ctx, unit, checked.value, records.value, data);
+    const admission = admitted(ctx, unit, checked.value, data);
+    if (!admission.ok) {
+        return admission;
+    }
+    const machineScope = await unitScope(ctx, unit);
+    return machineScope.ok
+        ? pass({ ...admission.value, records: records.value, machineScope: machineScope.value })
+        : machineScope;
+}
+
+// Check admission first so a manual merge can finish even when chezmoi is unavailable.
+async function unitScope(ctx: RunContext, unit: Unit): Promise<Gate<Scope>> {
+    const select = ctx.results.find((r) => r.step === "select")?.data as SelectData | undefined;
+    const known = unit.input === "selected" ? (select?.machineScope ?? null) : null;
+    if (known !== null) {
+        return pass(known);
+    }
+    const read = await readMachineScope(ctx.io.chezmoi);
+    return read.ok ? pass(read.scope) : broken(read.error);
 }
 
 // A retained attempt keeps `taken`, which would exclude a supplied task first; the attempt is the
@@ -478,23 +499,26 @@ function admitted(
     ctx: RunContext,
     unit: Unit,
     selection: Selection,
-    records: AttemptRecord[],
     data: LaunchData,
-): Gate<Read> {
+): Gate<Pick<Read, "task" | "stage">> {
     const [excluded] = selection.excluded;
     if (excluded !== undefined) {
-        data.excluded = excluded;
-        return wait(
-            `${unit.source}:${unit.id} is excluded: ${exclusionText(excluded)}`,
-            "excluded",
-        );
+        return excludedWait(excluded, data);
     }
     const [candidate] = selection.candidates;
     if (candidate === undefined) {
         return wait(`${unit.source}:${unit.id} is not an open task`, "not-open");
     }
     data.stage = ctx.args.stage ?? candidate.stage;
-    return pass({ task: candidate.task, stage: data.stage, records });
+    return pass({ task: candidate.task, stage: data.stage });
+}
+
+function excludedWait(excluded: Excluded, data: LaunchData): Stop {
+    data.excluded = excluded;
+    return wait(
+        `${excluded.source}:${excluded.id} is excluded: ${exclusionText(excluded)}`,
+        "excluded",
+    );
 }
 
 const PERSON_WAITS: readonly Exclusion[] = ["waiting-for-replies", "waiting-for-review"];
@@ -541,13 +565,11 @@ async function readTask(
         : pass({ task, reader });
 }
 
-// The checks run in this order: the stage is registered, a repository is inferred, the
-// stage's prerequisites hold for the task and that repository, the task carries no `taken`
-// and no attempt of the task is open.
 async function preconditions(
     ctx: RunContext,
     config: AutonomousConfig,
     read: Read,
+    data: LaunchData,
 ): Promise<Gate<Pick<Plan, "task" | "stage" | "context" | "records" | "repository">>> {
     const { task } = read;
     const stage = isStageId(read.stage) ? STAGES.get(read.stage) : undefined;
@@ -557,6 +579,10 @@ async function preconditions(
     const repository = await inferFor(config.workspace.root, task);
     if (!repository.ok) {
         return repository;
+    }
+    const refused = await scopeRefusal(read, stage, repository.value.path, data);
+    if (refused !== null) {
+        return refused;
     }
     const { records } = read;
     const env = stageEnv(ctx, config, task, repository.value.path, records);
@@ -579,6 +605,22 @@ async function preconditions(
         records,
         repository: repository.value,
     });
+}
+
+// Report repository failures first so the task loop can stop instead of retrying a scope refusal.
+async function scopeRefusal(
+    { task, machineScope }: Read,
+    stage: Stage,
+    repository: string,
+    data: LaunchData,
+): Promise<Stop | null> {
+    if (acceptedScopes(machineScope).includes(scopeOf(task))) {
+        return null;
+    }
+    const held = await stage.repositoryPrerequisites?.(repository);
+    return held?.ok === false
+        ? unmet(held)
+        : excludedWait(excludedTask(task, { reason: "scope-not-accepted" }), data);
 }
 
 function unmet(failed: Extract<StagePrerequisites, { ok: false }>): Stop {

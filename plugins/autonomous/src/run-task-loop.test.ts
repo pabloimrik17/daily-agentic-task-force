@@ -42,6 +42,7 @@ import type { RunContext, Step, StepOutcome, StepResult } from "./runner.ts";
 import { renderMarker } from "./publish/markers.ts";
 import { ALL_PASSED, comment, thread } from "./review-bots/test-fixtures.ts";
 import {
+    fakeChezmoi,
     fakePullRequests,
     fakeReader,
     type PullRequestFacts,
@@ -120,7 +121,7 @@ function deps(stateDir: string, overrides: Partial<MainDeps> = {}) {
         login: failing,
         trackers: unexpected("trackers"),
         judgement: failing,
-        chezmoi: failing,
+        chezmoi: fakeChezmoi({ machineType: "personal" }, []),
         work: unexpected("work"),
         selection: failing,
         sessions: unexpected("sessions"),
