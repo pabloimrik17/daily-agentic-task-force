@@ -107,6 +107,14 @@ describe("Dispatched attempts in reconcile", () => {
         expect(reconcile.data.attempts[0]).toMatchObject({ before: "retained", state: "retained" });
     });
 
+    it("counts one waiting for the person on the host among those that need one", async () => {
+        const { reconcile } = await heard(await dispatched(state), followed({}));
+        expect(reconcile.data.hosts?.[0]?.open).toMatchObject([
+            { attempt: ATTEMPT, needsHuman: true },
+        ]);
+        expect(reconcile.reasons).toContain("1 attempt needs a person");
+    });
+
     it("Finalised by a person's run on the host", async () => {
         const { reconcile } = await heard(
             await dispatched(state),
