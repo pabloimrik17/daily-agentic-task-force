@@ -7,7 +7,7 @@
 import type { Listing, StockLink, SwsPortfolioRead } from "../domain.ts";
 import { normaliseTicker } from "../ticker.ts";
 import { array, object, string } from "../validate.ts";
-import { guard, type ReadResult, unreadable, validateEnvelope } from "./envelope.ts";
+import { guard, unreadable, validateEnvelope, type ReadResult } from "./envelope.ts";
 
 /** Slug spellings that carry a tier and read as the exchange's own name. */
 const KNOWN_EXCHANGES: Record<string, string> = {
@@ -31,7 +31,7 @@ export function absoluteHref(href: string, pageUrl: string): string {
         // an unparseable page URL falls back to the site's origin
     }
     try {
-        return new URL(href, base).toString();
+        return new URL(href, base).href;
     } catch {
         return href;
     }

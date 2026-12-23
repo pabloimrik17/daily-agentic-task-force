@@ -8,15 +8,15 @@ import {
     nullableDescription,
 } from "../../label-triage/trackers/linear.ts";
 import { BUG_LABEL } from "../../label-contract/contract.ts";
-import { leftToFinish } from "../../merge/finish.ts";
-import { array, type Json, number, object, ParseError, string } from "../../validate.ts";
+import { isLeftToFinish } from "../../merge/finish.ts";
+import { array, number, object, ParseError, string, type Json } from "../../validate.ts";
 import type { TaskLink, WorkReader, WorkTask } from "../types.ts";
 
 // linear-cli v4.0.0's issue query reads one page of 100 inverse relations per issue and no
 // more, so a full page may hide more. issue view reads every child.
 const INVERSE_RELATIONS_CAP = 100;
 
-function openState(type: string | undefined): boolean {
+function isOpenState(type: string | undefined): boolean {
     return type !== "completed" && type !== "canceled";
 }
 
@@ -27,8 +27,8 @@ interface ListedState {
 
 // linear issue view gives a child's state name but not its type. A name that differs from the
 // listed one means the state changed since the listing, so its type is unknown.
-function stillOpen(listed: ListedState | undefined, name: string): boolean {
-    return listed === undefined || listed.name !== name || openState(listed.type);
+function isStillOpen(listed: ListedState | undefined, name: string): boolean {
+    return listed === undefined || listed.name !== name || isOpenState(listed.type);
 }
 
 function blockers(entry: Json, path: string): string[] {
@@ -49,7 +49,7 @@ function blockers(entry: Json, path: string): string[] {
         const statePath = `${issuePath}.state`;
         const type = string(object(issue.state, statePath), "type", statePath);
         const id = string(issue, "identifier", issuePath);
-        return openState(type) ? [id] : [];
+        return isOpenState(type) ? [id] : [];
     });
 }
 
@@ -110,7 +110,7 @@ function parseDetail(
         ...task,
         description: nullableDescription(entry, "$"),
         children: children
-            .filter(({ id, name }) => stillOpen(states.get(id), name))
+            .filter(({ id, name }) => isStillOpen(states.get(id), name))
             .map(({ id }) => id),
         childCount: children.length,
         project: projectName(entry, "$"),
@@ -137,7 +137,7 @@ export function linearWorkReader(exec: Exec, _config: LinearConfig): WorkReader 
             );
             // A closed task is kept only while a finish after its merge is left to do.
             const tasks: WorkTask[] = result.value
-                .filter(({ task, type }) => !isExcluded(type, task.status) || leftToFinish(task))
+                .filter(({ task, type }) => !isExcluded(type, task.status) || isLeftToFinish(task))
                 .map(({ task, priority, blockedBy }) => ({
                     ...task,
                     priority,
@@ -156,14 +156,13 @@ export function linearWorkReader(exec: Exec, _config: LinearConfig): WorkReader 
             }
             return { ok: true, value: tasks };
         },
-        detail(task) {
-            return runJson(
+        detail: async (task) =>
+            runJson(
                 exec,
                 `linear issue view ${task.id}`,
                 ["issue", "view", task.id, "--no-comments", "--json"],
                 (value) => parseDetail(value, task, states),
                 mapExecError,
-            );
-        },
+            ),
     };
 }

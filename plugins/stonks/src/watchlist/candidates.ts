@@ -4,17 +4,17 @@
 import type { Estado, TrackingSheet } from "../domain.ts";
 import { normaliseTicker } from "../ticker.ts";
 
-const QUALIFYING: readonly Estado[] = ["Comprar", "Roger", "Operativa"];
+const QUALIFYING: ReadonlySet<Estado> = new Set(["Comprar", "Roger", "Operativa"]);
 
 /** Sorted, unique, normalised tickers with at least one entry, all of them qualifying. */
 export function candidates(sheet: TrackingSheet): string[] {
     const qualifies = new Map<string, boolean>();
     for (const entry of sheet.entries) {
         const ticker = normaliseTicker(entry.ticker);
-        const ok = QUALIFYING.includes(entry.estado) && (qualifies.get(ticker) ?? true);
+        const ok = QUALIFYING.has(entry.estado) && (qualifies.get(ticker) ?? true);
         qualifies.set(ticker, ok);
     }
-    return [...qualifies.entries()]
+    return [...qualifies]
         .filter(([, ok]) => ok)
         .map(([ticker]) => ticker)
         .sort();

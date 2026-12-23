@@ -1,5 +1,5 @@
 import type { ActiveOrder, Entry, Finding, IbkrRead, TrackingSheet } from "../domain.ts";
-import { samePrice, sameQuantity } from "../ticker.ts";
+import { isSamePrice, isSameQuantity } from "../ticker.ts";
 import {
     entriesByTicker,
     finding,
@@ -58,7 +58,7 @@ function checkPositions(ticker: string, entries: Entry[], held: number): Finding
             }),
         ];
     }
-    if (!sameQuantity(position, held)) {
+    if (!isSameQuantity(position, held)) {
         return [
             finding("B3", ticker, {
                 ibkr: `holds ${formatQuantity(held)}`,
@@ -69,11 +69,11 @@ function checkPositions(ticker: string, entries: Entry[], held: number): Finding
     return [];
 }
 
-const exactMatch = (entry: Entry, order: ActiveOrder): boolean =>
-    sameQuantity(entry.cantidad, order.quantity) &&
+const isExactMatch = (entry: Entry, order: ActiveOrder): boolean =>
+    isSameQuantity(entry.cantidad, order.quantity) &&
     entry.pricePerUnit !== null &&
     order.limitPrice !== null &&
-    samePrice(entry.pricePerUnit, order.limitPrice);
+    isSamePrice(entry.pricePerUnit, order.limitPrice);
 
 // Ascending price; a blank price sorts last, so a priced pair is preferred.
 function priceOrder(a: number | null, b: number | null): number {
@@ -97,7 +97,7 @@ function matchBuys(ticker: string, entries: Entry[], buys: ActiveOrder[]): Findi
     const remainingOrders = [...buys];
     const remainingEntries: Entry[] = [];
     for (const entry of entries.filter((candidate) => candidate.estado === "Comprar")) {
-        const index = remainingOrders.findIndex((order) => exactMatch(entry, order));
+        const index = remainingOrders.findIndex((order) => isExactMatch(entry, order));
         if (index === -1) {
             remainingEntries.push(entry);
         } else {
@@ -147,7 +147,7 @@ function checkSellCover(
     const vender = entries.filter((entry) => entry.estado === "Vender");
     const venderTotal = sum(vender.map((entry) => entry.cantidad));
     const sellCover = sum(sells.map((order) => order.quantity));
-    if (sameQuantity(venderTotal, sellCover)) {
+    if (isSameQuantity(venderTotal, sellCover)) {
         return [];
     }
     if (sellCover < venderTotal) {

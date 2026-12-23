@@ -7,17 +7,17 @@
 // it leaves for the human become its questions. The stage is never judged or
 // asked: it follows the autonomy decision.
 
-import { type TaskKey, taskKey } from "../attempts/record.ts";
+import { taskKey, type TaskKey } from "../attempts/record.ts";
 import type { AutonomousConfig, Source } from "../config.ts";
 import {
     BUG_LABEL,
     DECIDED_GROUPS,
-    type DecidedGroup,
     GROUPS,
-    type Group,
     TRIAGE_LABEL,
+    type DecidedGroup,
+    type Group,
 } from "../label-contract/contract.ts";
-import { type Detection, detect, isComplete } from "../label-contract/detect.ts";
+import { detect, isComplete, type Detection } from "../label-contract/detect.ts";
 import type { HandoffQuestion, RunContext, Step, StepResult, StepTier } from "../runner.ts";
 import { answerLabelTriage } from "./answer.ts";
 import { decide, markedRecords, selectForJudgement } from "./decide.ts";
@@ -30,9 +30,9 @@ import {
 import { LABEL_TRIAGE, parseQuestionId } from "./question-id.ts";
 import { questionsFor } from "./questions.ts";
 import { plural, renderLabelTriage } from "./render.ts";
-import { type Derivation, deriveByRule, recordsForAutonomy } from "./rules.ts";
+import { deriveByRule, recordsForAutonomy, type Derivation } from "./rules.ts";
 import type { BeadsSync } from "./trackers/beads-sync.ts";
-import type { TrackerResult, TrackerTask, Trackers } from "./trackers/tracker.ts";
+import type { TrackerResult, Trackers, TrackerTask } from "./trackers/tracker.ts";
 import { clearUnpushed } from "./unpushed.ts";
 import {
     applyDerivations,
@@ -226,7 +226,7 @@ export async function clearForTriage(state: string): Promise<string | null> {
         await clearUnpushed(state);
         return null;
     } catch (error) {
-        return `could not clear the record of unpushed answers: ${error instanceof Error ? error.message : String(error)}`;
+        return `could not clear the record of unpushed answers: ${Error.isError(error) ? error.message : String(error)}`;
     }
 }
 
@@ -237,10 +237,9 @@ async function startTriagePhase(ctx: RunContext, config: AutonomousConfig): Prom
         return null;
     }
     const notCleared = await clearForTriage(ctx.io.state);
-    if (!config.sources.beads.enabled) {
-        return null;
-    }
-    return notCleared ?? pullForTriage(ctx.io.beadsSync?.(config.sources.beads));
+    return config.sources.beads.enabled
+        ? (notCleared ?? pullForTriage(ctx.io.beadsSync?.(config.sources.beads)))
+        : null;
 }
 
 // A failed pull leaves the Beads tasks triaged as usual; only their questions are not asked.

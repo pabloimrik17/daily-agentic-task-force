@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import type { ActiveOrder, CheckId, Entry, Estado, IbkrRead, Position } from "../domain.ts";
-import { normaliseTicker, samePrice, sameQuantity } from "../ticker.ts";
+import { isSamePrice, isSameQuantity, normaliseTicker } from "../ticker.ts";
 import {
     AFFECTS_WATCHLIST,
-    SEVERITY_OF,
     entriesByTicker,
     finding,
     formatPercent,
@@ -14,6 +13,7 @@ import {
     heldTickers,
     ibkrTickers,
     liveOrders,
+    SEVERITY_OF,
     sheetPosition,
 } from "./findings.ts";
 
@@ -167,7 +167,7 @@ describe("sheetPosition", () => {
 
     it("compares fractional quantities numerically", () => {
         const entries = [entry("INIT", "Invertido", 0.1), entry("INIT", "Vender", 0.2, 3)];
-        expect(sameQuantity(sheetPosition(entries), 0.3)).toBe(true);
+        expect(isSameQuantity(sheetPosition(entries), 0.3)).toBe(true);
     });
 });
 
@@ -220,14 +220,14 @@ describe("D16 comparisons", () => {
     });
 
     it("fractional quantities: equal below 1e-6, different above", () => {
-        expect(sameQuantity(0.1 + 0.2, 0.3)).toBe(true);
-        expect(sameQuantity(1.5, 1.50001)).toBe(false);
+        expect(isSameQuantity(0.1 + 0.2, 0.3)).toBe(true);
+        expect(isSameQuantity(1.5, 1.50001)).toBe(false);
         expect(formatQuantity(0.1 + 0.2)).toBe("0.3");
     });
 
     it("price rounding: prices meet at four decimals", () => {
-        expect(samePrice(42, 42.00004)).toBe(true);
-        expect(samePrice(42, 42.0001)).toBe(false);
+        expect(isSamePrice(42, 42.00004)).toBe(true);
+        expect(isSamePrice(42, 42.0001)).toBe(false);
         expect(formatPrice(42)).toBe("42.00");
         expect(formatPrice(41.5)).toBe("41.50");
         expect(formatPrice(41.50249)).toBe("41.5025");

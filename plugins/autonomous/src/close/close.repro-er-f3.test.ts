@@ -4,7 +4,10 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { attemptId } from "../attempts/record.ts";
 import { writeRecord } from "../attempts/state.ts";
-import { record as startedAttempt, tempState } from "../attempts/test-fixtures.ts";
+import {
+    record as startedAttempt,
+    tempState as temporaryState,
+} from "../attempts/test-fixtures.ts";
 import { config, task, trackers } from "../label-triage/test-fixtures.ts";
 import type { Tracker, TrackerResult } from "../label-triage/trackers/tracker.ts";
 import { runClose } from "./close.ts";
@@ -18,11 +21,11 @@ afterAll(() => {
     }
 });
 
-const ok = <T>(value: T): Promise<TrackerResult<T>> => Promise.resolve({ ok: true, value });
+const ok = async <T>(value: T): Promise<TrackerResult<T>> => Promise.resolve({ ok: true, value });
 
 describe("repro er-f3: the report text of a retried close", () => {
     it("does not report as found a comment text that was never posted", async () => {
-        const state = tempState();
+        const state = temporaryState();
         STATES.push(state);
         const ref = { source: "linear" as const, id: "DOT-121" };
         const id = attemptId(ref, "grill-me", 1);
@@ -38,28 +41,28 @@ describe("repro er-f3: the report text of a retried close", () => {
         const stored = { closed: false, comments: [] as string[], failClose: true };
         const tracker: Tracker = {
             ...trackers([], {}).linear,
-            readTask: (taskId) =>
+            readTask: async (taskId) =>
                 ok(
                     task("linear", taskId, ["personal", "HITL", "grill-me"], {
                         title: "t",
                         closed: stored.closed,
                     }),
                 ),
-            readComments: () => ok([...stored.comments]),
-            addComment: (_taskId, file) => {
+            readComments: async () => ok([...stored.comments]),
+            addComment: async (_taskId, file) => {
                 stored.comments.push(readFileSync(file, "utf8"));
                 return ok(undefined);
             },
-            closeTask: () => {
+            closeTask: async () => {
                 stored.closed = true;
                 return ok(undefined);
             },
-            cancelTask: () =>
+            cancelTask: async () =>
                 stored.failClose
                     ? Promise.resolve({ ok: false as const, error: "cancel failed" })
                     : ((stored.closed = true), ok(undefined)),
         };
-        const deps = {
+        const dependencies = {
             config: config(),
             trackers: { ...trackers([], {}), linear: tracker },
             state,
@@ -70,10 +73,10 @@ describe("repro er-f3: the report text of a retried close", () => {
             reason: "first reason",
             link: undefined,
         };
-        await runClose(first, deps, STARTED);
+        await runClose(first, dependencies, STARTED);
         stored.failClose = false;
         const retry: CloseRequest = { ...first, reason: "a different reason", link: "DOT-999" };
-        const report = await runClose(retry, deps, STARTED);
+        const report = await runClose(retry, dependencies, STARTED);
 
         expect(stored.comments).toHaveLength(1);
         expect(report.comment.written).toBe("existing");

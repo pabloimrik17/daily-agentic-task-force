@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { context } from "./quota-gate/test-fixtures.ts";
-import { type HandoffQuestion, runSteps, type Step, type StepOutcome } from "./runner.ts";
+import { runSteps, type HandoffQuestion, type Step, type StepOutcome } from "./runner.ts";
 
 function step(id: string, outcome: StepOutcome, ran: string[], questions?: string[]): Step {
     return {
         id,
-        run: () => {
+        run: async () => {
             ran.push(id);
             return Promise.resolve({
                 step: id,
@@ -14,7 +14,7 @@ function step(id: string, outcome: StepOutcome, ran: string[], questions?: strin
                 outcome,
                 reasons: [],
                 data: null,
-                ...(questions === undefined ? {} : { questions: questions.map(question(id)) }),
+                ...(questions !== undefined && { questions: questions.map(question(id)) }),
             });
         },
         render: () => id,
@@ -35,7 +35,7 @@ const question =
         multiSelect: false,
     });
 
-const ctx = context(() => Promise.resolve({ ok: false, error: "unused" }));
+const ctx = context(async () => Promise.resolve({ ok: false, error: "unused" }));
 
 describe("runSteps", () => {
     it("runs every step and advances when all advance", async () => {
@@ -69,7 +69,7 @@ describe("runSteps", () => {
         const seen: Record<string, string[]> = {};
         const spy = (id: string): Step => ({
             id,
-            run: (context) => {
+            run: async (context) => {
                 seen[id] = context.results.map((r) => r.step);
                 return Promise.resolve({
                     step: id,

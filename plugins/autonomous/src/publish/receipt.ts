@@ -8,7 +8,7 @@ import { join } from "node:path";
 
 import { writeJsonAtomic } from "../attempts/state.ts";
 import type { Result } from "../result.ts";
-import { type Json, number, object, ParseError, rejectUnknownKeys, string } from "../validate.ts";
+import { number, object, ParseError, rejectUnknownKeys, string, type Json } from "../validate.ts";
 
 export const FINDINGS_FILE = "findings.json";
 
@@ -47,7 +47,7 @@ export function digestOf(bytes: string | Uint8Array): string {
     return createHash("sha256").update(bytes).digest("hex");
 }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 function parseReceipt(input: unknown): PublishReceipt {
     const root = object(input, "$");
@@ -107,7 +107,7 @@ export async function readReceiptFile<T>(
 }
 
 // Null when the directory holds no receipt: the attempt was never published.
-export function readPublishReceipt(dir: string): Promise<Result<PublishReceipt | null>> {
+export async function readPublishReceipt(dir: string): Promise<Result<PublishReceipt | null>> {
     return readReceiptFile(join(dir, PUBLISH_RECEIPT_FILE), PUBLISH_RECEIPT_SCHEMA, parseReceipt);
 }
 

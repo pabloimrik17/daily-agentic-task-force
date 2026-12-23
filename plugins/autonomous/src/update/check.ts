@@ -18,10 +18,10 @@ import {
     type Versions,
 } from "./install.ts";
 import {
-    type CopyVersion,
     UPDATE_SCHEMA,
+    type CopyVersion,
     type UpdateCheck,
-    type UpdateCheckDeps,
+    type UpdateCheckDeps as UpdateCheckDependencies,
     type UpdateCheckOptions,
     type UpdateHold,
     type UpdateOutcome,
@@ -55,7 +55,7 @@ function failedRoot(
     running: string | null,
     installed: CopyVersion | null,
 ): string {
-    return installed !== null && installed.version !== running ? installed.directory : copyDir;
+    return installed === null || installed.version === running ? copyDir : installed.directory;
 }
 
 function failedCheck(
@@ -123,12 +123,12 @@ function outcomeOf(
     running: string,
     { installed, offered }: Versions,
     holds: readonly UpdateHold[],
-    apply: boolean,
+    shouldApply: boolean,
 ): UpdateOutcome {
     if (holds.length > 0) {
         return "held";
     }
-    if (apply) {
+    if (shouldApply) {
         return installed.version === running ? "current" : "installed";
     }
     return offered === running ? "current" : "available";
@@ -181,14 +181,18 @@ function lineOf(
     holds: readonly UpdateHold[],
 ): string {
     switch (outcome) {
-        case "held":
+        case "held": {
             return heldLine(running, installed.version, holds);
-        case "installed":
+        }
+        case "installed": {
             return `autonomous ${installed.version} installed (this session runs ${running}) · /reload-plugins to load it here`;
-        case "available":
+        }
+        case "available": {
             return `update available: ${running} → ${String(offered)}`;
-        default:
+        }
+        default: {
             return `autonomous ${running} is current`;
+        }
     }
 }
 
@@ -197,10 +201,10 @@ function settledCheck(
     running: string,
     versions: Versions,
     holds: UpdateHold[],
-    apply: boolean,
+    shouldApply: boolean,
 ): UpdateCheck {
     const { installed, offered } = versions;
-    const outcome = outcomeOf(running, versions, holds, apply);
+    const outcome = outcomeOf(running, versions, holds, shouldApply);
     return {
         schema: UPDATE_SCHEMA,
         outcome,
@@ -210,7 +214,7 @@ function settledCheck(
         holds,
         line: oneLine(lineOf(outcome, running, versions, holds)),
         root: installed.version === running ? copyDir : installed.directory,
-        ...(holds.length > 0 ? { question: holdQuestion(installed.version, holds) } : {}),
+        ...(holds.length > 0 && { question: holdQuestion(installed.version, holds) }),
     };
 }
 
@@ -230,13 +234,16 @@ function ownVersion(copyDir: string, running: string, versions: Versions): Versi
 }
 
 // Design D1 and D2, in order; a skip runs no further CLI call.
-async function runCheck(deps: UpdateCheckDeps, options: UpdateCheckOptions): Promise<UpdateCheck> {
-    const { copyDir } = deps;
+async function runCheck(
+    dependencies: UpdateCheckDependencies,
+    options: UpdateCheckOptions,
+): Promise<UpdateCheck> {
+    const { copyDir } = dependencies;
     const running = await readRunningVersion(copyDir);
     if (!running.ok) {
         return failedCheck(copyDir, null, null, running.error);
     }
-    const listed = await readUserInstalls(deps.claude);
+    const listed = await readUserInstalls(dependencies.claude);
     if (!listed.ok) {
         return failedCheck(copyDir, running.value, null, listed.error);
     }
@@ -254,27 +261,32 @@ async function runCheck(deps: UpdateCheckDeps, options: UpdateCheckOptions): Pro
         const line = `update check skipped: not an installed copy (${copyDir})`;
         return plainCheck("skipped", copyDir, running.value, null, line);
     }
-    const versions = await readVersions(deps.claude, install, options.apply, deps.timeToInstall);
+    const versions = await readVersions(
+        dependencies.claude,
+        install,
+        options.apply,
+        dependencies.timeToInstall,
+    );
     if (!versions.ok) {
         const installed = { version: install.version, directory: install.installPath };
         return failedCheck(copyDir, running.value, installed, versions.error);
     }
     const read = ownVersion(copyDir, running.value, versions.value);
-    const pending = await pendingOf(deps.state, read.installed.directory, options);
+    const pending = await pendingOf(dependencies.state, read.installed.directory, options);
     const check = settledCheck(copyDir, running.value, read, pending.holds, options.apply);
     return withUnrecorded(check, pending.unrecorded);
 }
 
 async function guardedCheck(
-    deps: UpdateCheckDeps,
+    dependencies: UpdateCheckDependencies,
     options: UpdateCheckOptions,
 ): Promise<UpdateCheck> {
     try {
-        return await runCheck(deps, options);
+        return await runCheck(dependencies, options);
     } catch (error) {
         return failedCheck(
-            deps.copyDir,
-            await runningVersion(deps.copyDir),
+            dependencies.copyDir,
+            await runningVersion(dependencies.copyDir),
             null,
             errorText(error),
         );
@@ -282,8 +294,8 @@ async function guardedCheck(
 }
 
 export async function checkForUpdate(
-    deps: UpdateCheckDeps,
+    dependencies: UpdateCheckDependencies,
     options: UpdateCheckOptions,
 ): Promise<UpdateCheck> {
-    return withRootHolds(await guardedCheck(deps, options), deps.state, options);
+    return withRootHolds(await guardedCheck(dependencies, options), dependencies.state, options);
 }

@@ -9,21 +9,21 @@ import type { AutonomousConfig, Source } from "../config.ts";
 import type { Tracker } from "../label-triage/trackers/tracker.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
-import { inTaskLoop } from "../loop/task-loops.ts";
+import { isInTaskLoop } from "../loop/task-loops.ts";
 import { labelledThisRun, selectCandidates } from "../select/candidates.ts";
 import { slots, stageWaitChecks } from "../select/step.ts";
 import type { Excluded, Exclusion, SelectData, WorkReader, WorkTask } from "../select/types.ts";
 import {
     ADVICE_TIMEOUT_MS,
-    type AdviceInputs,
     adviceArgs,
     adviseSession,
     isAdvisedStage,
+    type AdviceInputs,
 } from "../sessions/advice.ts";
 import { readAdviceInputs } from "../sessions/advice-inputs.ts";
 import type { SessionManager } from "../sessions/manager.ts";
 import type { SessionManagerName } from "../sessions/names.ts";
-import { type Naming, nameSession } from "../sessions/naming.ts";
+import { nameSession, type Naming } from "../sessions/naming.ts";
 import { selectedManager } from "../sessions/registry.ts";
 import type { StageLabel } from "../label-contract/contract.ts";
 import { CHANGE_KEY } from "../stages/openspec-stage.ts";
@@ -40,11 +40,11 @@ import { exclusionName, renderLaunch } from "./launch-render.ts";
 import { holdingAttempt, holdingReason } from "./open-attempt.ts";
 import {
     ATTEMPT_SCHEMA,
+    attemptId,
     type AttemptAdvice,
     type AttemptId,
     type AttemptRecord,
     type AttemptState,
-    attemptId,
 } from "./record.ts";
 import { branchOf, stageEnv } from "./stage-env.ts";
 import {
@@ -114,7 +114,7 @@ type Stop =
     | { ok: false; outcome: "wait"; reason: string; waited: LaunchWait }
     | { ok: false; outcome: "not-evaluable"; reason: string };
 
-type Gate<T> = { ok: true; value: T } | Stop;
+type Gate<T> = Stop | { ok: true; value: T };
 
 const wait = (reason: string, waited: LaunchWait): Stop => ({
     ok: false,
@@ -128,7 +128,7 @@ const broken = (reason: string): Stop => ({ ok: false, outcome: "not-evaluable",
 const pass = <T>(value: T): Gate<T> => ({ ok: true, value });
 
 function messageOf(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
+    return Error.isError(error) ? error.message : String(error);
 }
 
 interface Unit {
@@ -274,7 +274,7 @@ async function adviceFor(
     const stageId = stage.id;
     // Neither a disabled nor a pinned advice asks the judgement, so neither measures its inputs.
     const { model, effort, pin } = config.advice.stages[stageId];
-    const settled = !config.advice.enabled || pin;
+    const isSettled = !config.advice.enabled || pin;
     let inputs = NO_INPUTS;
     // The advice never blocks a launch: a read or a call that throws, or the advice running past
     // its time limit, falls back as a failed judgement does.
@@ -283,14 +283,14 @@ async function adviceFor(
         agentArgs: adviceArgs({ model, effort }),
     });
     const advise = async (): Promise<Pick<Plan, "advice" | "agentArgs">> => {
-        if (!settled) {
+        if (!isSettled) {
             inputs = await within(
                 readAdviceInputs({
                     stage: stageId,
                     repository: repository.path,
                     branch,
                     change: context[CHANGE_KEY] ?? null,
-                    defaultBranch: () => ctx.io.pullRequests(repository.path).defaultBranch(),
+                    defaultBranch: async () => ctx.io.pullRequests(repository.path).defaultBranch(),
                     git: ctx.io.git,
                 }),
                 ADVICE_INPUTS_MS,
@@ -324,7 +324,7 @@ async function adviceFor(
 // The reads get a small share of it, so one that stalls is judged as unknown (D6) with time left.
 const ADVICE_INPUTS_MS = 15_000;
 
-const seconds = (ms: number): number => ms / 1_000;
+const seconds = (ms: number): number => ms / 1000;
 
 // `work`'s outcome, or `late()` once `ms` pass. Work that loses the race is not cancelled: its
 // child process runs on to its own limit.
@@ -389,7 +389,7 @@ async function readUnit(
     unit: Unit,
     data: LaunchData,
 ): Promise<Gate<Read>> {
-    const read = await readTask(ctx.io.work(config), unit, inTaskLoop(ctx.args));
+    const read = await readTask(ctx.io.work(config), unit, isInTaskLoop(ctx.args));
     if (!read.ok) {
         return read;
     }
@@ -407,16 +407,15 @@ async function readUnit(
     const checked = await selectCandidates([task], {
         config,
         labelledThisRun: labelledThisRun(ctx.results),
-        detail: (listed) => reader.detail(listed),
+        detail: async (listed) => reader.detail(listed),
         stage: ctx.args.stage,
         named: ctx.args.task !== undefined,
         ...slots(ctx),
         ...waits,
     });
-    if (!checked.ok) {
-        return broken(`${unit.source}: ${checked.error}`);
-    }
-    return admitted(ctx, unit, checked.value, records.value, data);
+    return checked.ok
+        ? admitted(ctx, unit, checked.value, records.value, data)
+        : broken(`${unit.source}: ${checked.error}`);
 }
 
 // A retained attempt keeps `taken`, which would exclude a supplied task first; the attempt is the
@@ -436,7 +435,7 @@ function stageWaits(
     task: WorkTask,
     records: AttemptRecord[],
 ): StageWaits {
-    if (!inTaskLoop(ctx.args)) {
+    if (!isInTaskLoop(ctx.args)) {
         return {};
     }
     const checks = stageWaitChecks(ctx, config, records);
@@ -467,7 +466,7 @@ function admitted(
     return pass({ task: candidate.task, stage: data.stage, records });
 }
 
-const PERSON_WAITS: readonly Exclusion[] = ["waiting-for-replies", "waiting-for-review"];
+const PERSON_WAITS: ReadonlySet<Exclusion> = new Set(["waiting-for-replies", "waiting-for-review"]);
 
 // A blocked task names its open blockers; a task waiting for a person gives its wait detail as the
 // whole reason.
@@ -479,23 +478,22 @@ function exclusionText(excluded: Excluded): string {
     if (excluded.reason === "blocked") {
         return `${name} by ${excluded.detail}`;
     }
-    return PERSON_WAITS.includes(excluded.reason) ? excluded.detail : name;
+    return PERSON_WAITS.has(excluded.reason) ? excluded.detail : name;
 }
 
 // In a task loop a closed task that still carries ready-to-merge goes on to the merged-by-hand
 // rule, so a merge by hand is finished (design D7 of add-task-loop); any other is not open.
-function isOpenFor(task: WorkTask, unit: Unit, taskLoop: boolean): boolean {
-    if (task.id !== unit.id) {
-        return false;
-    }
-    return !task.closed || (taskLoop && task.labels.includes(READY_TO_MERGE));
+function isOpenFor(task: WorkTask, unit: Unit, isTaskLoop: boolean): boolean {
+    return task.id === unit.id
+        ? !task.closed || (isTaskLoop && task.labels.includes(READY_TO_MERGE))
+        : false;
 }
 
 // A source with no reader is not enabled, so it has no open task.
 async function readTask(
     readers: readonly WorkReader[],
     unit: Unit,
-    taskLoop: boolean,
+    isTaskLoop: boolean,
 ): Promise<Gate<{ task: WorkTask; reader: WorkReader }>> {
     const reader = readers.find((candidate) => candidate.source === unit.source);
     if (reader === undefined) {
@@ -505,7 +503,7 @@ async function readTask(
     if (!listed.ok) {
         return broken(`${unit.source}: ${listed.error}`);
     }
-    const task = listed.value.find((candidate) => isOpenFor(candidate, unit, taskLoop));
+    const task = listed.value.find((candidate) => isOpenFor(candidate, unit, isTaskLoop));
     return task === undefined
         ? wait(`${unit.source}:${unit.id} is not an open task`, "not-open")
         : pass({ task, reader });
@@ -612,7 +610,7 @@ interface Launching {
 type Action = (launching: Launching) => Promise<Result<void>>;
 
 const SEQUENCE: [name: string, action: Action][] = [
-    ["write the pending record", (l) => save(l, l.record)],
+    ["write the pending record", async (l) => save(l, l.record)],
     ["add taken", takeTask],
     ["write the prompt", writePrompt],
     ["create the session", createSession],
@@ -728,10 +726,9 @@ function moved(record: AttemptRecord, state: AttemptState, at: string): AttemptR
 async function takeTask(launching: Launching): Promise<Result<void>> {
     const { record, tracker, at } = launching;
     const taken = await addTaken(tracker, record.task.id);
-    if (!taken.ok) {
-        return { ok: false, error: `taken: ${taken.error}` };
-    }
-    return save(launching, { ...record, taken: { ...record.taken, added: at } });
+    return taken.ok
+        ? save(launching, { ...record, taken: { ...record.taken, added: at } })
+        : { ok: false, error: `taken: ${taken.error}` };
 }
 
 // The prompt is text beside the record, never in the workspace.

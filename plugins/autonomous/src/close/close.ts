@@ -8,9 +8,9 @@ import { join } from "node:path";
 
 import type { CloseAs } from "../args.ts";
 import { readOpenAttempt } from "../attempts/open.ts";
-import { type AttemptRecord, parseAttemptId } from "../attempts/record.ts";
+import { parseAttemptId, type AttemptRecord } from "../attempts/record.ts";
 import type { AutonomousConfig } from "../config.ts";
-import type { Tracker, TrackerTask, Trackers } from "../label-triage/trackers/tracker.ts";
+import type { Tracker, Trackers, TrackerTask } from "../label-triage/trackers/tracker.ts";
 import { READ_BACK_TRIES, readUntil } from "../read-back.ts";
 import {
     blankClose,
@@ -43,17 +43,17 @@ interface Closing {
 
 type Checked = { ok: true; closing: Closing } | { ok: false; reason: string };
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 const OTHER: Readonly<Record<CloseAs, CloseAs>> = { done: "cancelled", cancelled: "done" };
 
 export async function runClose(
     request: CloseRequest,
-    deps: CloseDeps,
+    dependencies: CloseDeps,
     startedAt: Date,
 ): Promise<CloseReport> {
     const report = blankClose(request, startedAt);
-    const checked = await check(request, deps, report);
+    const checked = await check(request, dependencies, report);
     if (!checked.ok) {
         return { ...report, reasons: [checked.reason] };
     }
@@ -70,7 +70,7 @@ export async function runClose(
 // Nothing is written before every precondition holds.
 async function check(
     request: CloseRequest,
-    deps: CloseDeps,
+    dependencies: CloseDeps,
     report: CloseReport,
 ): Promise<Checked> {
     const stage = parseAttemptId(request.attempt)?.stage;
@@ -80,12 +80,12 @@ async function check(
             reason: `attempt ${request.attempt} is a ${stage ?? "malformed"} attempt: only a grill closes a task, so close mode takes only ${STAGE} attempts`,
         };
     }
-    const found = await readOpenAttempt(deps.state, request.attempt, deps.config);
+    const found = await readOpenAttempt(dependencies.state, request.attempt, dependencies.config);
     if (!found.ok) {
         return { ok: false, reason: found.error };
     }
     const { record, dir } = found.value;
-    const tracker = deps.trackers[record.task.source];
+    const tracker = dependencies.trackers[record.task.source];
     const read = await tracker.readTask(record.task.id);
     if (!read.ok) {
         return { ok: false, reason: read.error };
@@ -176,7 +176,7 @@ async function confirmComment({
 }: Closing): Promise<string | null> {
     const header = closeHeader(request.attempt, request.as);
     const back = await readUntil(
-        () => tracker.readComments(record.task.id),
+        async () => tracker.readComments(record.task.id),
         (comments) => hasHeader(comments, header),
     );
     if (!back.ok) {
@@ -219,7 +219,7 @@ async function closeTask(closing: Closing): Promise<string | null> {
 
 async function confirmClosed({ record, tracker, report }: Closing): Promise<string | null> {
     const back = await readUntil(
-        () => tracker.readTask(record.task.id),
+        async () => tracker.readTask(record.task.id),
         (read) => read.closed,
     );
     if (!back.ok) {

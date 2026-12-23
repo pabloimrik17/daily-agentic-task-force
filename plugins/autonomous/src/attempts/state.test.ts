@@ -23,7 +23,7 @@ import {
     writeRecord,
 } from "./state.ts";
 import type { AttemptRecord } from "./record.ts";
-import { record, tempState } from "./test-fixtures.ts";
+import { record, tempState as temporaryState } from "./test-fixtures.ts";
 
 let state: string;
 
@@ -35,7 +35,7 @@ const recordFile = (r: AttemptRecord): Record<string, unknown> => {
 };
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
 });
 
 afterEach(async () => {
@@ -124,7 +124,7 @@ describe("records", () => {
         await expect(readRecord(file)).rejects.toThrow(`${file} does not match`);
 
         await expect(readRecord(join(dir, "missing.json"))).rejects.toThrow(
-            `${join(dir, "missing.json")}`,
+            join(dir, "missing.json"),
         );
     });
 
@@ -154,7 +154,7 @@ describe("the record scan", () => {
         return file;
     };
     const valid = (id: string): string => {
-        const [source = "", task = "", stage = "", n = "1"] = id.split(":");
+        const [source = "", task = "", stage = "", n = "1"] = id.split(":", 4);
         const stored = record({
             id: id as AttemptRecord["id"],
             task: { source: source as "beads", id: task, title: "Title" },
@@ -167,7 +167,7 @@ describe("the record scan", () => {
     const failure = async (): Promise<Error> => {
         const error = await listRecords(state).then(
             () => null,
-            (caught: unknown) => caught,
+            (error_: unknown) => error_,
         );
         expect(error).toBeInstanceOf(Error);
         return error as Error;
@@ -245,7 +245,7 @@ describe("the record scan", () => {
         const file = await put("beads/a/qa/1/record.json", "[]");
         const own = await readRecord(file).then(
             () => "",
-            (caught: Error) => caught.message,
+            (error: Error) => error.message,
         );
         expect((await failure()).message).toBe(own);
     });
@@ -346,7 +346,7 @@ describe("writeRecord and readRecord: the launch file", () => {
     };
     const keysOf = async (file: string): Promise<string[]> =>
         Object.keys(JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>);
-    const exists = async (file: string): Promise<boolean> =>
+    const doesFileExist = async (file: string): Promise<boolean> =>
         readFile(file).then(
             () => true,
             () => false,
@@ -378,7 +378,7 @@ describe("writeRecord and readRecord: the launch file", () => {
         const written = record({ named: null });
         const dir = await write(written);
 
-        expect(await exists(launchPath(dir))).toBe(false);
+        expect(await doesFileExist(launchPath(dir))).toBe(false);
         expect(await readRecord(recordPath(dir))).toEqual(written);
     });
 
@@ -465,7 +465,7 @@ describe("writeRecord and readRecord: the advice file", () => {
         await writeRecord(state, written);
         return attemptDir(state, written.id);
     };
-    const exists = async (file: string): Promise<boolean> =>
+    const doesFileExist = async (file: string): Promise<boolean> =>
         readFile(file).then(
             () => true,
             () => false,
@@ -505,7 +505,7 @@ describe("writeRecord and readRecord: the advice file", () => {
         const written = record({ advice: null, agentArgs: ["--model", "opus"] });
         const dir = await write(written);
 
-        expect(await exists(advicePath(dir))).toBe(false);
+        expect(await doesFileExist(advicePath(dir))).toBe(false);
         expect(await readRecord(recordPath(dir))).toEqual(written);
     });
 

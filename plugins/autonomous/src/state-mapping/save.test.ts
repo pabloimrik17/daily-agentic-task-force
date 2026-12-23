@@ -44,7 +44,9 @@ const CONFIG = `${JSON.stringify(
 )}\n`;
 
 const dir = mkdtempSync(join(tmpdir(), "autonomous-save-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+});
 
 it("fails a save whose rename throws and leaves the file and no temporary file", () => {
     const path = join(dir, "config.json");

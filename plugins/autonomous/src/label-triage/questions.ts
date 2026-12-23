@@ -3,13 +3,13 @@
 // entirely here so the command only relays them. The options come from the same
 // function that validates a decision.
 
-import { type TaskKey, taskKey } from "../attempts/record.ts";
+import { taskKey, type TaskKey } from "../attempts/record.ts";
 import {
     DECIDED_GROUPS,
-    type DecidedGroup,
     isContractLabel,
     MEANINGS,
     optionsFor,
+    type DecidedGroup,
 } from "../label-contract/contract.ts";
 import type { Detection } from "../label-contract/detect.ts";
 import type { HandoffOption, HandoffQuestion } from "../runner.ts";
@@ -50,10 +50,12 @@ export function questionsFor(
     );
     const written = new Map<TaskKey, string[]>();
     for (const record of records) {
-        if (record.status === "applied") {
-            const key = taskKey(record.source, record.taskId);
-            written.set(key, [...(written.get(key) ?? []), ...record.labels]);
+        if (record.status !== "applied") {
+            continue;
         }
+
+        const key = taskKey(record.source, record.taskId);
+        written.set(key, [...(written.get(key) ?? []), ...record.labels]);
     }
     const asked: Asked[] = [];
     for (const record of records) {
@@ -97,8 +99,8 @@ function question(
         .filter(isContractLabel)
         .map((label): HandoffOption => {
             // Only a judgement chooses an option; a rule record's evidence is already in the text.
-            const judged = confidence !== null && record.labels.includes(label);
-            const prefix = judged ? `judged ${confidence} · ${record.reason} — ` : "";
+            const isJudged = confidence !== null && record.labels.includes(label);
+            const prefix = isJudged ? `judged ${confidence} · ${record.reason} — ` : "";
             return { label, value: label, description: `${prefix}${MEANINGS[label]}` };
         });
     return {
@@ -132,7 +134,7 @@ function seenLine(
 
 // Cut by code points, so a character outside the BMP (an emoji) is never split in two.
 function excerpt(description: string): string {
-    const characters = [...description.replace(/\s+/g, " ").trim()];
-    const cut = characters.length > MAX_EXCERPT;
-    return characters.slice(0, MAX_EXCERPT).join("") + (cut ? "…" : "");
+    const characters = [...description.replaceAll(/\s+/g, " ").trim()];
+    const isCut = characters.length > MAX_EXCERPT;
+    return characters.slice(0, MAX_EXCERPT).join("") + (isCut ? "…" : "");
 }

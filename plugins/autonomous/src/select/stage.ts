@@ -4,7 +4,7 @@
 import { isStageLabel, STAGE_ORDER } from "../label-contract/contract.ts";
 import type { StageName } from "./types.ts";
 
-const SUPPORTED_STAGES: readonly StageName[] = [
+const SUPPORTED_STAGES: ReadonlySet<StageName> = new Set([
     "grill-me",
     "proposal",
     "implement",
@@ -14,7 +14,7 @@ const SUPPORTED_STAGES: readonly StageName[] = [
     "external-review",
     "wrap-up",
     "ready-to-merge",
-];
+]);
 
 export function nextStage(labels: readonly string[]): StageName | null {
     const [stage, ...rest] = labels.filter(isStageLabel);
@@ -22,7 +22,7 @@ export function nextStage(labels: readonly string[]): StageName | null {
 }
 
 export function isSupported(stage: StageName): boolean {
-    return SUPPORTED_STAGES.includes(stage);
+    return SUPPORTED_STAGES.has(stage);
 }
 
 export interface StageSplit<T extends { stage: StageName }> {

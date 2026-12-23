@@ -4,10 +4,10 @@
 import { existsSync, renameSync, rmSync } from "node:fs";
 
 import { stageScreenshots } from "../inputs/ibkr-screenshots.ts";
-import { awaitsLogin, ibkrToolWarnings } from "../inputs/ibkr-tools.ts";
+import { ibkrToolWarnings, isAwaitingLogin } from "../inputs/ibkr-tools.ts";
 import { ibkrConfirmedPath, stagedPath, warningsPath, writePrivate } from "../state.ts";
 import { openRun, stop } from "./shared.ts";
-import { type Step, type StepOutput, type StepTable, UsageError } from "./types.ts";
+import { UsageError, type Step, type StepOutput, type StepTable } from "./types.ts";
 
 function noArgs(name: string, args: readonly string[]): void {
     if (args.length > 0) {
@@ -20,7 +20,7 @@ function toolsMarkdown(names: readonly string[], warnings: string[]): string {
     if (names.length === 0) {
         return `No IBKR tool names were passed.\n\n${next}`;
     }
-    if (awaitsLogin(names)) {
+    if (isAwaitingLogin(names)) {
         return `The \`ibkr\` server awaits login, so its tools are not visible yet. Run \`ibkr-tools\` again once it is re-authenticated.\n\n${next}`;
     }
     if (warnings.length === 0) {
@@ -29,25 +29,27 @@ function toolsMarkdown(names: readonly string[], warnings: string[]): string {
     return `${warnings.map((warning) => `WARNING: ${warning}`).join("\n")}\n\n${next}`;
 }
 
-const ibkrTools: Step = (ctx, args) => {
+// eslint-disable-next-line @typescript-eslint/require-await -- a Step is async; this one only does synchronous work
+const ibkrTools: Step = async (ctx, args) => {
     const opened = openRun(ctx);
     if (!opened.ok) {
-        return Promise.resolve(opened.output);
+        return opened.output;
     }
     const { stateDir, run } = opened.scope;
     const warnings = ibkrToolWarnings(args);
     writePrivate(warningsPath(stateDir, run.runId), `${JSON.stringify(warnings)}\n`);
-    return Promise.resolve({
+    return {
         markdown: toolsMarkdown(args, warnings),
         directive: { kind: "done" },
-    });
+    };
 };
 
-const stage: Step = (ctx, args) => {
+// eslint-disable-next-line @typescript-eslint/require-await -- a Step is async; this one only does synchronous work
+const stage: Step = async (ctx, args) => {
     noArgs("ibkr-screenshots-stage", args);
     const opened = openRun(ctx);
     if (!opened.ok) {
-        return Promise.resolve(opened.output);
+        return opened.output;
     }
     const path = stagedPath(opened.scope.stateDir, opened.scope.run.runId);
     // A table that fails to stage must not leave an older one to confirm.
@@ -58,33 +60,32 @@ const stage: Step = (ctx, args) => {
             markdown: `The screenshots table was not staged: ${result.message}`,
             directive: { kind: "ibkr-fallback" },
         };
-        return Promise.resolve(output);
+        return output;
     }
     writePrivate(path, `${JSON.stringify(result.read, null, 2)}\n`);
-    return Promise.resolve({
+    return {
         markdown: `${result.markdown}\n\nConfirm this table to continue, or send corrected screenshots.`,
         directive: { kind: "done" },
-    });
+    };
 };
 
-const confirm: Step = (ctx, args) => {
+// eslint-disable-next-line @typescript-eslint/require-await -- a Step is async; this one only does synchronous work
+const confirm: Step = async (ctx, args) => {
     noArgs("ibkr-screenshots-confirm", args);
     const opened = openRun(ctx);
     if (!opened.ok) {
-        return Promise.resolve(opened.output);
+        return opened.output;
     }
     const { stateDir, run } = opened.scope;
     const staged = stagedPath(stateDir, run.runId);
     if (!existsSync(staged)) {
-        return Promise.resolve(
-            stop("no IBKR table is staged in this run; run `ibkr-screenshots-stage` first"),
-        );
+        return stop("no IBKR table is staged in this run; run `ibkr-screenshots-stage` first");
     }
     renameSync(staged, ibkrConfirmedPath(stateDir, run.runId));
-    return Promise.resolve({
+    return {
         markdown: "IBKR table confirmed; run `phase1`.",
         directive: { kind: "done" },
-    });
+    };
 };
 
 export const ibkrSteps: StepTable = {

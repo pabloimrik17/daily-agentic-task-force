@@ -12,7 +12,7 @@ import { labelCheckFor, missingLabelDetail, READ_BACK_MISMATCH } from "../label-
 import { READ_BACK_TRIES, readUntil, type Wait } from "../read-back.ts";
 import { followStage } from "../state-mapping/follow.ts";
 import { list } from "./apply.ts";
-import { exists } from "./receipt.ts";
+import { doesFileExist } from "./receipt.ts";
 import { writeTransitioned } from "./transitioned.ts";
 
 const RETURN_SCHEMA = "autonomous.return.v1";
@@ -61,7 +61,7 @@ const NOTHING_REMOVED = `; ${FROM} was not removed`;
 
 const CUT_SHORT = `; ${FROM} may remain beside ${TO}, running return mode again completes the return`;
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 function blank(attempt: AttemptId, startedAt: Date): ReturnReport {
     return {
@@ -76,11 +76,11 @@ function blank(attempt: AttemptId, startedAt: Date): ReturnReport {
 
 export async function runReturn(
     attempt: AttemptId,
-    deps: ReturnDeps,
+    dependencies: ReturnDeps,
     startedAt: Date,
 ): Promise<ReturnReport> {
     const report = blank(attempt, startedAt);
-    const checked = await check(attempt, deps);
+    const checked = await check(attempt, dependencies);
     if (!checked.ok) {
         return { ...report, task: checked.task, reasons: [checked.reason] };
     }
@@ -90,8 +90,13 @@ export async function runReturn(
         return { ...report, task: returning.task, reasons: [moved.error] };
     }
     const task = { ...returning.task, labels: moved.value };
-    const notice = await followStage(deps.config, returning.tracker, returning.record.task, TO);
-    const at = (deps.now ?? (() => new Date()))();
+    const notice = await followStage(
+        dependencies.config,
+        returning.tracker,
+        returning.record.task,
+        TO,
+    );
+    const at = (dependencies.now ?? (() => new Date()))();
     const failure = await recordReturn(returning.dir, at);
     // Neither a record that cannot be written nor a state left unwritten undoes the return.
     const reasons = [notice, failure].filter((reason) => reason !== null);
@@ -110,8 +115,8 @@ const refused = (reason: string, task: ReturnTask | null = null): Checked => ({
 
 // Nothing is written before every precondition holds, so the
 // reason for the return is on the task before the task moves.
-async function check(attempt: AttemptId, deps: ReturnDeps): Promise<Checked> {
-    const found = await readOpenAttempt(deps.state, attempt, deps.config);
+async function check(attempt: AttemptId, dependencies: ReturnDeps): Promise<Checked> {
+    const found = await readOpenAttempt(dependencies.state, attempt, dependencies.config);
     if (!found.ok) {
         return refused(found.error);
     }
@@ -121,7 +126,7 @@ async function check(attempt: AttemptId, deps: ReturnDeps): Promise<Checked> {
             `attempt ${record.id} is of stage ${record.stage}: return mode takes only ${FROM} attempts`,
         );
     }
-    const tracker = deps.trackers[record.task.source];
+    const tracker = dependencies.trackers[record.task.source];
     const read = await tracker.readTask(record.task.id);
     if (!read.ok) {
         return refused(read.error);
@@ -133,13 +138,12 @@ async function check(attempt: AttemptId, deps: ReturnDeps): Promise<Checked> {
         return refused(unfit, task);
     }
     const receipt = receiptPath(dir);
-    if (!(await exists(receipt))) {
-        return refused(
-            `${FROM} attempt ${record.id} has no persistence receipt at ${receipt}; run persist mode first with --apply --persist ${record.id}, so the reason for the return is on the task before it moves`,
-            task,
-        );
-    }
-    return { ok: true, value: { tracker, record, dir, task, wait: deps.wait } };
+    return (await doesFileExist(receipt))
+        ? { ok: true, value: { tracker, record, dir, task, wait: dependencies.wait } }
+        : refused(
+              `${FROM} attempt ${record.id} has no persistence receipt at ${receipt}; run persist mode first with --apply --persist ${record.id}, so the reason for the return is on the task before it moves`,
+              task,
+          );
 }
 
 // The task carries proposal, grill-me or both, and no other stage label: a task that also carries a
@@ -158,10 +162,7 @@ function stageProblem({ source, id, labels }: ReturnTask): string | null {
 
 async function moveLabels(returning: Returning): Promise<TrackerResult<string[]>> {
     const added = await addGrillMe(returning);
-    if (!added.ok) {
-        return added;
-    }
-    return removeProposal(returning, added.value);
+    return added.ok ? removeProposal(returning, added.value) : added;
 }
 
 async function addGrillMe(returning: Returning): Promise<TrackerResult<string[]>> {
@@ -212,8 +213,8 @@ async function readBack(
         const read = await tracker.readTask(record.task.id);
         return read.ok ? { ok: true, value: read.value.labels } : read;
     };
-    const read = await readUntil(readLabels, (labels) => sameLabels(labels, expected), wait);
-    if (!read.ok || sameLabels(read.value, expected)) {
+    const read = await readUntil(readLabels, (labels) => areSameLabels(labels, expected), wait);
+    if (!read.ok || areSameLabels(read.value, expected)) {
         return read;
     }
     return {
@@ -222,10 +223,10 @@ async function readBack(
     };
 }
 
-function sameLabels(labels: readonly string[], expected: readonly string[]): boolean {
+function areSameLabels(labels: readonly string[], expected: readonly string[]): boolean {
     const found = new Set(labels);
     const wanted = new Set(expected);
-    return found.size === wanted.size && [...wanted].every((label) => found.has(label));
+    return found.size === wanted.size && wanted.isSubsetOf(found);
 }
 
 async function recordReturn(dir: string, at: Date): Promise<string | null> {
@@ -272,8 +273,7 @@ export function renderReturnText(report: ReturnReport): string {
 }
 
 function taskLine(task: ReturnTask | null): string {
-    if (task === null) {
-        return "task: unreadable";
-    }
-    return `task: ${task.source} ${task.id} → "${task.title}" → labels ${list(task.labels)}`;
+    return task === null
+        ? "task: unreadable"
+        : `task: ${task.source} ${task.id} → "${task.title}" → labels ${list(task.labels)}`;
 }

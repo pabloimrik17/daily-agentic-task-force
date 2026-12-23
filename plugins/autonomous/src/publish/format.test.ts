@@ -3,14 +3,14 @@ import { describe, expect, it } from "vitest";
 import {
     continuingReply,
     firstComment,
+    isSameTitle,
     normalisedTitle,
     reviewBody,
-    sameTitle,
     stateReply,
     titleOf,
 } from "./format.ts";
 import { parseMarkers, threadMarker } from "./markers.ts";
-import { outcomeOf, type Published, publicationOf } from "./outcome.ts";
+import { outcomeOf, publicationOf, type Published } from "./outcome.ts";
 import type { RecordEntry } from "./record.ts";
 import { ATTEMPT, doubt, finding } from "./test-fixtures.ts";
 
@@ -208,7 +208,7 @@ describe("titles for the exact-match backstop", () => {
 
     it("compares titles ignoring case and whitespace", () => {
         expect(normalisedTitle("  The Retry\tloop ")).toBe("theretryloop");
-        expect(sameTitle("The retry loop", "the  RETRY loop")).toBe(true);
-        expect(sameTitle("The retry loop", "The retry loops")).toBe(false);
+        expect(isSameTitle("The retry loop", "the  RETRY loop")).toBe(true);
+        expect(isSameTitle("The retry loop", "The retry loops")).toBe(false);
     });
 });

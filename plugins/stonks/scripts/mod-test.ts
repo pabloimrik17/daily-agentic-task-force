@@ -7,10 +7,9 @@
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
-const plugin = join(dirname(fileURLToPath(import.meta.url)), "..");
+const plugin = join(import.meta.dirname, "..");
 const root = mkdtempSync(join(tmpdir(), "stonks-mod-"));
 try {
     mkdirSync(join(root, ".claude-plugin"));

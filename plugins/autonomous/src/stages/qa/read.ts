@@ -2,7 +2,7 @@
 // on the draft. The check only reads: it never converts a pull request to a draft, and never marks
 // one ready.
 
-import { type Check, contextValue, requiredPullRequest } from "../openspec-stage.ts";
+import { contextValue, requiredPullRequest, type Check } from "../openspec-stage.ts";
 import type { StageContext } from "../stage.ts";
 
 export const QA_PULL_REQUEST_KEY = "qaPullRequest";

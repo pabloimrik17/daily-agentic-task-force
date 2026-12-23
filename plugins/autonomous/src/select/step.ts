@@ -13,7 +13,7 @@ import { plural } from "../label-triage/render.ts";
 import type { TrackerResult } from "../label-triage/trackers/tracker.ts";
 import { readStuck } from "../loop/files.ts";
 import { liveTaskLoops, type TaskLoops } from "../loop/task-loops.ts";
-import { type MergeCheck, mergeCheck } from "../merge/wait.ts";
+import { mergeCheck, type MergeCheck } from "../merge/wait.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult, StepTier } from "../runner.ts";
 import { listRepositories } from "../workspace/infer.ts";
@@ -28,11 +28,11 @@ import { readMachineScope } from "./machine-scope.ts";
 import {
     dropRemembered,
     judgePrerequisites,
-    type PrerequisiteEnv,
     rememberedTasks,
+    type PrerequisiteEnv,
 } from "./prerequisites.ts";
 import { byReason, renderSelect } from "./render.ts";
-import { type StageSplit, splitByStage } from "./stage.ts";
+import { splitByStage, type StageSplit } from "./stage.ts";
 import type {
     Candidate,
     Excluded,
@@ -43,7 +43,7 @@ import type {
     WorkReader,
     WorkTask,
 } from "./types.ts";
-import { type ReviewBotsCheck, reviewBotsCheck, type WrapUpCheck, wrapUpCheck } from "./wait.ts";
+import { reviewBotsCheck, wrapUpCheck, type ReviewBotsCheck, type WrapUpCheck } from "./wait.ts";
 
 const SELECT = "select";
 
@@ -161,7 +161,7 @@ function waitReasons(excluded: readonly Excluded[]): string[] {
 
 type Tasks = Extract<Awaited<ReturnType<typeof readTasks>>, { ok: true }>["value"];
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 // `loop.stuck` is read only in a loop iteration: it belongs to the running loop (design D6).
 async function readChecks(

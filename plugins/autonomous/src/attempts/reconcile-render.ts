@@ -1,5 +1,5 @@
 import type { StepResult } from "../runner.ts";
-import type { ReconciledAttempt, ReconcileData } from "./reconcile.ts";
+import type { ReconcileData, ReconciledAttempt } from "./reconcile.ts";
 
 // Spec "Attempt report".
 export function renderReconcile(result: StepResult<ReconcileData>): string {

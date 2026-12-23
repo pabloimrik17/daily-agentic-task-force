@@ -7,7 +7,7 @@ Defines the Workflow lint in CI, the check that fails a change when a CI workflo
 
 ### Requirement: The lint uses the pinned actionlint with the repository config
 
-The Workflow lint SHALL run actionlint at the version `mise.toml` pins, from the `aqua:rhysd/actionlint` backend, reading `.github/actionlint.yaml`. It SHALL NOT run pyflakes. Each finding SHALL name the file, line, column and rule.
+The Workflow lint SHALL run actionlint at the version `mise.toml` pins, from the `aqua:rhysd/actionlint` backend, reading `.github/actionlint.yml`. It SHALL NOT run pyflakes. Each finding SHALL name the file, line, column and rule.
 
 #### Scenario: Invalid expression
 
@@ -37,22 +37,22 @@ The `main` job of `ci.yml` SHALL run the Workflow lint over every workflow on ev
 
 ### Requirement: The Workflow lint config file always exists
 
-The repository SHALL keep `.github/actionlint.yaml`. Its header comment SHALL say that actionlint reads the file and that each entry in it is an Accepted finding recorded with its reason. The file SHALL hold nothing else.
+The repository SHALL keep `.github/actionlint.yml`. Its header comment SHALL say that actionlint reads the file and that each entry in it is an Accepted finding recorded with its reason. The file SHALL hold nothing else.
 
 #### Scenario: Developer opens the config file
 
-- **WHEN** a developer opens `.github/actionlint.yaml`
+- **WHEN** a developer opens `.github/actionlint.yml`
 - **THEN** it starts with that header comment
 - **AND** each `ignore` entry has a comment giving its reason
 
 ### Requirement: Workflow lint Accepted findings are recorded with a reason
 
-A Workflow lint finding SHALL stay in place only as an Accepted finding. A shellcheck finding is recorded on the line above the code in its `run:` script as `# shellcheck disable=SC<code> # <reason>`. Any other finding is recorded in `.github/actionlint.yaml` as an `ignore` entry for the paths it affects, matching only that finding's message, with a comment giving the reason. Neither the hook nor CI SHALL pass ignore flags on the command line.
+A Workflow lint finding SHALL stay in place only as an Accepted finding. A shellcheck finding is recorded on the line above the code in its `run:` script as `# shellcheck disable=SC<code> # <reason>`. Any other finding is recorded in `.github/actionlint.yml` as an `ignore` entry for the paths it affects, matching only that finding's message, with a comment giving the reason. Neither the hook nor CI SHALL pass ignore flags on the command line.
 
 #### Scenario: Self-repository syntax
 
 - **WHEN** a workflow step runs a same-repository action as `uses: $/.github/actions/osv-scan`, which actionlint 1.7.12 rejects as an action in invalid format because its ref is missing
-- **THEN** the Workflow lint passes on that line through the `.github/actionlint.yaml` entry
+- **THEN** the Workflow lint passes on that line through the `.github/actionlint.yml` entry
 - **AND** still reports any other finding in the same file
 
 #### Scenario: Accepted shellcheck finding

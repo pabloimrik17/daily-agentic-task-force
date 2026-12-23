@@ -12,8 +12,8 @@ import type { QuotaAccount, QuotaSource } from "../quota-gate/source.ts";
 import type { StepOutcome } from "../runner.ts";
 import { readMachineScope } from "../select/machine-scope.ts";
 import {
-    boolean,
     choice,
+    isFieldTrue,
     object,
     ParseError,
     rejectUnknownKeys,
@@ -96,8 +96,9 @@ export function parseHostStatus(text: string): HostStatusParse {
     try {
         const root = object(json, "$");
         const schema = string(root, "schema", "$");
-        if (schema !== HOST_STATUS_SCHEMA) return { kind: "other-schema", schema };
-        return { kind: "status", status: statusOf(root) };
+        return schema === HOST_STATUS_SCHEMA
+            ? { kind: "status", status: statusOf(root) }
+            : { kind: "other-schema", schema };
     } catch (error) {
         if (error instanceof ParseError) return { kind: "invalid", error: error.message };
         throw error;
@@ -120,7 +121,7 @@ function statusOf(root: Json): HostStatus {
 function checkOf(root: Json, name: string, value: string): Json {
     const path = `$.${name}`;
     const check = object(root[name], path);
-    rejectUnknownKeys(check, boolean(check, "ok", path) ? ["ok", value] : ["ok", "reason"], path);
+    rejectUnknownKeys(check, ["ok", isFieldTrue(check, "ok", path) ? value : "reason"], path);
     return check;
 }
 

@@ -1,15 +1,15 @@
-import { vi } from "vitest";
+import { vi, type Mock } from "vitest";
 import type { Exec } from "../exec.ts";
 import { workTask } from "../select/test-fixtures.ts";
 import { emptyContext } from "./shared.ts";
 import type { TrackerResult } from "../label-triage/trackers/tracker.ts";
 import type { TaskContext } from "./types.ts";
 
-export function execPrinting(output: unknown) {
+export function execPrinting(output: unknown): Mock<Exec> {
     return vi.fn<Exec>().mockResolvedValue({ ok: true, stdout: JSON.stringify(output) });
 }
 
-export function execFailing(error: string) {
+export function execFailing(error: string): Mock<Exec> {
     return vi.fn<Exec>().mockResolvedValue({ ok: false, error });
 }
 

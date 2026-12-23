@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type CapacityData, capacityStep } from "./step.ts";
+import { capacityStep, type CapacityData } from "./step.ts";
 import { attempt, capacityContext } from "./test-fixtures.ts";
 
 async function render(options: Parameters<typeof capacityContext>[0]) {

@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -10,10 +9,7 @@ const HEADER = ["Ticker", "Sector", "Estado", "Cantidad", "$/u"];
 
 const fixture = (name: string): unknown[][] =>
     JSON.parse(
-        readFileSync(
-            join(dirname(fileURLToPath(import.meta.url)), "fixtures", "sheet", name),
-            "utf8",
-        ),
+        readFileSync(join(import.meta.dirname, "fixtures", "sheet", name), "utf8"),
     ) as unknown[][];
 
 const failure = (values: unknown[][]): string => {

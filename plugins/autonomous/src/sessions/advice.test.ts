@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { ADVISED_STAGES, type AdviceConfig, shippedAdvice } from "../config.ts";
-import { type Exec, type ExecResult, execCommand } from "../exec.ts";
+import { ADVISED_STAGES, shippedAdvice, type AdviceConfig } from "../config.ts";
+import { execCommand, type Exec, type ExecResult } from "../exec.ts";
 import { workTask } from "../select/test-fixtures.ts";
 import {
     ADVICE_EFFORTS,
     ADVICE_MODELS,
     ADVICE_TIMEOUT_MS,
     adviceInputsOf,
-    type AdviceInputs,
     adviseSession,
     buildAdvicePrompt,
     isAdvisedStage,
+    type AdviceInputs,
 } from "./advice.ts";
 
 const TASK = workTask("linear", "DOT-121", ["personal", "implement"], {
@@ -25,7 +25,7 @@ function fakeExec(
     handler: () => ExecResult,
 ): Exec & { calls: { args: string[]; input: string | undefined }[] } {
     const calls: { args: string[]; input: string | undefined }[] = [];
-    const exec = (args: string[], input?: string) => {
+    const exec = async (args: string[], input?: string) => {
         calls.push({ args, input });
         return Promise.resolve(handler());
     };
@@ -44,7 +44,7 @@ function answering(output: unknown) {
     }));
 }
 
-function advise(
+async function advise(
     exec: Exec,
     stage: (typeof ADVISED_STAGES)[number] = "verify",
     inputs: AdviceInputs = NO_INPUTS,
@@ -202,7 +202,7 @@ describe("adviseSession", () => {
     });
 
     it("Timeout: a call that hangs past its bound gives fallback naming the timeout", async () => {
-        const hanging: Exec = () => execCommand("sleep", 100)(["5"]);
+        const hanging: Exec = async () => execCommand("sleep", 100)(["5"]);
 
         const { advice } = await advise(hanging, "implement");
 
@@ -222,13 +222,13 @@ describe("adviseSession", () => {
     it("Reason: strips control characters from the judge's reason", async () => {
         const exec = answering({
             ...ANSWER,
-            reason: "\u001b[31mRed\u001b[0m alert\u0007 \u009b2J done.",
+            reason: "\u{1B}[31mRed\u{1B}[0m alert\u{7} \u{9B}2J done.",
         });
 
         const { advice } = await advise(exec, "verify");
 
         // eslint-disable-next-line no-control-regex
-        expect(advice.reason).not.toMatch(/[\u0000-\u001f\u007f-\u009f]/);
+        expect(advice.reason).not.toMatch(/[\u0000-\u001F\u007F-\u009F]/);
     });
 
     it("Reason: a cut never splits a character", async () => {

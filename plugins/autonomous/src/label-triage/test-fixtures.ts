@@ -1,10 +1,10 @@
 import { parseArgs, type RunArgs } from "../args.ts";
 import {
-    type AutonomousConfig,
     CONFIG_SCHEMA,
-    type ConfigLoad,
     shippedAdvice,
     shippedReview,
+    type AutonomousConfig,
+    type ConfigLoad,
     type Source,
 } from "../config.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
@@ -14,8 +14,8 @@ import type {
     Tracker,
     TrackerLabel,
     TrackerResult,
-    TrackerTask,
     Trackers,
+    TrackerTask,
 } from "./trackers/tracker.ts";
 
 export function config(): AutonomousConfig {
@@ -69,21 +69,21 @@ export const inertDocumentMethods: Pick<
     Tracker,
     "updateDescription" | "addComment" | "readComments" | "closeTask" | "cancelTask"
 > = {
-    closeTask: () => Promise.resolve({ ok: true, value: undefined }),
-    cancelTask: () => Promise.resolve({ ok: true, value: undefined }),
-    updateDescription: () => Promise.resolve({ ok: true, value: undefined }),
-    addComment: () => Promise.resolve({ ok: true, value: undefined }),
-    readComments: () => Promise.resolve({ ok: true, value: [] }),
+    closeTask: async () => Promise.resolve({ ok: true, value: undefined }),
+    cancelTask: async () => Promise.resolve({ ok: true, value: undefined }),
+    updateDescription: async () => Promise.resolve({ ok: true, value: undefined }),
+    addComment: async () => Promise.resolve({ ok: true, value: undefined }),
+    readComments: async () => Promise.resolve({ ok: true, value: [] }),
 };
 
 export const inertStateMethods: Pick<
     Tracker,
     "listStateScopes" | "readStates" | "writeState" | "readGitAutomation"
 > = {
-    listStateScopes: () => Promise.resolve({ ok: true, value: [] }),
-    readStates: () => Promise.resolve({ ok: true, value: [] }),
-    writeState: () => Promise.resolve({ ok: true, value: undefined }),
-    readGitAutomation: () => Promise.resolve({ ok: true, value: [] }),
+    listStateScopes: async () => Promise.resolve({ ok: true, value: [] }),
+    readStates: async () => Promise.resolve({ ok: true, value: [] }),
+    writeState: async () => Promise.resolve({ ok: true, value: undefined }),
+    readGitAutomation: async () => Promise.resolve({ ok: true, value: [] }),
 };
 
 interface FakeOptions {
@@ -113,7 +113,7 @@ function fakeTracker(
         source,
         labelScopes: [],
         createsLabels: options.createsLabels ?? false,
-        listTasks: () => {
+        listTasks: async () => {
             calls.push(`${source}:listTasks`);
             return Promise.resolve(
                 typeof tasks === "string"
@@ -121,7 +121,7 @@ function fakeTracker(
                     : { ok: true, value: tasks },
             );
         },
-        readTask: (id) => {
+        readTask: async (id) => {
             calls.push(`${source}:readTask:${id}`);
             const listed = find(id);
             const error = options.readErrors?.[id];
@@ -134,7 +134,7 @@ function fakeTracker(
                 value: { ...listed, description, labels: labels.get(id) ?? [] },
             });
         },
-        addLabel: (id, label) => {
+        addLabel: async (id, label) => {
             calls.push(`${source}:addLabel:${id}:${label}`);
             const error = options.addLabelErrors?.[label] ?? options.addLabelError;
             if (error !== undefined) {
@@ -144,7 +144,7 @@ function fakeTracker(
             labels.set(id, [...kept, label]);
             return Promise.resolve({ ok: true, value: undefined });
         },
-        removeLabel: (id, label) => {
+        removeLabel: async (id, label) => {
             calls.push(`${source}:removeLabel:${id}:${label}`);
             labels.set(
                 id,
@@ -152,7 +152,7 @@ function fakeTracker(
             );
             return Promise.resolve({ ok: true, value: undefined });
         },
-        listLabels: () => {
+        listLabels: async () => {
             calls.push(`${source}:listLabels`);
             const listed = options.labels ?? [];
             return Promise.resolve(
@@ -161,12 +161,13 @@ function fakeTracker(
                     : { ok: true, value: listed },
             );
         },
-        createLabel: (): Promise<TrackerResult<void>> =>
+        createLabel: async (): Promise<TrackerResult<void>> =>
             Promise.reject(new Error("the triage never creates labels")),
-        recolourLabel: () => Promise.resolve({ ok: false, error: "Beads has no label colours" }),
+        recolourLabel: async () =>
+            Promise.resolve({ ok: false, error: "Beads has no label colours" }),
         ...inertDocumentMethods,
         ...inertStateMethods,
-        writeState: (id, state) => {
+        writeState: async (id, state) => {
             calls.push(`${source}:writeState:${id}:${state}`);
             return Promise.resolve({ ok: true, value: undefined });
         },
@@ -187,7 +188,7 @@ export function fakeJudgement(
     answer: (request: JudgementRequest) => Awaited<ReturnType<JudgementExec>>,
 ): JudgementExec & { requests: JudgementRequest[] } {
     const requests: JudgementRequest[] = [];
-    const exec = (request: JudgementRequest) => {
+    const exec = async (request: JudgementRequest) => {
         requests.push(request);
         return Promise.resolve(answer(request));
     };
@@ -227,31 +228,33 @@ export function triageContext(options: {
         config: load,
         results: [],
         io: {
-            quota: { read: () => Promise.reject(new Error("the triage never reads the quota")) },
-            login: () => Promise.reject(new Error("the triage never reads the login")),
+            quota: {
+                read: async () => Promise.reject(new Error("the triage never reads the quota")),
+            },
+            login: async () => Promise.reject(new Error("the triage never reads the login")),
             trackers: () => options.trackers,
             judgement: options.judgement ?? noJudgement(),
-            chezmoi: () => Promise.reject(new Error("the triage never reads chezmoi")),
+            chezmoi: async () => Promise.reject(new Error("the triage never reads chezmoi")),
             work: () => {
                 throw new Error("the triage never reads work");
             },
-            selection: () => Promise.reject(new Error("the triage never selects")),
+            selection: async () => Promise.reject(new Error("the triage never selects")),
             sessions: () => {
                 throw new Error("the triage never opens sessions");
             },
             workspace: () => {
                 throw new Error("the triage never prepares workspaces");
             },
-            naming: () => Promise.reject(new Error("the triage never names sessions")),
-            advice: () => Promise.reject(new Error("the triage never advises sessions")),
+            naming: async () => Promise.reject(new Error("the triage never names sessions")),
+            advice: async () => Promise.reject(new Error("the triage never advises sessions")),
             context: () => {
                 throw new Error("the triage never reads context");
             },
             pullRequests: () => {
                 throw new Error("the triage never opens pull requests");
             },
-            openspec: () => Promise.reject(new Error("the triage never runs openspec")),
-            git: () => Promise.reject(new Error("the triage never runs git")),
+            openspec: async () => Promise.reject(new Error("the triage never runs openspec")),
+            git: async () => Promise.reject(new Error("the triage never runs git")),
             state: "/unused/state",
             home: "/unused/home",
         },

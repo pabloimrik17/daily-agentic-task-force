@@ -1,10 +1,10 @@
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { startAttempt } from "../persist/test-fixtures.ts";
 import { runQaComment } from "./mode.ts";
@@ -29,21 +29,21 @@ afterAll(() => {
 });
 
 async function setup(qa: QaRecord, files: Record<string, number>) {
-    const state = tempState();
+    const state = temporaryState();
     STATES.push(state);
     const { id, dir } = await startAttempt(state, { stage: "qa" });
     writeQaFiles(dir, qa, files);
     const log: string[] = [];
     const port = fakeQaPort(log, {});
-    const deps = {
+    const dependencies = {
         config: config(),
         state,
         pullRequests: () => port,
         git: pushedGit([]),
         home: "/Users/someone",
-        wait: () => Promise.resolve(),
+        wait: async () => Promise.resolve(),
     };
-    const run = () => runQaComment(id, deps, STARTED);
+    const run = async () => runQaComment(id, dependencies, STARTED);
     return { id, dir, state, run, log };
 }
 

@@ -7,14 +7,14 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { RunArgs } from "../args.ts";
 import type { AutonomousConfig } from "../config.ts";
-import { type DecidedGroup, MEANINGS } from "../label-contract/contract.ts";
+import { MEANINGS, type DecidedGroup } from "../label-contract/contract.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
 import type { JudgementAnswer, JudgementRequest } from "./judgement.ts";
 import { labelTriageStep } from "./step.ts";
-import { type FakeSyncOptions, fakeBeadsSync } from "./sync-fixtures.ts";
-import { config, triageContext, fakeJudgement, task, trackers } from "./test-fixtures.ts";
+import { fakeBeadsSync, type FakeSyncOptions } from "./sync-fixtures.ts";
+import { config, fakeJudgement, task, trackers, triageContext } from "./test-fixtures.ts";
 import type { Trackers } from "./trackers/tracker.ts";
-import { readUnpushed, setUnpushed } from "./unpushed.ts";
+import { hasUnpushed, setUnpushed } from "./unpushed.ts";
 
 const EMPTY = {
     sources: [],
@@ -903,7 +903,7 @@ describe("label triage: the stage follows the autonomy", () => {
 
 // Spec label-contract, "Triage and selection ignore whether a task is a bug".
 describe("label triage: the bug label", () => {
-    const run = (labels: string[], judgement: ReturnType<typeof fakeJudgement>) =>
+    const run = async (labels: string[], judgement: ReturnType<typeof fakeJudgement>) =>
         labelTriageStep.run(
             triageContext({
                 trackers: trackers([], { linear: [task("linear", "DOT-1", labels)] }),
@@ -1612,12 +1612,12 @@ describe("label triage: the state follows a stage it writes", () => {
             ...given,
             linear: {
                 ...given.linear,
-                readStates: () =>
+                readStates: async () =>
                     Promise.resolve({
                         ok: true,
                         value: [{ name: "Todo", finished: false, phase: "unstarted" }],
                     }),
-                writeState: (id: string, state: string) => {
+                writeState: async (id: string, state: string) => {
                     calls.push(`linear:writeState:${id}:${state}`);
                     return Promise.resolve(
                         writeError === undefined
@@ -1629,7 +1629,12 @@ describe("label triage: the state follows a stage it writes", () => {
         };
     }
 
-    const run = (calls: string[], apply: boolean, writeError?: string, addLabelError?: string) =>
+    const run = async (
+        calls: string[],
+        shouldApply: boolean,
+        writeError?: string,
+        addLabelError?: string,
+    ) =>
         labelTriageStep.run(
             triageContext({
                 config: mappingMon(),
@@ -1642,7 +1647,7 @@ describe("label triage: the state follows a stage it writes", () => {
                     calls,
                     writeError,
                 ),
-                args: { apply },
+                args: { apply: shouldApply },
             }),
         );
 
@@ -1715,7 +1720,7 @@ describe("label triage: the pull of a run that hands off questions", () => {
     ) {
         const calls: string[] = [];
         const context = triageContext({
-            ...(options.cfg === undefined ? {} : { config: options.cfg }),
+            ...(options.cfg !== undefined && { config: options.cfg }),
             trackers: trackers(calls, options.listings ?? markedBoth),
             args,
         });
@@ -1724,7 +1729,7 @@ describe("label triage: the pull of a run that hands off questions", () => {
             io: {
                 ...context.io,
                 state,
-                ...(sync === null ? {} : { beadsSync: () => fakeBeadsSync(calls, sync) }),
+                ...(sync !== null && { beadsSync: () => fakeBeadsSync(calls, sync) }),
             },
         });
         return { result, calls };
@@ -1742,7 +1747,7 @@ describe("label triage: the pull of a run that hands off questions", () => {
             "label-triage:beads:bd-1:autonomy",
             "label-triage:github:owner/repo#1:scope",
         ]);
-        expect(await readUnpushed(state)).toBe(false);
+        expect(await hasUnpushed(state)).toBe(false);
     });
 
     it("Pull fails in a run: the handoff carries only the GitHub question, the reasons say why and Beads is still triaged", async () => {
@@ -1756,7 +1761,7 @@ describe("label triage: the pull of a run that hands off questions", () => {
         expect(calls).toContain("beads:listTasks");
         expect(result.data.records.some((record) => record.source === "beads")).toBe(true);
         expect(result.data.sources.map((s) => s.source)).toContain("beads");
-        expect(await readUnpushed(state)).toBe(false);
+        expect(await hasUnpushed(state)).toBe(false);
     });
 
     it("an unresolved conflict drops the Beads questions with its own reason", async () => {
@@ -1814,29 +1819,29 @@ describe("label triage: the pull of a run that hands off questions", () => {
         const { result, calls } = await runWith({ apply: true, noHandoff: true }, {});
         expect(syncCalls(calls)).toEqual([]);
         expect(questionIds(result)).toHaveLength(2);
-        expect(await readUnpushed(state)).toBe(true);
+        expect(await hasUnpushed(state)).toBe(true);
     });
 
     it("Without --apply: no sync call is made and the record is kept", async () => {
         const { result, calls } = await runWith({ apply: false }, {});
         expect(syncCalls(calls)).toEqual([]);
         expect(questionIds(result)).toHaveLength(2);
-        expect(await readUnpushed(state)).toBe(true);
+        expect(await hasUnpushed(state)).toBe(true);
     });
 
     it("Beads not enabled: no sync call, and the record is cleared", async () => {
-        const cfg = config();
-        cfg.sources.beads = { ...cfg.sources.beads, enabled: false };
-        const { calls } = await runWith({ apply: true }, {}, { cfg });
+        const config_ = config();
+        config_.sources.beads = { ...config_.sources.beads, enabled: false };
+        const { calls } = await runWith({ apply: true }, {}, { cfg: config_ });
         expect(syncCalls(calls)).toEqual([]);
-        expect(await readUnpushed(state)).toBe(false);
+        expect(await hasUnpushed(state)).toBe(false);
     });
 
     it("without a sync dependency the step reads Beads as before and clears the record", async () => {
         const { result, calls } = await runWith({ apply: true }, null);
         expect(syncCalls(calls)).toEqual([]);
         expect(questionIds(result)).toHaveLength(2);
-        expect(await readUnpushed(state)).toBe(false);
+        expect(await hasUnpushed(state)).toBe(false);
     });
 
     it("a record that cannot be removed does not stop the questions of the other sources", async () => {

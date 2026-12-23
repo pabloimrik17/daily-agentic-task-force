@@ -1,6 +1,5 @@
 import { mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -14,7 +13,7 @@ import {
     resultPath,
     stageSummaryPath,
 } from "../../attempts/state.ts";
-import { tempState } from "../../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../../attempts/test-fixtures.ts";
 import { emptyContext } from "../../context/shared.ts";
 import type { TaskContext } from "../../context/types.ts";
 import { task } from "../../label-triage/test-fixtures.ts";
@@ -26,12 +25,12 @@ import { stripFrontmatter } from "../skills.ts";
 import type { StageEnv, StagePrerequisites, StagePromptInput } from "../stage.ts";
 import {
     changeFiles,
-    inOrder,
     installHandoff,
+    isInOrder,
     loggingReaders,
-    promptSection as section,
     provideWorkflow,
     repositoryAdding,
+    promptSection as section,
     selectedLaunch,
     temporaryDirectories,
     type WorkflowForm,
@@ -47,12 +46,12 @@ vi.mock("../plugin-skill.ts", async (importOriginal) => {
     const actual = await importOriginal<typeof import("../plugin-skill.ts")>();
     return {
         ...actual,
-        loadPluginSkill: (name: string) => actual.loadPluginSkill(name, skillRoot.value),
+        loadPluginSkill: async (name: string) => actual.loadPluginSkill(name, skillRoot.value),
     };
 });
 
 const SOURCE_SKILL = join(
-    dirname(fileURLToPath(import.meta.url)),
+    import.meta.dirname,
     "..",
     "..",
     "..",
@@ -88,11 +87,11 @@ const TASK = workTask("linear", "DOT-121", ["personal", "AFK", "verify"], {
     description: "Read the blockers GitHub reports.",
 });
 
-const dirs = temporaryDirectories("verify");
+const directories = temporaryDirectories("verify");
 
 afterEach(async () => {
     skillRoot.value = undefined;
-    await dirs.removeAll();
+    await directories.removeAll();
 });
 
 type Forms = Partial<Record<"verify" | "update", WorkflowForm>>;
@@ -103,20 +102,23 @@ function provide(repository: string, forms: Forms): void {
     }
 }
 
-function repository(directory = dirs.make("repo"), files = changeFiles(CHANGE)): string {
-    return repositoryAdding({ directory, origin: dirs.make("origin"), branch: BRANCH }, files);
+function repository(directory = directories.make("repo"), files = changeFiles(CHANGE)): string {
+    return repositoryAdding(
+        { directory, origin: directories.make("origin"), branch: BRANCH },
+        files,
+    );
 }
 
 function stageEnv(
-    repo: string,
+    repository_: string,
     read: StageEnv["readers"],
     overrides: Partial<StageEnv> = {},
 ): StageEnv {
     return {
         tool: "claude",
-        home: installHandoff(dirs.make("home"), HANDOFF_BODY),
+        home: installHandoff(directories.make("home"), HANDOFF_BODY),
         task: TASK,
-        repository: repo,
+        repository: repository_,
         branch: BRANCH,
         readers: read,
         ...overrides,
@@ -131,15 +133,15 @@ interface Setup {
 
 // The prerequisites of a task in a prepared repository, with the calls they made.
 async function prerequisites(setup: Setup = {}) {
-    const repo = repository();
-    provide(repo, setup.forms ?? { verify: "skill", update: "skill" });
+    const repository_ = repository();
+    provide(repository_, setup.forms ?? { verify: "skill", update: "skill" });
     const calls: string[] = [];
     const read = loggingReaders(
         calls,
         setup.pullRequest === undefined ? PULL_REQUEST : setup.pullRequest,
     );
-    const ready = await verifyStage.prerequisites(stageEnv(repo, read, setup.env));
-    return { ready, calls, repository: repo };
+    const ready = await verifyStage.prerequisites(stageEnv(repository_, read, setup.env));
+    return { ready, calls, repository: repository_ };
 }
 
 const reasonOf = (ready: StagePrerequisites) => (ready.ok ? "" : ready.reason);
@@ -220,12 +222,12 @@ describe("The verification stage", () => {
     });
 
     it("Selected verify unit: launches the attempt with opus at high effort", async () => {
-        const root = dirs.make("root");
-        const repo = join(root, "dotfiles");
-        mkdirSync(repo);
-        repository(repo);
-        provide(repo, { verify: "skill", update: "skill" });
-        const state = dirs.track(tempState());
+        const root = directories.make("root");
+        const repository_ = join(root, "dotfiles");
+        mkdirSync(repository_);
+        repository(repository_);
+        provide(repository_, { verify: "skill", update: "skill" });
+        const state = directories.track(temporaryState());
         const calls: string[] = [];
         const specs: SessionSpec[] = [];
         const ctx = selectedLaunch({
@@ -235,8 +237,8 @@ describe("The verification stage", () => {
             autonomy: "AFK",
             root,
             state,
-            home: installHandoff(dirs.make("home"), HANDOFF_BODY),
-            worktree: dirs.make("worktree"),
+            home: installHandoff(directories.make("home"), HANDOFF_BODY),
+            worktree: directories.make("worktree"),
             readers: loggingReaders(calls, PULL_REQUEST),
             specs,
         });
@@ -307,11 +309,11 @@ describe("Verification prerequisites", () => {
 
 describe("The OpenSpec workflows the verification needs", () => {
     it("Repository on OpenSpec 2: finds both workflows as skills, and the prompt names the skills", async () => {
-        const { ready, repository: repo } = await prerequisites({
+        const { ready, repository: repository_ } = await prerequisites({
             forms: { verify: "linked skill", update: "linked skill" },
         });
 
-        expect(readdirSync(join(repo, ".claude"))).toEqual(["skills"]);
+        expect(readdirSync(join(repository_, ".claude"))).toEqual(["skills"]);
         const context = contextOf(ready);
         expect(
             [context[VERIFY_WORKFLOW_KEY], context[UPDATE_WORKFLOW_KEY]],
@@ -326,12 +328,12 @@ describe("The OpenSpec workflows the verification needs", () => {
 
     it("names the command /opsx:verify when the repository has only the command, and prefers the skill when it has both", async () => {
         const command = await prerequisites({ forms: { verify: "command", update: "skill" } });
-        const repo = repository();
-        provide(repo, { verify: "command", update: "command" });
-        provide(repo, { verify: "skill", update: "skill" });
+        const repository_ = repository();
+        provide(repository_, { verify: "command", update: "command" });
+        provide(repository_, { verify: "skill", update: "skill" });
 
         const both = await verifyStage.prerequisites(
-            stageEnv(repo, loggingReaders([], PULL_REQUEST)),
+            stageEnv(repository_, loggingReaders([], PULL_REQUEST)),
         );
 
         expect(contextOf(command.ready)[VERIFY_WORKFLOW_KEY], reasonOf(command.ready)).toBe(
@@ -341,20 +343,20 @@ describe("The OpenSpec workflows the verification needs", () => {
     });
 
     it("Verify workflow missing: fails naming both forms and telling the human to update OpenSpec, and creates no file", async () => {
-        const repo = repository();
-        provide(repo, { update: "skill" });
-        const before = readdirSync(repo, { recursive: true });
+        const repository_ = repository();
+        provide(repository_, { update: "skill" });
+        const before = readdirSync(repository_, { recursive: true });
         const calls: string[] = [];
 
         const ready = await verifyStage.prerequisites(
-            stageEnv(repo, loggingReaders(calls, PULL_REQUEST)),
+            stageEnv(repository_, loggingReaders(calls, PULL_REQUEST)),
         );
 
         expect(ready).toEqual({
             ok: false,
-            reason: `the repository ${repo} provides neither the skill openspec-verify-change (${join(repo, ".claude", "skills", "openspec-verify-change", "SKILL.md")}) nor the command /opsx:verify (${join(repo, ".claude", "commands", "opsx", "verify.md")}): update OpenSpec in that repository`,
+            reason: `the repository ${repository_} provides neither the skill openspec-verify-change (${join(repository_, ".claude", "skills", "openspec-verify-change", "SKILL.md")}) nor the command /opsx:verify (${join(repository_, ".claude", "commands", "opsx", "verify.md")}): update OpenSpec in that repository`,
         });
-        expect(readdirSync(repo, { recursive: true })).toEqual(before);
+        expect(readdirSync(repository_, { recursive: true })).toEqual(before);
         expect(calls).toEqual([]);
     });
 });
@@ -375,7 +377,7 @@ describe("The adversarial review is the running plugin's", () => {
     });
 
     it("Skill file missing: fails naming that path", async () => {
-        skillRoot.value = dirs.make("plugin");
+        skillRoot.value = directories.make("plugin");
 
         const { ready } = await prerequisites();
 
@@ -397,7 +399,7 @@ describe("The verification prompt", () => {
         expect(text).toContain(HANDOFF_BODY);
         expect(section(text, "The adversarial review")).toContain(REVIEW_BODY);
         expect(
-            inOrder(text, [
+            isInOrder(text, [
                 "## Instructions",
                 "### 1. Context",
                 "### 2. Verification",
@@ -486,7 +488,7 @@ describe("The verification corrects through one adversarial review", () => {
         const findings = join(DIR, "findings.md");
 
         expect(
-            inOrder(review(), [
+            isInOrder(review(), [
                 "- Subject: the implementation on this workspace's branch.",
                 `- References: the change's proposal, its artifacts under \`openspec/changes/${CHANGE}/\`, and the task's definition, its description above.`,
                 `- The report's procedure: \`${VERIFY_SKILL}\` on the change \`${CHANGE}\`, with all its checks.`,
@@ -551,7 +553,7 @@ describe("The verification's boundary", () => {
                 `5. Once the fixes are committed and pushed, run every check the repository defines: its tests, linters and type checks, and whatever its contributor instructions or scripts name. Fix what fails, commit and push the fix, and run them again until they all pass. If a check cannot be made to pass, ${failure}.`,
             );
             expect(
-                inOrder(section(text, "Closing"), [
+                isInOrder(section(text, "Closing"), [
                     "1. Confirm that every check the repository defines passes",
                     "--transition linear:DOT-121",
                 ]),
@@ -609,7 +611,7 @@ describe("A new attempt resumes the verification", () => {
         expect(verification).toContain(
             "Treat uncommitted changes as an unfinished fix: keep them in the working tree, and commit them only once a fix check of this round accepts them as the fix of a surviving finding. Never discard them: no `git checkout --`, `git restore`, `git reset --hard`, `git clean` or stash.",
         );
-        expect(inOrder(verification, ["1. Before the report", "2. Run one round"])).toBe(true);
+        expect(isInOrder(verification, ["1. Before the report", "2. Run one round"])).toBe(true);
     });
 
     it.each([
@@ -706,7 +708,7 @@ describe("The verification prompt follows the autonomy", () => {
         expect(closing).toContain(
             "2. Review the outcome with the human: show them each finding by outcome, with its reason, the proposed follow-up tasks and the pull request's URL.",
         );
-        expect(inOrder(closing, ["2. Review the outcome", "--transition linear:DOT-121"])).toBe(
+        expect(isInOrder(closing, ["2. Review the outcome", "--transition linear:DOT-121"])).toBe(
             true,
         );
         expect(closing).toContain(
@@ -724,7 +726,7 @@ describe("The verification closing order", () => {
             const text = prompt({ autonomy });
 
             expect(
-                inOrder(section(text, "Closing"), [
+                isInOrder(section(text, "Closing"), [
                     "1. Confirm that every check the repository defines passes, that nothing is left uncommitted, and that every commit is pushed.",
                     `Write the stage summary to \`${stageSummaryPath(DIR)}\``,
                     "`/autonomous:run --apply --persist linear:DOT-121:verify:1`",
@@ -743,14 +745,14 @@ describe("The verification closing order", () => {
         const rule =
             'When the human answers "Later", or the answer is not applied, stop here: publish no logbook entry, do not write the result marker, and leave this session open';
 
-        expect(inOrder(closing, [rule, "--log linear:DOT-121:verify:1"])).toBe(true);
+        expect(isInOrder(closing, [rule, "--log linear:DOT-121:verify:1"])).toBe(true);
     });
 
     it("Summary written after the review: the HITL prompt writes stage-summary.md only once the review is over", () => {
         const closing = section(prompt({ autonomy: "HITL" }), "Closing");
 
         expect(
-            inOrder(closing, [
+            isInOrder(closing, [
                 "2. Review the outcome with the human",
                 `3. Write the stage summary to \`${stageSummaryPath(DIR)}\` (see the stage summary section) only now, once every step above is done: never before, not even while you wait for the human.`,
                 "`/autonomous:run --apply --persist linear:DOT-121:verify:1`",
@@ -762,7 +764,7 @@ describe("The verification closing order", () => {
         const closing = section(prompt({ autonomy: "AFK" }), "Closing");
 
         expect(
-            inOrder(closing, [
+            isInOrder(closing, [
                 "If it exits non-zero, the transition was not applied: fix what its reason names, then run it once more.",
                 "the labels it lists show `code-review` and no `verify`",
                 `or the second run is refused too, the task is blocked: the stage summary is already posted, so do not post it again, and write a logbook entry to \`${logbookEntryPath(DIR)}\` that says the attempt is blocked and why, quoting the transition's reason, then run \`/autonomous:run --apply --log linear:DOT-121:verify:1\`. Write no result marker and stop: the task stays in \`verify\``,
@@ -774,7 +776,7 @@ describe("The verification closing order", () => {
         const closing = section(prompt(), "Closing");
 
         expect(
-            inOrder(closing, [
+            isInOrder(closing, [
                 "`### What I did`",
                 "`### Decisions`",
                 "`### Assumptions`",
@@ -814,7 +816,7 @@ describe("A blocked AFK verification ends without a transition", () => {
             "(a fix rejected by two fix checks, a check that cannot be made to pass, or a fix that needs a human)",
         );
         expect(
-            inOrder(blocked, [
+            isInOrder(blocked, [
                 "1. Commit and push the fixes their fix checks accepted",
                 "name its finding and its rejections in the stage summary",
                 `2. Write the stage summary to \`${stageSummaryPath(DIR)}\`: what blocks the verification`,
@@ -857,8 +859,8 @@ describe("Public repositories in the verification", () => {
 });
 
 describe("Verification completion", () => {
-    const tracked = (labels: string[], closed = false) =>
-        task("linear", "DOT-121", labels, { closed });
+    const tracked = (labels: string[], isClosed = false) =>
+        task("linear", "DOT-121", labels, { closed: isClosed });
 
     it("Transitioned: holds when the task carries personal, AFK and code-review", () => {
         expect(verifyStage.completed(tracked(["personal", "AFK", "code-review"]))).toBe(true);

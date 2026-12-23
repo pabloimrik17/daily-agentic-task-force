@@ -12,7 +12,7 @@ const CONFIG: LinearConfig = { enabled: true };
 
 function fakeExec(handler: (args: string[]) => ExecResult): Exec & { calls: string[][] } {
     const calls: string[][] = [];
-    const exec = (args: string[]) => {
+    const exec = async (args: string[]) => {
         calls.push(args);
         return Promise.resolve(handler(args));
     };

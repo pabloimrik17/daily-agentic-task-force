@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 import type { Exec, ExecResult } from "../exec.ts";
 import type { Result } from "../result.ts";
-import { array, type Json, object, ParseError, string } from "../validate.ts";
+import { array, object, ParseError, string, type Json } from "../validate.ts";
 import { errorText } from "./copy.ts";
 import type { CopyVersion } from "./types.ts";
 
@@ -22,7 +22,7 @@ export interface UserInstall {
 // host contract.
 export type ReadFile = (file: string) => Promise<string>;
 
-const readLocalFile: ReadFile = (file) => readFile(file, "utf8");
+const readLocalFile: ReadFile = async (file) => readFile(file, "utf8");
 
 export interface Versions {
     installed: CopyVersion;
@@ -31,7 +31,7 @@ export interface Versions {
 
 // Notice and outcome lines are one plain line, whatever a CLI printed.
 export function oneLine(text: string): string {
-    return text.replace(/[\s\p{Cc}]+/gu, " ").trim();
+    return text.replaceAll(/[\s\p{Cc}]+/gu, " ").trim();
 }
 
 function fail(step: string, detail: string): { ok: false; error: string } {
@@ -83,10 +83,9 @@ export async function readUserInstalls(
     wanted?: string,
 ): Promise<Result<UserInstall[]>> {
     const listed = await claude(["plugin", "list", "--json"]);
-    if (!listed.ok) {
-        return fail("plugin list", listed.error);
-    }
-    return parse("plugin list", () => parseUserInstalls(listed.stdout, wanted));
+    return listed.ok
+        ? parse("plugin list", () => parseUserInstalls(listed.stdout, wanted))
+        : fail("plugin list", listed.error);
 }
 
 function lastLine(stdout: string): string | null {
@@ -167,9 +166,9 @@ export async function updatePlugin(claude: Exec, id: string): Promise<Result<nul
 async function updateInTime(
     claude: Exec,
     id: string,
-    timeToInstall: () => boolean,
+    hasTimeToInstall: () => boolean,
 ): Promise<Result<null>> {
-    return timeToInstall()
+    return hasTimeToInstall()
         ? updatePlugin(claude, id)
         : fail("plugin update", "not run: too little time left before the check's deadline");
 }
@@ -180,10 +179,9 @@ async function readInstalled(claude: Exec, id: string): Promise<Result<CopyVersi
         return listed;
     }
     const [install] = listed.value;
-    if (install === undefined) {
-        return fail("plugin list", "no user-scope install after the update");
-    }
-    return { ok: true, value: { version: install.version, directory: install.installPath } };
+    return install === undefined
+        ? fail("plugin list", "no user-scope install after the update")
+        : { ok: true, value: { version: install.version, directory: install.installPath } };
 }
 
 function installLocation(stdout: string, marketplace: string): string {
@@ -193,10 +191,11 @@ function installLocation(stdout: string, marketplace: string): string {
     const index = entries.findIndex(
         (entry, at) => string(entry, "name", `$[${at}]`) === marketplace,
     );
-    if (index < 0) {
+    const marketplaceEntry = entries[index];
+    if (marketplaceEntry === undefined) {
         throw new ParseError(`no marketplace named ${marketplace}`);
     }
-    return string(entries[index] as Json, "installLocation", `$[${index}]`);
+    return string(marketplaceEntry, "installLocation", `$[${index}]`);
 }
 
 async function readManifestVersion(
@@ -211,12 +210,13 @@ async function readManifestVersion(
             object(value, `$.plugins[${index}]`),
         );
         const index = plugins.findIndex((entry) => entry.name === plugin);
-        if (index < 0) {
+        const pluginEntry = plugins[index];
+        if (pluginEntry === undefined) {
             throw new ParseError(`$.plugins has no entry named ${plugin}`);
         }
         return {
             ok: true,
-            value: string(plugins[index] as Json, "version", `$.plugins[${index}]`),
+            value: string(pluginEntry, "version", `$.plugins[${index}]`),
         };
     } catch (error) {
         return fail("marketplace manifest", `${file}: ${errorText(error)}`);
@@ -239,20 +239,20 @@ async function readOffered(claude: Exec, id: string, read: ReadFile): Promise<Re
 export async function readVersions(
     claude: Exec,
     install: UserInstall,
-    apply: boolean,
-    timeToInstall: () => boolean = () => true,
+    shouldApply: boolean,
+    hasTimeToInstall: () => boolean = () => true,
     read: ReadFile = readLocalFile,
 ): Promise<Result<Versions>> {
     const refreshed = await refreshMarketplace(claude, install.id);
     if (!refreshed.ok) {
         return refreshed;
     }
-    if (!apply) {
+    if (!shouldApply) {
         const offered = await readOffered(claude, install.id, read);
         const installed = { version: install.version, directory: install.installPath };
         return offered.ok ? { ok: true, value: { installed, offered: offered.value } } : offered;
     }
-    const updated = await updateInTime(claude, install.id, timeToInstall);
+    const updated = await updateInTime(claude, install.id, hasTimeToInstall);
     if (!updated.ok) {
         return updated;
     }

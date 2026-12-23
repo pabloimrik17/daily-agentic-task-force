@@ -28,8 +28,8 @@ export interface WorkTask extends TrackerTask {
 
 export interface WorkReader {
     source: Source;
-    list(): Promise<TrackerResult<WorkTask[]>>; // open tasks, as label-triage defines them per source
-    detail(task: WorkTask): Promise<TrackerResult<WorkTask>>; // fills description and children when the listing lacks them
+    list: () => Promise<TrackerResult<WorkTask[]>>; // open tasks, as label-triage defines them per source
+    detail: (task: WorkTask) => Promise<TrackerResult<WorkTask>>; // fills description and children when the listing lacks them
 }
 
 export type WorkReaderFactory = (config: AutonomousConfig) => WorkReader[]; // one per enabled source
@@ -127,7 +127,13 @@ export interface Unreadable {
     reason: string;
 }
 
-type Summary = { source: Source; id: string; title: string; scope: Scope; stage: StageName };
+interface Summary {
+    source: Source;
+    id: string;
+    title: string;
+    scope: Scope;
+    stage: StageName;
+}
 
 export interface SelectData {
     machineScope: Scope | null;

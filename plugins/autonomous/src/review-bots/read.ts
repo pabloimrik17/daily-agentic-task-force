@@ -10,14 +10,14 @@ import type {
 } from "../pull-request/port.ts";
 import type { Result } from "../result.ts";
 import {
-    type BotStatus,
     botStates,
-    type PullRequestChecks,
     pullRequestChecks,
     pushTime,
+    type BotStatus,
+    type PullRequestChecks,
 } from "./classify.ts";
 import { buildReport, type ExternalReviewReport } from "./report.ts";
-import { type Settled, settledOf } from "./settled.ts";
+import { settledOf, type Settled } from "./settled.ts";
 import type { ExternalReviewConfig } from "./types.ts";
 import { buildWrapUpReport, type WrapUpInput, type WrapUpReport } from "./wrap-up-report.ts";
 
@@ -121,7 +121,7 @@ async function readRound<T>(
     return { ok: true, value: { ...round, report } };
 }
 
-export function readExternalReview(
+export async function readExternalReview(
     pullRequests: PullRequests,
     number: number,
     config: ExternalReviewConfig,
@@ -130,7 +130,7 @@ export function readExternalReview(
     return readRound(pullRequests, number, config, now, buildReport);
 }
 
-export function readWrapUp(
+export async function readWrapUp(
     pullRequests: PullRequests,
     number: number,
     config: ExternalReviewConfig,

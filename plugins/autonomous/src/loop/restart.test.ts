@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { UPDATE_SCHEMA, type UpdateCheck } from "../update/types.ts";
 import { writeLoopArgs } from "./files.ts";
 import { loopFlags, type LoopFlags } from "./loop-args.ts";
@@ -18,7 +18,7 @@ afterAll(() => {
 });
 
 function state(): string {
-    const dir = tempState();
+    const dir = temporaryState();
     STATES.push(dir);
     return dir;
 }
@@ -71,7 +71,7 @@ function harness(
     const io: RestartIo = {
         state: dir,
         now: () => NOW,
-        wait: (ms) => {
+        wait: async (ms) => {
             waits.push(ms);
             onWait(waits.length);
             return Promise.resolve();
@@ -83,7 +83,7 @@ function harness(
             rmSync(LOCK(dir), { force: true });
         },
         given: NONE,
-        updateCheck: () => {
+        updateCheck: async () => {
             checks.push(1);
             return Promise.resolve(result);
         },

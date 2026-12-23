@@ -23,7 +23,7 @@ import reviewsFixture from "./fixtures/reviews.json";
 import emptyList from "./fixtures/pr-list-empty.json";
 import anyList from "./fixtures/pr-list-any.json";
 import list from "./fixtures/pr-list.json";
-import repoView from "./fixtures/repo-view.json";
+import repositoryView from "./fixtures/repo-view.json";
 import reviewThreads from "./fixtures/review-threads.json";
 
 const DIR = "/work/tree";
@@ -50,7 +50,7 @@ const [FIRST, SECOND] = list.map(({ number, url, title }) => ({ number, url, tit
 const OPEN = { base: "main", branch: "feature/x", title: "T", bodyFile: "/b.md" };
 
 it("reads the default branch from gh repo view", async () => {
-    const { execs, port } = setup(JSON.stringify(repoView));
+    const { execs, port } = setup(JSON.stringify(repositoryView));
     expect(await port.defaultBranch()).toEqual({ ok: true, value: "main" });
     expect(execs.gh).toHaveBeenCalledWith(["repo", "view", "--json", "defaultBranchRef"]);
 });
@@ -272,8 +272,8 @@ it("gives a hooked command what is left of the budget, in whole seconds", () => 
 });
 
 it("never gives a hooked command a timeout of 0, which would mean none", () => {
-    expect(hookedTimeoutMs(540_000, 539_900)).toBe(1_000);
-    expect(hookedTimeoutMs(540_000, 700_000)).toBe(1_000);
+    expect(hookedTimeoutMs(540_000, 539_900)).toBe(1000);
+    expect(hookedTimeoutMs(540_000, 700_000)).toBe(1000);
 });
 
 // Review threads, through `gh api graphql` (design D8 of add-code-review-stage).
@@ -470,9 +470,22 @@ it("posts one review: a pending review, one thread per entry, then submitted as 
     `);
     const multi = graphqlCall(gh, 2);
     expect(multi.variables).toEqual([
-        ...["-f", "review=PRR_1", "-f", "path=src/a.ts", "-f", "body=multi"],
-        ...["-f", "subjectType=LINE", "-F", "line=12", "-f", "side=RIGHT"],
-        ...["-F", "startLine=10", "-f", "startSide=RIGHT"],
+        "-f",
+        "review=PRR_1",
+        "-f",
+        "path=src/a.ts",
+        "-f",
+        "body=multi",
+        "-f",
+        "subjectType=LINE",
+        "-F",
+        "line=12",
+        "-f",
+        "side=RIGHT",
+        "-F",
+        "startLine=10",
+        "-f",
+        "startSide=RIGHT",
     ]);
     expect(multi.query).toMatchInlineSnapshot(`
       "mutation AddPullRequestReviewThread(
@@ -486,12 +499,28 @@ it("posts one review: a pending review, one thread per entry, then submitted as 
       }"
     `);
     expect(graphqlCall(gh, 3).variables).toEqual([
-        ...["-f", "review=PRR_1", "-f", "path=src/a.ts", "-f", "body=12"],
-        ...["-f", "subjectType=LINE", "-F", "line=3", "-f", "side=LEFT"],
+        "-f",
+        "review=PRR_1",
+        "-f",
+        "path=src/a.ts",
+        "-f",
+        "body=12",
+        "-f",
+        "subjectType=LINE",
+        "-F",
+        "line=3",
+        "-f",
+        "side=LEFT",
     ]);
     expect(graphqlCall(gh, 4).variables).toEqual([
-        ...["-f", "review=PRR_1", "-f", "path=proposal.md", "-f", "body=file"],
-        ...["-f", "subjectType=FILE"],
+        "-f",
+        "review=PRR_1",
+        "-f",
+        "path=proposal.md",
+        "-f",
+        "body=file",
+        "-f",
+        "subjectType=FILE",
     ]);
     const submit = graphqlCall(gh, 5);
     expect(submit.variables).toEqual(["-f", "review=PRR_1", "-f", "body=true"]);
@@ -1214,7 +1243,7 @@ it.each(["CLEAN", "BLOCKED", "DRAFT", "BEHIND", "DIRTY", "UNSTABLE", "HAS_HOOKS"
 );
 
 it("reads the shipped fixtures of a blocked, a conflicting and a draft pull request", async () => {
-    const read = (fixture: unknown) => scripted(ok(fixture)).port.state(42);
+    const read = async (fixture: unknown) => scripted(ok(fixture)).port.state(42);
     const states = await Promise.all([blockedState, dirtyState, draftState].map(read));
     expect(states.map((r) => r.ok && [r.value.mergeStateStatus, r.value.draft])).toEqual([
         ["BLOCKED", false],

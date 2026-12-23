@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { sameBytes, sameText } from "./compare.ts";
+import { haveSameBytes, haveSameText } from "./compare.ts";
 // What Linear returned for DOT-122: `- ` bullets came back as `* ` and the link
 // destination as `<https://…>`.
 import rewrite from "./fixtures/linear-rewrite.json";
@@ -8,17 +8,17 @@ import rewrite from "./fixtures/linear-rewrite.json";
 // description become links, `DOT-110` → `[DOT-110](https://linear.app/…)`.
 import autolink from "./fixtures/linear-autolink.json";
 
-describe("sameText", () => {
+describe("haveSameText", () => {
     it("the description Linear re-serialised has the text that was written", () => {
         expect(rewrite.read).not.toBe(rewrite.written);
         expect(rewrite.read).toContain("* The description holds");
         expect(rewrite.read).toContain("[link](<https://example.com/docs>)");
-        expect(sameText(rewrite.written, rewrite.read)).toBe(true);
+        expect(haveSameText(rewrite.written, rewrite.read)).toBe(true);
     });
 
     it("the description Linear linked the task identifiers of has the text that was written", () => {
         expect(autolink.read).toContain("[DOT-110](https://linear.app/monolab/issue/DOT-110/");
-        expect(sameText(autolink.written, autolink.read)).toBe(true);
+        expect(haveSameText(autolink.written, autolink.read)).toBe(true);
     });
 
     it.each([
@@ -43,7 +43,7 @@ describe("sameText", () => {
         ["see https://example.com/docs", "see <https://example.com/docs>"],
         ["[](https://example.com)", ""],
     ])("%j and %j have the same text", (written, read) => {
-        expect(sameText(written, read)).toBe(true);
+        expect(haveSameText(written, read)).toBe(true);
     });
 
     it.each([
@@ -59,46 +59,46 @@ describe("sameText", () => {
         ["a link with other text after it", "[docs](https://x.test) now", "[docs](https://x.test)"],
         ["an image alt changed", "![one](https://x.test/a.png)", "![two](https://x.test/a.png)"],
     ])("%s differs", (_name, written, read) => {
-        expect(sameText(written, read)).toBe(false);
+        expect(haveSameText(written, read)).toBe(false);
     });
 
     it("a null description counts as empty", () => {
-        expect(sameText(null, "")).toBe(true);
-        expect(sameText("", null)).toBe(true);
-        expect(sameText(null, null)).toBe(true);
-        expect(sameText(null, "Fix the login")).toBe(false);
-        expect(sameText("Fix the login", null)).toBe(false);
+        expect(haveSameText(null, "")).toBe(true);
+        expect(haveSameText("", null)).toBe(true);
+        expect(haveSameText(null, null)).toBe(true);
+        expect(haveSameText(null, "Fix the login")).toBe(false);
+        expect(haveSameText("Fix the login", null)).toBe(false);
     });
 
     it("a link counts as its text, so its destination is not compared", () => {
-        expect(sameText("[docs](https://a.test/one)", "[docs](https://b.test/two)")).toBe(true);
+        expect(haveSameText("[docs](https://a.test/one)", "[docs](https://b.test/two)")).toBe(true);
     });
 
     it("a description of punctuation only has no text", () => {
-        expect(sameText("---\n\n* \n", "")).toBe(true);
+        expect(haveSameText("---\n\n* \n", "")).toBe(true);
     });
 });
 
-describe("sameBytes", () => {
+describe("haveSameBytes", () => {
     it("is true for identical text and ignores trailing whitespace", () => {
-        expect(sameBytes("Fix the login", "Fix the login")).toBe(true);
-        expect(sameBytes("Fix the login", "Fix the login\n\n  \n")).toBe(true);
-        expect(sameBytes("Fix the login\n", "Fix the login")).toBe(true);
+        expect(haveSameBytes("Fix the login", "Fix the login")).toBe(true);
+        expect(haveSameBytes("Fix the login", "Fix the login\n\n  \n")).toBe(true);
+        expect(haveSameBytes("Fix the login\n", "Fix the login")).toBe(true);
     });
 
-    it("sees a re-serialisation, which sameText does not", () => {
-        expect(sameBytes(rewrite.written, rewrite.read)).toBe(false);
-        expect(sameBytes("- one", "* one")).toBe(false);
+    it("sees a re-serialisation, which haveSameText does not", () => {
+        expect(haveSameBytes(rewrite.written, rewrite.read)).toBe(false);
+        expect(haveSameBytes("- one", "* one")).toBe(false);
     });
 
     it("keeps leading and inner whitespace", () => {
-        expect(sameBytes(" Fix", "Fix")).toBe(false);
-        expect(sameBytes("Fix  the login", "Fix the login")).toBe(false);
+        expect(haveSameBytes(" Fix", "Fix")).toBe(false);
+        expect(haveSameBytes("Fix  the login", "Fix the login")).toBe(false);
     });
 
     it("a null description counts as empty", () => {
-        expect(sameBytes(null, "")).toBe(true);
-        expect(sameBytes("", null)).toBe(true);
-        expect(sameBytes(null, "Fix the login")).toBe(false);
+        expect(haveSameBytes(null, "")).toBe(true);
+        expect(haveSameBytes("", null)).toBe(true);
+        expect(haveSameBytes(null, "Fix the login")).toBe(false);
     });
 });

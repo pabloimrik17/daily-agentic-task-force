@@ -5,10 +5,10 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { temporaryDirectories } from "../../stages/test-fixtures.ts";
 import type { RawFinding } from "../types.ts";
-import { type RunContext, runTimed, saveRaw, skippedFile } from "./shared.ts";
+import { runTimed, saveRaw, skippedFile, type RunContext } from "./shared.ts";
 
 const directories = temporaryDirectories("review-shared");
-afterEach(() => directories.removeAll());
+afterEach(async () => directories.removeAll());
 
 function context(times: number[]): RunContext {
     return { now: () => times.shift() ?? 0 } as unknown as RunContext;
@@ -26,7 +26,7 @@ const FINDING: RawFinding = {
 
 describe("runTimed", () => {
     it("reports the items it is given, timed", async () => {
-        const file = await runTimed(context([100, 460]), "coderabbit", () =>
+        const file = await runTimed(context([100, 460]), "coderabbit", async () =>
             Promise.resolve({ items: [FINDING] }),
         );
 
@@ -40,7 +40,7 @@ describe("runTimed", () => {
     });
 
     it("skips instead of writing a file the schema would refuse", async () => {
-        const file = await runTimed(context([0, 5]), "coderabbit", () =>
+        const file = await runTimed(context([0, 5]), "coderabbit", async () =>
             Promise.resolve({ items: [{ ...FINDING, nativeSeverity: "huge" }] }),
         );
 
@@ -51,7 +51,7 @@ describe("runTimed", () => {
     });
 
     it("never reports a negative duration when the clock steps back", async () => {
-        const file = await runTimed(context([10, 4]), "coderabbit", () =>
+        const file = await runTimed(context([10, 4]), "coderabbit", async () =>
             Promise.resolve({ skip: "no" }),
         );
 

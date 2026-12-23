@@ -85,6 +85,7 @@ export interface AnswerContext {
     trackers: Trackers;
 }
 
+/* eslint-disable @typescript-eslint/method-signature-style -- method signatures are compared bivariantly, so Step<X> stays assignable to Step<unknown> */
 export interface Step<D = unknown> {
     id: string;
     run(ctx: RunContext): Promise<StepResult<D>>;
@@ -93,6 +94,7 @@ export interface Step<D = unknown> {
     // own questions, one record per answer.
     answer?(answers: readonly Answer[], ctx: AnswerContext): Promise<AnswerRecord[]>;
 }
+/* eslint-enable @typescript-eslint/method-signature-style */
 
 export interface RunResult {
     results: StepResult[];

@@ -5,7 +5,7 @@
 // the first that holds gives the why. Anything else is a wait.
 
 import type { LaunchData } from "../attempts/launch.ts";
-import type { ReconciledAttempt, ReconcileData } from "../attempts/reconcile.ts";
+import type { ReconcileData, ReconciledAttempt } from "../attempts/reconcile.ts";
 import { OPEN_STATES, parseAttemptId, type TaskRef } from "../attempts/record.ts";
 import type { RunReport } from "../report.ts";
 import type { Exclusion } from "../select/types.ts";
@@ -31,12 +31,12 @@ interface Pass {
 
 type Row = (pass: Pass) => string | null;
 
-function ofTask(id: string, task: TaskRef): boolean {
+function isOfTask(id: string, task: TaskRef): boolean {
     const parsed = parseAttemptId(id);
     return parsed !== null && parsed.task.source === task.source && parsed.task.id === task.id;
 }
 
-function excludedAs(pass: Pass, ...reasons: Exclusion[]): boolean {
+function isExcludedAs(pass: Pass, ...reasons: Exclusion[]): boolean {
     const { waited, excluded } = pass.launch;
     return waited === "excluded" && excluded != null && reasons.includes(excluded.reason);
 }
@@ -60,13 +60,13 @@ const retained: Row = ({ attempts }) => {
 // once reconcile ran through and no attempt of the task is open, so the iteration that finalises
 // the attempt still tells it. Until then launch's wait is the task loop's wait.
 const notOpen: Row = (pass) =>
-    pass.launch.waited === "not-open" && pass.reconciled && !holdsOpen(pass)
+    pass.launch.waited === "not-open" && pass.reconciled && !doesHoldOpen(pass)
         ? "is not an open task"
         : null;
 
 // A merge by hand whose finish failed waits, so the next iteration tries the finish again.
 const merged: Row = (pass) =>
-    excludedAs(pass, "merged") && pass.launch.excluded?.retry !== true ? "merged by hand" : null;
+    isExcludedAs(pass, "merged") && pass.launch.excluded?.retry !== true ? "merged by hand" : null;
 
 // A stage label with no stage behind it is excluded before launch names the stage: the
 // exclusion's detail names it, else the stage the iteration's finalised attempt left the task at.
@@ -82,22 +82,22 @@ function reachedStage(pass: Pass): string {
 }
 
 const noStage: Row = (pass) =>
-    excludedAs(pass, "unsupported-stage") || pass.launch.waited === "no-implementation"
+    isExcludedAs(pass, "unsupported-stage") || pass.launch.waited === "no-implementation"
         ? `reached ${reachedStage(pass)}, which has no stage yet`
         : null;
 
 // The task's own session can leave two stage labels for a moment while it moves the task on.
 const unclassified: Row = (pass) =>
-    excludedAs(pass, "classification") && pass.reconciled && !holdsOpen(pass)
+    isExcludedAs(pass, "classification") && pass.reconciled && !doesHoldOpen(pass)
         ? `needs you: ${detailOf(pass) ?? "lacks a label group"}`
         : null;
 
 const marked: Row = (pass) =>
-    excludedAs(pass, "triage-me") ? "needs you: marked triage-me" : null;
+    isExcludedAs(pass, "triage-me") ? "needs you: marked triage-me" : null;
 
 // A split parent names its open subtasks; with none named, every subtask is closed.
 const split: Row = (pass) => {
-    if (!excludedAs(pass, "split")) {
+    if (!isExcludedAs(pass, "split")) {
         return null;
     }
     const subtasks = detailOf(pass);
@@ -108,21 +108,24 @@ const split: Row = (pass) => {
 
 // An open attempt or a pending cleanup of the task holds `taken` too: only one is left to
 // someone else.
-function holdsOpen({ attempts, cleanups }: Pass): boolean {
+function doesHoldOpen({ attempts, cleanups }: Pass): boolean {
     return attempts.some(({ id, state }) => OPEN_STATES.includes(state) || cleanups.includes(id));
 }
 
 const taken: Row = (pass) =>
-    (excludedAs(pass, "taken") || pass.launch.waited === "taken") &&
+    (isExcludedAs(pass, "taken") || pass.launch.waited === "taken") &&
     pass.reconciled &&
-    !holdsOpen(pass)
+    !doesHoldOpen(pass)
         ? "taken by someone else"
         : null;
 
-const STUCK_WAITS: readonly (LaunchData["waited"] | undefined)[] = ["repository", "prerequisites"];
+const STUCK_WAITS: ReadonlySet<LaunchData["waited"] | undefined> = new Set([
+    "repository",
+    "prerequisites",
+]);
 
 const stuck: Row = (pass) =>
-    STUCK_WAITS.includes(pass.launch.waited)
+    STUCK_WAITS.has(pass.launch.waited)
         ? `needs you: ${detailOf(pass) ?? pass.reason ?? "stuck"}`
         : null;
 
@@ -151,7 +154,7 @@ function reconciledOf(
     const reconcile = report.steps.find(({ step }) => step === "reconcile");
     const data = reconcile?.data as ReconcileData | null | undefined;
     return {
-        attempts: (data?.attempts ?? []).filter(({ id }) => ofTask(id, task)),
+        attempts: (data?.attempts ?? []).filter(({ id }) => isOfTask(id, task)),
         cleanups: data?.cleanups ?? [],
         reconciled: reconcile?.outcome === "advance" && data != null,
     };
@@ -166,13 +169,13 @@ function launchOf(report: RunReport): Pick<Pass, "launch" | "reason"> {
     return { launch: data ?? {}, reason: launch?.reasons[0] ?? null };
 }
 
-function passOf(report: RunReport, task: TaskRef, unreadableBefore: boolean): Pass {
+function passOf(report: RunReport, task: TaskRef, wasUnreadableBefore: boolean): Pass {
     const launch = launchOf(report);
-    const unreadable = launch.launch.waited === "unreadable-prerequisites";
+    const isUnreadable = launch.launch.waited === "unreadable-prerequisites";
     return {
         ...reconciledOf(report, task),
         ...launch,
-        unreadableTwice: unreadableBefore && unreadable,
+        unreadableTwice: wasUnreadableBefore && isUnreadable,
     };
 }
 

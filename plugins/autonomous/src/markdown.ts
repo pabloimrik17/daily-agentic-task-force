@@ -1,7 +1,7 @@
 // A backtick fence opens only when the rest of its line holds no backtick: ```code``` is a code span.
 const FENCE = /^ {0,3}(`{3,}(?!.*`)|~{3,})/;
 
-function closes(line: string, open: string): boolean {
+function doesCloseFence(line: string, open: string): boolean {
     const run = line.trim();
     return run.length >= open.length && run === open.charAt(0).repeat(run.length);
 }
@@ -15,7 +15,7 @@ function fencedLines(lines: readonly string[]): boolean[] {
             open = FENCE.exec(line)?.[1] ?? null;
             return open !== null;
         }
-        if (closes(line, open)) {
+        if (doesCloseFence(line, open)) {
             open = null;
         }
         return true;
@@ -25,8 +25,8 @@ function fencedLines(lines: readonly string[]): boolean[] {
 /** The index of the first line outside a fenced code block that `matches`, or -1. */
 export function findOutsideFences(
     lines: readonly string[],
-    matches: (line: string) => boolean,
+    isMatch: (line: string) => boolean,
 ): number {
     const fenced = fencedLines(lines);
-    return lines.findIndex((line, index) => fenced[index] !== true && matches(line));
+    return lines.findIndex((line, index) => fenced[index] !== true && isMatch(line));
 }

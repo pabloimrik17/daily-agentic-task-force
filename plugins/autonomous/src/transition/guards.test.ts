@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { attemptId, type TaskRef } from "../attempts/record.ts";
 import { attemptDir, writeRecord } from "../attempts/state.ts";
-import { record, tempState } from "../attempts/test-fixtures.ts";
+import { record, tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { guardsOnLeaving, uncheckedOnLeaving } from "./guards.ts";
 import { unpublishedReasons } from "./receipt.ts";
 import { comment, run, thread } from "../review-bots/test-fixtures.ts";
@@ -18,11 +18,11 @@ import {
     QA_RECORD,
     QA_SKIP_RECORD,
     qaScenario,
-    type Reviewed,
     stateInReview,
     stateWithWorkspace,
-    type Work,
     workTools,
+    type Reviewed,
+    type Work,
 } from "./test-fixtures.ts";
 
 const TASK: TaskRef = { source: "linear", id: "DOT-121" };
@@ -65,7 +65,7 @@ describe("guards: Leaving implement needs the work finished", () => {
     });
 
     it("No workspace: a task with no attempt has none to check", async () => {
-        const state = tempState();
+        const state = temporaryState();
         kept.push(state);
         const calls: string[] = [];
 
@@ -148,7 +148,7 @@ describe("guards: Leaving implement needs the work finished", () => {
     });
 
     it("the stages that have no guards pass without running a command", async () => {
-        const state = tempState();
+        const state = temporaryState();
         kept.push(state);
         const calls: string[] = [];
 
@@ -531,7 +531,7 @@ describe("guards: An unchecked task does not refuse an HITL task", () => {
         const made = await stateWithWorkspace(TASK);
         kept.push(made.state, made.workspace);
         const tools = workTools();
-        const git: typeof tools.git = (args) =>
+        const git: typeof tools.git = async (args) =>
             args[2] === "diff" ? Promise.resolve({ ok: true, stdout: "" }) : tools.git(args);
 
         const reasons = await guardsOnLeaving(
@@ -572,7 +572,7 @@ describe("guards: An unchecked task does not refuse an HITL task", () => {
         const calls: string[] = [];
 
         expect(
-            await uncheckedOnLeaving("proposal", TASK, tempState(), workTools({}, calls)),
+            await uncheckedOnLeaving("proposal", TASK, temporaryState(), workTools({}, calls)),
         ).toEqual({ ok: true, value: [] });
         expect(calls).toEqual([]);
     });

@@ -193,7 +193,11 @@ describe("outcomes and lines", () => {
 
     it("failed: an unexpected error never escapes", async () => {
         const check = await checkForUpdate(
-            { claude: () => Promise.reject(new Error("spawn exploded")), copyDir: running, state },
+            {
+                claude: async () => Promise.reject(new Error("spawn exploded")),
+                copyDir: running,
+                state,
+            },
             APPLY,
         );
 

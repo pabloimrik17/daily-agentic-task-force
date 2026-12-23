@@ -7,11 +7,11 @@ import type { AutonomousConfig } from "../config.ts";
 import type { Result } from "../result.ts";
 
 export interface WorkspaceManager {
-    prepare(
+    prepare: (
         repository: string,
         branch: string,
-    ): Promise<Result<{ path: string; created: boolean }>>;
-    release(repository: string, branch: string): Promise<Result<void>>; // removes the worktree, keeps the branch
+    ) => Promise<Result<{ path: string; created: boolean }>>;
+    release: (repository: string, branch: string) => Promise<Result<void>>; // removes the worktree, keeps the branch
 }
 
 export type WorkspaceManagerFactory = (config: AutonomousConfig) => WorkspaceManager; // real: wt over execs; tests: fakes

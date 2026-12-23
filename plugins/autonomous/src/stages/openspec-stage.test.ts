@@ -18,15 +18,15 @@ import {
     afkTransition,
     blockedSection,
     changeCheck,
-    type Check,
     commitsSection,
     constraintsSection,
     DEVIATION,
     hitlTransition,
     openspecChecks,
     orchestrationSection,
-    type Paths,
     PULL_REQUEST_KEY,
+    type Check,
+    type Paths,
 } from "./openspec-stage.ts";
 import { proposalStage } from "./proposal/stage.ts";
 import type { StageContext } from "./stage.ts";
@@ -50,12 +50,12 @@ function pullRequestCheck(pullRequest: "required" | "optional"): Check {
     return check;
 }
 
-function lookUp(found: PullRequest | null): Promise<Result<StageContext>> {
+async function lookUp(found: PullRequest | null): Promise<Result<StageContext>> {
     return lookUpAs({ ok: true, value: found });
 }
 
-function lookUpAs(found: Result<PullRequest | null>): Promise<Result<StageContext>> {
-    const find: PullRequests["find"] = () => Promise.resolve(found);
+async function lookUpAs(found: Result<PullRequest | null>): Promise<Result<StageContext>> {
+    const find: PullRequests["find"] = async () => Promise.resolve(found);
     const env = stageEnv({ branch: BRANCH });
     return pullRequestCheck("required")(
         {
@@ -177,7 +177,7 @@ describe("required pull request", () => {
 
 describe("the change check", () => {
     it("Default branch cannot be read: unreadable, naming the repository", async () => {
-        const defaultBranch: PullRequests["defaultBranch"] = () =>
+        const defaultBranch: PullRequests["defaultBranch"] = async () =>
             Promise.resolve({ ok: false, error: "gh failed: HTTP 502" });
         const env = stageEnv({ branch: BRANCH });
 

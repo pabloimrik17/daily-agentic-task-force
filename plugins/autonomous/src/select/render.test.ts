@@ -12,13 +12,13 @@ import { selectStep } from "./step.ts";
 import {
     fakeChezmoi,
     fakePullRequests,
-    locatedReader,
     fakeReader,
     fakeSelection,
-    selectContext,
-    workTask,
     holdPrerequisites,
+    locatedReader,
+    selectContext,
     selectWorkspace,
+    workTask,
     type SelectWorkspace,
 } from "./test-fixtures.ts";
 import type { ReviewBotsWait, SelectData, SelectionAnswer, StageName } from "./types.ts";
@@ -561,7 +561,7 @@ describe("renderSelect: waiting for review bots", () => {
     });
 
     // CodeRabbit's check run started 12 minutes ago, with the shipped cap of 30.
-    function reviewing() {
+    async function reviewing() {
         const startedAt = new Date(NOW.getTime() - 12 * 60_000).toISOString();
         return waiting([
             run("CodeRabbit", {
@@ -777,7 +777,7 @@ describe("renderSelect: a ready-to-merge task", () => {
             step: "select",
             tier: "code",
             outcome: "wait",
-            reasons: ["1 " + (excluded.reason === "merged" ? "merged" : "asked later")],
+            reasons: [`1 ${excluded.reason === "merged" ? "merged" : "asked later"}`],
             data: {
                 ...EMPTY_DATA,
                 excluded: [

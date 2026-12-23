@@ -1,7 +1,7 @@
 // The loop's view of each step of an iteration while it runs (change report-loop-activity,
 // design D1, D2): the observer hears a step start, with the fact its step line carries, and end.
 
-import { OPEN_STATES, isTaskRecord } from "../attempts/record.ts";
+import { isTaskRecord, OPEN_STATES } from "../attempts/record.ts";
 import { listRecords } from "../attempts/state.ts";
 import type { RunContext, Step, StepOutcome } from "../runner.ts";
 import type { SelectData } from "../select/types.ts";
@@ -18,8 +18,8 @@ export interface StepFact {
 export type ObservedOutcome = StepOutcome | "error";
 
 export interface StepObserver {
-    started(step: string, fact: StepFact | undefined): Promise<void>;
-    ended(step: string, outcome: ObservedOutcome, ms: number): Promise<void>;
+    started: (step: string, fact: StepFact | undefined) => Promise<void>;
+    ended: (step: string, outcome: ObservedOutcome, ms: number) => Promise<void>;
 }
 
 // Reading the records can fail (an unreadable file): the step line then carries no count, and the
@@ -60,12 +60,15 @@ function launchFact(ctx: RunContext): StepFact | undefined {
 
 export async function stepFact(step: string, ctx: RunContext): Promise<StepFact | undefined> {
     switch (step) {
-        case "reconcile":
+        case "reconcile": {
             return reconcileFact(ctx);
-        case "launch":
+        }
+        case "launch": {
             return launchFact(ctx);
-        default:
+        }
+        default: {
             return undefined;
+        }
     }
 }
 

@@ -88,18 +88,18 @@ export interface StagePromptInput {
 export interface Stage {
     id: StageId;
     emoji: string;
-    prerequisites(env: StageEnv): Promise<StagePrerequisites>;
-    repositoryPrerequisites?(repository: string): Promise<RepositoryPrerequisites>;
+    prerequisites: (env: StageEnv) => Promise<StagePrerequisites>;
+    repositoryPrerequisites?: (repository: string) => Promise<RepositoryPrerequisites>;
     // Fixed model and effort flags, for every tool; a stage without them is advised for `claude`
     // and passes no flags to `codex` (design D2).
-    agentArgs?(tool: SessionTool): string[];
-    prompt(input: StagePromptInput): string; // the whole prompt file
-    completed(task: TrackerTask): boolean; // the tracker check; reconcile checks the marker
+    agentArgs?: (tool: SessionTool) => string[];
+    prompt: (input: StagePromptInput) => string; // the whole prompt file
+    completed: (task: TrackerTask) => boolean; // the tracker check; reconcile checks the marker
     // The tracker check of an attempt whose marker reports `round-ended`; a stage without it never
     // accepts that outcome.
-    roundEnded?(task: TrackerTask): boolean;
+    roundEnded?: (task: TrackerTask) => boolean;
     // The tracker check of an attempt whose marker reports `deferred` (a merge answered Later);
     // reconcile also needs the attempt's record of that answer. A stage without it never accepts
     // that outcome.
-    deferred?(task: TrackerTask): boolean;
+    deferred?: (task: TrackerTask) => boolean;
 }

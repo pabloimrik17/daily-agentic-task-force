@@ -7,7 +7,7 @@
 
 import { readFile } from "node:fs/promises";
 
-import { array, type Json, object, ParseError, rejectUnknownKeys, string } from "../validate.ts";
+import { array, object, ParseError, rejectUnknownKeys, string, type Json } from "../validate.ts";
 
 export const RESULT_SCHEMA = "autonomous.result.v1";
 
@@ -65,21 +65,22 @@ function absent(reason: string): MarkerRead {
 }
 
 function messageOf(error: unknown): string {
-    return error instanceof Error ? error.message : String(error);
+    return Error.isError(error) ? error.message : String(error);
 }
 
-async function readText(file: string): Promise<{ text: string } | MarkerRead> {
+async function readText(file: string): Promise<MarkerRead | { text: string }> {
     try {
         return { text: await readFile(file, "utf8") };
     } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-            return absent("no result marker");
-        }
-        return absent(`result marker is unreadable: ${messageOf(error)}`);
+        return absent(
+            (error as NodeJS.ErrnoException).code === "ENOENT"
+                ? "no result marker"
+                : `result marker is unreadable: ${messageOf(error)}`,
+        );
     }
 }
 
-function parseText(text: string): { raw: RawMarker } | MarkerRead {
+function parseText(text: string): MarkerRead | { raw: RawMarker } {
     let json: unknown;
     try {
         json = JSON.parse(text);

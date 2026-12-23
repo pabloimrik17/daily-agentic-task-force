@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import type { TrackerState } from "../label-triage/trackers/tracker.ts";
 import { proposeMapping } from "./propose.ts";
 
-const state = (name: string, phase: TrackerState["phase"], finished = false): TrackerState => ({
+const state = (name: string, phase: TrackerState["phase"], isFinished = false): TrackerState => ({
     name,
-    finished,
+    finished: isFinished,
     phase,
 });
 

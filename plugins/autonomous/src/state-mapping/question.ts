@@ -7,11 +7,11 @@ import type { HandoffOption, HandoffQuestion } from "../runner.ts";
 import { CUSTOMIZE, LEAVE_UNCHANGED, PROPOSED } from "./answer.ts";
 import type { MappingEntry, ReadScope } from "./read.ts";
 import {
-    type MappedSource,
     mappingId,
     scopeLabel,
-    STATE_MAPPING,
     stageQuestionId,
+    STATE_MAPPING,
+    type MappedSource,
 } from "./scope.ts";
 
 const MAX_HEADER = 12;
@@ -51,8 +51,8 @@ export function withQuestions(scopes: readonly ReadScope[]): {
 } {
     const questions: HandoffQuestion[] = [];
     const entries = scopes.map(({ entry, proposal, digest }) => {
-        const asked = entry.saved === null && entry.offered.length > 0;
-        if (!asked || questions.length === MAX_QUESTIONS) {
+        const isAsked = entry.saved === null && entry.offered.length > 0;
+        if (!isAsked || questions.length === MAX_QUESTIONS) {
             return entry;
         }
         const question = mappingQuestion({ ...entry, proposal, digest }, entry.name);

@@ -26,16 +26,17 @@ export function stageName(stage: string): string {
     return STAGE_NAMES[stage] ?? stage;
 }
 
-function survivesRefutation({ destination, refutation }: FindingEntry): boolean {
+function doesSurviveRefutation({ destination, refutation }: FindingEntry): boolean {
     return refutation.outcome === "survived"
         ? destination === "fix" || destination === "defer"
         : refutation.outcome === "not-refuted" && destination === "pass-on";
 }
 
-function survives(entry: FindingEntry): boolean {
+function doesEntrySurvive(entry: FindingEntry): boolean {
     const { severity, publication } = entry;
     return (
-        !(publication.state === "fixed" && severity === "SUGGESTION") && survivesRefutation(entry)
+        !(publication.state === "fixed" && severity === "SUGGESTION") &&
+        doesSurviveRefutation(entry)
     );
 }
 
@@ -44,25 +45,30 @@ type Placement = Pick<Published, "state" | "status" | "for">;
 function placement(entry: FindingEntry): Placement | null {
     const { publication } = entry;
     switch (publication.state) {
-        case "fixed":
+        case "fixed": {
             return { state: "resolved", status: `fixed in ${publication.commit}` };
-        case "deferred":
+        }
+        case "deferred": {
             return "followUp" in publication
                 ? { state: "resolved", status: `deferred to ${publication.followUp}` }
                 : {
                       state: "open",
                       status: `deferred: follow-up proposed, "${publication.proposedTitle}"`,
                   };
-        case "passed-on":
+        }
+        case "passed-on": {
             return {
                 state: "open",
                 status: `passed on to ${stageName(publication.stage)} #${publication.stage}`,
                 for: publication.stage,
             };
-        case "blocked":
+        }
+        case "blocked": {
             return { state: "open", status: `blocked: ${publication.reason.trim()}` };
-        default:
+        }
+        default: {
             return null;
+        }
     }
 }
 
@@ -96,7 +102,7 @@ export function publicationOf(entry: RecordEntry): Published | null {
               }
             : null;
     }
-    const placed = survives(entry) ? placement(entry) : null;
+    const placed = doesEntrySurvive(entry) ? placement(entry) : null;
     return placed === null ? null : placedFinding(entry, placed);
 }
 
@@ -148,7 +154,8 @@ function unpublished(entry: RecordEntry): Published {
 // A finding that survived the refutation but is not published, a fixed `SUGGESTION`, is answered
 // in its thread as it stands: `fixed in <commit>`, resolved.
 function linkedOutcome(entry: RecordEntry): Published {
-    const placed = entry.kind === "finding" && survivesRefutation(entry) ? placement(entry) : null;
+    const placed =
+        entry.kind === "finding" && doesSurviveRefutation(entry) ? placement(entry) : null;
     return entry.kind === "finding" && placed !== null
         ? placedFinding(entry, placed)
         : unpublished(entry);

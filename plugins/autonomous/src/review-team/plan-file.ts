@@ -8,21 +8,21 @@ import { join } from "node:path";
 import type { Result } from "../result.ts";
 import {
     array,
-    boolean,
     choice,
-    type Json,
+    isFieldTrue,
     object,
     optional,
     ParseError,
     rejectUnknownKeys,
     string,
+    type Json,
 } from "../validate.ts";
 import { engine, measure, nonEmpty, security, subject, tierChoice, toResult } from "./schema.ts";
 import {
-    type Plan,
     PLAN_SCHEMA,
-    type PlannedReviewer,
     REVIEWER_IDS,
+    type Plan,
+    type PlannedReviewer,
     type SkippedReviewer,
 } from "./types.ts";
 
@@ -34,8 +34,8 @@ export function readJson(path: string): Result<unknown> {
     }
 }
 
-function withOptional<K extends string, V>(key: K, value: V | undefined): { [P in K]?: V } {
-    return (value === undefined ? {} : { [key]: value }) as { [P in K]?: V };
+function withOptional<K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> {
+    return (value === undefined ? {} : { [key]: value }) as Partial<Record<K, V>>;
 }
 
 // The plan names files of the report directory: never absolute, never outside it.
@@ -74,7 +74,7 @@ function plannedReviewer(value: unknown, path: string): PlannedReviewer {
         reviewer: choice(parent, "reviewer", path, REVIEWER_IDS),
         angle: nonEmpty(parent, "angle", path),
         kind: choice(parent, "kind", path, ["cli", "teammate"]),
-        required: boolean(parent, "required", path),
+        required: isFieldTrue(parent, "required", path),
         engine: engine(parent.engine, `${path}.engine`),
         ...withOptional("brief", optional(parent, "brief", path, insidePath)),
         output: insidePath(parent, "output", path),
@@ -94,7 +94,7 @@ function guide(value: unknown, path: string): Plan["guide"] {
     const parent = object(value, path);
     rejectUnknownKeys(parent, ["available", "reason"], path);
     return {
-        available: boolean(parent, "available", path),
+        available: isFieldTrue(parent, "available", path),
         ...withOptional("reason", optional(parent, "reason", path, nonEmpty)),
     };
 }

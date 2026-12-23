@@ -2,16 +2,16 @@ import type { HoldingAttempt } from "../attempts/open-attempt.ts";
 import type { Scope } from "../config.ts";
 import type { Excluded, Exclusion, ReviewBotsWait, WorkTask } from "./types.ts";
 
-const STUCK: readonly Exclusion[] = [
+const STUCK: ReadonlySet<Exclusion> = new Set([
     "repository",
     "repository-prerequisites",
     "prerequisites",
     "unreadable-prerequisites",
-];
+]);
 
 // Spec work-selection, "Stuck tasks": a retained attempt waits for a person, a running one does not.
 export function isStuck(reason: Exclusion, attempt: HoldingAttempt | null): boolean {
-    return STUCK.includes(reason) || (reason === "open-attempt" && attempt?.state === "retained");
+    return STUCK.has(reason) || (reason === "open-attempt" && attempt?.state === "retained");
 }
 
 // The scope of a classified task, which carries exactly one scope label.
@@ -43,8 +43,8 @@ export function excludedTask(
     };
     return {
         ...excluded,
-        ...(wait === undefined ? {} : { wait }),
-        ...(until === undefined ? {} : { until }),
-        ...(retry === undefined ? {} : { retry }),
+        ...(wait !== undefined && { wait }),
+        ...(until !== undefined && { until }),
+        ...(retry !== undefined && { retry }),
     };
 }

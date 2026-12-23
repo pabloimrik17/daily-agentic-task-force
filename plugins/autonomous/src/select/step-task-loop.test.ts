@@ -23,8 +23,8 @@ import {
     readyToMergeState,
     selectContext,
     selectWorkspace,
-    type SelectWorkspace,
     workTask,
+    type SelectWorkspace,
 } from "./test-fixtures.ts";
 import type { SelectData, StageName, WorkTask } from "./types.ts";
 
@@ -81,7 +81,7 @@ async function taskLoop(
     return dir;
 }
 
-function run(tasks: WorkTask[], args: Parameters<typeof selectContext>[0]["args"] = {}) {
+async function run(tasks: WorkTask[], args: Parameters<typeof selectContext>[0]["args"] = {}) {
     const calls: string[] = [];
     return selectStep.run(
         selectContext({ workspace, calls, readers: [locatedReader("linear", tasks, calls)], args }),
@@ -260,10 +260,10 @@ describe("select: a closed ready-to-merge task a task loop follows", () => {
     });
 
     // DOT-7 closed, its pull request merged by hand, its label not yet removed.
-    async function finishing(followed: boolean, calls: string[]) {
+    async function finishing(isFollowed: boolean, calls: string[]) {
         const state = await readyToMergeState({ source: "linear", id: "DOT-7" }, {});
         kept.push(state);
-        if (followed) {
+        if (isFollowed) {
             await taskLoop({ source: "linear", id: "DOT-7" }, process.pid, state);
         }
         const closed = { ...workTask("linear", "DOT-7", LABELS), closed: true };

@@ -4,13 +4,13 @@
 
 import {
     array,
-    boolean,
-    type Json,
+    isFieldTrue,
     number,
     object,
     optional,
     ParseError,
     string,
+    type Json,
 } from "../validate.ts";
 
 const SCHEMA = "openusage.limits.v2";
@@ -89,10 +89,10 @@ function provider(input: unknown, path: string): OpenUsageProvider {
     const plan = optional(entry, "plan", path, string);
     return {
         displayName: string(entry, "displayName", path),
-        ...(plan === undefined ? {} : { plan }),
+        ...(plan !== undefined && { plan }),
         fetchedAt: timestamp(entry, "fetchedAt", path),
         expiresAt: timestamp(entry, "expiresAt", path),
-        stale: boolean(entry, "stale", path),
+        stale: isFieldTrue(entry, "stale", path),
         resources: Object.fromEntries(
             Object.entries(resources).map(([key, value]) => [
                 key,

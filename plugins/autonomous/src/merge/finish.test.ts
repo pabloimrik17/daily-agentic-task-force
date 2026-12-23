@@ -24,7 +24,7 @@ function fake(calls: string[], script: Script = {}): Tracker {
     const base = trackers([], { linear: [task("linear", ID, state.labels)] }).linear;
     return {
         ...base,
-        readTask: (id): Promise<TrackerResult<ReturnType<typeof task>>> => {
+        readTask: async (id): Promise<TrackerResult<ReturnType<typeof task>>> => {
             calls.push(`readTask ${id}`);
             if (script.readError !== undefined) {
                 return Promise.resolve({ ok: false, error: script.readError });
@@ -35,7 +35,7 @@ function fake(calls: string[], script: Script = {}): Tracker {
                 value: task("linear", id, shown.labels, { closed: shown.closed }),
             });
         },
-        closeTask: (id) => {
+        closeTask: async (id) => {
             calls.push(`closeTask ${id}`);
             if (script.closeError !== undefined) {
                 return Promise.resolve({ ok: false, error: script.closeError });
@@ -43,7 +43,7 @@ function fake(calls: string[], script: Script = {}): Tracker {
             state.closed = true;
             return Promise.resolve({ ok: true, value: undefined });
         },
-        removeLabel: (id, label) => {
+        removeLabel: async (id, label) => {
             calls.push(`removeLabel ${id} ${label}`);
             if (script.removeError !== undefined) {
                 return Promise.resolve({ ok: false, error: script.removeError });
@@ -54,7 +54,7 @@ function fake(calls: string[], script: Script = {}): Tracker {
     };
 }
 
-const noWait = () => Promise.resolve();
+const noWait = async () => Promise.resolve();
 
 describe("finishMergedTask", () => {
     it("Merged: closes the task, removes ready-to-merge, then reads it back", async () => {
@@ -120,7 +120,7 @@ describe("finishMergedTask", () => {
         const result = await finishMergedTask({
             tracker,
             id: ID,
-            wait: (ms) => {
+            wait: async (ms) => {
                 waits.push(ms);
                 return Promise.resolve();
             },
@@ -135,7 +135,7 @@ describe("finishMergedTask", () => {
         const result = await finishMergedTask({
             tracker,
             id: ID,
-            wait: (ms) => {
+            wait: async (ms) => {
                 waits.push(ms);
                 return Promise.resolve();
             },

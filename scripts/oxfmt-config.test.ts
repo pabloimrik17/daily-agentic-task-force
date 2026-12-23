@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-const repoRoot = join(import.meta.dirname, "..");
-const oxfmtBin = join(repoRoot, "node_modules", ".bin", "oxfmt");
+const repositoryRoot = join(import.meta.dirname, "..");
+const oxfmtBin = join(repositoryRoot, "node_modules", ".bin", "oxfmt");
 
 // Unformatted on purpose: any formatting pass that reaches a file rewrites it.
 const UNFORMATTED = "export   const a={b:1}\n";
@@ -24,7 +24,7 @@ function read(relativePath: string): string {
 
 beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), "datf-oxfmt-"));
-    copyFileSync(join(repoRoot, "oxfmt.config.ts"), join(root, "oxfmt.config.ts"));
+    copyFileSync(join(repositoryRoot, "oxfmt.config.ts"), join(root, "oxfmt.config.ts"));
     mkdirSync(join(root, "plugins/stonks/mod/types"), { recursive: true });
     writeFileSync(join(root, VENDORED), UNFORMATTED, "utf8");
     writeFileSync(join(root, SIBLING), UNFORMATTED, "utf8");

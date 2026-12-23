@@ -3,7 +3,7 @@
 
 import { parseAttemptId } from "../attempts/record.ts";
 import type { CheckRun, Review, ReviewThread, ThreadComment } from "../pull-request/port.ts";
-import { type Marker, parseMarkers, threadMarker } from "../publish/markers.ts";
+import { parseMarkers, threadMarker, type Marker } from "../publish/markers.ts";
 import type { Severity } from "../review-team/types.ts";
 import { locationOf } from "../stages/code-review/threads.ts";
 import type { PullRequestChecks } from "./classify.ts";
@@ -115,22 +115,22 @@ type Sorted =
 // from the replies' markers, so a reply posted twice or continued by its attempt counts once.
 const JUDGED_ATTEMPTS = 2;
 
-function judgedTwice(comments: readonly ThreadComment[]): boolean {
+function wasJudgedTwice(comments: readonly ThreadComment[]): boolean {
     const attempts = new Set(
         comments.flatMap(({ body }) => externalReviewReply(body)?.attempt ?? []),
     );
     return attempts.size >= JUDGED_ATTEMPTS;
 }
 
-function accountedReason(thread: ReviewThread, byBot: boolean): AccountedThread["reason"] | null {
+function accountedReason(thread: ReviewThread, isByBot: boolean): AccountedThread["reason"] | null {
     if (thread.resolved) {
         return thread.outdated ? "outdated-and-resolved" : "resolved";
     }
-    if (byBot && judgedTwice(thread.comments)) {
+    if (isByBot && wasJudgedTwice(thread.comments)) {
         return "answered";
     }
     const last = thread.comments.at(-1);
-    return last !== undefined && externalReviewReply(last.body) !== null ? "answered" : null;
+    return last === undefined || externalReviewReply(last.body) === null ? null : "answered";
 }
 
 // A thread nobody marked: a review bot's or a human reviewer's. It is accounted for when it is
@@ -166,7 +166,7 @@ function sortThread(
     };
 }
 
-function answeredByExternalReview(thread: ReviewThread): boolean {
+function wasAnsweredByExternalReview(thread: ReviewThread): boolean {
     const last = thread.comments.at(-1);
     return last !== undefined && externalReviewReply(last.body) !== null;
 }
@@ -184,7 +184,7 @@ function sortPassedOn(
         return;
     }
     const location = locationOf(thread);
-    if (answeredByExternalReview(thread)) {
+    if (wasAnsweredByExternalReview(thread)) {
         const reporter = botOf(first.author, bots)?.id ?? "human";
         result.sorted.push({
             kind: "accounted",
@@ -239,12 +239,13 @@ const FIXED_STATUS = /^Status: fixed in /mu;
 
 // A decision put to the person fixes nothing, so a round that only asked pushed no fix.
 function fixedAttempt(marker: Marker, body: string, stage: RoundStage): string | null {
-    const skipped = marker.kind === "review" || marker.kind === "decision";
-    if (skipped || parseAttemptId(marker.attempt)?.stage !== stage) {
+    const isSkipped = marker.kind === "review" || marker.kind === "decision";
+    if (isSkipped || parseAttemptId(marker.attempt)?.stage !== stage) {
         return null;
     }
-    const fixed = marker.kind === "resolution" ? marker.state === "fixed" : FIXED_STATUS.test(body);
-    return fixed ? marker.attempt : null;
+    const isFixed =
+        marker.kind === "resolution" ? marker.state === "fixed" : FIXED_STATUS.test(body);
+    return isFixed ? marker.attempt : null;
 }
 
 // Distinct attempts of `stage`, never an attempt's number: a discarded attempt raises it without a round.
@@ -273,11 +274,11 @@ export function buildReport(input: ReportInput): ExternalReviewReport {
         accounted: sorted.flatMap((item) => (item.kind === "accounted" ? [item.thread] : [])),
         fixedRounds: fixedRounds(input.threads),
     };
-    const quiet =
+    const isQuiet =
         report.findings.length +
             report.human.length +
             report.failedChecks.length +
             report.passedOn.length ===
         0;
-    return { ...report, quiet };
+    return { ...report, quiet: isQuiet };
 }

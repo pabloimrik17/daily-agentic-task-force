@@ -16,18 +16,18 @@ function unpushedPath(state: string): string {
     return join(state, UNPUSHED_FILE);
 }
 
-export function setUnpushed(state: string, at: Date): Promise<void> {
+export async function setUnpushed(state: string, at: Date): Promise<void> {
     return writeJsonAtomic(unpushedPath(state), {
         schema: "autonomous.triage-unpushed.v1",
         at: at.toISOString(),
     });
 }
 
-export function clearUnpushed(state: string): Promise<void> {
+export async function clearUnpushed(state: string): Promise<void> {
     return rm(unpushedPath(state), { force: true });
 }
 
-export async function readUnpushed(state: string): Promise<boolean> {
+export async function hasUnpushed(state: string): Promise<boolean> {
     try {
         await access(unpushedPath(state));
         return true;
@@ -42,7 +42,7 @@ export async function readUnpushed(state: string): Promise<boolean> {
 
 // A transition answer or an answer to another source never counts: the push is for what the
 // label triage wrote to the Beads database.
-function appliedBeadsAnswer(records: readonly AnswerRecord[]): boolean {
+function hasAppliedBeadsAnswer(records: readonly AnswerRecord[]): boolean {
     return records.some((record) => {
         const parsed = parseQuestionId(record.id);
         return parsed.ok && parsed.target.source === "beads" && record.status === "applied";
@@ -57,14 +57,14 @@ export async function recordUnpushedAnswers(
     at: Date,
     warn: (text: string) => void,
 ): Promise<void> {
-    if (!appliedBeadsAnswer(records)) {
+    if (!hasAppliedBeadsAnswer(records)) {
         return;
     }
     try {
         await setUnpushed(state, at);
     } catch (error) {
         warn(
-            `could not record the Beads answers as unpushed: ${error instanceof Error ? error.message : String(error)}; the answers are saved on this machine only and will not be pushed by this phase's push (they go out with the next push of any kind); another machine may ask the same questions`,
+            `could not record the Beads answers as unpushed: ${Error.isError(error) ? error.message : String(error)}; the answers are saved on this machine only and will not be pushed by this phase's push (they go out with the next push of any kind); another machine may ask the same questions`,
         );
     }
 }

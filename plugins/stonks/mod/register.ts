@@ -126,7 +126,11 @@ function sidesText(f: PaneFinding): string {
         .join("; ");
 }
 
-type ChecklistItem = { key: string; label: string; ticker: string };
+interface ChecklistItem {
+    key: string;
+    label: string;
+    ticker: string;
+}
 
 /** B4 and B5 can raise one finding per entry or order of a ticker; each later one gets its ordinal. */
 function checklistItems(r: PaneReport): ChecklistItem[] {
@@ -322,7 +326,7 @@ function alertsBox(ui: Ui, r: PaneReport) {
 async function toggleMirror($: EngineInterface, mirror: PaneMirror): Promise<void> {
     const held = await $.state.get(COLLAPSED);
     const current = held.value ?? {};
-    await $.state.set(COLLAPSED, { ...current, [mirror]: !(current[mirror] === true) });
+    await $.state.set(COLLAPSED, { ...current, [mirror]: current[mirror] !== true });
 }
 
 function mirrorToggle($: EngineInterface, ui: Ui, s: PaneSection, isCollapsed: boolean) {
@@ -330,7 +334,7 @@ function mirrorToggle($: EngineInterface, ui: Ui, s: PaneSection, isCollapsed: b
         key: `toggle:${s.mirror}`,
         hotkey: MIRROR_HOTKEY[s.mirror],
         label: `${isCollapsed ? "▸" : "▾"} ${MIRROR_TITLE[s.mirror]} (${s.findings.length})`,
-        onPress: () => toggleMirror($, s.mirror),
+        onPress: async () => toggleMirror($, s.mirror),
     });
 }
 
@@ -435,7 +439,7 @@ function watchlistBox(ui: Ui, r: PaneReport) {
 async function toggleTick($: EngineInterface, key: string): Promise<void> {
     const held = await $.state.get(TICKS);
     const current = held.value ?? {};
-    await $.state.set(TICKS, { ...current, [key]: !(current[key] === true) });
+    await $.state.set(TICKS, { ...current, [key]: current[key] !== true });
 }
 
 function tickButton(
@@ -448,9 +452,9 @@ function tickButton(
     return h(ui.Button, {
         key: `tick:${item.key}`,
         plain: true,
-        ...(index < 26 ? { hotkey: String.fromCharCode(97 + index) } : {}),
+        ...(index < 26 && { hotkey: String.fromCharCode(97 + index) }),
         label: `${ticks[item.key] === true ? "[x]" : "[ ]"} ${item.label}`,
-        onPress: () => toggleTick($, item.key),
+        onPress: async () => toggleTick($, item.key),
     });
 }
 

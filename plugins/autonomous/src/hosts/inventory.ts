@@ -5,7 +5,7 @@ import { errorText } from "../update/copy.ts";
 import { oneLine } from "../update/install.ts";
 import type { CopyResult, HostContract, HostFailure, HostRunResult } from "./contract.ts";
 import { bringHostToTarget, type HostLimits } from "./host-install.ts";
-import { type HostStatus, parseHostStatus } from "./host-status.ts";
+import { parseHostStatus, type HostStatus } from "./host-status.ts";
 
 const PROBE_MS = 300_000;
 const READ_MS = 30_000; // a listing, a file copied back, the status command
@@ -32,7 +32,7 @@ export type Inventory =
     | { kind: "aborted" };
 
 interface Clock {
-    now(): number;
+    now: () => number;
 }
 
 const CLOCK: Clock = { now: () => Date.now() };
@@ -111,11 +111,12 @@ async function guarded<T extends HostRunResult | CopyResult>(
 
 function bounded(probe: Probe, contract: HostContract): HostContract {
     return {
-        run: (label, argv, limitMs) => guarded(probe, () => contract.run(label, argv, limitMs)),
-        copyTo: (label, local, remote, limitMs) =>
-            guarded(probe, () => contract.copyTo(label, local, remote, limitMs)),
-        copyFrom: (label, remote, local, limitMs) =>
-            guarded(probe, () => contract.copyFrom(label, remote, local, limitMs)),
+        run: async (label, argv, limitMs) =>
+            guarded(probe, async () => contract.run(label, argv, limitMs)),
+        copyTo: async (label, local, remote, limitMs) =>
+            guarded(probe, async () => contract.copyTo(label, local, remote, limitMs)),
+        copyFrom: async (label, remote, local, limitMs) =>
+            guarded(probe, async () => contract.copyFrom(label, remote, local, limitMs)),
     };
 }
 
@@ -211,8 +212,8 @@ function statusFailure(result: Exclude<HostRunResult, { kind: "succeeded" }>): s
 // In runner mode the status command is the host's first call, so a connection failure or a time
 // limit there is `unreachable`.
 function statusReason(probe: Probe, result: HostRunResult): OutReason {
-    const noAnswer = result.kind === "unreachable" || result.kind === "timed-out";
-    return noAnswer && !probe.reached ? "unreachable" : "version unreadable";
+    const hasNoAnswer = result.kind === "unreachable" || result.kind === "timed-out";
+    return hasNoAnswer && !probe.reached ? "unreachable" : "version unreadable";
 }
 
 async function readStatus(probe: Probe, argv: string[]): Promise<Probed> {
@@ -235,7 +236,7 @@ async function probeSteps(probe: Probe): Promise<Probed> {
 
 // The step the probe is on when its 5 minutes pass fails, which gives the host's reason. A stop
 // settles it too; the inventory then drops what it holds.
-function withinDeadline(probe: Probe, work: Promise<Probed>): Promise<Probed> {
+async function withinDeadline(probe: Probe, work: Promise<Probed>): Promise<Probed> {
     const { signal } = probe.input;
     return new Promise((resolve) => {
         const finish = (probed: Probed) => {
@@ -260,10 +261,10 @@ export function stickyState(sticky: StickyHosts, label: string): HostState | nul
     return schema === undefined ? null : otherSchema(label, schema);
 }
 
-function probeHost(input: InventoryInput, label: string): Promise<Probed> {
+async function probeHost(input: InventoryInput, label: string): Promise<Probed> {
     const schema = input.sticky.get(label.toLowerCase());
     if (schema !== undefined) {
-        return Promise.resolve({ state: otherSchema(label, schema), schema });
+        return { state: otherSchema(label, schema), schema };
     }
     const probe = newProbe(input, label);
     const work = probeSteps(probe).catch((error: unknown) => ({
@@ -273,13 +274,17 @@ function probeHost(input: InventoryInput, label: string): Promise<Probed> {
     return withinDeadline(probe, work);
 }
 
-export function untilStopped<T>(work: Promise<T>, signal: AbortSignal): Promise<T | null> {
+export async function untilStopped<T>(work: Promise<T>, signal: AbortSignal): Promise<T | null> {
     let stop = () => {};
     const stopped = new Promise<null>((resolve) => {
-        stop = () => resolve(null);
+        stop = () => {
+            resolve(null);
+        };
         signal.addEventListener("abort", stop, { once: true });
     });
-    return Promise.race([work, stopped]).finally(() => signal.removeEventListener("abort", stop));
+    return Promise.race([work, stopped]).finally(() => {
+        signal.removeEventListener("abort", stop);
+    });
 }
 
 function withSchemas(sticky: StickyHosts, probed: readonly Probed[]): StickyHosts {
@@ -294,7 +299,7 @@ export async function makeInventory(input: InventoryInput): Promise<Inventory> {
     if (input.signal.aborted) {
         return { kind: "aborted" };
     }
-    const all = Promise.all(input.hosts.map((host) => probeHost(input, host.label)));
+    const all = Promise.all(input.hosts.map(async (host) => probeHost(input, host.label)));
     const probed = await untilStopped(all, input.signal);
     if (probed === null || input.signal.aborted) {
         return { kind: "aborted" };

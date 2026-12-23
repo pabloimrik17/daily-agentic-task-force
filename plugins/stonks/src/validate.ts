@@ -4,7 +4,9 @@
 // missing required field, a mistyped field or an unknown field is an error
 // naming its path, never a default.
 
-export class ParseError extends Error {}
+export class ParseError extends Error {
+    override name = "ParseError";
+}
 
 export type Json = Record<string, unknown>;
 
@@ -47,7 +49,7 @@ export function number(parent: Json, key: string, path: string): number {
     return value;
 }
 
-export function boolean(parent: Json, key: string, path: string): boolean {
+export function isFieldTrue(parent: Json, key: string, path: string): boolean {
     const value = parent[key];
     if (typeof value !== "boolean") {
         throw new ParseError(`${path}.${key} must be a boolean`);

@@ -11,8 +11,8 @@ import { checkGuide } from "../review-team/guide.ts";
 import { readJson } from "../review-team/plan-file.ts";
 import { toResult } from "../review-team/schema.ts";
 import type { Location } from "../review-team/types.ts";
-import { array, type Json, object, optional, string, stringArray } from "../validate.ts";
-import { type DiffFile, hunkHolding } from "./anchor.ts";
+import { array, object, optional, string, stringArray, type Json } from "../validate.ts";
+import { hunkHolding, type DiffFile } from "./anchor.ts";
 import { digestOf } from "./receipt.ts";
 
 export interface WalkthroughNote {
@@ -136,7 +136,7 @@ function withFixes(draft: Draft, files: readonly DiffFile[]): Section[] {
     return [...draft.sections, { raw, title: FIXES_TITLE, overview: FIXES_OVERVIEW, diffs }];
 }
 
-const singleLine = (text: string) => text.replace(/\s+/gu, " ").trim();
+const singleLine = (text: string) => text.replaceAll(/\s+/gu, " ").trim();
 
 function noteText(note: WalkthroughNote, at = ""): string {
     return `${note.label}${at}: ${singleLine(note.statement)} (${note.status}, ${note.url})`;
@@ -188,9 +188,9 @@ function noteTarget(
     }
     const { startLine, endLine, side } = location;
     const text = noteText(note);
-    const held = hunkHolding(files, diff.file, startLine, endLine, side) !== null;
-    const room = notesOf(diff).length < NOTES_PER_FILE && text.length <= NOTE_LENGTH;
-    return held && room ? guideNote(location, text) : null;
+    const isInsideHunk = hunkHolding(files, diff.file, startLine, endLine, side) !== null;
+    const hasRoom = notesOf(diff).length < NOTES_PER_FILE && text.length <= NOTE_LENGTH;
+    return isInsideHunk && hasRoom ? guideNote(location, text) : null;
 }
 
 interface Placing {
@@ -209,10 +209,10 @@ function place(
     const at = Math.max(index, 0);
     const diff = sections[index]?.diffs.find((diff) => diff.file === path);
     const guideNoteOf = noteTarget(note, diff, files);
-    if (diff !== undefined && guideNoteOf !== null) {
-        diff.notes = [...notesOf(diff), guideNoteOf];
-    } else {
+    if (diff === undefined || guideNoteOf === null) {
         placing.lines[at]?.push(overviewLine(note));
+    } else {
+        diff.notes = [...notesOf(diff), guideNoteOf];
     }
     placing.counts[at] = (placing.counts[at] ?? 0) + 1;
 }
@@ -259,7 +259,9 @@ function paths(attemptDir: string): { guide: string; patch: string; rendering: s
 }
 
 async function removeFiles(attemptDir: string): Promise<void> {
-    await Promise.all(Object.values(paths(attemptDir)).map((file) => rm(file, { force: true })));
+    await Promise.all(
+        Object.values(paths(attemptDir)).map(async (file) => rm(file, { force: true })),
+    );
 }
 
 async function written(
@@ -274,7 +276,8 @@ async function written(
     const changed = input.files.map((file) => file.path);
     const checked = await checkGuide(
         files,
-        () => Promise.resolve({ ok: true, value: changed }),
+        // eslint-disable-next-line @typescript-eslint/require-await -- checkGuide takes an async reader; the files are already in memory
+        async () => ({ ok: true, value: changed }),
         plannotator,
     );
     if (!checked.ok) {

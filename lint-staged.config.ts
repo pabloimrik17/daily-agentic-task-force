@@ -2,11 +2,14 @@ import { defineConfig } from "lint-staged/config";
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-const ESLINT_FILES = /\.(?:ts|ya?ml)$/;
+const ESLINT_FILES = /\.(?:[cm]?ts|tsx|ya?ml)$/;
 const MARKDOWN_FILES = /\.(?:md|markdown)$/;
 const FALLOW_FILES = /\.(?:ts|js|cjs|mjs|json|jsonc|md)$/;
 const RENOVATE_FILES = /(?:^|\/)renovate\.json$/;
 const WORKFLOW_FILES = /^\.github\/workflows\/[^/]+\.ya?ml$/;
+
+/** Written by .husky/pre-commit. lint-staged stages every tracked file a task changes, so ESLint lowers the counts in this copy. */
+const SUPPRESSIONS_COPY = "node_modules/.cache/eslint-suppressions.json";
 
 function toRelativePath(filename: string): string {
     return path.relative(process.cwd(), filename).replaceAll("\\", "/");
@@ -29,8 +32,7 @@ function quoted(filename: string): string {
 /** `command` with the matching staged files appended as absolute paths (never read as options), or no task when none match. */
 function forStaged(pattern: RegExp, command: string, filenames: readonly string[]): string[] {
     const matched = filenames.filter((filename) => pattern.test(toRelativePath(filename)));
-    if (matched.length === 0) return [];
-    return [`${command} ${matched.map(quoted).join(" ")}`];
+    return matched.length === 0 ? [] : [`${command} ${matched.map(quoted).join(" ")}`];
 }
 
 /** `command` once, without file arguments, when any staged file matches. */
@@ -43,7 +45,14 @@ export default defineConfig({
     "**/*": [
         "oxfmt --no-error-on-unmatched-pattern",
         (filenames: readonly string[]): string[] =>
-            forStaged(ESLINT_FILES, "eslint --fix --no-warn-ignored", filenames),
+            forStaged(
+                ESLINT_FILES,
+                // Revisit when no eslint-suppressions.json records a hit: then delete those files,
+                // their copy in .husky/pre-commit, --prune-suppressions and --suppressions-location
+                // here and in the lint scripts, and CI's recorded-counts step.
+                `eslint --fix --max-warnings 5876 --prune-suppressions --suppressions-location ${SUPPRESSIONS_COPY} --no-warn-ignored`,
+                filenames,
+            ),
         (filenames: readonly string[]): string[] =>
             forStaged(MARKDOWN_FILES, "markdownlint --config .markdownlint.jsonc --fix", filenames),
         "oxfmt --no-error-on-unmatched-pattern",

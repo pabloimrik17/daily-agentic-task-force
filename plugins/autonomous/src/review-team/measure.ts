@@ -7,12 +7,12 @@ import { basename } from "node:path";
 import type { Exec } from "../exec.ts";
 import type { Result } from "../result.ts";
 import {
+    TIERS,
     type Measure,
     type Refusable,
     type ReviewConfig,
     type Tier,
     type TierChoice,
-    TIERS,
 } from "./types.ts";
 
 const LOCKFILES = new Set([
@@ -28,7 +28,7 @@ const LOCKFILES = new Set([
 // A change's planning documents are verification's subject, not code review's.
 const CHANGES_DIR = "openspec/changes/";
 
-function counted(path: string): boolean {
+function isCounted(path: string): boolean {
     return !LOCKFILES.has(basename(path)) && !path.startsWith(CHANGES_DIR);
 }
 
@@ -59,7 +59,7 @@ export async function measureDiff(
     if (!numstat.ok) {
         return { ok: false, error: `measuring the diff: ${numstat.error}` };
     }
-    const entries = parseNumstat(numstat.stdout).filter((entry) => counted(entry.path));
+    const entries = parseNumstat(numstat.stdout).filter((entry) => isCounted(entry.path));
     return {
         ok: true,
         value: {
@@ -70,12 +70,12 @@ export async function measureDiff(
 }
 
 export function tierOf(measure: Measure, tiers: ReviewConfig["tiers"]): Tier {
-    const within = (tier: "S" | "M") =>
+    const isWithinTier = (tier: "S" | "M") =>
         measure.lines <= tiers[tier].maxLines && measure.files <= tiers[tier].maxFiles;
-    if (within("S")) {
+    if (isWithinTier("S")) {
         return "S";
     }
-    return within("M") ? "M" : "L";
+    return isWithinTier("M") ? "M" : "L";
 }
 
 function refusal(measured: Tier, requested: { tier: Tier; reason?: string }): string | undefined {

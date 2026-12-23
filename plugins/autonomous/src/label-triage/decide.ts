@@ -7,10 +7,10 @@
 import {
     DECIDED_GROUPS,
     GROUPS,
-    type Group,
     isStageLabel,
     isValidDecision,
     TRIAGE_LABEL,
+    type Group,
 } from "../label-contract/contract.ts";
 import type { Detection } from "../label-contract/detect.ts";
 import type { Derivation } from "./rules.ts";
@@ -19,10 +19,9 @@ import type { TriageRecord } from "./write.ts";
 // A task already labelled `work` keeps its priority once its scope group is written.
 function hasWorkEvidence(detection: Detection): boolean {
     const scope = detection.groups.scope;
-    if (scope.status === "present") {
-        return scope.labels.includes("work");
-    }
-    return scope.status === "missing" && scope.evidence.some((item) => item.label === "work");
+    return scope.status === "present"
+        ? scope.labels.includes("work")
+        : scope.status === "missing" && scope.evidence.some((item) => item.label === "work");
 }
 
 // Trackers format timestamps differently (fractions, offsets), so they are compared as

@@ -1,17 +1,22 @@
 import { readFile } from "node:fs/promises";
 
-import { type AttemptRecord, holdsTask, isTaskRecord, type TaskRef } from "../attempts/record.ts";
+import {
+    doesHoldTask,
+    isTaskRecord,
+    type AttemptRecord,
+    type TaskRef,
+} from "../attempts/record.ts";
 import { attemptDir, listRecords, transitionedPath, writeJsonAtomic } from "../attempts/state.ts";
 import type { Result } from "../result.ts";
 import type { StageId } from "../stages/stage.ts";
 import {
-    type Json,
     object,
     optional,
     ParseError,
     rejectUnknownKeys,
     string,
     stringArray,
+    type Json,
 } from "../validate.ts";
 
 export const TRANSITIONED_SCHEMA = "autonomous.transitioned.v1";
@@ -28,7 +33,7 @@ export interface Transitioned {
     by?: TransitionedBy;
 }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 export async function writeTransitioned(
     dir: string,
@@ -40,7 +45,7 @@ export async function writeTransitioned(
         schema: TRANSITIONED_SCHEMA,
         answer: [...answer],
         at: at.toISOString(),
-        ...(by === undefined ? {} : { by }),
+        ...(by !== undefined && { by }),
     };
     await writeJsonAtomic(transitionedPath(dir), written);
 }
@@ -59,7 +64,7 @@ export interface TransitionedIn {
 export async function recordTransition(input: TransitionedIn): Promise<string | null> {
     const { state, ref, from, answer, by, at } = input;
     try {
-        const open = (await listRecords(state)).filter((record) => opens(record, ref));
+        const open = (await listRecords(state)).filter((record) => isOpenFor(record, ref));
         const chosen = open.find((record) => record.stage === from);
         if (chosen !== undefined) {
             await writeTransitioned(attemptDir(state, chosen.id), answer, at, by);
@@ -70,8 +75,8 @@ export async function recordTransition(input: TransitionedIn): Promise<string | 
     }
 }
 
-const opens = (record: AttemptRecord, ref: TaskRef) =>
-    isTaskRecord(record, ref) && holdsTask(record);
+const isOpenFor = (record: AttemptRecord, ref: TaskRef) =>
+    isTaskRecord(record, ref) && doesHoldTask(record);
 
 function byValue(parent: Json, key: string, path: string): TransitionedBy {
     const value = string(parent, key, path);
@@ -92,7 +97,7 @@ function parseTransitioned(input: unknown): Transitioned {
         schema: TRANSITIONED_SCHEMA,
         answer: stringArray(root, "answer", "$"),
         at: string(root, "at", "$"),
-        ...(by === undefined ? {} : { by }),
+        ...(by !== undefined && { by }),
     };
 }
 
@@ -104,8 +109,8 @@ export async function readTransitioned(dir: string): Promise<Result<Transitioned
     try {
         text = await readFile(file, "utf8");
     } catch (error) {
-        const missing = (error as NodeJS.ErrnoException).code === "ENOENT";
-        return missing
+        const isMissing = (error as NodeJS.ErrnoException).code === "ENOENT";
+        return isMissing
             ? { ok: true, value: null }
             : { ok: false, error: `cannot read ${file}: ${messageOf(error)}` };
     }

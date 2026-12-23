@@ -6,7 +6,7 @@ import type { CloseAs } from "../args.ts";
 import { attemptId } from "../attempts/record.ts";
 import { writeRecord } from "../attempts/state.ts";
 import { addTaken, removeTaken } from "../attempts/taken.ts";
-import { record, tempState } from "../attempts/test-fixtures.ts";
+import { record, tempState as temporaryState } from "../attempts/test-fixtures.ts";
 import { runClose } from "../close/close.ts";
 import type { AutonomousConfig, Source } from "../config.ts";
 import { GROUPS } from "../label-contract/contract.ts";
@@ -74,11 +74,11 @@ function fake(
         calls,
         tracker: {
             ...base,
-            readStates: (scope) => {
+            readStates: async (scope) => {
                 calls.push(`${source}:readStates:${scope}`);
                 return Promise.resolve(states);
             },
-            writeState: (taskId, state) => {
+            writeState: async (taskId, state) => {
                 calls.push(`${source}:writeState:${taskId}:${state}`);
                 return Promise.resolve(
                     options.writeError === undefined
@@ -284,35 +284,37 @@ function everyStageMapped(): AutonomousConfig {
 function closable(labels: string[]): Fake {
     const { tracker: base, calls } = dot();
     const comments: string[] = [];
-    let closed = false;
-    const close = (call: string) => {
+    let isClosed = false;
+    const close = async (call: string) => {
         calls.push(call);
-        closed = true;
+        isClosed = true;
         return Promise.resolve({ ok: true as const, value: undefined });
     };
     const tracker: Tracker = {
         ...base,
         readTask: async (id) => {
             const read = await base.readTask(id);
-            return read.ok ? { ok: true, value: { ...read.value, labels, closed } } : read;
+            return read.ok
+                ? { ok: true, value: { ...read.value, labels, closed: isClosed } }
+                : read;
         },
-        addLabel: (id, label) => {
+        addLabel: async (id, label) => {
             calls.push(`linear:addLabel:${id}:${label}`);
             labels = [...labels, label];
             return Promise.resolve({ ok: true, value: undefined });
         },
-        removeLabel: (id, label) => {
+        removeLabel: async (id, label) => {
             calls.push(`linear:removeLabel:${id}:${label}`);
             labels = labels.filter((name) => name !== label);
             return Promise.resolve({ ok: true, value: undefined });
         },
-        readComments: () => Promise.resolve({ ok: true, value: [...comments] }),
-        addComment: (_id, path) => {
+        readComments: async () => Promise.resolve({ ok: true, value: [...comments] }),
+        addComment: async (_id, path) => {
             comments.push(readFileSync(path, "utf8"));
             return Promise.resolve({ ok: true, value: undefined });
         },
-        closeTask: (id) => close(`linear:closeTask:${id}`),
-        cancelTask: (id) => close(`linear:cancelTask:${id}`),
+        closeTask: async (id) => close(`linear:closeTask:${id}`),
+        cancelTask: async (id) => close(`linear:cancelTask:${id}`),
     };
     return { tracker, calls };
 }
@@ -329,7 +331,7 @@ afterEach(() => {
 
 async function closeGrill(as: CloseAs): Promise<Fake> {
     const fake = closable(["personal", "HITL", "grill-me"]);
-    const state = tempState();
+    const state = temporaryState();
     STATES.push(state);
     const ref = { source: "linear", id: "DOT-172" } as const;
     const id = attemptId(ref, "grill-me", 1);

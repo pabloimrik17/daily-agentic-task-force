@@ -5,16 +5,16 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
     ATTEMPT_SCHEMA,
     ATTEMPT_STATES,
-    type AttemptRecord,
     attemptId,
-    holdsTask,
+    doesHoldTask,
     isSource,
     OPEN_STATES,
     parseAttemptId,
     parseTaskRef,
+    type AttemptRecord,
 } from "./record.ts";
 import { attemptDir, readRecord, recordPath, writeRecord } from "./state.ts";
-import { tempState } from "./test-fixtures.ts";
+import { tempState as temporaryState } from "./test-fixtures.ts";
 
 const RECORD: AttemptRecord = {
     schema: ATTEMPT_SCHEMA,
@@ -121,8 +121,8 @@ it("holds the task while open, or completed with a cleanup still owed", () => {
     const cleanup = { pending: true as const, error: "aoe remove failed" };
     const held = ATTEMPT_STATES.map((state) => [
         state,
-        holdsTask({ ...RECORD, state, cleanup: null }),
-        holdsTask({ ...RECORD, state, cleanup }),
+        doesHoldTask({ ...RECORD, state, cleanup: null }),
+        doesHoldTask({ ...RECORD, state, cleanup }),
     ]);
     expect(held).toEqual([
         ["pending", true, true],
@@ -136,7 +136,7 @@ it("holds the task while open, or completed with a cleanup still owed", () => {
 });
 
 describe("a record naming ready-to-merge", () => {
-    const state = tempState();
+    const state = temporaryState();
 
     afterEach(() => {
         rmSync(state, { recursive: true, force: true });
@@ -160,7 +160,7 @@ describe("a record naming ready-to-merge", () => {
 });
 
 describe("the record keeps the advice", () => {
-    const state = tempState();
+    const state = temporaryState();
 
     afterEach(() => {
         rmSync(state, { recursive: true, force: true });

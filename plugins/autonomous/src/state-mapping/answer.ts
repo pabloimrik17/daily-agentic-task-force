@@ -63,7 +63,7 @@ function parseEdit(
 function readPair(
     pair: string,
     offered: readonly string[],
-): { stage: StageLabel; state: string | null } | string {
+): string | { stage: StageLabel; state: string | null } {
     const match = /^([^=\s]+)=(.+)$/.exec(pair);
     if (match === null) {
         return `"${pair}" is not a <stage>=<value> pair`;

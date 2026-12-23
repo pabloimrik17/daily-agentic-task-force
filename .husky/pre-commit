@@ -5,6 +5,17 @@ export MISE_EXEC_AUTO_INSTALL=true MISE_AUTO_INSTALL=true
 if git symbolic-ref -q HEAD >/dev/null; then
     bun run validate-branch-name
 fi
+# ESLint lowers the recorded counts in a copy of the staged file, because lint-staged would stage the tracked one.
+for file in $(git ls-files '*eslint-suppressions.json'); do
+    cache="$(dirname "$file")/node_modules/.cache"
+    mkdir -p "$cache" && git show ":$file" > "$cache/eslint-suppressions.json"
+done
 # If this hook is killed, restore hidden work from the "lint-staged automatic backup" stash with git stash apply.
 bun run lint-staged --hide-all --config lint-staged.config.ts
+# Left unstaged on purpose: commit the lowered counts separately. Skipped while the file holds other uncommitted edits.
+for file in $(git ls-files '*eslint-suppressions.json'); do
+    if git diff --quiet -- "$file"; then
+        cp "$(dirname "$file")/node_modules/.cache/eslint-suppressions.json" "$file"
+    fi
+done
 mise x -- gitleaks git --pre-commit --staged --redact -v --no-banner --ignore-gitleaks-allow

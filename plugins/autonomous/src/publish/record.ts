@@ -9,24 +9,24 @@ import { roundStage } from "../review-bots/identify.ts";
 import { skippedReviewer } from "../review-team/plan-file.ts";
 import { integerAtLeast, location, nonEmpty, oneLine } from "../review-team/schema.ts";
 import {
-    type Location,
     REVIEWER_IDS,
     SEVERITIES,
+    TIERS,
+    type Location,
     type Severity,
     type SkippedReviewer,
     type Tier,
-    TIERS,
 } from "../review-team/types.ts";
 import {
     array,
     choice,
-    type Json,
     object,
     optional,
     ParseError,
     rejectUnknownKeys,
     string,
     stringArray,
+    type Json,
 } from "../validate.ts";
 
 export const FINDINGS_SCHEMA = "autonomous.findings.v1";
@@ -192,7 +192,7 @@ function reporter(value: unknown, path: string, allowed: readonly string[]): Ent
     return {
         reviewer: choice(parent, "reviewer", path, allowed),
         ids: stringArray(parent, "ids", path),
-        ...(engine === undefined ? {} : { engine }),
+        ...(engine !== undefined && { engine }),
     };
 }
 
@@ -280,7 +280,7 @@ function entryScenario(value: Json, key: string, path: string): EntryScenario {
             `${at}.followUp is only for a flaky scenario, and this one is ${verdict}`,
         );
     }
-    return { id, verdict, steps, commit, ...(followUp === undefined ? {} : { followUp }) };
+    return { id, verdict, steps, commit, ...(followUp !== undefined && { followUp }) };
 }
 
 function decisionOption(value: unknown, path: string): DecisionOption {
@@ -525,7 +525,9 @@ function entry(
     const path = entryPath(parent, index);
     const before = errors.length;
     for (const key of Object.keys(parent)) {
-        check(errors, () => rejectUnknownKeys({ [key]: null }, ENTRY_KEYS, path));
+        check(errors, () => {
+            rejectUnknownKeys({ [key]: null }, ENTRY_KEYS, path);
+        });
     }
     const fields: Record<string, unknown> = {
         ...readFields(parent, path, readers, errors),
@@ -555,7 +557,9 @@ function review(value: unknown, errors: string[]): unknown {
     if (parent === undefined) {
         return undefined;
     }
-    check(errors, () => rejectUnknownKeys(parent, ["tier", "skipped"], "$.review"));
+    check(errors, () => {
+        rejectUnknownKeys(parent, ["tier", "skipped"], "$.review");
+    });
     const skipped = check(errors, () => array(parent.skipped, "$.review.skipped")) ?? [];
     return {
         tier: check(errors, () => choice(parent, "tier", "$.review", TIERS)),
@@ -723,7 +727,9 @@ function record(
         return undefined;
     }
     const keys = ["schema", "attempt", "review", "entries", "quiet"];
-    check(errors, () => rejectUnknownKeys(parent, keys, "$"));
+    check(errors, () => {
+        rejectUnknownKeys(parent, keys, "$");
+    });
     const value = {
         schema: check(errors, () => choice(parent, "schema", "$", [FINDINGS_SCHEMA])),
         attempt: check(errors, () => attemptId(parent)),

@@ -1,6 +1,6 @@
 import type { AutonomousConfig } from "../config.ts";
 import type { Result } from "../result.ts";
-import { type AttemptId, type AttemptRecord, holdsTask } from "./record.ts";
+import { doesHoldTask, type AttemptId, type AttemptRecord } from "./record.ts";
 import { attemptDir, readRecord, recordPath } from "./state.ts";
 
 export interface OpenAttempt {
@@ -8,7 +8,7 @@ export interface OpenAttempt {
     dir: string;
 }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 export async function readOpenAttempt(
     state: string,
@@ -20,15 +20,15 @@ export async function readOpenAttempt(
     try {
         record = await readRecord(recordPath(dir));
     } catch (error) {
-        const missing = (error as { cause?: NodeJS.ErrnoException }).cause?.code === "ENOENT";
+        const isMissing = (error as { cause?: NodeJS.ErrnoException }).cause?.code === "ENOENT";
         return {
             ok: false,
-            error: missing
+            error: isMissing
                 ? `unknown attempt ${attempt}: no record at ${recordPath(dir)}`
                 : messageOf(error),
         };
     }
-    if (!holdsTask(record)) {
+    if (!doesHoldTask(record)) {
         return { ok: false, error: `attempt ${record.id} is ${record.state}, not open` };
     }
     const { source } = record.task;

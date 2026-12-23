@@ -13,7 +13,7 @@ import {
     fakeWorkspace,
     record,
     resolverOf,
-    tempState,
+    tempState as temporaryState,
 } from "./attempts/test-fixtures.ts";
 import { capacityStep } from "./capacity/step.ts";
 import type { AutonomousConfig } from "./config.ts";
@@ -35,15 +35,15 @@ import {
 import { localeFromEnv, timeFormatter } from "./loop/time.ts";
 import type { PullRequests } from "./pull-request/port.ts";
 import type { RunReport } from "./report.ts";
-import { main, type MainDeps } from "./run.ts";
+import { main, type MainDeps as MainDependencies } from "./run.ts";
 import type { RunContext, Step, StepOutcome, StepResult } from "./runner.ts";
 import { renderMarker } from "./publish/markers.ts";
 import { ALL_PASSED, comment, thread } from "./review-bots/test-fixtures.ts";
 import {
     fakePullRequests,
     fakeReader,
-    type PullRequestFacts,
     workTask,
+    type PullRequestFacts,
 } from "./select/test-fixtures.ts";
 import type { WorkTask } from "./select/types.ts";
 import type { Observed } from "./sessions/manager.ts";
@@ -70,7 +70,7 @@ afterEach(() => {
 });
 
 function state(): string {
-    const dir = tempState();
+    const dir = temporaryState();
     DIRS.push(dir);
     return dir;
 }
@@ -103,15 +103,15 @@ function configFile(runner: Partial<AutonomousConfig["runner"]> = {}): string {
 const unexpected = (name: string) => () => {
     throw new Error(`${name} was not expected`);
 };
-const failing = () => Promise.resolve({ ok: false as const, error: "unused" });
+const failing = async () => Promise.resolve({ ok: false as const, error: "unused" });
 const inertContext: ContextReader = { source: "linear", read: failing };
 const inertPullRequests = new Proxy({} as PullRequests, { get: () => failing });
 
 // What the task loop modes reach; every other member throws or fails when called.
-function deps(stateDir: string, overrides: Partial<MainDeps> = {}) {
+function dependencies(stateDir: string, overrides: Partial<MainDependencies> = {}) {
     const out: string[] = [];
     const err: string[] = [];
-    const d: MainDeps = {
+    const d: MainDependencies = {
         now: () => NOW,
         env: { AUTONOMOUS_STATE: stateDir, AUTONOMOUS_CONFIG: configFile() },
         quota: { read: failing },
@@ -134,7 +134,7 @@ function deps(stateDir: string, overrides: Partial<MainDeps> = {}) {
         plannotatorIn: () => failing,
         stdout: (text) => out.push(text),
         stderr: (text) => err.push(text),
-        wait: () => Promise.reject(new Error("wait was not expected")),
+        wait: async () => Promise.reject(new Error("wait was not expected")),
         stopSignal: () => new AbortController().signal,
         signalLoop: unexpected("signalLoop"),
         claude: failing,
@@ -172,7 +172,7 @@ function probe(
 ): Step {
     return {
         id,
-        run: (ctx) => {
+        run: async (ctx) => {
             ran.push(id);
             seen.push(ctx);
             return Promise.resolve({ step: id, tier: "code", outcome, reasons: [id], data: null });
@@ -184,7 +184,7 @@ function probe(
 function fixed(result: StepResult): Step {
     return {
         id: result.step,
-        run: () => Promise.resolve(result),
+        run: async () => Promise.resolve(result),
         render: () => `[${result.step}]`,
     };
 }
@@ -232,7 +232,7 @@ describe("main --loop --task: starting a task loop", () => {
             "launch",
         ].map((id) => probe(id, log, seen));
         const loop = looped(2);
-        const { d, out, err } = deps(stateDir, { steps, ...loop.overrides });
+        const { d, out, err } = dependencies(stateDir, { steps, ...loop.overrides });
 
         expect(await main(["--loop", "--apply", "--task", TASK, "--interval", "5"], d)).toBe(0);
 
@@ -248,8 +248,14 @@ describe("main --loop --task: starting a task loop", () => {
         expect(out).toEqual([start, ...stepLines, summary, ...stepLines, summary, stop]);
         expect(err).toEqual([]);
         expect(log).toEqual([
-            ...["reconcile", "capacity", "quota-gate", "launch"],
-            ...["reconcile", "capacity", "quota-gate", "launch"],
+            "reconcile",
+            "capacity",
+            "quota-gate",
+            "launch",
+            "reconcile",
+            "capacity",
+            "quota-gate",
+            "launch",
         ]);
         expect(loop.waits).toEqual([300_000, 300_000]);
         const [ctx] = seen;
@@ -266,7 +272,7 @@ describe("main --loop --task: starting a task loop", () => {
     it("Dry iteration of a task loop: runs the supplied-task pass once, prints it, writes nothing and takes no loop lock", async () => {
         const stateDir = state();
         const seen: RunContext[] = [];
-        const { d, out, err } = deps(stateDir, {
+        const { d, out, err } = dependencies(stateDir, {
             steps: [
                 probe("reconcile", [], seen),
                 probe("select", [], seen),
@@ -300,7 +306,10 @@ describe("main --loop --task: what a task loop shares with the loop", () => {
             attempt: { id: "linear:DOT-120:implement:1", state: "started", session: null },
         };
         const loop = looped(1);
-        const { d } = deps(stateDir, { steps: [fixed({ ...start, data })], ...loop.overrides });
+        const { d } = dependencies(stateDir, {
+            steps: [fixed({ ...start, data })],
+            ...loop.overrides,
+        });
 
         expect(await main(["--loop", "--apply", "--task", TASK], d)).toBe(0);
 
@@ -315,7 +324,7 @@ describe("main --loop --task: what a task loop shares with the loop", () => {
         writeFileSync(join(stateDir, "run.lock"), JSON.stringify({ pid: process.pid, startedAt }));
         const log: string[] = [];
         const loop = looped(1);
-        const { d } = deps(stateDir, {
+        const { d } = dependencies(stateDir, {
             steps: [probe("reconcile", log)],
             ...loop.overrides,
         });
@@ -337,7 +346,7 @@ describe("main --loop --task: what a task loop shares with the loop", () => {
         const stateDir = state();
         const log: string[] = [];
         const loop = looped(2);
-        const { d } = deps(stateDir, {
+        const { d } = dependencies(stateDir, {
             env: {
                 AUTONOMOUS_STATE: stateDir,
                 AUTONOMOUS_CONFIG: configFile({ updateCheckMinutes: 60 }),
@@ -361,7 +370,7 @@ describe("main --loop --task: what a task loop shares with the loop", () => {
     it("ends with its stop line, exit 0 and its lock released when its task cannot advance", async () => {
         const stateDir = state();
         const reason = `${TASK} is not an open task`;
-        const { d } = deps(stateDir, {
+        const { d } = dependencies(stateDir, {
             steps: [fixed(reconciled([])), fixed(launchWaited(reason, { waited: "not-open" }))],
         });
 
@@ -379,7 +388,7 @@ describe("main --loop --task: what a task loop shares with the loop", () => {
         const stateDir = state();
         const reason = "cannot read the pull request: gh exited 1";
         const loop = looped(3);
-        const { d } = deps(stateDir, {
+        const { d } = dependencies(stateDir, {
             steps: [
                 fixed(reconciled([])),
                 fixed(launchWaited(reason, { waited: "unreadable-prerequisites" })),
@@ -418,15 +427,15 @@ describe("main --loop --task: a merged task", () => {
         // The first iteration finds the attempt busy, the second finalises it.
         const reconcile: Step = {
             id: "reconcile",
-            run: () => {
+            run: async () => {
                 iteration += 1;
                 return Promise.resolve(reconciled([iteration === 1 ? running : finalised]));
             },
             render: () => "[reconcile]",
         };
-        const { d } = deps(stateDir, {
+        const { d } = dependencies(stateDir, {
             steps: [reconcile, fixed(launchWaited(reason, { waited: "not-open" }))],
-            wait: () => Promise.resolve(),
+            wait: async () => Promise.resolve(),
         });
 
         expect(await main(["--loop", "--apply", "--task", TASK], d)).toBe(0);
@@ -444,8 +453,11 @@ describe("main --loop --task: a merged task", () => {
 describe("main --loop --task: task loops beside the loop", () => {
     const started = (stateDir: string, ref: string, onWait?: (n: number) => Promise<void>) => {
         const loop = looped(1, onWait);
-        const { d, err } = deps(stateDir, { steps: [probe("reconcile", [])], ...loop.overrides });
-        return { run: () => main(["--loop", "--apply", "--task", ref], d), err };
+        const { d, err } = dependencies(stateDir, {
+            steps: [probe("reconcile", [])],
+            ...loop.overrides,
+        });
+        return { run: async () => main(["--loop", "--apply", "--task", ref], d), err };
     };
 
     it("Beside the loop: starts while the loop is alive, and leaves the loop's files untouched", async () => {
@@ -480,7 +492,7 @@ describe("main --loop --task: task loops beside the loop", () => {
         const dir = loopDirOf(stateDir);
         lockOf(dir, process.pid);
         const log: string[] = [];
-        const { d, err } = deps(stateDir, {
+        const { d, err } = dependencies(stateDir, {
             steps: [probe("reconcile", log)],
         });
 
@@ -511,7 +523,7 @@ describe("main --notices, --stop-loop and --restart-loop with --task", () => {
         const dir = loopDirOf(stateDir);
         lockOf(dir, process.pid);
         writeFileSync(join(dir, "loop.notices"), "the task loop's notice\n");
-        const { d, out } = deps(stateDir);
+        const { d, out } = dependencies(stateDir);
 
         expect(await main(["--notices", "0", "--task", TASK], d)).toBe(0);
 
@@ -524,7 +536,7 @@ describe("main --notices, --stop-loop and --restart-loop with --task", () => {
         const dir = loopDirOf(stateDir);
         lockOf(dir, process.pid);
         const signals: number[] = [];
-        const { d, out } = deps(stateDir, {
+        const { d, out } = dependencies(stateDir, {
             signalLoop: (pid) => {
                 signals.push(pid);
                 rmSync(join(dir, "loop.lock"));
@@ -541,7 +553,7 @@ describe("main --notices, --stop-loop and --restart-loop with --task", () => {
     it("No task loop of that task: not running, exit 2, while the loop is alive", async () => {
         const stateDir = state();
         lockOf(stateDir, process.ppid);
-        const { d, out } = deps(stateDir);
+        const { d, out } = dependencies(stateDir);
 
         expect(await main(["--stop-loop", "--task", TASK], d)).toBe(2);
 
@@ -555,7 +567,7 @@ describe("main --notices, --stop-loop and --restart-loop with --task", () => {
         lockOf(dir, process.pid);
         await writeLoopArgs(dir, ["--apply", "--task", TASK, "--interval", "5"], COPY);
         const signals: number[] = [];
-        const { d, out } = deps(stateDir, {
+        const { d, out } = dependencies(stateDir, {
             signalLoop: (pid) => {
                 signals.push(pid);
                 rmSync(join(dir, "loop.lock"));
@@ -576,7 +588,7 @@ describe("main --notices, --stop-loop and --restart-loop with --task", () => {
     it("No task loop to restart: the two lines name the task, exit 2", async () => {
         const stateDir = state();
         lockOf(stateDir, process.ppid);
-        const { d, out } = deps(stateDir);
+        const { d, out } = dependencies(stateDir);
 
         expect(await main(["--restart-loop", "--task", TASK], d)).toBe(2);
 
@@ -594,7 +606,9 @@ describe("main --triage-questions --task", () => {
         const marked = ["DOT-119", "DOT-120"].map((id) =>
             task("linear", id, ["triage-me", "proposal"]),
         );
-        const { d, out } = deps(stateDir, { trackers: () => trackers(calls, { linear: marked }) });
+        const { d, out } = dependencies(stateDir, {
+            trackers: () => trackers(calls, { linear: marked }),
+        });
 
         expect(await main(["--triage-questions", "--task", TASK, "--json"], d)).toBe(0);
 
@@ -671,14 +685,16 @@ describe("main --loop --task with the real steps", () => {
         });
         const sessions = fakeSessions({
             calls,
-            observe: () => Promise.resolve({ ok: true, value: observed }),
-            placement: () => Promise.resolve({ ok: true, value: "Dotfiles" }),
-            create: () => Promise.resolve({ ok: true, value: { id: SESSION, group: "Dotfiles" } }),
-            start: () => Promise.resolve({ ok: true, value: undefined }),
+            observe: async () => Promise.resolve({ ok: true, value: observed }),
+            placement: async () => Promise.resolve({ ok: true, value: "Dotfiles" }),
+            create: async () =>
+                Promise.resolve({ ok: true, value: { id: SESSION, group: "Dotfiles" } }),
+            start: async () => Promise.resolve({ ok: true, value: undefined }),
         });
         const worktree = state();
         const workspace = fakeWorkspace({
-            prepare: () => Promise.resolve({ ok: true, value: { path: worktree, created: true } }),
+            prepare: async () =>
+                Promise.resolve({ ok: true, value: { path: worktree, created: true } }),
         });
         const work: WorkTask = workTask("linear", "DOT-120", labels, { project: "Dotfiles" });
         return {
@@ -689,7 +705,7 @@ describe("main --loop --task with the real steps", () => {
                 sessions: () => resolverOf(sessions),
                 workspace: () => workspace,
                 work: () => [fakeReader("linear", [work], calls)],
-            } satisfies Partial<MainDeps>,
+            } satisfies Partial<MainDependencies>,
         };
     }
 
@@ -709,13 +725,15 @@ describe("main --loop --task with the real steps", () => {
         await done(stateDir, PROPOSAL);
         const w = world(IMPLEMENT);
         const loop = looped(1);
-        const { d, err } = deps(stateDir, {
+        const { d, err } = dependencies(stateDir, {
             ...w.overrides,
             steps: [reconcileStep, launchStep],
             ...loop.overrides,
         });
 
-        expect(await main(["--loop", "--apply", "--json", "--task", TASK], d), err.join()).toBe(0);
+        expect(await main(["--loop", "--apply", "--json", "--task", TASK], d), err.join(",")).toBe(
+            0,
+        );
 
         const dir = loopDirOf(stateDir);
         const [report] = loggedReports(dir);
@@ -756,7 +774,7 @@ describe("main --loop --task with the real steps", () => {
             const stateDir = state();
             const w = world(IMPLEMENT);
             const asked: SessionManagerName[] = [];
-            const { d, out, err } = deps(stateDir, {
+            const { d, out, err } = dependencies(stateDir, {
                 ...w.overrides,
                 env: { AUTONOMOUS_STATE: stateDir, AUTONOMOUS_CONFIG: configWith(file) },
                 sessions: () => (name) => {
@@ -766,9 +784,10 @@ describe("main --loop --task with the real steps", () => {
                 steps: [launchStep],
             });
 
-            expect(await main(["--task", TASK, "--apply", "--json", ...flag], d), err.join()).toBe(
-                0,
-            );
+            expect(
+                await main(["--task", TASK, "--apply", "--json", ...flag], d),
+                err.join(","),
+            ).toBe(0);
 
             const report = JSON.parse(out[0] ?? "") as RunReport;
             expect(stepOf(report, "launch")).toMatchObject({
@@ -793,7 +812,7 @@ describe("main --loop --task with the real steps", () => {
         const w = world(IMPLEMENT);
         const asked: SessionManagerName[] = [];
         const loop = looped(1);
-        const { d, err } = deps(stateDir, {
+        const { d, err } = dependencies(stateDir, {
             ...w.overrides,
             env: { AUTONOMOUS_STATE: stateDir, AUTONOMOUS_CONFIG: configWith("rex") },
             sessions: () => (name) => {
@@ -805,7 +824,7 @@ describe("main --loop --task with the real steps", () => {
         });
         const argv = ["--loop", "--apply", "--json", "--task", TASK, "--session-manager", "aoe"];
 
-        expect(await main(argv, d), err.join()).toBe(0);
+        expect(await main(argv, d), err.join(",")).toBe(0);
 
         const [report] = loggedReports(loopDirOf(stateDir));
         expect(stepOf(report, "launch")).toMatchObject({
@@ -821,7 +840,7 @@ describe("main --loop --task with the real steps", () => {
         await writeRecord(stateDir, attemptOf(implement, { stage: "implement" }));
         const w = world(["personal", "AFK", "implement", "taken"], running);
         const loop = looped(1);
-        const { d } = deps(stateDir, {
+        const { d } = dependencies(stateDir, {
             ...w.overrides,
             steps: [reconcileStep, launchStep],
             ...loop.overrides,
@@ -845,7 +864,7 @@ describe("main --loop --task with the real steps", () => {
         const before = recordText(stateDir, OTHER);
         const w = world(["personal", "AFK", "implement", "taken"]);
         const taskLoop = looped(1);
-        const one = deps(stateDir, {
+        const one = dependencies(stateDir, {
             ...w.overrides,
             steps: [reconcileStep],
             ...taskLoop.overrides,
@@ -858,7 +877,7 @@ describe("main --loop --task with the real steps", () => {
         expect(notices(loopDirOf(stateDir)).join("\n")).not.toContain("X-12");
 
         const theLoop = looped(1);
-        const two = deps(stateDir, {
+        const two = dependencies(stateDir, {
             ...w.overrides,
             steps: [reconcileStep],
             ...theLoop.overrides,
@@ -877,7 +896,7 @@ describe("main --loop --task with the real steps", () => {
         lockOf(loopDirOf(stateDir), process.pid, ["--apply", "--task", TASK], taken);
         const w = world(IMPLEMENT, running);
         const loop = looped(1);
-        const { d } = deps(stateDir, {
+        const { d } = dependencies(stateDir, {
             ...w.overrides,
             steps: [reconcileStep, capacityStep],
             ...loop.overrides,
@@ -912,7 +931,10 @@ describe("main --loop --task with the real steps", () => {
             }),
         );
         const w = world(["personal", "AFK", "implement", "taken"]);
-        const taskLoop = deps(stateDir, { ...w.overrides, steps: [reconcileStep, launchStep] });
+        const taskLoop = dependencies(stateDir, {
+            ...w.overrides,
+            steps: [reconcileStep, launchStep],
+        });
 
         expect(await main(["--loop", "--apply", "--json", "--task", TASK], taskLoop.d)).toBe(0);
 
@@ -922,7 +944,7 @@ describe("main --loop --task with the real steps", () => {
             `${clock(0)} ■ loop stopped: ${TASK} needs you: linear:DOT-120:implement:1 retained: ${retained.reason}`,
         );
 
-        const run = deps(stateDir, { ...w.overrides, steps: [reconcileStep, launchStep] });
+        const run = dependencies(stateDir, { ...w.overrides, steps: [reconcileStep, launchStep] });
         expect(await main(["--task", TASK, "--json"], run.d)).toBe(2);
 
         const manual = JSON.parse(run.out[0] ?? "") as RunReport;
@@ -966,7 +988,7 @@ describe("main --loop --task with the real steps", () => {
         function withPullRequests(labels: string[], facts: () => PullRequestFacts) {
             const w = world(labels);
             const calls: string[] = [];
-            const pullRequests: MainDeps["pullRequests"] = (directory) =>
+            const pullRequests: MainDependencies["pullRequests"] = (directory) =>
                 fakePullRequests(calls, facts())(directory);
             return { ...w, overrides: { ...w.overrides, pullRequests } };
         }
@@ -978,15 +1000,16 @@ describe("main --loop --task with the real steps", () => {
             await done(stateDir, review, inWorkspace("external-review"));
             const w = withPullRequests(WRAP_UP, () => ({ checkRuns: ALL_PASSED }));
             const loop = looped(1);
-            const { d, err } = deps(stateDir, {
+            const { d, err } = dependencies(stateDir, {
                 ...w.overrides,
                 steps: [reconcileStep, launchStep],
                 ...loop.overrides,
             });
 
-            expect(await main(["--loop", "--apply", "--json", "--task", TASK], d), err.join()).toBe(
-                0,
-            );
+            expect(
+                await main(["--loop", "--apply", "--json", "--task", TASK], d),
+                err.join(","),
+            ).toBe(0);
 
             const dir = loopDirOf(stateDir);
             const [report] = loggedReports(dir);
@@ -1008,16 +1031,16 @@ describe("main --loop --task with the real steps", () => {
             stubWrapUp();
             const stateDir = state();
             const round: AttemptId = "linear:DOT-120:wrap-up:1";
-            let replied = false;
+            let hasReplied = false;
             const w = withPullRequests(WRAP_UP, () => ({
                 checkRuns: ALL_PASSED,
                 threads: [
-                    decisionThread("f1", replied ? "fix" : undefined),
-                    decisionThread("f2", replied ? "defer out of scope" : undefined),
+                    decisionThread("f1", hasReplied ? "fix" : undefined),
+                    decisionThread("f2", hasReplied ? "defer out of scope" : undefined),
                 ],
             }));
-            const loop = looped(2, (waits) => {
-                replied = waits >= 1;
+            const loop = looped(2, async (waits) => {
+                hasReplied = waits >= 1;
                 return Promise.resolve();
             });
             // The round ended and was finalised, its decision threads open: only launch runs.
@@ -1032,15 +1055,16 @@ describe("main --loop --task with the real steps", () => {
                     },
                 }),
             );
-            const { d, err } = deps(stateDir, {
+            const { d, err } = dependencies(stateDir, {
                 ...w.overrides,
                 steps: [launchStep],
                 ...loop.overrides,
             });
 
-            expect(await main(["--loop", "--apply", "--json", "--task", TASK], d), err.join()).toBe(
-                0,
-            );
+            expect(
+                await main(["--loop", "--apply", "--json", "--task", TASK], d),
+                err.join(","),
+            ).toBe(0);
 
             const [first, second] = loggedReports(loopDirOf(stateDir));
             expect(stepOf(first, "launch")).toMatchObject({

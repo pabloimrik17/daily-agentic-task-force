@@ -11,13 +11,13 @@ const LETTER_OR_DIGIT = /[\p{L}\p{N}]/gu;
 const trimmed = (description: string | null) => (description ?? "").trimEnd();
 
 // The tracker kept the description as written, trailing whitespace aside.
-export function sameBytes(written: string | null, read: string | null): boolean {
+export function haveSameBytes(written: string | null, read: string | null): boolean {
     return trimmed(written) === trimmed(read);
 }
 
 const textOf = (description: string | null) =>
-    (description ?? "").replace(LINK, "$1").match(LETTER_OR_DIGIT)?.join("") ?? "";
+    (description ?? "").replaceAll(LINK, "$1").match(LETTER_OR_DIGIT)?.join("") ?? "";
 
-export function sameText(written: string | null, read: string | null): boolean {
+export function haveSameText(written: string | null, read: string | null): boolean {
     return textOf(written) === textOf(read);
 }

@@ -15,7 +15,7 @@ import { basename, dirname, join } from "node:path";
 
 import { parseConfig, type StageMapping } from "../config.ts";
 import type { TrackerResult } from "../label-triage/trackers/tracker.ts";
-import { type Json, object } from "../validate.ts";
+import { object, type Json } from "../validate.ts";
 import type { MappedSource } from "./scope.ts";
 
 export function saveMapping(
@@ -65,6 +65,7 @@ function replaceFile(path: string, text: string): void {
         `.${basename(path)}.${randomBytes(6).toString("hex")}.tmp`,
     );
     try {
+        // eslint-disable-next-line no-bitwise -- file permission bits are a bit mask
         writeFileSync(temporary, text, { mode: statSync(path).mode & 0o777 });
         renameSync(temporary, path);
     } catch (error) {

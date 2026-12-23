@@ -12,7 +12,7 @@ import { runCoderabbit } from "./coderabbit.ts";
 import type { RunContext } from "./shared.ts";
 
 const directories = temporaryDirectories("review-coderabbit");
-afterEach(() => directories.removeAll());
+afterEach(async () => directories.removeAll());
 
 const fixture = (name: string) =>
     readFileSync(new URL(`../fixtures/coderabbit/${name}`, import.meta.url), "utf8");
@@ -56,7 +56,7 @@ function setup(review: ExecResult | (() => Promise<ExecResult>)): {
     calls: Call[];
 } {
     const calls: Call[] = [];
-    let clock = 1_000;
+    let clock = 1000;
     const ctx: RunContext = {
         exec:
             (command, timeoutMs, options): Exec =>
@@ -181,7 +181,7 @@ describe("the recorded run", () => {
 
         await runCoderabbit(ctx);
 
-        const raw = (name: string) => readFile(join(ctx.dir, "raw", name), "utf8");
+        const raw = async (name: string) => readFile(join(ctx.dir, "raw", name), "utf8");
         expect(await raw("coderabbit.stdout.ndjson")).toBe(STREAM);
         expect(await raw("coderabbit.version.txt")).toBe(VERSION);
         expect(await raw("coderabbit.stderr.txt")).toBe("");
@@ -231,13 +231,13 @@ describe("what the stream holds", () => {
             "use NAMED",
             "use ARRAY",
         ]);
-        expect(items[0]).toMatchObject({ evidence: FINDING.comment.split("\n\n")[1] });
+        expect(items[0]).toMatchObject({ evidence: FINDING.comment.split("\n\n", 2)[1] });
     });
 });
 
 describe("a reviewer that cannot be read is skipped with none of its lines", () => {
     it("skips on a line that is not JSON, quoting the error", async () => {
-        const { ctx } = setup(ok(line(FINDING) + "{ not json\n" + line(COMPLETE)));
+        const { ctx } = setup(ok(`${line(FINDING)}{ not json\n${line(COMPLETE)}`));
 
         const file = await runCoderabbit(ctx);
 
@@ -346,7 +346,7 @@ describe("a run that fails", () => {
     });
 
     it("still resolves, as a skip, when the Exec itself throws", async () => {
-        const { ctx } = setup(() => Promise.reject(new Error("spawn exploded")));
+        const { ctx } = setup(async () => Promise.reject(new Error("spawn exploded")));
 
         const file = await runCoderabbit(ctx);
 

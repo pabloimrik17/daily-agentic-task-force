@@ -4,11 +4,11 @@
 import type { Exec } from "../exec.ts";
 import type { HostContract } from "../hosts/contract.ts";
 import {
-    type HostState,
     makeInventory,
-    type StickyHosts,
     stickyState,
     untilStopped,
+    type HostState,
+    type StickyHosts,
 } from "../hosts/inventory.ts";
 import { targetVersion } from "../hosts/target-version.ts";
 import { isInstalledCopy } from "../update/copy.ts";
@@ -62,10 +62,9 @@ async function installSource(
         return { ok: false, why: "the version of the copy the loop runs cannot be read" };
     }
     const marketplace = await hosts.marketplace();
-    if (!marketplace.ok) {
-        return { ok: false, why: `the loop's own install cannot be read: ${marketplace.error}` };
-    }
-    return { ok: true, target: targetVersion(check, running), marketplace: marketplace.value };
+    return marketplace.ok
+        ? { ok: true, target: targetVersion(check, running), marketplace: marketplace.value }
+        : { ok: false, why: `the loop's own install cannot be read: ${marketplace.error}` };
 }
 
 // With no target or marketplace to follow, no host can pass its install check, so none is called.
@@ -126,6 +125,6 @@ export async function takeInventory(
     return inventory.hosts;
 }
 
-export function hostsListed(hosts: LoopHosts | undefined): boolean {
+export function areHostsListed(hosts: LoopHosts | undefined): boolean {
     return (hosts?.listed().length ?? 0) > 0;
 }

@@ -6,14 +6,14 @@
 // source keeps writing. The marks follow the same path; a removal of `triage-me`
 // that fails stops nothing.
 
-import { type TaskKey, taskKey } from "../attempts/record.ts";
+import { taskKey, type TaskKey } from "../attempts/record.ts";
 import type { AutonomousConfig, Source } from "../config.ts";
-import { type Group, TRIAGE_LABEL } from "../label-contract/contract.ts";
+import { TRIAGE_LABEL, type Group } from "../label-contract/contract.ts";
 import { isCompleteLabelSet, isMarked } from "../label-contract/detect.ts";
 import { READ_BACK_TRIES, readUntil } from "../read-back.ts";
 import { followStage } from "../state-mapping/follow.ts";
 import type { Derivation } from "./rules.ts";
-import type { Tracker, TrackerResult, TrackerTask, Trackers } from "./trackers/tracker.ts";
+import type { Tracker, TrackerResult, Trackers, TrackerTask } from "./trackers/tracker.ts";
 
 type RecordStatus = "applied" | "proposed" | "asked" | "failed";
 
@@ -80,14 +80,14 @@ export async function labelCheckFor(tracker: Tracker): Promise<TrackerResult<Lab
         return listed;
     }
     const labels = listed.value;
-    const perRepository = tracker.source === "github";
+    const isPerRepository = tracker.source === "github";
     return {
         ok: true,
         value: (name, taskId) =>
             labels.some(
                 (label) =>
                     label.name === name &&
-                    (!perRepository ||
+                    (!isPerRepository ||
                         label.scope.toLowerCase() === repositoryOf(taskId).toLowerCase()),
             ),
     };
@@ -103,7 +103,7 @@ export async function applyDerivations(
     eligible: Derivation[],
     tasks: Map<TaskKey, TrackerTask>,
     trackers: Trackers,
-    apply: boolean,
+    shouldApply: boolean,
     // The unmarked tasks this run leaves for the human: each gets `triage-me` after its
     // other writes. A marked task in `tasks` that is complete loses it.
     toMark: ReadonlySet<TaskKey> = new Set(),
@@ -120,7 +120,7 @@ export async function applyDerivations(
         const plan = planFor(source, eligible, tasks, toMark);
         if (plan.derivations.length + plan.toMark.length + plan.marked.length > 0) {
             const tracker = trackers[source];
-            await (apply
+            await (shouldApply
                 ? applySource(tracker, plan, labelsBefore, known, written)
                 : previewSource(tracker, plan, written));
         }
@@ -187,7 +187,7 @@ function inWriteOrder(derivations: readonly Derivation[]): Derivation[] {
 const UNCHECKED: TrackerResult<LabelCheck> = { ok: true, value: () => true };
 
 // Labels are listed only for a source with something to add; a removal needs no listing.
-function checkFor(tracker: Tracker, plan: SourcePlan): Promise<TrackerResult<LabelCheck>> {
+async function checkFor(tracker: Tracker, plan: SourcePlan): Promise<TrackerResult<LabelCheck>> {
     return plan.derivations.length + plan.toMark.length === 0
         ? Promise.resolve(UNCHECKED)
         : labelCheckFor(tracker);
@@ -203,7 +203,7 @@ async function applySource(
     written: Written,
 ): Promise<void> {
     const check = await checkFor(tracker, plan);
-    const writesStopped = await writeSource(
+    const writesStopped = await didStopWritingSource(
         tracker,
         plan.derivations,
         check,
@@ -213,7 +213,8 @@ async function applySource(
     );
     const labelsOf = (task: TrackerTask) => labelsAfter(task, written.records, true);
     const stopped =
-        writesStopped || (await markTasks(tracker, plan.toMark, check, labelsOf, written));
+        writesStopped ||
+        (await didStopMarkingTasks(tracker, plan.toMark, check, labelsOf, written));
     if (writesStopped) {
         skipMarks(plan.toMark, written.marked);
     }
@@ -224,7 +225,7 @@ async function applySource(
 }
 
 // Returns whether the source stopped.
-async function writeSource(
+async function didStopWritingSource(
     tracker: Tracker,
     derivations: readonly Derivation[],
     check: TrackerResult<LabelCheck>,
@@ -268,14 +269,11 @@ async function writeChecked(
         return { ok: false, error: check.error, after: null };
     }
     const missing = missingDetailOf(check.value, target);
-    if (missing !== null) {
-        return { ok: false, missing };
-    }
-    return writeOne(tracker, target, before);
+    return missing === null ? writeOne(tracker, target, before) : { ok: false, missing };
 }
 
-function missingDetailOf(check: LabelCheck, target: WriteTarget): string | null {
-    const absent = target.labels.find((label) => !check(label, target.taskId));
+function missingDetailOf(hasLabel: LabelCheck, target: WriteTarget): string | null {
+    const absent = target.labels.find((label) => !hasLabel(label, target.taskId));
     return absent === undefined ? null : missingLabelDetail(absent, target.source);
 }
 
@@ -347,7 +345,7 @@ function skippedDetail(source: Source): string {
 
 // Spec label-triage, "Mark the tasks left for the human": the same label check, additive
 // write, read-back and per-source stop as a derivation. Returns whether the source stopped.
-async function markTasks(
+async function didStopMarkingTasks(
     tracker: Tracker,
     toMark: readonly TrackerTask[],
     check: TrackerResult<LabelCheck>,
@@ -401,22 +399,22 @@ function skipMarks(tasks: readonly TrackerTask[], into: MarkRecord[]): void {
 function completeMarked(
     marked: readonly TrackerTask[],
     records: readonly TriageRecord[],
-    apply: boolean,
+    shouldApply: boolean,
 ): TrackerTask[] {
     return marked.filter(
         (task) =>
-            recordsOf(task, records).every((record) => landed(record, apply)) &&
-            isCompleteLabelSet(labelsAfter(task, records, apply)),
+            recordsOf(task, records).every((record) => hasLanded(record, shouldApply)) &&
+            isCompleteLabelSet(labelsAfter(task, records, shouldApply)),
     );
 }
 
 function labelsAfter(
     task: TrackerTask,
     records: readonly TriageRecord[],
-    apply: boolean,
+    shouldApply: boolean,
 ): string[] {
     const added = recordsOf(task, records)
-        .filter((record) => landed(record, apply))
+        .filter((record) => hasLanded(record, shouldApply))
         .flatMap((record) => record.labels);
     return [...new Set([...task.labels, ...added])];
 }
@@ -425,8 +423,8 @@ function recordsOf(task: TrackerTask, records: readonly TriageRecord[]): TriageR
     return records.filter((record) => record.source === task.source && record.taskId === task.id);
 }
 
-function landed(record: TriageRecord, apply: boolean): boolean {
-    return apply
+function hasLanded(record: TriageRecord, shouldApply: boolean): boolean {
+    return shouldApply
         ? record.status === "applied"
         : record.status === "proposed" && record.detail === null;
 }
@@ -454,7 +452,7 @@ async function removeMark(
         return markRecord(task, "failed", `${removed.error} (labels [${before.join(", ")}])`);
     }
     const read = await readUntil(
-        () => tracker.readTask(task.id),
+        async () => tracker.readTask(task.id),
         (found) => !isMarked(found.labels),
     );
     if (!read.ok) {
@@ -487,7 +485,7 @@ async function writeOne(
     }
     const expected = [...before, ...derivation.labels];
     const read = await readUntil(
-        () => tracker.readTask(derivation.taskId),
+        async () => tracker.readTask(derivation.taskId),
         (task) => hasAll(task.labels, expected),
     );
     if (!read.ok) {

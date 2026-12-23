@@ -9,8 +9,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { execCommand } from "./exec.ts";
 
-type Callback = (error: Error | null, stdout: string, stderr: string) => void;
-
 const execFileMock = vi.hoisted(() => vi.fn());
 vi.mock("node:child_process", () => ({ execFile: execFileMock }));
 
@@ -19,6 +17,7 @@ function fakeChild() {
 }
 
 describe("execCommand watchdog", () => {
+    type Callback = (error: Error | null, stdout: string, stderr: string) => void;
     beforeEach(() => {
         vi.useFakeTimers();
         execFileMock.mockReset();
@@ -31,14 +30,14 @@ describe("execCommand watchdog", () => {
     it("settles as a timeout and kills the child when its exit is never reported", async () => {
         const child = fakeChild();
         execFileMock.mockReturnValue(child); // never calls back, like the lost exit
-        let settled = false;
-        const exec = execCommand("bd", 1_000);
+        let isSettled = false;
+        const exec = execCommand("bd", 1000);
         const pending = exec(["show", "x"]).finally(() => {
-            settled = true;
+            isSettled = true;
         });
 
-        await vi.advanceTimersByTimeAsync(1_000 + 5_000 - 1);
-        expect(settled).toBe(false);
+        await vi.advanceTimersByTimeAsync(1000 + 5000 - 1);
+        expect(isSettled).toBe(false);
 
         await vi.advanceTimersByTimeAsync(1);
         await expect(pending).resolves.toEqual({
@@ -52,12 +51,14 @@ describe("execCommand watchdog", () => {
         const child = fakeChild();
         execFileMock.mockImplementation(
             (_file: string, _args: string[], _options: unknown, callback: Callback) => {
-                queueMicrotask(() => callback(null, "{}", ""));
+                queueMicrotask(() => {
+                    callback(null, "{}", "");
+                });
                 return child;
             },
         );
 
-        await expect(execCommand("bd", 1_000)(["show", "x"])).resolves.toEqual({
+        await expect(execCommand("bd", 1000)(["show", "x"])).resolves.toEqual({
             ok: true,
             stdout: "{}",
         });
@@ -73,9 +74,9 @@ describe("execCommand watchdog", () => {
                 return fakeChild();
             },
         );
-        const pending = execCommand("bd", 1_000)(["show", "x"]);
+        const pending = execCommand("bd", 1000)(["show", "x"]);
 
-        await vi.advanceTimersByTimeAsync(1_000 + 5_000);
+        await vi.advanceTimersByTimeAsync(1000 + 5000);
         late?.(null, "{}", "");
 
         await expect(pending).resolves.toMatchObject({ ok: false });

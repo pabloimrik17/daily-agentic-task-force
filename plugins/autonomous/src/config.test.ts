@@ -183,9 +183,9 @@ describe("parseConfig", () => {
 
     it.each(["owner", "owner/", "/repo", "owner/repo/extra", "owner /repo", ""])(
         "rejects the GitHub repository %j, which is not owner/name",
-        (repo) => {
+        (repository) => {
             const input = valid();
-            input.sources.github.repos = ["owner/repo", repo];
+            input.sources.github.repos = ["owner/repo", repository];
             const result = parseConfig(input);
             expect(result).toEqual({
                 ok: false,
@@ -566,7 +566,7 @@ describe("optional blocks", () => {
 
     it("Negative merge limit: rejects runner.merges of -1 with its path", () => {
         const result = parseConfig({ ...valid(), runner: { ...valid().runner, merges: -1 } });
-        expect(result.ok === false && result.error).toContain("$.runner.merges");
+        expect(!result.ok && result.error).toContain("$.runner.merges");
     });
 
     it("accepts a merge limit of zero", () => {
@@ -1114,7 +1114,7 @@ describe("the obsolescence block", () => {
 
     it("rejects an unknown obsolescence key", () => {
         const result = parseConfig({ ...valid(), obsolescence: { extra: true } });
-        expect(result.ok === false && result.error).toContain("$.obsolescence");
+        expect(!result.ok && result.error).toContain("$.obsolescence");
     });
 });
 
@@ -1154,7 +1154,7 @@ describe("the hosts block", () => {
 
     it("Repeated label: rejects hosts[1].label ignoring case", () => {
         const result = withHosts([{ label: "studio" }, { label: "Studio" }]);
-        expect(result.ok === false && result.error).toContain("$.hosts[1].label");
+        expect(!result.ok && result.error).toContain("$.hosts[1].label");
     });
 
     it("Empty label: rejects hosts[0].label", () => {
@@ -1199,13 +1199,13 @@ describe("state mappings", () => {
 
     it("Unknown stage", () => {
         const result = withStates(undefined, { reviewing: "in_progress" });
-        expect(result.ok === false && result.error).toContain("$.sources.beads.states.reviewing");
+        expect(!result.ok && result.error).toContain("$.sources.beads.states.reviewing");
     });
 
     it("Beads closed", () => {
         const result = withStates(undefined, { "wrap-up": "closed" });
-        expect(result.ok === false && result.error).toContain("$.sources.beads.states.wrap-up");
-        expect(result.ok === false && result.error).toContain("closed");
+        expect(!result.ok && result.error).toContain("$.sources.beads.states.wrap-up");
+        expect(!result.ok && result.error).toContain("closed");
     });
 
     it("No mapping", () => {
@@ -1223,12 +1223,12 @@ describe("state mappings", () => {
 
     it("rejects an empty state name with its path", () => {
         const result = withStates({ DOT: { qa: "" } });
-        expect(result.ok === false && result.error).toContain("$.sources.linear.states.DOT.qa");
+        expect(!result.ok && result.error).toContain("$.sources.linear.states.DOT.qa");
     });
 
     it("rejects a Linear mapping not keyed by team", () => {
         const result = withStates({ DOT: "In Progress" });
-        expect(result.ok === false && result.error).toContain("$.sources.linear.states.DOT");
+        expect(!result.ok && result.error).toContain("$.sources.linear.states.DOT");
     });
 
     it("ships the example with both mappings", () => {
@@ -1268,7 +1268,7 @@ describe("the advice block", () => {
             effort: "low",
             pin: false,
         });
-        expect(Object.values(stages).every((stage) => stage.pin === false)).toBe(true);
+        expect(Object.values(stages).every((stage) => !stage.pin)).toBe(true);
     });
 
     it("lists the block-level keys when the block is omitted", () => {
@@ -1311,8 +1311,8 @@ describe("the advice block", () => {
             ...valid(),
             advice: { ...ADVICE, stages: { test: { model: "opus", effort: "high", pin: false } } },
         });
-        expect(result.ok === false && result.error).toContain("$.advice.stages");
-        expect(result.ok === false && result.error).toContain("test");
+        expect(!result.ok && result.error).toContain("$.advice.stages");
+        expect(!result.ok && result.error).toContain("test");
     });
 
     it("rejects an effort outside the accepted ones in the judge", () => {
@@ -1334,12 +1334,12 @@ describe("the advice block", () => {
                 stages: { ...ADVICE.stages, verify: { model: "opus", effort: "fast", pin: false } },
             },
         });
-        expect(result.ok === false && result.error).toContain("$.advice.stages.verify.effort");
+        expect(!result.ok && result.error).toContain("$.advice.stages.verify.effort");
     });
 
     it("rejects an unknown advice key and a non-boolean pin", () => {
         const extra = parseConfig({ ...valid(), advice: { ...ADVICE, extra: 1 } });
-        expect(extra.ok === false && extra.error).toContain("$.advice");
+        expect(!extra.ok && extra.error).toContain("$.advice");
         const pin = parseConfig({
             ...valid(),
             advice: {

@@ -10,6 +10,6 @@ export const cliContext: ContextReaderFactory = (config) => {
     return {
         beads: beadsContext(execCommand("bd"), config.sources.beads),
         github: githubContext(execCommand("gh")),
-        linear: linearContext(linear, (id) => readAuthoredComments(linear, id)),
+        linear: linearContext(linear, async (id) => readAuthoredComments(linear, id)),
     };
 };

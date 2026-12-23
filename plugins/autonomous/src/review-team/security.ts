@@ -60,10 +60,12 @@ function readHeader(text: string, state: DiffState): void {
         return;
     }
     const hunk = HUNK.exec(text);
-    if (hunk !== null) {
-        state.line = Number(hunk[1]);
-        state.inHunk = true;
+    if (hunk === null) {
+        return;
     }
+
+    state.line = Number(hunk[1]);
+    state.inHunk = true;
 }
 
 function readHunk(text: string, state: DiffState, added: AddedLine[]): void {

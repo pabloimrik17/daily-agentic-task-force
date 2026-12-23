@@ -10,7 +10,7 @@ import type { Excluded } from "../select/types.ts";
 import type { StepResult } from "../runner.ts";
 import { timeFormatter } from "./time.ts";
 import { withoutImplementation } from "../stages/test-fixtures.ts";
-import { type StuckEntry, UNREAD_ONCE } from "./files.ts";
+import { UNREAD_ONCE, type StuckEntry } from "./files.ts";
 import {
     heldNotice,
     inventoryLogEntry,
@@ -669,7 +669,7 @@ describe("a notice is one line", () => {
     });
 
     it("drops the control characters of a reason, so no escape sequence reaches the relay", () => {
-        const reason = "cannot read \x1b[31m/repo\x1b[0m\tprerequisites\x07";
+        const reason = "cannot read \u{1B}[31m/repo\u{1B}[0m\tprerequisites\u{7}";
         const unread = stopStep("select", "not-evaluable", [reason]);
         const [summary] = iterationNotices(report("not-evaluable", [unread]), [], TIMES);
         expect(summary).toBe(
@@ -718,7 +718,7 @@ describe("update notices", () => {
 
     it("keeps an update line on one plain line", () => {
         const lines = [
-            updateFailedDetail("update check failed: exit 1\n\x1b[31mfatal\x1b[0m"),
+            updateFailedDetail("update check failed: exit 1\n\u{1B}[31mfatal\u{1B}[0m"),
             heldNotice("11:00", "update 2.7.0 → 2.8.0 waits for you: a\r\nb"),
         ];
         expect(lines).toEqual([
@@ -791,12 +791,12 @@ describe("step notices and log lines", () => {
     });
 
     it("holds no escape character or line break in a step line", () => {
-        const dirty = { text: "a\x1b[31mb\nc", separator: " · " } as const;
+        const dirty = { text: "a\u{1B}[31mb\nc", separator: " · " } as const;
         const lines = [
-            startNotice("10:05\x1b"),
-            stepNotice("10:05", "st\x1bep\n", dirty),
-            stepStartedLogLine(at, "st\x1bep", dirty, false),
-            stepEndedLogLine(at, "st\x1bep\n", "advance", 5, false),
+            startNotice("10:05\u{1B}"),
+            stepNotice("10:05", "st\u{1B}ep\n", dirty),
+            stepStartedLogLine(at, "st\u{1B}ep", dirty, false),
+            stepEndedLogLine(at, "st\u{1B}ep\n", "advance", 5, false),
         ];
         for (const line of lines) {
             expect(line).not.toMatch(/\p{Cc}/u);
@@ -878,14 +878,14 @@ describe("inventory notices", () => {
 
     it("holds no escape character or line break in any inventory line (no control sequences)", () => {
         const dirty: HostState = {
-            label: "lap\x1btop",
+            label: "lap\u{1B}top",
             state: "out",
             reason: "version unreadable",
-            detail: "--host-status failed: \x1b[31mno such file\nat line 2",
+            detail: "--host-status failed: \u{1B}[31mno such file\nat line 2",
         };
         const lines = [
             startNotice("10:37", true),
-            ...inventoryNotices("10:38", [{ ...studio, email: "a\x1b@b" }, dirty], "~/a\x1bb"),
+            ...inventoryNotices("10:38", [{ ...studio, email: "a\u{1B}@b" }, dirty], "~/a\u{1B}b"),
             ...inventoryLogEntry(new Date(0), [dirty], null, false).split("\n"),
         ];
         expect(lines).toHaveLength(6);

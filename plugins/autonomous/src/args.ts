@@ -422,10 +422,9 @@ function readAttemptFlag(
         return { ok: false, error: `${flag} given more than once` };
     }
     const parsed = parseAttemptId(value);
-    if (parsed === null) {
-        return { ok: false, error: `${flag} ${value} must be an attempt id ${ATTEMPT_ID_SHAPE}` };
-    }
-    return { ok: true, id: parsed.id };
+    return parsed === null
+        ? { ok: false, error: `${flag} ${value} must be an attempt id ${ATTEMPT_ID_SHAPE}` }
+        : { ok: true, id: parsed.id };
 }
 
 function readAcceptHold(args: RunArgs, value: string | undefined): string | null {
@@ -436,7 +435,7 @@ function readAcceptHold(args: RunArgs, value: string | undefined): string | null
         return "--accept-hold given more than once";
     }
     const ids = value.split(",");
-    if (ids.some((id) => id === "")) {
+    if (ids.includes("")) {
         return `--accept-hold ${value} has an empty id`;
     }
     args.acceptHold = ids;
@@ -502,143 +501,143 @@ function readDiscard(args: RunArgs, value: string | undefined): string | null {
     return null;
 }
 
-const answering = (args: RunArgs) => args.answers.length > 0;
-const mapping = (args: RunArgs) => args.stateMappings !== undefined;
-const transitioning = (args: RunArgs) => args.transition !== undefined;
-const persisting = (args: RunArgs) => args.persist !== undefined;
-const pullRequesting = (args: RunArgs) => args.pullRequest !== undefined;
-const logging = (args: RunArgs) => args.log !== undefined;
-const publishing = (args: RunArgs) => args.publish !== undefined;
-const qaCommenting = (args: RunArgs) => args.qaComment !== undefined;
-const returning = (args: RunArgs) => args.return !== undefined;
-const closing = (args: RunArgs) => args.close !== undefined;
-const closeFlags = (args: RunArgs) =>
+const isAnswering = (args: RunArgs) => args.answers.length > 0;
+const isMapping = (args: RunArgs) => args.stateMappings !== undefined;
+const isTransitioning = (args: RunArgs) => args.transition !== undefined;
+const isPersisting = (args: RunArgs) => args.persist !== undefined;
+const isPullRequesting = (args: RunArgs) => args.pullRequest !== undefined;
+const isLogging = (args: RunArgs) => args.log !== undefined;
+const isPublishing = (args: RunArgs) => args.publish !== undefined;
+const isQaCommenting = (args: RunArgs) => args.qaComment !== undefined;
+const isReturning = (args: RunArgs) => args.return !== undefined;
+const isClosing = (args: RunArgs) => args.close !== undefined;
+const hasCloseFlags = (args: RunArgs) =>
     [args.as, args.reason, args.link].some((value) => value !== undefined);
-const forcing = (args: RunArgs) => args.force;
-const limited = (args: RunArgs) =>
+const isForcing = (args: RunArgs) => args.force;
+const hasLimitFlags = (args: RunArgs) =>
     [args.grills, args.parallel, args.interval].some((value) => value !== undefined);
-const updating = (args: RunArgs) => args.updateCheck || args.acceptHold !== undefined;
+const isUpdateCheck = (args: RunArgs) => args.updateCheck || args.acceptHold !== undefined;
 
 // Every flag of the run, task and attempt modes but --task, which neither loop mode nor the
 // update check accepts. --task is the one they share with the task loop (design D8 of add-task-loop).
-const runFlags = (args: RunArgs) =>
+const hasRunFlags = (args: RunArgs) =>
     [
         args.noHandoff,
         args.bootstrapLabels,
-        answering(args),
-        mapping(args),
+        isAnswering(args),
+        isMapping(args),
         args.stage !== undefined,
         args.discard !== undefined,
         args.releaseWorkspace,
-        transitioning(args),
+        isTransitioning(args),
         args.from !== undefined,
-        persisting(args),
-        pullRequesting(args),
+        isPersisting(args),
+        isPullRequesting(args),
         args.title !== undefined,
-        logging(args),
-        publishing(args),
-        qaCommenting(args),
-        returning(args),
-        closing(args),
-        closeFlags(args),
+        isLogging(args),
+        isPublishing(args),
+        isQaCommenting(args),
+        isReturning(args),
+        isClosing(args),
+        hasCloseFlags(args),
     ].some(Boolean);
 
-const taskFlags = (args: RunArgs) => args.task !== undefined || runFlags(args);
+const hasTaskFlags = (args: RunArgs) => args.task !== undefined || hasRunFlags(args);
 
 // Every mode flag that a loop does not accept, --task aside.
-const modeFlags = (args: RunArgs) =>
-    [runFlags(args), updating(args), args.restartLoop].some(Boolean);
+const hasModeFlags = (args: RunArgs) =>
+    [hasRunFlags(args), isUpdateCheck(args), args.restartLoop].some(Boolean);
 
 // Every flag other than --json and --task, for the modes that accept only those.
-const otherThanJson = (args: RunArgs) =>
+const hasFlagsOtherThanJson = (args: RunArgs) =>
     [
         args.apply,
         args.sessionManager !== undefined,
         args.loop,
         args.notices !== undefined,
-        limited(args),
-        forcing(args),
-        modeFlags(args),
+        hasLimitFlags(args),
+        isForcing(args),
+        hasModeFlags(args),
     ].some(Boolean);
 
 // Every flag other than --apply, --json and --accept-hold, for the update check.
-const otherThanUpdate = (args: RunArgs) =>
+const hasFlagsOtherThanUpdate = (args: RunArgs) =>
     [
-        forcing(args),
+        isForcing(args),
         args.loop,
         args.notices !== undefined,
         args.sessionManager !== undefined,
-        limited(args),
+        hasLimitFlags(args),
         args.restartLoop,
-        taskFlags(args),
+        hasTaskFlags(args),
     ].some(Boolean);
 
 // Every flag other than --apply, --force, --json, --task and the loop limits, for the restart.
-const otherThanRestart = (args: RunArgs) =>
-    [args.loop, args.notices !== undefined, updating(args), runFlags(args)].some(Boolean);
+const hasFlagsOtherThanRestart = (args: RunArgs) =>
+    [args.loop, args.notices !== undefined, isUpdateCheck(args), hasRunFlags(args)].some(Boolean);
 
 // Every flag other than --apply and --json, for the modes that accept only those.
-const otherFlags = (args: RunArgs) =>
+const hasOtherFlags = (args: RunArgs) =>
     [
-        forcing(args),
+        isForcing(args),
         args.sessionManager !== undefined,
         args.noHandoff,
         args.bootstrapLabels,
-        answering(args),
+        isAnswering(args),
         args.task !== undefined,
         args.stage !== undefined,
         args.discard !== undefined,
         args.releaseWorkspace,
     ].some(Boolean);
 
-const otherModes = (args: RunArgs, ...modes: ((args: RunArgs) => boolean)[]) =>
+const hasOtherModes = (args: RunArgs, ...modes: ((args: RunArgs) => boolean)[]) =>
     [
-        transitioning,
-        persisting,
-        pullRequesting,
-        logging,
-        publishing,
-        qaCommenting,
-        returning,
-        closing,
-        mapping,
+        isTransitioning,
+        isPersisting,
+        isPullRequesting,
+        isLogging,
+        isPublishing,
+        isQaCommenting,
+        isReturning,
+        isClosing,
+        isMapping,
     ]
         .filter((mode) => !modes.includes(mode))
         .some((mode) => mode(args));
 
-const otherThanMapping = (args: RunArgs) =>
+const hasFlagsOtherThanMapping = (args: RunArgs) =>
     [
-        otherFlags(args),
-        otherModes(args, mapping),
+        hasOtherFlags(args),
+        hasOtherModes(args, isMapping),
         args.title !== undefined,
         args.loop,
         args.notices !== undefined,
-        limited(args),
-        updating(args),
+        hasLimitFlags(args),
+        isUpdateCheck(args),
         args.restartLoop,
         args.triageQuestions,
         args.stopLoop,
     ].some(Boolean);
 
 // Whether the flag was given: a switch turned on, a value read, or a list that is not empty.
-const given = (value: unknown) =>
+const isGiven = (value: unknown) =>
     value !== undefined && value !== false && !(Array.isArray(value) && value.length === 0);
 
 // Any flag but --host-status, which takes none.
-const otherThanHostStatus = (args: RunArgs) =>
-    Object.entries(args).some(([flag, value]) => flag !== "hostStatus" && given(value));
+const hasFlagOtherThanHostStatus = (args: RunArgs) =>
+    Object.entries(args).some(([flag, value]) => flag !== "hostStatus" && isGiven(value));
 // Every flag other than --apply and --json, for the triage push.
-const otherThanTriagePush = (args: RunArgs) =>
+const hasFlagOtherThanTriagePush = (args: RunArgs) =>
     [
-        otherFlags(args),
-        otherModes(args),
+        hasOtherFlags(args),
+        hasOtherModes(args),
         args.title !== undefined,
         args.from !== undefined,
-        closeFlags(args),
+        hasCloseFlags(args),
         args.loop,
         args.notices !== undefined,
-        limited(args),
-        updating(args),
+        hasLimitFlags(args),
+        isUpdateCheck(args),
         args.restartLoop,
         args.triageQuestions,
         args.stopLoop,
@@ -648,40 +647,44 @@ const otherThanTriagePush = (args: RunArgs) =>
 const COMBINATIONS: readonly (readonly [(args: RunArgs) => boolean, string])[] = [
     [(args) => args.triagePush === true && !args.apply, "--triage-push requires --apply"],
     [
-        (args) => args.triagePush === true && otherThanTriagePush(args),
+        (args) => args.triagePush === true && hasFlagOtherThanTriagePush(args),
         "--triage-push can only be combined with --apply and --json",
     ],
     [
-        (args) => args.hostStatus === true && otherThanHostStatus(args),
+        (args) => args.hostStatus === true && hasFlagOtherThanHostStatus(args),
         "--host-status cannot be combined with any other flag",
     ],
     [
-        (args) => args.stopLoop && (args.json || args.triageQuestions || otherThanJson(args)),
+        (args) =>
+            args.stopLoop && (args.json || args.triageQuestions || hasFlagsOtherThanJson(args)),
         "--stop-loop can only be combined with --task",
     ],
     [
-        (args) => args.triageQuestions && otherThanJson(args),
+        (args) => args.triageQuestions && hasFlagsOtherThanJson(args),
         "--triage-questions can only be combined with --json and --task",
     ],
     [
         (args) =>
-            args.noHandoff && (args.bootstrapLabels || answering(args) || transitioning(args)),
+            args.noHandoff && (args.bootstrapLabels || isAnswering(args) || isTransitioning(args)),
         "--no-handoff cannot be combined with --bootstrap-labels, --answer or --transition",
     ],
     [
         (args) =>
             args.bootstrapLabels &&
-            (forcing(args) || args.apply || answering(args) || args.sessionManager !== undefined),
+            (isForcing(args) ||
+                args.apply ||
+                isAnswering(args) ||
+                args.sessionManager !== undefined),
         "--bootstrap-labels can only be combined with --json",
     ],
-    [(args) => answering(args) && !args.apply, "--answer requires --apply"],
+    [(args) => isAnswering(args) && !args.apply, "--answer requires --apply"],
     [
-        (args) => answering(args) && (forcing(args) || args.sessionManager !== undefined),
+        (args) => isAnswering(args) && (isForcing(args) || args.sessionManager !== undefined),
         "--answer can only be combined with --apply and --json",
     ],
-    [(args) => mapping(args) && !args.apply, "--state-mapping requires --apply"],
+    [(args) => isMapping(args) && !args.apply, "--state-mapping requires --apply"],
     [
-        (args) => mapping(args) && otherThanMapping(args),
+        (args) => isMapping(args) && hasFlagsOtherThanMapping(args),
         "--state-mapping can only be combined with --apply and --json",
     ],
     [(args) => args.stage !== undefined && args.task === undefined, "--stage requires --task"],
@@ -689,80 +692,88 @@ const COMBINATIONS: readonly (readonly [(args: RunArgs) => boolean, string])[] =
         (args) =>
             args.task !== undefined &&
             (args.bootstrapLabels ||
-                answering(args) ||
+                isAnswering(args) ||
                 args.discard !== undefined ||
-                transitioning(args)),
+                isTransitioning(args)),
         "--task cannot be combined with --bootstrap-labels, --answer, --discard or --transition",
     ],
     [(args) => args.discard !== undefined && !args.apply, "--discard requires --apply"],
     [
         (args) =>
             args.discard !== undefined &&
-            (forcing(args) ||
+            (isForcing(args) ||
                 args.noHandoff ||
                 args.bootstrapLabels ||
-                answering(args) ||
+                isAnswering(args) ||
                 args.sessionManager !== undefined),
         "--discard can only be combined with --apply, --json and --release-workspace",
     ],
-    [(args) => args.from !== undefined && !transitioning(args), "--from requires --transition"],
-    [(args) => transitioning(args) && !args.apply, "--transition requires --apply"],
+    [(args) => args.from !== undefined && !isTransitioning(args), "--from requires --transition"],
+    [(args) => isTransitioning(args) && !args.apply, "--transition requires --apply"],
     [
-        (args) => transitioning(args) && (otherFlags(args) || otherModes(args, transitioning)),
+        (args) =>
+            isTransitioning(args) && (hasOtherFlags(args) || hasOtherModes(args, isTransitioning)),
         "--transition can only be combined with --apply, --from and --json",
     ],
-    [(args) => persisting(args) && !args.apply, "--persist requires --apply"],
+    [(args) => isPersisting(args) && !args.apply, "--persist requires --apply"],
     [
-        (args) => persisting(args) && (otherFlags(args) || otherModes(args, persisting)),
+        (args) => isPersisting(args) && (hasOtherFlags(args) || hasOtherModes(args, isPersisting)),
         "--persist can only be combined with --apply and --json",
     ],
-    [(args) => pullRequesting(args) && !args.apply, "--pull-request requires --apply"],
+    [(args) => isPullRequesting(args) && !args.apply, "--pull-request requires --apply"],
     [
-        (args) => pullRequesting(args) && (otherFlags(args) || otherModes(args, pullRequesting)),
+        (args) =>
+            isPullRequesting(args) &&
+            (hasOtherFlags(args) || hasOtherModes(args, isPullRequesting)),
         "--pull-request can only be combined with --apply, --title and --json",
     ],
     [
-        (args) => args.title !== undefined && !pullRequesting(args),
+        (args) => args.title !== undefined && !isPullRequesting(args),
         "--title requires --pull-request",
     ],
-    [(args) => logging(args) && !args.apply, "--log requires --apply"],
+    [(args) => isLogging(args) && !args.apply, "--log requires --apply"],
     [
         (args) =>
-            logging(args) &&
-            (otherFlags(args) || args.title !== undefined || otherModes(args, logging)),
+            isLogging(args) &&
+            (hasOtherFlags(args) || args.title !== undefined || hasOtherModes(args, isLogging)),
         "--log can only be combined with --apply and --json",
     ],
-    [(args) => publishing(args) && !args.apply, "--publish requires --apply"],
+    [(args) => isPublishing(args) && !args.apply, "--publish requires --apply"],
     [
         (args) =>
-            publishing(args) &&
-            (otherFlags(args) || args.title !== undefined || otherModes(args, publishing)),
+            isPublishing(args) &&
+            (hasOtherFlags(args) || args.title !== undefined || hasOtherModes(args, isPublishing)),
         "--publish can only be combined with --apply and --json",
     ],
-    [(args) => qaCommenting(args) && !args.apply, "--qa-comment requires --apply"],
+    [(args) => isQaCommenting(args) && !args.apply, "--qa-comment requires --apply"],
     [
         (args) =>
-            qaCommenting(args) &&
-            (otherFlags(args) || args.title !== undefined || otherModes(args, qaCommenting)),
+            isQaCommenting(args) &&
+            (hasOtherFlags(args) ||
+                args.title !== undefined ||
+                hasOtherModes(args, isQaCommenting)),
         "--qa-comment can only be combined with --apply and --json",
     ],
-    [(args) => closeFlags(args) && !closing(args), "--as, --reason and --link require --close"],
-    [(args) => returning(args) && !args.apply, "--return requires --apply"],
+    [
+        (args) => hasCloseFlags(args) && !isClosing(args),
+        "--as, --reason and --link require --close",
+    ],
+    [(args) => isReturning(args) && !args.apply, "--return requires --apply"],
     [
         (args) =>
-            returning(args) &&
-            (otherFlags(args) || args.title !== undefined || otherModes(args, returning)),
+            isReturning(args) &&
+            (hasOtherFlags(args) || args.title !== undefined || hasOtherModes(args, isReturning)),
         "--return can only be combined with --apply and --json",
     ],
-    [(args) => closing(args) && !args.apply, "--close requires --apply"],
+    [(args) => isClosing(args) && !args.apply, "--close requires --apply"],
     [
         (args) =>
-            closing(args) &&
-            (otherFlags(args) || args.title !== undefined || otherModes(args, closing)),
+            isClosing(args) &&
+            (hasOtherFlags(args) || args.title !== undefined || hasOtherModes(args, isClosing)),
         "--close can only be combined with --apply, --as, --reason, --link and --json",
     ],
-    [(args) => closing(args) && args.as === undefined, "--close requires --as done|cancelled"],
-    [(args) => closing(args) && args.reason === undefined, "--close requires --reason"],
+    [(args) => isClosing(args) && args.as === undefined, "--close requires --as done|cancelled"],
+    [(args) => isClosing(args) && args.reason === undefined, "--close requires --reason"],
     [
         (args) => args.as === "done" && args.link === undefined,
         "--as done requires --link: say where the work was done",
@@ -776,15 +787,15 @@ const COMBINATIONS: readonly (readonly [(args: RunArgs) => boolean, string])[] =
         "--accept-hold requires --update-check and --apply",
     ],
     [
-        (args) => updating(args) && otherThanUpdate(args),
+        (args) => isUpdateCheck(args) && hasFlagsOtherThanUpdate(args),
         "--update-check can only be combined with --apply, --json and --accept-hold",
     ],
     [
-        (args) => args.restartLoop && otherThanRestart(args),
+        (args) => args.restartLoop && hasFlagsOtherThanRestart(args),
         "--restart-loop can only be combined with --apply, --force, --json, --grills, --parallel, --interval, --session-manager and --task",
     ],
     [
-        (args) => limited(args) && !args.loop && !args.restartLoop,
+        (args) => hasLimitFlags(args) && !args.loop && !args.restartLoop,
         "--grills, --parallel and --interval require --loop or --restart-loop",
     ],
     [
@@ -793,7 +804,7 @@ const COMBINATIONS: readonly (readonly [(args: RunArgs) => boolean, string])[] =
         "--grills and --parallel cannot be combined with --task",
     ],
     [
-        (args) => args.loop && modeFlags(args),
+        (args) => args.loop && hasModeFlags(args),
         "--loop can only be combined with --apply, --force, --json, --grills, --parallel, --interval, --session-manager and --task",
     ],
     [
@@ -802,10 +813,10 @@ const COMBINATIONS: readonly (readonly [(args: RunArgs) => boolean, string])[] =
             (args.loop ||
                 args.apply ||
                 args.json ||
-                limited(args) ||
-                forcing(args) ||
+                hasLimitFlags(args) ||
+                isForcing(args) ||
                 args.sessionManager !== undefined ||
-                modeFlags(args)),
+                hasModeFlags(args)),
         "--notices can only be combined with --task",
     ],
 ];
@@ -829,8 +840,7 @@ function parseAnswer(
         return { ok: false, error: `--answer ${raw} has an empty id` };
     }
     const values = raw.slice(equals + 1).split(",");
-    if (values.some((value) => value === "")) {
-        return { ok: false, error: `--answer ${id} has an empty value` };
-    }
-    return { ok: true, answer: { id, values } };
+    return values.includes("")
+        ? { ok: false, error: `--answer ${id} has an empty value` }
+        : { ok: true, answer: { id, values } };
 }

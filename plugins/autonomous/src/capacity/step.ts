@@ -2,7 +2,7 @@
 // `reconcile`, as it left them, per kind of slot, and compares them with the limits.
 // It writes nothing and holds an iteration back only when every kind is full.
 
-import { type AttemptId, OPEN_STATES, parseAttemptId } from "../attempts/record.ts";
+import { OPEN_STATES, parseAttemptId, type AttemptId } from "../attempts/record.ts";
 import type { ReconcileData } from "../attempts/reconcile.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
 import { resolveRunnerSettings, type Setting, type SettingSource } from "../runner-settings.ts";
@@ -74,15 +74,14 @@ function summary(label: string, kind: KindCapacity): string {
 
 export const capacityStep: Step<CapacityData | null> = {
     id: CAPACITY,
-    run(ctx: RunContext) {
+    // eslint-disable-next-line @typescript-eslint/require-await -- a Step is async; this path has nothing to await
+    async run(ctx: RunContext) {
         if (!ctx.config.ok) {
-            return Promise.resolve(result("not-evaluable", [ctx.config.error], null));
+            return result("not-evaluable", [ctx.config.error], null);
         }
         const reconcile = ctx.results.find((r) => r.step === "reconcile");
         if (reconcile === undefined) {
-            return Promise.resolve(
-                result("not-evaluable", ["the reconcile step has not run"], null),
-            );
+            return result("not-evaluable", ["the reconcile step has not run"], null);
         }
         const reconciled = reconcile.data as ReconcileData;
         const { named = [] } = reconciled;
@@ -103,18 +102,13 @@ export const capacityStep: Step<CapacityData | null> = {
             summary("merge slots", data.merge),
         ];
         // Spec slot-limits "Only the loop is bound": a task loop's iteration is never held back.
-        if (
-            ctx.args.loop &&
+        return ctx.args.loop &&
             ctx.args.task === undefined &&
             data.grill.full &&
             data.work.full &&
             data.merge.full
-        ) {
-            return Promise.resolve(
-                result("wait", [`every kind of slot is full: ${sums.join(", ")}`], data),
-            );
-        }
-        return Promise.resolve(result("advance", sums, data));
+            ? result("wait", [`every kind of slot is full: ${sums.join(", ")}`], data)
+            : result("advance", sums, data);
     },
     render: renderCapacity,
 };

@@ -8,7 +8,7 @@ import { runCli } from "../cli.ts";
 import { CONFIG_SCHEMA } from "../domain.ts";
 import { beginRun, endRun } from "../state.ts";
 import { browserSteps } from "./browser.ts";
-import { type StepContext, type StepOutput, UsageError } from "./types.ts";
+import { UsageError, type Step, type StepContext, type StepOutput } from "./types.ts";
 
 const NOW = new Date("2026-10-05T08:00:00Z");
 const HOW =
@@ -44,13 +44,16 @@ const ctx = (): StepContext => ({
     now: () => NOW,
 });
 
-function step(name: string, args: string[]): Promise<StepOutput> {
+function stepNamed(name: string): Step {
     const entry = browserSteps[name];
     if (entry === undefined) {
         throw new Error(`no step ${name}`);
     }
-    return entry.step(ctx(), args);
+    return entry.step;
 }
+
+const step = async (name: string, args: string[]): Promise<StepOutput> =>
+    stepNamed(name)(ctx(), args);
 
 describe("collector", () => {
     it("prints the source bound to this run, and how to run it", async () => {
@@ -62,13 +65,15 @@ describe("collector", () => {
         expect(out.markdown.endsWith(`\`\`\`\n\n${HOW}`)).toBe(true);
     });
 
-    it("is a usage error for an unknown collector", () => {
-        expect(() => step("collector", ["portfolio"])).toThrow(UsageError);
+    it("is a usage error for an unknown collector", async () => {
+        await expect(stepNamed("collector")(ctx(), ["portfolio"])).rejects.toThrow(UsageError);
     });
 
-    it("is a usage error without exactly one name", () => {
-        expect(() => step("collector", [])).toThrow(UsageError);
-        expect(() => step("collector", ["watchlist", "dropdown"])).toThrow(UsageError);
+    it("is a usage error without exactly one name", async () => {
+        await expect(stepNamed("collector")(ctx(), [])).rejects.toThrow(UsageError);
+        await expect(stepNamed("collector")(ctx(), ["watchlist", "dropdown"])).rejects.toThrow(
+            UsageError,
+        );
     });
 
     it("stops when no run is open", async () => {
@@ -96,7 +101,7 @@ describe("action", () => {
         expect(stderr).toContain("click-row takes a row index and the row's listing");
     });
 
-    it("is a usage error for an unknown action", () => {
-        expect(() => step("action", ["delete-everything"])).toThrow(UsageError);
+    it("is a usage error for an unknown action", async () => {
+        await expect(stepNamed("action")(ctx(), ["delete-everything"])).rejects.toThrow(UsageError);
     });
 });

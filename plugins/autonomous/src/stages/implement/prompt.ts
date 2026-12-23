@@ -7,11 +7,10 @@
 import type { AutonomyLabel } from "../../label-contract/contract.ts";
 import type { PullRequest } from "../../pull-request/port.ts";
 import {
+    afkTransition,
     BLOCKED_TITLE,
-    type Blocked,
     blockedSection,
     CHANGE_KEY,
-    type Closing,
     closingSection,
     commitsSection,
     constraintsSection,
@@ -20,17 +19,18 @@ import {
     DEVIATION,
     hitlTransition,
     ON_FAILURE,
-    afkTransition,
-    type Move,
     openspecPrompt,
     orchestrationSection,
-    type Paths,
     promptAutonomy,
     promptPaths,
     requiredPullRequest,
-    type Section,
     summarySection,
     UPDATE_WORKFLOW_KEY,
+    type Blocked,
+    type Closing,
+    type Move,
+    type Paths,
+    type Section,
 } from "../openspec-stage.ts";
 import type { StageContext, StagePromptInput } from "../stage.ts";
 

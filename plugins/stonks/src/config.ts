@@ -3,24 +3,19 @@
 
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 import { CONFIG_SCHEMA, type StonksConfig } from "./domain.ts";
 import {
-    type Json,
     object,
     ParseError,
     rejectUnknownKeys,
     string,
     stringArray,
+    type Json,
 } from "./validate.ts";
 
-export const EXAMPLE_PATH = join(
-    dirname(fileURLToPath(import.meta.url)),
-    "..",
-    "config.example.json",
-);
+export const EXAMPLE_PATH = join(import.meta.dirname, "..", "config.example.json");
 
 export type ConfigLoad =
     | { ok: true; path: string; config: StonksConfig }
@@ -141,7 +136,7 @@ function httpsUrl(parent: Json, key: string, path: string): string {
 function tickers(parent: Json, key: string, path: string): string[] {
     const values = stringArray(parent, key, path);
     const seen = new Set<string>();
-    values.forEach((value, index) => {
+    for (const [index, value] of values.entries()) {
         const where = `${path}.${key}[${index}]`;
         if (value === "") {
             throw new ParseError(`${where} must not be empty`);
@@ -156,6 +151,6 @@ function tickers(parent: Json, key: string, path: string): string[] {
             throw new ParseError(`${where} duplicates ${value}`);
         }
         seen.add(value);
-    });
+    }
     return values;
 }

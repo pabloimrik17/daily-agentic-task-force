@@ -8,7 +8,7 @@
 
 import { parseAttemptId } from "../attempts/record.ts";
 import type { LaunchData } from "../attempts/launch.ts";
-import type { ReconciledAttempt, ReconcileData } from "../attempts/reconcile.ts";
+import type { ReconcileData, ReconciledAttempt } from "../attempts/reconcile.ts";
 import { LABEL_TRIAGE } from "../label-triage/question-id.ts";
 import type { LabelTriageData } from "../label-triage/step.ts";
 import type { RunReport } from "../report.ts";
@@ -18,7 +18,7 @@ import { stageFor } from "../stages/registry.ts";
 import { isStageId } from "../stages/stage.ts";
 import type { CapacityData } from "../capacity/step.ts";
 import type { HostState } from "../hosts/inventory.ts";
-import { type StuckEntry, UNREAD_ONCE } from "./files.ts";
+import { UNREAD_ONCE, type StuckEntry } from "./files.ts";
 import type { ObservedOutcome, StepFact } from "./step-observer.ts";
 
 const MARKS_NAMED = 5;
@@ -48,10 +48,9 @@ function finalised(attempt: ReconciledAttempt): string[] {
 // Told once: only by the iteration that moves the attempt to retained.
 function retained(attempt: ReconciledAttempt): string[] {
     const { id, before, state, detail } = attempt;
-    if (before === "retained" || state !== "retained") {
-        return [];
-    }
-    return [withQa(`${DETAIL}⚠ retained ${id}: ${detail ?? "no reason recorded"}`, attempt)];
+    return before === "retained" || state !== "retained"
+        ? []
+        : [withQa(`${DETAIL}⚠ retained ${id}: ${detail ?? "no reason recorded"}`, attempt)];
 }
 
 // A proposed or failed mark changed nothing, and a task that already carried the label is
@@ -73,9 +72,9 @@ function newlyMarked(report: RunReport): string[] {
 // A reason can quote an error of several lines or with escape sequences; a notice is one plain line.
 function oneLine(line: string): string {
     return line
-        .replace(/\s*[\r\n]\s*/g, " ")
-        .replace(/\t/g, " ")
-        .replace(/\p{Cc}/gu, "")
+        .replaceAll(/\s*[\r\n]\s*/g, " ")
+        .replaceAll("\t", " ")
+        .replaceAll(/\p{Cc}/gu, "")
         .trimEnd();
 }
 
@@ -106,10 +105,9 @@ function notLaunched(report: RunReport): string {
     const step =
         report.steps.find((result) => result.outcome !== "advance") ??
         report.steps.find((result) => result.step === "launch");
-    if (step === undefined) {
-        return withoutStep(report);
-    }
-    return slotsFullLine(report, step) ?? stepLine(step);
+    return step === undefined
+        ? withoutStep(report)
+        : (slotsFullLine(report, step) ?? stepLine(step));
 }
 
 const KINDS = ["grill", "work", "merge"] as const;
@@ -141,10 +139,9 @@ function stepLine({ step, outcome, reasons }: StepResult): string {
 }
 
 function whatHappened(report: RunReport): string {
-    if (report.lock !== undefined) {
-        return `✖ not evaluable: ${report.lock.error}`;
-    }
-    return launchedLine(report) ?? notLaunched(report);
+    return report.lock === undefined
+        ? (launchedLine(report) ?? notLaunched(report))
+        : `✖ not evaluable: ${report.lock.error}`;
 }
 
 // Told or not: the person is needed for every stuck task of the machine scope.
@@ -194,7 +191,7 @@ export function iterationNotices(
 }
 
 // A changed exclusion, reason or scope is a new entry, so it is told again.
-const sameEntry = (a: StuckEntry, b: StuckEntry) =>
+const isSameEntry = (a: StuckEntry, b: StuckEntry) =>
     a.task === b.task &&
     a.exclusion === b.exclusion &&
     a.detail === b.detail &&
@@ -213,7 +210,7 @@ function unrecorded(excluded: Excluded[], recorded: readonly StuckEntry[]): Excl
     const known = [...recorded];
     return excluded.filter((task) => {
         const entry = entryOf(task);
-        const isNew = !known.some((other) => sameEntry(other, entry));
+        const isNew = known.every((other) => !isSameEntry(other, entry));
         known.push(entry);
         return isNew;
     });
@@ -240,7 +237,7 @@ function unreadOnce(data: SelectData | undefined, recorded: readonly StuckEntry[
     }
     const { source, id, reason } = unreadable;
     const entry = { task: `${source}:${id}`, exclusion: UNREAD_ONCE, detail: reason };
-    return recorded.some((other) => sameEntry(other, entry)) ? [] : [entry];
+    return recorded.some((other) => isSameEntry(other, entry)) ? [] : [entry];
 }
 
 function stuckLines(told: StuckEntry[]): string[] {
@@ -273,8 +270,8 @@ export function stopNotice(time: string, reason: string): string {
     return oneLine(`${time} ■ loop stopped: ${reason}`);
 }
 
-export function startNotice(time: string, hosts = false): string {
-    const running = hosts ? "host inventory running" : "first iteration running";
+export function startNotice(time: string, hasHosts = false): string {
+    const running = hasHosts ? "host inventory running" : "first iteration running";
     return oneLine(`${time} ▷ loop started · ${running}`);
 }
 
@@ -286,8 +283,8 @@ export function stepNotice(time: string, step: string, fact?: StepFact): string 
 // The log forms: ISO 8601 UTC to the second, as text or one JSON object per line.
 const utc = (at: Date) => at.toISOString().replace(/\.\d{3}Z$/, "Z");
 
-export function startLogLine(at: Date, json: boolean): string {
-    return json
+export function startLogLine(at: Date, isJson: boolean): string {
+    return isJson
         ? JSON.stringify({ at: utc(at), event: "loop-started" })
         : oneLine(`${utc(at)} ▷ loop started`);
 }
@@ -326,21 +323,20 @@ export function inventoryLogEntry(
     at: Date,
     hosts: readonly HostState[],
     runner: string | null,
-    json: boolean,
+    isJson: boolean,
 ): string {
-    if (json) {
-        return JSON.stringify({ at: utc(at), event: "host-inventory", runner, hosts });
-    }
-    return inventoryNotices(utc(at), hosts, runner).join("\n");
+    return isJson
+        ? JSON.stringify({ at: utc(at), event: "host-inventory", runner, hosts })
+        : inventoryNotices(utc(at), hosts, runner).join("\n");
 }
 
 export function stepStartedLogLine(
     at: Date,
     step: string,
     fact: StepFact | undefined,
-    json: boolean,
+    isJson: boolean,
 ): string {
-    if (json) {
+    if (isJson) {
         return JSON.stringify({ at: utc(at), event: "step-started", step, fact: fact?.text });
     }
     const told = fact === undefined ? "" : `${fact.separator}${fact.text}`;
@@ -352,12 +348,11 @@ export function stepEndedLogLine(
     step: string,
     outcome: ObservedOutcome,
     ms: number,
-    json: boolean,
+    isJson: boolean,
 ): string {
-    if (json) {
-        return JSON.stringify({ at: utc(at), event: "step-ended", step, outcome, ms });
-    }
-    return oneLine(`${utc(at)} ⋯ ${step} ended: ${outcome} in ${(ms / 1000).toFixed(1)}s`);
+    return isJson
+        ? JSON.stringify({ at: utc(at), event: "step-ended", step, outcome, ms })
+        : oneLine(`${utc(at)} ⋯ ${step} ended: ${outcome} in ${(ms / 1000).toFixed(1)}s`);
 }
 
 // The update lines (design D7): the restart and held lines stand on their own after the
@@ -382,10 +377,9 @@ export function updateSkippedDetail(line: string): string {
 
 // The stop before Claude Code removes the loop's directory (design D11). Without a mark the date
 // is only the loop's first sighting of another version, so the reason does not state it as fact.
-export function replacedReason(version: string | null, marked: boolean): string {
+export function replacedReason(version: string | null, hasReplacedMark: boolean): string {
     const copy = version === null ? "autonomous" : `autonomous ${version}`;
-    if (!marked) {
-        return `${copy} may have been replaced 13 days ago, so its files may be removed soon; run /autonomous:loop --apply`;
-    }
-    return `${copy} was replaced 13 days ago and its files are removed tomorrow; run /autonomous:loop --apply`;
+    return hasReplacedMark
+        ? `${copy} was replaced 13 days ago and its files are removed tomorrow; run /autonomous:loop --apply`
+        : `${copy} may have been replaced 13 days ago, so its files may be removed soon; run /autonomous:loop --apply`;
 }

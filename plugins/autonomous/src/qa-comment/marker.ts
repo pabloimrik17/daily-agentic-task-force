@@ -26,7 +26,7 @@ export function renderQaMarker({ attempt, digest }: QaMarker): string {
 
 // Only the first line of the body counts: text a scenario quotes never forges a marker.
 export function parseQaMarker(body: string): QaMarker | null {
-    const [first = ""] = body.trimStart().split("\n");
+    const [first = ""] = body.trimStart().split("\n", 1);
     const match = MARKER.exec(first.trimEnd());
     return match === null ? null : { attempt: match[1] ?? "", digest: match[2] ?? "" };
 }

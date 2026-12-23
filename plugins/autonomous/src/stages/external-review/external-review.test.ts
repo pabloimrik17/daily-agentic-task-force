@@ -7,7 +7,7 @@ import { parseArgs } from "../../args.ts";
 import { launchStep } from "../../attempts/launch.ts";
 import { ATTEMPT_SCHEMA, type AttemptId, type AttemptRecord } from "../../attempts/record.ts";
 import { attemptDir, promptPath, resultPath } from "../../attempts/state.ts";
-import { tempState } from "../../attempts/test-fixtures.ts";
+import { tempState as temporaryState } from "../../attempts/test-fixtures.ts";
 import { emptyContext } from "../../context/shared.ts";
 import { task } from "../../label-triage/test-fixtures.ts";
 import { NOW as RUN_NOW } from "../../quota-gate/test-fixtures.ts";
@@ -23,8 +23,8 @@ import { MATERIAL_NOTICE } from "../../review-bots/render.ts";
 import type { ExternalReviewReport, ThreadFinding } from "../../review-bots/report.ts";
 import {
     ALL_PASSED,
-    CONFIG,
     comment,
+    CONFIG,
     FIRST_LINES,
     run,
     thread,
@@ -38,11 +38,11 @@ import { CHANGE_KEY, CONTEXT_KEY, HANDOFF_SKILL, PULL_REQUEST_KEY } from "../ope
 import type { StageEnv, StagePrerequisites, StagePromptInput } from "../stage.ts";
 import {
     changeFiles,
-    inOrder,
     installHandoff,
+    isInOrder,
     loggingReaders,
-    promptSection as section,
     repositoryAdding,
+    promptSection as section,
     selectedLaunch,
     temporaryDirectories,
 } from "../test-fixtures.ts";
@@ -71,15 +71,15 @@ const TASK = workTask("linear", "DOT-121", ["personal", "AFK", "external-review"
     description: "Read the blockers GitHub reports.",
 });
 
-const dirs = temporaryDirectories("external-review");
+const directories = temporaryDirectories("external-review");
 
 afterEach(async () => {
-    await dirs.removeAll();
+    await directories.removeAll();
 });
 
-function repository(directory = dirs.make("repo")): string {
+function repository(directory = directories.make("repo")): string {
     return repositoryAdding(
-        { directory, origin: dirs.make("origin"), branch: BRANCH },
+        { directory, origin: directories.make("origin"), branch: BRANCH },
         changeFiles(CHANGE),
     );
 }
@@ -94,12 +94,12 @@ interface Setup {
 async function prerequisites(setup: Setup = {}) {
     const calls: string[] = [];
     const readers = loggingReaders(calls, PULL_REQUEST, setup.threads, {
-        ...(setup.state === undefined ? {} : { state: setup.state }),
+        ...(setup.state !== undefined && { state: setup.state }),
         checkRuns: { ok: true, value: setup.checkRuns ?? ALL_PASSED },
     });
     const ready = await externalReviewStage.prerequisites({
         tool: "claude",
-        home: installHandoff(dirs.make("home"), HANDOFF_BODY),
+        home: installHandoff(directories.make("home"), HANDOFF_BODY),
         task: TASK,
         repository: repository(),
         branch: BRANCH,
@@ -221,7 +221,8 @@ const LIMIT: PromptOptions = { report: { fixedRounds: 3 } };
 const autonomyTitle = (autonomy: "AFK" | "HITL") =>
     autonomy === "AFK" ? "Working without a human \\(AFK\\)" : "Working with the human \\(HITL\\)";
 
-const tracked = (labels: string[], closed = false) => task("linear", "DOT-121", labels, { closed });
+const tracked = (labels: string[], isClosed = false) =>
+    task("linear", "DOT-121", labels, { closed: isClosed });
 
 // A review bot's thread: its first comment the bot's, GraphQL naming it without `[bot]`.
 const botThread = (author: string, body: string, change: Partial<ReviewThread> = {}) =>
@@ -256,11 +257,11 @@ describe("The external review stage", () => {
     });
 
     it("Selected external-review unit: launches the attempt with opus at high effort, titled with 🤖", async () => {
-        const root = dirs.make("root");
-        const repo = join(root, "dotfiles");
-        mkdirSync(repo);
-        repository(repo);
-        const state = dirs.track(tempState());
+        const root = directories.make("root");
+        const repository_ = join(root, "dotfiles");
+        mkdirSync(repository_);
+        repository(repository_);
+        const state = directories.track(temporaryState());
         const calls: string[] = [];
         const specs: SessionSpec[] = [];
         const ctx = selectedLaunch({
@@ -270,8 +271,8 @@ describe("The external review stage", () => {
             autonomy: "AFK",
             root,
             state,
-            home: installHandoff(dirs.make("home"), HANDOFF_BODY),
-            worktree: dirs.make("worktree"),
+            home: installHandoff(directories.make("home"), HANDOFF_BODY),
+            worktree: directories.make("worktree"),
             readers: loggingReaders(calls, PULL_REQUEST),
             specs,
         });
@@ -293,11 +294,11 @@ describe("The external review stage", () => {
 
 describe("External review prerequisites", () => {
     it("Launched by hand while a bot reviews: fails naming CodeRabbit, and nothing is written", async () => {
-        const root = dirs.make("root");
-        const repo = join(root, "dotfiles");
-        mkdirSync(repo);
-        repository(repo);
-        const state = dirs.track(tempState());
+        const root = directories.make("root");
+        const repository_ = join(root, "dotfiles");
+        mkdirSync(repository_);
+        repository(repository_);
+        const state = directories.track(temporaryState());
         const calls: string[] = [];
         const specs: SessionSpec[] = [];
         const reviewing = [
@@ -316,8 +317,8 @@ describe("External review prerequisites", () => {
             autonomy: "AFK",
             root,
             state,
-            home: installHandoff(dirs.make("home"), HANDOFF_BODY),
-            worktree: dirs.make("worktree"),
+            home: installHandoff(directories.make("home"), HANDOFF_BODY),
+            worktree: directories.make("worktree"),
             readers: loggingReaders(calls, PULL_REQUEST, undefined, {
                 checkRuns: { ok: true, value: reviewing },
             }),
@@ -502,7 +503,7 @@ describe("The external review prompt", () => {
         expect(text).toContain(resultPath(DIR));
         expect(text).toContain(HANDOFF_BODY);
         expect(
-            inOrder(text, [
+            isInOrder(text, [
                 "## Instructions",
                 "### 1. Context",
                 "### 2. External review",
@@ -552,7 +553,7 @@ describe("An attempt runs one review round", () => {
 
     it("Parameters named: report, subject, references, floor CRITICAL, no later review and findings.json, before the skill's body", () => {
         expect(
-            inOrder(review(), [
+            isInOrder(review(), [
                 '- Report: the findings listed in the section "The report"',
                 "- Subject: the pull request's diff from its merge base",
                 `- References: the task's definition, its description above, and the change's proposal, \`openspec/changes/${CHANGE}/proposal.md\`.`,
@@ -697,7 +698,7 @@ describe("A round that acted ends without a transition", () => {
         const closing = section(prompt(), "Closing");
 
         expect(
-            inOrder(closing, [
+            isInOrder(closing, [
                 "Run every check the repository defines, locally",
                 "in a single push",
                 `/autonomous:run --apply --publish ${ATTEMPT}`,
@@ -724,7 +725,7 @@ describe("The quiet round ends the stage", () => {
         const closing = section(prompt(QUIET), "Closing");
 
         expect(
-            inOrder(closing, [
+            isInOrder(closing, [
                 'In the quiet round, first add `"quiet": true` to the record.',
                 `/autonomous:run --apply --publish ${ATTEMPT}`,
                 "resolves the threads the external review answered",
@@ -796,7 +797,7 @@ describe("A blocked external review is announced", () => {
 
             expect(blocked).toContain("a finding that survives past the round limit");
             expect(
-                inOrder(blocked, [
+                isInOrder(blocked, [
                     "Commit and push the fixes their fix checks accepted",
                     `run \`/autonomous:run --apply --publish ${ATTEMPT}\` once`,
                     `/autonomous:run --apply --persist ${ATTEMPT}`,

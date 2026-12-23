@@ -30,7 +30,7 @@ async function prerequisites(env: StageEnv): Promise<StagePrerequisites> {
 
 const { from, to } = transitionRow("grill-me");
 
-function completed({ closed, labels }: TrackerTask): boolean {
+function isCompleted({ closed, labels }: TrackerTask): boolean {
     return (
         closed || (labels.includes(to) && !labels.includes(from) && labels.some(isAutonomyLabel))
     );
@@ -41,5 +41,5 @@ export const grillMeStage: Stage = {
     emoji: "🔥",
     prerequisites,
     prompt: grillMePrompt,
-    completed,
+    completed: isCompleted,
 };

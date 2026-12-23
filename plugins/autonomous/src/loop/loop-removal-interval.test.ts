@@ -3,9 +3,8 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vitest";
 
-import { tempState } from "../attempts/test-fixtures.ts";
-import type { UpdateCheck } from "../update/types.ts";
-import { type LoopIo, type LoopUpdate, runLoop } from "./loop.ts";
+import { tempState as temporaryState } from "../attempts/test-fixtures.ts";
+import { runLoop, type LoopIo, type LoopUpdate } from "./loop.ts";
 import { afterStart, NOW, report, RUNNING } from "./test-fixtures.ts";
 
 const STATES: string[] = [];
@@ -25,7 +24,7 @@ const notices = (dir: string) =>
 // to stop in the wait after `iterations` iterations. The checks answer in turn, the last
 // one again once they run out.
 function ticking(iterations: number, checks: LoopUpdate[], overrides: Partial<LoopIo> = {}) {
-    const dir = tempState();
+    const dir = temporaryState();
     STATES.push(dir);
     const controller = new AbortController();
     const clock = { now: NOW };
@@ -36,7 +35,7 @@ function ticking(iterations: number, checks: LoopUpdate[], overrides: Partial<Lo
         state: dir,
         json: false,
         now: () => clock.now,
-        wait: (ms) => {
+        wait: async (ms) => {
             clock.now = new Date(clock.now.getTime() + ms);
             waits += 1;
             if (waits >= iterations) {
@@ -45,7 +44,7 @@ function ticking(iterations: number, checks: LoopUpdate[], overrides: Partial<Lo
             return Promise.resolve();
         },
         stopSignal: () => controller.signal,
-        iterate: () => {
+        iterate: async () => {
             started.push(clock.now);
             return Promise.resolve(report("wait", [], clock.now));
         },
@@ -57,22 +56,18 @@ function ticking(iterations: number, checks: LoopUpdate[], overrides: Partial<Lo
         args: [],
         version: RUNNING,
         updateMinutes: () => 1,
-        updateCheck: () => {
+        updateCheck: async () => {
             calls += 1;
             const next = checks[Math.min(calls, checks.length) - 1];
             return next === undefined
                 ? Promise.reject(new Error("no answer"))
                 : Promise.resolve(next);
         },
-        orphanedAt: () => Promise.resolve(null),
+        orphanedAt: async () => Promise.resolve(null),
         ...overrides,
     };
     return { dir, io, started };
 }
-
-const ran = (check: UpdateCheck): LoopUpdate => ({ ran: true, check });
-
-void ran;
 
 describe("runLoop with an interval longer than a day", () => {
     it("starts no iteration after Claude Code removes its files (14 days after the mark)", async () => {
@@ -80,7 +75,7 @@ describe("runLoop with an interval longer than a day", () => {
         const h = ticking(9, [], {
             intervalMs: () => 2 * DAY_MS, // intervalMinutes 2880: config and --interval allow any value >= 1
             updateMinutes: () => 0,
-            orphanedAt: () => Promise.resolve(mark),
+            orphanedAt: async () => Promise.resolve(mark),
         });
         expect(await runLoop(h.io)).toBe(0);
         const agesInDays = h.started.map((at) => (at.getTime() - mark.getTime()) / DAY_MS);

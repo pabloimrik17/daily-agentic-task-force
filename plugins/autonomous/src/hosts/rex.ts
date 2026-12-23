@@ -15,7 +15,7 @@ import type { CopyResult, HostContract, HostFailure, HostRunResult } from "./con
 type RexExec = (timeoutMs: number) => Exec;
 
 interface Clock {
-    now(): number;
+    now: () => number;
 }
 
 const CLOCK: Clock = { now: () => Date.now() };
@@ -28,7 +28,7 @@ const WORK_ROOT = ".cache/autonomous-hosts";
 const RESULT_FILES = ["out", "err", "code"] as const;
 
 // `--for` ends the wait; the margin only keeps the process alive until it does.
-const WAIT_MARGIN_MS = 5_000;
+const WAIT_MARGIN_MS = 5000;
 
 // Each cleanup call has its own bound, so it still runs once the caller's limit has passed.
 const CLEANUP_MS = 10_000;
@@ -45,7 +45,7 @@ const GONE = /\b404\b|\bnot_found\b|\bnot found\b/;
 // `claude` in `~/.local/bin`. The second goes last, so nothing the host already resolves changes.
 export const PRELUDE = 'PATH="$HOME/.bun/bin:$PATH:$HOME/.local/bin"; export PATH;';
 
-interface Deps {
+interface Dependencies {
     exec: RexExec;
     clock: Clock;
     newId: () => string;
@@ -53,7 +53,7 @@ interface Deps {
 }
 
 interface Operation {
-    deps: Deps;
+    deps: Dependencies;
     label: string;
     name: string; // in every reason: "run claude", "copy <path> to the host"
     limitMs: number;
@@ -70,8 +70,19 @@ interface Answer {
     code: string | undefined;
 }
 
-function operation(deps: Deps, label: string, name: string, limitMs: number): Operation {
-    return { deps, label, name, limitMs, deadline: deps.clock.now() + limitMs };
+function operation(
+    dependencies: Dependencies,
+    label: string,
+    name: string,
+    limitMs: number,
+): Operation {
+    return {
+        deps: dependencies,
+        label,
+        name,
+        limitMs,
+        deadline: dependencies.clock.now() + limitMs,
+    };
 }
 
 // `-S` and the label as two words: a label can hold a space. With no Rex server a call fails
@@ -110,7 +121,7 @@ async function call(
     command: string,
     args: readonly string[],
     timeoutMs: number,
-    cleanup = false,
+    isCleanup = false,
 ): Promise<Step> {
     const result = await op.deps.exec(timeoutMs)(rexArgv(op.label, args));
     if (result.ok) {
@@ -122,11 +133,11 @@ async function call(
         return { ok: false, error, failure: { kind: "unreachable", reason } };
     }
     const failure =
-        !cleanup && left(op) <= 0 ? timedOut(op) : failed(op, `${command}: ${plain(error)}`);
+        !isCleanup && left(op) <= 0 ? timedOut(op) : failed(op, `${command}: ${plain(error)}`);
     return { ok: false, error, failure };
 }
 
-function bounded(
+async function bounded(
     op: Operation,
     command: string,
     args: readonly string[],
@@ -194,7 +205,7 @@ function waitArgs(sessionId: string, block: string, ms: number): string[] {
 }
 
 // Only blocks until the command ends: a block that closed first answers "not found".
-function waitFor(op: Operation, sessionId: string, block: string): Promise<Step> {
+async function waitFor(op: Operation, sessionId: string, block: string): Promise<Step> {
     return bounded(op, "rex wait", waitArgs(sessionId, block, left(op)), WAIT_MARGIN_MS);
 }
 
@@ -253,7 +264,7 @@ async function readLocal(path: string): Promise<string | undefined> {
 
 async function readAnswer(local: string): Promise<Answer> {
     const [out, err, code] = await Promise.all(
-        RESULT_FILES.map((file) => readLocal(join(local, file))),
+        RESULT_FILES.map(async (file) => readLocal(join(local, file))),
     );
     return { out, err, code };
 }
@@ -298,10 +309,9 @@ async function settle(
             return copied.failure;
         }
         const missing = RESULT_FILES.filter((file) => answer[file] === undefined);
-        if (missing.length > 0) {
-            return failed(op, `rex cp did not copy back ${missing.join(", ")}`);
-        }
-        return outcome(op, { ...answer, code: answer.code });
+        return missing.length > 0
+            ? failed(op, `rex cp did not copy back ${missing.join(", ")}`)
+            : outcome(op, { ...answer, code: answer.code });
     }
     if (left(op) <= 0) {
         return timedOut(op);
@@ -353,18 +363,18 @@ async function killSession(
         return undefined;
     }
     if (step.failure.kind !== "unreachable") {
-        await Promise.all(blocks.map((block) => close(op, sessionId, block)));
+        await Promise.all(blocks.map(async (block) => close(op, sessionId, block)));
     }
     return step.failure;
 }
 
 async function run(
-    deps: Deps,
+    dependencies: Dependencies,
     label: string,
     argv: readonly string[],
     limitMs: number,
 ): Promise<HostRunResult> {
-    const op = operation(deps, label, `run ${argv[0] ?? ""}`.trim(), limitMs);
+    const op = operation(dependencies, label, `run ${argv[0] ?? ""}`.trim(), limitMs);
     const created = await createSession(op);
     if (!created.ok) {
         return created.failure;
@@ -379,18 +389,18 @@ async function run(
     }
     const leftover = worked.leftover ?? killed;
     // A cleanup failure replaces an answer, never another failure.
-    const answered = worked.result.kind === "succeeded" || worked.result.kind === "failed";
-    return answered && leftover !== undefined ? leftover : worked.result;
+    const isAnswered = worked.result.kind === "succeeded" || worked.result.kind === "failed";
+    return isAnswered && leftover !== undefined ? leftover : worked.result;
 }
 
 async function copy(
-    deps: Deps,
+    dependencies: Dependencies,
     label: string,
     name: string,
     args: readonly string[],
     limitMs: number,
 ): Promise<CopyResult> {
-    const op = operation(deps, label, name, limitMs);
+    const op = operation(dependencies, label, name, limitMs);
     const created = await createSession(op);
     if (!created.ok) {
         return created.failure;
@@ -407,7 +417,7 @@ async function copy(
 }
 
 function shortHostname(): string {
-    return hostname().split(".")[0] ?? "";
+    return hostname().split(".", 1)[0] ?? "";
 }
 
 export function rexHostContract(
@@ -416,12 +426,18 @@ export function rexHostContract(
     newId: () => string = randomUUID,
     machine: string = shortHostname(),
 ): HostContract {
-    const deps: Deps = { exec, clock, newId, machine };
+    const dependencies: Dependencies = { exec, clock, newId, machine };
     return {
-        run: (label, argv, limitMs) => run(deps, label, argv, limitMs),
-        copyTo: (label, local, remote, limitMs) =>
-            copy(deps, label, `copy ${local} to the host`, [local, `:${remote}`], limitMs),
-        copyFrom: (label, remote, local, limitMs) =>
-            copy(deps, label, `copy ${remote} from the host`, [`:${remote}`, local], limitMs),
+        run: async (label, argv, limitMs) => run(dependencies, label, argv, limitMs),
+        copyTo: async (label, local, remote, limitMs) =>
+            copy(dependencies, label, `copy ${local} to the host`, [local, `:${remote}`], limitMs),
+        copyFrom: async (label, remote, local, limitMs) =>
+            copy(
+                dependencies,
+                label,
+                `copy ${remote} from the host`,
+                [`:${remote}`, local],
+                limitMs,
+            ),
     };
 }

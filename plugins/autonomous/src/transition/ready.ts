@@ -4,11 +4,11 @@
 import type { TaskRef } from "../attempts/record.ts";
 import type { Result } from "../result.ts";
 import {
-    type CheckedPullRequest,
     failedCheck,
-    type GuardTools,
     readChecks,
     workspaceOf,
+    type CheckedPullRequest,
+    type GuardTools,
 } from "./guards.ts";
 
 const failedOf = ({ state, checks }: CheckedPullRequest) =>

@@ -8,6 +8,7 @@ import { SEVERITY_OF } from "../checks/findings.ts";
 import { decideGate } from "../checks/gate.ts";
 import { runChecks } from "../checks/index.ts";
 import {
+    SNAPSHOT_SCHEMA,
     type ActiveOrder,
     type BrowserSource,
     type CarteraVivaRead,
@@ -17,14 +18,13 @@ import {
     type OrderType,
     type Position,
     type Report,
-    SNAPSHOT_SCHEMA,
     type Snapshot,
     type SwsPortfolioRead,
     type TrackingSheet,
 } from "../domain.ts";
 import { parseCarteraViva } from "../inputs/cartera-viva.ts";
 import type { ReadResult } from "../inputs/envelope.ts";
-import { type IbkrFailure, type IbkrResult, readIbkr } from "../inputs/ibkr.ts";
+import { readIbkr, type IbkrFailure, type IbkrResult } from "../inputs/ibkr.ts";
 import { parseSwsPortfolio } from "../inputs/sws-portfolio.ts";
 import { withRepeatCounts } from "../report/counters.ts";
 import { tickerLinks } from "../report/links.ts";
@@ -44,26 +44,26 @@ import {
 } from "../state.ts";
 import {
     array,
-    type Json,
     number,
     object,
     ParseError,
     rejectUnknownKeys,
     string,
+    type Json,
 } from "../validate.ts";
 import {
     learnFromLinks,
-    type Listings,
     parseListings,
     serialiseListings,
+    type Listings,
 } from "../watchlist/listings.ts";
-import { captureJson, latestCapture, openRun, readSheet, type RunScope, stop } from "./shared.ts";
+import { captureJson, latestCapture, openRun, readSheet, stop, type RunScope } from "./shared.ts";
 import {
+    UsageError,
     type Step,
     type StepContext,
     type StepOutput,
     type StepTable,
-    UsageError,
 } from "./types.ts";
 
 type PhaseStep = "phase1" | "sigue";

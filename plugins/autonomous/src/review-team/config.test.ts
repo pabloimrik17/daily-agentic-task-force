@@ -51,10 +51,10 @@ describe("loadReviewConfig", () => {
     });
 
     it("names opus for every teammate row and no model for the CLI rows, and lists no fallow-review", () => {
-        const teammates = ["walkthrough", "code-review", "tests-lens"];
+        const teammates = new Set(["walkthrough", "code-review", "tests-lens"]);
         const rows = Object.values(shippedBlock().team).flat();
         for (const row of rows) {
-            expect(row.model).toBe(teammates.includes(row.reviewer) ? "opus" : undefined);
+            expect(row.model).toBe(teammates.has(row.reviewer) ? "opus" : undefined);
         }
         expect(rows.some((row) => row.reviewer === "fallow-review")).toBe(false);
     });

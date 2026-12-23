@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { config } from "../label-triage/test-fixtures.ts";
-import { main, type MainDeps } from "../run.ts";
+import { main, type MainDeps as MainDependencies } from "../run.ts";
 import { fakeClaude, writeCopy } from "../update/fixtures/fake-cache.ts";
 import { ACCEPTED_FILE, HOLDS_FILE } from "../update/holds.ts";
 import { taskLoopDir } from "./task-loops.ts";
@@ -23,7 +23,7 @@ afterAll(() => {
     }
 });
 
-function temp(): string {
+function temporary(): string {
     const dir = mkdtempSync(join(tmpdir(), "autonomous-repro-a2-"));
     DIRS.push(dir);
     return dir;
@@ -32,12 +32,14 @@ function temp(): string {
 const unused = (): never => {
     throw new Error("unused");
 };
-const refused = () => Promise.resolve({ ok: false as const, error: "unused" });
+const refused = async () => Promise.resolve({ ok: false as const, error: "unused" });
 
-function restartDeps(overrides: Pick<MainDeps, "claude" | "copyDir" | "env" | "signalLoop">) {
+function restartDependencies(
+    overrides: Pick<MainDependencies, "claude" | "copyDir" | "env" | "signalLoop">,
+) {
     const out: string[] = [];
     const err: string[] = [];
-    const d: MainDeps = {
+    const d: MainDependencies = {
         now: () => NOW,
         quota: { read: refused },
         login: refused,
@@ -58,7 +60,7 @@ function restartDeps(overrides: Pick<MainDeps, "claude" | "copyDir" | "env" | "s
         plannotatorIn: () => refused,
         stdout: (t) => out.push(t),
         stderr: (t) => err.push(t),
-        wait: () => Promise.resolve(),
+        wait: async () => Promise.resolve(),
         stopSignal: () => new AbortController().signal,
         ...overrides,
     };
@@ -67,7 +69,7 @@ function restartDeps(overrides: Pick<MainDeps, "claude" | "copyDir" | "env" | "s
 
 describe("--restart-loop --task on a copy whose hold this machine accepted", () => {
     it("reads the acceptance from the state directory and prints the start line", async () => {
-        const home = temp();
+        const home = temporary();
         const session = await writeCopy(home, "2.7.0");
         const loopCopy = await writeCopy(home, "2.8.0");
         writeFileSync(
@@ -75,7 +77,7 @@ describe("--restart-loop --task on a copy whose hold this machine accepted", () 
             JSON.stringify({ holds: [{ id: "foo", reason: "foo needs a person" }] }),
         );
 
-        const stateDir = temp();
+        const stateDir = temporary();
         writeFileSync(join(stateDir, ACCEPTED_FILE), JSON.stringify({ accepted: ["foo"] }));
         const dir = taskLoopDir(stateDir, { source: "linear", id: "DOT-120" });
         mkdirSync(dir, { recursive: true });
@@ -85,19 +87,19 @@ describe("--restart-loop --task on a copy whose hold this machine accepted", () 
             join(dir, "loop.args.json"),
             `${JSON.stringify({ args: ["--apply", "--task", "linear:DOT-120"], root: loopCopy })}\n`,
         );
-        const configFile = join(temp(), "config.json");
+        const configFile = join(temporary(), "config.json");
         const base = config();
         writeFileSync(
             configFile,
             JSON.stringify({ ...base, runner: { ...base.runner, updateCheckMinutes: 0 } }),
         );
-        const { d, out } = restartDeps({
+        const { d, out } = restartDependencies({
             claude: fakeClaude({}).exec,
             copyDir: session,
             env: {
                 AUTONOMOUS_CONFIG: configFile,
                 AUTONOMOUS_STATE: stateDir,
-                HOME: join(temp(), "absent-home"),
+                HOME: join(temporary(), "absent-home"),
             },
             signalLoop: () => {
                 rmSync(lock, { force: true });

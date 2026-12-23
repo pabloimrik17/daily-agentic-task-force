@@ -17,12 +17,12 @@ import { selectStep } from "./step.ts";
 import {
     fakeChezmoi,
     fakePullRequests,
-    locatedReader,
     fakeSelection,
-    selectContext,
-    workTask,
     holdPrerequisites,
+    locatedReader,
+    selectContext,
     selectWorkspace,
+    workTask,
     type SelectWorkspace,
 } from "./test-fixtures.ts";
 
@@ -307,9 +307,9 @@ describe("select: Triage and selection ignore whether a task is a bug", () => {
     }
 
     it("Selection of a Beads bug task: two proposal tasks that differ only in bug are judged and ordered alike", async () => {
-        const plain = (bug: boolean) => [
-            workTask("beads", "B-1", PROPOSAL, { title: "Same task", bug }),
-            workTask("beads", "B-2", PROPOSAL, { title: "Same task", bug: !bug }),
+        const plain = (isBug: boolean) => [
+            workTask("beads", "B-1", PROPOSAL, { title: "Same task", bug: isBug }),
+            workTask("beads", "B-2", PROPOSAL, { title: "Same task", bug: !isBug }),
         ];
         const first = await compared(plain(true));
         const second = await compared(plain(false));
@@ -333,7 +333,7 @@ describe("select: Triage and selection ignore whether a task is a bug", () => {
 });
 
 describe("select: slots in a loop", () => {
-    function capacity(grillFull: boolean, workFull = false, mergeFull = false) {
+    function capacity(isGrillFull: boolean, isWorkFull = false, isMergeFull = false) {
         const kind = { occupied: 0, limit: 1, source: "default", attempts: [] };
         return {
             step: "capacity",
@@ -341,9 +341,9 @@ describe("select: slots in a loop", () => {
             outcome: "advance" as const,
             reasons: [],
             data: {
-                grill: { ...kind, full: grillFull },
-                work: { ...kind, full: workFull },
-                merge: { ...kind, full: mergeFull },
+                grill: { ...kind, full: isGrillFull },
+                work: { ...kind, full: isWorkFull },
+                merge: { ...kind, full: isMergeFull },
             },
         };
     }

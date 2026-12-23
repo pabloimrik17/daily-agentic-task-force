@@ -5,11 +5,11 @@ import { renderMarker } from "../publish/markers.ts";
 import { pullRequestChecks } from "./classify.ts";
 import {
     ALL_PASSED,
+    comment,
     CONFIG,
+    externalReply,
     FIRST_LINES,
     HEAD,
-    comment,
-    externalReply,
     review,
     run,
     thread,

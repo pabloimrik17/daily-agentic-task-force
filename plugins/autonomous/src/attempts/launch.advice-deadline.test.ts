@@ -14,7 +14,12 @@ import { fakeReader, selectContext, workTask } from "../select/test-fixtures.ts"
 import { ADVICE_TIMEOUT_MS } from "../sessions/advice.ts";
 import { verifyStage } from "../stages/verify/stage.ts";
 import { launchStep } from "./launch.ts";
-import { fakeSessions, fakeWorkspace, resolverOf, tempState } from "./test-fixtures.ts";
+import {
+    fakeSessions,
+    fakeWorkspace,
+    resolverOf,
+    tempState as temporaryState,
+} from "./test-fixtures.ts";
 
 const SESSION = "336c83018fca4d13";
 const TASK = workTask("linear", "DOT-109", ["personal", "grill-me"], {
@@ -26,7 +31,7 @@ let root: string;
 let worktree: string;
 
 beforeEach(() => {
-    state = tempState();
+    state = temporaryState();
     root = mkdtempSync(join(tmpdir(), "launch-root-"));
     mkdirSync(join(root, "dotfiles", ".git"), { recursive: true });
     worktree = mkdtempSync(join(tmpdir(), "launch-worktree-"));
@@ -36,18 +41,18 @@ afterEach(async () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     await Promise.all(
-        [state, root, worktree].map((dir) => rm(dir, { recursive: true, force: true })),
+        [state, root, worktree].map(async (dir) => rm(dir, { recursive: true, force: true })),
     );
 });
 
 const ok =
     <T>(value: T) =>
-    () =>
+    async () =>
         Promise.resolve({ ok: true as const, value });
 
 const answer =
     (structured_output: object): Exec =>
-    () =>
+    async () =>
         Promise.resolve({
             ok: true,
             stdout: JSON.stringify({
@@ -88,7 +93,7 @@ function verifying(defaultBranch: PullRequests["defaultBranch"]): RunContext {
     });
     const context: ContextReader = {
         source: "linear",
-        read: () => Promise.resolve({ ok: false, error: "unused" }),
+        read: async () => Promise.resolve({ ok: false, error: "unused" }),
     };
     const pullRequests = { defaultBranch } as Partial<PullRequests> as PullRequests;
     return {
@@ -103,8 +108,8 @@ function verifying(defaultBranch: PullRequests["defaultBranch"]): RunContext {
             advice: answer({ model: "sonnet", effort: "medium", reason: "A small diff." }),
             context: () => ({ beads: context, github: context, linear: context }),
             pullRequests: () => pullRequests,
-            openspec: () => Promise.resolve({ ok: true, stdout: "" }),
-            git: () => Promise.resolve({ ok: true, stdout: "" }),
+            openspec: async () => Promise.resolve({ ok: true, stdout: "" }),
+            git: async () => Promise.resolve({ ok: true, stdout: "" }),
             state,
         },
     };
@@ -113,34 +118,34 @@ function verifying(defaultBranch: PullRequests["defaultBranch"]): RunContext {
 describe("launch: the advice's time limit covers its input reads", () => {
     it("Design D5: a stalled input read does not hold the launch past the advice's 60 s", async () => {
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-        let asked = false;
+        let isAsked = false;
         // `gh repo view` stalled until its own CLI bound (120 s), as `execCommand` gives up.
-        const stalled: PullRequests["defaultBranch"] = () => {
-            asked = true;
+        const stalled: PullRequests["defaultBranch"] = async () => {
+            isAsked = true;
             return new Promise((done) => {
                 setTimeout(() => {
                     done({ ok: false, error: "gh timed out after 120 s" });
                 }, CLI_TIMEOUT_MS);
             });
         };
-        let settled = false;
+        let isSettled = false;
         void launchStep.run(verifying(stalled)).then(() => {
-            settled = true;
+            isSettled = true;
         });
-        for (let spins = 0; !asked && spins < 10_000; spins += 1) {
+        for (let spins = 0; !isAsked && spins < 10_000; spins += 1) {
             await new Promise((next) => setImmediate(next));
         }
-        expect(asked).toBe(true);
+        expect(isAsked).toBe(true);
 
         // Design D5: "the launch waits at most 60 s for both" (the advice and the naming).
-        await vi.advanceTimersByTimeAsync(ADVICE_TIMEOUT_MS + 1_000);
+        await vi.advanceTimersByTimeAsync(ADVICE_TIMEOUT_MS + 1000);
         vi.useRealTimers();
 
         await vi.waitFor(
             () => {
-                expect(settled).toBe(true);
+                expect(isSettled).toBe(true);
             },
-            { timeout: 3_000 },
+            { timeout: 3000 },
         );
     });
 });

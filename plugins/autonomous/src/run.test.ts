@@ -19,7 +19,7 @@ import {
     fakeWorkspace,
     record,
     resolverOf,
-    tempState,
+    tempState as temporaryState,
 } from "./attempts/test-fixtures.ts";
 import {
     attemptDir,
@@ -30,7 +30,7 @@ import {
     writeRecord,
 } from "./attempts/state.ts";
 import { capacityStep } from "./capacity/step.ts";
-import { type AutonomousConfig, CONFIG_SCHEMA, EXAMPLE_PATH } from "./config.ts";
+import { CONFIG_SCHEMA, EXAMPLE_PATH, type AutonomousConfig } from "./config.ts";
 import type { ContextReader } from "./context/types.ts";
 import { COLOURS, LABELS, STAGE_ORDER } from "./label-contract/contract.ts";
 import { grillMeStage } from "./stages/grill-me/stage.ts";
@@ -52,17 +52,17 @@ import type {
     Tracker,
     TrackerLabel,
     TrackerResult,
+    Trackers,
     TrackerState,
     TrackerTask,
-    Trackers,
 } from "./label-triage/trackers/tracker.ts";
 import { mappingId, stateDigest } from "./state-mapping/scope.ts";
 import {
-    type AttemptOptions,
-    type DocumentScript,
     fakeDocuments,
     startAttempt,
     trackersWith,
+    type AttemptOptions,
+    type DocumentScript,
 } from "./persist/test-fixtures.ts";
 import type { Exec, ExecResult } from "./exec.ts";
 import type { PullRequests, ReviewThread } from "./pull-request/port.ts";
@@ -70,8 +70,8 @@ import { FINDINGS_FILE, PUBLISH_RECEIPT_FILE } from "./publish/receipt.ts";
 import { QA_RECEIPT_FILE } from "./qa-comment/receipt.ts";
 import {
     fakeQaPort,
-    PR_URL as QA_PR_URL,
     pushedGit,
+    PR_URL as QA_PR_URL,
     THREE,
     THREE_FILES,
     writeQaFiles,
@@ -89,7 +89,7 @@ import {
     weekly,
 } from "./quota-gate/test-fixtures.ts";
 import { localeFromEnv, timeFormatter } from "./loop/time.ts";
-import { main, type MainDeps } from "./run.ts";
+import { main, type MainDeps as MainDependencies } from "./run.ts";
 import type {
     AnswerContext,
     AnswerRecord,
@@ -107,9 +107,9 @@ import {
     copyPath,
     dryAnswers,
     fakeClaude,
-    resultLine,
     MARKETPLACE_UPDATE,
     PLUGIN_UPDATE,
+    resultLine,
     stdout,
     writeCopy,
     writeMarketplace,
@@ -118,7 +118,7 @@ import {
 function fakeStep(outcome: StepOutcome): Step<{ value: number }> {
     return {
         id: "fake",
-        run: () =>
+        run: async () =>
             Promise.resolve({
                 step: "fake",
                 tier: "code",
@@ -138,18 +138,18 @@ afterAll(() => {
 });
 
 function state(): string {
-    const dir = tempState();
+    const dir = temporaryState();
     STATES.push(dir);
     return dir;
 }
 
 const inertContext: ContextReader = {
     source: "linear",
-    read: () => Promise.resolve({ ok: false, error: "unused" }),
+    read: async () => Promise.resolve({ ok: false, error: "unused" }),
 };
 
 const inertPullRequests = new Proxy({} as PullRequests, {
-    get: () => () => Promise.resolve({ ok: false, error: "unused" }),
+    get: () => async () => Promise.resolve({ ok: false, error: "unused" }),
 });
 
 // The run lock (design D12) of every run whose env does not name its own state.
@@ -177,7 +177,7 @@ beforeAll(async () => {
         [PLUGIN_UPDATE]: stdout(await resultLine("plugin-update.json", CACHE)),
     };
 });
-const currentClaude: Exec = (args) => fakeClaude(currentAnswers).exec(args);
+const currentClaude: Exec = async (args) => fakeClaude(currentAnswers).exec(args);
 
 const ABSENT_CONFIG = join(tmpdir(), "autonomous-run-absent", "config.json");
 const ABSENT_HOME = join(tmpdir(), "autonomous-run-absent", "home");
@@ -186,48 +186,51 @@ const ABSENT_HOME = join(tmpdir(), "autonomous-run-absent", "home");
 // env points AUTONOMOUS_CONFIG at a missing file, AUTONOMOUS_STATE at a
 // temporary directory and HOME at a missing directory, so no test reads the
 // user's own configuration, state or installed plugins.
-function deps(steps: readonly Step[] | undefined, overrides: Partial<MainDeps> = {}) {
+function dependencies(
+    steps: readonly Step[] | undefined,
+    overrides: Partial<MainDependencies> = {},
+) {
     const out: string[] = [];
     const err: string[] = [];
-    const d: MainDeps = {
+    const d: MainDependencies = {
         now: () => NOW,
         env: {},
-        quota: { read: () => Promise.resolve({ ok: false, error: "unused" }) },
-        login: () => Promise.resolve({ ok: false, error: "unused" }),
+        quota: { read: async () => Promise.resolve({ ok: false, error: "unused" }) },
+        login: async () => Promise.resolve({ ok: false, error: "unused" }),
         trackers: () => {
             throw new Error("unused");
         },
-        judgement: () => Promise.resolve({ ok: false, error: "unused" }),
-        chezmoi: () => Promise.resolve({ ok: false, error: "unused" }),
+        judgement: async () => Promise.resolve({ ok: false, error: "unused" }),
+        chezmoi: async () => Promise.resolve({ ok: false, error: "unused" }),
         work: () => {
             throw new Error("unused");
         },
-        selection: () => Promise.resolve({ ok: false, error: "unused" }),
+        selection: async () => Promise.resolve({ ok: false, error: "unused" }),
         sessions: () => {
             throw new Error("unused");
         },
         workspace: () => {
             throw new Error("unused");
         },
-        naming: () => Promise.resolve({ ok: false, error: "unused" }),
-        advice: () => Promise.resolve({ ok: false, error: "unused" }),
+        naming: async () => Promise.resolve({ ok: false, error: "unused" }),
+        advice: async () => Promise.resolve({ ok: false, error: "unused" }),
         // Launch builds the stage's readers before its prerequisites, so these are inert.
         pullRequests: () => inertPullRequests,
         context: () => ({ beads: inertContext, github: inertContext, linear: inertContext }),
-        openspec: () => Promise.resolve({ ok: false, error: "unused" }),
-        openspecIn: () => () => Promise.resolve({ ok: false, error: "unused" }),
-        git: () => Promise.resolve({ ok: false, error: "unused" }),
-        plannotatorIn: () => () => Promise.resolve({ ok: false, error: "unused" }),
+        openspec: async () => Promise.resolve({ ok: false, error: "unused" }),
+        openspecIn: () => async () => Promise.resolve({ ok: false, error: "unused" }),
+        git: async () => Promise.resolve({ ok: false, error: "unused" }),
+        plannotatorIn: () => async () => Promise.resolve({ ok: false, error: "unused" }),
         stdout: (t) => out.push(t),
         stderr: (t) => err.push(t),
-        wait: () => Promise.reject(new Error("wait was not expected")),
+        wait: async () => Promise.reject(new Error("wait was not expected")),
         stopSignal: () => new AbortController().signal,
         signalLoop: () => {
             throw new Error("no signal was expected");
         },
         claude: currentClaude,
         copyDir: CURRENT_COPY,
-        ...(steps === undefined ? {} : { steps }),
+        ...(steps !== undefined && { steps }),
         ...overrides,
     };
     d.env = {
@@ -253,15 +256,15 @@ describe("main", () => {
         ["wait", 2],
         ["not-evaluable", 3],
     ])("exits for %s with %i", async (outcome, code) => {
-        const { d } = deps([fakeStep(outcome)]);
+        const { d } = dependencies([fakeStep(outcome)]);
         expect(await main([], d)).toBe(code);
     });
 
     it("prints one autonomous.run.v2 JSON document with --json", async () => {
-        const { d, out } = deps([fakeStep("wait")]);
+        const { d, out } = dependencies([fakeStep("wait")]);
         await main(["--json"], d);
         expect(out).toHaveLength(1);
-        expect(JSON.parse(out[0] as string)).toEqual({
+        expect(JSON.parse(out[0]!)).toEqual({
             schema: "autonomous.run.v2",
             startedAt: NOW.toISOString(),
             steps: [
@@ -285,7 +288,7 @@ describe("main", () => {
     });
 
     it("renders text through each step's renderer", async () => {
-        const { d, out } = deps([fakeStep("advance")]);
+        const { d, out } = dependencies([fakeStep("advance")]);
         await main([], d);
         expect(out[0]).toBe(
             `autonomous run — started ${NOW.toISOString()}\noutcome: advance\n\n[fake] advance value=42`,
@@ -293,7 +296,7 @@ describe("main", () => {
     });
 
     it("prints usage and exits 1 on an unknown flag", async () => {
-        const { d, out, err } = deps([fakeStep("advance")]);
+        const { d, out, err } = dependencies([fakeStep("advance")]);
         expect(await main(["--nope"], d)).toBe(1);
         expect(out).toEqual([]);
         expect(err.join("\n")).toContain("Usage: /autonomous:run");
@@ -303,7 +306,7 @@ describe("main", () => {
         ["a run", ["--account", "ana@example.com"]],
         ["the loop", ["--loop", "--apply", "--account", "claude@1a2b3c4d"]],
     ])("runs no step and exits 1 when --account is given to %s", async (_, argv) => {
-        const { d, out, err } = deps([fakeStep("advance")]);
+        const { d, out, err } = dependencies([fakeStep("advance")]);
         expect(await main(argv, d)).toBe(1);
         expect(out).toEqual([]);
         expect(err.join("\n")).toContain(
@@ -314,10 +317,10 @@ describe("main", () => {
     it("exits 1 when the runner itself fails", async () => {
         const broken: Step = {
             id: "broken",
-            run: () => Promise.reject(new Error("boom")),
+            run: async () => Promise.reject(new Error("boom")),
             render: () => "",
         };
-        const { d, err } = deps([broken]);
+        const { d, err } = dependencies([broken]);
         expect(await main([], d)).toBe(1);
         expect(err).toEqual(["autonomous run failed: boom"]);
     });
@@ -338,7 +341,7 @@ describe("main handoff", () => {
 
     const asking: Step = {
         id: "asking",
-        run: () =>
+        run: async () =>
             Promise.resolve({
                 step: "asking",
                 tier: "code",
@@ -351,9 +354,9 @@ describe("main handoff", () => {
     };
 
     it("carries the first 4 questions and 2 remaining with --apply", async () => {
-        const { d, out } = deps([asking]);
+        const { d, out } = dependencies([asking]);
         expect(await main(["--apply", "--json"], d)).toBe(0);
-        const report = JSON.parse(out[0] as string) as Record<string, unknown>;
+        const report = JSON.parse(out[0]!) as Record<string, unknown>;
         expect(report.handoff).toEqual({ questions: [1, 2, 3, 4].map(question), remaining: 2 });
         expect(report.steps).toEqual([
             {
@@ -367,20 +370,20 @@ describe("main handoff", () => {
     });
 
     it.each([[[]], [["--apply", "--no-handoff"]]])("carries no handoff with %j", async (flags) => {
-        const json = deps([asking]);
+        const json = dependencies([asking]);
         await main([...flags, "--json"], json.d);
-        expect(JSON.parse(json.out[0] as string)).not.toHaveProperty("handoff");
+        expect(JSON.parse(json.out[0]!)).not.toHaveProperty("handoff");
 
-        const text = deps([asking]);
+        const text = dependencies([asking]);
         await main(flags, text.d);
         expect(text.out[0]).not.toContain("handoff:");
     });
 
     it("ends the text report with the handoff as one line of JSON", async () => {
-        const { d, out } = deps([asking]);
+        const { d, out } = dependencies([asking]);
         expect(await main(["--apply"], d)).toBe(0);
-        const lines = (out[0] as string).split("\n");
-        const last = lines.at(-1) as string;
+        const lines = out[0]!.split("\n");
+        const last = lines.at(-1)!;
         expect(last.startsWith("handoff: ")).toBe(true);
         expect(JSON.parse(last.slice("handoff: ".length))).toEqual({
             questions: [1, 2, 3, 4].map(question),
@@ -414,7 +417,9 @@ describe("main --bootstrap-labels", () => {
             selection: { model: "sonnet", effort: "high" },
         }),
     );
-    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    afterAll(() => {
+        rmSync(dir, { recursive: true, force: true });
+    });
 
     const everyLabel = (differing: Record<string, string> = {}): TrackerLabel[] =>
         LABELS.map((name) => ({
@@ -428,7 +433,7 @@ describe("main --bootstrap-labels", () => {
         labels: TrackerLabel[] | string,
         outcomes: { create?: TrackerResult<void>; recolour?: TrackerResult<void> } = {},
     ): Tracker {
-        const unused = () => Promise.reject(new Error("unused"));
+        const unused = async () => Promise.reject(new Error("unused"));
         return {
             source: "linear",
             labelScopes: ["workspace"],
@@ -439,35 +444,36 @@ describe("main --bootstrap-labels", () => {
             removeLabel: unused,
             ...inertDocumentMethods,
             ...inertStateMethods,
-            listLabels: () =>
+            listLabels: async () =>
                 Promise.resolve(
                     typeof labels === "string"
                         ? { ok: false, error: labels }
                         : { ok: true, value: labels },
                 ),
-            createLabel: () => Promise.resolve(outcomes.create ?? { ok: true, value: undefined }),
-            recolourLabel: () =>
+            createLabel: async () =>
+                Promise.resolve(outcomes.create ?? { ok: true, value: undefined }),
+            recolourLabel: async () =>
                 Promise.resolve(outcomes.recolour ?? { ok: true, value: undefined }),
         };
     }
 
-    function bootstrapDeps(
+    function bootstrapDependencies(
         tracker: Tracker,
         env: Record<string, string> = { AUTONOMOUS_CONFIG: configPath },
     ) {
         const calls = { steps: 0, quota: 0 };
         const step: Step = {
             id: "counted",
-            run: () => {
+            run: async () => {
                 calls.steps++;
                 return Promise.reject(new Error("a step ran"));
             },
             render: () => "",
         };
-        const result = deps([step], {
+        const result = dependencies([step], {
             env,
             quota: {
-                read: () => {
+                read: async () => {
                     calls.quota++;
                     return Promise.resolve({ ok: false, error: "unused" });
                 },
@@ -479,7 +485,7 @@ describe("main --bootstrap-labels", () => {
     }
 
     it("runs only the bootstrap and prints its report", async () => {
-        const { d, out, err, calls } = bootstrapDeps(linear([]));
+        const { d, out, err, calls } = bootstrapDependencies(linear([]));
         expect(await main(["--bootstrap-labels"], d)).toBe(0);
         expect(calls).toEqual({ steps: 0, quota: 0 });
         expect(err).toEqual([]);
@@ -493,10 +499,10 @@ describe("main --bootstrap-labels", () => {
     });
 
     it("prints one autonomous.bootstrap.v1 JSON document with --json", async () => {
-        const { d, out } = bootstrapDeps(linear([]));
+        const { d, out } = bootstrapDependencies(linear([]));
         expect(await main(["--bootstrap-labels", "--json"], d)).toBe(0);
         expect(out).toHaveLength(1);
-        expect(JSON.parse(out[0] as string)).toMatchObject({
+        expect(JSON.parse(out[0]!)).toMatchObject({
             schema: "autonomous.bootstrap.v1",
             startedAt: NOW.toISOString(),
             outcome: "advance",
@@ -505,7 +511,7 @@ describe("main --bootstrap-labels", () => {
     });
 
     it("exits 3 when a source is not evaluable", async () => {
-        const { d, out, calls } = bootstrapDeps(
+        const { d, out, calls } = bootstrapDependencies(
             linear("linear label list --all --json: Linear CLI is not authenticated"),
         );
         expect(await main(["--bootstrap-labels"], d)).toBe(3);
@@ -517,10 +523,10 @@ describe("main --bootstrap-labels", () => {
         const error = "linear api teams --variable key=MON: Linear CLI is not authenticated";
         const tracker: Tracker = {
             ...linear(everyLabel()),
-            listStateScopes: () => Promise.resolve({ ok: true, value: ["MON"] }),
-            readStates: () => Promise.resolve({ ok: false, error }),
+            listStateScopes: async () => Promise.resolve({ ok: true, value: ["MON"] }),
+            readStates: async () => Promise.resolve({ ok: false, error }),
         };
-        const { d, out, calls } = bootstrapDeps(tracker);
+        const { d, out, calls } = bootstrapDependencies(tracker);
         expect(await main(["--bootstrap-labels"], d)).toBe(3);
         expect(calls.steps).toBe(0);
         expect(out[0]).toContain(`  linear    not evaluable — ${error}`);
@@ -529,7 +535,7 @@ describe("main --bootstrap-labels", () => {
     it("exits 3 and reports the label as failed when a label cannot be created", async () => {
         const missing = everyLabel().filter((label) => label.name !== "proposal");
         const error = "linear label create -n proposal -c #bb87fc: linear failed: rate limited";
-        const { d, out } = bootstrapDeps(linear(missing, { create: { ok: false, error } }));
+        const { d, out } = bootstrapDependencies(linear(missing, { create: { ok: false, error } }));
         expect(await main(["--bootstrap-labels"], d)).toBe(3);
         expect(out).toEqual([
             [
@@ -541,7 +547,7 @@ describe("main --bootstrap-labels", () => {
     });
 
     it("exits 0 and reports the label as recoloured when only a colour differed", async () => {
-        const { d, out, calls } = bootstrapDeps(linear(everyLabel({ AFK: "#000000" })));
+        const { d, out, calls } = bootstrapDependencies(linear(everyLabel({ AFK: "#000000" })));
         expect(await main(["--bootstrap-labels"], d)).toBe(0);
         expect(calls.steps).toBe(0);
         expect(out).toEqual([
@@ -554,9 +560,9 @@ describe("main --bootstrap-labels", () => {
     });
 
     it("reports a recoloured label with status recoloured in the JSON document", async () => {
-        const { d, out } = bootstrapDeps(linear(everyLabel({ AFK: "#000000" })));
+        const { d, out } = bootstrapDependencies(linear(everyLabel({ AFK: "#000000" })));
         expect(await main(["--bootstrap-labels", "--json"], d)).toBe(0);
-        const report = JSON.parse(out[0] as string) as {
+        const report = JSON.parse(out[0]!) as {
             sources: { labels: { label: string; status: string; colour: string | null }[] }[];
         };
         expect(report.sources[0]?.labels.find((label) => label.label === "AFK")).toMatchObject({
@@ -569,7 +575,7 @@ describe("main --bootstrap-labels", () => {
     it("exits 3 and reports the label as failed when a recolour fails", async () => {
         const error =
             "linear api issueLabelUpdate --variable id=label-AFK: Linear did not report success";
-        const { d, out } = bootstrapDeps(
+        const { d, out } = bootstrapDependencies(
             linear(everyLabel({ AFK: "#000000" }), { recolour: { ok: false, error } }),
         );
         expect(await main(["--bootstrap-labels"], d)).toBe(3);
@@ -584,7 +590,9 @@ describe("main --bootstrap-labels", () => {
 
     it("exits 3 naming the path when the configuration file is missing", async () => {
         const missing = join(dir, "absent.json");
-        const { d, out, err, calls } = bootstrapDeps(linear([]), { AUTONOMOUS_CONFIG: missing });
+        const { d, out, err, calls } = bootstrapDependencies(linear([]), {
+            AUTONOMOUS_CONFIG: missing,
+        });
         expect(await main(["--bootstrap-labels"], d)).toBe(3);
         expect(calls).toEqual({ steps: 0, quota: 0 });
         expect(out).toEqual([]);
@@ -594,11 +602,11 @@ describe("main --bootstrap-labels", () => {
 
     it("prints the missing configuration as one autonomous.bootstrap.v1 document with --json", async () => {
         const missing = join(dir, "absent.json");
-        const { d, out, calls } = bootstrapDeps(linear([]), { AUTONOMOUS_CONFIG: missing });
+        const { d, out, calls } = bootstrapDependencies(linear([]), { AUTONOMOUS_CONFIG: missing });
         expect(await main(["--bootstrap-labels", "--json"], d)).toBe(3);
         expect(calls).toEqual({ steps: 0, quota: 0 });
         expect(out).toHaveLength(1);
-        expect(JSON.parse(out[0] as string)).toEqual({
+        expect(JSON.parse(out[0]!)).toEqual({
             schema: "autonomous.bootstrap.v1",
             startedAt: NOW.toISOString(),
             outcome: "not-evaluable",
@@ -612,7 +620,7 @@ describe("main --bootstrap-labels", () => {
 
     it("takes no run lock: a lock another run holds does not stop it", async () => {
         const { dir } = heldLock();
-        const { d, calls } = bootstrapDeps(linear([]), {
+        const { d, calls } = bootstrapDependencies(linear([]), {
             AUTONOMOUS_CONFIG: configPath,
             AUTONOMOUS_STATE: dir,
         });
@@ -621,8 +629,8 @@ describe("main --bootstrap-labels", () => {
     });
 
     it("exits 1 when the bootstrap itself fails", async () => {
-        const broken = { ...linear([]), listLabels: () => Promise.reject(new Error("boom")) };
-        const { d, err } = bootstrapDeps(broken);
+        const broken = { ...linear([]), listLabels: async () => Promise.reject(new Error("boom")) };
+        const { d, err } = bootstrapDependencies(broken);
         expect(await main(["--bootstrap-labels"], d)).toBe(1);
         expect(err).toEqual(["autonomous run failed: boom"]);
     });
@@ -650,14 +658,16 @@ describe("main --triage-questions", () => {
             selection: { model: "sonnet", effort: "high" },
         }),
     );
-    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    afterAll(() => {
+        rmSync(dir, { recursive: true, force: true });
+    });
 
     // Six marked Linear tasks, each lacking the scope, and an unmarked one with a doubt.
     const sixMarked = [1, 2, 3, 4, 5, 6].map((n) =>
         task("linear", `DOT-${n}`, ["triage-me", "AFK", "proposal"]),
     );
 
-    function questionsDeps(
+    function questionsDependencies(
         listing: TrackerTask[] | string,
         env: Record<string, string> = { AUTONOMOUS_CONFIG: configPath },
     ) {
@@ -666,16 +676,16 @@ describe("main --triage-questions", () => {
         const counts = { steps: 0, quota: 0 };
         const step: Step = {
             id: "counted",
-            run: () => {
+            run: async () => {
                 counts.steps++;
                 return Promise.reject(new Error("a step ran"));
             },
             render: () => "",
         };
-        const result = deps([step], {
+        const result = dependencies([step], {
             env,
             quota: {
-                read: () => {
+                read: async () => {
                     counts.quota++;
                     return Promise.resolve({ ok: false, error: "unused" });
                 },
@@ -687,7 +697,7 @@ describe("main --triage-questions", () => {
     }
 
     it("Marked tasks waiting: runs no step, judges nothing, writes nothing and lists six questions", async () => {
-        const { d, out, calls, counts, judged } = questionsDeps([
+        const { d, out, calls, counts, judged } = questionsDependencies([
             ...sixMarked,
             task("linear", "DOT-9", []),
         ]);
@@ -706,7 +716,7 @@ describe("main --triage-questions", () => {
     });
 
     it("Nothing marked: says there is no marked task and exits 0", async () => {
-        const { d, out } = questionsDeps([task("linear", "DOT-1", ["AFK", "proposal"])]);
+        const { d, out } = questionsDependencies([task("linear", "DOT-1", ["AFK", "proposal"])]);
         expect(await main(["--triage-questions"], d)).toBe(0);
         expect(out).toEqual([
             [
@@ -718,7 +728,7 @@ describe("main --triage-questions", () => {
     });
 
     it("prints one autonomous.triage-questions.v1 document with --json and a handoff of 4 with remaining 2", async () => {
-        const { d, out } = questionsDeps(sixMarked);
+        const { d, out } = questionsDependencies(sixMarked);
         expect(await main(["--triage-questions", "--json"], d)).toBe(0);
         expect(out).toHaveLength(1);
         const report = JSON.parse(out[0] ?? "") as TriageQuestionsReport;
@@ -733,7 +743,9 @@ describe("main --triage-questions", () => {
     });
 
     it("Source unreachable: the reason names Linear and the command, no question, exit 3", async () => {
-        const { d, out } = questionsDeps("linear issue query --json: linear failed: unreachable");
+        const { d, out } = questionsDependencies(
+            "linear issue query --json: linear failed: unreachable",
+        );
         expect(await main(["--triage-questions"], d)).toBe(3);
         expect(out[0]).toContain("outcome: not-evaluable");
         expect(out[0]).toContain("reason: linear: linear issue query --json");
@@ -742,7 +754,7 @@ describe("main --triage-questions", () => {
 
     it("exits 3 with the error on stderr when the configuration cannot be loaded", async () => {
         const missing = join(dir, "absent.json");
-        const { d, out, err, calls } = questionsDeps([], { AUTONOMOUS_CONFIG: missing });
+        const { d, out, err, calls } = questionsDependencies([], { AUTONOMOUS_CONFIG: missing });
         expect(await main(["--triage-questions"], d)).toBe(3);
         expect(err).toHaveLength(1);
         expect(err[0]).toContain(missing);
@@ -752,7 +764,7 @@ describe("main --triage-questions", () => {
 
     it("prints the missing configuration as one autonomous.triage-questions.v1 document with --json", async () => {
         const missing = join(dir, "absent.json");
-        const { d, out } = questionsDeps([], { AUTONOMOUS_CONFIG: missing });
+        const { d, out } = questionsDependencies([], { AUTONOMOUS_CONFIG: missing });
         expect(await main(["--triage-questions", "--json"], d)).toBe(3);
         expect(JSON.parse(out[0] ?? "")).toMatchObject({
             schema: "autonomous.triage-questions.v1",
@@ -763,7 +775,7 @@ describe("main --triage-questions", () => {
 
     it("takes no lock: another run holding it does not stop the mode", async () => {
         const { dir: held } = heldLock();
-        const { d } = questionsDeps(sixMarked, {
+        const { d } = questionsDependencies(sixMarked, {
             AUTONOMOUS_CONFIG: configPath,
             AUTONOMOUS_STATE: held,
         });
@@ -771,14 +783,14 @@ describe("main --triage-questions", () => {
     });
 
     it("Combined with apply: prints a usage message and exits 1 without reading a tracker", async () => {
-        const { d, err, calls } = questionsDeps(sixMarked);
+        const { d, err, calls } = questionsDependencies(sixMarked);
         expect(await main(["--triage-questions", "--apply"], d)).toBe(1);
         expect(err[0]).toContain("--triage-questions can only be combined with --json");
         expect(calls).toEqual([]);
     });
 
     it("exits 1 when the mode itself fails", async () => {
-        const { d, err } = questionsDeps([]);
+        const { d, err } = questionsDependencies([]);
         d.trackers = () => {
             throw new Error("boom");
         };
@@ -795,7 +807,9 @@ describe("main with the real steps", () => {
     // stage's prerequisites.
     mkdirSync(join(dir, "WebstormProjects", "dotfiles", ".git"), { recursive: true });
     mkdirSync(join(dir, "WebstormProjects", "monolab", ".git"), { recursive: true });
-    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    afterAll(() => {
+        rmSync(dir, { recursive: true, force: true });
+    });
 
     afterEach(() => {
         vi.restoreAllMocks();
@@ -811,12 +825,12 @@ describe("main with the real steps", () => {
         `cannot read the plugin registry ${join(dir, ".claude", "plugins", "installed_plugins.json")}`;
 
     function empty(source: Tracker["source"]): Tracker {
-        const unused = () => Promise.reject(new Error("unused"));
+        const unused = async () => Promise.reject(new Error("unused"));
         return {
             source,
             labelScopes: [],
             createsLabels: false,
-            listTasks: () => Promise.resolve({ ok: true, value: [] }),
+            listTasks: async () => Promise.resolve({ ok: true, value: [] }),
             readTask: unused,
             addLabel: unused,
             removeLabel: unused,
@@ -830,12 +844,12 @@ describe("main with the real steps", () => {
 
     it("stops at reconcile without a configuration file, reporting the missing file", async () => {
         const missing = join(dir, "absent.json");
-        const { d, out } = deps(undefined, {
+        const { d, out } = dependencies(undefined, {
             env: { AUTONOMOUS_CONFIG: missing },
             ...capacity(),
         });
         expect(await main(["--json"], d)).toBe(3);
-        const report = JSON.parse(out[0] as string) as {
+        const report = JSON.parse(out[0]!) as {
             outcome: string;
             steps: { step: string; outcome: string; reasons: string[] }[];
         };
@@ -890,11 +904,11 @@ describe("main with the real steps", () => {
     it("runs the example configuration up to select, which is not evaluable when the prerequisites cannot be read", async () => {
         let judged = 0;
         const calls: string[] = [];
-        const { d, out, err } = deps(undefined, {
+        const { d, out, err } = dependencies(undefined, {
             env: { AUTONOMOUS_CONFIG: configPath, HOME: dir },
             ...capacity(),
             trackers: emptyTrackers,
-            judgement: () => {
+            judgement: async () => {
                 judged++;
                 return Promise.resolve({ ok: false, error: "unused" });
             },
@@ -903,7 +917,7 @@ describe("main with the real steps", () => {
         expect(await main(["--json"], d)).toBe(3);
         expect(err).toEqual([]);
         expect(judged).toBe(0);
-        const report = JSON.parse(out[0] as string) as {
+        const report = JSON.parse(out[0]!) as {
             outcome: string;
             steps: StepResult<SelectData>[];
         };
@@ -925,14 +939,14 @@ describe("main with the real steps", () => {
     it("Launch never tries another task: launch waits on the stage when its prerequisites fail after select", async () => {
         holdInSelectOnly();
         const calls: string[] = [];
-        const { d, out } = deps(undefined, {
+        const { d, out } = dependencies(undefined, {
             env: { AUTONOMOUS_CONFIG: configPath, HOME: dir },
             ...capacity(),
             trackers: emptyTrackers,
             ...selecting(calls),
         });
         expect(await main([], d)).toBe(2);
-        const text = out[0] as string;
+        const text = out[0]!;
         expect(text).toContain("outcome: wait");
         expect(text).toContain("[select] advance (llm)");
         expect(text).toContain("[launch] wait (code)");
@@ -942,14 +956,14 @@ describe("main with the real steps", () => {
 
     it("runs reconcile, capacity, quota-gate, label-triage, select and launch, in that order", async () => {
         holdInSelectOnly();
-        const { d, out } = deps(undefined, {
+        const { d, out } = dependencies(undefined, {
             env: { AUTONOMOUS_CONFIG: configPath, HOME: dir },
             ...capacity(),
             trackers: emptyTrackers,
             ...selecting([]),
         });
         await main(["--json"], d);
-        const report = JSON.parse(out[0] as string) as { steps: { step: string }[] };
+        const report = JSON.parse(out[0]!) as { steps: { step: string }[] };
         expect(report.steps.map((s) => s.step)).toEqual([
             "reconcile",
             "capacity",
@@ -961,14 +975,14 @@ describe("main with the real steps", () => {
     });
 
     it("runs reconcile, capacity, quota-gate and launch with --task", async () => {
-        const { d, out } = deps(undefined, {
+        const { d, out } = dependencies(undefined, {
             env: { AUTONOMOUS_CONFIG: configPath, HOME: dir },
             ...capacity(),
             trackers: emptyTrackers,
             ...selecting([]),
         });
         await main(["--json", "--task", "beads:B-7"], d);
-        const report = JSON.parse(out[0] as string) as { steps: { step: string }[] };
+        const report = JSON.parse(out[0]!) as { steps: { step: string }[] };
         expect(report.steps.map((s) => s.step)).toEqual([
             "reconcile",
             "capacity",
@@ -979,14 +993,14 @@ describe("main with the real steps", () => {
 
     it("does not run the select step when label-triage is not evaluable because bd cannot be executed", async () => {
         const calls: string[] = [];
-        const { d, out } = deps(undefined, {
+        const { d, out } = dependencies(undefined, {
             env: { AUTONOMOUS_CONFIG: configPath, HOME: dir },
             ...capacity(),
             trackers: () => trackers(calls, { beads: "bd list --json: bd CLI not found on PATH" }),
             ...selecting(calls),
         });
         expect(await main(["--json"], d)).toBe(3);
-        const report = JSON.parse(out[0] as string) as {
+        const report = JSON.parse(out[0]!) as {
             steps: { step: string; outcome: string }[];
         };
         expect(report.steps.map((s) => [s.step, s.outcome])).toEqual([
@@ -1001,7 +1015,7 @@ describe("main with the real steps", () => {
     it("writes nothing and carries no question from the select step with --apply", async () => {
         holdInSelectOnly();
         const calls: string[] = [];
-        const { d, out } = deps(undefined, {
+        const { d, out } = dependencies(undefined, {
             env: { AUTONOMOUS_CONFIG: configPath, HOME: dir },
             ...capacity(),
             // Every listed task is complete, so label-triage has nothing to write or ask either.
@@ -1010,7 +1024,7 @@ describe("main with the real steps", () => {
             ...selecting(calls),
         });
         expect(await main(["--apply", "--json"], d)).toBe(2);
-        const report = JSON.parse(out[0] as string) as Record<string, unknown>;
+        const report = JSON.parse(out[0]!) as Record<string, unknown>;
         expect(report.outcome).toBe("wait");
         expect(report).not.toHaveProperty("handoff");
         expect(calls.filter((call) => call.includes(":addLabel:"))).toEqual([]);
@@ -1019,14 +1033,14 @@ describe("main with the real steps", () => {
     it("carries the select step's data in the --json report", async () => {
         holdInSelectOnly();
         const calls: string[] = [];
-        const { d, out } = deps(undefined, {
+        const { d, out } = dependencies(undefined, {
             env: { AUTONOMOUS_CONFIG: configPath, HOME: dir },
             ...capacity(),
             trackers: emptyTrackers,
             ...selecting(calls),
         });
         expect(await main(["--json"], d)).toBe(2);
-        const report = JSON.parse(out[0] as string) as {
+        const report = JSON.parse(out[0]!) as {
             steps: { step: string; tier: string; outcome: string; data: unknown }[];
         };
         const select = report.steps[4];
@@ -1072,7 +1086,7 @@ describe("main with the real steps", () => {
     it("prints an autonomous.run.v2 document that names no entry group with --json", async () => {
         holdInSelectOnly();
         const calls: string[] = [];
-        const { d, out } = deps(undefined, {
+        const { d, out } = dependencies(undefined, {
             env: { AUTONOMOUS_CONFIG: configPath, HOME: dir },
             ...capacity(),
             trackers: emptyTrackers,
@@ -1080,7 +1094,7 @@ describe("main with the real steps", () => {
         });
         expect(await main(["--json"], d)).toBe(2);
         expect(out).toHaveLength(1);
-        expect(JSON.parse(out[0] as string)).toMatchObject({ schema: "autonomous.run.v2" });
+        expect(JSON.parse(out[0]!)).toMatchObject({ schema: "autonomous.run.v2" });
         expect(out[0]).not.toMatch(/"entry"/);
     });
 });
@@ -1101,7 +1115,9 @@ describe("main --answer", () => {
         },
     };
     writeFileSync(configPath, JSON.stringify(settings));
-    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    afterAll(() => {
+        rmSync(dir, { recursive: true, force: true });
+    });
 
     const records = (answers: readonly Answer[], status: AnswerStatus): AnswerRecord[] =>
         answers.map((answer) => ({
@@ -1118,16 +1134,16 @@ describe("main --answer", () => {
     function answering(
         id: string,
         log: string[],
-        respond: Respond = (answers) => Promise.resolve(records(answers, "applied")),
+        respond: Respond = async (answers) => Promise.resolve(records(answers, "applied")),
     ): Step {
         return {
             id,
-            run: () => {
+            run: async () => {
                 log.push(`${id}:run`);
                 return Promise.reject(new Error(`${id} ran`));
             },
             render: () => "",
-            answer: (answers, ctx) => {
+            answer: async (answers, ctx) => {
                 const given = answers.map((answer) => `${answer.id}=${answer.values.join(",")}`);
                 log.push(`${id}:answer ${given.join(" ")}`);
                 return respond(answers, ctx);
@@ -1138,7 +1154,7 @@ describe("main --answer", () => {
     function silent(log: string[]): Step {
         return {
             id: "silent",
-            run: () => {
+            run: async () => {
                 log.push("silent:run");
                 return Promise.reject(new Error("silent ran"));
             },
@@ -1146,21 +1162,21 @@ describe("main --answer", () => {
         };
     }
 
-    function answerDeps(
+    function answerDependencies(
         log: string[],
         steps: readonly Step[],
         env: Record<string, string> = { AUTONOMOUS_CONFIG: configPath },
     ) {
         const fake = trackers([], {});
-        const result = deps(steps, {
+        const result = dependencies(steps, {
             env,
             quota: {
-                read: () => {
+                read: async () => {
                     log.push("quota");
                     return Promise.resolve({ ok: false, error: "unused" });
                 },
             },
-            judgement: () => {
+            judgement: async () => {
                 log.push("judgement");
                 return Promise.resolve({ ok: false, error: "unused" });
             },
@@ -1175,16 +1191,16 @@ describe("main --answer", () => {
     const answerArgs = (...answers: string[]) => answers.flatMap((a) => ["--answer", a]);
 
     const reportOf = (out: string[]) =>
-        JSON.parse(out[0] as string) as { outcome: string; answers: AnswerRecord[] };
+        JSON.parse(out[0]!) as { outcome: string; answers: AnswerRecord[] };
 
     it("applies the answers through their step without running a step, OpenUsage or the judgement", async () => {
         const log: string[] = [];
         const seen: AnswerContext[] = [];
-        const triage = answering("triage", log, (answers, ctx) => {
+        const triage = answering("triage", log, async (answers, ctx) => {
             seen.push(ctx);
             return Promise.resolve(records(answers, "applied"));
         });
-        const { d, out, err, fake } = answerDeps(log, [triage, silent(log)]);
+        const { d, out, err, fake } = answerDependencies(log, [triage, silent(log)]);
         expect(await main(["--apply", ...answerArgs("triage:B-1:autonomy=HITL")], d)).toBe(0);
         expect(log).toEqual(["trackers", "triage:answer triage:B-1:autonomy=HITL"]);
         expect(seen).toHaveLength(1);
@@ -1197,7 +1213,7 @@ describe("main --answer", () => {
     it("takes no run lock: a lock another run holds does not stop it", async () => {
         const log: string[] = [];
         const { dir } = heldLock();
-        const { d } = answerDeps(log, [answering("triage", log)], {
+        const { d } = answerDependencies(log, [answering("triage", log)], {
             AUTONOMOUS_CONFIG: configPath,
             AUTONOMOUS_STATE: dir,
         });
@@ -1207,7 +1223,7 @@ describe("main --answer", () => {
 
     it("prints usage and exits 1 for an answer without --apply", async () => {
         const log: string[] = [];
-        const { d, out, err } = answerDeps(log, [answering("triage", log)]);
+        const { d, out, err } = answerDependencies(log, [answering("triage", log)]);
         expect(await main(answerArgs("triage:B-1:autonomy=HITL"), d)).toBe(1);
         expect(out).toEqual([]);
         expect(err.join("\n")).toContain("--answer requires --apply");
@@ -1217,7 +1233,7 @@ describe("main --answer", () => {
 
     it("rejects an answer to a step that takes none and still processes the others", async () => {
         const log: string[] = [];
-        const { d, out } = answerDeps(log, [answering("triage", log), silent(log)]);
+        const { d, out } = answerDependencies(log, [answering("triage", log), silent(log)]);
         const argv = [
             "--apply",
             "--json",
@@ -1255,10 +1271,10 @@ describe("main --answer", () => {
     it("calls each step once with its answers and reports them in input order", async () => {
         const log: string[] = [];
         // `first` hands its records back reversed: they are matched to the answers by id.
-        const first = answering("first", log, (answers) =>
+        const first = answering("first", log, async (answers) =>
             Promise.resolve(records(answers, "applied").reverse()),
         );
-        const { d, out } = answerDeps(log, [answering("second", log), first]);
+        const { d, out } = answerDependencies(log, [answering("second", log), first]);
         const argv = [
             "--apply",
             "--json",
@@ -1284,23 +1300,23 @@ describe("main --answer", () => {
         ["failed", 3, "not-evaluable"],
     ])("exits for an answer %s by its step with %i", async (status, code, outcome) => {
         const log: string[] = [];
-        const triage = answering("triage", log, (answers) =>
+        const triage = answering("triage", log, async (answers) =>
             Promise.resolve(records(answers, status)),
         );
-        const { d, out } = answerDeps(log, [triage]);
+        const { d, out } = answerDependencies(log, [triage]);
         expect(await main(["--apply", "--json", ...answerArgs("triage:1=HITL")], d)).toBe(code);
         expect(reportOf(out).outcome).toBe(outcome);
     });
 
     it("prints one autonomous.answers.v1 JSON document with --json and no handoff", async () => {
         const log: string[] = [];
-        const { d, out, err } = answerDeps(log, [answering("triage", log)]);
+        const { d, out, err } = answerDependencies(log, [answering("triage", log)]);
         expect(
             await main(["--apply", "--json", ...answerArgs("triage:B-1:autonomy=HITL")], d),
         ).toBe(0);
         expect(err).toEqual([]);
         expect(out).toHaveLength(1);
-        const report = JSON.parse(out[0] as string) as unknown;
+        const report = JSON.parse(out[0]!) as unknown;
         expect(report).toEqual({
             schema: "autonomous.answers.v1",
             startedAt: NOW.toISOString(),
@@ -1319,7 +1335,7 @@ describe("main --answer", () => {
 
     it("renders one text line per answer, in input order", async () => {
         const log: string[] = [];
-        const { d, out } = answerDeps(log, [answering("triage", log)]);
+        const { d, out } = answerDependencies(log, [answering("triage", log)]);
         expect(
             await main(["--apply", ...answerArgs("nope:1=HITL", "triage:2=AFK,grill-me")], d),
         ).toBe(3);
@@ -1336,7 +1352,7 @@ describe("main --answer", () => {
     it("exits 3 naming the path when the configuration file is missing", async () => {
         const missing = join(dir, "absent.json");
         const log: string[] = [];
-        const { d, out, err } = answerDeps(log, [answering("triage", log)], {
+        const { d, out, err } = answerDependencies(log, [answering("triage", log)], {
             AUTONOMOUS_CONFIG: missing,
         });
         expect(await main(["--apply", ...answerArgs("triage:1=HITL")], d)).toBe(3);
@@ -1351,14 +1367,14 @@ describe("main --answer", () => {
         const missing = join(dir, "absent.json");
         const error = `configuration file not found at ${missing}; create it from the example at ${EXAMPLE_PATH}`;
         const log: string[] = [];
-        const { d, out, err } = answerDeps(log, [answering("triage", log)], {
+        const { d, out, err } = answerDependencies(log, [answering("triage", log)], {
             AUTONOMOUS_CONFIG: missing,
         });
         expect(await main(["--apply", "--json", ...answerArgs("triage:1=HITL")], d)).toBe(3);
         expect(log).toEqual([]);
         expect(err).toEqual([error]);
         expect(out).toHaveLength(1);
-        expect(JSON.parse(out[0] as string)).toEqual({
+        expect(JSON.parse(out[0]!)).toEqual({
             schema: "autonomous.answers.v1",
             startedAt: NOW.toISOString(),
             outcome: "not-evaluable",
@@ -1369,8 +1385,8 @@ describe("main --answer", () => {
 
     it("exits 1 when a step fails to answer", async () => {
         const log: string[] = [];
-        const triage = answering("triage", log, () => Promise.reject(new Error("boom")));
-        const { d, out, err } = answerDeps(log, [triage]);
+        const triage = answering("triage", log, async () => Promise.reject(new Error("boom")));
+        const { d, out, err } = answerDependencies(log, [triage]);
         expect(await main(["--apply", ...answerArgs("triage:1=HITL")], d)).toBe(1);
         expect(out).toEqual([]);
         expect(err).toEqual(["autonomous run failed: boom"]);
@@ -1378,8 +1394,8 @@ describe("main --answer", () => {
 
     it("exits 1 when a step leaves an answer without a record", async () => {
         const log: string[] = [];
-        const triage = answering("triage", log, () => Promise.resolve([]));
-        const { d, out, err } = answerDeps(log, [triage]);
+        const triage = answering("triage", log, async () => Promise.resolve([]));
+        const { d, out, err } = answerDependencies(log, [triage]);
         expect(await main(["--apply", ...answerArgs("triage:1=HITL")], d)).toBe(1);
         expect(out).toEqual([]);
         expect(err).toEqual(["autonomous run failed: no record for answer triage:1"]);
@@ -1416,11 +1432,11 @@ describe("main --answer", () => {
         // The grill-me prerequisites hold in select only: the home has no plugin registry, so launch
         // waits.
         vi.spyOn(grillMeStage, "prerequisites").mockResolvedValueOnce({ ok: true, context: {} });
-        const run = deps(undefined, shared);
+        const run = dependencies(undefined, shared);
         const exit = await main(["--apply", "--json"], run.d);
         vi.restoreAllMocks();
         expect(exit).toBe(2);
-        const { handoff } = JSON.parse(run.out[0] as string) as {
+        const { handoff } = JSON.parse(run.out[0]!) as {
             handoff?: { questions: HandoffQuestion[]; remaining: number };
         };
         expect(handoff?.remaining).toBe(0);
@@ -1429,11 +1445,11 @@ describe("main --answer", () => {
         expect(question?.options.map((option) => option.value)).toContain("HITL");
 
         const listed = calls.length;
-        const answer = deps(undefined, shared);
+        const answer = dependencies(undefined, shared);
         const id = question?.id ?? "";
         expect(await main(["--apply", "--json", ...answerArgs(`${id}=HITL`)], answer.d)).toBe(0);
         expect(answer.err).toEqual([]);
-        expect(JSON.parse(answer.out[0] as string)).toMatchObject({
+        expect(JSON.parse(answer.out[0]!)).toMatchObject({
             schema: "autonomous.answers.v1",
             outcome: "advance",
             answers: [{ id, labels: ["HITL"], status: "applied" }],
@@ -1461,12 +1477,14 @@ describe("main --transition", () => {
         },
     };
     writeFileSync(configPath, JSON.stringify(settings));
-    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    afterAll(() => {
+        rmSync(dir, { recursive: true, force: true });
+    });
 
     const missing = join(dir, "absent.json");
     const missingError = `configuration file not found at ${missing}; create it from the example at ${EXAMPLE_PATH}`;
 
-    function transitionDeps(
+    function transitionDependencies(
         labels: string[],
         env: Record<string, string> = { AUTONOMOUS_CONFIG: configPath },
     ) {
@@ -1475,16 +1493,16 @@ describe("main --transition", () => {
         const fake = trackers(calls, { beads: [task("beads", "B-1", labels)] });
         const step: Step = {
             id: "fake",
-            run: () => {
+            run: async () => {
                 log.push("fake:run");
                 return Promise.reject(new Error("fake ran"));
             },
             render: () => "",
         };
-        const result = deps([step], {
+        const result = dependencies([step], {
             env,
             quota: {
-                read: () => {
+                read: async () => {
                     log.push("quota");
                     return Promise.resolve({ ok: false, error: "unused" });
                 },
@@ -1513,21 +1531,21 @@ describe("main --transition", () => {
         config?: { path: string; error: string };
     }
 
-    const documentOf = (out: string[]) => JSON.parse(out[0] as string) as TransitionDocument;
+    const documentOf = (out: string[]) => JSON.parse(out[0]!) as TransitionDocument;
 
     const answersOf = (out: string[]) =>
-        (JSON.parse(out[0] as string) as { answers: AnswerRecord[] }).answers.map((record) => [
+        (JSON.parse(out[0]!) as { answers: AnswerRecord[] }).answers.map((record) => [
             record.id,
             record.status,
             record.detail,
         ]);
 
     it("Task in grill-me: exits 0, runs no step and ends the text report with the handoff", async () => {
-        const { d, out, err, calls, log } = transitionDeps(["personal", "grill-me"]);
+        const { d, out, err, calls, log } = transitionDependencies(["personal", "grill-me"]);
         expect(await main(transitionArgs(), d)).toBe(0);
         expect(err).toEqual([]);
         expect(out).toHaveLength(1);
-        const lines = (out[0] as string).split("\n");
+        const lines = out[0]!.split("\n");
         expect(lines[0]).toBe(`autonomous transition — started ${NOW.toISOString()}`);
         const last = lines.at(-1) ?? "";
         expect(last.startsWith("handoff: ")).toBe(true);
@@ -1541,7 +1559,7 @@ describe("main --transition", () => {
     });
 
     it("passes --from on: a task not in the stage named is refused with exit 3", async () => {
-        const { d, out, calls } = transitionDeps(["personal", "grill-me"]);
+        const { d, out, calls } = transitionDependencies(["personal", "grill-me"]);
         expect(await main(transitionArgs("--from", "proposal", "--json"), d)).toBe(3);
         expect(documentOf(out).reasons).toEqual([
             "beads B-1 is in grill-me, not proposal (labels [personal, grill-me])",
@@ -1553,7 +1571,7 @@ describe("main --transition", () => {
         const { dir: held } = heldLock();
         const lock = join(held, "run.lock");
         const before = readFileSync(lock, "utf8");
-        const { d, log } = transitionDeps(["personal", "grill-me"], {
+        const { d, log } = transitionDependencies(["personal", "grill-me"], {
             AUTONOMOUS_CONFIG: configPath,
             AUTONOMOUS_STATE: held,
         });
@@ -1563,7 +1581,7 @@ describe("main --transition", () => {
     });
 
     it("Transition JSON report: one autonomous.transition.v1 document with a handoff of one question", async () => {
-        const { d, out, err } = transitionDeps(["personal", "grill-me"]);
+        const { d, out, err } = transitionDependencies(["personal", "grill-me"]);
         expect(await main(transitionArgs("--json"), d)).toBe(0);
         expect(err).toEqual([]);
         expect(out).toHaveLength(1);
@@ -1580,7 +1598,7 @@ describe("main --transition", () => {
     });
 
     it("Task not in grill-me: exits 3 with the reason and no handoff", async () => {
-        const { d, out, calls } = transitionDeps(["personal", "AFK"]);
+        const { d, out, calls } = transitionDependencies(["personal", "AFK"]);
         expect(await main(transitionArgs("--json"), d)).toBe(3);
         const report = documentOf(out);
         expect(report.outcome).toBe("not-evaluable");
@@ -1592,7 +1610,7 @@ describe("main --transition", () => {
     });
 
     it("AFK task in proposal: applies the transition, exits 0 and carries no handoff", async () => {
-        const { d, out, fake } = transitionDeps(["personal", "AFK", "proposal"], {
+        const { d, out, fake } = transitionDependencies(["personal", "AFK", "proposal"], {
             AUTONOMOUS_CONFIG: configPath,
             AUTONOMOUS_STATE: dir,
         });
@@ -1609,7 +1627,7 @@ describe("main --transition", () => {
     });
 
     it("Transition without apply: prints usage and exits 1", async () => {
-        const { d, out, err, log } = transitionDeps(["personal", "grill-me"]);
+        const { d, out, err, log } = transitionDependencies(["personal", "grill-me"]);
         expect(await main(["--transition", "beads:B-1"], d)).toBe(1);
         expect(out).toEqual([]);
         expect(err.join("\n")).toContain("--transition requires --apply");
@@ -1618,7 +1636,7 @@ describe("main --transition", () => {
     });
 
     it("exits 3 naming the path when the configuration file is missing", async () => {
-        const { d, out, err, log } = transitionDeps(["personal", "grill-me"], {
+        const { d, out, err, log } = transitionDependencies(["personal", "grill-me"], {
             AUTONOMOUS_CONFIG: missing,
         });
         expect(await main(transitionArgs(), d)).toBe(3);
@@ -1628,13 +1646,13 @@ describe("main --transition", () => {
     });
 
     it("prints the missing configuration as one autonomous.transition.v1 document with --json", async () => {
-        const { d, out, err, log } = transitionDeps(["personal", "grill-me"], {
+        const { d, out, err, log } = transitionDependencies(["personal", "grill-me"], {
             AUTONOMOUS_CONFIG: missing,
         });
         expect(await main(transitionArgs("--json"), d)).toBe(3);
         expect(err).toEqual([missingError]);
         expect(out).toHaveLength(1);
-        expect(JSON.parse(out[0] as string)).toEqual({
+        expect(JSON.parse(out[0]!)).toEqual({
             schema: "autonomous.transition.v1",
             startedAt: NOW.toISOString(),
             outcome: "not-evaluable",
@@ -1647,7 +1665,7 @@ describe("main --transition", () => {
     });
 
     it("Transition answer: the answer to the handoff's question applies the transition and exits 0", async () => {
-        const asked = transitionDeps(["work", "HITL", "grill-me"]);
+        const asked = transitionDependencies(["work", "HITL", "grill-me"]);
         expect(await main(transitionArgs("--json"), asked.d)).toBe(0);
         const question = documentOf(asked.out).handoff?.questions[0];
         const id = question?.id ?? "";
@@ -1655,13 +1673,13 @@ describe("main --transition", () => {
         expect(question?.options.map((option) => option.value)).toEqual(["AFK", "HITL", null]);
 
         // A second invocation over the same fake, as the command does with the answer.
-        const answered = deps([], {
+        const answered = dependencies([], {
             env: { AUTONOMOUS_CONFIG: configPath },
             trackers: () => asked.fake,
         });
         expect(await main(["--apply", "--json", "--answer", `${id}=AFK`], answered.d)).toBe(0);
         expect(answered.err).toEqual([]);
-        expect(JSON.parse(answered.out[0] as string)).toMatchObject({
+        expect(JSON.parse(answered.out[0]!)).toMatchObject({
             schema: "autonomous.answers.v1",
             outcome: "advance",
             answers: [{ id, labels: ["AFK"], status: "applied" }],
@@ -1671,7 +1689,7 @@ describe("main --transition", () => {
     });
 
     it("still rejects an answer whose id names no step and not the transition", async () => {
-        const { d, out } = transitionDeps(["work", "grill-me"]);
+        const { d, out } = transitionDependencies(["work", "grill-me"]);
         const argv = ["--apply", "--json", "--answer", "nope:1=AFK"];
         expect(await main([...argv, "--answer", "transition:beads:B-1=HITL"], d)).toBe(3);
         expect(answersOf(out)).toEqual([
@@ -1689,7 +1707,9 @@ describe("main --persist", () => {
     const dir = mkdtempSync(join(tmpdir(), "autonomous-persist-"));
     const configPath = join(dir, "config.json");
     writeFileSync(configPath, JSON.stringify(config()));
-    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    afterAll(() => {
+        rmSync(dir, { recursive: true, force: true });
+    });
 
     const ATTEMPT = "linear:DOT-121:grill-me:1";
 
@@ -1698,7 +1718,7 @@ describe("main --persist", () => {
 
     // An attempt in a state directory of its own (or `stateDir`), a fake Linear tracker and a
     // step that fails if the mode runs it.
-    async function persistDeps(
+    async function persistDependencies(
         options: AttemptOptions = {},
         script: DocumentScript = {},
         env: Record<string, string> = {},
@@ -1709,16 +1729,16 @@ describe("main --persist", () => {
         const log: string[] = [];
         const step: Step = {
             id: "fake",
-            run: () => {
+            run: async () => {
                 log.push("fake:run");
                 return Promise.reject(new Error("fake ran"));
             },
             render: () => "",
         };
-        const result = deps([step], {
+        const result = dependencies([step], {
             env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, ...env },
             quota: {
-                read: () => {
+                read: async () => {
                     log.push("quota");
                     return Promise.resolve({ ok: false, error: "unused" });
                 },
@@ -1746,17 +1766,17 @@ describe("main --persist", () => {
         config?: { path: string; error: string };
     }
 
-    const documentOf = (out: string[]) => JSON.parse(out[0] as string) as PersistDocument;
+    const documentOf = (out: string[]) => JSON.parse(out[0]!) as PersistDocument;
 
     const receiptOf = (stateDir: string) => receiptPath(attemptDir(stateDir, ATTEMPT));
 
     it("Persisted: runs no step, writes the definition and the comment, writes the receipt and exits 0", async () => {
-        const { d, out, err, log, fake, stateDir } = await persistDeps();
+        const { d, out, err, log, fake, stateDir } = await persistDependencies();
         expect(await main(persistArgs(), d)).toBe(0);
         expect(err).toEqual([]);
         expect(log).toEqual(["trackers"]);
         expect(out).toHaveLength(1);
-        const lines = (out[0] as string).split("\n");
+        const lines = out[0]!.split("\n");
         expect(lines[0]).toBe(`autonomous persist — started ${NOW.toISOString()}`);
         expect(lines[1]).toBe("outcome: advance");
         expect(fake.description()).toContain("\n---\n\n## Original description\n");
@@ -1769,7 +1789,7 @@ describe("main --persist", () => {
         const { dir: held } = heldLock();
         const lock = join(held, "run.lock");
         const before = readFileSync(lock, "utf8");
-        const { d, log, stateDir } = await persistDeps({}, {}, {}, held);
+        const { d, log, stateDir } = await persistDependencies({}, {}, {}, held);
         expect(await main(persistArgs(), d)).toBe(0);
         expect(readFileSync(lock, "utf8")).toBe(before);
         expect(log).toEqual(["trackers"]);
@@ -1777,7 +1797,7 @@ describe("main --persist", () => {
     });
 
     it("Persist JSON report: stdout holds exactly one autonomous.persist.v1 document", async () => {
-        const { d, out, err, stateDir } = await persistDeps();
+        const { d, out, err, stateDir } = await persistDependencies();
         expect(await main(persistArgs("--json"), d)).toBe(0);
         expect(err).toEqual([]);
         expect(out).toHaveLength(1);
@@ -1796,7 +1816,7 @@ describe("main --persist", () => {
     });
 
     it("Missing stage summary: writes nothing to the tracker, names the file and exits 3", async () => {
-        const { d, out, fake, stateDir } = await persistDeps({ summary: null });
+        const { d, out, fake, stateDir } = await persistDependencies({ summary: null });
         expect(await main(persistArgs("--json"), d)).toBe(3);
         const report = documentOf(out);
         expect(report.outcome).toBe("not-evaluable");
@@ -1809,14 +1829,14 @@ describe("main --persist", () => {
     });
 
     it("Attempt already completed: writes nothing and exits 3", async () => {
-        const { d, out, fake } = await persistDeps({ status: "completed" });
+        const { d, out, fake } = await persistDependencies({ status: "completed" });
         expect(await main(persistArgs("--json"), d)).toBe(3);
         expect(documentOf(out).reasons).toEqual([`attempt ${ATTEMPT} is completed, not open`]);
         expect(fake.calls).toEqual([]);
     });
 
     it("an unknown attempt exits 3 and writes nothing", async () => {
-        const { d, out, fake } = await persistDeps();
+        const { d, out, fake } = await persistDependencies();
         expect(await main(["--apply", "--persist", "linear:DOT-999:grill-me:1", "--json"], d)).toBe(
             3,
         );
@@ -1826,7 +1846,7 @@ describe("main --persist", () => {
 
     it("Comment write fails: exits 3 naming the command and leaves no receipt", async () => {
         const error = "linear issue comment add DOT-121 --body-file comment.md: boom";
-        const { d, out, stateDir } = await persistDeps(
+        const { d, out, stateDir } = await persistDependencies(
             {},
             { failures: [{ method: "addComment", error }] },
         );
@@ -1837,7 +1857,7 @@ describe("main --persist", () => {
     });
 
     it("Persist without apply: prints usage and exits 1", async () => {
-        const { d, out, err, log } = await persistDeps();
+        const { d, out, err, log } = await persistDependencies();
         expect(await main(["--persist", ATTEMPT], d)).toBe(1);
         expect(out).toEqual([]);
         expect(err.join("\n")).toContain("--persist requires --apply");
@@ -1846,7 +1866,11 @@ describe("main --persist", () => {
     });
 
     it("exits 3 naming the path when the configuration file is missing", async () => {
-        const { d, out, err, log } = await persistDeps({}, {}, { AUTONOMOUS_CONFIG: missing });
+        const { d, out, err, log } = await persistDependencies(
+            {},
+            {},
+            { AUTONOMOUS_CONFIG: missing },
+        );
         expect(await main(persistArgs(), d)).toBe(3);
         expect(out).toEqual([]);
         expect(err).toEqual([missingError]);
@@ -1854,7 +1878,11 @@ describe("main --persist", () => {
     });
 
     it("prints the missing configuration as one autonomous.persist.v1 document with --json", async () => {
-        const { d, out, err, log } = await persistDeps({}, {}, { AUTONOMOUS_CONFIG: missing });
+        const { d, out, err, log } = await persistDependencies(
+            {},
+            {},
+            { AUTONOMOUS_CONFIG: missing },
+        );
         expect(await main(persistArgs("--json"), d)).toBe(3);
         expect(err).toEqual([missingError]);
         expect(out).toHaveLength(1);
@@ -1875,15 +1903,15 @@ describe("main --persist", () => {
     });
 
     it("the transition that waited for the receipt asks its question once persist has run", async () => {
-        const { d, stateDir, fake } = await persistDeps();
-        const waiting = deps([], {
+        const { d, stateDir, fake } = await persistDependencies();
+        const waiting = dependencies([], {
             env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir },
             trackers: () => trackersWith(fake),
         });
         const transition = ["--apply", "--transition", "linear:DOT-121", "--json"];
         expect(await main(transition, waiting.d)).toBe(3);
         expect(await main(persistArgs(), d)).toBe(0);
-        const again = deps([], {
+        const again = dependencies([], {
             env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir },
             trackers: () => trackersWith(fake),
         });
@@ -1894,7 +1922,7 @@ describe("main --persist", () => {
 function named(id: string, outcome: StepOutcome, log: string[], data: unknown = null): Step {
     return {
         id,
-        run: () => {
+        run: async () => {
             log.push(id);
             return Promise.resolve({ step: id, tier: "code", outcome, reasons: [id], data });
         },
@@ -1905,35 +1933,36 @@ function named(id: string, outcome: StepOutcome, log: string[], data: unknown = 
 const FIVE = ["reconcile", "quota-gate", "label-triage", "select", "launch"];
 
 function fakePullRequests(log: string[]): PullRequests {
-    const ok = <T>(name: string, value: T) => {
+    const ok = async <T>(name: string, value: T) => {
         log.push(name);
         return Promise.resolve({ ok: true as const, value });
     };
     return {
-        defaultBranch: () => ok("defaultBranch", "main"),
-        find: () => ok("find", null),
-        findAny: () => ok("findAny", null),
-        ahead: () => ok("ahead", 1),
-        commitsSince: () => ok("commitsSince", []),
-        emptyCommit: () => ok("emptyCommit", undefined),
-        addLabels: () => ok("addLabels", undefined),
-        push: () => ok("push", undefined),
-        open: ({ title }) => ok("open", { number: 7, url: "https://github.com/o/r/pull/7", title }),
-        edit: () => ok("edit", undefined),
-        comment: () => ok("comment", undefined),
-        comments: () => ok("comments", []),
-        commentAttached: () => ok("commentAttached", undefined),
-        checkAttach: () => ok("checkAttach", undefined),
-        commentRecords: () => ok("commentRecords", []),
-        ownerPlan: () => ok("ownerPlan", { owner: "o", plan: null }),
-        threads: () => ok("threads", []),
-        pendingReview: () => ok("pendingReview", null),
-        review: () =>
+        defaultBranch: async () => ok("defaultBranch", "main"),
+        find: async () => ok("find", null),
+        findAny: async () => ok("findAny", null),
+        ahead: async () => ok("ahead", 1),
+        commitsSince: async () => ok("commitsSince", []),
+        emptyCommit: async () => ok("emptyCommit", undefined),
+        addLabels: async () => ok("addLabels", undefined),
+        push: async () => ok("push", undefined),
+        open: async ({ title }) =>
+            ok("open", { number: 7, url: "https://github.com/o/r/pull/7", title }),
+        edit: async () => ok("edit", undefined),
+        comment: async () => ok("comment", undefined),
+        comments: async () => ok("comments", []),
+        commentAttached: async () => ok("commentAttached", undefined),
+        checkAttach: async () => ok("checkAttach", undefined),
+        commentRecords: async () => ok("commentRecords", []),
+        ownerPlan: async () => ok("ownerPlan", { owner: "o", plan: null }),
+        threads: async () => ok("threads", []),
+        pendingReview: async () => ok("pendingReview", null),
+        review: async () =>
             ok("review", { id: "R_1", url: "https://github.com/o/r/pull/7#pullrequestreview-1" }),
-        reply: () => ok("reply", undefined),
-        resolve: () => ok("resolve", undefined),
-        unresolve: () => ok("unresolve", undefined),
-        state: () =>
+        reply: async () => ok("reply", undefined),
+        resolve: async () => ok("resolve", undefined),
+        unresolve: async () => ok("unresolve", undefined),
+        state: async () =>
             ok("state", {
                 state: "OPEN" as const,
                 mergeStateStatus: "CLEAN",
@@ -1943,12 +1972,12 @@ function fakePullRequests(log: string[]): PullRequests {
                 head: { sha: "0ddba11", committedAt: "2026-11-25T09:00:00Z" },
                 readyAt: null,
             }),
-        ready: () => ok("ready", undefined),
-        merge: () => ok("merge", undefined),
-        checkRuns: () => ok("checkRuns", []),
-        checkSuites: () => ok("checkSuites", []),
-        reviews: () => ok("reviews", []),
-        dismiss: () => ok("dismiss", undefined),
+        ready: async () => ok("ready", undefined),
+        merge: async () => ok("merge", undefined),
+        checkRuns: async () => ok("checkRuns", []),
+        checkSuites: async () => ok("checkSuites", []),
+        reviews: async () => ok("reviews", []),
+        dismiss: async () => ok("dismiss", undefined),
     };
 }
 
@@ -1956,17 +1985,22 @@ describe("main --pull-request", () => {
     const dir = mkdtempSync(join(tmpdir(), "autonomous-pull-request-"));
     const configPath = join(dir, "config.json");
     writeFileSync(configPath, JSON.stringify(config()));
-    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    afterAll(() => {
+        rmSync(dir, { recursive: true, force: true });
+    });
 
     const ATTEMPT = "linear:DOT-121:grill-me:1";
     const TITLE = "feat(autonomous): read GitHub blockers";
 
-    async function pullRequestDeps(options: AttemptOptions = {}, env: Record<string, string> = {}) {
+    async function pullRequestDependencies(
+        options: AttemptOptions = {},
+        env: Record<string, string> = {},
+    ) {
         const stateDir = state();
         await startAttempt(stateDir, options);
         const log: string[] = [];
         const reader = fakeReader("linear", [workTask("linear", "DOT-121")], log);
-        const result = deps([], {
+        const result = dependencies([], {
             env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, ...env },
             work: () => [reader],
             pullRequests: (directory) => {
@@ -1978,12 +2012,12 @@ describe("main --pull-request", () => {
     }
 
     it("Pull request opened: runs no step, opens the draft and exits 0", async () => {
-        const { d, out, log } = await pullRequestDeps();
+        const { d, out, log } = await pullRequestDependencies();
         expect(
             await main(["--apply", "--pull-request", ATTEMPT, "--title", TITLE, "--json"], d),
         ).toBe(0);
         expect(out).toHaveLength(1);
-        const report = JSON.parse(out[0] as string) as {
+        const report = JSON.parse(out[0]!) as {
             schema: string;
             pullRequest: { url: string; title: string; action: string } | null;
         };
@@ -1998,7 +2032,7 @@ describe("main --pull-request", () => {
     });
 
     it("Pull-request mode without apply: usage error, exit 1", async () => {
-        const { d, out, err, log } = await pullRequestDeps();
+        const { d, out, err, log } = await pullRequestDependencies();
         expect(await main(["--pull-request", ATTEMPT], d)).toBe(1);
         expect(out).toEqual([]);
         expect(err.join("\n")).toContain("--pull-request requires --apply");
@@ -2006,26 +2040,26 @@ describe("main --pull-request", () => {
     });
 
     it("Title without the mode: usage error, exit 1", async () => {
-        const { d, err } = await pullRequestDeps();
+        const { d, err } = await pullRequestDependencies();
         expect(await main(["--apply", "--title", "feat: x"], d)).toBe(1);
         expect(err.join("\n")).toContain("--title requires --pull-request");
     });
 
     it("Completed attempt: nothing is pushed or opened, exit 3", async () => {
-        const { d, log } = await pullRequestDeps({ status: "completed" });
+        const { d, log } = await pullRequestDependencies({ status: "completed" });
         expect(await main(["--apply", "--pull-request", ATTEMPT, "--title", TITLE], d)).toBe(3);
         expect(log.filter((call) => call.startsWith("port:"))).toEqual([]);
     });
 
     it("prints a configuration that cannot be loaded as one autonomous.pull-request.v1 document", async () => {
-        const { d, out, err } = await pullRequestDeps(
+        const { d, out, err } = await pullRequestDependencies(
             {},
             { AUTONOMOUS_CONFIG: join(dir, "absent.json") },
         );
         expect(await main(["--apply", "--pull-request", ATTEMPT, "--json"], d)).toBe(3);
         expect(err.join("\n")).toContain("configuration file not found");
         expect(out).toHaveLength(1);
-        expect(JSON.parse(out[0] as string)).toMatchObject({
+        expect(JSON.parse(out[0]!)).toMatchObject({
             schema: "autonomous.pull-request.v1",
             outcome: "not-evaluable",
             pullRequest: null,
@@ -2037,7 +2071,9 @@ describe("main --log", () => {
     const dir = mkdtempSync(join(tmpdir(), "autonomous-log-"));
     const configPath = join(dir, "config.json");
     writeFileSync(configPath, JSON.stringify(config()));
-    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    afterAll(() => {
+        rmSync(dir, { recursive: true, force: true });
+    });
 
     const ATTEMPT = "linear:DOT-121:grill-me:1";
     const BODY = [
@@ -2055,30 +2091,30 @@ describe("main --log", () => {
         const posted: string[] = [];
         return {
             ...fakePullRequests(log),
-            find: () => {
+            find: async () => {
                 log.push("find");
                 return Promise.resolve({
                     ok: true,
                     value: { number: 7, url: "https://github.com/o/r/pull/7", title: "t" },
                 });
             },
-            comment: (_number, file) => {
+            comment: async (_number, file) => {
                 log.push("comment");
                 posted.push(readFileSync(file, "utf8"));
                 return Promise.resolve({ ok: true, value: undefined });
             },
-            comments: () => Promise.resolve({ ok: true, value: [...posted] }),
+            comments: async () => Promise.resolve({ ok: true, value: [...posted] }),
         };
     }
 
-    async function logDeps(body: string | null, env: Record<string, string> = {}) {
+    async function logDependencies(body: string | null, env: Record<string, string> = {}) {
         const stateDir = state();
         const { dir: attempt } = await startAttempt(stateDir);
         if (body !== null) {
             writeFileSync(logbookEntryPath(attempt), body);
         }
         const log: string[] = [];
-        const result = deps([], {
+        const result = dependencies([], {
             env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, ...env },
             trackers: () => trackersWith(fakeDocuments("linear")),
             pullRequests: () => openPullRequest(log),
@@ -2087,10 +2123,10 @@ describe("main --log", () => {
     }
 
     it("Entry logged: runs no step, publishes, reads back, writes the receipt and exits 0", async () => {
-        const { d, out, log, attempt } = await logDeps(BODY);
+        const { d, out, log, attempt } = await logDependencies(BODY);
         expect(await main(["--apply", "--log", ATTEMPT, "--json"], d)).toBe(0);
         expect(out).toHaveLength(1);
-        expect(JSON.parse(out[0] as string)).toMatchObject({
+        expect(JSON.parse(out[0]!)).toMatchObject({
             schema: "autonomous.log.v1",
             outcome: "advance",
             entry: "published",
@@ -2101,7 +2137,7 @@ describe("main --log", () => {
     });
 
     it("Log mode without apply: usage error, exit 1", async () => {
-        const { d, out, err, log } = await logDeps(BODY);
+        const { d, out, err, log } = await logDependencies(BODY);
         expect(await main(["--log", ATTEMPT], d)).toBe(1);
         expect(out).toEqual([]);
         expect(err.join("\n")).toContain("--log requires --apply");
@@ -2109,19 +2145,21 @@ describe("main --log", () => {
     });
 
     it("Body file missing: nothing is published, the report names the file, exit 3", async () => {
-        const { d, out, log, attempt } = await logDeps(null);
+        const { d, out, log, attempt } = await logDependencies(null);
         expect(await main(["--apply", "--log", ATTEMPT, "--json"], d)).toBe(3);
-        const report = JSON.parse(out[0] as string) as { reasons: string[]; receipt: unknown };
+        const report = JSON.parse(out[0]!) as { reasons: string[]; receipt: unknown };
         expect(report.reasons.join("\n")).toContain(logbookEntryPath(attempt));
         expect(report.receipt).toBeNull();
         expect(log).not.toContain("comment");
     });
 
     it("prints a configuration that cannot be loaded as one autonomous.log.v1 document", async () => {
-        const { d, out } = await logDeps(BODY, { AUTONOMOUS_CONFIG: join(dir, "absent.json") });
+        const { d, out } = await logDependencies(BODY, {
+            AUTONOMOUS_CONFIG: join(dir, "absent.json"),
+        });
         expect(await main(["--apply", "--log", ATTEMPT, "--json"], d)).toBe(3);
         expect(out).toHaveLength(1);
-        expect(JSON.parse(out[0] as string)).toMatchObject({
+        expect(JSON.parse(out[0]!)).toMatchObject({
             schema: "autonomous.log.v1",
             outcome: "not-evaluable",
             receipt: null,
@@ -2133,7 +2171,9 @@ describe("main --publish", () => {
     const dir = mkdtempSync(join(tmpdir(), "autonomous-publish-"));
     const configPath = join(dir, "config.json");
     writeFileSync(configPath, JSON.stringify(config()));
-    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    afterAll(() => {
+        rmSync(dir, { recursive: true, force: true });
+    });
 
     const ATTEMPT = "linear:DOT-121:code-review:1";
     const PR_URL = "https://github.com/o/r/pull/7";
@@ -2141,25 +2181,25 @@ describe("main --publish", () => {
 
     function threadedPullRequest(log: string[], seeded: readonly ReviewThread[]): PullRequests {
         const threads: ReviewThread[] = structuredClone([...seeded]);
-        const done = <T>(name: string, value: T) => {
+        const done = async <T>(name: string, value: T) => {
             log.push(name);
             return Promise.resolve({ ok: true as const, value });
         };
         return {
             ...fakePullRequests(log),
-            find: () => done("find", { number: 7, url: PR_URL, title: "t" }),
-            threads: () => done("threads", structuredClone(threads)),
-            review: (_number, _body, opened) => {
+            find: async () => done("find", { number: 7, url: PR_URL, title: "t" }),
+            threads: async () => done("threads", structuredClone(threads)),
+            review: async (_number, _body, opened) => {
                 for (const { anchor, body } of opened) {
                     const id = `T${threads.length + 1}`;
-                    const line = anchor.kind === "line";
+                    const isLineAnchor = anchor.kind === "line";
                     threads.push({
                         id,
                         path: anchor.path,
-                        subjectType: line ? "LINE" : "FILE",
-                        line: line ? anchor.line : null,
+                        subjectType: isLineAnchor ? "LINE" : "FILE",
+                        line: isLineAnchor ? anchor.line : null,
                         startLine: null,
-                        side: line ? anchor.side : null,
+                        side: isLineAnchor ? anchor.side : null,
                         resolved: false,
                         outdated: false,
                         comments: [
@@ -2175,14 +2215,14 @@ describe("main --publish", () => {
                 }
                 return done("review", { id: "R1", url: `${PR_URL}#pullrequestreview-1` });
             },
-            resolve: (id) => {
+            resolve: async (id) => {
                 const found = threads.find((item) => item.id === id);
                 if (found !== undefined) {
                     found.resolved = true;
                 }
                 return done("resolve", undefined);
             },
-            reply: (id, body) => {
+            reply: async (id, body) => {
                 const found = threads.find((item) => item.id === id);
                 const at = found?.comments.length ?? 0;
                 found?.comments.push({
@@ -2198,7 +2238,7 @@ describe("main --publish", () => {
     }
 
     function workspaceGit(ahead: number) {
-        return (args: string[]): Promise<ExecResult> => {
+        return async (args: string[]): Promise<ExecResult> => {
             const listing = `openspec/changes/${CHANGE}/proposal.md\n`;
             const answers: Record<string, string> = {
                 fetch: "",
@@ -2227,7 +2267,7 @@ describe("main --publish", () => {
         trackers?: Trackers;
     }
 
-    async function publishDeps(options: PublishSetup = {}) {
+    async function publishDependencies(options: PublishSetup = {}) {
         const stateDir = state();
         const { dir: attempt } = await startAttempt(stateDir, {
             stage: options.stage ?? "code-review",
@@ -2243,12 +2283,12 @@ describe("main --publish", () => {
             JSON.stringify({ title: "Fix the login", intent: "Stop the loop.", sections: [] }),
         );
         const log: string[] = [];
-        const result = deps([fakeStep("advance")], {
+        const result = dependencies([fakeStep("advance")], {
             env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, ...options.env },
             trackers: () => options.trackers ?? trackers([], {}),
             pullRequests: () => threadedPullRequest(log, options.threads ?? []),
             git: workspaceGit(options.ahead ?? 0),
-            plannotatorIn: () => () =>
+            plannotatorIn: () => async () =>
                 Promise.resolve({ ok: false, error: "plannotator CLI not found on PATH" }),
         });
         return { ...result, log, attempt };
@@ -2258,7 +2298,7 @@ describe("main --publish", () => {
         log.filter((call) => ["review", "reply", "resolve", "unresolve"].includes(call));
 
     it("Published: runs no step, posts and reads back the threads, writes the receipt and exits 0", async () => {
-        const { d, out, log, attempt } = await publishDeps();
+        const { d, out, log, attempt } = await publishDependencies();
         expect(await main(["--apply", "--publish", ATTEMPT], d)).toBe(0);
         expect(out).toHaveLength(1);
         expect(out[0]).toContain("autonomous publish");
@@ -2291,7 +2331,7 @@ describe("main --publish", () => {
                 association: "MEMBER",
             })),
         };
-        const { d, out } = await publishDeps({
+        const { d, out } = await publishDependencies({
             stage: "wrap-up",
             record: recordText([entry], { attempt: WRAP_UP }),
             threads: [human],
@@ -2325,7 +2365,7 @@ describe("main --publish", () => {
 
     it("External review attempt published: runs no step, posts and reads back the replies, writes the receipt and exits 0", async () => {
         const entry = finding({ reporters: [{ reviewer: "coderabbit", ids: [] }], thread: "B1" });
-        const { d, out, log, attempt } = await publishDeps({
+        const { d, out, log, attempt } = await publishDependencies({
             stage: "external-review",
             record: recordText([entry], { attempt: EXTERNAL }),
             threads: [botThread],
@@ -2338,18 +2378,18 @@ describe("main --publish", () => {
     });
 
     it("External review attempt: publish mode does not refuse it for its stage", async () => {
-        const { d, out, attempt } = await publishDeps({
+        const { d, out, attempt } = await publishDependencies({
             stage: "external-review",
             record: recordText([], { attempt: EXTERNAL }),
         });
         expect(await main(["--apply", "--publish", EXTERNAL, "--json"], d)).toBe(0);
-        const report = JSON.parse(out[0] as string) as { reasons: string[] };
+        const report = JSON.parse(out[0]!) as { reasons: string[] };
         expect(report.reasons).toEqual([]);
         expect(existsSync(join(attempt, PUBLISH_RECEIPT_FILE))).toBe(true);
     });
 
     it("Publish without apply: prints usage and exits 1", async () => {
-        const { d, out, err, log } = await publishDeps();
+        const { d, out, err, log } = await publishDependencies();
         expect(await main(["--publish", ATTEMPT], d)).toBe(1);
         expect(out).toEqual([]);
         expect(err.join("\n")).toContain("--publish requires --apply");
@@ -2357,26 +2397,26 @@ describe("main --publish", () => {
     });
 
     it("Verification attempt: nothing is posted and the run exits 3", async () => {
-        const { d, out, log } = await publishDeps({ stage: "verify" });
+        const { d, out, log } = await publishDependencies({ stage: "verify" });
         const id = "linear:DOT-121:verify:1";
         expect(await main(["--apply", "--publish", id, "--json"], d)).toBe(3);
-        const report = JSON.parse(out[0] as string) as { reasons: string[] };
+        const report = JSON.parse(out[0]!) as { reasons: string[] };
         expect(report.reasons.join("\n")).toContain("belongs to the verify stage");
         expect(posted(log)).toEqual([]);
     });
 
     it("Record missing: nothing is posted, the report names the file, exit 3", async () => {
-        const { d, out, log, attempt } = await publishDeps({ record: null });
+        const { d, out, log, attempt } = await publishDependencies({ record: null });
         expect(await main(["--apply", "--publish", ATTEMPT, "--json"], d)).toBe(3);
-        const report = JSON.parse(out[0] as string) as { reasons: string[] };
+        const report = JSON.parse(out[0]!) as { reasons: string[] };
         expect(report.reasons).toEqual([`${join(attempt, FINDINGS_FILE)} is missing`]);
         expect(posted(log)).toEqual([]);
     });
 
     it("Fix not pushed: nothing is posted, the report names the unpushed commit, exit 3", async () => {
-        const { d, out, log } = await publishDeps({ ahead: 1 });
+        const { d, out, log } = await publishDependencies({ ahead: 1 });
         expect(await main(["--apply", "--publish", ATTEMPT, "--json"], d)).toBe(3);
-        const report = JSON.parse(out[0] as string) as { reasons: string[] };
+        const report = JSON.parse(out[0]!) as { reasons: string[] };
         expect(report.reasons).toEqual([
             `the branch ${BRANCH} has 1 commit origin/${BRANCH} lacks: f00dfee`,
         ]);
@@ -2384,19 +2424,19 @@ describe("main --publish", () => {
     });
 
     it("refuses an unknown attempt with exit 3", async () => {
-        const { d, out, log } = await publishDeps();
+        const { d, out, log } = await publishDependencies();
         const id = "linear:DOT-999:code-review:1";
         expect(await main(["--apply", "--publish", id, "--json"], d)).toBe(3);
-        const report = JSON.parse(out[0] as string) as { reasons: string[] };
+        const report = JSON.parse(out[0]!) as { reasons: string[] };
         expect(report.reasons.join("\n")).toContain(`unknown attempt ${id}`);
         expect(log).toEqual([]);
     });
 
     it("Publish JSON report: one autonomous.publish.v1 document; the walkthrough says Plannotator is not available", async () => {
-        const { d, out, attempt } = await publishDeps();
+        const { d, out, attempt } = await publishDependencies();
         expect(await main(["--apply", "--publish", ATTEMPT, "--json"], d)).toBe(0);
         expect(out).toHaveLength(1);
-        const report = JSON.parse(out[0] as string) as {
+        const report = JSON.parse(out[0]!) as {
             walkthrough: { outcome: string; reason: string };
         };
         expect(report).toMatchObject({
@@ -2422,12 +2462,12 @@ describe("main --publish", () => {
     });
 
     it("prints a configuration that cannot be loaded as one autonomous.publish.v1 document", async () => {
-        const { d, out } = await publishDeps({
+        const { d, out } = await publishDependencies({
             env: { AUTONOMOUS_CONFIG: join(dir, "absent.json") },
         });
         expect(await main(["--apply", "--publish", ATTEMPT, "--json"], d)).toBe(3);
         expect(out).toHaveLength(1);
-        expect(JSON.parse(out[0] as string)).toMatchObject({
+        expect(JSON.parse(out[0]!)).toMatchObject({
             schema: "autonomous.publish.v1",
             outcome: "not-evaluable",
             receipt: null,
@@ -2439,17 +2479,19 @@ describe("main --qa-comment", () => {
     const dir = mkdtempSync(join(tmpdir(), "autonomous-qa-comment-"));
     const configPath = join(dir, "config.json");
     writeFileSync(configPath, JSON.stringify(config()));
-    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    afterAll(() => {
+        rmSync(dir, { recursive: true, force: true });
+    });
 
     const ATTEMPT = "linear:DOT-121:qa:1";
 
-    async function qaDeps(stage: "qa" | "verify" = "qa", env: Record<string, string> = {}) {
+    async function qaDependencies(stage: "qa" | "verify" = "qa", env: Record<string, string> = {}) {
         const stateDir = state();
         const { dir: attempt } = await startAttempt(stateDir, { stage });
         writeQaFiles(attempt, THREE, THREE_FILES);
         const log: string[] = [];
         const port = fakeQaPort(log, {});
-        const result = deps([fakeStep("advance")], {
+        const result = dependencies([fakeStep("advance")], {
             env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, ...env },
             pullRequests: () => port,
             git: pushedGit([]),
@@ -2461,7 +2503,7 @@ describe("main --qa-comment", () => {
         log.filter((call) => call.startsWith("commentAttached"));
 
     it("QA comment published: runs no step, publishes and reads back, writes the receipt and exits 0", async () => {
-        const { d, out, log, attempt } = await qaDeps();
+        const { d, out, log, attempt } = await qaDependencies();
         expect(await main(["--apply", "--qa-comment", ATTEMPT], d)).toBe(0);
         expect(out).toHaveLength(1);
         expect(out[0]).toContain("autonomous qa-comment");
@@ -2471,7 +2513,7 @@ describe("main --qa-comment", () => {
     });
 
     it("QA comment already published: posts nothing, the receipt is there and exits 0", async () => {
-        const { d, log, attempt } = await qaDeps();
+        const { d, log, attempt } = await qaDependencies();
         expect(await main(["--apply", "--qa-comment", ATTEMPT], d)).toBe(0);
         expect(await main(["--apply", "--qa-comment", ATTEMPT], d)).toBe(0);
         expect(posted(log)).toHaveLength(1);
@@ -2479,7 +2521,7 @@ describe("main --qa-comment", () => {
     });
 
     it("QA comment mode without apply: usage error, exit 1", async () => {
-        const { d, out, err, log } = await qaDeps();
+        const { d, out, err, log } = await qaDependencies();
         expect(await main(["--qa-comment", ATTEMPT], d)).toBe(1);
         expect(out).toEqual([]);
         expect(err.join("\n")).toContain("--qa-comment requires --apply");
@@ -2487,23 +2529,23 @@ describe("main --qa-comment", () => {
     });
 
     it("Combined with another mode: usage error, exit 1", async () => {
-        const { d, log } = await qaDeps();
+        const { d, log } = await qaDependencies();
         const argv = ["--apply", "--qa-comment", ATTEMPT, "--publish", ATTEMPT];
         expect(await main(argv, d)).toBe(1);
         expect(log).toEqual([]);
     });
 
     it("Malformed attempt id: usage error, exit 1", async () => {
-        const { d, err } = await qaDeps();
+        const { d, err } = await qaDependencies();
         expect(await main(["--apply", "--qa-comment", "DOT-121"], d)).toBe(1);
         expect(err.join("\n")).toContain("--qa-comment DOT-121 must be an attempt id");
     });
 
     it("QA comment JSON report: one autonomous.qa-comment.v1 document with the comment, the commit and the receipt", async () => {
-        const { d, out, attempt } = await qaDeps();
+        const { d, out, attempt } = await qaDependencies();
         expect(await main(["--apply", "--qa-comment", ATTEMPT, "--json"], d)).toBe(0);
         expect(out).toHaveLength(1);
-        expect(JSON.parse(out[0] as string)).toMatchObject({
+        expect(JSON.parse(out[0]!)).toMatchObject({
             schema: "autonomous.qa-comment.v1",
             outcome: "advance",
             attempt: ATTEMPT,
@@ -2518,10 +2560,10 @@ describe("main --qa-comment", () => {
     });
 
     it("Refused attempt: a verify attempt's JSON names the stage, a null comment and no receipt, exit 3", async () => {
-        const { d, out, log } = await qaDeps("verify");
+        const { d, out, log } = await qaDependencies("verify");
         const id = "linear:DOT-121:verify:1";
         expect(await main(["--apply", "--qa-comment", id, "--json"], d)).toBe(3);
-        const report = JSON.parse(out[0] as string) as Record<string, unknown>;
+        const report = JSON.parse(out[0]!) as Record<string, unknown>;
         expect(report).toMatchObject({ schema: "autonomous.qa-comment.v1", comment: null });
         expect(report.receipt).toBeNull();
         expect(String(report.reasons)).toContain("belongs to the verify stage");
@@ -2529,10 +2571,12 @@ describe("main --qa-comment", () => {
     });
 
     it("prints a configuration that cannot be loaded as one autonomous.qa-comment.v1 document", async () => {
-        const { d, out } = await qaDeps("qa", { AUTONOMOUS_CONFIG: join(dir, "absent.json") });
+        const { d, out } = await qaDependencies("qa", {
+            AUTONOMOUS_CONFIG: join(dir, "absent.json"),
+        });
         expect(await main(["--apply", "--qa-comment", ATTEMPT, "--json"], d)).toBe(3);
         expect(out).toHaveLength(1);
-        expect(JSON.parse(out[0] as string)).toMatchObject({
+        expect(JSON.parse(out[0]!)).toMatchObject({
             schema: "autonomous.qa-comment.v1",
             outcome: "not-evaluable",
             receipt: null,
@@ -2544,13 +2588,15 @@ describe("main --return and --close", () => {
     const dir = mkdtempSync(join(tmpdir(), "autonomous-return-close-"));
     const configPath = join(dir, "config.json");
     writeFileSync(configPath, JSON.stringify(config()));
-    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    afterAll(() => {
+        rmSync(dir, { recursive: true, force: true });
+    });
 
     const ATTEMPT = "linear:DOT-121:implement:1";
     const CLOSE = ["--close", ATTEMPT, "--as", "cancelled", "--reason", "no longer needed"];
 
-    function modeDeps(env: Record<string, string> = {}) {
-        return deps([fakeStep("advance")], {
+    function modeDependencies(env: Record<string, string> = {}) {
+        return dependencies([fakeStep("advance")], {
             env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: state(), ...env },
         });
     }
@@ -2558,34 +2604,34 @@ describe("main --return and --close", () => {
     const absent = { AUTONOMOUS_CONFIG: join(dir, "absent.json") };
 
     it("prints a configuration that cannot be loaded as one autonomous.return.v1 document", async () => {
-        const { d, out } = modeDeps(absent);
+        const { d, out } = modeDependencies(absent);
         expect(await main(["--apply", "--return", ATTEMPT, "--json"], d)).toBe(3);
         expect(out).toHaveLength(1);
-        expect(JSON.parse(out[0] as string)).toMatchObject({
+        expect(JSON.parse(out[0]!)).toMatchObject({
             schema: "autonomous.return.v1",
             outcome: "not-evaluable",
         });
     });
 
     it("prints a configuration that cannot be loaded as one autonomous.close.v1 document", async () => {
-        const { d, out } = modeDeps(absent);
+        const { d, out } = modeDependencies(absent);
         expect(await main(["--apply", ...CLOSE, "--json"], d)).toBe(3);
         expect(out).toHaveLength(1);
-        expect(JSON.parse(out[0] as string)).toMatchObject({
+        expect(JSON.parse(out[0]!)).toMatchObject({
             schema: "autonomous.close.v1",
             outcome: "not-evaluable",
         });
     });
 
     it("Return mode without apply: usage error, exit 1", async () => {
-        const { d, out, err } = modeDeps();
+        const { d, out, err } = modeDependencies();
         expect(await main(["--return", ATTEMPT], d)).toBe(1);
         expect(out).toEqual([]);
         expect(err.join("\n")).toContain("--return requires --apply");
     });
 
     it("Close mode without --as: usage error, exit 1", async () => {
-        const { d, out, err } = modeDeps();
+        const { d, out, err } = modeDependencies();
         const argv = ["--apply", "--close", ATTEMPT, "--reason", "no longer needed"];
         expect(await main(argv, d)).toBe(1);
         expect(out).toEqual([]);
@@ -2601,10 +2647,10 @@ describe("main stage-session wiring", () => {
             named("quota-gate", "wait", log),
             named("label-triage", "advance", log),
         ];
-        const { d, out } = deps(steps);
+        const { d, out } = dependencies(steps);
         expect(await main(["--json"], d)).toBe(2);
         expect(log).toEqual(["reconcile", "quota-gate"]);
-        const report = JSON.parse(out[0] as string) as {
+        const report = JSON.parse(out[0]!) as {
             outcome: string;
             steps: { step: string; outcome: string; data: unknown }[];
         };
@@ -2617,16 +2663,16 @@ describe("main stage-session wiring", () => {
 
     it("runs exactly reconcile, quota-gate and launch with --task", async () => {
         const log: string[] = [];
-        const { d, out } = deps(FIVE.map((id) => named(id, "advance", log)));
+        const { d, out } = dependencies(FIVE.map((id) => named(id, "advance", log)));
         expect(await main(["--task", "linear:DOT-109", "--json"], d)).toBe(0);
         expect(log).toEqual(["reconcile", "quota-gate", "launch"]);
-        const report = JSON.parse(out[0] as string) as { steps: { step: string }[] };
+        const report = JSON.parse(out[0]!) as { steps: { step: string }[] };
         expect(report.steps.map((s) => s.step)).toEqual(["reconcile", "quota-gate", "launch"]);
     });
 
     it("runs every step without --task", async () => {
         const log: string[] = [];
-        const { d } = deps(FIVE.map((id) => named(id, "advance", log)));
+        const { d } = dependencies(FIVE.map((id) => named(id, "advance", log)));
         expect(await main([], d)).toBe(0);
         expect(log).toEqual(FIVE);
     });
@@ -2639,9 +2685,9 @@ describe("main stage-session wiring", () => {
             named("reconcile", "advance", log, reconciled),
             named("launch", "advance", log, launched),
         ];
-        const { d, out } = deps(steps);
+        const { d, out } = dependencies(steps);
         expect(await main(["--json"], d)).toBe(0);
-        const report = JSON.parse(out[0] as string) as { steps: { step: string; data: unknown }[] };
+        const report = JSON.parse(out[0]!) as { steps: { step: string; data: unknown }[] };
         expect(report.steps.map((s) => [s.step, s.data])).toEqual([
             ["reconcile", reconciled],
             ["launch", launched],
@@ -2651,7 +2697,7 @@ describe("main stage-session wiring", () => {
     it("is not-evaluable without running a step when another run holds the lock", async () => {
         const log: string[] = [];
         const { dir, error } = heldLock();
-        const { d, out } = deps(
+        const { d, out } = dependencies(
             FIVE.map((id) => named(id, "advance", log)),
             {
                 env: { AUTONOMOUS_STATE: dir },
@@ -2668,13 +2714,13 @@ describe("main stage-session wiring", () => {
     it("prints the held lock in one autonomous.run.v2 JSON document with --json", async () => {
         const log: string[] = [];
         const { dir, error } = heldLock();
-        const { d, out } = deps([named("reconcile", "advance", log)], {
+        const { d, out } = dependencies([named("reconcile", "advance", log)], {
             env: { AUTONOMOUS_STATE: dir },
         });
         expect(await main(["--json"], d)).toBe(3);
         expect(log).toEqual([]);
         expect(out).toHaveLength(1);
-        expect(JSON.parse(out[0] as string)).toEqual({
+        expect(JSON.parse(out[0]!)).toEqual({
             schema: "autonomous.run.v2",
             startedAt: NOW.toISOString(),
             steps: [],
@@ -2688,11 +2734,11 @@ describe("main stage-session wiring", () => {
         ["after the steps ran", named("reconcile", "advance", [])],
         [
             "when a step throws",
-            { id: "broken", run: () => Promise.reject(new Error("boom")), render: () => "" },
+            { id: "broken", run: async () => Promise.reject(new Error("boom")), render: () => "" },
         ],
     ])("releases the lock %s", async (_, step) => {
         const dir = state();
-        const { d } = deps([step], { env: { AUTONOMOUS_STATE: dir } });
+        const { d } = dependencies([step], { env: { AUTONOMOUS_STATE: dir } });
         await main([], d);
         expect(existsSync(join(dir, "run.lock"))).toBe(false);
     });
@@ -2702,7 +2748,9 @@ describe("main --discard", () => {
     const dir = mkdtempSync(join(tmpdir(), "autonomous-discard-"));
     const configPath = join(dir, "config.json");
     writeFileSync(configPath, JSON.stringify(config()));
-    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    afterAll(() => {
+        rmSync(dir, { recursive: true, force: true });
+    });
 
     const ATTEMPT = "linear:DOT-109:test:1";
     const gone = {
@@ -2715,15 +2763,15 @@ describe("main --discard", () => {
 
     // A state directory holding the started attempt, and fakes that discard it:
     // its session is gone and DOT-109 carries `taken`.
-    async function discardDeps(env: Record<string, string> = {}) {
+    async function discardDependencies(env: Record<string, string> = {}) {
         const log: string[] = [];
         const calls: string[] = [];
         const attempts = state();
         await writeRecord(attempts, record());
         const sessions = fakeSessions({
-            observe: () => Promise.resolve({ ok: true, value: gone }),
+            observe: async () => Promise.resolve({ ok: true, value: gone }),
         });
-        const result = deps(
+        const result = dependencies(
             FIVE.map((id) => named(id, "advance", log)),
             {
                 env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: attempts, ...env },
@@ -2740,7 +2788,7 @@ describe("main --discard", () => {
     const argv = (...extra: string[]) => ["--apply", "--discard", ATTEMPT, ...extra];
 
     it("discards the attempt without running a step and exits 0", async () => {
-        const { d, out, err, log, calls, stored } = await discardDeps();
+        const { d, out, err, log, calls, stored } = await discardDependencies();
         expect(await main(argv(), d)).toBe(0);
         expect(log).toEqual([]);
         expect(err).toEqual([]);
@@ -2752,10 +2800,10 @@ describe("main --discard", () => {
     });
 
     it("prints one autonomous.discard.v1 JSON document with --json", async () => {
-        const { d, out } = await discardDeps();
+        const { d, out } = await discardDependencies();
         expect(await main(argv("--json"), d)).toBe(0);
         expect(out).toHaveLength(1);
-        expect(JSON.parse(out[0] as string)).toMatchObject({
+        expect(JSON.parse(out[0]!)).toMatchObject({
             schema: "autonomous.discard.v1",
             startedAt: NOW.toISOString(),
             outcome: "advance",
@@ -2766,10 +2814,10 @@ describe("main --discard", () => {
     });
 
     it("exits 3 when the attempt cannot be discarded", async () => {
-        const { d, out, log } = await discardDeps();
+        const { d, out, log } = await discardDependencies();
         expect(await main(["--apply", "--discard", "linear:DOT-109:test:2", "--json"], d)).toBe(3);
         expect(log).toEqual([]);
-        expect(JSON.parse(out[0] as string)).toMatchObject({
+        expect(JSON.parse(out[0]!)).toMatchObject({
             schema: "autonomous.discard.v1",
             outcome: "not-evaluable",
             reasons: ["attempt linear:DOT-109:test:2 not found"],
@@ -2778,12 +2826,14 @@ describe("main --discard", () => {
 
     it("exits 3 and changes nothing when another run holds the lock", async () => {
         const { dir: held, error } = heldLock();
-        const { d, out, log, calls, sessions } = await discardDeps({ AUTONOMOUS_STATE: held });
+        const { d, out, log, calls, sessions } = await discardDependencies({
+            AUTONOMOUS_STATE: held,
+        });
         expect(await main(argv("--json"), d)).toBe(3);
         expect(log).toEqual([]);
         expect(calls).toEqual([]);
         expect(sessions.calls).toEqual([]);
-        expect(JSON.parse(out[0] as string)).toEqual({
+        expect(JSON.parse(out[0]!)).toEqual({
             schema: "autonomous.discard.v1",
             startedAt: NOW.toISOString(),
             outcome: "not-evaluable",
@@ -2798,14 +2848,14 @@ describe("main --discard", () => {
 
     it("leaves the record alone when the lock is held", async () => {
         const { dir: held } = heldLock();
-        const { d, stored } = await discardDeps({ AUTONOMOUS_STATE: held });
+        const { d, stored } = await discardDependencies({ AUTONOMOUS_STATE: held });
         const before = stored();
         expect(await main(argv(), d)).toBe(3);
         expect(stored()).toBe(before);
     });
 
     it("releases the lock once the discard is done", async () => {
-        const { d } = await discardDeps();
+        const { d } = await discardDependencies();
         await main(argv(), d);
         expect(existsSync(join(d.env.AUTONOMOUS_STATE ?? "", "run.lock"))).toBe(false);
     });
@@ -2813,12 +2863,12 @@ describe("main --discard", () => {
     it("prints the configuration error and one JSON document holding it", async () => {
         const missing = join(dir, "absent.json");
         const error = `configuration file not found at ${missing}; create it from the example at ${EXAMPLE_PATH}`;
-        const { d, out, err, log } = await discardDeps({ AUTONOMOUS_CONFIG: missing });
+        const { d, out, err, log } = await discardDependencies({ AUTONOMOUS_CONFIG: missing });
         expect(await main(argv("--json"), d)).toBe(3);
         expect(log).toEqual([]);
         expect(err).toEqual([error]);
         expect(out).toHaveLength(1);
-        expect(JSON.parse(out[0] as string)).toMatchObject({
+        expect(JSON.parse(out[0]!)).toMatchObject({
             schema: "autonomous.discard.v1",
             outcome: "not-evaluable",
             config: { path: missing, error },
@@ -2847,9 +2897,9 @@ describe("main --discard", () => {
             "runner.intervalMinutes",
         ];
 
-        const text = await discardDeps({ AUTONOMOUS_CONFIG: bare });
+        const text = await discardDependencies({ AUTONOMOUS_CONFIG: bare });
         await main(argv(), text.d);
-        expect((text.out[0] as string).split("\n").slice(0, 3)).toEqual([
+        expect(text.out[0]!.split("\n").slice(0, 3)).toEqual([
             `autonomous discard — started ${NOW.toISOString()}`,
             "outcome: advance",
             expect.stringMatching(
@@ -2857,17 +2907,16 @@ describe("main --discard", () => {
             ),
         ]);
 
-        const json = await discardDeps({ AUTONOMOUS_CONFIG: bare });
+        const json = await discardDependencies({ AUTONOMOUS_CONFIG: bare });
         await main(argv("--json"), json.d);
         expect(
-            (JSON.parse(json.out[0] as string) as { config: { defaulted: string[] } }).config
-                .defaulted,
+            (JSON.parse(json.out[0]!) as { config: { defaulted: string[] } }).config.defaulted,
         ).toEqual(expect.arrayContaining(defaulted));
 
-        const full = await discardDeps();
+        const full = await discardDependencies();
         await main(argv("--json"), full.d);
-        expect(JSON.parse(full.out[0] as string)).not.toHaveProperty("config");
-        const fullText = await discardDeps();
+        expect(JSON.parse(full.out[0]!)).not.toHaveProperty("config");
+        const fullText = await discardDependencies();
         await main(argv(), fullText.d);
         expect(fullText.out[0]).not.toContain("defaults:");
     });
@@ -2875,14 +2924,18 @@ describe("main --discard", () => {
 
 describe("main configuration defaults", () => {
     const dir = mkdtempSync(join(tmpdir(), "autonomous-defaults-"));
-    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    afterAll(() => {
+        rmSync(dir, { recursive: true, force: true });
+    });
 
-    function configFile(name: string, full: boolean): string {
+    function configFile(name: string, hasAllSections: boolean): string {
         const { sessions, workspace, naming, runner, ...required } = config();
         const path = join(dir, name);
         writeFileSync(
             path,
-            JSON.stringify(full ? { ...required, sessions, workspace, naming, runner } : required),
+            JSON.stringify(
+                hasAllSections ? { ...required, sessions, workspace, naming, runner } : required,
+            ),
         );
         return path;
     }
@@ -2904,9 +2957,9 @@ describe("main configuration defaults", () => {
 
     it("shows the defaulted keys in the text header and in the JSON", async () => {
         const env = { AUTONOMOUS_CONFIG: configFile("bare.json", false) };
-        const text = deps([fakeStep("advance")], { env });
+        const text = dependencies([fakeStep("advance")], { env });
         await main([], text.d);
-        expect((text.out[0] as string).split("\n\n")[0]).toBe(
+        expect(text.out[0]!.split("\n\n", 1)[0]).toBe(
             [
                 `autonomous run — started ${NOW.toISOString()}`,
                 "outcome: advance",
@@ -2914,28 +2967,30 @@ describe("main configuration defaults", () => {
             ].join("\n"),
         );
 
-        const json = deps([fakeStep("advance")], { env });
+        const json = dependencies([fakeStep("advance")], { env });
         await main(["--json"], json.d);
-        expect(JSON.parse(json.out[0] as string)).toMatchObject({
+        expect(JSON.parse(json.out[0]!)).toMatchObject({
             config: { defaulted: DEFAULTED },
         });
     });
 
     it("shows neither when the file sets every key", async () => {
         const env = { AUTONOMOUS_CONFIG: configFile("full.json", true) };
-        const text = deps([fakeStep("advance")], { env });
+        const text = dependencies([fakeStep("advance")], { env });
         await main([], text.d);
         expect(text.out[0]).not.toContain("defaults:");
 
-        const json = deps([fakeStep("advance")], { env });
+        const json = dependencies([fakeStep("advance")], { env });
         await main(["--json"], json.d);
-        expect(JSON.parse(json.out[0] as string)).not.toHaveProperty("config");
+        expect(JSON.parse(json.out[0]!)).not.toHaveProperty("config");
     });
 });
 
 describe("main --loop", () => {
     const dir = mkdtempSync(join(tmpdir(), "autonomous-loop-config-"));
-    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    afterAll(() => {
+        rmSync(dir, { recursive: true, force: true });
+    });
 
     function configFile(runner: Partial<AutonomousConfig["runner"]>): string {
         const base = config();
@@ -2976,7 +3031,7 @@ describe("main --loop", () => {
         const log: string[] = [];
         const stateDir = state();
         const loop = looped(2);
-        const { d, out, err } = deps(
+        const { d, out, err } = dependencies(
             [
                 named("reconcile", "advance", log, RECONCILED),
                 capacityStep,
@@ -3016,7 +3071,7 @@ describe("main --loop", () => {
         const loop = looped(2);
         const asking: Step = {
             id: "asking",
-            run: () =>
+            run: async () =>
                 Promise.resolve({
                     step: "asking",
                     tier: "code",
@@ -3039,7 +3094,7 @@ describe("main --loop", () => {
                 }),
             render: () => "[asking]",
         };
-        const { d, out } = deps([asking], {
+        const { d, out } = dependencies([asking], {
             ...loop.overrides,
             env: { AUTONOMOUS_STATE: stateDir },
         });
@@ -3083,9 +3138,9 @@ describe("main --loop", () => {
         const loop = looped(2);
         const env = {
             AUTONOMOUS_STATE: state(),
-            ...(runner === null ? {} : { AUTONOMOUS_CONFIG: configFile(runner) }),
+            ...(runner !== null && { AUTONOMOUS_CONFIG: configFile(runner) }),
         };
-        const { d } = deps([fakeStep("advance")], { ...loop.overrides, env });
+        const { d } = dependencies([fakeStep("advance")], { ...loop.overrides, env });
         expect(await main(["--loop", "--apply", ...flags], d)).toBe(0);
         expect(loop.waits).toEqual([minutes * 60_000, minutes * 60_000]);
     });
@@ -3094,7 +3149,7 @@ describe("main --loop", () => {
         const log: string[] = [];
         const { dir: stateDir, error } = heldLock();
         const loop = looped(2);
-        const { d } = deps([named("reconcile", "advance", log)], {
+        const { d } = dependencies([named("reconcile", "advance", log)], {
             ...loop.overrides,
             env: { AUTONOMOUS_STATE: stateDir },
         });
@@ -3110,12 +3165,12 @@ describe("main --loop", () => {
         const manual: string[] = [];
         const codes: number[] = [];
         const loop = looped(1, async () => {
-            const run = deps([named("reconcile", "advance", manual)], {
+            const run = dependencies([named("reconcile", "advance", manual)], {
                 env: { AUTONOMOUS_STATE: stateDir },
             });
             codes.push(await main(["--apply"], run.d));
         });
-        const { d } = deps([fakeStep("advance")], {
+        const { d } = dependencies([fakeStep("advance")], {
             ...loop.overrides,
             env: { AUTONOMOUS_STATE: stateDir },
         });
@@ -3129,7 +3184,7 @@ describe("main --loop", () => {
         const stateDir = state();
         const startedAt = "2026-11-14T08:00:00.000Z";
         writeFileSync(join(stateDir, "loop.lock"), JSON.stringify({ pid: process.pid, startedAt }));
-        const { d, out, err } = deps([named("reconcile", "advance", log)], {
+        const { d, out, err } = dependencies([named("reconcile", "advance", log)], {
             env: { AUTONOMOUS_STATE: stateDir },
         });
         expect(await main(["--loop", "--apply"], d)).toBe(3);
@@ -3144,10 +3199,10 @@ describe("main --loop", () => {
         const stateDir = state();
         const broken: Step = {
             id: "broken",
-            run: () => Promise.reject(new Error("boom")),
+            run: async () => Promise.reject(new Error("boom")),
             render: () => "",
         };
-        const { d, err } = deps([broken], { env: { AUTONOMOUS_STATE: stateDir } });
+        const { d, err } = dependencies([broken], { env: { AUTONOMOUS_STATE: stateDir } });
         expect(await main(["--loop", "--apply"], d)).toBe(1);
         expect(err).toEqual(["autonomous loop failed: boom"]);
         expect(read(stateDir, "loop.notices")).toBe(
@@ -3166,7 +3221,7 @@ describe("main --loop", () => {
     it("runs one dry iteration without --apply, prints its report and writes nothing", async () => {
         const log: string[] = [];
         const stateDir = state();
-        const { d, out, err } = deps(
+        const { d, out, err } = dependencies(
             [
                 named("reconcile", "advance", log, RECONCILED),
                 capacityStep,
@@ -3192,7 +3247,7 @@ describe("main --loop", () => {
 
     it("exits a dry iteration with the code of its outcome", async () => {
         const stateDir = state();
-        const { d } = deps([named("reconcile", "advance", [], RECONCILED), capacityStep], {
+        const { d } = dependencies([named("reconcile", "advance", [], RECONCILED), capacityStep], {
             env: {
                 AUTONOMOUS_STATE: stateDir,
                 AUTONOMOUS_CONFIG: configFile({ grills: 0, parallel: 0, merges: 0 }),
@@ -3207,11 +3262,11 @@ describe("main --notices", () => {
     // Polls without real time and counts them.
     function polled(stateDir: string) {
         const waits: number[] = [];
-        const wait = (ms: number) => {
+        const wait = async (ms: number) => {
             waits.push(ms);
             return Promise.resolve();
         };
-        return { waits, ...deps(undefined, { env: { AUTONOMOUS_STATE: stateDir }, wait }) };
+        return { waits, ...dependencies(undefined, { env: { AUTONOMOUS_STATE: stateDir }, wait }) };
     }
 
     it("prints the new notices of the live loop and the next count", async () => {
@@ -3229,7 +3284,7 @@ describe("main --notices", () => {
         const { d, out, waits } = polled(state());
         expect(await main(["--notices", "3"], d)).toBe(2);
         expect(out).toEqual(["loop stopped: not running"]);
-        expect(waits).toEqual([2_000, 2_000, 2_000, 2_000, 2_000]);
+        expect(waits).toEqual([2000, 2000, 2000, 2000, 2000]);
     });
 });
 
@@ -3238,7 +3293,7 @@ describe("main --stop-loop", () => {
         const stateDir = state();
         const config = join(state(), "config.json");
         writeFileSync(config, "{ not json");
-        const { d, out, err } = deps(undefined, {
+        const { d, out, err } = dependencies(undefined, {
             env: { AUTONOMOUS_STATE: stateDir, AUTONOMOUS_CONFIG: config },
         });
         expect(await main(["--stop-loop"], d)).toBe(2);
@@ -3251,7 +3306,9 @@ describe("main --stop-loop", () => {
 describe("main update check", () => {
     const QA = { id: "qa-stage", reason: "the QA stage needs its labels created first" };
     const dir = mkdtempSync(join(tmpdir(), "autonomous-update-config-"));
-    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    afterAll(() => {
+        rmSync(dir, { recursive: true, force: true });
+    });
     const OFF_CONFIG = join(dir, "off.json");
     const ON_CONFIG = join(dir, "on.json");
     const base = config();
@@ -3266,7 +3323,7 @@ describe("main update check", () => {
 
     // A plugin cache holding the running 2.7.0, and a fake `claude` answering from it.
     async function cached(
-        answers: (home: string) => Promise<Record<string, ExecResult | ExecResult[]>> = () =>
+        answers: (home: string) => Promise<Record<string, ExecResult | ExecResult[]>> = async () =>
             Promise.resolve({}),
     ) {
         const home = state();
@@ -3279,9 +3336,9 @@ describe("main update check", () => {
         claude: { exec: Exec },
         copy: string,
         steps: readonly Step[] | undefined,
-        overrides: Partial<MainDeps> = {},
+        overrides: Partial<MainDependencies> = {},
     ) {
-        return deps(steps, { claude: claude.exec, copyDir: copy, ...overrides });
+        return dependencies(steps, { claude: claude.exec, copyDir: copy, ...overrides });
     }
 
     const sections = (text: string | undefined) => (text ?? "").split("\n\n");
@@ -3345,13 +3402,15 @@ describe("main update check", () => {
         });
 
         it("runs none in the loop's iterations: the loop runs its own between them", async () => {
-            const { copy, claude } = await cached((home) => applyAnswers(home, "2.7.0", "2.7.0"));
+            const { copy, claude } = await cached(async (home) =>
+                applyAnswers(home, "2.7.0", "2.7.0"),
+            );
             const stateDir = state();
             const controller = new AbortController();
             let waits = 0;
             const { d } = checking(claude, copy, [fakeStep("advance")], {
                 env: { AUTONOMOUS_STATE: stateDir },
-                wait: () => {
+                wait: async () => {
                     waits += 1;
                     if (waits >= 2) {
                         controller.abort("received SIGTERM");
@@ -3379,13 +3438,15 @@ describe("main update check", () => {
 
     describe("in the run report", () => {
         it("carries a current version as update and shows no line", async () => {
-            const { copy, claude } = await cached((home) => applyAnswers(home, "2.7.0", "2.7.0"));
+            const { copy, claude } = await cached(async (home) =>
+                applyAnswers(home, "2.7.0", "2.7.0"),
+            );
             const json = checking(claude, copy, [fakeStep("advance")]);
             await main(["--apply", "--json"], json.d);
             const text = checking(claude, copy, [fakeStep("advance")]);
             await main(["--apply"], text.d);
 
-            expect(JSON.parse(json.out[0] as string)).toMatchObject({
+            expect(JSON.parse(json.out[0]!)).toMatchObject({
                 update: { outcome: "current", running: "2.7.0", installed: "2.7.0", holds: [] },
             });
             expect(sections(text.out[0])).toEqual([
@@ -3419,7 +3480,7 @@ describe("main update check", () => {
             const text = checking(claude, copy, [named("reconcile", "advance", log)]);
             expect(await main(["--apply"], text.d)).toBe(0);
 
-            const report = JSON.parse(json.out[0] as string) as Record<string, unknown>;
+            const report = JSON.parse(json.out[0]!) as Record<string, unknown>;
             expect(report.update).toEqual({
                 outcome: "held",
                 running: "2.7.0",
@@ -3443,7 +3504,7 @@ describe("main update check", () => {
             const text = checking(claude, copy, [fakeStep("advance")], { env });
             await main(["--apply"], text.d);
 
-            expect(JSON.parse(json.out[0] as string)).toMatchObject({ update: null });
+            expect(JSON.parse(json.out[0]!)).toMatchObject({ update: null });
             expect(text.out[0]).not.toContain("update check");
             expect(claude.calls).toEqual([]);
         });
@@ -3514,7 +3575,7 @@ describe("main update check", () => {
             const waits: number[] = [];
             const { d, out } = checking(claude, copy, undefined, {
                 env: { AUTONOMOUS_STATE: stateDir },
-                wait: (ms) => {
+                wait: async (ms) => {
                     waits.push(ms);
                     return Promise.resolve();
                 },
@@ -3540,7 +3601,7 @@ describe("main update check", () => {
             expect(await main(["--update-check", "--apply", "--json"], d)).toBe(0);
 
             expect(out).toHaveLength(1);
-            expect(JSON.parse(out[0] as string)).toMatchObject({
+            expect(JSON.parse(out[0]!)).toMatchObject({
                 schema: "autonomous.update.v1",
                 outcome: "installed",
                 running: { version: "2.7.0", directory: copy },
@@ -3562,7 +3623,7 @@ describe("main update check", () => {
                 await main(["--update-check", "--apply", "--accept-hold", QA.id, "--json"], d),
             ).toBe(0);
 
-            expect(JSON.parse(out[0] as string)).toMatchObject({ outcome: "installed", holds: [] });
+            expect(JSON.parse(out[0]!)).toMatchObject({ outcome: "installed", holds: [] });
             expect(JSON.parse(readFileSync(join(stateDir, ACCEPTED_FILE), "utf8"))).toEqual({
                 accepted: [QA.id],
             });
@@ -3603,7 +3664,7 @@ describe("main update check", () => {
             const controller = new AbortController();
             const { d } = checking(claude, copy, [fakeStep("advance")], {
                 env: { AUTONOMOUS_STATE: stateDir },
-                wait: () => {
+                wait: async () => {
                     controller.abort("received SIGTERM");
                     return Promise.resolve();
                 },
@@ -3621,7 +3682,9 @@ describe("main update check", () => {
 
 describe("main --state-mapping", () => {
     const dir = mkdtempSync(join(tmpdir(), "autonomous-state-mapping-"));
-    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    afterAll(() => {
+        rmSync(dir, { recursive: true, force: true });
+    });
 
     const DOT_STATES: TrackerState[] = [
         { name: "Backlog", finished: false, phase: null },
@@ -3663,7 +3726,7 @@ describe("main --state-mapping", () => {
         const content = {
             schema: CONFIG_SCHEMA,
             sources: {
-                linear: { enabled: true, ...(extra.states ? { states: extra.states } : {}) },
+                linear: { enabled: true, ...(extra.states && { states: extra.states }) },
                 beads: { enabled: false, directory: "~/repo" },
                 github: { enabled: false, repos: [] },
             },
@@ -3675,19 +3738,19 @@ describe("main --state-mapping", () => {
                 batch: 20,
             },
             selection: { model: "sonnet", effort: "high" },
-            ...(extra.runner ? { runner: extra.runner } : {}),
+            ...(extra.runner && { runner: extra.runner }),
         };
         writeFileSync(path, `${JSON.stringify(content, null, 4)}\n`);
         return path;
     }
 
-    function mappingDeps(
+    function mappingDependencies(
         path: string,
         states: Record<string, TrackerState[]>,
-        readStates: Tracker["readStates"] = (scope) =>
+        readStates: Tracker["readStates"] = async (scope) =>
             Promise.resolve({ ok: true, value: states[scope] ?? [] }),
     ) {
-        const unused = () => Promise.reject(new Error("unused"));
+        const unused = async () => Promise.reject(new Error("unused"));
         const linear: Tracker = {
             source: "linear",
             labelScopes: ["workspace"],
@@ -3703,7 +3766,7 @@ describe("main --state-mapping", () => {
             ...inertStateMethods,
             readStates,
         };
-        return deps([], {
+        return dependencies([], {
             env: { AUTONOMOUS_CONFIG: path, HOME: dir },
             trackers: (): Trackers => ({ beads: linear, github: linear, linear }),
         });
@@ -3717,7 +3780,7 @@ describe("main --state-mapping", () => {
 
     it("Answer saved", async () => {
         const path = configFile();
-        const { d, out } = mappingDeps(path, { DOT: DOT_STATES });
+        const { d, out } = mappingDependencies(path, { DOT: DOT_STATES });
         expect(await main(["--apply", "--state-mapping", `${DOT_ID}=proposed`], d)).toBe(0);
         expect(saved(path).sources.linear.states).toEqual({ DOT: DOT_PROPOSAL });
         expect(out).toEqual([
@@ -3737,7 +3800,7 @@ describe("main --state-mapping", () => {
             { name: "closed", finished: true, phase: null },
         ];
         const path = configFile();
-        const { d } = mappingDeps(path, { beads: states });
+        const { d } = mappingDependencies(path, { beads: states });
         const id = mappingId("beads", "beads", stateDigest(states));
         expect(await main(["--apply", "--state-mapping", `${id}=proposed`], d)).toBe(0);
         const { sources } = JSON.parse(readFileSync(path, "utf8")) as {
@@ -3758,7 +3821,7 @@ describe("main --state-mapping", () => {
 
     it("saves an edit of the proposal typed through Other", async () => {
         const path = configFile();
-        const { d } = mappingDeps(path, { DOT: DOT_STATES });
+        const { d } = mappingDependencies(path, { DOT: DOT_STATES });
         const argv = ["--apply", "--state-mapping", `${DOT_ID}=qa=none verify=in progress`];
         expect(await main(argv, d)).toBe(0);
         const { qa: _qa, ...rest } = DOT_PROPOSAL;
@@ -3770,11 +3833,11 @@ describe("main --state-mapping", () => {
     it("Customize leads to questions", async () => {
         const path = configFile();
         const before = readFileSync(path, "utf8");
-        const { d, out } = mappingDeps(path, { DOT: DOT_STATES });
+        const { d, out } = mappingDependencies(path, { DOT: DOT_STATES });
         const argv = ["--apply", "--json", "--state-mapping", `${DOT_ID}=customize`];
         expect(await main(argv, d)).toBe(0);
         expect(readFileSync(path, "utf8")).toBe(before);
-        const report = JSON.parse(out[0] as string) as {
+        const report = JSON.parse(out[0]!) as {
             outcome: string;
             answers: object[];
             mappingQuestions: { id: string; options: { value: string | null }[] }[];
@@ -3802,9 +3865,9 @@ describe("main --state-mapping", () => {
 
     it("prints the stage questions as the last line without --json", async () => {
         const path = configFile();
-        const { d, out } = mappingDeps(path, { DOT: DOT_STATES });
+        const { d, out } = mappingDependencies(path, { DOT: DOT_STATES });
         expect(await main(["--apply", "--state-mapping", `${DOT_ID}=customize`], d)).toBe(0);
-        const lines = (out[0] as string).split("\n");
+        const lines = out[0]!.split("\n");
         expect(lines[3]).toBe("  asked     Linear team DOT: customize: 9 stage questions follow");
         expect(lines[4]).toMatch(/^mapping questions: \[/);
         const questions = JSON.parse((lines[4] ?? "").slice("mapping questions: ".length)) as {
@@ -3815,7 +3878,7 @@ describe("main --state-mapping", () => {
 
     it("Stage answers saved", async () => {
         const path = configFile();
-        const { d, out } = mappingDeps(path, { DOT: DOT_STATES });
+        const { d, out } = mappingDependencies(path, { DOT: DOT_STATES });
         const answers = [
             ["grill-me", "Backlog"],
             ["proposal", "Todo"],
@@ -3829,7 +3892,7 @@ describe("main --state-mapping", () => {
         const { verify: _verify, ...rest } = DOT_PROPOSAL;
         const mapping = { ...rest, "grill-me": "Backlog" };
         expect(saved(path).sources.linear.states).toEqual({ DOT: mapping });
-        expect(JSON.parse(out[0] as string)).toMatchObject({
+        expect(JSON.parse(out[0]!)).toMatchObject({
             outcome: "advance",
             answers: [
                 {
@@ -3847,7 +3910,7 @@ describe("main --state-mapping", () => {
         const path = configFile();
         const before = readFileSync(path, "utf8");
         const gained = [...DOT_STATES, { name: "Testing", finished: false, phase: null }];
-        const { d, out } = mappingDeps(path, { DOT: gained });
+        const { d, out } = mappingDependencies(path, { DOT: gained });
         const argv = ["--apply", "--state-mapping", `${DOT_ID}:implement=3`];
         expect(await main(argv, d)).toBe(3);
         expect(readFileSync(path, "utf8")).toBe(before);
@@ -3860,7 +3923,7 @@ describe("main --state-mapping", () => {
         const moved = DOT_STATES.map((state) =>
             state.name === "In Review" ? { ...state, phase: null } : state,
         );
-        const { d, out } = mappingDeps(path, { DOT: moved });
+        const { d, out } = mappingDependencies(path, { DOT: moved });
         expect(await main(["--apply", "--state-mapping", `${DOT_ID}=proposed`], d)).toBe(3);
         expect(readFileSync(path, "utf8")).toBe(before);
         expect(out[0]).toContain("rejected  Linear team DOT: stale");
@@ -3868,7 +3931,7 @@ describe("main --state-mapping", () => {
 
     it("applies a scope's own answer and rejects its stage answers given beside it", async () => {
         const path = configFile();
-        const { d, out } = mappingDeps(path, { DOT: DOT_STATES });
+        const { d, out } = mappingDependencies(path, { DOT: DOT_STATES });
         const argv = [
             "--apply",
             "--json",
@@ -3879,7 +3942,7 @@ describe("main --state-mapping", () => {
         ];
         expect(await main(argv, d)).toBe(3);
         expect(saved(path).sources.linear.states).toEqual({ DOT: DOT_PROPOSAL });
-        expect(JSON.parse(out[0] as string)).toMatchObject({
+        expect(JSON.parse(out[0]!)).toMatchObject({
             outcome: "not-evaluable",
             answers: [
                 {
@@ -3894,11 +3957,11 @@ describe("main --state-mapping", () => {
 
     it("asks no stage question of a scope that offers no state", async () => {
         const path = configFile();
-        const { d, out } = mappingDeps(path, { DOT: [] });
+        const { d, out } = mappingDependencies(path, { DOT: [] });
         const id = mappingId("linear", "DOT", stateDigest([]));
         const argv = ["--apply", "--json", "--state-mapping", `${id}=customize`];
         expect(await main(argv, d)).toBe(3);
-        const report = JSON.parse(out[0] as string) as { mappingQuestions?: object[] };
+        const report = JSON.parse(out[0]!) as { mappingQuestions?: object[] };
         expect(report.mappingQuestions).toBeUndefined();
         expect(out[0]).toContain("Linear team DOT offers no state to ask about");
     });
@@ -3906,7 +3969,7 @@ describe("main --state-mapping", () => {
     it("rejects a scope's stage answers whole when one is wrong", async () => {
         const path = configFile();
         const before = readFileSync(path, "utf8");
-        const { d, out } = mappingDeps(path, { DOT: DOT_STATES });
+        const { d, out } = mappingDependencies(path, { DOT: DOT_STATES });
         const argv = [
             "--apply",
             "--state-mapping",
@@ -3925,7 +3988,7 @@ describe("main --state-mapping", () => {
         const path = configFile();
         const before = readFileSync(path, "utf8");
         const gained = [...DOT_STATES, { name: "Testing", finished: false, phase: null }];
-        const { d, out } = mappingDeps(path, { DOT: gained });
+        const { d, out } = mappingDependencies(path, { DOT: gained });
         expect(await main(["--apply", "--state-mapping", `${DOT_ID}=proposed`], d)).toBe(3);
         expect(readFileSync(path, "utf8")).toBe(before);
         expect(out[0]).toContain("rejected  Linear team DOT: stale");
@@ -3933,7 +3996,7 @@ describe("main --state-mapping", () => {
 
     it("Without apply", async () => {
         const path = configFile();
-        const { d, err } = mappingDeps(path, { DOT: DOT_STATES });
+        const { d, err } = mappingDependencies(path, { DOT: DOT_STATES });
         expect(await main(["--state-mapping", `${DOT_ID}=proposed`], d)).toBe(1);
         expect(err[0]).toContain("--state-mapping requires --apply");
         expect(err[0]).toContain("Usage:");
@@ -3942,7 +4005,7 @@ describe("main --state-mapping", () => {
     it("Unknown number", async () => {
         const path = configFile();
         const before = readFileSync(path, "utf8");
-        const { d } = mappingDeps(path, { DOT: DOT_STATES });
+        const { d } = mappingDependencies(path, { DOT: DOT_STATES });
         expect(await main(["--apply", "--state-mapping", `${DOT_ID}=implement=9`], d)).toBe(3);
         expect(readFileSync(path, "utf8")).toBe(before);
     });
@@ -3953,7 +4016,7 @@ describe("main --state-mapping", () => {
             runner: { parallel: 3 },
             states: { DOT: dot },
         });
-        const { d } = mappingDeps(path, { MON: MON_STATES });
+        const { d } = mappingDependencies(path, { MON: MON_STATES });
         expect(await main(["--apply", "--state-mapping", `${MON_ID}=proposed`], d)).toBe(0);
         const after = saved(path);
         expect(after.runner).toEqual({ parallel: 3 });
@@ -3974,7 +4037,7 @@ describe("main --state-mapping", () => {
     it("fails an answer whose scope's states cannot be read", async () => {
         const path = configFile();
         const before = readFileSync(path, "utf8");
-        const { d, out } = mappingDeps(path, {}, () =>
+        const { d, out } = mappingDependencies(path, {}, async () =>
             Promise.resolve({ ok: false, error: "linear: network down" }),
         );
         expect(await main(["--apply", "--state-mapping", `${DOT_ID}=proposed`], d)).toBe(3);
@@ -3985,7 +4048,7 @@ describe("main --state-mapping", () => {
     it("fails a save once a parallel edit leaves the file invalid", async () => {
         const path = configFile();
         const edited = readFileSync(path, "utf8").replace('"threshold": 0.95', '"threshold": 7');
-        const { d, out } = mappingDeps(path, {}, () => {
+        const { d, out } = mappingDependencies(path, {}, async () => {
             writeFileSync(path, edited);
             return Promise.resolve({ ok: true, value: DOT_STATES });
         });
@@ -3996,14 +4059,14 @@ describe("main --state-mapping", () => {
 
     it("saves the Leave unchanged value as a mapping of no stage", async () => {
         const path = configFile();
-        const { d } = mappingDeps(path, { DOT: DOT_STATES });
+        const { d } = mappingDependencies(path, { DOT: DOT_STATES });
         expect(await main(["--apply", "--state-mapping", `${DOT_ID}=none`], d)).toBe(0);
         expect(saved(path).sources.linear.states).toEqual({ DOT: {} });
     });
 
     it("saves every answer it can and exits 3 when one is rejected", async () => {
         const path = configFile();
-        const { d, out } = mappingDeps(path, { DOT: DOT_STATES, MON: MON_STATES });
+        const { d, out } = mappingDependencies(path, { DOT: DOT_STATES, MON: MON_STATES });
         const argv = [
             "--apply",
             "--json",
@@ -4014,7 +4077,7 @@ describe("main --state-mapping", () => {
         ];
         expect(await main(argv, d)).toBe(3);
         expect(saved(path).sources.linear.states).toEqual({ DOT: DOT_PROPOSAL });
-        expect(JSON.parse(out[0] as string)).toEqual({
+        expect(JSON.parse(out[0]!)).toEqual({
             schema: "autonomous.state-mapping.v1",
             startedAt: NOW.toISOString(),
             outcome: "not-evaluable",
@@ -4040,7 +4103,7 @@ describe("main --state-mapping", () => {
 
     it("rejects an id that names no mapping scope", async () => {
         const path = configFile();
-        const { d, out } = mappingDeps(path, { DOT: DOT_STATES });
+        const { d, out } = mappingDependencies(path, { DOT: DOT_STATES });
         const argv = ["--apply", "--state-mapping", "label-triage:linear:DOT-1:scope=work"];
         expect(await main(argv, d)).toBe(3);
         expect(out[0]).toContain(
@@ -4049,10 +4112,10 @@ describe("main --state-mapping", () => {
     });
 
     it("prints the configuration error as one JSON document with --json", async () => {
-        const { d, out } = mappingDeps(join(dir, "absent.json"), {});
+        const { d, out } = mappingDependencies(join(dir, "absent.json"), {});
         const argv = ["--apply", "--json", "--state-mapping", `${DOT_ID}=implement=3`];
         expect(await main(argv, d)).toBe(3);
-        expect(JSON.parse(out[0] as string)).toMatchObject({
+        expect(JSON.parse(out[0]!)).toMatchObject({
             schema: "autonomous.state-mapping.v1",
             outcome: "not-evaluable",
             answers: [],
@@ -4063,9 +4126,11 @@ describe("main --state-mapping", () => {
 
 describe("main --apply --triage-push", () => {
     const dir = mkdtempSync(join(tmpdir(), "autonomous-triage-push-"));
-    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    afterAll(() => {
+        rmSync(dir, { recursive: true, force: true });
+    });
 
-    function configAt(name: string, beadsEnabled: boolean): string {
+    function configAt(name: string, isBeadsEnabled: boolean): string {
         const path = join(dir, name);
         writeFileSync(
             path,
@@ -4073,7 +4138,7 @@ describe("main --apply --triage-push", () => {
                 schema: CONFIG_SCHEMA,
                 sources: {
                     linear: { enabled: false },
-                    beads: { enabled: beadsEnabled, directory: "/repo/.beads" },
+                    beads: { enabled: isBeadsEnabled, directory: "/repo/.beads" },
                     github: { enabled: false, repos: [] },
                 },
                 judgement: {
@@ -4091,7 +4156,7 @@ describe("main --apply --triage-push", () => {
     const CONFIG = configAt("config.json", true);
 
     // The calls the fake sync saw, and the Beads directories it was built for.
-    function pushDeps(
+    function pushDependencies(
         answers: { remotes?: boolean; pushes?: PushResult[]; recorded?: boolean },
         config = CONFIG,
     ) {
@@ -4105,15 +4170,15 @@ describe("main --apply --triage-push", () => {
         const beadsSync: BeadsSyncFactory = (beads) => {
             built.push(beads.directory);
             return {
-                remotes: () => {
+                remotes: async () => {
                     calls.push("remotes");
                     return Promise.resolve({ ok: true, value: answers.remotes ?? true });
                 },
-                pull: () => {
+                pull: async () => {
                     calls.push("pull");
                     return Promise.resolve({ ok: true });
                 },
-                push: () => {
+                push: async () => {
                     calls.push("push");
                     return Promise.resolve(pushes.shift() ?? { ok: true });
                 },
@@ -4122,16 +4187,16 @@ describe("main --apply --triage-push", () => {
         const counts = { steps: 0, quota: 0, trackers: 0 };
         const step: Step = {
             id: "counted",
-            run: () => {
+            run: async () => {
                 counts.steps++;
                 return Promise.reject(new Error("a step ran"));
             },
             render: () => "",
         };
-        const result = deps([step], {
+        const result = dependencies([step], {
             env: { AUTONOMOUS_CONFIG: config, AUTONOMOUS_STATE: dirOfState },
             quota: {
-                read: () => {
+                read: async () => {
                     counts.quota++;
                     return Promise.resolve({ ok: false, error: "unused" });
                 },
@@ -4146,7 +4211,7 @@ describe("main --apply --triage-push", () => {
     }
 
     it("pushed: prints the text report, clears the record, runs no step, no quota and no tracker", async () => {
-        const { d, out, calls, built, counts, stateDir } = pushDeps({});
+        const { d, out, calls, built, counts, stateDir } = pushDependencies({});
         expect(await main(["--apply", "--triage-push"], d)).toBe(0);
         expect(out[0]).toBe(
             [`triage push — started ${NOW.toISOString()}`, "outcome: pushed", "retried: no"].join(
@@ -4161,9 +4226,9 @@ describe("main --apply --triage-push", () => {
     });
 
     it("nothing to push: prints one autonomous.triage-push.v1 document with --json and makes no bd call", async () => {
-        const { d, out, calls, built } = pushDeps({ recorded: false });
+        const { d, out, calls, built } = pushDependencies({ recorded: false });
         expect(await main(["--apply", "--triage-push", "--json"], d)).toBe(0);
-        expect(JSON.parse(out[0] as string)).toEqual({
+        expect(JSON.parse(out[0]!)).toEqual({
             schema: "autonomous.triage-push.v1",
             startedAt: NOW.toISOString(),
             outcome: "nothing to push",
@@ -4174,18 +4239,18 @@ describe("main --apply --triage-push", () => {
     });
 
     it("no remote: exits 0 without a push", async () => {
-        const { d, out, calls } = pushDeps({ remotes: false });
+        const { d, out, calls } = pushDependencies({ remotes: false });
         expect(await main(["--apply", "--triage-push"], d)).toBe(0);
         expect(out[0]).toContain("outcome: no remote");
         expect(calls).toEqual(["remotes"]);
     });
 
     it("failed: exits 3 with the warning in the report", async () => {
-        const { d, out } = pushDeps({
+        const { d, out } = pushDependencies({
             pushes: [{ ok: false, behind: false, error: "bd dolt push: unreachable" }],
         });
         expect(await main(["--apply", "--triage-push", "--json"], d)).toBe(3);
-        const report = JSON.parse(out[0] as string) as { warning: string };
+        const report = JSON.parse(out[0]!) as { warning: string };
         expect(report).toMatchObject({
             outcome: "failed",
             retried: false,
@@ -4195,7 +4260,10 @@ describe("main --apply --triage-push", () => {
     });
 
     it("Beads not enabled: treated as no remote, with the record cleared", async () => {
-        const { d, out, calls, built, stateDir } = pushDeps({}, configAt("beads-off.json", false));
+        const { d, out, calls, built, stateDir } = pushDependencies(
+            {},
+            configAt("beads-off.json", false),
+        );
         expect(await main(["--apply", "--triage-push"], d)).toBe(0);
         expect(out[0]).toContain("outcome: no remote");
         expect(calls).toEqual([]);
@@ -4204,14 +4272,14 @@ describe("main --apply --triage-push", () => {
     });
 
     it("a configuration that cannot be loaded: failed, exit 3, record cleared", async () => {
-        const { d, out, stateDir } = pushDeps({}, join(dir, "absent.json"));
+        const { d, out, stateDir } = pushDependencies({}, join(dir, "absent.json"));
         expect(await main(["--apply", "--triage-push", "--json"], d)).toBe(3);
-        expect(JSON.parse(out[0] as string)).toMatchObject({ outcome: "failed" });
+        expect(JSON.parse(out[0]!)).toMatchObject({ outcome: "failed" });
         expect(existsSync(join(stateDir, "triage-unpushed.json"))).toBe(false);
     });
 
     it("without --apply: prints the usage and exits 1, touching nothing", async () => {
-        const { d, err, calls, stateDir } = pushDeps({});
+        const { d, err, calls, stateDir } = pushDependencies({});
         expect(await main(["--triage-push"], d)).toBe(1);
         expect(err[0]).toContain("--triage-push requires --apply");
         expect(calls).toEqual([]);
@@ -4243,30 +4311,32 @@ describe("main passes the Beads sync to the triage phase", () => {
             selection: { model: "sonnet", effort: "high" },
         }),
     );
-    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+    afterAll(() => {
+        rmSync(dir, { recursive: true, force: true });
+    });
 
-    function syncDeps(pull: PullResult, steps?: Step[]) {
+    function syncDependencies(pull: PullResult, steps?: Step[]) {
         const calls: string[] = [];
         const built: string[] = [];
         const beadsSync: BeadsSyncFactory = (beads) => {
             built.push(beads.directory);
             return {
-                remotes: () => {
+                remotes: async () => {
                     calls.push("remotes");
                     return Promise.resolve({ ok: true, value: true });
                 },
-                pull: () => {
+                pull: async () => {
                     calls.push("pull");
                     return Promise.resolve(pull);
                 },
-                push: () => {
+                push: async () => {
                     calls.push("push");
                     return Promise.resolve({ ok: true });
                 },
             };
         };
         const trackerCalls: string[] = [];
-        const result = deps(steps, {
+        const result = dependencies(steps, {
             env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: dir },
             trackers: () =>
                 trackers(trackerCalls, {
@@ -4279,7 +4349,7 @@ describe("main passes the Beads sync to the triage phase", () => {
     }
 
     it("--triage-questions pulls through the sync built for the Beads directory", async () => {
-        const { d, out, calls, built } = syncDeps({ ok: true });
+        const { d, out, calls, built } = syncDependencies({ ok: true });
         expect(await main(["--triage-questions", "--json"], d)).toBe(0);
         expect(built).toEqual(["/repo/.beads"]);
         expect(calls).toEqual(["remotes", "pull"]);
@@ -4289,7 +4359,7 @@ describe("main passes the Beads sync to the triage phase", () => {
     });
 
     it("--triage-questions names beads in `skipped` when the pull fails, and still exits 0", async () => {
-        const { d, out, trackerCalls } = syncDeps({
+        const { d, out, trackerCalls } = syncDependencies({
             ok: false,
             kind: "pull",
             error: "bd dolt pull: exit 1",
@@ -4306,7 +4376,7 @@ describe("main passes the Beads sync to the triage phase", () => {
     // The agent's Bash preview shows only a command's first lines, and the JSON document fills
     // them, so a skipped source goes to stderr, ahead of the document.
     it("--triage-questions writes each skipped source to stderr before the report", async () => {
-        const { d } = syncDeps({ ok: false, kind: "pull", error: "bd dolt pull:\nexit 1" });
+        const { d } = syncDependencies({ ok: false, kind: "pull", error: "bd dolt pull:\nexit 1" });
         const order: string[] = [];
         d.stdout = (text) => order.push(`stdout: ${text.slice(0, 1)}`);
         d.stderr = (text) => order.push(`stderr: ${text}`);
@@ -4318,7 +4388,7 @@ describe("main passes the Beads sync to the triage phase", () => {
     });
 
     it("--triage-questions writes nothing to stderr when no source is skipped", async () => {
-        const { d, out, err } = syncDeps({ ok: true });
+        const { d, out, err } = syncDependencies({ ok: true });
         expect(await main(["--triage-questions", "--json"], d)).toBe(0);
         expect(err).toEqual([]);
         expect(out).toHaveLength(1);
@@ -4328,7 +4398,7 @@ describe("main passes the Beads sync to the triage phase", () => {
     function probe(seen: (string | undefined)[]): Step {
         return {
             id: "probe",
-            run: (ctx) => {
+            run: async (ctx) => {
                 seen.push(
                     ctx.io.beadsSync?.({ enabled: true, directory: "/probe" }) === undefined
                         ? undefined
@@ -4348,7 +4418,7 @@ describe("main passes the Beads sync to the triage phase", () => {
 
     it("a run's steps get the sync through the context", async () => {
         const seen: (string | undefined)[] = [];
-        const { d, built, calls } = syncDeps({ ok: true }, [probe(seen)]);
+        const { d, built, calls } = syncDependencies({ ok: true }, [probe(seen)]);
         expect(await main(["--apply"], d)).toBe(0);
         expect(seen).toEqual(["sync"]);
         expect(built).toEqual(["/probe"]);

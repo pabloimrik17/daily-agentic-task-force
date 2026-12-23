@@ -16,34 +16,34 @@ import {
     afkReviewSection,
     afkTransition,
     BLOCKED_TITLE,
-    type Blocked,
     blockedPublishStep,
     blockedSection,
-    type Closing,
     closingSection,
     CONFIRMED_FOLLOW_UPS,
-    FOLLOW_UP_PLACEMENT,
     constraintsSection,
     contextSection,
     contextValue,
+    FOLLOW_UP_PLACEMENT,
     hitlReviewSection,
     HUMAN_FOLLOWS,
-    type Move,
     ON_FAILURE,
     openspecPrompt,
     orchestrationSection,
-    type Paths,
-    PROPOSED_FOLLOW_UPS,
     promptAutonomy,
     promptPaths,
-    REVIEW_SUBJECT,
-    REVIEW_TITLE,
+    PROPOSED_FOLLOW_UPS,
     requiredPullRequest,
     resumeReview,
+    REVIEW_SUBJECT,
+    REVIEW_TITLE,
     reviewBlockedWhen,
-    type Section,
     summarySection,
     UNCLAIMED,
+    type Blocked,
+    type Closing,
+    type Move,
+    type Paths,
+    type Section,
 } from "../openspec-stage.ts";
 import { QA_SKILL_KEY } from "../qa/prompt.ts";
 import {
@@ -61,7 +61,7 @@ import {
 import type { StagePromptInput } from "../stage.ts";
 import { wrapUpReportLines } from "./report.ts";
 import type { QaTested } from "./qa-tested.ts";
-import { type WrapUpContext, wrapUpOf } from "./read.ts";
+import { wrapUpOf, type WrapUpContext } from "./read.ts";
 
 const STAGE = "wrap-up";
 
@@ -84,12 +84,12 @@ interface Work {
 }
 
 // Nothing is left to archive when the change is archived or has an unchecked task.
-const nothingToArchive = ({ archived, unchecked }: BranchChange) =>
+const hasNothingToArchive = ({ archived, unchecked }: BranchChange) =>
     archived || unchecked.length > 0;
 
 function shapeOf({ report, change, rounds }: WrapUpContext): Shape {
     if (report.quiet) {
-        return nothingToArchive(change) ? "quiet" : "archive";
+        return hasNothingToArchive(change) ? "quiet" : "archive";
     }
     if (!report.openBesidesRequests) {
         return "requests";

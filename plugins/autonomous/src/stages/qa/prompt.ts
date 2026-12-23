@@ -8,25 +8,23 @@ import type { AutonomyLabel } from "../../label-contract/contract.ts";
 import { QA_EVIDENCE_DIR, QA_FILE, QA_RECEIPT_FILE } from "../../qa-comment/receipt.ts";
 import {
     ADVERSARIAL_REVIEW_KEY,
-    type RecordParts,
     recordJson,
-    type ReviewWork,
     reviewWork,
+    type RecordParts,
+    type ReviewWork,
 } from "../code-review/prompt.ts";
-import { type ThreadGroups, threadLines } from "../code-review/threads.ts";
+import { threadLines, type ThreadGroups } from "../code-review/threads.ts";
 import {
     ACCEPTED_FIXES,
     afkReviewSection,
     afkTransition,
     ARTIFACTS,
-    AS_IT_IS,
     artifactsStep,
+    AS_IT_IS,
     BLOCKED_TITLE,
-    type Blocked,
     blockedPublishStep,
     blockedSection,
     checksStep,
-    type Closing,
     closingSection,
     CONFIRMED_FOLLOW_UPS,
     confirmStep,
@@ -36,27 +34,29 @@ import {
     DOUBTS,
     doubtsStep,
     fixCommitsSection,
-    HUMAN_FOLLOWS,
     hitlReviewSection,
     hitlTransition,
-    type Move,
+    HUMAN_FOLLOWS,
     NO_FOLLOW_UPS,
     ON_FAILURE,
     openspecPrompt,
     orchestrationSection,
-    type Paths,
-    PROPOSED_FOLLOW_UPS,
     promptAutonomy,
     promptPaths,
-    REVIEW_TITLE,
+    PROPOSED_FOLLOW_UPS,
     resumeReview,
+    REVIEW_TITLE,
     reviewBlockedWhen,
-    type Section,
     summarySection,
     UNCLAIMED,
+    type Blocked,
+    type Closing,
+    type Move,
+    type Paths,
+    type Section,
 } from "../openspec-stage.ts";
 import type { StagePromptInput } from "../stage.ts";
-import { type QaPullRequest, qaPullRequestOf } from "./read.ts";
+import { qaPullRequestOf, type QaPullRequest } from "./read.ts";
 
 export const QA_SKILL_KEY = "qaSkill";
 

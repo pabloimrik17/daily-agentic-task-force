@@ -26,7 +26,9 @@ export interface Io {
 }
 
 /** A step throws this for bad arguments; the CLI prints it with the usage and exits 1. */
-export class UsageError extends Error {}
+export class UsageError extends Error {
+    override name = "UsageError";
+}
 
 /** A module's steps by name; `stdin` marks the ones that read standard input. */
 export type StepTable = Record<string, { step: Step; stdin?: boolean }>;

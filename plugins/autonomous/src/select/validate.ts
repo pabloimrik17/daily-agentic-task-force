@@ -19,9 +19,9 @@ export function validateSelection(
     if (explanation === "") {
         return { ok: false, error: "selection explanation must be non-empty" };
     }
-    const outsideScope = chosen.scope !== machineScope;
-    const exception = outsideScope ? (answer.exception?.trim() ?? "") : null;
-    if (outsideScope && exception === "") {
+    const isOutsideScope = chosen.scope !== machineScope;
+    const exception = isOutsideScope ? (answer.exception?.trim() ?? "") : null;
+    if (isOutsideScope && exception === "") {
         return {
             ok: false,
             error: `selection ${answer.source}:${answer.id} is outside machine scope ${machineScope} and needs a non-empty exception`,

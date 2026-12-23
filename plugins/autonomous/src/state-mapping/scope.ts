@@ -65,10 +65,9 @@ export function savedMapping(
     source: MappedSource,
     scope: string,
 ): StageMapping | null {
-    if (source === "beads") {
-        return config.sources.beads.states ?? null;
-    }
-    return config.sources.linear.states?.[scope] ?? null;
+    return source === "beads"
+        ? (config.sources.beads.states ?? null)
+        : (config.sources.linear.states?.[scope] ?? null);
 }
 
 export function describeMapping(mapping: StageMapping): string {

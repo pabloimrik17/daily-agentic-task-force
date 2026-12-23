@@ -7,7 +7,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import type { AutonomousConfig } from "../config.ts";
 import type { HostContract } from "../hosts/contract.ts";
 import { config } from "../label-triage/test-fixtures.ts";
-import { main, type MainDeps } from "../run.ts";
+import { main, type MainDeps as MainDependencies } from "../run.ts";
 import type { Step } from "../runner.ts";
 import { copyPath, writeCopy } from "../update/fixtures/fake-cache.ts";
 import { taskLoopDir } from "./task-loops.ts";
@@ -22,7 +22,7 @@ afterAll(() => {
     }
 });
 
-function temp(): string {
+function temporary(): string {
     const dir = mkdtempSync(join(tmpdir(), "autonomous-loop-hosts-"));
     DIRS.push(dir);
     return dir;
@@ -31,7 +31,7 @@ function temp(): string {
 const unused = (): never => {
     throw new Error("unused");
 };
-const refused = () => Promise.resolve({ ok: false as const, error: "unused" });
+const refused = async () => Promise.resolve({ ok: false as const, error: "unused" });
 
 // One host listed unless the test says otherwise, and the update checks off, so no test reaches
 // `claude`. "absent" leaves the `hosts` block out of the file; "unreadable" writes no JSON at all.
@@ -39,7 +39,7 @@ type Hosts = AutonomousConfig["hosts"] | "absent" | "unreadable";
 
 function configFile(hosts: Hosts): string {
     const base = config();
-    const path = join(temp(), "config.json");
+    const path = join(temporary(), "config.json");
     if (hosts === "unreadable") {
         writeFileSync(path, "{ not json");
         return path;
@@ -47,8 +47,8 @@ function configFile(hosts: Hosts): string {
     const { hosts: _listed, ...rest } = base;
     const settings = {
         ...rest,
-        ...(hosts === "absent" ? {} : { hosts }),
-        workspace: { root: temp() },
+        ...(hosts !== "absent" && { hosts }),
+        workspace: { root: temporary() },
         runner: { ...base.runner, updateCheckMinutes: 0 },
     };
     writeFileSync(path, JSON.stringify(settings));
@@ -57,7 +57,7 @@ function configFile(hosts: Hosts): string {
 
 const reconcile: Step = {
     id: "reconcile",
-    run: () =>
+    run: async () =>
         Promise.resolve({
             step: "reconcile",
             tier: "code",
@@ -69,21 +69,21 @@ const reconcile: Step = {
 };
 
 // Every host call answers unreachable, so the host runner is the only setting it needs.
-async function loopDeps(stateDir: string, hosts: Hosts = [{ label: "studio" }]) {
-    const home = temp();
+async function loopDependencies(stateDir: string, hosts: Hosts = [{ label: "studio" }]) {
+    const home = temporary();
     await writeCopy(home, "2.7.0");
     const calls: string[] = [];
     const claudeCalls: string[][] = [];
     const contract: HostContract = {
-        run: (label, argv) => {
+        run: async (label, argv) => {
             calls.push(`${label}: ${argv.join(" ")}`);
             return Promise.resolve({ kind: "unreachable", reason: `${label}: no Rex server` });
         },
-        copyTo: () => Promise.resolve({ kind: "error", reason: "unused" }),
-        copyFrom: () => Promise.resolve({ kind: "error", reason: "unused" }),
+        copyTo: async () => Promise.resolve({ kind: "error", reason: "unused" }),
+        copyFrom: async () => Promise.resolve({ kind: "error", reason: "unused" }),
     };
     const controller = new AbortController();
-    const d: MainDeps = {
+    const d: MainDependencies = {
         now: () => NOW,
         env: {
             AUTONOMOUS_CONFIG: configFile(hosts),
@@ -110,13 +110,13 @@ async function loopDeps(stateDir: string, hosts: Hosts = [{ label: "studio" }]) 
         plannotatorIn: () => refused,
         stdout: () => undefined,
         stderr: () => undefined,
-        wait: () => {
+        wait: async () => {
             controller.abort("received SIGTERM");
             return Promise.resolve();
         },
         stopSignal: () => controller.signal,
         signalLoop: () => {},
-        claude: (argv) => {
+        claude: async (argv) => {
             claudeCalls.push([...argv]);
             return refused();
         },
@@ -132,8 +132,8 @@ const notices = (dir: string) =>
 
 describe("--loop --apply with a host listed", () => {
     it("makes the inventory through the host contract, from AUTONOMOUS_HOST_RUNNER", async () => {
-        const stateDir = temp();
-        const { d, calls } = await loopDeps(stateDir);
+        const stateDir = temporary();
+        const { d, calls } = await loopDependencies(stateDir);
         expect(await main(["--loop", "--apply"], d)).toBe(0);
         expect(calls).toHaveLength(1);
         expect(calls[0]).toContain("--host-status");
@@ -145,8 +145,8 @@ describe("--loop --apply with a host listed", () => {
     });
 
     it("makes none in a task loop", async () => {
-        const stateDir = temp();
-        const { d, calls } = await loopDeps(stateDir);
+        const stateDir = temporary();
+        const { d, calls } = await loopDependencies(stateDir);
         await main(["--loop", "--apply", "--task", "linear:DOT-120"], d);
         expect(calls).toEqual([]);
         const dir = taskLoopDir(stateDir, { source: "linear", id: "DOT-120" });
@@ -160,8 +160,8 @@ describe("--loop --apply with no host listed", () => {
         ["no hosts block", "absent" as const],
         ["hosts: []", [] as const],
     ])("behaves as a loop without hosts with %s", async (_name, hosts) => {
-        const stateDir = temp();
-        const { d, calls, claudeCalls } = await loopDeps(stateDir, hosts);
+        const stateDir = temporary();
+        const { d, calls, claudeCalls } = await loopDependencies(stateDir, hosts);
         expect(await main(["--loop", "--apply"], d)).toBe(0);
         expect(calls).toEqual([]);
         expect(claudeCalls).toEqual([]);
@@ -170,8 +170,8 @@ describe("--loop --apply with no host listed", () => {
     });
 
     it("lists none when the configuration does not load", async () => {
-        const stateDir = temp();
-        const { d, calls } = await loopDeps(stateDir, "unreadable");
+        const stateDir = temporary();
+        const { d, calls } = await loopDependencies(stateDir, "unreadable");
         await main(["--loop", "--apply"], d);
         expect(calls).toEqual([]);
         expect(notices(stateDir)[0]).toMatch(/ ▷ loop started · first iteration running$/);

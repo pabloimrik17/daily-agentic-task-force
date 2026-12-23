@@ -27,15 +27,19 @@ function skip(reason: string): Availability {
 // An Exec error that says the command ran and exited non-zero is the tool's own answer; a
 // missing binary or a timeout is the reason itself.
 function failureReason(error: string, answer: string): string {
-    return / failed: /.test(error) ? answer : error;
+    return error.includes(" failed: ") ? answer : error;
 }
 
-async function run(deps: AvailabilityDeps, command: string, args: string[]): Promise<ExecResult> {
-    return deps.exec(command)(args);
+async function run(
+    dependencies: AvailabilityDeps,
+    command: string,
+    args: string[],
+): Promise<ExecResult> {
+    return dependencies.exec(command)(args);
 }
 
-async function checkCodex(deps: AvailabilityDeps): Promise<Availability> {
-    const result = await run(deps, "codex", ["login", "status"]);
+async function checkCodex(dependencies: AvailabilityDeps): Promise<Availability> {
+    const result = await run(dependencies, "codex", ["login", "status"]);
     return result.ok ? AVAILABLE : skip(failureReason(result.error, "not logged in"));
 }
 
@@ -49,8 +53,8 @@ function isAuthenticated(stdout: string): boolean {
     });
 }
 
-async function checkCoderabbit(deps: AvailabilityDeps): Promise<Availability> {
-    const result = await run(deps, "coderabbit", ["auth", "status", "--agent"]);
+async function checkCoderabbit(dependencies: AvailabilityDeps): Promise<Availability> {
+    const result = await run(dependencies, "coderabbit", ["auth", "status", "--agent"]);
     if (!result.ok) {
         return skip(failureReason(result.error, "not logged in"));
     }
@@ -59,57 +63,63 @@ async function checkCoderabbit(deps: AvailabilityDeps): Promise<Availability> {
 
 // The reason names the directory as a person writes it, never as an absolute path: it is copied
 // into the plan and the report, which hold no path of the machine.
-function checkShadow(id: ReviewerId, deps: AvailabilityDeps): Availability {
+function checkShadow(id: ReviewerId, dependencies: AvailabilityDeps): Availability {
     const shadow = [
-        { root: deps.home, shown: "~" },
-        { root: deps.repoRoot, shown: "." },
-    ].find(({ root }) => deps.exists(join(root, ".claude", "skills", id)));
+        { root: dependencies.home, shown: "~" },
+        { root: dependencies.repoRoot, shown: "." },
+    ].find(({ root }) => dependencies.exists(join(root, ".claude", "skills", id)));
     return shadow === undefined
         ? AVAILABLE
         : skip(`a skill named ${id} in ${shadow.shown}/.claude/skills/${id} shadows the built-in`);
 }
 
-async function checkFallow(deps: AvailabilityDeps): Promise<Availability> {
-    if (!deps.exists(join(deps.repoRoot, "package.json"))) {
+async function checkFallow(dependencies: AvailabilityDeps): Promise<Availability> {
+    if (!dependencies.exists(join(dependencies.repoRoot, "package.json"))) {
         return skip("not applicable: no package.json");
     }
-    const tool = await run(deps, "fallow", ["--version"]);
+    const tool = await run(dependencies, "fallow", ["--version"]);
     if (!tool.ok) {
         return skip(tool.error);
     }
-    return (await deps.fallowPlugin()) ? AVAILABLE : skip("the fallow plugin is not installed");
+    return (await dependencies.fallowPlugin())
+        ? AVAILABLE
+        : skip("the fallow plugin is not installed");
 }
 
-const CHECKS: Partial<Record<ReviewerId, (deps: AvailabilityDeps) => Promise<Availability>>> = {
+const CHECKS: Partial<
+    Record<ReviewerId, (dependencies: AvailabilityDeps) => Promise<Availability>>
+> = {
     codex: checkCodex,
     coderabbit: checkCoderabbit,
-    "code-review": (deps) => Promise.resolve(checkShadow("code-review", deps)),
-    "security-review": (deps) => Promise.resolve(checkShadow("security-review", deps)),
+    // eslint-disable-next-line @typescript-eslint/require-await -- an availability check is async; a shadow check has nothing to await
+    "code-review": async (dependencies) => checkShadow("code-review", dependencies),
+    // eslint-disable-next-line @typescript-eslint/require-await -- an availability check is async; a shadow check has nothing to await
+    "security-review": async (dependencies) => checkShadow("security-review", dependencies),
     "fallow-review": checkFallow,
 };
 
 // The walkthrough and the tests lens need only Claude and the plugin, so they have no check.
 export async function checkAvailability(
     id: ReviewerId,
-    deps: AvailabilityDeps,
+    dependencies: AvailabilityDeps,
 ): Promise<Availability> {
     const check = CHECKS[id];
-    return check === undefined ? AVAILABLE : check(deps);
+    return check === undefined ? AVAILABLE : check(dependencies);
 }
 
 // Whether `plannotator` can validate the walkthrough's guide; the walkthrough runs without it.
 export async function guideAvailability(
-    deps: Pick<AvailabilityDeps, "exec">,
+    dependencies: Pick<AvailabilityDeps, "exec">,
 ): Promise<{ available: boolean; reason?: string }> {
-    const result = await deps.exec("plannotator")(["--version"]);
+    const result = await dependencies.exec("plannotator")(["--version"]);
     return result.ok ? { available: true } : { available: false, reason: result.error };
 }
 
 export async function engineVersion(
     tool: string,
-    deps: Pick<AvailabilityDeps, "exec">,
+    dependencies: Pick<AvailabilityDeps, "exec">,
 ): Promise<string> {
     const command = tool === "claude-code" ? "claude" : tool;
-    const result = await deps.exec(command)(["--version"]);
+    const result = await dependencies.exec(command)(["--version"]);
     return result.ok && result.stdout.trim() !== "" ? result.stdout.trim() : "unknown";
 }

@@ -1,7 +1,7 @@
 import { stageEnv } from "../attempts/stage-env.ts";
-import { type AttemptRecord, taskKey } from "../attempts/record.ts";
+import { taskKey, type AttemptRecord } from "../attempts/record.ts";
 import type { AutonomousConfig } from "../config.ts";
-import { type StuckEntry, UNREAD_ONCE } from "../loop/files.ts";
+import { UNREAD_ONCE, type StuckEntry } from "../loop/files.ts";
 import type { RunContext } from "../runner.ts";
 import { STAGES } from "../stages/registry.ts";
 import { isStageId, type StagePrerequisites } from "../stages/stage.ts";
@@ -33,7 +33,7 @@ export interface PrerequisiteEnv {
     remembered: Remembered; // empty outside an iteration of the loop
 }
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const messageOf = (error: unknown) => (Error.isError(error) ? error.message : String(error));
 
 type Checked = { kind: "hold" } | { kind: "failed" | "unreadable"; reason: string };
 
@@ -101,8 +101,8 @@ export async function judgePrerequisites(
             excluded: excludedTask(task, { reason: "prerequisites", detail }),
         };
     }
-    const remembered = env.remembered.unreadable.has(taskKey(task.source, task.id));
-    return remembered && unreadableCount(excluded) < MAX_UNREADABLE
+    const isRemembered = env.remembered.unreadable.has(taskKey(task.source, task.id));
+    return isRemembered && unreadableCount(excluded) < MAX_UNREADABLE
         ? { kind: "excluded", excluded: excludedTask(task, { reason: UNREADABLE, detail }) }
         : { kind: "unreadable", unreadable: { source: task.source, id: task.id, reason: detail } };
 }
