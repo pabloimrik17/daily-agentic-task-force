@@ -261,6 +261,7 @@ describe("round trip of each operation", () => {
             ...answers,
             op: "discard",
             outcome: "reported",
+            session: true,
             report: {
                 schema: "autonomous.discard.v1",
                 startedAt: AT,

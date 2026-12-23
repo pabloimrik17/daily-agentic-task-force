@@ -117,7 +117,7 @@ async function askDiscard(
     }
     const { report } = answer;
     if (report.outcome === "advance") {
-        return close(state, pointer, report);
+        return close(state, pointer, answer.session, report);
     }
     // The pointer stays open: the attempt may have ended there all the same, which the loop's next
     // iteration learns. A report that names no attempt found none to discard.
@@ -130,13 +130,14 @@ async function askDiscard(
 async function close(
     state: string,
     { launch }: Pointer,
+    session: boolean,
     report: DiscardReport,
 ): Promise<DiscardReport> {
-    const { attempt, removed } = report;
+    const { attempt } = report;
     try {
         await updatePointer(state, launch, {
             ...(attempt === null ? {} : { attempt }),
-            ...(removed.session ? { session: true } : {}),
+            ...(session ? { session: true } : {}),
             state: "discarded",
             open: false,
         });

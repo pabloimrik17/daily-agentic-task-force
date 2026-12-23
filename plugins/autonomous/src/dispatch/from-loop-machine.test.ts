@@ -160,7 +160,7 @@ function discarded(changes: Partial<DiscardReport> = {}) {
         notes: [],
         ...changes,
     };
-    return { ...answers, op: "discard", outcome: "reported", report };
+    return { ...answers, op: "discard", outcome: "reported", session: true, report };
 }
 
 const documentOf = (text = "") => JSON.parse(text) as Record<string, unknown>;

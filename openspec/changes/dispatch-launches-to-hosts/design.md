@@ -76,7 +76,7 @@ Every current reader of attempt records or workspaces, and what changes:
 | --- | --- | --- |
 | `status` | open launch identifiers, `askAgainMinutes` | version, scope, quota, repositories, one entry per launch, waiting tasks |
 | `launch` | identifier, the loop machine's name, task, stage | `launched` / `waits` / `busy` |
-| `discard` | launch identifier, `releaseWorkspace` | the discard report, or `busy` |
+| `discard` | launch identifier, `releaseWorkspace` | the discard report and whether the attempt ever had a session, or `busy` |
 | `transition` | task and `from`, or the answer to its question | the transition or answer report |
 | `compare` | model, effort, machine scope, candidates | the raw answer, validated by the loop |
 

@@ -139,6 +139,7 @@ describe("discard", () => {
             op: "discard",
             ok: true,
             outcome: "reported",
+            session: true,
             report: {
                 schema: "autonomous.discard.v1",
                 startedAt: ctx.now.toISOString(),

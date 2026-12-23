@@ -94,7 +94,7 @@ export type StatusAnswer = AnswerOf<"status"> & StatusReport;
 export type LaunchAnswer = AnswerOf<"launch"> & LaunchReport;
 
 export type DiscardAnswer = AnswerOf<"discard"> &
-    ({ outcome: "reported"; report: DiscardReport } | { outcome: "busy" });
+    ({ outcome: "reported"; session: boolean; report: DiscardReport } | { outcome: "busy" });
 
 export type TransitionAnswer = AnswerOf<"transition"> &
     ({ action: "leave"; report: TransitionReport } | { action: "answer"; report: AnswersReport });
@@ -303,8 +303,12 @@ function discardedOf(root: Json) {
         only(root, ["ok", "outcome"]);
         return { outcome };
     }
-    only(root, ["ok", "outcome", "report"]);
-    return { outcome, report: field(discardReport)(root, "report", ROOT) };
+    only(root, ["ok", "outcome", "session", "report"]);
+    return {
+        outcome,
+        session: boolean(root, "session", ROOT),
+        report: field(discardReport)(root, "report", ROOT),
+    };
 }
 
 function transitionedOf(root: Json, asked: TransitionRequest["action"]) {

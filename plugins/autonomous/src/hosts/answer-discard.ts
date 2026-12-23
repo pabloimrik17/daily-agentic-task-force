@@ -17,22 +17,22 @@ export async function answerDiscard(
     request: DiscardRequest,
     host: AnsweringHost,
 ): Promise<AnswerTo<DiscardRequest>> {
-    const report = await discard(request, host);
-    return { schema: HOST_ANSWER_SCHEMA, op: "discard", ok: true, outcome: "reported", report };
+    const done = await discard(request, host);
+    return { schema: HOST_ANSWER_SCHEMA, op: "discard", ok: true, outcome: "reported", ...done };
 }
 
 async function discard(
     { launch, releaseWorkspace }: DiscardRequest,
     { ctx, now }: AnsweringHost,
-): Promise<DiscardReport> {
+): Promise<{ session: boolean; report: DiscardReport }> {
     const { config: load, io } = ctx;
     if (!load.ok) {
-        return unconfiguredDiscard(load.path, load.error, ctx.now);
+        return { session: false, report: unconfiguredDiscard(load.path, load.error, ctx.now) };
     }
     const { config, defaulted } = load;
     const made = attemptOfLaunch(await listRecords(io.state), launch);
     if (made === null) {
-        return withDefaults(notFound(launch, ctx.now), defaulted);
+        return { session: false, report: withDefaults(notFound(launch, ctx.now), defaulted) };
     }
     const deps = {
         state: io.state,
@@ -43,7 +43,9 @@ async function discard(
         now,
     };
     const args = { ...ctx.args, discard: made.id, releaseWorkspace };
-    return withDefaults(await discardAttempt(args, deps, ctx.now), defaulted);
+    const report = withDefaults(await discardAttempt(args, deps, ctx.now), defaulted);
+    // Of the attempt, as `status` tells it: this discard may have found its session already gone.
+    return { session: (made.session?.id ?? null) !== null, report };
 }
 
 // The discard mode only knows attempts by their id, which a launch that made none does not have.
