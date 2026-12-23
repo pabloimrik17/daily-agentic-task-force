@@ -204,7 +204,7 @@ export function launchStepFor(dispatch: Dispatch | null, asked?: AskedUnit): Ste
 }
 
 const HERE = { kind: "local" } as const;
-const UNASKED = { kind: "local" } as const; // a dry iteration's plan, with no other host asked
+const UNASKED = { kind: "unasked" } as const; // a dry iteration's plan, with no other host asked
 
 async function runLaunch(
     ctx: RunContext,
@@ -227,13 +227,13 @@ async function runLaunch(
         return launchThere(ctx, host.label, data);
     }
     const here = await launchHere(ctx, ctx.config.config, unit, data, dispatch);
-    return host === UNASKED
+    return host.kind === "unasked"
         ? { ...here, reasons: [...here.reasons, `for this machine: ${ONLY_WITH_APPLY}`] }
         : here;
 }
 
 // Null when dispatch, which has to choose, did not.
-function placeOf(ctx: RunContext, unit: Unit): ReturnType<typeof dispatchedTo> {
+function placeOf(ctx: RunContext, unit: Unit): ReturnType<typeof dispatchedTo> | typeof UNASKED {
     if (unit.asked !== undefined || !dispatches(ctx)) {
         return HERE;
     }
