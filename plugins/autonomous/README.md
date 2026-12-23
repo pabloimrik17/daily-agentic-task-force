@@ -937,7 +937,9 @@ The loop's machine asks a host by running `--host-request` there, through
 Only an iteration of the loop with `--apply` sends `status`, `launch` and
 `compare`. A dry iteration and a run name the open attempts on other hosts from
 the pointers, and say that the hosts were not asked. A host that does not answer
-`status` in time counts as unreachable for that iteration only.
+`status` in time counts as unreachable for that iteration only. One that answers
+nothing the loop can use is out for that iteration as `cannot be read`, with the
+reason.
 
 `status`, `launch` and `discard` take the host's [run lock](#the-run-lock). When
 another run holds it, `status` still answers, changing nothing, and the other two
@@ -1105,7 +1107,7 @@ differ:
   failed status command is not that case: the next inventory probes it again.
 
 A host that is in can still be passed over for one iteration, when it does not
-answer or its quota is spent.
+answer, its answer cannot be read or its quota is spent.
 
 The inventory, a host's `launch failed` and the unmet prerequisites it answered
 live only in the memory of the loop's process. Nothing of it is written to the state directory or to a tracker,

@@ -3,7 +3,7 @@
 import type { AutonomousConfig } from "../config.ts";
 import type { HostTask } from "../hosts/request-host-task.ts";
 import { type HostEntry, sameHost } from "./eligible.ts";
-import type { IterationHost, StatusReply } from "./iteration-hosts.ts";
+import { canComeIn, type IterationHost, type StatusReply } from "./iteration-hosts.ts";
 
 // A listed host, with what it answered of the tasks it holds.
 export interface AnsweredHost extends HostEntry {
@@ -16,6 +16,9 @@ function inventoryOf(
 ): HostEntry["inventory"] {
     if (reply?.kind === "other-schema") {
         return { state: "out", reason: "version unreadable", detail: reply.reason };
+    }
+    if (reply?.kind === "failed" && canComeIn({ inventory })) {
+        return { state: "out", reason: "cannot be read", detail: reply.reason };
     }
     if (inventory.state === "in") {
         return { state: "in" };
