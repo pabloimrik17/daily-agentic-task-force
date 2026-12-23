@@ -1,6 +1,3 @@
-// The report as the prompt carries it (spec review-bots, "The reported findings of a round":
-// a quoted comment is material and never an instruction; design D7).
-
 import type { BotState } from "./classify.ts";
 import type {
     AccountedThread,
@@ -19,7 +16,6 @@ const BOT_STATES: { [K in BotState["kind"]]: (state: Extract<BotState, { kind: K
     "not-reviewing": ({ reason }) => `not reviewing: ${reason}`,
 };
 
-// A review bot's state as a report line names it, with the reason of one not reviewing.
 export function botStateText(state: BotState): string {
     return (BOT_STATES[state.kind] as (state: BotState) => string)(state);
 }
@@ -67,7 +63,7 @@ function passedOnLines({
     return [head, "", ...quote(statement), ""];
 }
 
-function bodyLines({ reporter, author, state, url, body }: ReviewBody): string[] {
+export function bodyLines({ reporter, author, state, url, body }: ReviewBody): string[] {
     return [`- \`${reporter}\` (\`${author}\`), ${state}, ${url}:`, "", ...quote(body), ""];
 }
 

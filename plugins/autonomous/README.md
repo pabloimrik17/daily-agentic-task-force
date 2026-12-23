@@ -8124,11 +8124,15 @@ lists the accounted ones apart.
 
 A bot finding takes its severity from the bot's own mark, never from a model:
 
-| Mark                                                                      | Severity     |
-| ------------------------------------------------------------------------- | ------------ |
-| CodeRabbit `Critical`; Greptile `P0` or `P1`; a failed check              | `CRITICAL`   |
-| CodeRabbit `Major`; Greptile `P2`; every Pullfrog comment; any other mark | `WARNING`    |
-| CodeRabbit `Minor`, `Trivial` or `Nitpick`; Greptile `P3` or lower        | `SUGGESTION` |
+| Mark                                                                                                            | Severity     |
+| --------------------------------------------------------------------------------------------------------------- | ------------ |
+| CodeRabbit `Critical`; Greptile or Pullfrog `P0` or `P1`; a failed check                                        | `CRITICAL`   |
+| CodeRabbit `Major`; Greptile or Pullfrog `P2`; a Pullfrog comment with no mark or another level; any other mark | `WARNING`    |
+| CodeRabbit `Minor`, `Trivial` or `Nitpick`; Greptile `P3` or lower                                              | `SUGGESTION` |
+
+Pullfrog's mark is read from the comment's first line: `alt="P<n>"` anywhere in
+an `<img>` tag, or `**P<n>**` at its start. A marked finding that the session
+takes from Pullfrog's review body is rated by the session on the same scale.
 
 A human reviewer's finding takes its severity from its mark as in the code
 review. The number of rounds that pushed fixes is read from the pull request:
@@ -8375,6 +8379,10 @@ the external review's (see [The reported findings](#the-reported-findings)):
   head commit.
 - **Requests for changes.** Each review bot's review in the state
   `CHANGES_REQUESTED`, with its body quoted as material.
+- **Other review bodies.** The body of each other review a review bot left on the
+  head commit, quoted as material too: Pullfrog only comments, so a finding can
+  sit in its body alone. A body is no finding by itself and does not keep the
+  report from being quiet; the session triages what it takes from one.
 - **The merge state.** Whether the pull request conflicts with the default branch
   or is behind it.
 - **Decision threads.** Each with the person's latest reply as its decision, or
