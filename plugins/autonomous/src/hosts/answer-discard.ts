@@ -8,7 +8,7 @@ import {
     withDefaults,
 } from "../attempts/discard.ts";
 import { attemptOfLaunch } from "../attempts/record.ts";
-import { listRecords } from "../attempts/state.ts";
+import { attemptDir, listRecords, readRecord, recordPath } from "../attempts/state.ts";
 import type { AnsweringHost } from "./answering-host.ts";
 import { type AnswerTo, type DiscardRequest, HOST_ANSWER_SCHEMA } from "./request.ts";
 
@@ -44,8 +44,10 @@ async function discard(
     };
     const args = { ...ctx.args, discard: made.id, releaseWorkspace };
     const report = withDefaults(await discardAttempt(args, deps, ctx.now), defaulted);
-    // Of the attempt, as `status` tells it: this discard may have found its session already gone.
-    return { session: (made.session?.id ?? null) !== null, report };
+    // Of the attempt, as `status` tells it: this discard may have found its session already gone,
+    // or found one that the launch had not recorded.
+    const { session } = await readRecord(recordPath(attemptDir(io.state, made.id)));
+    return { session: (session?.id ?? null) !== null, report };
 }
 
 // The discard mode only knows attempts by their id, which a launch that made none does not have.

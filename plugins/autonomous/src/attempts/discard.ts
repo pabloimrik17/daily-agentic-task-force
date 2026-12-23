@@ -123,6 +123,7 @@ export async function discardAttempt(
         conversation: null,
     };
     const steps: DiscardStep[] = [
+        findUnrecordedSession,
         removeSession,
         removeTakenLabel,
         markDiscarded,
@@ -215,6 +216,38 @@ async function saveCapture(
     } catch (error) {
         report.reasons.push(`saving the capture of session ${id} failed: ${messageOf(error)}`);
     }
+}
+
+// A pending attempt without an id may have a session all the same: the launch can stop between
+// creating it and recording it. The id found goes into the discarded record.
+async function findUnrecordedSession(discarding: Discarding): Promise<string | null> {
+    const { record, deps, report } = discarding;
+    const { session } = record;
+    // `taken` is written before the session is created, so without it there is none to find.
+    if (
+        record.state !== "pending" ||
+        session === null ||
+        session.id !== null ||
+        record.taken.added === null
+    ) {
+        return null;
+    }
+    const query = { path: record.workspace.path, title: session.title, attempt: record.id };
+    const found = await deps.sessions(session.manager).find(query);
+    if (!found.ok) {
+        return `finding the session of ${record.id} failed: ${found.error}; nothing was changed`;
+    }
+    const ids = found.value.map(({ id }) => id);
+    const [first, ...others] = ids;
+    if (first === undefined) {
+        return null;
+    }
+    if (others.length > 0) {
+        return `${ids.length} sessions match the attempt: ${ids.join(", ")}; nothing was changed`;
+    }
+    discarding.record = { ...record, session: { ...session, id: first } };
+    report.reasons.push(`session ${first} found, not recorded by the launch`);
+    return null;
 }
 
 async function removeSession(discarding: Discarding): Promise<string | null> {

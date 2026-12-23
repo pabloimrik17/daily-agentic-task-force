@@ -29,6 +29,7 @@ import {
 import type { SessionSpec } from "../sessions/manager.ts";
 import { STAGES } from "../stages/registry.ts";
 import { writeCopy } from "../update/fixtures/fake-cache.ts";
+import { discardOnHost } from "./discard.ts";
 import { askHosts } from "./iteration-hosts.ts";
 import { loopContext, selecting, sentTo, STUDIO } from "./launch-fixtures.ts";
 import { ATTEMPT, hostIn, pointersOf } from "./test-fixtures.ts";
@@ -101,6 +102,11 @@ function makeStudio() {
                 needsHuman: false,
                 agentSessionId: null,
             }),
+        capture: () => succeed("the pane"),
+        remove: (id) => {
+            sessions.delete(id);
+            return succeed(undefined);
+        },
     });
     const workspace = fakeWorkspace({
         prepare: () =>
@@ -223,6 +229,16 @@ async function follow(host: Studio) {
     return pointersOf(loop);
 }
 
+// A person's `--discard linear:DOT-9` on the loop's machine.
+async function discard(host: Studio) {
+    const asker = askerTo(host, () => Promise.reject(new Error("no launch here")));
+    const asking = {
+        state: loop,
+        ask: <R extends HostRequest>(label: string, request: R) => askHost(asker, label, request),
+    };
+    return discardOnHost("linear:DOT-9", false, asking, new Date("2026-09-23T12:00:00.000Z"));
+}
+
 const openOnes = async () => (await pointersOf(loop)).filter(({ open }) => open);
 
 // Every session there is, is followed by the loop; with none, the task is free and its next launch
@@ -339,5 +355,23 @@ describe("The loop dies", () => {
         expect(await openOnes()).toHaveLength(1);
         prerequisites.mockResolvedValue({ ok: true, context: {} });
         await expectOneSessionFollowed(host, 0);
+    });
+});
+
+describe("A discard before the next iteration asks", () => {
+    it.each<HostStop>([
+        "after its session was created, unrecorded",
+        "after its session was recorded",
+    ])("leaves no session that the loop does not follow: the host stopped %s", async (point) => {
+        const host = makeStudio();
+        host.stopAt(point);
+        await launch(host);
+        expect(host.sessions.size).toBe(1);
+        host.stopAt(null);
+        await discard(host);
+        expect(await openOnes()).toHaveLength(host.sessions.size);
+        await follow(host);
+        await launch(host);
+        expect(host.sessions.size).toBe(1);
     });
 });

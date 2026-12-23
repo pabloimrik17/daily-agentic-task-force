@@ -165,6 +165,25 @@ describe("discard", () => {
         expect(workspace.calls).toHaveLength(1);
     });
 
+    it.each([
+        ["one that the launch had not recorded", [{ id: "s-1" }], true],
+        ["none", [], false],
+    ])("tells whether the attempt had a session: its manager finds %s", async (_, found, had) => {
+        const { session } = record();
+        const unrecorded = session && { ...session, id: null };
+        await writeRecord(state, dispatched({ state: "pending", session: unrecorded }));
+        const { ask } = host({
+            labels: ["taken"],
+            tools: noPullRequest,
+            sessions: { find: succeed(found) },
+        });
+
+        expect(await ask(DISCARD)).toMatchObject({
+            session: had,
+            report: { outcome: "advance", removed: { session: had } },
+        });
+    });
+
     it("keeps the workspace unless the request releases it", async () => {
         await writeRecord(state, dispatched());
         const { ask, workspace } = host({ labels: ["taken"], tools: noPullRequest });

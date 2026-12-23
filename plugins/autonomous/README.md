@@ -9793,7 +9793,9 @@ stage whose launch on a host has no answer yet.
 It does these, in this order, and stops at the first failure:
 
 1. Removes the attempt's session, when it has one and it still exists, through
-   the manager recorded in the attempt, whichever one the file selects.
+   the manager recorded in the attempt, whichever one the file selects. For a
+   `pending` attempt whose launch may have created a session without recording
+   it, it first asks that manager for the session.
 2. Removes `taken` from the task, read back to confirm (see
    [The `taken` label](#the-taken-label)).
 3. Marks the attempt `discarded`, keeping its directory.
@@ -9813,7 +9815,8 @@ discard: the outcome stays `advance`.
 Without `--release-workspace` the worktree is kept, so the next attempt of that
 task reuses it. A failure stops the run with exit 3 and names the error. What
 was already removed stays removed and is reported: when the session cannot be
-removed, nothing changes and `taken` stays; when `taken` cannot be removed
+removed, or the manager cannot look for an unrecorded one or finds several,
+nothing changes and `taken` stays; when `taken` cannot be removed
 after the session was, the reason says so.
 
 With `--json` the report is one document identified by

@@ -405,6 +405,98 @@ describe("discardAttempt by attempt id", () => {
         expect((await read(state)).state).toBe("discarded");
     });
 
+    describe("of a pending attempt whose launch recorded no session id", () => {
+        const { session } = record();
+        const unrecorded = record({
+            state: "pending",
+            history: [{ state: "pending", at: "2026-10-17T12:00:00.000Z" }],
+            session: session && { ...session, id: null },
+        });
+        const FIND = `find ${JSON.stringify({
+            path: unrecorded.workspace.path,
+            title: session?.title,
+            attempt: unrecorded.id,
+        })}`;
+
+        it("removes the one session its manager finds, and records its id", async () => {
+            const { state, calls, deps } = await setup({
+                records: [unrecorded],
+                sessions: { find: () => Promise.resolve({ ok: true, value: [{ id: "s-1" }] }) },
+            });
+
+            const report = await discardAttempt(args(unrecorded.id), deps, STARTED);
+
+            expect(report.outcome).toBe("advance");
+            expect(report.removed.session).toBe(true);
+            expect(report.reasons).toEqual([
+                "session s-1 found, not recorded by the launch",
+                "session s-1 removed",
+                "taken removed from linear:DOT-109",
+                "attempt linear:DOT-109:test:1 discarded",
+            ]);
+            expect(calls.slice(0, 4)).toEqual([
+                FIND,
+                "observe s-1",
+                "capture s-1 200",
+                "remove s-1",
+            ]);
+            expect(await read(state)).toMatchObject({ state: "discarded", session: { id: "s-1" } });
+        });
+
+        it("discards it as one without a session when its manager finds none", async () => {
+            const { state, calls, deps } = await setup({
+                records: [unrecorded],
+                sessions: { find: () => Promise.resolve({ ok: true, value: [] }) },
+            });
+
+            const report = await discardAttempt(args(unrecorded.id), deps, STARTED);
+
+            expect(report.outcome).toBe("advance");
+            expect(report.removed).toEqual({ session: false, taken: true, workspace: false });
+            expect(report.reasons[0]).toBe("no session recorded");
+            expect(calls.slice(0, 2)).toEqual([FIND, "linear:readTask:DOT-109"]);
+            expect(await read(state)).toMatchObject({ state: "discarded", session: { id: null } });
+        });
+
+        it("never asks its manager when the launch stopped before it wrote taken", async () => {
+            const { calls, deps } = await setup({
+                records: [{ ...unrecorded, taken: { added: null, removed: null } }],
+            });
+
+            const report = await discardAttempt(args(unrecorded.id), deps, STARTED);
+
+            expect(report.outcome).toBe("advance");
+            expect(report.reasons[0]).toBe("no session recorded");
+            expect(calls).not.toContain(FIND);
+        });
+
+        it.each<[string, SessionManager["find"], string]>([
+            [
+                "its manager finds several",
+                () => Promise.resolve({ ok: true, value: [{ id: "s-1" }, { id: "s-2" }] }),
+                "2 sessions match the attempt: s-1, s-2; nothing was changed",
+            ],
+            [
+                "its manager cannot look for it",
+                () => Promise.resolve({ ok: false, error: "aoe: timeout" }),
+                "finding the session of linear:DOT-109:test:1 failed: aoe: timeout; nothing was changed",
+            ],
+        ])("stops with nothing changed when %s", async (_, find, reason) => {
+            const { state, calls, deps } = await setup({
+                records: [unrecorded],
+                sessions: { find },
+            });
+
+            const report = await discardAttempt(args(unrecorded.id), deps, STARTED);
+
+            expect(report.outcome).toBe("not-evaluable");
+            expect(report.removed).toEqual({ session: false, taken: false, workspace: false });
+            expect(report.reasons).toEqual([reason]);
+            expect(calls).toEqual([FIND]);
+            expect(await read(state)).toEqual(unrecorded);
+        });
+    });
+
     // Which manager the configuration selects is the run's to pass on (run.ts): the discard
     // never asks for it.
     it("Discard with the other manager selected: captures and removes through the record's", async () => {
