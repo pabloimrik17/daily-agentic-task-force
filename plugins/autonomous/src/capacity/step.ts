@@ -46,7 +46,7 @@ function kindOf(
     { named = [], dispatchedHere = [] }: Pick<ReconcileData, "named" | "dispatchedHere">,
     { value, source }: Setting,
 ): KindCapacity {
-    const elsewhere = ids.filter((id) => dispatchedHere.includes(id));
+    const forOthers = ids.filter((id) => dispatchedHere.includes(id));
     const here = ids.filter((id) => !dispatchedHere.includes(id));
     const counted = here.filter((id) => !named.includes(id));
     const occupied = counted.length + dispatched.length;
@@ -57,7 +57,7 @@ function kindOf(
         attempts: counted,
         ...(dispatched.length === 0 ? {} : { dispatched }),
         named: here.filter((id) => named.includes(id)),
-        ...(elsewhere.length === 0 ? {} : { dispatchedHere: elsewhere }),
+        ...(forOthers.length === 0 ? {} : { dispatchedHere: forOthers }),
         full: occupied >= value,
     };
 }
