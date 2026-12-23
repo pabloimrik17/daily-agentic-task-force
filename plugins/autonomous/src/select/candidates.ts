@@ -3,19 +3,17 @@
 
 import { type HoldingAttempt, holdingAttempt, holdingReason } from "../attempts/open-attempt.ts";
 import type { AttemptRecord } from "../attempts/record.ts";
-import { type TaskKey, taskKey } from "../attempts/record.ts";
-import type { AutonomousConfig } from "../config.ts";
+import { taskKey } from "../attempts/record.ts";
+import type { AutonomousConfig, Scope } from "../config.ts";
 import { NO_LOOP_LABEL, TAKEN_LABEL, TRIAGE_LABEL } from "../label-contract/contract.ts";
 import { detect, isComplete } from "../label-contract/detect.ts";
-import { LABEL_TRIAGE } from "../label-triage/question-id.ts";
-import type { LabelTriageData } from "../label-triage/step.ts";
 import type { TrackerResult } from "../label-triage/trackers/tracker.ts";
 import type { MergeCheck, MergeVerdict } from "../merge/wait.ts";
-import type { StepResult } from "../runner.ts";
 import { STAGES } from "../stages/registry.ts";
 import { isStageId, type RepositoryPrerequisites, type StageId } from "../stages/stage.ts";
 import { inferRepository } from "../workspace/infer.ts";
 import { type ExclusionVerdict, excludedTask, scopeOf } from "./excluded.ts";
+import { acceptedScopes } from "./machine-scope.ts";
 import { isSupported, nextStage } from "./stage.ts";
 import type { LiveTaskLoop } from "../loop/task-loops.ts";
 import type {
@@ -34,7 +32,6 @@ import type { ReviewBotsCheck, WrapUpCheck } from "./wait.ts";
 // closed task alone, so an attempt that still holds it keeps it from being finished.
 interface CandidateDeps {
     config: AutonomousConfig;
-    labelledThisRun: ReadonlySet<TaskKey>;
     detail: (task: WorkTask) => Promise<TrackerResult<WorkTask>>;
     stage?: StageId; // supplied by `--stage`: the next stage's support is not checked
     full?: SlotsFull; // set only in a loop iteration; absent, no task is excluded for a slot
@@ -49,6 +46,7 @@ interface CandidateDeps {
     followed?: readonly LiveTaskLoop[];
     // Judges the task as if it lacked no-loop; absent, the label excludes.
     named?: boolean;
+    machineScope?: Scope; // launch omits this to check the repository before rejecting a scope
 }
 
 export interface RepositoryChecks {
@@ -86,24 +84,6 @@ interface Selection {
     candidates: Candidate[];
     excluded: Excluded[];
     readyToClose: SelectData["readyToClose"];
-}
-
-export function labelledThisRun(results: readonly StepResult[]): Set<TaskKey> {
-    const keys = new Set<TaskKey>();
-    for (const result of results) {
-        if (result.step !== LABEL_TRIAGE) {
-            continue;
-        }
-        const data = result.data as LabelTriageData;
-        for (const record of data.records) {
-            // A failed write may still have added some labels; only
-            // proposed and asked records are known to have written nothing.
-            if (record.status === "applied" || record.status === "failed") {
-                keys.add(taskKey(record.source, record.taskId));
-            }
-        }
-    }
-    return keys;
 }
 
 type Check = (task: WorkTask, deps: CandidateDeps) => ExclusionVerdict | null;
@@ -167,9 +147,6 @@ const BEFORE_DETAIL: readonly Check[] = [
     when("taken", (task) => task.labels.includes(TAKEN_LABEL)),
     when("triage-me", (task) => task.labels.includes(TRIAGE_LABEL)),
     when("no-loop", (task, { named }) => named !== true && task.labels.includes(NO_LOOP_LABEL)),
-    when("labelled-this-run", (task, deps) =>
-        deps.labelledThisRun.has(taskKey(task.source, task.id)),
-    ),
     unsupportedStage,
     blocked,
 ];
@@ -330,7 +307,18 @@ async function afterDetail(task: WorkTask, deps: CandidateDeps): Promise<Tracker
     if (waiting.value !== null) {
         return { ok: true, value: waiting.value };
     }
-    return { ok: true, value: hasNoFreeSlot(found, deps) ? { reason: "no-free-slot" } : { found } };
+    if (hasNoFreeSlot(found, deps)) {
+        return { ok: true, value: { reason: "no-free-slot" } };
+    }
+    return {
+        ok: true,
+        value: isAccepted(found, deps) ? { found } : { reason: "scope-not-accepted" },
+    };
+}
+
+// Check scope last so it never masks another exclusion.
+function isAccepted({ scope }: Candidate, { machineScope }: CandidateDeps): boolean {
+    return machineScope === undefined || acceptedScopes(machineScope).includes(scope);
 }
 
 // A launch sets `merge` only when named (a task loop always names its task), and a named task

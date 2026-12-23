@@ -6,7 +6,7 @@ import type { HostState } from "../hosts/inventory.ts";
 import type { LabelTriageData } from "../label-triage/step.ts";
 import type { MarkRecord } from "../label-triage/write.ts";
 import type { RunReport } from "../report.ts";
-import type { Excluded } from "../select/types.ts";
+import type { Excluded, SelectData } from "../select/types.ts";
 import type { StepResult } from "../runner.ts";
 import { timeFormatter } from "./time.ts";
 import { withoutImplementation } from "../stages/test-fixtures.ts";
@@ -210,6 +210,28 @@ describe("iterationNotices summary line", () => {
         );
     });
 
+    const unread = stopStep(LABEL_TRIAGE, "not-evaluable", ["beads: bd failed"]);
+
+    it("names the launch when the triage after it is not evaluable (triage after a launch)", () => {
+        const steps = [launched("proposal", "X-12"), unread];
+        expect(summary(report("not-evaluable", steps))).toBe(
+            "10:40 ▶ launched 📝 proposal beads:X-12 · next 10:50",
+        );
+    });
+
+    it.each([
+        ["advanced", triage([])],
+        ["was not evaluable", unread],
+    ])(
+        "names the select that waited when the triage after it %s (triage after nothing to launch)",
+        (_, after) => {
+            const steps = [stopStep("select", "wait", ["no candidate"]), after];
+            expect(summary(report("wait", steps))).toBe(
+                "10:40 ⏸ nothing to launch: select: no candidate · next 10:50",
+            );
+        },
+    );
+
     it("names the step that waited and its first reason (slots full)", () => {
         const steps = [
             reconciled([]),
@@ -321,6 +343,98 @@ describe("iterationNotices stuck count in the summary line", () => {
     });
 });
 
+describe("iterationNotices stuck count follows the accepted scopes", () => {
+    it("Both scopes on a work machine: counts the stuck work and personal tasks", () => {
+        const tasks = [
+            stuckTask("W-1", { scope: "work" }),
+            stuckTask("W-2", { scope: "work" }),
+            stuckTask("P-1", { scope: "personal" }),
+        ];
+        expect(summary(report("wait", [selected(tasks, "work")]))).toContain(" · 3 need you · ");
+    });
+
+    it("Other scope: a personal machine leaves out a stuck work task", () => {
+        const tasks = [stuckTask("W-1", { scope: "work" }), stuckTask("P-1")];
+        expect(summary(report("wait", [selected(tasks, "personal")]))).toContain(
+            " · 1 need you · ",
+        );
+    });
+});
+
+describe("iterationNotices scope counts in the summary line", () => {
+    const setAside = (ids: string[]): SelectData["setAside"] =>
+        ids.map((id) => ({
+            source: "beads",
+            id,
+            title: `Task ${id}`,
+            scope: "personal",
+            stage: "implement",
+            reason: "lower-scope-tier",
+        }));
+
+    function withSetAside(
+        step: ReturnType<typeof selected>,
+        entries: SelectData["setAside"],
+    ): ReturnType<typeof selected> {
+        return { ...step, outcome: "advance", data: { ...step.data, setAside: entries } };
+    }
+
+    const notAccepted = (count: number) =>
+        Array.from({ length: count }, (_, n) =>
+            stuckTask(`W-${n}`, {
+                reason: "scope-not-accepted",
+                detail: null,
+                stuck: false,
+                scope: "work",
+            }),
+        );
+
+    it("Work tasks on a personal machine: counts them, with no detail line and no notice", () => {
+        const steps = [selected(notAccepted(12), "personal"), launched("proposal", "X-12")];
+        const iteration = report("advance", steps);
+        expect(summary(iteration)).toBe(
+            "10:40 ▶ launched 📝 proposal beads:X-12 · 12 scope not accepted · next 10:50",
+        );
+        expect(details(iteration)).toEqual([]);
+        expect(stuckNotices(iteration, [])).toEqual({ notices: [], entries: [] });
+    });
+
+    it("Personal task behind a work task: counts the candidates set aside as lower scope tier", () => {
+        const step = withSetAside(selected([], "work"), [
+            ...setAside(["P-1", "P-2"]),
+            { ...setAside(["W-9"])[0]!, scope: "work", reason: "less-advanced-stage" },
+        ]);
+        const iteration = report("advance", [step, launched("proposal", "X-12")]);
+        expect(summary(iteration)).toBe(
+            "10:40 ▶ launched 📝 proposal beads:X-12 · 2 lower scope tier · next 10:50",
+        );
+        expect(details(iteration)).toEqual([]);
+    });
+
+    it("carries both counts in order, before need you", () => {
+        const stuck = [stuckTask("X-1")];
+        const step = withSetAside(
+            selected([...notAccepted(3), ...stuck], "personal"),
+            setAside(["P-1"]),
+        );
+        expect(summary(report("advance", [step, launched("proposal", "X-12")]))).toBe(
+            "10:40 ▶ launched 📝 proposal beads:X-12 · 3 scope not accepted · 1 lower scope tier · 1 need you · next 10:50",
+        );
+    });
+
+    it("Nothing excluded for scope: carries neither count", () => {
+        const line = summary(report("advance", [selected([]), launched("proposal", "X-12")]));
+        expect(line).not.toContain("scope not accepted");
+        expect(line).not.toContain("lower scope tier");
+    });
+
+    it("does not count a task excluded for its scope among those that need you", () => {
+        expect(summary(report("wait", [selected(notAccepted(2), "personal")]))).not.toContain(
+            "need you",
+        );
+    });
+});
+
 describe("iterationNotices slots full in the summary line", () => {
     function kind(occupied: number, limit: number) {
         return { occupied, limit, full: occupied >= limit };
@@ -348,6 +462,22 @@ describe("iterationNotices slots full in the summary line", () => {
         const steps = [reconciled([]), capacity, selected(manyExcluded())];
         expect(summary(report("wait", steps))).toBe(
             "10:40 ⏸ nothing to launch: slots full: grill 1/1, work 2/2 · 242 wait for a slot · next 10:50",
+        );
+    });
+
+    it("carries the scope count after the slots and before need you", () => {
+        const stuck = [
+            stuckTask("W-1", {
+                reason: "scope-not-accepted",
+                detail: null,
+                stuck: false,
+                scope: "work",
+            }),
+            stuckTask("X-1"),
+        ];
+        const steps = [reconciled([]), capacity, selected(manyExcluded(stuck))];
+        expect(summary(report("wait", steps))).toBe(
+            "10:40 ⏸ nothing to launch: slots full: grill 1/1, work 2/2 · 242 wait for a slot · 1 scope not accepted · 1 need you · next 10:50",
         );
     });
 
@@ -454,6 +584,13 @@ describe("iterationNotices of newly marked tasks", () => {
         ]);
     });
 
+    it("names them when the triage follows a launch or a select that waits", () => {
+        const marked = triage([mark("beads", "X-13")]);
+        const line = ["  ⚠ triage-me +1: beads:X-13"];
+        expect(details(report("advance", [launched("proposal", "X-12"), marked]))).toEqual(line);
+        expect(details(report("wait", [selected([]), marked]))).toEqual(line);
+    });
+
     it("names five tasks and ends with an ellipsis when more were marked (many tasks newly marked)", () => {
         const marked = ["a", "b", "c", "d", "e", "f", "g", "h"].map((id) => mark("beads", id));
         expect(details(report("advance", [triage(marked)]))).toEqual([
@@ -489,7 +626,7 @@ describe("iterationNotices of newly marked tasks", () => {
     });
 
     it("records no detail line for an iteration that launches and tells nothing (nothing beyond the summary)", () => {
-        const steps = [reconciled([]), triage([]), launched("proposal", "X-12")];
+        const steps = [reconciled([]), launched("proposal", "X-12"), triage([])];
         expect(iterationNotices(report("advance", steps), [], TIMES)).toHaveLength(1);
     });
 
@@ -583,6 +720,17 @@ describe("stuckNotices", () => {
             ...second.entries,
         ]);
         expect(third).toEqual({ notices: [], entries: [] });
+    });
+
+    it("Personal task on a work machine: tells it", () => {
+        const told = stuckNotices(report("wait", [selected([stuckTask("X-12")], "work")]), []);
+        expect(told.notices).toEqual([`  ⚠ stuck beads:X-12: ${REPOSITORY}`]);
+    });
+
+    it("tells a work task on a work machine", () => {
+        const work = stuckTask("X-12", { scope: "work" });
+        const told = stuckNotices(report("wait", [selected([work], "work")]), []);
+        expect(told.notices).toEqual([`  ⚠ stuck beads:X-12: ${REPOSITORY}`]);
     });
 
     it("does not let a task of another scope take one of the five", () => {

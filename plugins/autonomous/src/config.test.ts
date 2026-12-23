@@ -88,6 +88,7 @@ const valid = () => ({
     obsolescence: { fullJudgementAfterDays: 30 },
     hosts: [],
     advice: structuredClone(ADVICE),
+    teammates: { codex: { mode: "auto", minWeeklyRemainingPercent: 20 } },
 });
 
 const withoutOptional = (): Record<string, unknown> => {
@@ -101,6 +102,7 @@ const withoutOptional = (): Record<string, unknown> => {
     delete input.obsolescence;
     delete input.hosts;
     delete input.advice;
+    delete input.teammates;
     return input;
 };
 
@@ -128,6 +130,8 @@ const ALL_DEFAULTED = [
     "advice.enabled",
     "advice.judge",
     "advice.stages",
+    "teammates.codex.mode",
+    "teammates.codex.minWeeklyRemainingPercent",
 ];
 const MISMATCH = "configuration does not match autonomous.config.v1: ";
 
@@ -489,6 +493,7 @@ describe("optional blocks", () => {
             obsolescence: { fullJudgementAfterDays: 30 },
             hosts: [],
             advice: ADVICE,
+            teammates: { codex: { mode: "auto", minWeeklyRemainingPercent: 20 } },
             review: {
                 tiers: { S: { maxLines: 150, maxFiles: 5 }, M: { maxLines: 600, maxFiles: 20 } },
                 team: {
@@ -611,6 +616,7 @@ describe("optional blocks", () => {
             obsolescence: { fullJudgementAfterDays: 7 },
             hosts: [{ label: "shipped" }],
             advice: ADVICE,
+            teammates: { codex: { mode: "off", minWeeklyRemainingPercent: 5 } },
         };
         const result = parseConfig(withoutOptional(), defaults);
         expect(result.ok && result.value.sessions).toEqual({
@@ -1371,5 +1377,54 @@ describe("the advice block", () => {
             },
         });
         expect(pin.ok).toBe(false);
+    });
+});
+
+describe("parseConfig, the teammates.codex block", () => {
+    it("Block omitted: both keys take their shipped value", () => {
+        const result = parseConfig(withoutOptional());
+
+        expect(result.ok && result.value.teammates).toEqual({
+            codex: { mode: "auto", minWeeklyRemainingPercent: 20 },
+        });
+        expect(result.ok && result.defaulted).toEqual(
+            expect.arrayContaining([
+                "teammates.codex.mode",
+                "teammates.codex.minWeeklyRemainingPercent",
+            ]),
+        );
+    });
+
+    it("keeps the shipped share when only mode is set to off", () => {
+        const result = parseConfig({
+            ...withoutOptional(),
+            teammates: { codex: { mode: "off" } },
+        });
+
+        expect(result.ok && result.value.teammates).toEqual({
+            codex: { mode: "off", minWeeklyRemainingPercent: 20 },
+        });
+        expect(result.ok && result.defaulted).toEqual(
+            expect.arrayContaining(["teammates.codex.minWeeklyRemainingPercent"]),
+        );
+        expect(result.ok && result.defaulted).not.toContain("teammates.codex.mode");
+    });
+
+    it.each([
+        [{ codex: { mode: "always" } }, "$.teammates.codex.mode must be one of auto, off"],
+        [
+            { codex: { minWeeklyRemainingPercent: 101 } },
+            "$.teammates.codex.minWeeklyRemainingPercent must be between 0 and 100",
+        ],
+        [
+            { codex: { minWeeklyRemainingPercent: -1 } },
+            "$.teammates.codex.minWeeklyRemainingPercent must be between 0 and 100",
+        ],
+        [{ codex: { extra: true } }, "$.teammates.codex.extra is not a recognised field"],
+        [{ other: {} }, "$.teammates.other is not a recognised field"],
+    ])("rejects %j with its path", (teammates, message) => {
+        const result = parseConfig({ ...withoutOptional(), teammates });
+
+        expect(result).toEqual({ ok: false, error: `${MISMATCH}${message}` });
     });
 });

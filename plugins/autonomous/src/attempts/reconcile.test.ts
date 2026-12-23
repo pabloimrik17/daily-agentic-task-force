@@ -613,7 +613,6 @@ describe("reconcile: an ended round completes its attempt", () => {
             ],
             {
                 config: config(),
-                labelledThisRun: new Set(),
                 detail: (each) => Promise.resolve({ ok: true, value: each }),
             },
         );

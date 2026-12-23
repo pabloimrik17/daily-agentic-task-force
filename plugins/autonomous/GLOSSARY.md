@@ -362,10 +362,16 @@ _Avoid_: stage, run step
 ### Selection
 
 **Machine scope**:
-The scope, `work` or `personal`, that a machine prefers when work is selected
-on it. Work from the other scope is selected only as a visible, justified
-exception.
+The scope of a machine, `work` or `personal`. It decides which scopes the
+machine accepts and, on a `work` machine, which scope is considered first.
 _Avoid_: machine type, work-first
+
+**Accepted scopes**:
+The scopes whose tasks a machine may launch: only `personal` on a `personal`
+machine, and `work` and `personal` on a `work` machine, where `work` tasks
+are considered before `personal` ones. A task of another scope is never a
+candidate there, and nothing selects it as an exception.
+_Avoid_: allowed scopes, scope filter
 
 **Taken task**:
 A task that carries the taken label: an agent or a person has declared that
@@ -502,7 +508,8 @@ _Avoid_: single-task run, full run, drive
 
 **Iteration**:
 One pass of a loop or a task loop: it brings its open attempts up to date and
-then launches at most one session, into a free slot for the loop.
+then launches at most one session, into a free slot for the loop. The loop's
+label triage comes last, so a launch never waits for it.
 _Avoid_: tick, cycle, round
 
 **Update check**:
@@ -549,8 +556,10 @@ code review and the QA each have one.
 _Avoid_: main agent, lead
 
 **Teammate**:
-An agent the orchestrator starts within its session for one block of work,
-with the model and effort that block needs. It never commits.
+An agent the orchestrator starts for one block of work, with the model and
+effort that block needs. It is a Claude agent started within the session or, in
+the implementation stage when Codex is offered, a headless Codex process. It
+never commits.
 _Avoid_: subagent, worker
 
 **Stage contract**:
