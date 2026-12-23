@@ -64,13 +64,13 @@ const NOWHERE: Comparison = {
 export function comparisonOf(
     ctx: RunContext,
     dispatching: Dispatching | null,
-    { placement }: Pick<HostChecks, "placement">,
+    { hostEligibility }: Pick<HostChecks, "hostEligibility">,
 ): (candidates: readonly Candidate[]) => Comparison {
     if (dispatching === null || localQuota(ctx) === "advance") {
         return () => ({ selection: ctx.io.selection });
     }
     return (candidates) => {
-        const able = candidates.flatMap((candidate) => placement(candidate)?.able ?? []);
+        const able = candidates.flatMap((candidate) => hostEligibility(candidate)?.able ?? []);
         const hosts = dispatching.hosts
             .map(({ host }) => host)
             .filter((host) => able.some((each) => sameHost(each, host)));

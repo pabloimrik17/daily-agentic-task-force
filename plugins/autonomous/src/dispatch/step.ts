@@ -8,7 +8,7 @@ import { plural } from "../label-triage/render.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
 import type { SelectData, SelectedUnit } from "../select/types.ts";
 import { errorText } from "../update/copy.ts";
-import { type Placement, refusalText, sameHost } from "./eligible.ts";
+import { type HostEligibility, refusalText, sameHost } from "./eligible.ts";
 import { firstInOrder, openAttempts } from "./order.ts";
 import { type HostRef, readPointers, taskHost } from "./pointers.ts";
 
@@ -73,12 +73,12 @@ function whyChosen(chosen: HostRef, others: readonly HostRef[], open: Open, held
 
 function chooseHost(
     selected: SelectedUnit,
-    placement: Placement,
+    hostEligibility: HostEligibility,
     { open, turn }: { open: Open; turn: (host: HostRef) => number },
     held: boolean,
 ): StepResult<DispatchData> {
     const task = taskKey(selected.source, selected.id);
-    const able = placement.able.toSorted((a, b) => turn(a) - turn(b));
+    const able = hostEligibility.able.toSorted((a, b) => turn(a) - turn(b));
     const chosen = firstInOrder(able, open);
     const passed = able.filter((host) => host !== chosen);
     const others = [
@@ -86,7 +86,10 @@ function chooseHost(
             host,
             why: `${nameOf(host)} can take it, with ${attempts(open(host))}`,
         })),
-        ...placement.refused.map((refusal) => ({ host: refusal.host, why: refusalText(refusal) })),
+        ...hostEligibility.refused.map((refusal) => ({
+            host: refusal.host,
+            why: refusalText(refusal),
+        })),
     ].sort((a, b) => turn(a.host) - turn(b.host));
     if (chosen === null) {
         const reasons = [`no host can take ${task}`, ...others.map(({ why }) => why)];
@@ -145,10 +148,10 @@ async function hasHost(ctx: RunContext, selected: SelectedUnit): Promise<boolean
 async function place(
     ctx: RunContext,
     selected: SelectedUnit,
-    placement: Placement | undefined,
+    hostEligibility: HostEligibility | undefined,
     listed: AutonomousConfig["hosts"],
 ): Promise<StepResult<DispatchData>> {
-    if (placement === undefined) {
+    if (hostEligibility === undefined) {
         return result("not-evaluable", ["select did not say which hosts can take the task"], EMPTY);
     }
     if (dataOf(ctx, "capacity") === null) {
@@ -157,7 +160,7 @@ async function place(
     try {
         const held = await hasHost(ctx, selected);
         const order = { open: openAttempts(ctx.results), turn: turnOf(listed) };
-        return chooseHost(selected, placement, order, held);
+        return chooseHost(selected, hostEligibility, order, held);
     } catch (error) {
         return result("not-evaluable", [errorText(error)], EMPTY);
     }
@@ -170,7 +173,7 @@ export const dispatchStep: Step<DispatchData> = {
             return result("not-evaluable", [ctx.config.error], EMPTY);
         }
         const { hosts } = ctx.config.config;
-        const { selected = null, placement } = dataOf<SelectData>(ctx, "select") ?? {};
+        const { selected = null, hostEligibility } = dataOf<SelectData>(ctx, "select") ?? {};
         if (selected === null) {
             return result("not-evaluable", ["select chose no task"], EMPTY);
         }
@@ -178,7 +181,9 @@ export const dispatchStep: Step<DispatchData> = {
             return notAsked(selected, hosts);
         }
         const inventoried = ctx.hosts?.some(({ inventory }) => inventory !== null) ?? false;
-        return inventoried ? place(ctx, selected, placement, hosts) : onlyHere(selected, hosts);
+        return inventoried
+            ? place(ctx, selected, hostEligibility, hosts)
+            : onlyHere(selected, hosts);
     },
     render: ({ step, outcome, tier, reasons, data }) =>
         [

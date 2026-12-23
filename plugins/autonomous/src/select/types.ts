@@ -3,7 +3,7 @@
 // the comparison (D6) and the step's data (D9).
 
 import type { AutonomousConfig, Scope, Source } from "../config.ts";
-import type { Placement } from "../dispatch/eligible.ts";
+import type { HostEligibility } from "../dispatch/eligible.ts";
 import type { AutonomyLabel, StageLabel } from "../label-contract/contract.ts";
 import type { TrackerResult, TrackerTask } from "../label-triage/trackers/tracker.ts";
 import type { BotStatus } from "../review-bots/classify.ts";
@@ -143,7 +143,7 @@ export interface SelectData {
     noLoop?: { source: Source; id: string; title: string }[]; // every open task read that carries no-loop, whatever its exclusion; absent until the tasks are read
     // Set only when the LLM was called; `host` when another host called it.
     comparison: { model: string; effort: string; host?: string } | null;
-    placement?: Placement; // where the selected unit can go; only in an iteration with other hosts
+    hostEligibility?: HostEligibility; // where the selected unit can go; only in an iteration with other hosts
     unreadable: Unreadable | null; // the task whose prerequisites made the step not evaluable
     taskLoopsUnreadable?: string[]; // task loops whose lock or arguments cannot be read; absent: none
 }

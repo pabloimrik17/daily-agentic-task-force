@@ -80,7 +80,7 @@ async function iteration(scope: "personal" | "work", { inventory, listed }: Know
     const sent = await dispatchStep.run({ ...ctx, results: [...ctx.results, selected] });
     return {
         exclusion: selected.data.excluded.find(({ id }) => id === "DOT-9"),
-        able: selected.data.placement?.able ?? [],
+        able: selected.data.hostEligibility?.able ?? [],
         sent: sent.data,
         text: dispatchStep.render(sent),
         asked: fake.requests.map(({ label }) => label),

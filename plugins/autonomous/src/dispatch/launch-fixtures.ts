@@ -4,7 +4,7 @@ import { config, trackers, triageContext } from "../label-triage/test-fixtures.t
 import type { RunContext, StepResult } from "../runner.ts";
 import type { SelectData, SelectedUnit } from "../select/types.ts";
 import type { Asking } from "./ask-for.ts";
-import type { Placement } from "./eligible.ts";
+import type { HostEligibility } from "./eligible.ts";
 import type { DispatchData } from "./step.ts";
 import { hostIn, iterationHost } from "./test-fixtures.ts";
 
@@ -23,7 +23,7 @@ const UNIT: SelectedUnit = {
 };
 
 export function selecting(
-    placement: Placement | undefined,
+    hostEligibility: HostEligibility | undefined,
     unit: Partial<SelectedUnit> = {},
 ): StepResult<SelectData> {
     return {
@@ -34,7 +34,7 @@ export function selecting(
         data: {
             machineScope: "personal",
             selected: { ...UNIT, ...unit },
-            ...(placement === undefined ? {} : { placement }),
+            ...(hostEligibility === undefined ? {} : { hostEligibility }),
             candidates: [],
             setAside: [],
             excluded: [],

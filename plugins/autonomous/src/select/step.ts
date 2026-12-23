@@ -6,7 +6,7 @@
 
 import type { AttemptRecord } from "../attempts/record.ts";
 import { listRecords } from "../attempts/state.ts";
-import type { Placement } from "../dispatch/eligible.ts";
+import type { HostEligibility } from "../dispatch/eligible.ts";
 import { readPointers } from "../dispatch/pointers.ts";
 import type { CapacityData } from "../capacity/step.ts";
 import type { AutonomousConfig, Scope, SelectionConfig } from "../config.ts";
@@ -301,7 +301,7 @@ interface Election {
 
 // `host`: the other host that compares when there is something to compare.
 type Round = { split: ChoiceSplit<Candidate>; tier: StepTier; host?: string } & (
-    | { kind: "selected"; selected: SelectedUnit; placement: Placement | null }
+    | { kind: "selected"; selected: SelectedUnit; hostEligibility: HostEligibility | null }
     | { kind: "failed"; chosen: Candidate; excluded: Excluded }
     | { kind: "broken"; error: string; unreadable?: Unreadable }
 );
@@ -331,8 +331,8 @@ async function round(
     if (judged.kind === "excluded") {
         return { split, tier, host, kind: "failed", chosen: candidate, excluded: judged.excluded };
     }
-    const placement = placed ? env.hosts.placement(candidate) : null;
-    return { split, tier, host, kind: "selected", selected, placement };
+    const hostEligibility = placed ? env.hosts.hostEligibility(candidate) : null;
+    return { split, tier, host, kind: "selected", selected, hostEligibility };
 }
 
 async function elect(
@@ -394,8 +394,8 @@ function ended(next: Exclude<Round, { kind: "failed" }>, outcome: Outcome): Step
         const unreadable = next.unreadable ?? null;
         return result("not-evaluable", [next.error], { ...data, unreadable }, outcome.tier);
     }
-    const { selected, placement } = next;
-    const placed = placement === null ? {} : { placement };
+    const { selected, hostEligibility } = next;
+    const placed = hostEligibility === null ? {} : { hostEligibility };
     const reason = `selected ${selected.source} → ${selected.id} for ${selected.stage}, from ${plural(next.split.kept.length, "candidate")}`;
     return result("advance", [reason], { ...data, selected, ...placed }, outcome.tier);
 }

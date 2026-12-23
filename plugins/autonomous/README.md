@@ -5766,8 +5766,8 @@ every open task the step read that carries `no-loop`, of every scope and
 whatever its exclusion, `{ source, id, title }` each, plus the
 selection model and effort when the LLM was called, with the `host` that compared
 when it was another one. In an iteration with hosts, `acceptedScopes` holds the
-scopes it accepts and `placement` the machines that can take the selected task and
-why each other one cannot. Each task set aside
+scopes it accepts and `hostEligibility` the machines that can take the selected
+task and why each other one cannot. Each task set aside
 carries its `reason`, `lower-scope-tier` or `less-advanced-stage`, and the
 data carries no exception. Every excluded task carries
 `detail`, the reason text of its exclusion (`null` when it has none), and

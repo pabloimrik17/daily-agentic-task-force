@@ -9,7 +9,7 @@ import { writeRecord } from "../attempts/state.ts";
 import { record, tempState } from "../attempts/test-fixtures.ts";
 import { attempt, holding } from "../capacity/test-fixtures.ts";
 import type { Asking } from "./ask-for.ts";
-import { type Placement, refusalText } from "./eligible.ts";
+import { type HostEligibility, refusalText } from "./eligible.ts";
 import {
     capacityOf,
     LAPTOP,
@@ -39,14 +39,14 @@ const OPEN: AttemptId[] = ["linear:DOT-1:implement:1", "linear:DOT-2:grill-me:1"
 const here = (count: number) => ({ attempts: OPEN.slice(0, count).map((id) => attempt(id)) });
 const onStudio = { hosts: [holding(ATTEMPT)] };
 
-const all: Placement = { able: [LOCAL, STUDIO, LAPTOP], refused: [] };
+const all: HostEligibility = { able: [LOCAL, STUDIO, LAPTOP], refused: [] };
 
 async function dispatch(
-    placement: Placement | undefined,
+    hostEligibility: HostEligibility | undefined,
     capacity: Capacity = {},
     askHost?: Asking["ask"],
 ) {
-    const results = [await capacityOf(capacity), selecting(placement)];
+    const results = [await capacityOf(capacity), selecting(hostEligibility)];
     const ctx = loopContext(state, results, askHost);
     const result = await dispatchStep.run(ctx);
     return { ...result, text: dispatchStep.render(result) };
@@ -83,11 +83,11 @@ describe("The dispatch order", () => {
     });
 
     it("counts the slots of a host whose label is spelled in another case", async () => {
-        const placement = {
+        const hostEligibility = {
             able: [{ kind: "host", label: "STUDIO" } as const, LAPTOP],
             refused: [],
         };
-        expect((await dispatch(placement, onStudio)).data.host).toEqual(LAPTOP);
+        expect((await dispatch(hostEligibility, onStudio)).data.host).toEqual(LAPTOP);
     });
 
     it("counts only the attempts this loop launched here", async () => {
@@ -107,7 +107,7 @@ describe("The dispatch order", () => {
 describe("The dispatch step", () => {
     it("Host chosen", async () => {
         await dispatched(state, { attempt: "linear:DOT-9:implement:1" });
-        const refused: Placement["refused"] = [
+        const refused: HostEligibility["refused"] = [
             { host: LOCAL, out: false, reason: "repository", detail: "no signal" },
             { host: LAPTOP, out: true, reason: "unreachable", detail: null },
         ];
@@ -162,7 +162,7 @@ describe("The dispatch step", () => {
     });
 
     it("waits when no host can take the task", async () => {
-        const refused: Placement["refused"] = [
+        const refused: HostEligibility["refused"] = [
             { host: STUDIO, out: false, reason: "Beads", detail: null },
             { host: LOCAL, out: false, reason: "prerequisites", detail: "no proposal" },
         ];
@@ -176,7 +176,7 @@ describe("The dispatch step", () => {
         ]);
     });
 
-    it("does not guess when select gave no placement", async () => {
+    it("does not guess when select gave no host eligibility", async () => {
         const { outcome, data } = await dispatch(undefined);
         expect([outcome, data.host]).toEqual(["not-evaluable", null]);
     });

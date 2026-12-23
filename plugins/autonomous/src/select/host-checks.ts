@@ -6,7 +6,7 @@ import type { Scope } from "../config.ts";
 import {
     eligibleHosts,
     iterationScopes,
-    type Placement,
+    type HostEligibility,
     refusalText,
     sameHost,
     someHasRepository,
@@ -19,7 +19,7 @@ import type { ExclusionVerdict } from "./excluded.ts";
 import { acceptedScopes } from "./machine-scope.ts";
 import type { Candidate, Excluded } from "./types.ts";
 
-type Refusal = Placement["refused"][number];
+type Refusal = HostEligibility["refused"][number];
 type Unit = Pick<Candidate, "task" | "stage">;
 
 // What an iteration of the loop knows of where a task can go.
@@ -44,7 +44,7 @@ export interface HostChecks {
     // list them.
     finishedElsewhere(listed: readonly TaskRef[]): Excluded[];
     scopes: (machine: Scope) => readonly Scope[];
-    placement(unit: Unit): Placement | null; // null in a run that does not dispatch
+    hostEligibility(unit: Unit): HostEligibility | null; // null in a run that does not dispatch
 }
 
 const sameTask = (a: TaskRef, b: TaskRef) => a.source === b.source && a.id === b.id;
@@ -132,19 +132,22 @@ function staying(holderOf: HolderOf): Judged {
         unplaced: () => null,
         finishedElsewhere: () => [],
         scopes: acceptedScopes,
-        placement: () => null,
+        hostEligibility: () => null,
     };
 }
 
 function going({ hosts, open }: Dispatching, holderOf: HolderOf): Judged {
-    const placement = ({ task, stage }: Unit) => eligibleHosts(task, stage, holderOf(task), hosts);
+    const hostEligibility = ({ task, stage }: Unit) =>
+        eligibleHosts(task, stage, holderOf(task), hosts);
     return {
         held(unit) {
             const holder = holderOf(unit.task);
             if (holder === null) {
                 return null;
             }
-            const refused = placement(unit).refused.find(({ host }) => sameHost(host, holder));
+            const refused = hostEligibility(unit).refused.find(({ host }) =>
+                sameHost(host, holder),
+            );
             if (refused?.out === true) {
                 return { exclusion: hostOut(refusalText(refused)) };
             }
@@ -156,9 +159,9 @@ function going({ hosts, open }: Dispatching, holderOf: HolderOf): Judged {
         },
         repositorySomewhere: ({ task }) =>
             holderOf(task) === null && someHasRepository(task, hosts),
-        leaves: (unit) => firstInOrder(placement(unit).able, open)?.kind === "host",
+        leaves: (unit) => firstInOrder(hostEligibility(unit).able, open)?.kind === "host",
         unplaced(unit) {
-            const { able, refused } = placement(unit);
+            const { able, refused } = hostEligibility(unit);
             // With this machine alone, its own checks say it all.
             if (able.length > 0 || hosts.length === 1) {
                 return null;
@@ -177,7 +180,7 @@ function going({ hosts, open }: Dispatching, holderOf: HolderOf): Judged {
                           .flatMap((told) => mergedOn(host.label, told)),
             ),
         scopes: (machine) => iterationScopes(machine, hosts),
-        placement,
+        hostEligibility,
     };
 }
 

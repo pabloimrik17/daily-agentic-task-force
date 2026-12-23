@@ -126,7 +126,7 @@ type Result = Awaited<ReturnType<typeof select>>;
 
 const selectedId = ({ data }: Result) => data.selected?.id ?? null;
 const able = ({ data }: Result) =>
-    data.placement?.able.map((host) => (host.kind === "local" ? "here" : host.label));
+    data.hostEligibility?.able.map((host) => (host.kind === "local" ? "here" : host.label));
 
 function exclusionOf({ data }: Result, id = "DOT-9") {
     const found = data.excluded.find((task) => task.id === id);
@@ -277,7 +277,7 @@ it("no path of a host's runner reaches the step's data, reasons or report", asyn
         [DOT9, lost],
     ]) {
         const result = await select(tasks, { hosts });
-        expect(result.data.placement).toBeDefined();
+        expect(result.data.hostEligibility).toBeDefined();
         expect(JSON.stringify(result) + selectStep.render(result)).not.toContain("run.ts");
     }
 });
@@ -287,7 +287,7 @@ describe("Scopes with hosts listed", () => {
         const result = await select([DOT9], { hosts: [studio()] });
         expect(selectedId(result)).toBe("DOT-9");
         expect(able(result)).toEqual(["studio"]);
-        expect(result.data.placement?.refused).toEqual([
+        expect(result.data.hostEligibility?.refused).toEqual([
             { host: { kind: "local" }, out: false, reason: "scope", detail: "personal" },
         ]);
     });
@@ -488,7 +488,7 @@ describe("Runs that do not dispatch", () => {
             stuck: false,
         });
         expect(selectedId(result)).toBe("DOT-1");
-        expect(result.data).not.toHaveProperty("placement");
+        expect(result.data).not.toHaveProperty("hostEligibility");
     });
 
     it("an iteration that knows no host any more says that the task's host is not listed", async () => {

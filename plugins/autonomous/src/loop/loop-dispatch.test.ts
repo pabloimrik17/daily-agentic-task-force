@@ -46,7 +46,7 @@ afterEach(async () => {
 
 const task = workTask("linear", "DOT-9", ["personal", "AFK", "implement"], { project: "repo" });
 
-// Selects DOT-9 with its placement, from this iteration's hosts, this machine out of quota.
+// Selects DOT-9 with its host eligibility, from this iteration's hosts, this machine out of quota.
 const select: Step = {
     id: "select",
     run: async (ctx: RunContext) => {

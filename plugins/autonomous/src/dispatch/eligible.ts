@@ -37,7 +37,7 @@ type Refusal = { host: HostRef; detail: string | null } & (
 );
 
 // Where a task can go: the hosts that can take it, and why each other one cannot.
-export interface Placement {
+export interface HostEligibility {
     able: HostRef[];
     refused: Refusal[];
 }
@@ -145,7 +145,7 @@ export function eligibleHosts(
     stage: StageName,
     holderOfTask: HostRef | null,
     hosts: readonly HostEntry[],
-): Placement {
+): HostEligibility {
     const asked = { task, stage, holder: holderOfTask };
     const able: HostRef[] = [];
     const refused: Refusal[] = [];
