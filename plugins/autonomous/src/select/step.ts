@@ -19,7 +19,7 @@ import type { RunContext, Step, StepResult, StepTier } from "../runner.ts";
 import { listRepositories } from "../workspace/infer.ts";
 import { repositoryChecks, selectCandidates, type SlotsFull } from "./candidates.ts";
 import { choose } from "./compare.ts";
-import { readMachineScope } from "./machine-scope.ts";
+import { acceptedScopes, readMachineScope } from "./machine-scope.ts";
 import {
     dropRemembered,
     judgePrerequisites,
@@ -27,7 +27,7 @@ import {
     rememberedTasks,
 } from "./prerequisites.ts";
 import { byReason, renderSelect } from "./render.ts";
-import { type StageSplit, splitByStage } from "./stage.ts";
+import { type ChoiceSplit, splitForChoice } from "./stage.ts";
 import type {
     Candidate,
     Excluded,
@@ -242,6 +242,7 @@ async function selectAmong(
         config,
         detail,
         followed: loops.live,
+        machineScope,
         ...slots(ctx),
         records: read.value.records,
         workspace: repositoryChecks(read.value.repositories),
@@ -270,7 +271,7 @@ interface Election {
     env: PrerequisiteEnv;
 }
 
-type Round = { split: StageSplit<Candidate>; tier: StepTier } & (
+type Round = { split: ChoiceSplit<Candidate>; tier: StepTier } & (
     | { kind: "selected"; selected: SelectedUnit }
     | { kind: "failed"; chosen: Candidate; excluded: Excluded }
     | { kind: "broken"; error: string; unreadable?: Unreadable }
@@ -281,8 +282,9 @@ async function round(
     election: Election,
     excluded: readonly Excluded[],
 ): Promise<Round> {
-    const split = splitByStage(remaining);
     const { machineScope, settings, selection, env } = election;
+    // A failed prerequisite may have removed the last work candidate.
+    const split = splitForChoice(remaining, acceptedScopes(machineScope));
     const chosen = await choose(split.kept, machineScope, settings, selection);
     if (!chosen.ok) {
         return { split, tier: chosen.tier, kind: "broken", error: chosen.error };
@@ -309,6 +311,7 @@ async function elect(
     let remaining = [...candidates];
     const failed: Excluded[] = [];
     let tier: StepTier = "code";
+    let tiers = acceptedScopes(election.machineScope);
     while (remaining.length > 0 && failed.length < MAX_CHOICES) {
         const next = await round(remaining, election, [...data.excluded, ...failed]);
         tier = next.tier === "llm" ? "llm" : tier;
@@ -316,9 +319,10 @@ async function elect(
             return ended(next, { data, failed, tier, settings: election.settings });
         }
         failed.push(next.excluded);
+        tiers = [next.chosen.scope];
         remaining = remaining.filter((candidate) => candidate !== next.chosen);
     }
-    const split = remaining.length > 0 ? splitByStage(remaining) : { kept: [], setAside: [] };
+    const split = splitForChoice(remaining, tiers);
     const excluded = [...data.excluded, ...failed];
     const reasons = [choicesFailed(failed.length), ...waitReasons(excluded)];
     return result(
@@ -338,12 +342,12 @@ interface Outcome {
 
 function outcomeData(
     { data, failed, tier, settings }: Outcome,
-    { kept, setAside }: StageSplit<Candidate>,
+    { kept, setAside }: ChoiceSplit<Candidate>,
 ): SelectData {
     return {
         ...data,
         candidates: kept.map(summary),
-        setAside: setAside.map(summary),
+        setAside: setAside.map(({ candidate, reason }) => ({ ...summary(candidate), reason })),
         excluded: [...data.excluded, ...failed],
         comparison: tier === "llm" ? { model: settings.model, effort: settings.effort } : null,
     };

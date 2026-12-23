@@ -207,7 +207,7 @@ function parseSession(session: Json, path: string): AttemptSession {
         id: nullableString(session, "id", path),
         group: string(session, "group", path),
         title: string(session, "title", path),
-        titleSource: choice(session, "titleSource", path, ["llm", "fallback"]),
+        titleSource: choice(session, "titleSource", path, ["llm", "llm-retry", "fallback"]),
         tool: choice(session, "tool", path, ["claude", "codex"]),
         agentSessionId: nullableString(session, "agentSessionId", path),
     };

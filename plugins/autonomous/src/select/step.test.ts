@@ -99,7 +99,6 @@ const pickDot120 = () =>
             source: "linear",
             id: "DOT-120",
             explanation: "It unblocks two tasks.",
-            exception: null,
         },
     }));
 
@@ -333,7 +332,6 @@ describe("select: outcome", () => {
             autonomy: "HITL",
             scope: "personal",
             explanation: "It unblocks two tasks.",
-            exception: null,
         });
     });
 
@@ -347,7 +345,6 @@ describe("select: outcome", () => {
                     source: "linear" as const,
                     id: "DOT-999",
                     explanation: "Made up.",
-                    exception: null,
                 },
             },
         ],
@@ -548,7 +545,6 @@ describe("select: JSON data", () => {
                 autonomy: null,
                 scope: "personal",
                 explanation: "It was the only candidate.",
-                exception: null,
             },
             candidates: [
                 {
@@ -872,7 +868,7 @@ describe("select: the chosen task's prerequisites", () => {
         const calls: string[] = [];
         const selection = fakeSelection(() => ({
             ok: true,
-            answer: { source: "linear", id: "P-2", explanation: "Sooner.", exception: null },
+            answer: { source: "linear", id: "P-2", explanation: "Sooner." },
         }));
         const result = await selectStep.run(
             selectContext({
@@ -910,7 +906,6 @@ describe("select: the chosen task's prerequisites", () => {
                 source: "linear",
                 id: candidates[0]!.task.id,
                 explanation: "First.",
-                exception: null,
             },
         }));
         const result = await selectStep.run(
@@ -946,7 +941,6 @@ describe("select: the chosen task's prerequisites", () => {
                 source: "linear",
                 id: candidates[0]!.task.id,
                 explanation: "First.",
-                exception: null,
             },
         }));
         const result = await selectStep.run(
@@ -1115,7 +1109,7 @@ describe("select: prerequisites that failed earlier in the loop", () => {
         const calls: string[] = [];
         const selection = fakeSelection(() => ({
             ok: true,
-            answer: { source: "beads", id: "B-7", explanation: "Sooner.", exception: null },
+            answer: { source: "beads", id: "B-7", explanation: "Sooner." },
         }));
         await selectStep.run(
             selectContext({ workspace, calls, readers: twoCandidates(calls), selection }),
@@ -1377,7 +1371,6 @@ describe("select: a ready-to-merge task", () => {
                         source: "linear",
                         id: request.candidates[0]!.task.id,
                         explanation: "only one",
-                        exception: null,
                     },
                 })),
             }),
@@ -1507,7 +1500,6 @@ describe("select: a no-loop task", () => {
                 source: "linear",
                 id: request.candidates[0]!.task.id,
                 explanation: "only one",
-                exception: null,
             },
         }));
 

@@ -52,7 +52,6 @@ const unit = (overrides: Partial<NonNullable<SelectData["selected"]>> = {}) =>
         autonomy: null,
         scope: "machine",
         explanation: "",
-        exception: null,
         ...overrides,
     }) as NonNullable<SelectData["selected"]>;
 

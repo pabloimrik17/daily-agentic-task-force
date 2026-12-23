@@ -3,7 +3,7 @@ import { timeFormatter } from "../loop/time.ts";
 import type { StepResult } from "../runner.ts";
 import type { BotStatus } from "../review-bots/classify.ts";
 import { botStateText } from "../review-bots/render.ts";
-import type { Excluded, Exclusion, SelectData, SelectedUnit } from "./types.ts";
+import type { Excluded, Exclusion, SelectData, SelectedUnit, SetAsideReason } from "./types.ts";
 
 // The exclusions in the order they are checked (design D3), as the report names them.
 const EXCLUSION_NAMES: Record<Exclusion, string> = {
@@ -24,6 +24,7 @@ const EXCLUSION_NAMES: Record<Exclusion, string> = {
     merged: "merged",
     "asked-later": "asked later",
     "no-free-slot": "no free slot",
+    "scope-not-accepted": "scope not accepted on this machine",
     prerequisites: "prerequisites",
     "unreadable-prerequisites": "unreadable prerequisites",
 };
@@ -58,7 +59,7 @@ export function renderSelect(result: StepResult<SelectData>): string {
         lines.push(...renderSelected(selected));
     }
     lines.push(...renderCandidates("candidates", candidates));
-    lines.push(...renderCandidates("set aside for a candidate at a more advanced stage", setAside));
+    lines.push(...renderSetAside(setAside));
     lines.push(...renderStuck(excluded.filter((task) => task.stuck)));
     lines.push(...renderExcluded(excluded.filter((task) => !task.stuck)));
     if (readyToClose.length > 0) {
@@ -153,16 +154,30 @@ function renderCandidates(heading: string, list: SelectData["candidates"]): stri
     ];
 }
 
+const SET_ASIDE_NAMES: Record<SetAsideReason, string> = {
+    "lower-scope-tier": "lower scope tier",
+    "less-advanced-stage": "less advanced stage",
+};
+
+function renderSetAside(list: SelectData["setAside"]): string[] {
+    if (list.length === 0) {
+        return [];
+    }
+    return [
+        `  set aside: ${plural(list.length, "task")}`,
+        ...list.map(
+            (c) =>
+                `    ${c.source} → ${c.id} → ${c.title} (${c.scope}, ${c.stage}, ${SET_ASIDE_NAMES[c.reason]})`,
+        ),
+    ];
+}
+
 function renderSelected(selected: SelectedUnit): string[] {
-    const lines = [
+    return [
         `  selected  ${selected.source} → ${selected.id} → ${selected.title}`,
         `    stage        ${selected.stage}`,
         `    autonomy     ${selected.autonomy ?? "none"}`,
         `    scope        ${selected.scope}`,
         `    explanation  ${selected.explanation}`,
     ];
-    if (selected.exception !== null) {
-        lines.push(`    exception    outside the machine scope: ${selected.exception}`);
-    }
-    return lines;
 }

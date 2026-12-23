@@ -593,6 +593,22 @@ describe("parseRecord: session manager", () => {
     });
 });
 
+describe("parseRecord: session titleSource", () => {
+    const withSource = (titleSource: string): Record<string, unknown> => {
+        const copy = recordFile(record());
+        (copy.session as { titleSource: string }).titleSource = titleSource;
+        return copy;
+    };
+
+    it.each(["llm", "llm-retry", "fallback"])("accepts the source %s", (source) => {
+        expect(parseRecord(withSource(source)).session?.titleSource).toBe(source);
+    });
+
+    it("rejects any other source, naming the path", () => {
+        expect(() => parseRecord(withSource("retry"))).toThrow("$.session.titleSource");
+    });
+});
+
 describe("nextAttempt", () => {
     it("is one past the highest of that task and stage", () => {
         const records = [

@@ -8,7 +8,8 @@ import { renderMarker } from "../publish/markers.ts";
 import { ALL_PASSED, CONFIG, comment, thread } from "../review-bots/test-fixtures.ts";
 import { stateWithWorkspace } from "../transition/test-fixtures.ts";
 import { selectCandidates } from "./candidates.ts";
-import { isSupported, nextStage, splitByStage } from "./stage.ts";
+import { isSupported, nextStage, splitByStage, splitForChoice } from "./stage.ts";
+import type { Scope } from "../config.ts";
 import type { StageName } from "./types.ts";
 import { fakePullRequests, workTask } from "./test-fixtures.ts";
 import { wrapUpCheck } from "./wait.ts";
@@ -91,6 +92,55 @@ describe("nextStage", () => {
 
     it("reads the stage by exact spelling only", () => {
         expect(nextStage(["personal", "Grill Me", "PROPOSAL"])).toBeNull();
+    });
+});
+
+describe("splitForChoice", () => {
+    const at = (id: string, scope: Scope, stage: StageName) => ({ id, scope, stage });
+    const WORK_MACHINE: Scope[] = ["work", "personal"];
+
+    it("Work grill before personal implementation: keeps the work candidate, the personal one is lower scope tier", () => {
+        const work = at("w", "work", "grill-me");
+        const personal = at("p", "personal", "implement");
+        expect(splitForChoice([personal, work], WORK_MACHINE)).toEqual({
+            kept: [work],
+            setAside: [{ candidate: personal, reason: "lower-scope-tier" }],
+        });
+    });
+
+    it("splits by stage within the first tier and gives a candidate set aside for both its tier", () => {
+        const grill = at("w1", "work", "grill-me");
+        const proposal = at("w2", "work", "proposal");
+        const personal = at("p", "personal", "grill-me");
+        expect(splitForChoice([grill, personal, proposal], WORK_MACHINE)).toEqual({
+            kept: [proposal],
+            setAside: [
+                { candidate: grill, reason: "less-advanced-stage" },
+                { candidate: personal, reason: "lower-scope-tier" },
+            ],
+        });
+    });
+
+    it("No work candidate: the personal tier is split by stage alone", () => {
+        const grill = at("p1", "personal", "grill-me");
+        const proposal = at("p2", "personal", "proposal");
+        expect(splitForChoice([grill, proposal], WORK_MACHINE)).toEqual({
+            kept: [proposal],
+            setAside: [{ candidate: grill, reason: "less-advanced-stage" }],
+        });
+    });
+
+    it("Personal machine: sets no candidate aside as lower scope tier", () => {
+        const first = at("p1", "personal", "grill-me");
+        const second = at("p2", "personal", "grill-me");
+        expect(splitForChoice([first, second], ["personal"])).toEqual({
+            kept: [first, second],
+            setAside: [],
+        });
+    });
+
+    it("keeps nothing and sets nothing aside with no candidate", () => {
+        expect(splitForChoice([], WORK_MACHINE)).toEqual({ kept: [], setAside: [] });
     });
 });
 

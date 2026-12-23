@@ -47,14 +47,18 @@ afterEach(async () => {
     await workspace.remove();
 });
 
-// Two candidates of either scope and one task excluded under each of three reasons.
 function readers(calls: string[]) {
     return [
         locatedReader(
             "beads",
             [
-                workTask("beads", "B-7", ["work", "grill-me"], { title: "Rotate the API keys" }),
+                workTask("beads", "B-7", ["personal", "grill-me"], {
+                    title: "Rotate the API keys",
+                }),
                 workTask("beads", "B-1", ["grill-me"], { title: "Untriaged idea" }),
+                workTask("beads", "B-9", ["work", "AFK", "implement"], {
+                    title: "Ship the release",
+                }),
             ],
             calls,
         ),
@@ -87,15 +91,17 @@ async function renderWith(answer: SelectionAnswer): Promise<string> {
 
 const OTHER_SECTIONS = [
     "  candidates: 2 tasks",
-    "    beads → B-7 → Rotate the API keys (work, grill-me)",
+    "    beads → B-7 → Rotate the API keys (personal, grill-me)",
     "    linear → DOT-120 → Select the next work unit (personal, grill-me)",
-    "  excluded: 3 tasks",
+    "  excluded: 4 tasks",
     "    classification: 1",
     "      beads → B-1 → Untriaged idea",
     "    taken: 1",
     "      linear → DOT-4 → Being worked on",
     "    unsupported stage: 1",
     "      linear → DOT-5 → Build the feature",
+    "    scope not accepted on this machine: 1",
+    "      beads → B-9 → Ship the release",
     "  comparison: sonnet (high)",
 ];
 
@@ -105,7 +111,6 @@ describe("renderSelect", () => {
             source: "linear",
             id: "DOT-120",
             explanation: "It unblocks two tasks.",
-            exception: null,
         });
         expect(text).toBe(
             [
@@ -172,26 +177,103 @@ describe("renderSelect", () => {
         );
     });
 
-    it("marks a choice outside the machine scope with its exception reason", async () => {
-        const text = await renderWith({
-            source: "beads",
-            id: "B-7",
-            explanation: "The keys expire today.",
-            exception: "A work deadline today.",
-        });
+    it("Personal task selected on a work machine: gives its scope as personal and no exception line", async () => {
+        const calls: string[] = [];
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                chezmoi: fakeChezmoi({ machineType: "work" }, calls),
+                readers: [
+                    locatedReader(
+                        "linear",
+                        [
+                            workTask("linear", "DOT-1", ["personal", "grill-me"]),
+                            workTask("linear", "DOT-2", ["work", "grill-me", "taken"]),
+                        ],
+                        calls,
+                    ),
+                ],
+            }),
+        );
+        const text = selectStep.render(result);
         expect(text).toBe(
             [
-                "[select] advance (llm)",
-                "  machine scope  personal",
-                "  selected  beads → B-7 → Rotate the API keys",
+                "[select] advance (code)",
+                "  machine scope  work",
+                "  selected  linear → DOT-1 → Task DOT-1",
                 "    stage        grill-me",
                 "    autonomy     none",
-                "    scope        work",
-                "    explanation  The keys expire today.",
-                "    exception    outside the machine scope: A work deadline today.",
-                ...OTHER_SECTIONS,
+                "    scope        personal",
+                "    explanation  It was the only candidate.",
+                "  candidates: 1 task",
+                "    linear → DOT-1 → Task DOT-1 (personal, grill-me)",
+                "  excluded: 1 task",
+                "    taken: 1",
+                "      linear → DOT-2 → Task DOT-2",
                 "  reasons:",
-                "    - selected beads → B-7 for grill-me, from 2 candidates",
+                "    - selected linear → DOT-1 for grill-me, from 1 candidate",
+            ].join("\n"),
+        );
+        expect(text).not.toContain("exception");
+    });
+
+    it("Personal task behind a work task: lists it as set aside with the reason lower scope tier", async () => {
+        const calls: string[] = [];
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                chezmoi: fakeChezmoi({ machineType: "work" }, calls),
+                readers: [
+                    locatedReader(
+                        "linear",
+                        [
+                            workTask("linear", "P-1", ["personal", "AFK", "implement"]),
+                            workTask("linear", "W-1", ["work", "grill-me"]),
+                        ],
+                        calls,
+                    ),
+                ],
+            }),
+        );
+        const lines = selectStep.render(result).split("\n");
+        expect(lines).toContain("  selected  linear → W-1 → Task W-1");
+        const heading = lines.indexOf("  set aside: 1 task");
+        expect(lines.slice(heading, heading + 2)).toEqual([
+            "  set aside: 1 task",
+            "    linear → P-1 → Task P-1 (personal, implement, lower scope tier)",
+        ]);
+    });
+
+    it("lists one line per task excluded as scope not accepted on this machine", async () => {
+        const calls: string[] = [];
+        const result = await selectStep.run(
+            selectContext({
+                workspace,
+                calls,
+                readers: [
+                    locatedReader(
+                        "linear",
+                        [
+                            workTask("linear", "W-1", ["work", "grill-me"]),
+                            workTask("linear", "W-2", ["work", "AFK", "implement"]),
+                        ],
+                        calls,
+                    ),
+                ],
+            }),
+        );
+        expect(selectStep.render(result)).toBe(
+            [
+                "[select] wait (code)",
+                "  machine scope  personal",
+                "  excluded: 2 tasks",
+                "    scope not accepted on this machine: 2",
+                "      linear → W-1 → Task W-1",
+                "      linear → W-2 → Task W-2",
+                "  reasons:",
+                "    - 2 scope not accepted on this machine",
             ].join("\n"),
         );
     });
@@ -314,7 +396,14 @@ describe("renderSelect: candidates set aside", () => {
             },
         ],
         setAside: [
-            { source: "beads", id: "G-1", title: "Think it", scope: "personal", stage: "grill-me" },
+            {
+                source: "beads",
+                id: "G-1",
+                title: "Think it",
+                scope: "personal",
+                stage: "grill-me",
+                reason: "less-advanced-stage",
+            },
         ],
         excluded: [
             {
@@ -333,15 +422,15 @@ describe("renderSelect: candidates set aside", () => {
         unreadable: null,
     };
 
-    it("lists a set-aside candidate with its stage, apart from the excluded tasks", () => {
+    it("lists a set-aside candidate with its stage and reason, apart from the excluded tasks", () => {
         const lines = selectStep
             .render({ step: "select", tier: "code", outcome: "advance", reasons: [], data })
             .split("\n");
 
         const heading = lines.findIndex((line) => line.includes("set aside"));
         expect(lines.slice(heading, heading + 2)).toEqual([
-            "  set aside for a candidate at a more advanced stage: 1 task",
-            "    beads → G-1 → Think it (personal, grill-me)",
+            "  set aside: 1 task",
+            "    beads → G-1 → Think it (personal, grill-me, less advanced stage)",
         ]);
         expect(heading).toBeGreaterThan(lines.indexOf("  candidates: 1 task"));
         expect(heading).toBeLessThan(lines.indexOf("  excluded: 1 task"));
