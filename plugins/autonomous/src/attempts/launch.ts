@@ -10,7 +10,7 @@ import type { Tracker } from "../label-triage/trackers/tracker.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
 import { inTaskLoop } from "../loop/task-loops.ts";
-import { labelledThisRun, selectCandidates } from "../select/candidates.ts";
+import { selectCandidates } from "../select/candidates.ts";
 import { excludedTask, scopeOf } from "../select/excluded.ts";
 import { acceptedScopes, readMachineScope } from "../select/machine-scope.ts";
 import { slots, stageWaitChecks } from "../select/step.ts";
@@ -439,7 +439,6 @@ async function readUnit(
     const waits = stageWaits(ctx, config, task, records.value);
     const checked = await selectCandidates([task], {
         config,
-        labelledThisRun: labelledThisRun(ctx.results),
         details: (listed) => reader.details(listed),
         stage: ctx.args.stage,
         named: ctx.args.task !== undefined,

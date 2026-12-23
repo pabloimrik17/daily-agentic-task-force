@@ -93,6 +93,8 @@ export interface AnswerContext {
 
 export interface Step<D = unknown> {
     id: string;
+    // The earlier steps whose non-advance does not stop this one.
+    runsDespite?: readonly string[];
     run(ctx: RunContext): Promise<StepResult<D>>;
     render(result: StepResult<D>): string;
     // Answer mode (design D3): validates and applies the answers to this step's
@@ -109,7 +111,11 @@ export interface RunResult {
 export async function runSteps(steps: readonly Step[], ctx: RunContext): Promise<RunResult> {
     const results: StepResult[] = [];
     const questions: HandoffQuestion[] = [];
+    const stopped: StepResult[] = []; // the results that did not advance
     for (const step of steps) {
+        if (stopped.some((result) => !step.runsDespite?.includes(result.step))) {
+            continue;
+        }
         const { questions: contributed = [], ...result } = await step.run({
             ...ctx,
             results: [...results],
@@ -117,8 +123,8 @@ export async function runSteps(steps: readonly Step[], ctx: RunContext): Promise
         results.push(result);
         questions.push(...contributed);
         if (result.outcome !== "advance") {
-            return { results, questions, outcome: result.outcome };
+            stopped.push(result);
         }
     }
-    return { results, questions, outcome: "advance" };
+    return { results, questions, outcome: stopped[0]?.outcome ?? "advance" };
 }

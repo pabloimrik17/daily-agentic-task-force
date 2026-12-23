@@ -20,6 +20,7 @@ import {
 import { capacityStep } from "./capacity/step.ts";
 import type { AutonomousConfig } from "./config.ts";
 import type { ContextReader } from "./context/types.ts";
+import { labelTriageStep } from "./label-triage/step.ts";
 import { config, task, trackers } from "./label-triage/test-fixtures.ts";
 import type { TriageQuestionsReport } from "./label-triage/questions-mode.ts";
 import type { Trackers } from "./label-triage/trackers/tracker.ts";
@@ -256,9 +257,9 @@ describe("main --loop --task: starting a task loop", () => {
             "reconcile",
             "capacity",
             "quota-gate",
-            "label-triage",
             "select",
             "launch",
+            "label-triage",
         ].map((id) => probe(id, log, seen));
         const loop = looped(2);
         const { d, out, err } = deps(stateDir, { steps, ...loop.overrides });
@@ -290,6 +291,20 @@ describe("main --loop --task: starting a task loop", () => {
         expect(allNotices(dir)).toEqual([start, ...stepLines, summary, summary, stop]);
         expect(existsSync(join(dir, "loop.lock"))).toBe(false);
         expect(readdirSync(stateDir)).toEqual(["task-loops"]);
+    });
+
+    it("runs no triage after a launch that waits", async () => {
+        const stateDir = state();
+        const log: string[] = [];
+        const triage = { ...probe("label-triage", log), runsDespite: labelTriageStep.runsDespite };
+        const { d } = deps(stateDir, {
+            steps: [probe("reconcile", log), probe("launch", log, [], "wait"), triage],
+            ...looped(1).overrides,
+        });
+
+        expect(await main(["--loop", "--apply", "--task", TASK], d)).toBe(0);
+
+        expect(log).toEqual(["reconcile", "launch"]);
     });
 
     it("Dry iteration of a task loop: runs the supplied-task pass once, prints it, writes nothing and takes no loop lock", async () => {

@@ -8,11 +8,11 @@ Selects the next work unit of the autonomous loop: from the labelled open tasks 
 
 ### Requirement: The select step
 
-`/autonomous:run` SHALL run a `select` step after `quota-gate` and `label-triage`, so it runs only when both advanced. The step SHALL write nothing to any tracker, except that with `--apply` it finishes a task in `ready-to-merge` whose pull request was merged by hand, as the ready to merge stage defines, and SHALL contribute no questions to the handoff.
+`/autonomous:run` SHALL run a `select` step after `quota-gate`, so it runs only when `reconcile`, `capacity` and `quota-gate` advanced, and before `label-triage`. The step SHALL write nothing to any tracker, except that with `--apply` it finishes a task in `ready-to-merge` whose pull request was merged by hand, as the ready to merge stage defines, and SHALL contribute no questions to the handoff.
 
-#### Scenario: Triage not evaluable
+#### Scenario: Gate does not advance
 
-- **WHEN** `label-triage` is `not-evaluable` because `bd` cannot be executed
+- **WHEN** `quota-gate` returns `wait`
 - **THEN** the `select` step does not run
 
 #### Scenario: Selection with --apply
@@ -24,6 +24,11 @@ Selects the next work unit of the autonomous loop: from the labelled open tasks 
 
 - **WHEN** the run is invoked with `--apply` and a task in `ready-to-merge` has a pull request that a person merged
 - **THEN** the `select` step removes `ready-to-merge` from that task and closes it, and changes no other task
+
+#### Scenario: Triage not evaluable
+
+- **WHEN** `label-triage` is `not-evaluable` because a tracker cannot be read
+- **THEN** the `select` step has already run and its result stays in the report
 
 ### Requirement: Read the machine scope
 
@@ -38,25 +43,6 @@ The step SHALL read the machine scope from the `machineType` value of `chezmoi d
 
 - **WHEN** `chezmoi data` has no `machineType`
 - **THEN** the step is `not-evaluable` and the reason names `chezmoi data` and `machineType`
-
-### Requirement: Read the tasks again
-
-The step SHALL read the open tasks of every enabled source itself, after `label-triage`, with the same sources, open states, strict validation and 120 s limit that `label-triage` uses to read them, and the closed tasks that still carry `ready-to-merge`, which only the merged-by-hand rule looks at, and only once no attempt holds them. A read that fails SHALL make the step `not-evaluable`, with a reason naming the source and the command.
-
-#### Scenario: Read fails after triage
-
-- **WHEN** `linear issue view` for a task fails during the `select` step
-- **THEN** the step is `not-evaluable` and the reason names Linear and the command
-
-#### Scenario: Finish left to do
-
-- **WHEN** a run with `--apply` closed a task merged by hand but failed to remove `ready-to-merge` from it
-- **THEN** the next run reads that closed task, finds its pull request merged and removes the label
-
-#### Scenario: Finish left to an open attempt
-
-- **WHEN** a merge answer closed its task but failed to remove `ready-to-merge`, and its ready-to-merge attempt still holds the task
-- **THEN** the `select` step leaves that closed task out, looks up no pull request for it and removes no workspace
 
 ### Requirement: Linear reads that reach the limit
 
@@ -186,12 +172,17 @@ The next stage of a task SHALL be the stage label it carries: `grill-me`, `propo
 
 ### Requirement: Candidates and exclusions
 
-A task SHALL be a candidate unless an exclusion applies. Each excluded task SHALL be reported once, under the first that applies, in this order: classification, taken, labelled this run, unsupported stage, blocked, split, waiting for review bots, and, after every other exclusion of the candidate list, scope not accepted on this machine. "Classification exclusion", "Exclusions from taken to split", "Waiting for review bots" and "Scope not accepted on this machine" define when each applies.
+A task SHALL be a candidate unless an exclusion applies. Each excluded task SHALL be reported once, under the first that applies, in this order: classification, taken, unsupported stage, blocked, split, waiting for review bots, and, after every other exclusion of the candidate list, scope not accepted on this machine. "Classification exclusion", "Taken, unsupported, blocked and split tasks", "Waiting for review bots" and "Scope not accepted on this machine" define when each applies.
 
 #### Scenario: Small task that unblocks others
 
 - **WHEN** a `grill-me` task has no open blocker and blocks two other tasks
 - **THEN** it is a candidate and the tasks it blocks are part of what the comparison sees
+
+#### Scenario: Labelled by an earlier run
+
+- **WHEN** `label-triage` completed the labels of a task at the end of one run, and nothing else excludes the task
+- **THEN** the next run's `select` step finds it a candidate
 
 ### Requirement: Classification exclusion
 
@@ -211,65 +202,6 @@ A task SHALL be excluded under classification when a scope, autonomy or stage gr
 
 - **WHEN** a task carries `work` and `grill-me` and nothing else excludes it
 - **THEN** it is a candidate
-
-### Requirement: Exclusions from taken to split
-
-A task SHALL be excluded as taken when it carries `taken`; as labelled this run when `label-triage` labelled it, or tried to, this run; as unsupported stage when its next stage is not supported; as blocked when it has an open blocker; and as split when it has an open child, or, for a task whose next stage is `proposal`, any child, open or closed.
-
-#### Scenario: Taken grill-me task
-
-- **WHEN** a task carries `personal`, `grill-me` and `taken`
-- **THEN** it is excluded as taken
-
-#### Scenario: AFK task already taken
-
-- **WHEN** a task carries `personal`, `AFK`, `proposal` and `taken`
-- **THEN** it is excluded as taken
-
-#### Scenario: Task ready to implement
-
-- **WHEN** a task carries `personal`, `AFK` and `implement`, and nothing else excludes it
-- **THEN** it is not excluded as unsupported stage
-
-#### Scenario: Task ready to verify
-
-- **WHEN** a task carries `personal`, `AFK` and `verify`, and nothing else excludes it
-- **THEN** it is not excluded as unsupported stage
-
-#### Scenario: Task ready for code review
-
-- **WHEN** a task carries `personal`, `AFK` and `code-review`, and nothing else excludes it
-- **THEN** it is not excluded as unsupported stage
-
-#### Scenario: Labelled by triage in this run
-
-- **WHEN** `label-triage` applied `grill-me` to a task in this run
-- **THEN** the task is excluded as labelled this run, and a later run may select it
-
-#### Scenario: Write failed during triage
-
-- **WHEN** a `label-triage` write to a task fails in this run after adding `grill-me`
-- **THEN** the task is excluded as labelled this run, because a write was attempted and some labels may have landed
-
-#### Scenario: Only proposed by triage
-
-- **WHEN** `label-triage` only proposed or asked about a label for a task in this run
-- **THEN** the task is not excluded as labelled this run
-
-#### Scenario: Parent split into subtasks
-
-- **WHEN** a `grill-me` task in Linear has an open child
-- **THEN** it is excluded as split
-
-#### Scenario: Split parent whose subtasks are closed
-
-- **WHEN** a task carrying `personal`, `AFK` and `proposal` has two children, both closed
-- **THEN** it is excluded as split
-
-#### Scenario: Grill of a task whose subtasks are closed
-
-- **WHEN** a task carrying `personal` and `grill-me` has one child, closed
-- **THEN** it is not excluded as split
 
 ### Requirement: Waiting for review bots
 
@@ -589,7 +521,7 @@ Before the choice, and within the scope tier being considered, the step SHALL ke
 
 ### Requirement: A marked task is excluded
 
-A task that carries `triage-me` SHALL be excluded as **triage-me**, after the classification and taken exclusions and before every other. A task from which this run removed `triage-me` SHALL NOT be excluded for it.
+A task that carries `triage-me` SHALL be excluded as **triage-me**, after the classification and taken exclusions and before every other. The exclusion SHALL follow the labels the `select` step read, so a mark that `label-triage` removes later in the run still excludes the task in that run.
 
 #### Scenario: Stale mark
 
@@ -603,8 +535,8 @@ A task that carries `triage-me` SHALL be excluded as **triage-me**, after the cl
 
 #### Scenario: Mark removed in this run
 
-- **WHEN** `label-triage` removed `triage-me` from a task that carries `work`, `HITL` and `proposal`, and wrote nothing else to it
-- **THEN** the task is not excluded as triage-me
+- **WHEN** a run with `--apply` reads a task that carries `work`, `HITL`, `proposal` and `triage-me`, and its `label-triage` step then removes `triage-me`
+- **THEN** that run excludes the task as triage-me, and the next run does not
 
 ### Requirement: A task with an open attempt is excluded
 
@@ -1139,3 +1071,66 @@ A bulk read SHALL be complete or failed. When the call fails, or its answer lack
 
 - **WHEN** a run with `--apply` lists a task in `ready-to-merge` whose pull request was merged by hand, and a bulk read fails
 - **THEN** the step is `not-evaluable` and that task is unchanged
+
+### Requirement: Selection reads the tasks itself
+
+The step SHALL read the open tasks of every enabled source itself, with the same sources, open states, strict validation and 120 s limit that `label-triage` uses to read them, and the closed tasks that still carry `ready-to-merge`, which only the merged-by-hand rule looks at, and only once no attempt holds them. A read that fails SHALL make the step `not-evaluable`, with a reason naming the source and the command.
+
+#### Scenario: Read fails
+
+- **WHEN** `linear issue view` for a task fails during the `select` step
+- **THEN** the step is `not-evaluable` and the reason names Linear and the command
+
+#### Scenario: Finish left to do
+
+- **WHEN** a run with `--apply` closed a task merged by hand but failed to remove `ready-to-merge` from it
+- **THEN** the next run reads that closed task, finds its pull request merged and removes the label
+
+#### Scenario: Finish left to an open attempt
+
+- **WHEN** a merge answer closed its task but failed to remove `ready-to-merge`, and its ready-to-merge attempt still holds the task
+- **THEN** the `select` step leaves that closed task out, looks up no pull request for it and removes no workspace
+
+### Requirement: Taken, unsupported, blocked and split tasks
+
+A task SHALL be excluded as taken when it carries `taken`; as unsupported stage when its next stage is not supported; as blocked when it has an open blocker; and as split when it has an open child, or, for a task whose next stage is `proposal`, any child, open or closed.
+
+#### Scenario: Taken grill-me task
+
+- **WHEN** a task carries `personal`, `grill-me` and `taken`
+- **THEN** it is excluded as taken
+
+#### Scenario: AFK task already taken
+
+- **WHEN** a task carries `personal`, `AFK`, `proposal` and `taken`
+- **THEN** it is excluded as taken
+
+#### Scenario: Task ready to implement
+
+- **WHEN** a task carries `personal`, `AFK` and `implement`, and nothing else excludes it
+- **THEN** it is not excluded as unsupported stage
+
+#### Scenario: Task ready to verify
+
+- **WHEN** a task carries `personal`, `AFK` and `verify`, and nothing else excludes it
+- **THEN** it is not excluded as unsupported stage
+
+#### Scenario: Task ready for code review
+
+- **WHEN** a task carries `personal`, `AFK` and `code-review`, and nothing else excludes it
+- **THEN** it is not excluded as unsupported stage
+
+#### Scenario: Parent split into subtasks
+
+- **WHEN** a `grill-me` task in Linear has an open child
+- **THEN** it is excluded as split
+
+#### Scenario: Split parent whose subtasks are closed
+
+- **WHEN** a task carrying `personal`, `AFK` and `proposal` has two children, both closed
+- **THEN** it is excluded as split
+
+#### Scenario: Grill of a task whose subtasks are closed
+
+- **WHEN** a task carrying `personal` and `grill-me` has one child, closed
+- **THEN** it is not excluded as split

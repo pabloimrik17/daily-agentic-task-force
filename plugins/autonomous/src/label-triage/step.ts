@@ -91,6 +91,7 @@ function result(
 
 export const labelTriageStep: Step<LabelTriageData> = {
     id: LABEL_TRIAGE,
+    runsDespite: ["select", "launch"],
     async run(ctx) {
         if (!ctx.config.ok) {
             return result("not-evaluable", [ctx.config.error], EMPTY);

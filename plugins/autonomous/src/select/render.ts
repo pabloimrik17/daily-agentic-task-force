@@ -13,7 +13,6 @@ const EXCLUSION_NAMES: Record<Exclusion, string> = {
     taken: "taken",
     "triage-me": "triage-me",
     "no-loop": "no-loop",
-    "labelled-this-run": "labelled this run",
     "unsupported-stage": "unsupported stage",
     blocked: "blocked",
     split: "split",
