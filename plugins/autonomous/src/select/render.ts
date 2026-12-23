@@ -17,6 +17,7 @@ const EXCLUSION_NAMES: Record<Exclusion, string> = {
     "unsupported-stage": "unsupported stage",
     blocked: "blocked",
     split: "split",
+    "host-out": "its host is out",
     repository: "repository",
     "repository-prerequisites": "repository prerequisites",
     "waiting-for-replies": "waiting for your replies",
@@ -24,6 +25,7 @@ const EXCLUSION_NAMES: Record<Exclusion, string> = {
     "waiting-for-review-bots": "waiting for review bots",
     merged: "merged",
     "asked-later": "asked later",
+    "no-host": "no host",
     "no-free-slot": "no free slot",
     "scope-not-accepted": "scope not accepted on this machine",
     prerequisites: "prerequisites",
@@ -71,7 +73,9 @@ export function renderSelect(result: StepResult<SelectData>): string {
     }
     lines.push(...taskLoopsUnreadable.map((entry) => `  unreadable task loop: ${entry}`));
     if (comparison !== null) {
-        lines.push(`  comparison: ${comparison.model} (${comparison.effort})`);
+        const { model, effort, host } = comparison;
+        const where = host === undefined ? "" : ` on ${host}`;
+        lines.push(`  comparison: ${model} (${effort})${where}`);
     }
     lines.push("  reasons:", ...result.reasons.map((r) => `    - ${r}`));
     return lines.join("\n");
@@ -109,10 +113,12 @@ const NAMED_DETAIL: readonly Exclusion[] = [
     "task-loop",
     "waiting-for-replies",
     "waiting-for-review",
+    "host-out",
+    "no-host",
 ];
 
 // What follows a task's title: the wait of external review, when an asked-later wait ends, how a
-// merged task was or was not finished, or the task loop that follows it.
+// merged task was or was not finished, the task loop that follows it, or why no host takes it.
 function explanation(task: Excluded): string {
     if (task.until !== undefined) {
         return ` → waits until ${timeFormatter()(new Date(task.until))}`;

@@ -1,6 +1,7 @@
 import type { Answer, RunArgs } from "./args.ts";
 import type { AutonomousConfig, ConfigLoad } from "./config.ts";
 import type { ContextReaderFactory } from "./context/types.ts";
+import type { Asking } from "./dispatch/ask-for.ts";
 import type { IterationHost } from "./dispatch/iteration-hosts.ts";
 import type { Exec } from "./exec.ts";
 import type { JudgementExec } from "./label-triage/judgement.ts";
@@ -53,6 +54,7 @@ export interface RunContext {
     // The other hosts, asked when the iteration began. Set only by an iteration of the loop with
     // --apply that has a host to know about: absent, the run asks no host.
     hosts?: readonly IterationHost[];
+    askHost?: Asking["ask"]; // one request to one of them; set only beside `hosts`
     io: {
         quota: QuotaSource;
         login: Exec; // claude, asked which account it is logged in as

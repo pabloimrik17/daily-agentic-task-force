@@ -4,7 +4,7 @@ import type { Scope } from "../config.ts";
 import type { StepOutcome } from "../runner.ts";
 import { workTask } from "../select/test-fixtures.ts";
 import type { WorkTask } from "../select/types.ts";
-import { eligibleHosts, iterationScopes } from "./eligible.ts";
+import { eligibleHosts, iterationScopes, refusalText } from "./eligible.ts";
 
 type Entry = Parameters<typeof eligibleHosts>[3][number];
 type Held = Parameters<typeof eligibleHosts>[2];
@@ -234,6 +234,36 @@ describe("eligibleHosts", () => {
 
         expect(found.able.map(name)).toEqual(able);
         expect(found.refused.map(told)).toEqual(refused);
+    });
+});
+
+describe("The cause of a host that is out", () => {
+    const failed = (reason: Out, detail: string) => ({
+        ...studio(),
+        inventory: { state: "out" as const, reason, detail },
+    });
+    const spent = { ...answer({}), quota: { outcome: "wait" as const, reason: "weekly spent" } };
+
+    it.each<[string, Entry, string]>([
+        [
+            "a launch that failed",
+            failed("launch failed", "the worktree could not be created"),
+            "studio is out: launch failed: the worktree could not be created",
+        ],
+        [
+            "a cause that names the host already",
+            failed("launch failed", "studio: no answer within 10 minutes"),
+            "studio is out: launch failed: no answer within 10 minutes",
+        ],
+        ["no cause", failed("not logged in", ""), "studio is out: not logged in"],
+        [
+            "the quota it answered now, not the inventory's",
+            { ...failed("no quota", "session spent"), status: spent },
+            "studio is out: no quota: weekly spent",
+        ],
+    ])("%s", (_name, host, text) => {
+        const { refused } = eligibleHosts(linear(), "implement", null, [host]);
+        expect(refused.map(refusalText)).toEqual([text]);
     });
 });
 

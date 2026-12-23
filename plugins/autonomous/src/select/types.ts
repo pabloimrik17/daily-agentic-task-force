@@ -3,6 +3,7 @@
 // the comparison (D6) and the step's data (D9).
 
 import type { AutonomousConfig, Scope, Source } from "../config.ts";
+import type { Placement } from "../dispatch/eligible.ts";
 import type { AutonomyLabel, StageLabel } from "../label-contract/contract.ts";
 import type { TrackerResult, TrackerTask } from "../label-triage/trackers/tracker.ts";
 import type { BotStatus } from "../review-bots/classify.ts";
@@ -46,6 +47,7 @@ export type Exclusion =
     | "unsupported-stage"
     | "blocked"
     | "split"
+    | "host-out" // the host of the task's attempts cannot take it now
     | "repository"
     | "repository-prerequisites"
     | "waiting-for-replies" // a task in wrap-up whose decision threads hold no reply
@@ -53,6 +55,7 @@ export type Exclusion =
     | "waiting-for-review-bots"
     | "merged" // a ready-to-merge task whose pull request is merged
     | "asked-later" // a ready-to-merge task whose merge question was answered `later`
+    | "no-host" // only in a loop with other hosts: none can take the task
     | "no-free-slot"
     | "scope-not-accepted" // Other candidate exclusions take precedence.
     | "prerequisites" // checked for the chosen task only, after the comparison
@@ -138,7 +141,9 @@ export interface SelectData {
     excluded: Excluded[];
     readyToClose: { source: Source; id: string; title: string }[]; // split parents whose children are all closed
     noLoop?: { source: Source; id: string; title: string }[]; // every open task read that carries no-loop, whatever its exclusion; absent until the tasks are read
-    comparison: { model: string; effort: string } | null; // set only when the LLM was called
+    // Set only when the LLM was called; `host` when another host called it.
+    comparison: { model: string; effort: string; host?: string } | null;
+    placement?: Placement; // where the selected unit can go; only in an iteration with other hosts
     unreadable: Unreadable | null; // the task whose prerequisites made the step not evaluable
     taskLoopsUnreadable?: string[]; // task loops whose lock or arguments cannot be read; absent: none
 }

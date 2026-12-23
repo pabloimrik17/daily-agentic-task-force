@@ -7,6 +7,7 @@ import { askHost, type HostAsker } from "../hosts/ask.ts";
 import type { HostState } from "../hosts/inventory.ts";
 import { HOST_REQUEST_SCHEMA, type StatusAnswer, type StatusRequest } from "../hosts/request.ts";
 import { resolveRunnerSettings } from "../runner-settings.ts";
+import type { HostEntry } from "./eligible.ts";
 import { openPointers, type Pointer, readPointers } from "./pointers.ts";
 
 // Each reason names the host.
@@ -23,6 +24,7 @@ export interface IterationHost {
     inventory: HostState | null;
     pointers: readonly Pointer[]; // the ones open when the iteration began
     status: Promise<StatusReply> | null; // null when the host is not asked; never rejects
+    waits?: HostEntry["waits"]; // absent when none
 }
 
 // Host labels are unique ignoring case.

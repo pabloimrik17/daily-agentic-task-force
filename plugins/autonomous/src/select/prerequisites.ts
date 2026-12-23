@@ -7,6 +7,7 @@ import { STAGES } from "../stages/registry.ts";
 import { isStageId, type StagePrerequisites } from "../stages/stage.ts";
 import { inferRepository } from "../workspace/infer.ts";
 import { excludedTask } from "./excluded.ts";
+import type { HostChecks } from "./host-checks.ts";
 import type { Candidate, Excluded, Exclusion, Unreadable } from "./types.ts";
 
 // The task keys `loop.stuck` holds: those excluded for their prerequisites, and those whose
@@ -31,6 +32,7 @@ export interface PrerequisiteEnv {
     records: readonly AttemptRecord[];
     repositories: readonly string[];
     remembered: Remembered; // empty outside an iteration of the loop
+    hosts: Pick<HostChecks, "leaves">;
 }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -45,8 +47,12 @@ function verdict(ready: StagePrerequisites): Checked {
 }
 
 // A candidate passed the stage and repository checks, so a stage or repository missing here means
-// there is nothing to check. A check that throws could not read what it needs.
+// there is nothing to check. A check that throws could not read what it needs. The host that a task
+// goes to checks them there.
 async function check(env: PrerequisiteEnv, { task, stage }: Candidate): Promise<Checked> {
+    if (env.hosts.leaves({ task, stage })) {
+        return { kind: "hold" };
+    }
     const found = isStageId(stage) ? STAGES.get(stage) : undefined;
     const inferred = inferRepository(task, env.repositories);
     if (found === undefined || !inferred.ok) {

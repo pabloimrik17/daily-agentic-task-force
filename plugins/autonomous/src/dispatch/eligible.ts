@@ -22,9 +22,10 @@ type TaskReason = "repository" | "scope" | "not the task's host" | "Beads" | "pr
 type Answer = Pick<StatusReport, "scope" | "quota" | "repositories">;
 
 // The loop's machine is one entry too: always in, with what it reads of itself as its answer.
-interface HostEntry {
+export interface HostEntry {
     host: Host;
-    inventory: { state: "in" } | { state: "out"; reason: OutReason };
+    // `detail`: the cause, one plain line; absent or empty when none is known.
+    inventory: { state: "in" } | { state: "out"; reason: OutReason; detail?: string };
     status: Answer | null; // null when this iteration's call had no answer
     // The launches this host answered as waiting on a prerequisite, since the last inventory.
     waits: readonly { task: Pick<WorkTask, "source" | "id">; stage: StageName; reason: string }[];
@@ -35,6 +36,14 @@ type Refusal = { host: Host; detail: string | null } & (
     | { out: true; reason: OutReason | "unreachable" | "no quota" }
     | { out: false; reason: TaskReason }
 );
+
+// Where a task can go: the hosts that can take it, and why each other one cannot.
+export interface Placement {
+    able: Host[];
+    refused: Refusal[];
+}
+
+type Out = Omit<Extract<Refusal, { out: true }>, "host">;
 
 interface Asked {
     task: WorkTask;
@@ -58,7 +67,7 @@ const against = (reason: TaskReason, detail: string | null = null): Objection =>
 });
 
 // Host labels are unique ignoring case.
-const same = (a: Host, b: Host): boolean =>
+export const sameHost = (a: Host, b: Host): boolean =>
     a.kind === "local"
         ? b.kind === "local"
         : b.kind === "host" && a.label.toLowerCase() === b.label.toLowerCase();
@@ -75,7 +84,7 @@ const scope: Check = ({ task }, _host, { scope: read }) =>
         : against("scope", read.scope);
 
 const holder: Check = ({ holder: held }, host) =>
-    held === null || same(held, host)
+    held === null || sameHost(held, host)
         ? null
         : against("not the task's host", held.kind === "local" ? "this machine" : held.label);
 
@@ -94,26 +103,34 @@ const prerequisites: Check = ({ task, stage }, _host, _answer, waits) => {
 // caller can tell that no host has it.
 const CHECKS: readonly Check[] = [repository, scope, holder, beads, prerequisites];
 
+const out = (reason: Out["reason"], detail = ""): Out => ({
+    out: true,
+    reason,
+    detail: detail === "" ? null : detail,
+});
+
 // The host's answer, or why the host is out. One left out for its quota is back in once an answer
-// advances.
-function answerOf({ inventory, status }: HostEntry): Answer | OutReason | "unreachable" {
-    const held = inventory.state === "out" ? inventory.reason : null;
-    if (held !== null && held !== "no quota") return held;
-    if (status === null) return "unreachable";
-    return held !== null && status.quota.outcome !== "advance" ? held : status;
+// advances; until then the answer, newer than the inventory, gives the cause.
+function answerOf({ inventory, status }: HostEntry): Answer | Out {
+    const held = inventory.state === "out" ? inventory : null;
+    if (held !== null && held.reason !== "no quota") return out(held.reason, held.detail);
+    if (status === null) return out("unreachable");
+    return held !== null && status.quota.outcome !== "advance"
+        ? out("no quota", status.quota.reason)
+        : status;
 }
 
 function refusal(asked: Asked, entry: HostEntry): Refusal | null {
     const { host, waits } = entry;
     const answer = answerOf(entry);
-    if (typeof answer === "string") {
-        return { host, out: true, reason: answer, detail: null };
+    if ("out" in answer) {
+        return { host, ...answer };
     }
     if (answer.quota.outcome !== "advance") {
-        return { host, out: true, reason: "no quota", detail: null };
+        return { host, ...out("no quota", answer.quota.reason) };
     }
     if (!answer.scope.ok) {
-        return { host, out: true, reason: "scope unreadable", detail: answer.scope.reason };
+        return { host, ...out("scope unreadable", answer.scope.reason) };
     }
     for (const check of CHECKS) {
         const found = check(asked, host, answer, waits);
@@ -129,7 +146,7 @@ export function eligibleHosts(
     stage: StageName,
     holderOfTask: Host | null,
     hosts: readonly HostEntry[],
-): { able: Host[]; refused: Refusal[] } {
+): Placement {
     const asked = { task, stage, holder: holderOfTask };
     const able: Host[] = [];
     const refused: Refusal[] = [];
@@ -138,21 +155,55 @@ export function eligibleHosts(
         if (found === null) able.push(entry.host);
         else refused.push(found);
     }
-    if (holderOfTask !== null && !hosts.some(({ host }) => same(holderOfTask, host))) {
+    if (holderOfTask !== null && !hosts.some(({ host }) => sameHost(holderOfTask, host))) {
         refused.push({ host: holderOfTask, out: true, reason: "no longer listed", detail: null });
     }
     return { able, refused };
 }
 
-function runsWork(entry: HostEntry): boolean {
+// The scope of a host that is in, one whose quota is spent for this iteration included; null for
+// one that is out.
+function scopeIn(entry: HostEntry): Scope | null {
     const answer = answerOf(entry);
-    return typeof answer !== "string" && answer.scope.ok && answer.scope.scope === "work";
+    return !("out" in answer) && answer.scope.ok ? answer.scope.scope : null;
 }
 
-// The scopes an iteration accepts, the first tier first: the loop machine's own. A host whose quota
-// is spent for one iteration is still in.
+// Whether some host that is in has exactly one repository for the task.
+export function someHasRepository(task: WorkTask, hosts: readonly HostEntry[]): boolean {
+    return hosts.some((entry) => {
+        const repositories = entry.status?.repositories;
+        return (
+            scopeIn(entry) !== null &&
+            repositories?.ok === true &&
+            inferRepository(task, repositories.names).ok
+        );
+    });
+}
+
+const nameOf = (host: Host): string => (host.kind === "local" ? "this machine" : host.label);
+
+const OBJECTIONS: Record<TaskReason, (name: string, detail: string) => string> = {
+    repository: (name, detail) => `${name}: ${detail}`,
+    scope: (name, detail) => `${name} is ${detail}`,
+    "not the task's host": (name, detail) => `${name}: the task's attempts are on ${detail}`,
+    Beads: (name) => `${name} takes no Beads task`,
+    prerequisites: (name, detail) => `${name}: ${detail}`,
+};
+
+// Why the host cannot take the task, naming it once: the cause may begin with its name already.
+export function refusalText(refusal: Refusal): string {
+    const name = nameOf(refusal.host);
+    const detail = refusal.detail ?? "";
+    if (!refusal.out) {
+        return OBJECTIONS[refusal.reason](name, detail);
+    }
+    const cause = detail.startsWith(`${name}: `) ? detail.slice(name.length + 2) : detail;
+    return [`${name} is out`, refusal.reason, cause].filter((part) => part !== "").join(": ");
+}
+
+// The scopes an iteration accepts, the first tier first: the loop machine's own.
 export function iterationScopes(machine: Scope, hosts: readonly HostEntry[]): readonly Scope[] {
-    return machine === "personal" && hosts.some(runsWork)
+    return machine === "personal" && hosts.some((host) => scopeIn(host) === "work")
         ? ["personal", "work"]
         : acceptedScopes(machine);
 }
