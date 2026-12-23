@@ -14,8 +14,8 @@ import type { Stage } from "../stage.ts";
 import { codexTeammatesCheck } from "./codex-teammates.ts";
 import { APPLY_WORKFLOW_KEY, implementPrompt, UPDATE_WORKFLOW_KEY } from "./prompt.ts";
 
-// The pull request proposal preparation opened is required: the change lives in it. The Codex
-// teammates detection comes last and always holds (design D1 of offer-codex-teammates).
+// The pull request proposal preparation opened is required: the change lives in it.
+// Check Codex last to avoid reading local account data for a blocked launch.
 const CHECKS: readonly Check[] = [
     ...openspecChecks({
         stage: "implement",

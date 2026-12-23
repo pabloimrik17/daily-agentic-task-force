@@ -39,14 +39,13 @@ interface StageReaders {
     git: Exec; // run with `-C <directory>`
 }
 
-// What the Codex teammates detection reads (design D2 and D3 of offer-codex-teammates). A read
-// that fails is `undefined`, never a thrown error: the detection never fails the prerequisites.
+// File and directory reads must resolve to undefined on failure so launch can continue.
 export interface TeammatesIo {
     openusage: Exec; // `openusage <provider>`, bounded by CLI_TIMEOUT_MS
     env: Readonly<Record<string, string | undefined>>; // PATH and CODEX_HOME
     readFile(path: string): Promise<string | undefined>;
     listDirectory(path: string): Promise<string[] | undefined>;
-    isExecutable(path: string): Promise<boolean>; // an executable file; nothing is run
+    isExecutable(path: string): Promise<boolean>; // Never run the binary.
 }
 
 export interface StageEnv {
@@ -61,9 +60,7 @@ export interface StageEnv {
     // optional so that a stage reading neither is tested without it.
     externalReview?: { config: ExternalReviewConfig; now: Date };
     obsolescence?: { config: AutonomousConfig["obsolescence"]; now: Date };
-    // What the implementation stage's Codex teammates detection reads (design D9 of
-    // offer-codex-teammates). Launch and selection give it; absent, the detection records that it
-    // is not configured.
+    // Selection and launch supply this. Without it, the prompt offers only Claude.
     teammates?: { config: TeammatesConfig; io: TeammatesIo };
 }
 

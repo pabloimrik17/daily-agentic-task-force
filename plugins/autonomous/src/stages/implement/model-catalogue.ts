@@ -1,11 +1,8 @@
-// The model rows the implementation prompt lists for teammates (design D6 and D7 of the change
-// offer-codex-teammates). Pure: the caller reads the files and passes their text.
-
 import { ADVICE_EFFORTS, ADVICE_MODELS } from "../../sessions/advice.ts";
 import type { CatalogueRow } from "../teammates.ts";
 import { isRecord, parseJson } from "./loose-json.ts";
 
-// Where Claude Code keeps its model catalogue cache, relative to the home directory. Undocumented.
+// Claude Code's cache layout is undocumented and can change between versions.
 export const CLAUDE_CATALOGUE_DIR = ".claude/cache/model-catalog";
 
 function stringsOf(value: unknown): string[] {
@@ -13,8 +10,6 @@ function stringsOf(value: unknown): string[] {
     return value.filter((item): item is string => typeof item === "string" && item !== "");
 }
 
-// The listed models of `models_cache.json`, in file order, each with the efforts it supports. A
-// model with no efforts is skipped; Codex is not offered on an error (D6).
 export function codexRowsFromModelsCache(
     text: string | undefined,
 ): { rows: CatalogueRow[] } | { error: string } {
@@ -47,8 +42,6 @@ function fallbackRows(): CatalogueRow[] {
     return ADVICE_MODELS.map((model) => ({ model, efforts: [...ADVICE_EFFORTS] }));
 }
 
-// The files `claudeRows` reads from the folder: `<id>-cc.json`, not a `published-` file. The
-// `-cc.json` suffix already leaves out the `.badges.json` sidecar. The caller reads only these.
 export function isCatalogueFile(name: string): boolean {
     return name.endsWith("-cc.json") && !name.startsWith("published-");
 }
@@ -60,8 +53,7 @@ function catalogueModels(catalogue: Record<string, unknown>): unknown[] {
     return Array.isArray(models) ? models : [];
 }
 
-// A `main` model's row, named by its family; `undefined` for any other model, or one with no
-// effort levels.
+// Claude teammates accept the family alias, so several model IDs can share one row.
 function mainRow(model: unknown): CatalogueRow | undefined {
     if (!isRecord(model) || model["section"] !== "main") return undefined;
     const runtime = model["runtime"];
@@ -72,7 +64,6 @@ function mainRow(model: unknown): CatalogueRow | undefined {
     return { model: family, efforts };
 }
 
-// Rows sharing a family are merged, each effort listed once.
 function mergeRow(rows: CatalogueRow[], row: CatalogueRow): void {
     const known = rows.find(({ model }) => model === row.model);
     if (known === undefined) {
@@ -93,8 +84,6 @@ function rowsFromCatalogue(catalogue: Record<string, unknown>): CatalogueRow[] {
     return rows;
 }
 
-// The `main` models of the newest `*-cc.json` file, merged by family. `undefined` means the folder
-// is missing. Any failure falls back to `ADVICE_MODELS` x `ADVICE_EFFORTS`, so this never blocks (D7).
 export function claudeRows(files: { name: string; text: string }[] | undefined): CatalogueRow[] {
     if (files === undefined) return fallbackRows();
 

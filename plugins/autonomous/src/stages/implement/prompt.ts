@@ -169,8 +169,7 @@ function modelCatalogue(parent: Json): ModelCatalogue {
     };
 }
 
-// What the prerequisites wrote under `teammates`, strictly: a missing key or one that does not
-// parse is no teammates, so the prompt keeps Claude teammates only and lists no catalogue.
+// Older attempts lack this key. Keep their Claude-only prompt if the context is missing or invalid.
 function teammatesOf(context: StageContext): Teammates | undefined {
     const text = context[TEAMMATES_CONTEXT_KEY];
     if (text === undefined) return undefined;

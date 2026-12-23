@@ -1,6 +1,3 @@
-// The plan Codex runs under, read from its auth file without keeping any token (design D4 and D5 of
-// the change offer-codex-teammates). Pure: the caller reads the file and passes its text.
-
 import { isRecord, parseJson } from "./loose-json.ts";
 
 const AUTH_CLAIM = "https://api.openai.com/auth";
@@ -10,8 +7,7 @@ export function codexHome(env: Record<string, string | undefined>, homeDir: stri
     return set === undefined || set === "" ? `${homeDir}/.codex` : set;
 }
 
-// Returns only the plan or the name of the step that failed. The signature is not checked: the
-// plan is a hint, not an authorisation. No value of the file reaches an error, and nothing throws.
+// The plan only guides delegation, so we skip signature verification. Keep auth data out of errors.
 export function planFromAuthFile(text: string | undefined): { plan: string } | { error: string } {
     if (text === undefined) return { error: "auth file missing" };
     const auth = parseJson(text);
@@ -35,9 +31,7 @@ export function planFromAuthFile(text: string | undefined): { plan: string } | {
     return { plan };
 }
 
-// A plan is paid when it is a non-empty string other than `free` or `unknown`: OpenUsage reports
-// human names and the auth file reports ids, so an allowlist would break on each new plan name
-// (design D5).
+// An allowlist would miss new plan names and the different IDs used in the auth file.
 export function isPaidPlan(plan: string): boolean {
     const normalised = plan.trim().toLowerCase();
     return normalised !== "" && normalised !== "free" && normalised !== "unknown";

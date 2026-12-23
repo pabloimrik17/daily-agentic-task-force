@@ -216,9 +216,7 @@ export function publicRepository(written: string): string {
 }
 
 // What an agent working an OpenSpec change on its own is told about the orchestration: `each` is
-// what a teammate works on, `ends` what the orchestrator keeps its context low until. `teammates`
-// is given only by a stage that lists the models a teammate accepts; without it the section holds
-// Claude teammates only and no catalogue.
+// what a teammate works on, `ends` what the orchestrator keeps its context low until.
 export interface Orchestration {
     each: string; // e.g. "a block of the change"
     ends: string; // e.g. "the implementation ends"

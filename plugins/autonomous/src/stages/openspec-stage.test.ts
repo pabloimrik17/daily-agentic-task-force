@@ -342,7 +342,6 @@ describe("orchestration section", () => {
     });
 });
 
-// The lines of the table's body, as a Markdown reader splits them.
 function tableBody(odd: CatalogueRow): string[] {
     const claude = [odd, { model: "haiku", efforts: ["low"] }];
     const { lines } = orchestrationSection({
@@ -354,8 +353,7 @@ function tableBody(odd: CatalogueRow): string[] {
     return text.slice(text.indexOf("| --- | --- | --- |") + 1);
 }
 
-// The name a reader sees in a cell that is one code span: a run of backticks as long as the fence
-// closes the span, and one space at each end is dropped. `undefined` for any other cell.
+// Markdown requires matching backtick runs and trims a pair of spaces unless the span is all spaces.
 function shownName(cell: string): string | undefined {
     const fence = /^`+/.exec(cell)?.[0] ?? "";
     const parts = cell.split(/(?<!`)(`+)(?!`)/).filter((part) => part !== "");
@@ -378,7 +376,7 @@ describe("the model table with an odd value in a cache", () => {
         "%s: every line is a row of three cells, and a name reads whole on one line",
         (_what, odd) => {
             const body = tableBody(odd);
-            const name = odd.model.replaceAll("\n", " "); // a table cell holds no line break
+            const name = odd.model.replaceAll("\n", " ");
 
             expect(body.at(-1)).toBe("| Claude | `haiku` | low |");
             for (const line of body) {

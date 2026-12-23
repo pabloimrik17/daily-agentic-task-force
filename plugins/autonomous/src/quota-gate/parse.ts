@@ -103,8 +103,7 @@ function provider(input: unknown, path: string): OpenUsageProvider {
     };
 }
 
-// `utilization` and a balance's `expiresAt` are validated, because validation covers the
-// whole document, but not kept. `remaining` is kept, an additive field the quota gate ignores.
+// Whole-document validation includes fields that callers discard.
 function resource(input: unknown, path: string): OpenUsageResource {
     const entry = object(input, path);
     optional(entry, "utilization", path, number);

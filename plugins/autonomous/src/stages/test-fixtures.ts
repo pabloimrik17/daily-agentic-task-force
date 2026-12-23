@@ -419,8 +419,7 @@ export function promptSection(text: string, title: string): string {
     return rest.slice(0, rest.search(/^(?:### \d+\. |## Result marker)/m));
 }
 
-// The input with a valid `teammates` context value that offers Codex: a stage that does not offer
-// Codex teammates must render the same prompt for it as without the key.
+// Only the implementation stage may act on a Codex offer. Other stages must ignore it.
 export function withOfferedCodex(input: StagePromptInput): StagePromptInput {
     const teammates: Teammates = {
         codex: { offered: true, reason: "offered: a paid plan from OpenUsage" },
@@ -435,8 +434,6 @@ export function withOfferedCodex(input: StagePromptInput): StagePromptInput {
     };
 }
 
-// A prompt that offers no teammate of another tool carries the Orchestration section it always
-// did, byte for byte: Claude teammates only, no model catalogue and no Codex text.
 export function expectClaudeOnlyOrchestration(
     text: string,
     { each, ends }: { each: string; ends: string },

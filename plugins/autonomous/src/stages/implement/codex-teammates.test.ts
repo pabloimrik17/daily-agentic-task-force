@@ -32,7 +32,6 @@ const TWO_ROWS = [
     { model: "gpt-b", efforts: ["low", "high"] },
 ];
 
-// A paid OpenUsage Codex account with 98% of its weekly window left, and two listed models.
 function everything(overrides: TeammatesSetup = {}): TeammatesSetup {
     return {
         openusage: limits({ "codex@0a0b0c0d": codexAccount("Business Premium", 2) }),
@@ -246,8 +245,6 @@ describe("Low weekly quota withholds Codex", () => {
         expect(found.codex.offered).toBe(false);
     });
 
-    // The window is nearly used up (5% left), so Codex is withheld whenever a share can be computed.
-    // A window that gives none is not a low one: Codex is offered.
     describe("a weekly window with a field missing", () => {
         const OFFERED = "offered: a paid plan from OpenUsage";
         const LOW = "not offered: 5% of the weekly Codex quota is left, under the configured 20%";

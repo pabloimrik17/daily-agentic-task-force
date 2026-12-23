@@ -190,8 +190,7 @@ export interface MainDeps {
     // `openspec` finds its root from its working directory and has no flag to name another.
     openspecIn: (directory: string) => Exec;
     git: Exec; // run with `-C <directory>`
-    // `openusage`, which the implementation stage's Codex teammates detection runs as `openusage
-    // codex`; absent, the detection records that it is not configured.
+    // Omit in tests to avoid probing the host's PATH and local model caches.
     openusage?: Exec;
     plannotatorIn: (directory: string) => Exec; // `plannotator` reads git from its working directory
     stdout: (text: string) => void;
@@ -1093,7 +1092,6 @@ if (import.meta.main) {
         openspec: execCommand("openspec"),
         openspecIn: (directory) => execCommand("openspec", CLI_TIMEOUT_MS, { cwd: directory }),
         git: execCommand("git"),
-        // Bounded by CLI_TIMEOUT_MS, like the quota gate's.
         openusage: execOpenUsage,
         plannotatorIn: (directory) =>
             execCommand("plannotator", CLI_TIMEOUT_MS, { cwd: directory }),

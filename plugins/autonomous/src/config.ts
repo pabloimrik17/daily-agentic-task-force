@@ -1,10 +1,5 @@
-// The user configuration file (spec label-contract, "User configuration
-// file"): per-user parts of the label contract live in one JSON file outside
-// the plugin, validated strictly. A missing file, a missing required field, a
-// mistyped field or an unknown field is an error naming the path, never a
-// default. The one exception is the optional `sessions`, `workspace`,
-// `naming`, `runner`, `review`, `merge`, `obsolescence`, `hosts`, `advice` and `teammates` blocks: a key absent from the file takes the shipped
-// default, and the load records which keys did (design D13; review-team design D12).
+// Only missing keys in optional blocks inherit shipped defaults. Report every
+// defaulted key and identify configuration errors by path.
 
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -155,8 +150,8 @@ export interface AdviceConfig {
 
 export interface TeammatesConfig {
     codex: {
-        mode: "auto" | "off"; // `off` never offers a Codex teammate
-        minWeeklyRemainingPercent: number; // the weekly share that must remain, 0 to 100
+        mode: "auto" | "off";
+        minWeeklyRemainingPercent: number; // 0 to 100 inclusive
     };
 }
 
@@ -380,8 +375,6 @@ function overlayExternal(root: Json, review: Json, defaults: ConfigDefaults, def
     return { ...review, external: filled };
 }
 
-// `teammates.codex` fills key by key, so a file may set `mode` alone. An absent `codex` entry,
-// like an absent block, is defaulted whole.
 function overlayTeammates(root: Json, defaults: ConfigDefaults, defaulted: string[]): Json {
     const given = "teammates" in root ? object(root.teammates, "$.teammates") : {};
     rejectUnknownKeys(given, TEAMMATES_KEYS, "$.teammates");

@@ -1,6 +1,3 @@
-// Fakes for the Codex teammates detection: every read is recorded and answered from the setup, so
-// no test reads a real Codex file, Claude Code cache or OpenUsage.
-
 import type { TeammatesConfig } from "../../config.ts";
 import { provider, weekly } from "../../quota-gate/test-fixtures.ts";
 import type { StageEnv, TeammatesIo } from "../stage.ts";
@@ -11,7 +8,7 @@ export const CLAUDE_CATALOGUE = `${FAKE_HOME}/.claude/cache/model-catalog`;
 const BIN = "/fake-bin";
 
 export interface TeammatesSetup {
-    openusage?: unknown; // the document `openusage codex` prints; absent, it is not installed
+    openusage?: unknown; // Omit to simulate a missing CLI.
     files?: Record<string, string>; // by absolute path
     directories?: Record<string, string[]>;
     executables?: string[]; // absolute paths
@@ -56,7 +53,7 @@ export function teammatesEnv(
     };
 }
 
-// An OpenUsage Codex account; `used` is the share of the weekly window used, `null` for none.
+// `used` is a percentage. `null` simulates an absent weekly window.
 export function codexAccount(plan: string | undefined, used: number | null, stale = false) {
     return provider(used === null ? {} : { weekly: weekly(used) }, {
         displayName: "Codex",
@@ -65,7 +62,6 @@ export function codexAccount(plan: string | undefined, used: number | null, stal
     });
 }
 
-// `models_cache.json` with each slug listed, at low and high effort.
 export function modelsCache(...slugs: string[]): string {
     return JSON.stringify({
         models: slugs.map((slug) => ({
@@ -80,7 +76,7 @@ function segment(value: unknown): string {
     return Buffer.from(JSON.stringify(value)).toString("base64url");
 }
 
-// An `auth.json` whose ID token carries `plan`, and whose every other field holds `marker`.
+// Mark claims and tokens so tests can detect leaks.
 export function authFile(plan: string, marker: string): string {
     const payload = {
         sub: marker,

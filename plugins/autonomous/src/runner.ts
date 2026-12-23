@@ -69,8 +69,6 @@ export interface RunContext {
         git: Exec; // run with `-C <directory>`
         state: string; // the resolved state directory
         home: string; // the home directory, where stage prerequisites look for installed tools
-        // What the implementation stage's Codex teammates detection reads, `openusage` included;
-        // absent, the detection records that it is not configured.
         teammates?: TeammatesIo;
     };
 }

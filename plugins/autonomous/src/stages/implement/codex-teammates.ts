@@ -1,8 +1,3 @@
-// Spec implementation-stage, "Codex availability for teammates", "The Codex plan from the auth file"
-// and "Low weekly quota withholds Codex" (design D1 to D5 of the change offer-codex-teammates). The
-// last prerequisite of the implementation stage: it always holds, and records whether Codex
-// teammates are offered, why, and the model catalogue the prompt lists.
-
 import { constants } from "node:fs";
 import { access, readdir, readFile, stat } from "node:fs/promises";
 import { delimiter, join } from "node:path";
@@ -22,16 +17,14 @@ import {
     isCatalogueFile,
 } from "./model-catalogue.ts";
 
-// The reason again, in plain text, in the stage context for the prerequisites and tests to read
-// without parsing (D1). The attempt record does not keep it.
+// Keep the reason in memory so callers can read it without parsing the catalogue.
 export const TEAMMATES_REASON_KEY = "teammatesReason";
 
 type Offer =
     | { offered: true; reason: string; rows: CatalogueRow[] }
     | { offered: false; reason: string };
 
-// Every reason is fixed text or a number the detection computed: no value read from a file, and
-// no error message of OpenUsage, the file system or the JSON parser, which can quote their input.
+// Reasons must omit file contents and raw errors, which can expose credentials.
 const notOffered = (why: string): Offer => ({ offered: false, reason: `not offered: ${why}` });
 
 type Plan = { ok: true; source: string } | { ok: false; why: string };
@@ -39,7 +32,6 @@ type Plan = { ok: true; source: string } | { ok: false; why: string };
 const FREE_PLAN: Plan = { ok: false, why: "the Codex plan is free" };
 const UNKNOWN_PLAN: Plan = { ok: false, why: "the Codex plan is unknown, so it is not paid" };
 
-// D2: each directory of PATH is checked for an executable `codex`, in code; no process is run.
 async function codexOnPath(io: TeammatesIo): Promise<boolean> {
     const directories = (io.env["PATH"] ?? "").split(delimiter).filter((dir) => dir !== "");
     for (const directory of directories) {
@@ -50,8 +42,6 @@ async function codexOnPath(io: TeammatesIo): Promise<boolean> {
 
 const isCodexKey = (key: string) => key === "codex" || key.startsWith("codex@");
 
-// The Codex accounts OpenUsage lists; `undefined` when it is missing, fails, prints what does not
-// parse, or lists none, which is when the auth file is read instead (D3).
 async function openUsageAccounts(io: TeammatesIo): Promise<OpenUsageProvider[] | undefined> {
     const read = await readOpenUsage(io.openusage, "codex");
     if (!read.ok) return undefined;
@@ -61,10 +51,6 @@ async function openUsageAccounts(io: TeammatesIo): Promise<OpenUsageProvider[] |
     return accounts.length === 0 ? undefined : accounts;
 }
 
-// The share of the weekly window left, as a percentage of its limit: `remaining` when present,
-// else `limit - used`. A `percent` window with no limit has a limit of 100. `undefined` without a
-// weekly window, or with one that gives no share, and then the quota rule does not withhold Codex
-// (D3).
 function weeklyShareLeft({ resources }: OpenUsageProvider): number | undefined {
     const weekly = resources["weekly"];
     if (weekly === undefined) return undefined;
@@ -77,12 +63,9 @@ function weeklyShareLeft({ resources }: OpenUsageProvider): number | undefined {
 // Just above the largest rounding error of a computed share (bounded by about 7.4e-14).
 const SHARE_EPSILON = 1e-13;
 
-// A named plan that is not paid is `free` or `unknown` (D5).
 const hasPlan = ({ plan }: OpenUsageProvider) => plan !== undefined && plan.trim() !== "";
 
-// Offered when any one account is paid and has enough weekly quota: the account Codex is logged
-// in with cannot be told apart without reading its email. A stale account is used as is, and a
-// share exactly at the configured one does not withhold Codex (D3, assumptions A3 and A4).
+// Matching the CLI login would require its email. Any eligible account counts, even with stale data.
 function planFromOpenUsage(accounts: readonly OpenUsageProvider[], minimum: number): Plan {
     const paid = accounts.filter((account) => hasPlan(account) && isPaidPlan(account.plan ?? ""));
     if (paid.length === 0) {
@@ -92,8 +75,6 @@ function planFromOpenUsage(accounts: readonly OpenUsageProvider[], minimum: numb
             : { ok: false, why: "no Codex plan was found in OpenUsage" };
     }
     const shares = paid.map(weeklyShareLeft);
-    // A share equal to the minimum up to float error (limit 100, used 79.9 leaves 20.099999999999994)
-    // is not under it.
     if (shares.some((share) => share === undefined || share >= minimum - SHARE_EPSILON)) {
         return { ok: true, source: "OpenUsage" };
     }
@@ -105,8 +86,7 @@ function planFromOpenUsage(accounts: readonly OpenUsageProvider[], minimum: numb
     };
 }
 
-// D4: only the plan leaves the auth file, and an error names the step that failed. A plan read
-// this way carries no quota data, so the quota rule does not apply.
+// The auth file has no quota data, so only the plan matters here.
 async function planFromAuth(io: TeammatesIo, home: string): Promise<Plan> {
     const read = planFromAuthFile(await io.readFile(join(home, "auth.json")));
     if ("error" in read) return { ok: false, why: `no Codex plan was found (${read.error})` };
@@ -119,8 +99,6 @@ async function codexPlan(io: TeammatesIo, home: string, minimum: number): Promis
     return accounts === undefined ? planFromAuth(io, home) : planFromOpenUsage(accounts, minimum);
 }
 
-// D2: the mode, `codex` on PATH, the plan and quota, then the model cache; the first that fails
-// is the reason, and `off` reads nothing.
 async function codexOffer(
     { codex }: TeammatesConfig,
     io: TeammatesIo,
@@ -136,7 +114,6 @@ async function codexOffer(
     return { offered: true, reason: `offered: a paid plan from ${plan.source}`, rows: models.rows };
 }
 
-// D7: only the `*-cc.json` files are read; a file that cannot be read is left out.
 async function claudeCatalogue(io: TeammatesIo, homeDir: string): Promise<CatalogueRow[]> {
     const directory = join(homeDir, CLAUDE_CATALOGUE_DIR);
     const names = await io.listDirectory(directory);
@@ -149,7 +126,6 @@ async function claudeCatalogue(io: TeammatesIo, homeDir: string): Promise<Catalo
     return claudeRows(files);
 }
 
-// The detection never fails the prerequisites: anything thrown is a fixed reason or the fallback.
 async function settled<T>(read: () => Promise<T>, fallback: T): Promise<T> {
     try {
         return await read();
@@ -158,7 +134,7 @@ async function settled<T>(read: () => Promise<T>, fallback: T): Promise<T> {
     }
 }
 
-// D2: the Claude rows are read whatever the outcome, because the table is shown either way.
+// The prompt lists Claude models even when Codex is unavailable.
 async function detectTeammates({ teammates, home }: StageEnv): Promise<Teammates> {
     if (teammates === undefined) {
         const offer = notOffered("detection not configured");
@@ -174,8 +150,7 @@ async function detectTeammates({ teammates, home }: StageEnv): Promise<Teammates
     };
 }
 
-// D1: appended after every other check, so a launch that waits for something else reads neither
-// OpenUsage nor any Codex file. It always holds.
+// Run last so a blocked launch never reads OpenUsage or Codex files.
 export const codexTeammatesCheck: Check = async (env) => {
     const teammates = await detectTeammates(env);
     return {
@@ -197,8 +172,6 @@ async function isExecutableFile(path: string): Promise<boolean> {
     }
 }
 
-// The detection's reads on this machine. `openusage` is the run's binding, and `env` the run's
-// environment, for PATH and CODEX_HOME.
 export function localTeammatesIo(
     openusage: Exec,
     env: Readonly<Record<string, string | undefined>>,

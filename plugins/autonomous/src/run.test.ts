@@ -2699,8 +2699,6 @@ describe("main stage-session wiring", () => {
     });
 });
 
-// The implementation stage's Codex teammates detection reads through the context's `teammates`,
-// which the run builds from the `openusage` dependency.
 describe("main gives the steps the Codex teammates I/O", () => {
     function probe(seen: (TeammatesIo | undefined)[]): Step {
         return {

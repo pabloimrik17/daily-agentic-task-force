@@ -289,7 +289,7 @@ interface PromptOptions {
     attempt?: number;
     apply?: string;
     context?: TaskContext;
-    teammates?: string; // the context's `teammates` value, as the prerequisites wrote it
+    teammates?: string;
 }
 
 function promptInput(options: PromptOptions = {}): StagePromptInput {
@@ -335,7 +335,6 @@ function inOrder(text: string, needles: readonly string[]): boolean {
     return true;
 }
 
-// Codex's files under CODEX_HOME: a paid OpenUsage account with quota, and two listed models.
 const codexSetup = (overrides: TeammatesSetup = {}): TeammatesSetup => ({
     openusage: limits({ "codex@0a0b0c0d": codexAccount("Pro", 10) }),
     files: { [`${CODEX_DIR}/models_cache.json`]: modelsCache("gpt-a", "gpt-b") },
@@ -461,7 +460,6 @@ describe("The implementation stage", () => {
         expect(written).toContain(
             `Implement the OpenSpec change \`${CHANGE}\` by running \`${APPLY_SKILL}\``,
         );
-        // Launch hands the run's teammates reads to the detection, which looked for `codex`.
         expect(codexCalls).toContain("executable /fake-bin/codex");
     });
 });
@@ -579,7 +577,6 @@ describe("Implementation prerequisites", () => {
     });
 });
 
-// The prompt of an AFK attempt whose prerequisites ran against `setup`, with the Codex reads made.
 async function promptAfter(setup: TeammatesSetup, autonomy: "AFK" | "HITL" = "AFK") {
     const codexCalls: string[] = [];
     const { ready } = await prerequisites({
