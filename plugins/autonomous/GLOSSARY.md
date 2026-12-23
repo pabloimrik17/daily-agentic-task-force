@@ -528,9 +528,10 @@ never starts a loop when none is alive
 _Avoid_: reload, relaunch
 
 **Task's host**:
-The machine that holds the latest attempt of a task, whether the loop's own or
-another. The task's later stages run only there, because each stage reads what
-the one before left on that machine. A task never attempted has none.
+The machine that holds a task's latest attempt that had a session, whether the
+loop's own or another. The task's later stages run only there, because each stage
+reads what the one before left on that machine. A task with no such attempt has
+none.
 _Avoid_: home host, owner, affinity
 
 **Update hold**:
