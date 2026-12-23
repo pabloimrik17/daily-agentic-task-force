@@ -88,7 +88,7 @@ const unresolved = (reason: string, found: AttemptId[] = []): Resolved => ({
     found,
 });
 
-function blank(startedAt: Date): DiscardReport {
+export function blankDiscard(startedAt: Date): DiscardReport {
     return {
         schema: DISCARD_SCHEMA,
         startedAt: startedAt.toISOString(),
@@ -107,7 +107,7 @@ export async function discardAttempt(
     deps: DiscardDeps,
     startedAt: Date,
 ): Promise<DiscardReport> {
-    const report = blank(startedAt);
+    const report = blankDiscard(startedAt);
     const target = await resolve(args.discard ?? "", deps.state);
     if (!target.ok) {
         return { ...report, found: target.found, reasons: [target.reason] };
@@ -142,7 +142,7 @@ export async function discardAttempt(
 
 // With --json a configuration that fails to load still yields one document.
 export function unconfiguredDiscard(path: string, error: string, startedAt: Date): DiscardReport {
-    return { ...blank(startedAt), reasons: [error], config: { path, error } };
+    return { ...blankDiscard(startedAt), reasons: [error], config: { path, error } };
 }
 
 export function withDefaults(report: DiscardReport, defaulted: string[]): DiscardReport {

@@ -36,8 +36,8 @@
 
 ## 6. From the loop's machine
 
-- [ ] 6.1 Send `--discard` to the attempt's host. Verify with one test per scenario of "Discarding a dispatched attempt" and the new scenarios of "Discard mode" and "Discard by task id".
-- [ ] 6.2 Send `--transition` and the answer to its question to the task's host, and name the host in the error of the modes that take an attempt id. Verify with one test per scenario of "Transition of a task on another host" and "Stage commands of an attempt on another host".
+- [x] 6.1 Send `--discard` to the attempt's host. Verify with one test per scenario of "Discarding a dispatched attempt" and the new scenarios of "Discard mode" and "Discard by task id".
+- [x] 6.2 Send `--transition` and the answer to its question to the task's host, and name the host in the error of the modes that take an attempt id. Verify with one test per scenario of "Transition of a task on another host" and "Stage commands of an attempt on another host".
 
 ## 7. Documentation
 

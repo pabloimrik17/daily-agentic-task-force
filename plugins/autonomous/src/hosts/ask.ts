@@ -44,7 +44,7 @@ export interface HostAsker {
 }
 
 // Each reason names the host.
-type HostReply<R extends HostRequest> =
+export type HostReply<R extends HostRequest> =
     | { kind: "answered"; answer: AnswerTo<R> } // the host's own `ok: false` included
     | { kind: "unreachable"; reason: string } // no connection, or no answer within the limit
     | { kind: "other-schema"; schema: string; reason: string } // out until the loop's process ends

@@ -1,0 +1,501 @@
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import type { DiscardReport } from "../attempts/discard.ts";
+import type { AttemptId } from "../attempts/record.ts";
+import { attemptDir, recordPath, writeRecord } from "../attempts/state.ts";
+import {
+    fakeSessions,
+    fakeWorkspace,
+    record,
+    resolverOf,
+    tempState,
+} from "../attempts/test-fixtures.ts";
+import type { HostContract, HostRunResult } from "../hosts/contract.ts";
+import type { HostRequest } from "../hosts/request.ts";
+import { answers, AT, ATTEMPT, LEFT, TASK } from "../hosts/request-fixtures.ts";
+import { config, task, trackers } from "../label-triage/test-fixtures.ts";
+import { main, type MainDeps } from "../run.ts";
+import { createPointer, type Pointer, readPointers, updatePointer } from "./pointers.ts";
+
+const NOW = new Date("2026-10-18T12:00:00.000Z");
+const STUDIO_LAUNCH = "0b7f4a1e-2c1d-4f0a-9a57-1f6f0d3c9b10";
+
+let state: string;
+
+beforeEach(() => {
+    state = tempState();
+    writeFileSync(join(state, "config.json"), JSON.stringify(config()));
+});
+
+afterEach(() => {
+    rmSync(state, { recursive: true, force: true });
+});
+
+const succeeded = (answer: object): HostRunResult => ({
+    kind: "succeeded",
+    stdout: JSON.stringify(answer),
+    stderr: "",
+});
+const NO_CONNECTION: HostRunResult = { kind: "unreachable", reason: "studio: no Rex server" };
+
+// The loop's machine, whose other hosts reply with `reply`. Each request they get is recorded.
+function machine(
+    reply: (request: HostRequest) => HostRunResult = () => NO_CONNECTION,
+    labels: string[] = ["work", "HITL", "implement"],
+) {
+    const asked: { label: string; request: HostRequest }[] = [];
+    const out: string[] = [];
+    const err: string[] = [];
+    const writes: string[] = [];
+    const signals: number[] = [];
+    const hostContract: Partial<HostContract> = {
+        run: (label, argv) => {
+            const request = JSON.parse(argv.at(-1) ?? "") as HostRequest;
+            asked.push({ label, request });
+            return Promise.resolve(reply(request));
+        },
+    };
+    const gone = {
+        state: "gone",
+        status: "not found",
+        busy: false,
+        needsHuman: false,
+        agentSessionId: null,
+    } as const;
+    const sessions = fakeSessions({ observe: () => Promise.resolve({ ok: true, value: gone }) });
+    const refused = () => Promise.resolve({ ok: false, error: "unused" });
+    const deps = {
+        now: () => NOW,
+        env: {
+            AUTONOMOUS_CONFIG: join(state, "config.json"),
+            AUTONOMOUS_STATE: state,
+            AUTONOMOUS_HOST_RUNNER: "~/src/run.ts",
+            HOME: join(state, "home"),
+        },
+        trackers: () => trackers(writes, { linear: [task("linear", "DOT-9", labels)] }),
+        sessions: () => resolverOf(sessions),
+        workspace: () => fakeWorkspace({}),
+        work: () => ({}),
+        pullRequests: () => ({ find: refused }),
+        git: refused,
+        openspecIn: () => refused,
+        plannotatorIn: () => refused,
+        stdout: (text: string) => out.push(text),
+        stderr: (text: string) => err.push(text),
+        // The loop ends at the first look after its signal.
+        wait: () => {
+            rmSync(join(state, "loop.lock"), { force: true });
+            return Promise.resolve();
+        },
+        signalLoop: (pid: number) => signals.push(pid),
+        copyDir: state,
+        hostContract,
+        steps: [],
+    } as unknown as MainDeps;
+    return { run: (...argv: string[]) => main(argv, deps), asked, out, err, writes, signals };
+}
+
+interface Dispatched {
+    stage?: "grill-me" | "implement" | "qa";
+    attemptKnown?: boolean;
+    open?: boolean;
+}
+
+// The pointer to the task's attempt on `studio`, which had its session.
+async function dispatched(changes: Dispatched = {}): Promise<void> {
+    const { stage = "implement", attemptKnown = true, open = true } = changes;
+    await createPointer(
+        state,
+        { host: "studio", task: { ...TASK, title: "Dispatch" }, stage },
+        { newId: () => STUDIO_LAUNCH, now: () => new Date(AT) },
+    );
+    if (attemptKnown) {
+        const attempt: AttemptId = `linear:DOT-9:${stage}:1`;
+        await updatePointer(state, STUDIO_LAUNCH, { attempt, session: true, state: "started" });
+    }
+    if (!open) {
+        await updatePointer(state, STUDIO_LAUNCH, { state: "completed", open: false });
+    }
+}
+
+async function pointer(): Promise<Pointer | undefined> {
+    const read = await readPointers(state);
+    if (!read.ok) {
+        throw new Error(read.error);
+    }
+    return read.value[0];
+}
+
+// An attempt of the task on the loop's machine.
+function local(stage: "implement" | "verify", changes: Parameters<typeof record>[0] = {}) {
+    const id: AttemptId = `linear:DOT-9:${stage}:1`;
+    return writeRecord(
+        state,
+        record({ id, task: { ...TASK, title: "Dispatch" }, stage, ...changes }),
+    );
+}
+
+function storedState(id: AttemptId): string {
+    const text = readFileSync(recordPath(attemptDir(state, id)), "utf8");
+    return (JSON.parse(text) as { state: string }).state;
+}
+
+function discarded(changes: Partial<DiscardReport> = {}) {
+    const report: DiscardReport = {
+        schema: "autonomous.discard.v1",
+        startedAt: AT,
+        outcome: "advance",
+        attempt: ATTEMPT,
+        task: TASK,
+        found: [],
+        removed: { session: true, taken: true, workspace: false },
+        reasons: ["session s1 removed", `attempt ${ATTEMPT} discarded`],
+        notes: [],
+        ...changes,
+    };
+    return { ...answers, op: "discard", outcome: "reported", report };
+}
+
+const documentOf = (text = "") => JSON.parse(text) as Record<string, unknown>;
+
+const DISCARD = ["--apply", "--discard", ATTEMPT];
+
+describe("Discarding a dispatched attempt", () => {
+    it("Discard by attempt", async () => {
+        await dispatched();
+        const { run, asked, out, writes } = machine(() => succeeded(discarded()));
+
+        expect(await run(...DISCARD)).toBe(0);
+
+        const request = {
+            schema: "autonomous.host-request.v1",
+            op: "discard",
+            launch: STUDIO_LAUNCH,
+            releaseWorkspace: false,
+        };
+        expect(asked).toEqual([{ label: "studio", request }]);
+        expect(out[0]?.split("\n")).toEqual([
+            `autonomous discard — started ${AT}`,
+            "host: studio",
+            "outcome: advance",
+            `attempt: ${ATTEMPT}`,
+            "task: linear:DOT-9",
+            "removed: session yes, taken yes, workspace no",
+            "reasons:",
+            "  session s1 removed",
+            `  attempt ${ATTEMPT} discarded`,
+        ]);
+        expect(await pointer()).toMatchObject({ open: false, state: "discarded", session: true });
+        expect(writes).toEqual([]);
+        expect(readdirSync(state)).not.toContain("run.lock");
+    });
+
+    it("Host unreachable", async () => {
+        await dispatched();
+        const before = await pointer();
+        const { run, out } = machine();
+
+        expect(await run(...DISCARD, "--json")).toBe(3);
+
+        expect(documentOf(out[0])).toMatchObject({
+            schema: "autonomous.discard.v1",
+            outcome: "not-evaluable",
+            attempt: ATTEMPT,
+            reasons: ["studio could not be reached", "studio: no connection: no Rex server"],
+            host: "studio",
+        });
+        expect(await pointer()).toEqual(before);
+    });
+
+    it.each<[string, object, string]>([
+        [
+            "is busy",
+            { ...answers, op: "discard", outcome: "busy" },
+            "studio is busy: another run holds its run lock",
+        ],
+        [
+            "fails",
+            { ...answers, op: "discard", ok: false, reason: "no attempts folder" },
+            "studio: no attempts folder",
+        ],
+        [
+            "could not discard it",
+            discarded({ outcome: "not-evaluable", reasons: ["removing session s1 failed"] }),
+            "removing session s1 failed",
+        ],
+        [
+            "answers with another schema",
+            { schema: "autonomous.host-answer.v2" },
+            "studio answers with autonomous.host-answer.v2",
+        ],
+    ])("exits 3 and leaves the pointer as it was when the host %s", async (_, answer, reason) => {
+        await dispatched();
+        const before = await pointer();
+        const { run, out } = machine(() => succeeded(answer));
+
+        expect(await run(...DISCARD)).toBe(3);
+
+        expect(out[0]).toContain("host: studio");
+        expect(out[0]).toContain(reason);
+        expect(await pointer()).toEqual(before);
+    });
+
+    it("sends --release-workspace, for a task whose attempt is not known yet", async () => {
+        await dispatched({ attemptKnown: false });
+        const { run, asked, out } = machine(() => succeeded(discarded()));
+
+        const argv = ["--apply", "--discard", "linear:DOT-9", "--release-workspace", "--json"];
+        expect(await run(...argv)).toBe(0);
+
+        expect(asked[0]?.request).toMatchObject({ launch: STUDIO_LAUNCH, releaseWorkspace: true });
+        expect(documentOf(out[0])).toEqual({ ...discarded().report, host: "studio" });
+        expect(await pointer()).toMatchObject({ attempt: ATTEMPT, session: true, open: false });
+    });
+
+    it("tells the host's configuration error on the error output", async () => {
+        await dispatched();
+        const failure = { path: "/c.json", error: "bad configuration" };
+        const answer = discarded({ outcome: "not-evaluable", config: failure });
+        const { run, err } = machine(() => succeeded(answer));
+
+        expect(await run(...DISCARD)).toBe(3);
+
+        expect(err).toEqual(["studio: bad configuration"]);
+    });
+
+    it("notes a pointer that could not be closed", async () => {
+        await dispatched();
+        const other = discarded({ attempt: "linear:DOT-9:verify:1" });
+        const { run, out } = machine(() => succeeded(other));
+
+        expect(await run(...DISCARD)).toBe(0);
+
+        expect(out[0]).toContain("the pointer to the attempt is still open");
+        expect(await pointer()).toMatchObject({ open: true });
+    });
+
+    it("asks no host while a pointer cannot be read", async () => {
+        await dispatched();
+        writeFileSync(join(state, "dispatched", "broken.json"), "{");
+        const { run, asked, out } = machine();
+
+        expect(await run(...DISCARD)).toBe(3);
+
+        expect(asked).toEqual([]);
+        expect(out[0]).toContain("dispatched pointer broken.json");
+    });
+
+    it("discards here, asking no host, when no pointer of the task is open", async () => {
+        await dispatched({ open: false });
+        await local("verify");
+        const { run, asked } = machine();
+
+        expect(await run("--apply", "--discard", "linear:DOT-9")).toBe(0);
+
+        expect(asked).toEqual([]);
+        expect(storedState("linear:DOT-9:verify:1")).toBe("discarded");
+    });
+});
+
+describe("Discard mode", () => {
+    it("Attempt on another host, with an ended one of the same id here", async () => {
+        await dispatched();
+        await local("implement", { state: "aborted" });
+        const { run, asked } = machine(() => succeeded(discarded()));
+
+        expect(await run(...DISCARD)).toBe(0);
+
+        expect(asked).toHaveLength(1);
+        expect(storedState(ATTEMPT)).toBe("aborted");
+        expect(await pointer()).toMatchObject({ open: false });
+    });
+});
+
+describe("Discard by task id", () => {
+    it.each<[string, "implement" | "verify", string]>([
+        ["One attempt here and one on another host", "verify", "linear:DOT-9"],
+        ["The same attempt id here and on another host", "implement", ATTEMPT],
+    ])("%s", async (_, stage, reference) => {
+        await dispatched();
+        await local(stage);
+        const here: AttemptId = `linear:DOT-9:${stage}:1`;
+        const { run, asked, out, writes } = machine();
+
+        expect(await run("--apply", "--discard", reference, "--json")).toBe(3);
+
+        expect(asked).toEqual([]);
+        expect(writes).toEqual([]);
+        const places = `${here} on this machine, ${ATTEMPT} on studio`;
+        expect(documentOf(out[0])).toMatchObject({
+            found: [here, ATTEMPT],
+            reasons: [`2 open attempts of ${reference}: ${places}`],
+        });
+        expect(storedState(here)).toBe("started");
+        expect(await pointer()).toMatchObject({ open: true });
+    });
+});
+
+const QUESTION = "transition:linear:DOT-9";
+const TRANSITION = ["--apply", "--transition", "linear:DOT-9"];
+const APPROVE = ["--apply", "--answer", `${QUESTION}=external-review`];
+
+function answered(status: "applied" | "rejected", detail: string) {
+    const report = {
+        schema: "autonomous.answers.v1",
+        startedAt: AT,
+        outcome: status === "applied" ? "advance" : "not-evaluable",
+        answers: [{ id: QUESTION, labels: ["external-review"], status, detail }],
+    };
+    return { ...answers, op: "transition", action: "answer", report };
+}
+
+describe("Transition of a task on another host", () => {
+    it("Leaving QA from the loop's machine", async () => {
+        await dispatched({ stage: "qa", open: false });
+        const { run, asked, out, writes } = machine((request) => {
+            const approving = request.op === "transition" && request.action === "answer";
+            return succeeded(approving ? answered("applied", "qa → external-review") : LEFT);
+        });
+
+        expect(await run(...TRANSITION, "--from", "qa")).toBe(0);
+
+        const lines = out[0]?.split("\n") ?? [];
+        expect(lines.slice(0, 3)).toEqual([
+            `autonomous transition — started ${AT}`,
+            "host: studio",
+            "outcome: advance",
+        ]);
+        expect(lines.at(-1)).toContain("Approve it?");
+
+        expect(await run(...APPROVE)).toBe(0);
+
+        expect(out[1]).toContain("applied");
+        expect(out[1]).toContain("studio: qa → external-review");
+        const asks = { schema: "autonomous.host-request.v1", op: "transition" };
+        const answer = { id: QUESTION, values: ["external-review"] };
+        expect(asked).toEqual([
+            { label: "studio", request: { ...asks, action: "leave", task: TASK, from: "qa" } },
+            { label: "studio", request: { ...asks, action: "answer", answer } },
+        ]);
+        expect(writes).toEqual([]);
+    });
+
+    it("changes nothing and exits 3 when the host does not answer", async () => {
+        await dispatched();
+        const { run, out, writes } = machine();
+
+        expect(await run(...TRANSITION, "--json")).toBe(3);
+        expect(await run(...APPROVE, "--json")).toBe(3);
+
+        const reasons = ["studio could not be reached", "studio: no connection: no Rex server"];
+        expect(documentOf(out[0])).toMatchObject({
+            schema: "autonomous.transition.v1",
+            applied: false,
+            reasons,
+            host: "studio",
+        });
+        expect(documentOf(out[1])).toMatchObject({
+            answers: [{ id: QUESTION, status: "failed", detail: reasons.join("; ") }],
+        });
+        expect(writes).toEqual([]);
+    });
+
+    it("exits 3 when the host rejects the answer", async () => {
+        await dispatched();
+        const { run, out } = machine(() => succeeded(answered("rejected", "qa is not finished")));
+
+        expect(await run(...APPROVE)).toBe(3);
+
+        expect(out[0]).toContain("rejected");
+        expect(out[0]).toContain("studio: qa is not finished");
+    });
+
+    it("fails the answer with the host's configuration error", async () => {
+        await dispatched();
+        const { report, ...rest } = answered("rejected", "");
+        const failure = { path: "/c.json", error: "bad configuration" };
+        const answer = { ...rest, report: { ...report, answers: [], config: failure } };
+        const { run, out } = machine(() => succeeded(answer));
+
+        expect(await run(...APPROVE)).toBe(3);
+
+        expect(out[0]).toContain("studio: bad configuration");
+    });
+
+    it("runs here, asking no host, when the task's latest attempt is here", async () => {
+        await dispatched({ open: false });
+        await local("verify");
+        const { run, asked, out } = machine(undefined, ["work", "HITL", "grill-me"]);
+
+        expect(await run(...TRANSITION)).toBe(0);
+        await run("--apply", "--answer", `${QUESTION}=AFK`);
+
+        expect(asked).toEqual([]);
+        expect(out[0]).not.toContain("host:");
+        expect(out[1]).toContain(QUESTION);
+        expect(out[1]).not.toContain("studio");
+    });
+});
+
+describe("Stage commands of an attempt on another host", () => {
+    it.each<[string, "grill-me" | "implement", string, string[]]>([
+        ["Persist on the wrong machine", "implement", "--persist", []],
+        ["Pull request on the wrong machine", "implement", "--pull-request", []],
+        ["Log on the wrong machine", "implement", "--log", []],
+        ["Publish on the wrong machine", "implement", "--publish", []],
+        ["QA comment on the wrong machine", "implement", "--qa-comment", []],
+        ["Return on the wrong machine", "implement", "--return", []],
+        [
+            "Close on the wrong machine",
+            "grill-me",
+            "--close",
+            ["--as", "cancelled", "--reason", "No"],
+        ],
+    ])("%s", async (_, stage, flag, rest) => {
+        await dispatched({ stage });
+        const attempt = `linear:DOT-9:${stage}:1`;
+        const { run, asked, out, writes } = machine();
+
+        expect(await run("--apply", flag, attempt, ...rest)).toBe(3);
+
+        expect(out[0]).toContain(`attempt ${attempt} is on studio`);
+        expect(asked).toEqual([]);
+        expect(writes).toEqual([]);
+    });
+
+    it.each<[string, boolean, boolean, string]>([
+        ["names the host of an attempt that ended there", false, false, "is on studio"],
+        ["names the host of an open one over an ended one here", true, true, "is on studio"],
+        ["tells the ended one here over an ended one there", false, true, "is aborted, not open"],
+    ])("%s", async (_, open, endedHere, text) => {
+        await dispatched({ open });
+        if (endedHere) {
+            await local("implement", { state: "aborted" });
+        }
+        const { run, out } = machine();
+
+        expect(await run("--apply", "--persist", ATTEMPT)).toBe(3);
+
+        expect(out[0]).toContain(`attempt ${ATTEMPT} ${text}`);
+    });
+});
+
+describe("Stopping the loop leaves dispatched attempts", () => {
+    it("Loop stopped", async () => {
+        await dispatched();
+        const before = await pointer();
+        const lock = { pid: process.pid, startedAt: NOW.toISOString() };
+        writeFileSync(join(state, "loop.lock"), JSON.stringify(lock));
+        const { run, asked, out, signals } = machine();
+
+        expect(await run("--stop-loop")).toBe(0);
+
+        expect(out).toEqual(["loop stopped"]);
+        expect(signals).toEqual([process.pid]);
+        expect(asked).toEqual([]);
+        expect(await pointer()).toEqual(before);
+    });
+});

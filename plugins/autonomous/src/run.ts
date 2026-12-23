@@ -34,6 +34,9 @@ import {
 import { type ConfigLoad, loadConfig } from "./config.ts";
 import { cliContext } from "./context/cli.ts";
 import type { ContextReaderFactory } from "./context/types.ts";
+import { type Asking, type HostedReport, renderHosted } from "./dispatch/ask-for.ts";
+import { discardOnHost } from "./dispatch/discard.ts";
+import { answeringOnHost, transitionOnHost } from "./dispatch/transition.ts";
 import { CLI_TIMEOUT_MS, type Exec, execCommand } from "./exec.ts";
 import {
     bootstrapLabels,
@@ -42,6 +45,7 @@ import {
     unconfiguredBootstrap,
 } from "./label-contract/bootstrap.ts";
 import { answerHostRequest } from "./hosts/answer.ts";
+import { askHost } from "./hosts/ask.ts";
 import type { HostContract } from "./hosts/contract.ts";
 import { readHostStatus } from "./hosts/host-status.ts";
 import { hostRunner } from "./hosts/inventory.ts";
@@ -776,7 +780,10 @@ async function runAnswers(args: RunArgs, steps: readonly Step[], deps: MainDeps)
         bots: config.review.external.bots,
     };
     const state = resolveStateDir(deps.env);
-    const handlers = [...answeringSteps(steps), transitionHandler(state, tools)];
+    const handlers = [
+        ...answeringSteps(steps),
+        answeringOnHost(transitionHandler(state, tools), asking(deps)),
+    ];
     const report = await applyAnswers(handlers, args.answers, ctx, startedAt);
     await recordUnpushedAnswers(report.answers, state, deps.now(), deps.stderr);
     deps.stdout(args.json ? renderAnswersJson(report) : renderAnswersText(report));
@@ -829,6 +836,10 @@ async function runTransitionMode(ref: TaskRef, args: RunArgs, deps: MainDeps): P
         pullRequests: deps.pullRequests,
         bots: config.review.external.bots,
     };
+    const hosted = await transitionOnHost(ref, args.from, asking(deps), startedAt);
+    if (hosted !== null) {
+        return printHosted(hosted, args, deps, renderTransitionText);
+    }
     const report = await runTransition(ref, transitionDeps, startedAt, args.from);
     deps.stdout(args.json ? renderTransitionJson(report) : renderTransitionText(report));
     return exitCodeFor(report.outcome);
@@ -1022,6 +1033,13 @@ async function runDiscard(args: RunArgs, deps: MainDeps): Promise<number> {
     return withLock(
         state,
         async () => {
+            const { discard = "", releaseWorkspace } = args;
+            const hosted = await discardOnHost(discard, releaseWorkspace, asking(deps), startedAt);
+            if (hosted !== null) {
+                return hosted.host === null
+                    ? print(hosted.report)
+                    : printHosted(hosted, args, deps, renderDiscardText);
+            }
             const discardDeps = {
                 state,
                 sessions: deps.sessions(config),
@@ -1034,6 +1052,47 @@ async function runDiscard(args: RunArgs, deps: MainDeps): Promise<number> {
         },
         (error) => print(lockedDiscard(error, startedAt)),
     );
+}
+
+// How a person's run reaches the host of a task. It has no inventory, and what finds the host's
+// runner is read only once a host is asked.
+function asking(deps: MainDeps): Asking {
+    return {
+        state: resolveStateDir(deps.env),
+        ask: async (label, request) => {
+            const contract = deps.hostContract;
+            if (contract === undefined) {
+                return { kind: "failed", reason: `${label}: this run cannot reach another host` };
+            }
+            const version = await readRunningVersion(deps.copyDir);
+            const asker = {
+                contract,
+                runner: hostRunner(deps.env),
+                inventory: null,
+                marketplace: () => ownMarketplace(deps.claude, deps.copyDir),
+                version: version.ok ? version.value : null,
+            };
+            return askHost(asker, label, request);
+        },
+    };
+}
+
+// As in a local run, a configuration that does not load is told on the error output: the text of a
+// report does not hold it.
+function printHosted<
+    T extends { outcome: "advance" | "not-evaluable"; config?: { error?: string } },
+>(
+    hosted: HostedReport<T>,
+    args: RunArgs,
+    deps: MainDeps,
+    renderText: (report: T) => string,
+): number {
+    const { host, report } = hosted;
+    if (report.config?.error !== undefined) {
+        deps.stderr(`${host}: ${report.config.error}`);
+    }
+    deps.stdout(renderHosted(hosted, args.json, renderText));
+    return exitCodeFor(report.outcome);
 }
 
 function lockedDiscard(error: string, startedAt: Date): DiscardReport {
