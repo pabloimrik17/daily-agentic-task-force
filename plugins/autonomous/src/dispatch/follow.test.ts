@@ -198,18 +198,22 @@ describe("Attempt ids that repeat across hosts", () => {
 });
 
 describe("A launch whose answer is lost", () => {
-    it("Launched, but the answer was lost", async () => {
-        const pointer = await dispatched(state, { attempt: null });
-        const { reconcile, work } = await heard(pointer, followed({}));
-        expect((await pointersOf(state))[0]).toMatchObject({
-            attempt: ATTEMPT,
-            session: true,
-            state: "started",
-            open: true,
-        });
-        expect(reconcile.data.attempts[0]).toMatchObject({ id: ATTEMPT, host: "studio" });
-        expect(work?.occupied).toBe(1);
-    });
+    // Either way the loop holds the same: an open pointer with no attempt.
+    it.each(["Launched, but the answer was lost", "Failed after its session exists"])(
+        "%s",
+        async () => {
+            const pointer = await dispatched(state, { attempt: null });
+            const { reconcile, work } = await heard(pointer, followed({}));
+            expect((await pointersOf(state))[0]).toMatchObject({
+                attempt: ATTEMPT,
+                session: true,
+                state: "started",
+                open: true,
+            });
+            expect(reconcile.data.attempts[0]).toMatchObject({ id: ATTEMPT, host: "studio" });
+            expect(work?.occupied).toBe(1);
+        },
+    );
 
     it("Never launched", async () => {
         const pointer = await dispatched(state, { attempt: null });
