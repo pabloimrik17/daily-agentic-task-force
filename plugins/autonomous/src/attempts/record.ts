@@ -103,11 +103,6 @@ export function isTaskRecord(record: AttemptRecord, ref: TaskRef): boolean {
     return record.task.source === ref.source && record.task.id === ref.id;
 }
 
-// Dispatched to this machine by the loop of another one.
-export function isDispatchedHere(record: AttemptRecord): boolean {
-    return record.dispatch !== undefined;
-}
-
 // Whatever its state: a launch asked for again is answered with its attempt even once it ended.
 export function attemptOfLaunch(
     records: readonly AttemptRecord[],

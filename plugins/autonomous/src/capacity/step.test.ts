@@ -432,16 +432,17 @@ describe("capacity: named launches occupy no slot", () => {
 
 describe("capacity: attempts another machine's loop dispatched here", () => {
     const IMPLEMENT = "linear:DOT-9:implement:1";
+    const FOR_LAPTOP = { attempt: IMPLEMENT, loopMachine: "laptop" } as const;
 
     it("Dispatched attempt on its host: occupies no slot", async () => {
         const result = await capacityStep.run(
-            capacityContext({ attempts: [attempt(IMPLEMENT)], dispatchedHere: [IMPLEMENT] }),
+            capacityContext({ attempts: [attempt(IMPLEMENT)], dispatchedHere: [FOR_LAPTOP] }),
         );
         expect(result.data?.work).toMatchObject({
             occupied: 0,
             attempts: [],
             named: [],
-            dispatchedHere: [IMPLEMENT],
+            dispatchedHere: [FOR_LAPTOP],
             full: false,
         });
         expect(result.reasons).toContain("work slots 0/2");
@@ -451,13 +452,13 @@ describe("capacity: attempts another machine's loop dispatched here", () => {
         const result = await capacityStep.run(
             capacityContext({
                 attempts: [attempt(IMPLEMENT), attempt(TEST)],
-                dispatchedHere: [IMPLEMENT],
+                dispatchedHere: [FOR_LAPTOP],
             }),
         );
         expect(result.data?.work).toMatchObject({
             occupied: 1,
             attempts: [TEST],
-            dispatchedHere: [IMPLEMENT],
+            dispatchedHere: [FOR_LAPTOP],
         });
     });
 
@@ -466,13 +467,13 @@ describe("capacity: attempts another machine's loop dispatched here", () => {
             capacityContext({
                 attempts: [attempt(IMPLEMENT)],
                 named: [IMPLEMENT],
-                dispatchedHere: [IMPLEMENT],
+                dispatchedHere: [FOR_LAPTOP],
             }),
         );
         expect(result.data?.work).toMatchObject({
             occupied: 0,
             named: [],
-            dispatchedHere: [IMPLEMENT],
+            dispatchedHere: [FOR_LAPTOP],
         });
     });
 
@@ -480,7 +481,7 @@ describe("capacity: attempts another machine's loop dispatched here", () => {
         const result = await capacityStep.run(
             capacityContext({
                 attempts: [attempt(IMPLEMENT, "started", { action: "finalised" })],
-                dispatchedHere: [IMPLEMENT],
+                dispatchedHere: [FOR_LAPTOP],
             }),
         );
         expect(result.data?.work).not.toHaveProperty("dispatchedHere");

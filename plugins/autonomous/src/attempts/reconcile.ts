@@ -35,7 +35,6 @@ import {
     type AttemptSession,
     type AttemptState,
     holdsTask,
-    isDispatchedHere,
     isTaskRecord,
     OPEN_STATES,
     taskKey,
@@ -103,7 +102,7 @@ export interface ReconcileData {
     errors: string[];
     leftOpen?: AttemptId[]; // open attempts this run left to another runner
     named?: AttemptId[]; // named attempts that held their task when read, taken or left open
-    dispatchedHere?: AttemptId[]; // the same, launched here for a loop on another machine
+    dispatchedHere?: { attempt: AttemptId; loopMachine: string }[]; // the same, launched here for a loop on another machine
     // The hosts that held a dispatched attempt when the run began, with what is still open there;
     // absent when none. No list of ids above holds one of theirs.
     hosts?: FollowedHost[];
@@ -220,9 +219,11 @@ function carriedIds(
     const named = records
         .filter((record) => record.named === true && holdsTask(record))
         .map(({ id }) => id);
-    const dispatchedHere = records
-        .filter((record) => isDispatchedHere(record) && holdsTask(record))
-        .map(({ id }) => id);
+    const dispatchedHere = records.flatMap((record) =>
+        record.dispatch !== undefined && holdsTask(record)
+            ? [{ attempt: record.id, loopMachine: record.dispatch.loopMachine }]
+            : [],
+    );
     return {
         ...(leftOpen.length === 0 ? {} : { leftOpen: [...leftOpen] }),
         ...(named.length === 0 ? {} : { named }),

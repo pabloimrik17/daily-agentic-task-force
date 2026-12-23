@@ -93,7 +93,12 @@ describe("The dispatch order", () => {
     it("counts only the attempts this loop launched here", async () => {
         const { data } = await dispatch(
             { able: [LOCAL, STUDIO], refused: [] },
-            { ...here(2), named: [OPEN[0]!], dispatchedHere: [OPEN[1]!], ...onStudio },
+            {
+                ...here(2),
+                named: [OPEN[0]!],
+                dispatchedHere: [{ attempt: OPEN[1]!, loopMachine: "laptop" }],
+                ...onStudio,
+            },
         );
         expect(data.host).toEqual(LOCAL);
     });

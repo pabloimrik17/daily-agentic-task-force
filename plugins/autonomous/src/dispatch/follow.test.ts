@@ -191,18 +191,25 @@ describe("Attempt ids that repeat across hosts", () => {
     });
 
     it.each([
-        ["named", { named: true }],
-        ["dispatchedHere", { dispatch: { launch: "other", loopMachine: "laptop" } }],
-    ] as const)("counts the one on studio beside a local one in `%s`", async (list, changes) => {
-        await writeRecord(state, local(changes));
-        const pointer = await dispatched(state);
-        const reply = answered({ launches: [followed({})] });
-        const { work } = await steps(
-            context([iterationHost("studio", [pointer], reply)], observing),
-        );
-        expect(work).toMatchObject({ occupied: 1, attempts: [], [list]: [ATTEMPT] });
-        expect(work?.dispatched).toMatchObject([{ attempt: ATTEMPT, host: "studio" }]);
-    });
+        ["named", { named: true }, ATTEMPT],
+        [
+            "dispatchedHere",
+            { dispatch: { launch: "other", loopMachine: "laptop" } },
+            { attempt: ATTEMPT, loopMachine: "laptop" },
+        ],
+    ] as const)(
+        "counts the one on studio beside a local one in `%s`",
+        async (list, changes, apart) => {
+            await writeRecord(state, local(changes));
+            const pointer = await dispatched(state);
+            const reply = answered({ launches: [followed({})] });
+            const { work } = await steps(
+                context([iterationHost("studio", [pointer], reply)], observing),
+            );
+            expect(work).toMatchObject({ occupied: 1, attempts: [], [list]: [apart] });
+            expect(work?.dispatched).toMatchObject([{ attempt: ATTEMPT, host: "studio" }]);
+        },
+    );
 });
 
 describe("A launch whose answer is lost", () => {

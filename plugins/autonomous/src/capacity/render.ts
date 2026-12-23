@@ -22,7 +22,8 @@ function renderKind(label: string, kind: KindCapacity): string[] {
         ...(kind.dispatched ?? []).map((each) => `    ${dispatchedName(each)} on ${each.host}`),
         ...kind.named.map((id) => `    ${id}  named, not counted`),
         ...(kind.dispatchedHere ?? []).map(
-            (id) => `    ${id}  dispatched by another machine, not counted`,
+            ({ attempt, loopMachine }) =>
+                `    ${attempt}  dispatched by another machine (${loopMachine}), not counted`,
         ),
     ];
 }

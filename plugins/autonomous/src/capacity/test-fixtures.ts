@@ -32,7 +32,7 @@ function reconciled(
     cleanups: AttemptId[] = [],
     leftOpen: AttemptId[] = [],
     named: AttemptId[] = [],
-    dispatchedHere: AttemptId[] = [],
+    dispatchedHere: NonNullable<ReconcileData["dispatchedHere"]> = [],
     hosts: FollowedHost[] = [],
 ): StepResult<ReconcileData> {
     return {
@@ -59,7 +59,7 @@ interface Options {
     cleanups?: AttemptId[];
     leftOpen?: AttemptId[];
     named?: AttemptId[];
-    dispatchedHere?: AttemptId[];
+    dispatchedHere?: NonNullable<ReconcileData["dispatchedHere"]>;
     hosts?: FollowedHost[]; // with what is still open on each
     args?: Partial<RunArgs>;
     config?: AutonomousConfig;

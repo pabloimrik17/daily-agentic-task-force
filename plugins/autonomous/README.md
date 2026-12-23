@@ -6138,14 +6138,15 @@ attempt open:
 
 An attempt on another host is listed with it, as in
 `linear:DOT-9:implement:1 on studio`. On that host, a run lists it as
-`dispatched by another machine, not counted`.
+`dispatched by another machine (laptop), not counted`, naming the machine of the
+loop that launched it.
 
 With `--json` the step's data carries the same information: per kind (`grill`,
 `work` and `merge`), `occupied`, `limit`, `source`, `attempts` and `full`, and `named`: the open named
 attempts, which `occupied`, `attempts` and `full` leave out. When there are any,
 `dispatched` holds the attempts on other hosts, which `occupied` and `full` count,
 and `dispatchedHere` the ones a loop on another machine launched here, which they
-do not.
+do not, each as `{ "attempt": "<attempt id>", "loopMachine": "<hostname>" }`.
 
 ## The `launch` step
 

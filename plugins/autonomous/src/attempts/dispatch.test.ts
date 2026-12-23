@@ -2,7 +2,7 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { attemptOfLaunch, type AttemptRecord, type Dispatch, isDispatchedHere } from "./record.ts";
+import { attemptOfLaunch, type AttemptRecord, type Dispatch } from "./record.ts";
 import {
     attemptDir,
     DISPATCH_SCHEMA,
@@ -184,11 +184,6 @@ describe("the attempt of a launch", () => {
 
         const records = await listRecords(state);
         expect(attemptOfLaunch(records, DISPATCH.launch)).toBeNull();
-        expect(records.map(isDispatchedHere)).toEqual([false]);
-    });
-
-    it("tells a dispatched attempt from the machine's own", () => {
-        expect(isDispatchedHere(record({ dispatch: DISPATCH }))).toBe(true);
-        expect(isDispatchedHere(record())).toBe(false);
+        expect(records.map(({ dispatch }) => dispatch)).toEqual([undefined]);
     });
 });

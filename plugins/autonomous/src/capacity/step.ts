@@ -20,7 +20,7 @@ export interface KindCapacity {
     attempts: AttemptId[]; // the open attempts of this machine that occupy slots, in id order
     dispatched?: DispatchedSlot[]; // the ones on other hosts that occupy slots too; absent when none
     named: AttemptId[]; // open attempts of named launches, not counted, in id order
-    dispatchedHere?: AttemptId[]; // open ones a loop on another machine launched here, not counted; absent when none
+    dispatchedHere?: ReconcileData["dispatchedHere"]; // open ones a loop on another machine launched here, not counted; absent when none
     full: boolean; // occupied >= limit; a limit of 0 is full
 }
 
@@ -46,8 +46,8 @@ function kindOf(
     { named = [], dispatchedHere = [] }: Pick<ReconcileData, "named" | "dispatchedHere">,
     { value, source }: Setting,
 ): KindCapacity {
-    const forOthers = ids.filter((id) => dispatchedHere.includes(id));
-    const here = ids.filter((id) => !dispatchedHere.includes(id));
+    const forOthers = dispatchedHere.filter(({ attempt }) => ids.includes(attempt));
+    const here = ids.filter((id) => !forOthers.some(({ attempt }) => attempt === id));
     const counted = here.filter((id) => !named.includes(id));
     const occupied = counted.length + dispatched.length;
     return {

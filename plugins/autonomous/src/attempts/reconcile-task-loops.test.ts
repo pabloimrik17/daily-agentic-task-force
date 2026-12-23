@@ -229,13 +229,27 @@ describe("reconcile: which attempts it takes", () => {
         const dispatch = { launch: "6f1c2f0e-3a52-4a55-9a0c-0f6f4f0b7a11", loopMachine: "laptop" };
         await given(attemptOf(FOLLOWED, { dispatch }), attemptOf(OTHER));
         const reconciled = await run().result;
-        expect(reconciled.data.dispatchedHere).toEqual([FOLLOWED]);
+        const named = [{ attempt: FOLLOWED, loopMachine: "laptop" }];
+        expect(reconciled.data.dispatchedHere).toEqual(named);
         const capacity = await capacityStep.run({ ...capacityContext(), results: [reconciled] });
         expect(capacity.data?.work).toMatchObject({
             occupied: 1,
             attempts: [OTHER],
-            dispatchedHere: [FOLLOWED],
+            dispatchedHere: named,
         });
+    });
+
+    it("Dispatched attempt on its host: the text and the data name the machine whose loop launched it", async () => {
+        const dispatch = { launch: "6f1c2f0e-3a52-4a55-9a0c-0f6f4f0b7a11", loopMachine: "laptop" };
+        await given(attemptOf(FOLLOWED, { dispatch }));
+        const reconciled = await run().result;
+        const capacity = await capacityStep.run({ ...capacityContext(), results: [reconciled] });
+        const named = [{ attempt: FOLLOWED, loopMachine: "laptop" }];
+        expect(capacityStep.render(capacity)).toContain(
+            `    ${FOLLOWED}  dispatched by another machine (laptop), not counted`,
+        );
+        expect(reconciled.data.dispatchedHere).toEqual(named);
+        expect(capacity.data?.work.dispatchedHere).toEqual(named);
     });
 
     it("Dispatched attempt that does not hold its task: dispatchedHere is absent", async () => {
