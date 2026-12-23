@@ -158,6 +158,10 @@ describe("round trip of each operation", () => {
                 tasks: [
                     waiting({ kind: "clear" }, { stage: "verify" }),
                     waiting({ kind: "unreadable", error: "gh failed" }, { scope: null }),
+                    waiting(
+                        { kind: "unreadable", error: "no login" },
+                        { scope: null, stage: null },
+                    ),
                     excluded({ reason: "repository", detail: "no repository matches" }),
                     excluded({ reason: "repository-prerequisites", detail: "no openspec" }),
                     excluded({ reason: "waiting-for-replies", detail: "1 decision thread" }),

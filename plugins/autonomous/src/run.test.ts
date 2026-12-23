@@ -4372,6 +4372,7 @@ describe("main --host-request", () => {
         expect(JSON.parse(out[0]!)).toMatchObject({
             schema: "autonomous.host-answer.v1",
             op: "status",
+            ok: true,
         });
         expect(err).toEqual([]);
     });

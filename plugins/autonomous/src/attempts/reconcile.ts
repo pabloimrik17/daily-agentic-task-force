@@ -5,6 +5,7 @@
 import { access, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 
+import type { AutonomousConfig } from "../config.ts";
 import { isStageLabel, type StageLabel } from "../label-contract/contract.ts";
 import { plural } from "../label-triage/render.ts";
 import type { TrackerTask, Trackers } from "../label-triage/trackers/tracker.ts";
@@ -149,23 +150,32 @@ export const reconcileStep: Step<ReconcileData> = {
         if (taken.length === 0) {
             return result("advance", ["nothing to reconcile"], { ...EMPTY, ...carried });
         }
-        const { config } = ctx.config;
-        const reconciler = {
-            apply: ctx.args.apply,
-            at: ctx.now.toISOString(),
-            state: ctx.io.state,
-            sessions: ctx.io.sessions(config),
-            trackers: ctx.io.trackers(config),
-            git: ctx.io.git,
-        };
+        const reconcileOne = attemptReconciler(ctx, ctx.config.config);
         const done: Reconciled[] = [];
         for (const record of taken) {
-            done.push(await announced(reconciler, await reconcile(reconciler, record)));
+            done.push(await reconcileOne(record));
         }
         return summarise(done, ctx, carried);
     },
     render: renderReconcile,
 };
+
+// What the step does with each attempt it takes. A `status` request of another machine's loop takes
+// the attempts of its launches itself.
+export function attemptReconciler(
+    ctx: RunContext,
+    config: AutonomousConfig,
+): (record: AttemptRecord) => Promise<Reconciled> {
+    const reconciler = {
+        apply: ctx.args.apply,
+        at: ctx.now.toISOString(),
+        state: ctx.io.state,
+        sessions: ctx.io.sessions(config),
+        trackers: ctx.io.trackers(config),
+        git: ctx.io.git,
+    };
+    return async (record) => announced(reconciler, await reconcile(reconciler, record));
+}
 
 // Spec stage-sessions "Which attempts reconcile takes"; design D10 of add-task-loop. An iteration
 // of a task loop takes only its task's attempts; every other run, all but those of a task a live
@@ -221,9 +231,11 @@ function reconcile(r: Reconciler, record: AttemptRecord): Promise<Reconciled> {
     if (record.state === "completed" && record.cleanup !== null) {
         return reconcileCleanup(r, record, record.cleanup.error);
     }
-    return Promise.resolve(
-        reported(record, record, { action: "none", detail: retainedReason(record) }),
-    );
+    return Promise.resolve(leftAsIs(record));
+}
+
+export function leftAsIs(record: AttemptRecord): Reconciled {
+    return reported(record, record, { action: "none", detail: retainedReason(record) });
 }
 
 // A retained record keeps its reason, so a later iteration still reports it.

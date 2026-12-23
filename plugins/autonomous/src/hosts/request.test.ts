@@ -23,6 +23,7 @@ import {
     status,
     followed,
     excluded,
+    waiting,
     LEFT,
 } from "./request-fixtures.ts";
 
@@ -161,6 +162,11 @@ describe("a malformed answer", () => {
                 tasks: [excluded({ reason: "repository", detail: "x", until: AT } as never)],
             }),
             "$.tasks[0].check.exclusion.until is not",
+        ],
+        [
+            "a task checked for no stage",
+            status({ tasks: [waiting({ kind: "clear" }, { stage: null })] }),
+            "$.tasks[0].stage is null, but the check is clear",
         ],
         [
             "a wait with no valid end",

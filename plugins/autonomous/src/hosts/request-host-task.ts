@@ -31,8 +31,8 @@ import { attemptTask, scope, stageLabel } from "./request-task.ts";
 // too, so the loop can tell it.
 export interface HostTask {
     task: AttemptTask;
-    scope: Scope | null; // null when the task carries no single one
-    stage: StageLabel; // the one the check is for
+    scope: Scope | null; // null when the task carries no single one, or could not be read
+    stage: StageLabel | null; // the one the check is for; null only when `unreadable`, the task itself unread
     check:
         | { kind: "clear" } // nothing stops a launch
         | { kind: "excluded"; exclusion: HostExclusion }
@@ -60,11 +60,16 @@ export const hostTask: ValueReader<HostTask> = (value, path) => {
         stage: true,
         check: true,
     });
+    const stage = nullable(stageLabel)(root, "stage", path);
+    const check = field(taskCheck)(root, "check", path);
+    if (stage === null && check.kind !== "unreadable") {
+        throw new ParseError(`${path}.stage is null, but the check is ${check.kind}`);
+    }
     return {
         task: field(attemptTask)(root, "task", path),
         scope: nullable(scope)(root, "scope", path),
-        stage: stageLabel(root, "stage", path),
-        check: field(taskCheck)(root, "check", path),
+        stage,
+        check,
     };
 };
 
