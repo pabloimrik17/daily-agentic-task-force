@@ -2652,7 +2652,9 @@ comment and writes its receipt.
    them but the grill, the comment is the only thing written to the task.
 
     With a recommendation, the comment ends with this section, after the stage
-    summary, whose trailing whitespace is then dropped:
+    summary, whose trailing whitespace is then dropped. A code fence or an HTML
+    comment that the summary leaves open is closed first, so that it does not
+    hide the section:
 
     ```markdown
     ## Session recommendation

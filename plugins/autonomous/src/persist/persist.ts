@@ -25,6 +25,7 @@ import { normaliseReason } from "../sessions/advice.ts";
 import { parseRecommendation, type Recommendation } from "../sessions/recommendation.ts";
 import type { StageId } from "../stages/stage.ts";
 import { sameBytes, sameText } from "./compare.ts";
+import { closingLine } from "./open-markdown.ts";
 import { blank, type PersistReport } from "./report.ts";
 import { spliceDefinition } from "./splice.ts";
 
@@ -329,14 +330,18 @@ async function saveComment(persisting: Persisting): Promise<string | null> {
     return (await postComment(persisting)) ?? (await confirmComment(persisting));
 }
 
-// The recommendation goes last, so that the header and the summary keep their places.
+// The recommendation goes last, so that the header and the summary keep their places. A code fence
+// or HTML block that the summary leaves open would swallow it, so it is closed first.
 function commentBody({ header, summary, recommendation }: Persisting): string {
     if (recommendation === null) {
         return `${header}\n\n${summary}`;
     }
     const { stage, model, effort, reason } = recommendation;
     const line = `For \`${stage}\`: model \`${model}\`, effort \`${effort}\`. ${reason}`;
-    return `${header}\n\n${summary.trimEnd()}\n\n## Session recommendation\n\n${line}\n`;
+    const shown = summary.trimEnd();
+    const closer = closingLine(shown);
+    const closed = closer === null ? shown : `${shown}\n${closer}`;
+    return `${header}\n\n${closed}\n\n## Session recommendation\n\n${line}\n`;
 }
 
 async function postComment(persisting: Persisting): Promise<string | null> {
