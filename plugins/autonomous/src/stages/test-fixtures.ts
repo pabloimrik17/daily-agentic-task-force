@@ -336,7 +336,6 @@ function selected({ task, stage, autonomy }: SelectedLaunch) {
         autonomy,
         scope: "personal",
         explanation: "The only candidate.",
-        exception: null,
     };
 }
 

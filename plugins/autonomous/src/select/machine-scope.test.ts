@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Exec } from "../exec.ts";
-import { readMachineScope } from "./machine-scope.ts";
+import { acceptedScopes, readMachineScope } from "./machine-scope.ts";
 
 // chezmoi data carries many keys besides machineType; the fake keeps a few of them.
 const data = (fields: Record<string, unknown>): string =>
@@ -57,5 +57,15 @@ describe("readMachineScope", () => {
             ok: false,
             error: "chezmoi data: chezmoi CLI not found on PATH",
         });
+    });
+});
+
+describe("acceptedScopes", () => {
+    it("accepts only personal on a personal machine", () => {
+        expect(acceptedScopes("personal")).toEqual(["personal"]);
+    });
+
+    it("accepts work, then personal, on a work machine, in tier order", () => {
+        expect(acceptedScopes("work")).toEqual(["work", "personal"]);
     });
 });

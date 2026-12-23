@@ -378,7 +378,6 @@ describe("The implementation stage", () => {
                             autonomy: "AFK",
                             scope: "personal",
                             explanation: "The only candidate.",
-                            exception: null,
                         },
                         candidates: [],
                         setAside: [],

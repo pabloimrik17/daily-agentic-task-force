@@ -4,7 +4,7 @@
 import { type HoldingAttempt, holdingAttempt, holdingReason } from "../attempts/open-attempt.ts";
 import type { AttemptRecord } from "../attempts/record.ts";
 import { type TaskKey, taskKey } from "../attempts/record.ts";
-import type { AutonomousConfig } from "../config.ts";
+import type { AutonomousConfig, Scope } from "../config.ts";
 import { NO_LOOP_LABEL, TAKEN_LABEL, TRIAGE_LABEL } from "../label-contract/contract.ts";
 import { detect, isComplete } from "../label-contract/detect.ts";
 import { LABEL_TRIAGE } from "../label-triage/question-id.ts";
@@ -16,6 +16,7 @@ import { STAGES } from "../stages/registry.ts";
 import { isStageId, type RepositoryPrerequisites, type StageId } from "../stages/stage.ts";
 import { inferRepository } from "../workspace/infer.ts";
 import { type ExclusionVerdict, excludedTask, scopeOf } from "./excluded.ts";
+import { acceptedScopes } from "./machine-scope.ts";
 import { isSupported, nextStage } from "./stage.ts";
 import type { LiveTaskLoop } from "../loop/task-loops.ts";
 import type {
@@ -49,6 +50,7 @@ interface CandidateDeps {
     followed?: readonly LiveTaskLoop[];
     // Judges the task as if it lacked no-loop; absent, the label excludes.
     named?: boolean;
+    machineScope?: Scope; // launch omits this to check the repository before rejecting a scope
 }
 
 export interface RepositoryChecks {
@@ -330,7 +332,18 @@ async function afterDetail(task: WorkTask, deps: CandidateDeps): Promise<Tracker
     if (waiting.value !== null) {
         return { ok: true, value: waiting.value };
     }
-    return { ok: true, value: hasNoFreeSlot(found, deps) ? { reason: "no-free-slot" } : { found } };
+    if (hasNoFreeSlot(found, deps)) {
+        return { ok: true, value: { reason: "no-free-slot" } };
+    }
+    return {
+        ok: true,
+        value: isAccepted(found, deps) ? { found } : { reason: "scope-not-accepted" },
+    };
+}
+
+// Check scope last so it never masks another exclusion.
+function isAccepted({ scope }: Candidate, { machineScope }: CandidateDeps): boolean {
+    return machineScope === undefined || acceptedScopes(machineScope).includes(scope);
 }
 
 // A launch sets `merge` only when named (a task loop always names its task), and a named task

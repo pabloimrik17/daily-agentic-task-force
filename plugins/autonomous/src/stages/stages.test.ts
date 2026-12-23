@@ -200,6 +200,7 @@ const WRAP_UP: WrapUpContext = {
         failedChecks: [],
         botRequests: [],
         personRequests: [],
+        bodies: [],
         conflict: null,
         leftOut: [],
         decisions: [],

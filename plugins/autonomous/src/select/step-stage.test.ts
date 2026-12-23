@@ -75,6 +75,9 @@ describe("select: most advanced stage first", () => {
         expect(result.data.selected).toMatchObject({ id: "P-1", stage: "proposal" });
         expect(result.data.candidates.map((c) => c.id)).toEqual(["P-1"]);
         expect(result.data.setAside.map((c) => c.id)).toEqual(["G-1", "G-2"]);
+        expect(new Set(result.data.setAside.map((c) => c.reason))).toEqual(
+            new Set(["less-advanced-stage"]),
+        );
         expect(result.data.excluded).toEqual([]);
         expect(selection.requests).toEqual([]);
     });
@@ -194,7 +197,7 @@ describe("select: most advanced stage first", () => {
         const calls: string[] = [];
         const selection = fakeSelection(() => ({
             ok: true,
-            answer: { source: "linear", id: "P-2", explanation: "Sooner.", exception: null },
+            answer: { source: "linear", id: "P-2", explanation: "Sooner." },
         }));
         const result = await selectStep.run(
             selectContext({
@@ -216,7 +219,7 @@ describe("select: most advanced stage first", () => {
         expect(result.data.setAside.map((c) => c.id)).toEqual(["G-1"]);
     });
 
-    it("selects a candidate of the other scope at a later stage as a machine-scope exception", async () => {
+    it("Other scope at a later stage: selects the work candidate and sets the personal one aside as lower scope tier", async () => {
         const calls: string[] = [];
         const selection = fakeSelection(() => ({ ok: false, error: "not expected" }));
         const result = await selectStep.run(
@@ -232,19 +235,16 @@ describe("select: most advanced stage first", () => {
             }),
         );
 
-        expect(result.data.selected).toMatchObject({
-            id: "P-1",
-            scope: "personal",
-            exception: expect.stringContaining("only candidate") as string,
-        });
-        expect(result.data.setAside.map((c) => c.id)).toEqual(["W-1"]);
+        expect(result.data.selected).toMatchObject({ id: "W-1", scope: "work" });
+        expect(result.data.selected).not.toHaveProperty("exception");
+        expect(result.data.setAside).toMatchObject([{ id: "P-1", reason: "lower-scope-tier" }]);
     });
 
     it("keeps every candidate and sets none aside at the same stage", async () => {
         const calls: string[] = [];
         const selection = fakeSelection(() => ({
             ok: true,
-            answer: { source: "linear", id: "G-1", explanation: "Sooner.", exception: null },
+            answer: { source: "linear", id: "G-1", explanation: "Sooner." },
         }));
         const result = await selectStep.run(
             selectContext({
@@ -277,7 +277,9 @@ describe("select: most advanced stage first", () => {
         );
 
         const text = selectStep.render(result);
-        expect(text).toContain("    linear → G-1 → Task G-1 (personal, grill-me)");
+        expect(text).toContain(
+            "    linear → G-1 → Task G-1 (personal, grill-me, less advanced stage)",
+        );
         expect(text.indexOf("set aside")).toBeLessThan(text.indexOf("excluded:"));
         expect(text.slice(text.indexOf("excluded:"))).not.toContain("G-1");
     });
@@ -292,7 +294,6 @@ describe("select: Triage and selection ignore whether a task is a bug", () => {
                 source: "beads",
                 id: request.candidates[0]!.task.id,
                 explanation: "First.",
-                exception: null,
             },
         }));
         const result = await selectStep.run(
@@ -406,7 +407,6 @@ describe("select: slots in a loop", () => {
                         source: "linear",
                         id: "I-1",
                         explanation: "only one",
-                        exception: null,
                     },
                 })),
             }),
@@ -434,7 +434,6 @@ describe("select: slots in a loop", () => {
                         source: "linear",
                         id: "M-1",
                         explanation: "only one",
-                        exception: null,
                     },
                 })),
             }),

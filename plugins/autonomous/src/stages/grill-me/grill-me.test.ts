@@ -684,7 +684,6 @@ describe("launch: a grill-me unit", () => {
                 autonomy: null,
                 scope: "personal",
                 explanation: "The only candidate.",
-                exception: null,
             },
             candidates: [],
             setAside: [],

@@ -358,11 +358,11 @@ The loop SHALL read the active account again in every iteration. It SHALL NOT ke
 
 ### Requirement: Stuck task notices
 
-An iteration SHALL record, as detail lines, one notice per stuck task of the machine scope that the loop has not yet told with that reason, as `⚠ stuck <source>:<id>: <reason>`. When more than five are new in one iteration, it SHALL record the first five and one more line with the count of the rest and where the full list is. A stuck task outside the machine scope SHALL NOT produce a notice.
+An iteration SHALL record, as detail lines, one notice per stuck task of an accepted scope that the loop has not yet told with that reason, as `⚠ stuck <source>:<id>: <reason>`. When more than five are new in one iteration, it SHALL record the first five and one more line with the count of the rest and where the full list is. A stuck task of a scope the machine does not accept SHALL NOT produce a notice. A `work` machine accepts `work` and `personal`, a `personal` machine only `personal`.
 
 #### Scenario: First time
 
-- **WHEN** an iteration excludes `beads:X-12`, of the machine scope, as repository
+- **WHEN** an iteration excludes `beads:X-12`, of an accepted scope, as repository
 - **THEN** one detail line says `⚠ stuck beads:X-12:` followed by the reason
 
 #### Scenario: Same task and reason in the next iteration
@@ -377,8 +377,13 @@ An iteration SHALL record, as detail lines, one notice per stuck task of the mac
 
 #### Scenario: Many stuck tasks
 
-- **WHEN** the first iteration finds 56 stuck tasks of the machine scope
+- **WHEN** the first iteration finds 56 stuck tasks of an accepted scope
 - **THEN** five detail lines name one task each, and one says that 51 more are stuck and names the iteration log
+
+#### Scenario: Personal task on a work machine
+
+- **WHEN** the machine scope is `work` and a `personal` task is excluded as repository
+- **THEN** one detail line names it
 
 #### Scenario: Other scope
 
@@ -401,7 +406,7 @@ The stuck task notices of an iteration SHALL be ordered before the first five ar
 
 #### Scenario: Most actionable first
 
-- **WHEN** an iteration finds, new and of the machine scope, six tasks stuck as repository and then one stuck as prerequisites
+- **WHEN** an iteration finds, new and of an accepted scope, six tasks stuck as repository and then one stuck as prerequisites
 - **THEN** the first notice names the task stuck as prerequisites, four name tasks stuck as repository, and one says that 2 more are stuck
 
 ### Requirement: Unreadable prerequisites are remembered
@@ -415,7 +420,7 @@ When an iteration's selection is `not-evaluable` and names a task whose prerequi
 
 #### Scenario: Told when set aside
 
-- **WHEN** the next iteration excludes `linear:DOT-1` as unreadable prerequisites and the task is of the machine scope
+- **WHEN** the next iteration excludes `linear:DOT-1` as unreadable prerequisites and the task is of an accepted scope
 - **THEN** one notice says `stuck linear:DOT-1:` followed by the read error
 
 ### Requirement: Iteration summary line
@@ -444,12 +449,17 @@ Every iteration SHALL record exactly one summary line, whatever its outcome, in 
 
 ### Requirement: Stuck count in the summary line
 
-When the iteration's selection found stuck tasks of the machine scope, the summary line SHALL carry `· <n> need you` before the next iteration's time, counting all of them, told or not. With none, or when selection did not run, it SHALL carry no count.
+When the iteration's selection found stuck tasks of an accepted scope, the summary line SHALL carry `· <n> need you` before the next iteration's time, counting all of them, told or not. With none, or when selection did not run, it SHALL carry no count.
 
 #### Scenario: Three stuck tasks already told
 
-- **WHEN** an iteration launches a session and its selection excluded three stuck tasks of the machine scope, all told by an earlier iteration
+- **WHEN** an iteration launches a session and its selection excluded three stuck tasks of an accepted scope, all told by an earlier iteration
 - **THEN** the summary line carries `· 3 need you` and no detail line names them
+
+#### Scenario: Both scopes on a work machine
+
+- **WHEN** an iteration on a `work` machine excluded two stuck `work` tasks and one stuck `personal` task
+- **THEN** the summary line carries `· 3 need you`
 
 #### Scenario: Selection did not run
 
@@ -1039,12 +1049,12 @@ When an iteration's `select` waits and has excluded at least one task as no free
 
 #### Scenario: Work and grill slots full
 
-- **WHEN** an iteration that ends at 10:40 finds 1 of 1 grill slots, 2 of 2 work slots and 0 of 2 merge slots occupied, its `select` waits having excluded 242 tasks as no free slot and 368 as classification, no stuck task is of the machine scope, and the interval is 10 minutes
+- **WHEN** an iteration that ends at 10:40 finds 1 of 1 grill slots, 2 of 2 work slots and 0 of 2 merge slots occupied, its `select` waits having excluded 242 tasks as no free slot and 368 as classification, no stuck task is of an accepted scope, and the interval is 10 minutes
 - **THEN** its summary line is `10:40 ⏸ nothing to launch: slots full: grill 1/1, work 2/2 · 242 wait for a slot · next 10:50`
 
 #### Scenario: Stuck tasks as well
 
-- **WHEN** the same iteration's selection also excluded 3 stuck tasks of the machine scope
+- **WHEN** the same iteration's selection also excluded 3 stuck tasks of an accepted scope
 - **THEN** its summary line is `10:40 ⏸ nothing to launch: slots full: grill 1/1, work 2/2 · 242 wait for a slot · 3 need you · next 10:50`
 
 #### Scenario: No task held back by a slot
@@ -1174,3 +1184,22 @@ The start line SHALL start, after its time, with `▷`, and a step line with `�
 
 - **WHEN** `/autonomous:loop --apply` relays a batch of notices
 - **THEN** the batch is shown with no text of the command's own, as before
+
+### Requirement: Scope counts in the summary line
+
+When the iteration's selection excluded tasks as scope not accepted on this machine, the summary line SHALL carry `· <n> scope not accepted`, and when it set candidates aside as lower scope tier, `· <n> lower scope tier`, in that order, before `need you`. A count of 0 SHALL be left out. These counts SHALL NOT raise a `⚠` notice or a detail line, and SHALL NOT count among the tasks that need the person.
+
+#### Scenario: Work tasks on a personal machine
+
+- **WHEN** an iteration on a `personal` machine launches a session and its selection excluded 12 tasks as scope not accepted on this machine
+- **THEN** the summary line carries `· 12 scope not accepted` and no detail line names them
+
+#### Scenario: Personal task behind a work task
+
+- **WHEN** an iteration on a `work` machine launches a `work` task and its selection set 2 candidates aside as lower scope tier
+- **THEN** the summary line carries `· 2 lower scope tier`
+
+#### Scenario: Nothing excluded for scope
+
+- **WHEN** an iteration's selection excluded no task for its scope and set none aside as lower scope tier
+- **THEN** the summary line carries neither count
