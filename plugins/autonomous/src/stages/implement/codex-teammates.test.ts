@@ -419,6 +419,26 @@ describe("The detection's reads on this machine", () => {
         made = undefined;
     });
 
+    it.each([":/fake-bin", "/fake-bin:", "/fake-bin::/elsewhere"])(
+        "reads an empty component of PATH %j as the current directory",
+        async (path) => {
+            const { found } = await detect(
+                everything({ executables: ["codex"], env: { PATH: path } }),
+            );
+
+            expect(found.codex.reason).not.toBe("not offered: the codex binary is not on PATH");
+        },
+    );
+
+    it("does not look in the current directory when PATH is unset", async () => {
+        const { found, calls } = await detect(
+            everything({ executables: ["codex"], env: { PATH: undefined } }),
+        );
+
+        expect(found.codex.reason).toBe("not offered: the codex binary is not on PATH");
+        expect(codexReads(calls)).toEqual([]);
+    });
+
     it("counts an executable file as on PATH, and neither a plain file nor a directory", async () => {
         made = mkdtempSync(join(tmpdir(), "codex-teammates-"));
         const io = localTeammatesIo(() => Promise.resolve({ ok: true, stdout: "" }), {});

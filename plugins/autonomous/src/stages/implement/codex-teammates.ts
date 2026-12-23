@@ -33,7 +33,8 @@ const FREE_PLAN: Plan = { ok: false, why: "the Codex plan is free" };
 const UNKNOWN_PLAN: Plan = { ok: false, why: "the Codex plan is unknown, so it is not paid" };
 
 async function codexOnPath(io: TeammatesIo): Promise<boolean> {
-    const directories = (io.env["PATH"] ?? "").split(delimiter).filter((dir) => dir !== "");
+    const path = io.env["PATH"];
+    const directories = path === undefined ? [] : path.split(delimiter).map((dir) => dir || ".");
     for (const directory of directories) {
         if (await io.isExecutable(join(directory, "codex"))) return true;
     }
