@@ -1,5 +1,20 @@
 # Changelog
 
+## [3.10.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.9.0...autonomous--v3.10.0) (2026-12-23)
+
+
+### Features
+
+* **autonomous:** let the implementation orchestrator start Codex teammates (DOT-140) ([#219](https://github.com/pabloimrik17/daily-agentic-task-force/issues/219)) ([6336891](https://github.com/pabloimrik17/daily-agentic-task-force/commit/633689168925ef5f0349896e9b05d3a1d7dd036d))
+* **autonomous:** read the P0/P1/P2 severity Pullfrog marks on its findings (DOT-244) ([#221](https://github.com/pabloimrik17/daily-agentic-task-force/issues/221)) ([d4772db](https://github.com/pabloimrik17/daily-agentic-task-force/commit/d4772dbbb2133380dac1d49cf348c1e75025301d))
+* **autonomous:** retry the session name once when the LLM breaks the word rule (DOT-134) ([#217](https://github.com/pabloimrik17/daily-agentic-task-force/issues/217)) ([e0632f1](https://github.com/pabloimrik17/daily-agentic-task-force/commit/e0632f108bc581af0526e06ebe485da5b8d81542))
+
+
+### Documentation
+
+* **autonomous:** propose a verbatim relay with one sentence of the command's own (DOT-114) ([#209](https://github.com/pabloimrik17/daily-agentic-task-force/issues/209)) ([b169556](https://github.com/pabloimrik17/daily-agentic-task-force/commit/b169556d4b7616e14dc139bb6081fb0ecefe6c85))
+* **autonomous:** select by accepted scopes before the most advanced stage (DOT-129) ([#218](https://github.com/pabloimrik17/daily-agentic-task-force/issues/218)) ([accba6d](https://github.com/pabloimrik17/daily-agentic-task-force/commit/accba6d732d5a9934bbeaaaa5bb967c7ef57ebff))
+
 ## [3.9.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.8.0...autonomous--v3.9.0) (2026-12-21)
 
 
