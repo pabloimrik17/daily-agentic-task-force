@@ -1,0 +1,244 @@
+// What became of the attempts the loop dispatched: each host's answer brings its pointers up to date
+// and closes those no longer open. A pointer that stays open keeps its slot and its task.
+
+import {
+    type AttemptId,
+    type AttemptState,
+    OPEN_STATES,
+    parseAttemptId,
+    type TaskKey,
+    taskKey,
+} from "../attempts/record.ts";
+import type { ReconciledAttempt } from "../attempts/reconcile.ts";
+import type { LaunchStatus } from "../hosts/request-status.ts";
+import type { Result } from "../result.ts";
+import type { RunContext } from "../runner.ts";
+import type { StageId } from "../stages/stage.ts";
+import { byHost, type IterationHost, type StatusReply } from "./iteration-hosts.ts";
+import { openPointers, type Pointer, readPointers, updatePointer } from "./pointers.ts";
+
+// An attempt as `reconcile` left it, here or on another host. Ids repeat across hosts, so an attempt
+// is known by its id and its host.
+export interface HeldAttempt extends ReconciledAttempt {
+    host?: string; // absent for an attempt of this machine
+}
+
+export interface Dispatched {
+    launch: string;
+    task: TaskKey;
+    stage: StageId;
+    attempt: AttemptId | null; // null until the host named it
+    state: AttemptState | null; // as the host last answered; `completed` while its cleanup is owed
+    needsHuman: boolean; // false when the host was not heard
+}
+
+type Silence = { kind: "not-asked" | Exclude<StatusReply["kind"], "answered">; reason: string };
+
+export interface FollowedHost {
+    host: string;
+    unanswered: Silence | null; // why nothing is known of its attempts in this run
+    errors: string[]; // of attempts it could not reconcile
+    notes: string[]; // of launches with no attempt to report
+    open: Dispatched[]; // still open once this run had followed them
+}
+
+export interface Followed {
+    attempts: HeldAttempt[];
+    hosts: FollowedHost[]; // the ones that held an open attempt when the run began
+    failures: string[]; // of pointers that could not be saved
+}
+
+// The launch of an attempt not known yet goes by its task and stage.
+export function dispatchedName({ attempt, task, stage }: Dispatched): string {
+    return attempt ?? `${task} ${stage}`;
+}
+
+function dispatchedOf(pointer: Pointer, needsHuman = false): Dispatched {
+    const { launch, task, stage, attempt, state } = pointer;
+    return { launch, task: taskKey(task.source, task.id), stage, attempt, state, needsHuman };
+}
+
+interface Settled {
+    pointer: Pointer; // as it is on disk now
+    attempt?: HeldAttempt;
+    needsHuman?: boolean;
+    error?: string;
+    note?: string;
+    failure?: string;
+}
+
+type Changes = Parameters<typeof updatePointer>[2];
+
+// A pointer that cannot be saved stays as it was, open, so nothing else can launch its task, and the
+// host answers the same again in the next iteration, which then tells it.
+async function save(
+    state: string,
+    pointer: Pointer,
+    changes: Changes,
+    told: Omit<Settled, "pointer">,
+): Promise<Settled> {
+    if (Object.keys(changes).length === 0) {
+        return { pointer, ...told };
+    }
+    try {
+        return { pointer: await updatePointer(state, pointer.launch, changes), ...told };
+    } catch (error) {
+        const { code, message } = error as NodeJS.ErrnoException;
+        const name = dispatchedName(dispatchedOf(pointer));
+        const failure = `the pointer to ${name} on ${pointer.host} cannot be saved: ${code ?? message}`;
+        return { pointer, failure };
+    }
+}
+
+type Answered = Extract<LaunchStatus, { kind: "attempt" }>;
+
+function isOfPointer(id: AttemptId, { attempt, task, stage }: Pointer): boolean {
+    const parsed = parseAttemptId(id);
+    return (
+        (attempt === null || attempt === id) &&
+        parsed?.stage === stage &&
+        parsed.task.source === task.source &&
+        parsed.task.id === task.id
+    );
+}
+
+function changesOf(pointer: Pointer, { attempt, cleanupPending, session }: Answered): Changes {
+    const open = OPEN_STATES.includes(attempt.state) || cleanupPending;
+    return {
+        ...(pointer.attempt === null ? { attempt: attempt.id } : {}),
+        ...(session && !pointer.session ? { session: true } : {}),
+        ...(pointer.state === attempt.state ? {} : { state: attempt.state }),
+        ...(open ? {} : { open: false }),
+    };
+}
+
+// The state the loop knew. A run of a person there, or a call whose answer was lost, may have moved
+// the attempt before this call: its end would then never be told. Only a started attempt completes.
+function stateBefore(
+    { state: known }: Pointer,
+    { before, state }: ReconciledAttempt,
+): AttemptState {
+    if (before !== state || known === state) {
+        return before;
+    }
+    return state === "completed" || state === "retained" ? "started" : (known ?? before);
+}
+
+function settleAttempt(
+    state: string,
+    host: string,
+    pointer: Pointer,
+    answered: Answered,
+): Promise<Settled> {
+    const { attempt, error } = answered;
+    if (!isOfPointer(attempt.id, pointer)) {
+        const name = dispatchedName(dispatchedOf(pointer));
+        return Promise.resolve({
+            pointer,
+            error: `${host}: answered ${attempt.id} for the launch of ${name}`,
+        });
+    }
+    const { session } = attempt;
+    return save(state, pointer, changesOf(pointer, answered), {
+        attempt: { ...attempt, before: stateBefore(pointer, attempt), host },
+        needsHuman: session?.state === "open" && session.needsHuman,
+        ...(error === null ? {} : { error: `${host}: ${attempt.id}: ${error}` }),
+    });
+}
+
+function settle(
+    state: string,
+    host: string,
+    pointer: Pointer,
+    status: LaunchStatus | undefined,
+): Promise<Settled> {
+    const name = dispatchedName(dispatchedOf(pointer));
+    switch (status?.kind) {
+        case "attempt":
+            return settleAttempt(state, host, pointer, status);
+        case "none":
+            return save(
+                state,
+                pointer,
+                { open: false },
+                { note: `${host} has no attempt for the launch of ${name}` },
+            );
+        default:
+            return Promise.resolve({
+                pointer,
+                note: `${host} cannot tell yet whether it launched ${name}`,
+            });
+    }
+}
+
+function silent(host: string, pointers: readonly Pointer[], unanswered: Silence): Followed {
+    const open = pointers.map((pointer) => dispatchedOf(pointer));
+    return {
+        attempts: [],
+        hosts: [{ host, unanswered, errors: [], notes: [], open }],
+        failures: [],
+    };
+}
+
+const given = <T>(values: readonly (T | undefined)[]): T[] =>
+    values.filter((value) => value !== undefined);
+
+async function followHost(state: string, host: IterationHost): Promise<Followed> {
+    const { label, pointers } = host;
+    const reply = await host.status;
+    if (reply === null || pointers.length === 0) {
+        return { attempts: [], hosts: [], failures: [] };
+    }
+    if (reply.kind !== "answered") {
+        const { kind, reason } = reply;
+        return silent(label, pointers, { kind, reason });
+    }
+    const answers = new Map(reply.answer.launches.map((status) => [status.launch, status]));
+    const settled = await Promise.all(
+        pointers.map((pointer) => settle(state, label, pointer, answers.get(pointer.launch))),
+    );
+    return {
+        attempts: given(settled.map(({ attempt }) => attempt)),
+        hosts: [
+            {
+                host: label,
+                unanswered: null,
+                errors: given(settled.map(({ error }) => error)),
+                notes: given(settled.map(({ note }) => note)),
+                open: settled
+                    .filter(({ pointer }) => pointer.open)
+                    .map(({ pointer, needsHuman }) => dispatchedOf(pointer, needsHuman)),
+            },
+        ],
+        failures: given(settled.map(({ failure }) => failure)),
+    };
+}
+
+function merged(parts: readonly Followed[]): Followed {
+    return {
+        attempts: parts.flatMap(({ attempts }) => attempts),
+        hosts: parts.flatMap(({ hosts }) => hosts),
+        failures: parts.flatMap(({ failures }) => failures),
+    };
+}
+
+// Waits for every host asked, one with no attempt included: the later steps need its answer. A run
+// that asks none only says what the pointers hold.
+export async function followDispatched(ctx: RunContext): Promise<Result<Followed>> {
+    const { state } = ctx.io;
+    if (ctx.hosts !== undefined) {
+        const parts = await Promise.all(ctx.hosts.map((host) => followHost(state, host)));
+        return { ok: true, value: merged(parts) };
+    }
+    const read = await readPointers(state);
+    if (!read.ok) {
+        return read;
+    }
+    const parts = byHost(openPointers(read.value)).map(({ label, pointers }) =>
+        silent(label, pointers, {
+            kind: "not-asked",
+            reason: "only an iteration of the loop with --apply asks a host",
+        }),
+    );
+    return { ok: true, value: merged(parts) };
+}

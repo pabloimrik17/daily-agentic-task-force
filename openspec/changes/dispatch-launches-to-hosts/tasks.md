@@ -21,9 +21,9 @@
 
 ## 4. Pointers and following
 
-- [ ] 4.1 Add `dispatch/pointers.ts`: atomic writes, a strict reader, the task's host, and the open pointers (design D5). Verify with one test per scenario of "The loop's pointer to a dispatched attempt" and "The task's host", and an unreadable pointer making `reconcile` `not-evaluable`.
-- [ ] 4.2 Start the `status` calls with the iteration and merge their answers in `reconcile` and `capacity`, by host and attempt id (design D1, D6). Verify with a fake clock that calls of 4 and 40 seconds end at 40, and with one test per scenario of "One status call per host in an iteration", "Which runs call hosts", "Dispatched attempts in reconcile", "A host that does not answer keeps its attempts", "A launch whose answer is lost" and the modified "Capacity report" and "Which attempts reconcile takes".
-- [ ] 4.3 Pass the hosts' answers through `quota-gate`. Verify with one test per scenario of "The quota of the hosts in an iteration", and `quota-gate`'s existing tests unchanged.
+- [x] 4.1 Add `dispatch/pointers.ts`: atomic writes, a strict reader, the task's host, and the open pointers (design D5). Verify with one test per scenario of "The loop's pointer to a dispatched attempt" and "The task's host", and an unreadable pointer making `reconcile` `not-evaluable`.
+- [x] 4.2 Start the `status` calls with the iteration and merge their answers in `reconcile` and `capacity`, by host and attempt id (design D1, D6). Verify with a fake clock that calls of 4 and 40 seconds end at 40, and with one test per scenario of "One status call per host in an iteration", "Which runs call hosts", "Dispatched attempts in reconcile", "A host that does not answer keeps its attempts", "A launch whose answer is lost" and the modified "Capacity report" and "Which attempts reconcile takes".
+- [x] 4.3 Pass the hosts' answers through `quota-gate`. Verify with one test per scenario of "The quota of the hosts in an iteration", and `quota-gate`'s existing tests unchanged.
 
 ## 5. Dispatch
 

@@ -37,6 +37,7 @@ import type { ContextReaderFactory } from "./context/types.ts";
 import { type Asking, type HostedReport, renderHosted } from "./dispatch/ask-for.ts";
 import { discardOnHost } from "./dispatch/discard.ts";
 import { answeringOnHost, transitionOnHost } from "./dispatch/transition.ts";
+import { askHosts } from "./dispatch/iteration-hosts.ts";
 import { CLI_TIMEOUT_MS, type Exec, execCommand } from "./exec.ts";
 import {
     bootstrapLabels,
@@ -70,7 +71,7 @@ import { renderLogJson, renderLogText, unconfiguredLog } from "./logbook/report.
 import { type BeadsSyncFactory, cliBeadsSync } from "./label-triage/trackers/beads-sync.ts";
 import { cliTrackers } from "./label-triage/trackers/cli.ts";
 import type { TrackerFactory } from "./label-triage/trackers/tracker.ts";
-import { type LoopHosts, ownMarketplace } from "./loop/host-inventory.ts";
+import { type HostMemory, type LoopHosts, ownMarketplace } from "./loop/host-inventory.ts";
 import { intervalMs, updateCheckMinutes } from "./loop/interval.ts";
 import { loopFlags } from "./loop/loop-args.ts";
 import { type LoopIo, type LoopUpdate, runLoop } from "./loop/loop.ts";
@@ -450,12 +451,15 @@ async function runPipeline(args: RunArgs, steps: readonly Step[], deps: MainDeps
     return exitCodeFor(report.outcome);
 }
 
+type AskHosts = (load: ConfigLoad, state: string) => Promise<RunContext["hosts"]>;
+
 // The steps run on the copy that runs whatever the check found; a failed check changes nothing.
 async function pipelineReport(
     args: RunArgs,
     steps: readonly Step[],
     deps: MainDeps,
     checked = false,
+    ask?: AskHosts,
 ): Promise<RunReport> {
     const startedAt = deps.now();
     const load = loadConfig(deps.env);
@@ -468,9 +472,11 @@ async function pipelineReport(
             const check = checked
                 ? await updateCheck(deps, { apply: args.apply, accept: [] }, true)
                 : null;
+            const ctx = context(args, startedAt, load, state, deps);
+            const hosts = await ask?.(load, state);
             const run = await runSteps(
                 stepsFor(args, steps),
-                context(args, startedAt, load, state, deps),
+                hosts === undefined ? ctx : { ...ctx, hosts },
             );
             const report = buildReport(startedAt, run, args, defaulted);
             return check === null ? report : { ...report, update: runUpdate(check) };
@@ -515,14 +521,22 @@ async function runLoopMode(args: RunArgs, steps: readonly Step[], deps: MainDeps
     }
     const iterationArgs = { ...args, noHandoff: true };
     const version = await readRunningVersion(deps.copyDir);
+    const running = version.ok ? version.value : null;
+    const hosts = args.task === undefined ? loopHosts(deps) : undefined;
     const io: LoopIo = {
         state: resolveStateDir(deps.env),
         json: args.json,
         now: deps.now,
         wait: deps.wait,
         stopSignal: deps.stopSignal,
-        iterate: (observer) =>
-            pipelineReport(iterationArgs, observeSteps(steps, observer, deps.now), deps),
+        iterate: (observer, memory) =>
+            pipelineReport(
+                iterationArgs,
+                observeSteps(steps, observer, deps.now),
+                deps,
+                false,
+                hosts && asksHosts(iterationArgs, hosts, memory, running),
+            ),
         render: (report) => renderText(report, steps),
         intervalMs: () => intervalMs(args, loadConfig(deps.env)),
         formatTime: timeFormatter(localeFromEnv(deps.env)),
@@ -530,16 +544,24 @@ async function runLoopMode(args: RunArgs, steps: readonly Step[], deps: MainDeps
         stderr: deps.stderr,
         args: loopFlags(args),
         root: deps.copyDir,
-        version: version.ok ? version.value : null,
+        version: running,
         updateMinutes: () => updateCheckMinutes(loadConfig(deps.env)),
         updateCheck: () => loopUpdateCheck(deps),
         orphanedAt: () => readOrphanedAt(deps.copyDir),
     };
-    return runLoop(
-        args.task === undefined
-            ? { ...io, hosts: loopHosts(deps) }
-            : taskLoopIo(io, args.task, deps),
-    );
+    return runLoop(args.task === undefined ? { ...io, hosts } : taskLoopIo(io, args.task, deps));
+}
+
+// With no configuration no step runs, so no host is asked.
+function asksHosts(
+    args: RunArgs,
+    { contract, runner, marketplace }: LoopHosts,
+    { hostInventory }: HostMemory,
+    version: string | null,
+): AskHosts {
+    const asker = { contract, runner, marketplace, version, inventory: hostInventory };
+    return (load, state) =>
+        load.ok ? askHosts(asker, load, args, state) : Promise.resolve(undefined);
 }
 
 // Design D7 of add-host-inventory: the listed hosts are read at each inventory, and a

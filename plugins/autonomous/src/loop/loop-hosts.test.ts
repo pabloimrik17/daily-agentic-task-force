@@ -267,9 +267,9 @@ describe("runLoop host inventory at the start", () => {
         let atReconcile: string[] = [];
         const h = harness(dir, 1, { stdout: (text) => out.push(text) });
         const iterate = h.io.iterate;
-        h.io.iterate = (observer) => {
+        h.io.iterate = (observer, memory) => {
             atReconcile = notices(dir);
-            return iterate(observer);
+            return iterate(observer, memory);
         };
         const fake = probing(h, { studio: {} }, MINUTE_MS);
         withHosts(h, { listed: listed("studio"), contract: fake.contract });

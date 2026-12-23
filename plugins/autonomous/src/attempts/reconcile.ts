@@ -10,6 +10,13 @@ import { isStageLabel, type StageLabel } from "../label-contract/contract.ts";
 import { plural } from "../label-triage/render.ts";
 import type { TrackerTask, Trackers } from "../label-triage/trackers/tracker.ts";
 import type { Exec } from "../exec.ts";
+import {
+    dispatchedName,
+    type Followed,
+    type FollowedHost,
+    followDispatched,
+    type HeldAttempt,
+} from "../dispatch/follow.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
 import type { Observed, SessionManager, SessionManagerResolver } from "../sessions/manager.ts";
@@ -88,14 +95,18 @@ export interface ReconciledAttempt {
 }
 
 export interface ReconcileData {
-    attempts: ReconciledAttempt[]; // every record, sorted by id
+    attempts: HeldAttempt[]; // every record, sorted by id, then those other hosts answered for
     retained: AttemptId[];
     cleanups: AttemptId[]; // ids completed with cleanup still pending
     needsHuman: AttemptId[]; // ids whose session is open and needs a person
-    errors: string[]; // manager/tracker command failures, one per attempt that hit one
+    // Manager/tracker command failures, one per attempt that hit one, and pointers not saved.
+    errors: string[];
     leftOpen?: AttemptId[]; // open attempts this run left to another runner
     named?: AttemptId[]; // named attempts that held their task when read, taken or left open
     dispatchedHere?: AttemptId[]; // the same, launched here for a loop on another machine
+    // The hosts that held a dispatched attempt when the run began, with what is still open there;
+    // absent when none. No list of ids above holds one of theirs.
+    hosts?: FollowedHost[];
 }
 
 const EMPTY: ReconcileData = {
@@ -133,7 +144,8 @@ function messageOf(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
-export const reconcileStep: Step<ReconcileData> = {
+// This machine's own attempts.
+const localStep: Step<ReconcileData> = {
     id: RECONCILE,
     async run(ctx) {
         if (!ctx.config.ok) {
@@ -804,6 +816,61 @@ function summarise(
     return result("advance", counts(data, ctx.args.apply), data);
 }
 
+export const reconcileStep: Step<ReconcileData> = {
+    ...localStep,
+    async run(ctx) {
+        const local = await localStep.run(ctx);
+        return ctx.config.ok
+            ? withHosts(local, await followDispatched(ctx), ctx.args.apply)
+            : local;
+    },
+};
+
+const NONE_FOLLOWED: Followed = { attempts: [], hosts: [], failures: [] };
+
+// What a host could not do or did not answer is told, and never holds the step back; a pointer that
+// cannot be read or saved does.
+function withHosts(
+    local: StepResult<ReconcileData>,
+    followed: Result<Followed>,
+    apply: boolean,
+): StepResult<ReconcileData> {
+    const { attempts, hosts, failures } = followed.ok ? followed.value : NONE_FOLLOWED;
+    const unsettled = followed.ok ? failures : [followed.error];
+    if (hosts.length === 0 && unsettled.length === 0) {
+        return local;
+    }
+    const data: ReconcileData = {
+        ...local.data,
+        attempts: [...local.data.attempts, ...attempts],
+        errors: [...local.data.errors, ...failures],
+        ...(hosts.length === 0 ? {} : { hosts }),
+    };
+    const told = hosts.flatMap(hostReasons);
+    if (local.outcome === "advance" && unsettled.length === 0) {
+        return result("advance", [...counts(data, apply), ...told], data);
+    }
+    const own = local.outcome === "advance" ? [] : local.reasons;
+    return result("not-evaluable", [...own, ...unsettled, ...told], data);
+}
+
+const UNANSWERED: Record<NonNullable<FollowedHost["unanswered"]>["kind"], string> = {
+    "not-asked": "was not asked",
+    unreachable: "is unreachable",
+    "other-schema": "cannot be read",
+    failed: "cannot be read",
+};
+
+function hostReasons({ host, unanswered, errors, notes, open }: FollowedHost): string[] {
+    if (unanswered === null) {
+        return [...errors, ...notes];
+    }
+    const names = open.map(dispatchedName).join(", ");
+    return [
+        `${host} ${UNANSWERED[unanswered.kind]}, still open there: ${names} (${unanswered.reason})`,
+    ];
+}
+
 // The third element is what a dry run says instead.
 const COUNTED: readonly [ReconcileAction, (count: number) => string, string][] = [
     ["adopted", (n) => `${n} adopted`, "would-adopt"],
@@ -839,13 +906,19 @@ function unchanged(attempt: ReconciledAttempt): boolean {
 
 function lists(data: ReconcileData): string[] {
     const reasons: string[] = [];
-    if (data.retained.length > 0) {
-        reasons.push(`${data.retained.length} retained`);
+    const elsewhere = (data.hosts ?? []).flatMap(({ open }) => open);
+    const inState = (state: AttemptState) =>
+        elsewhere.filter((each) => each.state === state).length;
+    const retained = data.retained.length + inState("retained");
+    if (retained > 0) {
+        reasons.push(`${retained} retained`);
     }
-    if (data.cleanups.length > 0) {
-        reasons.push(`${plural(data.cleanups.length, "cleanup")} pending`);
+    const cleanups = data.cleanups.length + inState("completed");
+    if (cleanups > 0) {
+        reasons.push(`${plural(cleanups, "cleanup")} pending`);
     }
-    const waiting = data.needsHuman.length;
+    const waiting =
+        data.needsHuman.length + elsewhere.filter(({ needsHuman }) => needsHuman).length;
     if (waiting > 0) {
         reasons.push(`${plural(waiting, "attempt")} ${waiting === 1 ? "needs" : "need"} a person`);
     }

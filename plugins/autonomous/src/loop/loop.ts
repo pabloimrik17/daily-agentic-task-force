@@ -59,7 +59,8 @@ export interface LoopIo {
     now: () => Date;
     wait: Wait;
     stopSignal: () => AbortSignal; // called once the loop lock is held
-    iterate: (observer: StepObserver) => Promise<RunReport>; // one pipeline run, with the run lock
+    // One pipeline run, with the run lock; `memory` is what the loop knows of the other hosts.
+    iterate: (observer: StepObserver, memory: HostMemory) => Promise<RunReport>;
     render: (report: RunReport) => string; // the text report
     intervalMs: () => number;
     formatTime: FormatTime; // the user's locale and time zone
@@ -318,7 +319,7 @@ async function checkAndInventory(
 // removal), if any: the summary line's next time is read from the same wait, taken after the
 // update check. An iteration that ends a task loop runs no check, so no restart line follows it.
 async function iteration(io: LoopIo, stop: AbortSignal, memory: LoopMemory): Promise<Removal> {
-    const report = await io.iterate(stepObserver(io, memory));
+    const report = await io.iterate(stepObserver(io, memory), memory);
     memory.firstIteration = false;
     await appendLog(io.state, io.json ? JSON.stringify(report) : `${io.render(report)}\n`);
     const stuck = stuckNotices(report, await readStuck(io.state));

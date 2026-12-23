@@ -1,5 +1,6 @@
 import { rmSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -8,6 +9,8 @@ import { record, tempState } from "../attempts/test-fixtures.ts";
 import type { AttemptRecord, AttemptState } from "../attempts/record.ts";
 import { trackers, triageContext } from "../label-triage/test-fixtures.ts";
 import type { RunArgs } from "../args.ts";
+import { dispatched } from "../dispatch/test-fixtures.ts";
+import { updatePointer } from "../dispatch/pointers.ts";
 import { type RunContext, runSteps, type Step, type StepOutcome } from "../runner.ts";
 import type { SelectData } from "../select/types.ts";
 import { stageFor } from "../stages/registry.ts";
@@ -263,5 +266,33 @@ describe("stepFact", () => {
         for (const step of ["capacity", "quota-gate", "label-triage", "select"]) {
             expect(await stepFact(step, contextOf())).toBeUndefined();
         }
+    });
+});
+
+describe("The open dispatched attempts in the reconcile fact", () => {
+    it("counts the open pointers with the open attempts of this machine", async () => {
+        await given("DOT-1", ["started", "completed"]);
+        await dispatched(state);
+        await dispatched(state, { launch: "launch-2", attempt: null });
+        await dispatched(state, { launch: "launch-3" });
+        await updatePointer(state, "launch-3", { open: false });
+        expect(await stepFact("reconcile", contextOf())).toEqual({
+            text: "3 open attempts",
+            separator: " · ",
+        });
+    });
+
+    it("counts only those of its task in a task loop", async () => {
+        await dispatched(state);
+        const other = contextOf({ loop: true, task: { source: "linear", id: "DOT-1" } });
+        expect((await stepFact("reconcile", other))?.text).toBe("0 open attempts");
+        const own = contextOf({ loop: true, task: { source: "linear", id: "DOT-9" } });
+        expect((await stepFact("reconcile", own))?.text).toBe("1 open attempt");
+    });
+
+    it("carries no count when a pointer cannot be read", async () => {
+        await dispatched(state);
+        await writeFile(join(state, "dispatched", "launch-2.json"), "{ not json");
+        expect(await stepFact("reconcile", contextOf())).toBeUndefined();
     });
 });

@@ -4,15 +4,21 @@
 
 import { type AttemptId, OPEN_STATES, parseAttemptId } from "../attempts/record.ts";
 import type { ReconcileData } from "../attempts/reconcile.ts";
+import { type Dispatched, dispatchedName } from "../dispatch/follow.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
 import { resolveRunnerSettings, type Setting, type SettingSource } from "../runner-settings.ts";
 import { renderCapacity } from "./render.ts";
+
+interface DispatchedSlot extends Dispatched {
+    host: string;
+}
 
 export interface KindCapacity {
     occupied: number;
     limit: number;
     source: SettingSource;
-    attempts: AttemptId[]; // the open attempts that occupy the slots, in id order
+    attempts: AttemptId[]; // the open attempts of this machine that occupy slots, in id order
+    dispatched?: DispatchedSlot[]; // the ones on other hosts that occupy slots too; absent when none
     named: AttemptId[]; // open attempts of named launches, not counted, in id order
     dispatchedHere?: AttemptId[]; // open ones a loop on another machine launched here, not counted; absent when none
     full: boolean; // occupied >= limit; a limit of 0 is full
@@ -36,20 +42,23 @@ function result(
 
 function kindOf(
     ids: readonly AttemptId[],
+    dispatched: DispatchedSlot[],
     { named = [], dispatchedHere = [] }: Pick<ReconcileData, "named" | "dispatchedHere">,
     { value, source }: Setting,
 ): KindCapacity {
     const elsewhere = ids.filter((id) => dispatchedHere.includes(id));
     const here = ids.filter((id) => !dispatchedHere.includes(id));
     const counted = here.filter((id) => !named.includes(id));
+    const occupied = counted.length + dispatched.length;
     return {
-        occupied: counted.length,
+        occupied,
         limit: value,
         source,
         attempts: counted,
+        ...(dispatched.length === 0 ? {} : { dispatched }),
         named: here.filter((id) => named.includes(id)),
         ...(elsewhere.length === 0 ? {} : { dispatchedHere: elsewhere }),
-        full: counted.length >= value,
+        full: occupied >= value,
     };
 }
 
@@ -61,16 +70,28 @@ const LEAVING: ReadonlySet<string> = new Set(["finalised", "aborted"]);
 // Attempts `reconcile` left to another runner are taken as open (design D10 of add-task-loop).
 function openIds({ attempts, cleanups, leftOpen = [] }: ReconcileData): AttemptId[] {
     const taken = attempts
-        .filter(({ action }) => !LEAVING.has(action))
+        .filter(({ action, host }) => host === undefined && !LEAVING.has(action))
         .filter(({ id, state }) => OPEN_STATES.includes(state) || cleanups.includes(id))
         .map(({ id }) => id);
     return [...taken, ...leftOpen].sort();
 }
 
+// A launch whose attempt no host has named yet is one of them: it occupies a slot by its stage.
+function openElsewhere({ hosts = [] }: ReconcileData): DispatchedSlot[] {
+    return hosts
+        .flatMap(({ host, open }) => open.map((each) => ({ host, ...each })))
+        .sort((a, b) => dispatchedName(a).localeCompare(dispatchedName(b)));
+}
+
+type Kind = keyof CapacityData;
+
 // Spec "Kinds of slot": grill-me is a grill slot, ready-to-merge a merge slot, any other a work slot.
-const stageOf = (id: AttemptId) => parseAttemptId(id)?.stage;
-const isGrill = (id: AttemptId) => stageOf(id) === "grill-me";
-const isMerge = (id: AttemptId) => stageOf(id) === "ready-to-merge";
+function kindOfStage(stage: string | undefined): Kind {
+    if (stage === "grill-me") {
+        return "grill";
+    }
+    return stage === "ready-to-merge" ? "merge" : "work";
+}
 
 function summary(label: string, kind: KindCapacity): string {
     return `${label} ${kind.occupied}/${kind.limit}`;
@@ -90,15 +111,19 @@ export const capacityStep: Step<CapacityData | null> = {
         }
         const reconciled = reconcile.data as ReconcileData;
         const open = openIds(reconciled);
+        const elsewhere = openElsewhere(reconciled);
+        const capacityOf = (kind: Kind, setting: Setting) =>
+            kindOf(
+                open.filter((id) => kindOfStage(parseAttemptId(id)?.stage) === kind),
+                elsewhere.filter(({ stage }) => kindOfStage(stage) === kind),
+                reconciled,
+                setting,
+            );
         const settings = resolveRunnerSettings(ctx.args, ctx.config);
         const data = {
-            grill: kindOf(open.filter(isGrill), reconciled, settings.grills),
-            work: kindOf(
-                open.filter((id) => !isGrill(id) && !isMerge(id)),
-                reconciled,
-                settings.parallel,
-            ),
-            merge: kindOf(open.filter(isMerge), reconciled, settings.merges),
+            grill: capacityOf("grill", settings.grills),
+            work: capacityOf("work", settings.parallel),
+            merge: capacityOf("merge", settings.merges),
         };
         const sums = [
             summary("grill slots", data.grill),

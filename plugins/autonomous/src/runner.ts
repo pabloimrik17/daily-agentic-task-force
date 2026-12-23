@@ -1,6 +1,7 @@
 import type { Answer, RunArgs } from "./args.ts";
 import type { AutonomousConfig, ConfigLoad } from "./config.ts";
 import type { ContextReaderFactory } from "./context/types.ts";
+import type { IterationHost } from "./dispatch/iteration-hosts.ts";
 import type { Exec } from "./exec.ts";
 import type { JudgementExec } from "./label-triage/judgement.ts";
 import type { BeadsSyncFactory } from "./label-triage/trackers/beads-sync.ts";
@@ -49,6 +50,9 @@ export interface RunContext {
     now: Date;
     config: ConfigLoad;
     results: readonly StepResult[]; // the steps that already ran, in order (design D1)
+    // The other hosts, asked when the iteration began. Set only by an iteration of the loop with
+    // --apply that has a host to know about: absent, the run asks no host.
+    hosts?: readonly IterationHost[];
     io: {
         quota: QuotaSource;
         login: Exec; // claude, asked which account it is logged in as
