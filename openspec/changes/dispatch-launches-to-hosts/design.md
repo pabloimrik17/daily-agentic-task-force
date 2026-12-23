@@ -122,7 +122,7 @@ The launch limit is 10 minutes because one launch can take 2 for the worktree, 1
 
 ### D10. Scope, and pull request #218
 
-#218 makes scope a hard rule: a `personal` machine accepts only `personal`, a `work` one both, its own first. With hosts listed, the accepted scopes come from the hosts that are in: `work` when one of them is `work`. The tier order is the loop machine's own scope, then the other. That keeps the grill's decision that selection still prefers the loop machine's scope. `acceptedScopes` is the one place to change. The notices and the `need you` count follow it.
+#218 has merged and makes scope a hard rule: a `personal` machine accepts only `personal`, a `work` one both, its own first. With hosts listed, the accepted scopes come from the hosts that are in: `work` when one of them is `work`. The tier order is the loop machine's own scope, then the other. That keeps the grill's decision that selection still prefers the loop machine's scope. The rule stays in `acceptedScopes`, but its callers in `select` and `loop/notices.ts` pass only the machine scope today, so an iteration must also give them the hosts that are in. The notices and the `need you` count follow it. Its use in `attempts/launch.ts`, for a supplied task, keeps the machine's own scope. The specs say this in "Scopes with hosts listed", which takes precedence over what #218 derives from the machine scope, and in the modified "Scope not accepted on this machine". A `work` task that no host can take is excluded as `no host`, which comes before scope not accepted.
 
 ### D11. Session title
 
@@ -146,9 +146,13 @@ Alternative: ask GitHub for each repository with each account. Rejected for now:
 - [A person who launches a stage by hand on a host makes an attempt that the loop knows nothing about, so it does not count as the task's host] → `taken` still protects the running attempt. The later stage can go to another host, as today between machines.
 - [The iteration holds the loop machine's run lock through its host calls, up to 10 minutes for a launch, and a person's run there finds it held] → as with a slow local launch today. [#199](https://github.com/pabloimrik17/daily-agentic-task-force/pull/199) makes a run wait a few minutes for the lock.
 - [A host that runs a loop of its own is `busy` for much of the time, and its loop can launch the next stage of a dispatched task itself] → not supported: one loop per group of machines, said in the README. `taken` still prevents two sessions on one task.
-- [Pull requests #218 and #222 edit the same steps and requirements] → task 1.1 rebases and copies every MODIFIED block again. After #218, "Scopes with hosts listed" must be reconciled with its "Scope not accepted on this machine" and "Scope tier before stage". After #222, `label-triage` must also run despite a `dispatch` that does not advance.
+- [Pull requests #218 and #222 edit the same steps and requirements] → #218 has merged. It changed none of the requirements that this change modified then, and "Scopes with hosts listed" is reconciled with its "Scope not accepted on this machine" and "Scope tier before stage" (D10). #222 has not merged: task 1.1 copies every MODIFIED block again if it does. After #222, `label-triage` must also run despite a `dispatch` that does not advance.
 - [A host's active `gh` account may have no access to the task's repository, although the repository is cloned] → not detected before the launch (D13). A read that fails during the launch is that host's `failed` or `waits`, with the reason; one that fails later is told by the session. Task 1.2 checks the accounts of the QA host, and the README says that each host needs the right active account.
 
 ## Migration Plan
 
 None. Without `hosts`, and with no pointer, no path changes. Rollback: empty the `hosts` block and let the open dispatched attempts end, or discard them first. A version from before this change ignores the pointers, so after a downgrade those attempts are finished on their hosts by a run there.
+
+## Deviations during implementation
+
+- Task 1.1 merged `main` into the branch instead of rebasing on it. The branch's commits were already pushed, and pushed commits are never rewritten.

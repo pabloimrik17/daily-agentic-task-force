@@ -88,7 +88,7 @@ In an iteration, a task whose host cannot take it now, because it is out, did no
 
 ### Requirement: A task no host can take is excluded
 
-In an iteration of a loop with hosts listed, a task with no host that no host can take SHALL be excluded as **no host**, after every other exclusion but no free slot. The exclusion SHALL give each host's reason, the local host's included. It SHALL NOT make the task stuck.
+In an iteration of a loop with hosts listed, a task with no host that no host can take SHALL be excluded as **no host**, after every other exclusion but no free slot and scope not accepted on this machine. The exclusion SHALL give each host's reason, the local host's included. It SHALL NOT make the task stuck.
 
 #### Scenario: No work host
 
@@ -102,7 +102,7 @@ In an iteration of a loop with hosts listed, a task with no host that no host ca
 
 ### Requirement: Scopes with hosts listed
 
-With hosts listed, an iteration SHALL accept the tasks of a scope when some host that is in, the local host included, can run it, and SHALL consider the scope of the loop's own machine first. A task of the other scope SHALL be considered only when no task of the machine's own scope can launch. A `work` task SHALL never be launched on a host whose scope is `personal`, as an exception or otherwise.
+With hosts listed, an iteration SHALL accept each scope that some host that is in, the local host included, can run. The first scope tier SHALL be the scope of the loop's own machine, and the second the other scope, when accepted. In that iteration these SHALL take precedence over what the `work-selection` and `autonomous-loop` specs derive from the machine scope, notices and summary line included. A `work` task SHALL never be launched on a host whose scope is `personal`.
 
 #### Scenario: Personal loop machine with a work host
 
@@ -112,7 +112,12 @@ With hosts listed, an iteration SHALL accept the tasks of a scope when some host
 #### Scenario: Both scopes
 
 - **WHEN** the same loop has a `personal` candidate in `grill-me` and a `work` candidate in `implement`
-- **THEN** the `personal` candidate is selected
+- **THEN** the `personal` candidate is selected, and the `work` candidate is set aside as lower scope tier
+
+#### Scenario: Stuck work task
+
+- **WHEN** the same loop excludes a `work` task as repository for the first time
+- **THEN** one stuck task notice names it, and `need you` counts it
 
 #### Scenario: Scope changed on the host
 

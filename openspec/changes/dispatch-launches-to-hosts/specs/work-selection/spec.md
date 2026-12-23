@@ -69,3 +69,42 @@ After a choice, the step SHALL check the prerequisites of the chosen task's stag
 
 - **WHEN** the run is given `--task`
 - **THEN** selection does not run, and `launch` alone checks the prerequisites
+
+### Requirement: Scope not accepted on this machine
+
+A `personal` machine SHALL accept only `personal` tasks; a `work` machine SHALL accept `work` and `personal` tasks. In an iteration of a loop with hosts listed, the accepted scopes SHALL be those that "Scopes with hosts listed" of the `host-dispatch` spec gives. A task of a scope the machine does not accept SHALL be excluded as **scope not accepted on this machine** in a run, in an iteration and when supplied with `--task`, after every other exclusion of the candidate list, so another exclusion that applies is reported instead. The exclusion SHALL NOT make a task stuck, and no machine setting or task state SHALL waive it.
+
+#### Scenario: Work task on a personal machine
+
+- **WHEN** the machine scope is `personal` and the only task is a `work` task in `proposal` that nothing else excludes
+- **THEN** it is excluded as scope not accepted on this machine, nothing is selected and the step is `wait`
+
+#### Scenario: Work task that is the most advanced
+
+- **WHEN** the machine scope is `personal`, a `work` task is in `implement` and a `personal` task is in `grill-me`
+- **THEN** the `work` task is excluded as scope not accepted on this machine and the `personal` task is selected
+
+#### Scenario: Another exclusion comes first
+
+- **WHEN** the machine scope is `personal` and a `work` task is excluded as repository
+- **THEN** it is reported as repository, not as scope not accepted on this machine
+
+#### Scenario: Personal task on a work machine
+
+- **WHEN** the machine scope is `work` and a `personal` task is a candidate
+- **THEN** it is not excluded for its scope
+
+#### Scenario: Supplied task of a scope the machine does not accept
+
+- **WHEN** the machine scope is `personal` and a `work` task is supplied with `--task`
+- **THEN** it is excluded as scope not accepted on this machine
+
+#### Scenario: No tracker write
+
+- **WHEN** a run with `--apply` excludes four tasks as scope not accepted on this machine
+- **THEN** no label is added to or removed from any of them
+
+#### Scenario: Work task with a work host in
+
+- **WHEN** an iteration's machine scope is `personal`, `studio` is in with scope `work`, and a `work` task is a candidate
+- **THEN** it is not excluded for its scope

@@ -49,7 +49,7 @@ Not in this change: `--host` for named launches and task loops (DOT-268), moving
 - `host-inventory`: a host out for `no quota` returns with its quota, a failed launch puts a host out, and a host no longer listed is still asked about its open attempts.
 - `slot-limits`: a dispatched attempt occupies a slot of the loop and none of its host's, and the capacity report says so.
 - `quota-gate`: an iteration goes on while any host in the inventory has quota.
-- `work-selection`: the repository and prerequisite checks of a task that another host would run.
+- `work-selection`: the repository and prerequisite checks of a task that another host would run, and the scopes an iteration accepts with hosts listed.
 - `autonomous-run`: the `dispatch` step in the order of steps.
 - `autonomous-loop`: the `dispatch` step in an iteration, and the host in the step, summary and detail lines.
 - `stage-sessions`: the title of a dispatched session, who checks a dispatched launch, which attempts a status request reconciles, and discard on another host.
