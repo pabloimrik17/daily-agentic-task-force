@@ -42,7 +42,10 @@ import {
     inOrder,
     installHandoff,
     loggingReaders,
+    PERSIST_FAILED,
     promptSection as section,
+    recommendationCases,
+    recommendationStep,
     repositoryAdding,
     selectedLaunch,
     temporaryDirectories,
@@ -1071,4 +1074,39 @@ describe("An ended wrap-up round completes its attempt", () => {
         expect(calls).toContain("linear:removeLabel:DOT-121:taken");
         expect(calls).not.toContain("linear:removeLabel:DOT-121:wrap-up");
     });
+});
+
+describe("The session recommendation of the wrap-up prompt", () => {
+    it.each(["AFK", "HITL"] as const)(
+        "Round that acted, quiet round, blocked session: the %s prompt names the three cases",
+        (autonomy) => {
+            const summary = section(prompt({ autonomy }), "Stage summary");
+
+            expect(recommendationCases(summary)).toEqual([
+                "`wrap-up`, for the next round, after a round that acted.",
+                "`ready-to-merge`, for the next stage, after the quiet round.",
+                '`wrap-up`, for a new attempt of this stage, when you follow the section "If you are blocked".',
+            ]);
+        },
+    );
+
+    it.each(["AFK", "HITL"] as const)(
+        "Before persist mode: the %s closing and blocked path write it, and settle a refusal before the rule for a failure",
+        (autonomy) => {
+            const text = prompt({ autonomy });
+            const target =
+                "`wrap-up` after a round that acted, or for `ready-to-merge` after the quiet round,";
+            const blocked = section(text, "If you are blocked");
+
+            expect(
+                inOrder(section(text, "Closing"), [
+                    ...recommendationStep(target, ATTEMPT),
+                    PERSIST_FAILED[autonomy],
+                ]),
+            ).toBe(true);
+            expect(
+                inOrder(blocked, recommendationStep("a new attempt of `wrap-up`", ATTEMPT)),
+            ).toBe(true);
+        },
+    );
 });

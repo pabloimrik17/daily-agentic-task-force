@@ -44,6 +44,7 @@ import { proposalStage } from "../stages/proposal/stage.ts";
 import { readyToMergeStage } from "../stages/ready-to-merge/stage.ts";
 import { withoutImplementation } from "../stages/test-fixtures.ts";
 import { testStage } from "../stages/test.ts";
+import { verifyStage } from "../stages/verify/stage.ts";
 import type { WorkspaceManager } from "../workspace/manager.ts";
 import { stateWithWorkspace } from "../transition/test-fixtures.ts";
 import { renderMarker } from "../publish/markers.ts";
@@ -55,8 +56,12 @@ import type { AttemptId, AttemptRecord } from "./record.ts";
 import {
     advicePath,
     attemptDir,
+    launchPath,
     promptPath,
     readRecord,
+    receiptPath,
+    receivedRecommendationPath,
+    recommendationPath,
     recordPath,
     resultPath,
     writeRecord,
@@ -73,6 +78,25 @@ vi.mock("../select/stage.ts", async (importOriginal) => {
     return {
         ...actual,
         isSupported: (stage: StageName) => !unsupported.has(stage) && actual.isSupported(stage),
+    };
+});
+
+// The lookup catches every fault of a file, so a test of one that throws names the error here.
+const lookup = vi.hoisted((): { error: Error | null; calls: number } => ({
+    error: null,
+    calls: 0,
+}));
+
+vi.mock("./received.ts", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("./received.ts")>();
+    return {
+        ...actual,
+        findRecommendation: (...args: Parameters<typeof actual.findRecommendation>) => {
+            lookup.calls += 1;
+            return lookup.error === null
+                ? actual.findRecommendation(...args)
+                : Promise.reject(lookup.error);
+        },
     };
 });
 
@@ -836,6 +860,7 @@ describe("launch: dry run", () => {
                 group: "Dotfiles",
                 title: { value: "auto 🧪 Stage manager (DOT-109)", source: "llm", error: null },
                 advice: null,
+                recommendation: null,
                 agentArgs: ["--model", "haiku", "--effort", "low"],
                 workspace: null,
                 attempt: null,
@@ -2133,6 +2158,319 @@ describe("launch: the report shows the advice", () => {
 
         expect(result.data).toMatchObject({ advice: null, agentArgs: [] });
         expect(renderLaunch(result)).toContain("\n  session     no flags\n");
+    });
+});
+
+describe("launch: the session recommendation", () => {
+    const VERIFY: AttemptId = "linear:DOT-109:verify:1";
+    const LEFT_BY: AttemptId = "linear:DOT-109:implement:1";
+    const REASON = "The next session only checks.";
+    const RECOMMENDED = { from: LEFT_BY, model: "haiku", effort: "low", reason: REASON };
+    const ADVISED = { model: "sonnet", effort: "medium", reason: "A lock's recovery." };
+    const TIMEOUT = "claude: timed out after 60000 ms";
+
+    beforeEach(() => {
+        lookup.calls = 0;
+        vi.spyOn(verifyStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+        vi.spyOn(verifyStage, "prompt").mockReturnValue("THE PROMPT");
+    });
+
+    afterEach(() => {
+        lookup.error = null;
+        vi.restoreAllMocks();
+    });
+
+    async function left(stage: StageId, text: string, at = "2026-10-17T12:00:00.000Z") {
+        const id: AttemptId = `linear:DOT-109:${stage}:1`;
+        await writeRecord(
+            state,
+            record({ id, stage, state: "completed", history: [{ state: "pending", at }] }),
+        );
+        const dir = attemptDir(state, id);
+        writeFileSync(recommendationPath(dir), text);
+        writeFileSync(receiptPath(dir), "{}");
+    }
+
+    const recommending = (stage: StageId): string =>
+        JSON.stringify({
+            schema: "autonomous.recommendation.v1",
+            stage,
+            model: "haiku",
+            effort: "low",
+            reason: REASON,
+        });
+
+    const launching = (options: Setup = {}) =>
+        setup({
+            advice: advising(ADVISED),
+            ...options,
+            args: { stage: "verify", ...options.args },
+        });
+
+    const received = (id: AttemptId = VERIFY): unknown => {
+        const file = receivedRecommendationPath(attemptDir(state, id));
+        return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
+    };
+
+    const keysOf = (file: string): string[] =>
+        Object.keys(JSON.parse(readFileSync(file, "utf8")) as object).sort();
+
+    it("One call: the judgement is given the recommendation, and decides", async () => {
+        await left("implement", recommending("verify"));
+        const advice = advising(ADVISED);
+
+        const result = await launchStep.run(launching({ advice }).ctx);
+
+        expect(advice.calls).toHaveLength(1);
+        expect(advice.calls[0]?.input).toContain('"leftBy": "implement"');
+        expect(advice.calls[0]?.input).toContain(`"reason": "${REASON}"`);
+        expect(advice.calls[0]?.input).not.toContain(LEFT_BY);
+        expect(result.data.agentArgs).toEqual(["--model", "sonnet", "--effort", "medium"]);
+    });
+
+    it("Made for another stage: the judgement's prompt says nothing of a recommendation", async () => {
+        await left("implement", recommending("implement"));
+        const advice = advising(ADVISED);
+
+        const result = await launchStep.run(launching({ advice }).ctx);
+
+        expect(advice.calls[0]?.input).not.toContain("recommendation");
+        expect(result.data.recommendation).toBeNull();
+        expect(received()).toBeNull();
+    });
+
+    it("Both kept: the advice holds the chosen pair, received-recommendation.json the recommended one", async () => {
+        await left("implement", recommending("verify"));
+
+        await launchStep.run(launching().ctx);
+
+        expect((await readAttempt(VERIFY)).advice).toMatchObject({
+            model: "sonnet",
+            effort: "medium",
+            origin: "advised",
+        });
+        expect(received()).toEqual({
+            schema: "autonomous.received-recommendation.v1",
+            ...RECOMMENDED,
+        });
+    });
+
+    it.each([
+        ["with", "verify"],
+        ["without", "implement"],
+    ] as const)(
+        "Earlier version, %s a recommendation: the attempt's files hold the keys it accepts",
+        async (_, stage) => {
+            await left("implement", recommending(stage));
+
+            await launchStep.run(launching().ctx);
+
+            const dir = attemptDir(state, VERIFY);
+            expect(received() === null).toBe(stage === "implement");
+            expect(keysOf(recordPath(dir))).toEqual([
+                "agentArgs",
+                "attempt",
+                "cleanup",
+                "history",
+                "id",
+                "observed",
+                "retained",
+                "schema",
+                "session",
+                "stage",
+                "state",
+                "taken",
+                "task",
+                "workspace",
+            ]);
+            expect(keysOf(launchPath(dir))).toEqual(["named", "pendingAt", "schema"]);
+            expect(keysOf(advicePath(dir))).toEqual([
+                "effort",
+                "error",
+                "inputs",
+                "model",
+                "origin",
+                "pendingAt",
+                "reason",
+                "schema",
+            ]);
+            expect(Object.keys((await readAttempt(VERIFY)).advice!.inputs).sort()).toEqual([
+                "diff",
+                "errors",
+                "tasks",
+            ]);
+        },
+    );
+
+    // A damaged one would leave its fault in the inputs' errors, had it been read.
+    describe.each([
+        ["valid", recommending],
+        ["damaged", () => "{ not json"],
+    ] as const)("No judgement asked, with a %s recommendation", (_, text) => {
+        const verify = shippedAdvice().stages.verify;
+        const codex = { tool: "codex", manager: "aoe", profile: null, binary: null } as const;
+
+        it.each([
+            [
+                "pinned",
+                "verify",
+                () =>
+                    withAdvice({
+                        stages: { ...shippedAdvice().stages, verify: { ...verify, pin: true } },
+                    }),
+            ],
+            ["switched off", "verify", () => withAdvice({ enabled: false })],
+            ["codex", "verify", () => withAdvice({}, { sessions: codex })],
+            ["test", "test", () => withAdvice({})],
+        ] as const)("%s: none is read, reported or kept", async (_name, stage, configured) => {
+            await left(stage === "test" ? "test" : "implement", text(stage));
+            const advice = advising(ADVISED);
+            const { ctx } = launching({ advice, config: configured(), args: { stage } });
+
+            const result = await launchStep.run(ctx);
+
+            const id: AttemptId = `linear:DOT-109:${stage}:${stage === "test" ? 2 : 1}`;
+            expect(result.data).toMatchObject({
+                recommendation: null,
+                attempt: { id, state: "started" },
+            });
+            expect(advice.calls).toEqual([]);
+            expect((await readAttempt(id)).advice?.inputs.errors ?? []).toEqual([]);
+            expect(received(id)).toBeNull();
+            expect(lookup.calls).toBe(0);
+        });
+    });
+
+    it("Damaged file: launches, judges as without one, and the advice's input errors name it", async () => {
+        await left("proposal", recommending("implement"), "2026-10-17T10:00:00.000Z");
+        await left("implement", "{ not json", "2026-10-17T11:00:00.000Z");
+        vi.spyOn(implementStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+        vi.spyOn(implementStage, "prompt").mockReturnValue("THE PROMPT");
+        const advice = advising(ADVISED);
+
+        const result = await launchStep.run(
+            launching({ advice, args: { stage: "implement" } }).ctx,
+        );
+
+        expect(result).toMatchObject({
+            outcome: "advance",
+            data: { recommendation: null, advice: { origin: "advised" } },
+        });
+        expect(advice.calls[0]?.input).not.toContain("recommendation");
+        const id: AttemptId = "linear:DOT-109:implement:2";
+        const errors = (await readAttempt(id)).advice?.inputs.errors ?? [];
+        expect(errors.at(-1)).toContain(
+            `the recommendation of ${LEFT_BY} is not used: recommendation.json is invalid`,
+        );
+        expect(errors.join()).not.toContain(state);
+        expect(received(id)).toBeNull();
+    });
+
+    it("a lookup that throws still launches, judged without a recommendation", async () => {
+        lookup.error = new Error("boom");
+
+        const result = await launchStep.run(launching().ctx);
+
+        expect(result).toMatchObject({
+            outcome: "advance",
+            data: { recommendation: null, advice: { origin: "advised" } },
+        });
+        expect((await readAttempt(VERIFY)).advice?.inputs.errors).toContain(
+            "the lookup of the session recommendation failed (Error)",
+        );
+    });
+
+    it.each([
+        [
+            "its code",
+            Object.assign(new Error("EIO: i/o error, read '/Users/x/state'"), { code: "EIO" }),
+            "EIO",
+        ],
+        ["its name without one", new TypeError("cannot read /Users/x/state"), "TypeError"],
+    ])("a lookup that throws leaves %s, never its message", async (_, error, cause) => {
+        lookup.error = error;
+
+        await launchStep.run(launching().ctx);
+
+        const errors = (await readAttempt(VERIFY)).advice?.inputs.errors ?? [];
+        expect(errors).toContain(`the lookup of the session recommendation failed (${cause})`);
+        expect(errors.join()).not.toContain("/Users/x");
+    });
+
+    it("an inputs read that throws falls back, and does not lose the recommendation", async () => {
+        await left("implement", recommending("verify"));
+        const { ctx, readers } = launching();
+        readers.pullRequests = {
+            defaultBranch: () => Promise.reject(new Error("gh: not found")),
+        } as Partial<PullRequests> as PullRequests;
+
+        const result = await launchStep.run(ctx);
+
+        expect(result.data).toMatchObject({
+            recommendation: RECOMMENDED,
+            advice: { origin: "fallback", error: "gh: not found" },
+            attempt: { state: "started" },
+        });
+        expect(received()).toMatchObject(RECOMMENDED);
+    });
+
+    it("the file is written by the prompt's action, whose failure creates no session", async () => {
+        await left("implement", recommending("verify"));
+        mkdirSync(receivedRecommendationPath(attemptDir(state, VERIFY)), { recursive: true });
+        const { ctx, calls } = launching();
+
+        const result = await launchStep.run(ctx);
+
+        expect(result.outcome).toBe("not-evaluable");
+        expect(result.reasons[0]).toContain("write the prompt: ");
+        expect(result.data.attempt).toMatchObject({ state: "pending", session: null });
+        expect(sessionCalls(calls)).toEqual(["placement dotfiles"]);
+    });
+
+    describe.each([
+        ["Dry run", false],
+        ["--apply", true],
+    ])("%s", (_, apply) => {
+        const report = async (options: Setup) => {
+            const result = await launchStep.run(launching({ ...options, args: { apply } }).ctx);
+            const json = JSON.parse(JSON.stringify(result)) as { data: LaunchData };
+            return { text: renderLaunch(result), data: json.data };
+        };
+        const LINE = `\n  recommended --model haiku --effort low (${LEFT_BY}: ${REASON})\n`;
+
+        it("Recommended and chosen: shows both pairs, the recommended one above", async () => {
+            await left("implement", recommending("verify"));
+
+            const { text, data } = await report({});
+
+            expect(text).toContain(
+                `${LINE}  session     --model sonnet --effort medium (advised: ${ADVISED.reason})\n`,
+            );
+            expect(data.recommendation).toEqual(RECOMMENDED);
+            expect(data.advice).toMatchObject(ADVISED);
+        });
+
+        it("Fallback: shows the recommendation beside the default pair and the error", async () => {
+            await left("implement", recommending("verify"));
+            const { model, effort } = shippedAdvice().stages.verify;
+
+            const { text, data } = await report({
+                advice: () => Promise.resolve({ ok: false, error: TIMEOUT }),
+            });
+
+            expect(text).toContain(
+                `${LINE}  session     --model ${model} --effort ${effort} (fallback: ${TIMEOUT})\n`,
+            );
+            expect(data.recommendation).toEqual(RECOMMENDED);
+            expect(data.advice).toMatchObject({ model, effort, origin: "fallback" });
+        });
+
+        it("None: no line in the text, and null in the JSON", async () => {
+            const { text, data } = await report({});
+
+            expect(text).not.toContain("recommended");
+            expect(data.recommendation).toBeNull();
+        });
     });
 });
 

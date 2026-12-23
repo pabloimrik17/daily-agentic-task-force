@@ -39,7 +39,17 @@ import { LAST_DEFINITION_KEY, type LastDefinition } from "../../obsolescence/def
 import type { SessionSpec } from "../../sessions/manager.ts";
 import { SKILLS_PLUGIN } from "../grill-me/prompt.ts";
 import type { StageEnv, StagePromptInput } from "../stage.ts";
-import { changeFiles, gitSync, isolatedGit, repositoryAdding, stageEnv } from "../test-fixtures.ts";
+import {
+    changeFiles,
+    gitSync,
+    inOrder,
+    isolatedGit,
+    PERSIST_FAILED,
+    recommendationCases,
+    recommendationStep,
+    repositoryAdding,
+    stageEnv,
+} from "../test-fixtures.ts";
 import { CONTEXT_KEY, HANDOFF_SKILL, PULL_REQUEST_KEY, WORKFLOW_KEY } from "./prompt.ts";
 import { proposalStage } from "./stage.ts";
 
@@ -1157,7 +1167,7 @@ describe("The obsolescence check in the proposal prompt", () => {
 
     it("Return mode fails twice: runs it once more, then ends without a marker and no other mode", () => {
         expect(section(prompt({ autonomy: "AFK" }), "Obsolescence check")).toContain(
-            "If persist mode or return mode exits non-zero, run it once more. If it fails again, end without a result marker and run no other mode, whatever the task's autonomy; for an `HITL` task, tell the human what it reported.",
+            "If persist mode or return mode exits non-zero, a refused recommendation aside, run it once more. If it fails again, end without a result marker and run no other mode, whatever the task's autonomy; for an `HITL` task, tell the human what it reported.",
         );
     });
 
@@ -1180,5 +1190,52 @@ describe("The obsolescence check in the proposal prompt", () => {
             "Never close the task, whatever the evidence: only a grill closes a task, and only after the human confirms.",
         );
         expect(check).not.toContain("--close");
+    });
+});
+
+describe("The session recommendation of the proposal prompt", () => {
+    const NEXT = "`implement`, for the next stage, when you close this one.";
+    const RETURNED = "`grill-me`, when you return the task to it.";
+    const RETRY =
+        '`proposal`, for a new attempt of this stage, when you follow the section "If you are blocked".';
+
+    it.each([
+        ["AFK", [NEXT, RETURNED, RETRY]],
+        ["HITL", [NEXT, RETURNED]],
+    ] as const)(
+        "Recommendation before persist mode: the %s closing writes it for implement, and settles a refusal before the rule for a failure",
+        (autonomy, cases) => {
+            const text = prompt({ autonomy });
+
+            expect(
+                inOrder(section(text, "Closing"), [
+                    ...recommendationStep("`implement`", ATTEMPT),
+                    PERSIST_FAILED[autonomy],
+                ]),
+            ).toBe(true);
+            expect(recommendationCases(section(text, "Stage summary"))).toEqual(cases);
+        },
+    );
+
+    it.each(["AFK", "HITL"] as const)(
+        "Returned task: the %s return writes it for grill-me, and a refusal is not the failed run its rule counts",
+        (autonomy) => {
+            expect(
+                inOrder(section(prompt({ autonomy }), "Obsolescence check"), [
+                    ...recommendationStep("`grill-me`", ATTEMPT),
+                    "A refusal is not the failed run that the rule below counts.",
+                    `\`/autonomous:run --apply --return ${ATTEMPT}\``,
+                    "exits non-zero, a refused recommendation aside, run it once more.",
+                ]),
+            ).toBe(true);
+        },
+    );
+
+    it("Blocked session: the AFK blocked path writes it for a new attempt of proposal", () => {
+        const blocked = section(prompt({ autonomy: "AFK" }), "If you are blocked");
+
+        expect(inOrder(blocked, recommendationStep("a new attempt of `proposal`", ATTEMPT))).toBe(
+            true,
+        );
     });
 });

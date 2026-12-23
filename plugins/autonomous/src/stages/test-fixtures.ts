@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import { expect, onTestFinished } from "vitest";
 
 import { ATTEMPT_SCHEMA, type AttemptId, type AttemptRecord } from "../attempts/record.ts";
+import { attemptDir } from "../attempts/state.ts";
 import { fakeSessions, fakeWorkspace, resolverOf } from "../attempts/test-fixtures.ts";
 import { emptyContext } from "../context/shared.ts";
 import type { ContextReader } from "../context/types.ts";
@@ -417,6 +418,27 @@ export function promptSection(text: string, title: string): string {
     const rest = text.slice(start + 1);
     return rest.slice(0, rest.search(/^(?:### \d+\. |## Result marker)/m));
 }
+
+export function recommendationCases(text: string): string[] {
+    const { index } = /^- `stage`: the stage of the session that comes next:$/m.exec(text) ?? {};
+    expect(index, "the recommendation's stages").toBeDefined();
+    const [, ...lines] = text.slice(index).split("\n");
+    const end = lines.findIndex((line) => !line.startsWith("    - "));
+    return lines.slice(0, end).map((line) => line.slice("    - ".length));
+}
+
+export function recommendationStep(target: string, attempt: AttemptId): string[] {
+    return [
+        `Beside it, write your recommendation for ${target} to \`${attemptDir("/state", attempt)}/recommendation.json\``,
+        `\`/autonomous:run --apply --persist ${attempt}\``,
+        "If it refuses the recommendation, settle that first",
+    ];
+}
+
+export const PERSIST_FAILED: Record<AutonomyLabel, string> = {
+    AFK: 'If it exits non-zero for any other reason, do not run the transition: treat it as a blocker: follow the section "If you are blocked"',
+    HITL: "If it exits non-zero for any other reason, do not run the transition: tell the human what it reported",
+};
 
 // Only the implementation stage may act on a Codex offer. Other stages must ignore it.
 export function withOfferedCodex(input: StagePromptInput): StagePromptInput {
