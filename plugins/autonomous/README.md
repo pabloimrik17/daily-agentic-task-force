@@ -1546,14 +1546,14 @@ loop records its stop line, releases its lock and exits with 0:
 
 | The report shows                                                                                                                 | The why                                                                                      |
 | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| An attempt of the task is retained                                                                                               | `needs you: <attempt id> retained: <reason>`                                                 |
-| The task is not an open task and no attempt of it is open in the state directory                                                 | `is not an open task`                                                                        |
+| An attempt of the task is retained, here or on another host                                                                      | `needs you: <attempt id> retained: <reason>`; on another host `… retained on <host>`         |
+| The task is not an open task and no attempt of it is open, here or on another host                                               | `is not an open task`                                                                        |
 | Its pull request was merged by hand                                                                                              | `merged by hand`                                                                             |
 | Its next stage has no implementation                                                                                             | `reached <stage>, which has no stage yet`                                                    |
-| It lacks a label group and no attempt of it is open in the state directory                                                       | `needs you: <the groups it lacks>`                                                           |
+| It lacks a label group and no attempt of it is open, here or on another host                                                     | `needs you: <the groups it lacks>`                                                           |
 | It carries `triage-me`                                                                                                           | `needs you: marked triage-me`                                                                |
 | It is split                                                                                                                      | `split into <subtask refs>`; `split; every subtask closed, ready to close` when none is open |
-| It carries `taken` and no attempt of it is open in the state directory                                                           | `taken by someone else`                                                                      |
+| It carries `taken` and no attempt of it is open, here or on another host                                                         | `taken by someone else`                                                                      |
 | No repository, repository prerequisites or prerequisites fail, or its prerequisites could not be read in two iterations in a row | `needs you: <reason>`                                                                        |
 
 A merge by hand whose finish failed, closing the task or removing `ready-to-merge`, does not end it: the next iteration tries the finish again. The `: <reason>` of a retained attempt is dropped when none is known. A stage label with no stage behind it reads as `reached <stage>, which has no stage yet`, and a missing group list as `needs you: lacks a label group`. A task
@@ -1579,7 +1579,7 @@ the replies to decision threads, a person's new review, a merge answered `Later`
 the wait reason names each one, so the summary line of every iteration does:
 `linear:DOT-120 is excluded: blocked by DOT-119, DOT-118`. The task loop goes on
 by itself once the blocker closes, and `/autonomous:loop-stop --task` ends it.
-A task that is no longer open also keeps it waiting while an attempt of it is open: the merge closes the task before its `ready-to-merge` session ends, and the iteration that finalises the attempt records `→ closed` and ends the task loop. A task a person closes by hand while a session waits for them keeps the task loop waiting until that session ends or `/autonomous:loop-stop --task` stops it.
+An open attempt may be on another host, a launch that host has not named yet included. A task that is no longer open also keeps it waiting while an attempt of it is open: the merge closes the task before its `ready-to-merge` session ends, and the iteration that finalises the attempt records `→ closed` and ends the task loop. A task a person closes by hand while a session waits for them keeps the task loop waiting until that session ends or `/autonomous:loop-stop --task` stops it.
 When an iteration is `not-evaluable` because another process holds the run lock,
 the next one starts one minute after it ended instead of the interval, and the
 summary line's next time says so.
