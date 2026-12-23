@@ -4593,6 +4593,13 @@ The loop never creates labels on its own. `--bootstrap-labels` does, `proposal`,
 included: at workspace level on Linear (a same-name label in any team counts as present), per repo on GitHub, and not at all on Beads, where
 labels exist only by use. It reads, creates and changes no GitHub issue type.
 
+On Linear, a contract label that belongs to one team therefore counts as present
+and the bootstrap creates nothing, but only that team's tasks can take it. For
+another team's task, a launch that cannot add `taken` does not start, and one
+that cannot add `by-autonomous` only warns. In Linear's label settings, move the
+label to the workspace. When several teams have it, create a workspace label of
+that name there and accept converting the team labels.
+
 When a contract label is missing but a label whose name differs from it only in
 case exists in the scope where the bootstrap looks for it, the bootstrap creates
 nothing for it and reports it as `failed`, with the note `a label <variant>
@@ -6106,9 +6113,11 @@ warning: by-autonomous: <error>
 
 When the label is missing where the task needs it, the reason goes on with
 `; run /autonomous:run --bootstrap-labels to create it`. That place is the
-task's repository on GitHub, and the workspace or a team on Linear. Beads never
-gets this hint. If the tracker's labels cannot be read either, the warning gives
-the error of the write alone. The task's next launch tries again.
+task's repository on GitHub, and the workspace or any team on Linear: with the
+label only in a team that is not the task's, the warning has no such hint and the
+bootstrap creates nothing (see [The label contract](#the-label-contract)). Beads
+never gets this hint. If the tracker's labels cannot be read either, the warning
+gives the error of the write alone. The task's next launch tries again.
 
 The loop's [notices](#notices) do not show the warning. The iteration's full
 report in `loop.log` does (see [Files](#files)).
