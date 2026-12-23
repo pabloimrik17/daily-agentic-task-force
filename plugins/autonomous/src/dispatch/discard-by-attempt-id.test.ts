@@ -119,6 +119,18 @@ describe("Discard of an attempt that another host does not hold alone", () => {
         expect(discards).toEqual([]);
         expect(out.join("\n")).toContain(`attempt ${ATTEMPT} not found`);
     });
+
+    it.each([
+        ["of 21 digits", "1".repeat(21)],
+        ["of 22 digits", "1".repeat(22)],
+    ])("reports why it discards nothing for an attempt number %s", async (_, number) => {
+        const { discard, discards, out } = machine();
+
+        expect(await discard(`linear:DOT-9:implement:${number}`)).toBe(3);
+
+        expect(discards).toEqual([]);
+        expect(out.join("\n")).toContain("linear:DOT-9:implement:");
+    });
 });
 
 describe("Discard by task id while a launch has no answer", () => {

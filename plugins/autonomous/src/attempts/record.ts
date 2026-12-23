@@ -165,6 +165,6 @@ export function parseAttemptId(
         return null;
     }
     const task = { source, id };
-    const attempt = Number(n);
-    return { id: attemptId(task, stage, attempt), task, stage, attempt };
+    // The id is kept as given: `Number` does not give back the digits of a very long one.
+    return { id: value as AttemptId, task, stage, attempt: Number(n) };
 }
