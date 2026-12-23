@@ -87,12 +87,17 @@ A managed session SHALL be titled `auto <emoji> <name> (<task id>)`, where the e
 
 ### Requirement: Which attempts reconcile takes
 
-In an iteration of a task loop, `reconcile` SHALL take only the attempts of that task loop's task. A `status` request of another machine's loop SHALL take only the attempts of the launches it names. Every other run SHALL take every attempt except those of a task that a live task loop follows. When the task loop's process no longer exists, its task's attempts SHALL be taken by the next run like any other.
+In an iteration of a task loop, `reconcile` SHALL take only the attempts of that task loop's task. A `status` request of another machine's loop SHALL take only the attempts of the launches it names. Every other run SHALL take every attempt except those of a task that a live task loop follows. The attempts that the loop dispatched to other hosts SHALL be followed by the loop's iterations, as "Dispatched attempts in reconcile" says, also when a live task loop follows their task, because a task loop asks no host. When the task loop's process no longer exists, its task's attempts SHALL be taken by the next run like any other.
 
 #### Scenario: Attempt of a followed task
 
 - **WHEN** an iteration of the loop runs while the task loop of `linear:DOT-120` is alive and `linear:DOT-120:proposal:1` has completed its stage
 - **THEN** the loop's `reconcile` leaves that attempt alone, and the task loop's next iteration finalises it and tells it
+
+#### Scenario: Dispatched attempt of a followed task
+
+- **WHEN** an iteration of the loop runs while the task loop of `linear:DOT-9` is alive and `linear:DOT-9:proposal:1`, which the loop dispatched to `studio`, has completed its stage
+- **THEN** the iteration asks `studio` for that attempt, and tells it as finalised on `studio`
 
 #### Scenario: Task loop that died
 

@@ -13,7 +13,7 @@ The terms Host, Host inventory, Dispatch and Dispatched attempt, and ADR 0018, a
 - **A `dispatch` step** between `select` and `launch`, in an iteration of a loop with hosts listed. In code, it picks the host by scope, inventory and quota, the host of the task's earlier attempts, then fewest open attempts of this loop, the local host winning a tie. A task that no host can take is excluded in `select` with the reason, so it never holds the iteration.
 - **Launch on a host.** The host's own runner launches the work unit and keeps the attempt. The loop keeps a pointer: the host and the attempt's id.
 - **A versioned JSON interface** between the loop and a host's runner, `--host-request`, with the operations `status`, `launch` and `discard` of the definition, plus `transition` and `compare` (see Deviations).
-- **One status call per host per iteration**, in parallel, 120 s at most, with no visible Rex block. In it the host reconciles the attempts dispatched to it and answers their state, its quota, its scope, its repositories and why a waiting task still waits.
+- **One status call per host per iteration**, in parallel, with a time limit of 120 s and no visible Rex block. In it the host reconciles the attempts dispatched to it and answers their state, its quota, its scope, its repositories and why a waiting task still waits.
 - **Slots** count dispatched attempts in the loop and never on their host.
 - **Quota.** The gate stops an iteration only when neither this machine nor any host in the inventory has quota.
 - **Scope with hosts listed.** A `work` task runs only on a `work` host. On a `personal` loop machine it becomes a candidate only while a `work` host can take it.
@@ -51,9 +51,9 @@ Not in this change: `--host` for named launches and task loops (DOT-268), moving
 - `quota-gate`: an iteration goes on while any host in the inventory has quota.
 - `work-selection`: the repository and prerequisite checks of a task that another host would run, and the scopes an iteration accepts with hosts listed.
 - `autonomous-run`: the `dispatch` step in the order of steps.
-- `autonomous-loop`: the `dispatch` step in an iteration, and the host in the step, summary and detail lines.
+- `autonomous-loop`: the `dispatch` step in an iteration, the host in the step, summary and detail lines, and the symbol of the host lines.
 - `task-loop`: a task loop ends when its task's host is another machine with no attempt open there, and attempts on other hosts count for how it ends.
-- `stage-sessions`: the title of a dispatched session, who checks a dispatched launch, which attempts a status request reconciles, and discard on another host.
+- `stage-sessions`: the title of a dispatched session, who checks a dispatched launch, which attempts a status request reconciles, the loop following its dispatched attempts of a task that a task loop follows, and discard on another host.
 
 ## Impact
 

@@ -212,7 +212,8 @@ Every CLI's output is validated by hand; there are still no runtime
 dependencies. Each call is bounded by a 120 s timeout, except the LLM
 judgement batch and the LLM comparison of the `select` step, which allow
 300 s, the session naming of `launch`, which allows 10 s per call, and its
-session advice, which allows 60 s. Preparing a workspace is bounded by 120 s. A
+session advice, which allows 60 s. Preparing a workspace is bounded by 120 s, and
+each request to another host by [its own limit](#requests-to-a-host). A
 call that exceeds its limit counts as failed.
 A call given no input reads end of input on stdin, so it never waits for input
 until its limit.
@@ -1616,12 +1617,15 @@ one runner:
 - A task loop takes only the attempts of its task.
 - Every other run, the loop and a manual `/autonomous:run` included, takes every
   attempt except those of a task that a live task loop follows.
+- The loop follows its [attempts on other hosts](#attempts-on-a-host), those of a
+  followed task included, because a task loop asks no host.
 - When a task loop's process no longer exists, the next run takes its task's
   attempts like any other. A task loop that hangs without dying keeps them until
   it is stopped; it still answers `--stop-loop --task`.
 
 So a stage that completes in a followed task is finalised, and told, by its task
-loop's notices, not by the loop's.
+loop's notices, not by the loop's. When the attempt is on another host, that host
+finalises it and the loop's notices tell it.
 
 **Stopping it.**
 
@@ -5730,7 +5734,9 @@ disk, brings each one forward as described below and reports all of them. It
 never returns `wait`. "Each" means each attempt the run takes: a run takes every
 attempt except those of a task that a live [task loop](#the-task-loop) follows,
 and an iteration of a task loop takes only the attempts of its own task, so
-each attempt is brought up to date by one runner. A task loop whose process no
+each attempt is brought up to date by one runner. The loop's attempts on
+[other hosts](#attempts-on-a-host) are followed by the loop alone, whatever task
+loop follows their task. A task loop whose process no
 longer exists leaves its task's attempts to the next run. It writes only with `--apply`; without it, it observes
 and reports what it would do.
 

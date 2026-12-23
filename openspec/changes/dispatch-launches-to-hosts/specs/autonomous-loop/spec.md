@@ -161,3 +161,37 @@ After its summary line, an iteration SHALL record one detail line, indented by t
 
 - **WHEN** `studio`, which holds two open dispatched attempts, does not answer for the first time
 - **THEN** a detail line starts with `⌂ studio unreachable:` and says that its 2 attempts keep their slots
+
+### Requirement: Notice symbols
+
+Each line SHALL start, after its time when it has one, with the symbol of its kind: `▶` a launch, `⏸` nothing to launch, `✖` not evaluable, `✔` an attempt finalised, `⚠` something that needs the person, `■` the loop stopped, `↻` an update check that the person need not act on, `⏭` the tasks that carry `no-loop`, `⌂` the host inventory, a host that is in it, and one that stops answering or answers again. A stage named in a launch SHALL be preceded by the emoji that stage declares. Lines SHALL carry no colour or other terminal control sequence.
+
+#### Scenario: No control sequences
+
+- **WHEN** any notice is recorded
+- **THEN** it holds no escape character
+
+#### Scenario: One symbol per kind
+
+- **WHEN** an iteration retains an attempt and tells a stuck task
+- **THEN** both detail lines start with `⚠`
+
+#### Scenario: Update lines
+
+- **WHEN** an update check records a restart line, and a later one fails
+- **THEN** the restart line starts with `↻` after its time, and the failure's detail line starts with `⚠`
+
+#### Scenario: No-loop line
+
+- **WHEN** the first iteration of a loop names the tasks that carry `no-loop`
+- **THEN** its detail line starts with `⏭`
+
+#### Scenario: Inventory lines
+
+- **WHEN** an inventory finds one host in and one out
+- **THEN** its line and the in host's detail line start with `⌂`, and the out host's detail line starts with `⚠`
+
+#### Scenario: Host that stops answering and answers again
+
+- **WHEN** a host with open dispatched attempts stops answering in one iteration and answers again in a later one
+- **THEN** both detail lines start with `⌂`
