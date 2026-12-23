@@ -856,7 +856,6 @@ describe("main with the real steps", () => {
                 source: "linear",
                 id: "DOT-120",
                 explanation: "It unblocks two tasks.",
-                exception: null,
             },
         }));
         return {
@@ -1042,7 +1041,6 @@ describe("main with the real steps", () => {
                 autonomy: "HITL",
                 scope: "personal",
                 explanation: "It unblocks two tasks.",
-                exception: null,
             },
             candidates: [
                 {

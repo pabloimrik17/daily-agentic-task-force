@@ -22,6 +22,7 @@ import { taskLoopDir } from "../loop/task-loops.ts";
 import { writeLoopArgs } from "../loop/files.ts";
 import {
     closingTrackers,
+    fakeChezmoi,
     fakePullRequests,
     fakeReader,
     type PullRequestFacts,
@@ -142,7 +143,6 @@ function selectResult(overrides: Partial<SelectedUnit> = {}): StepResult<SelectD
         autonomy: null,
         scope: "personal",
         explanation: "The only candidate.",
-        exception: null,
         ...overrides,
     };
     return {
@@ -1869,6 +1869,64 @@ describe("launch: which check waited", () => {
             reasons: ["linear:DOT-109 is excluded: classification"],
             data: { waited: "excluded", excluded: { reason: "classification" } },
         });
+    });
+
+    it("Supplied task of a scope the machine does not accept: excluded as scope not accepted on this machine", async () => {
+        const { ctx } = setup({ tasks: [workTask("linear", "DOT-109", ["work", "grill-me"])] });
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "wait",
+            reasons: ["linear:DOT-109 is excluded: scope not accepted on this machine"],
+            data: {
+                waited: "excluded",
+                excluded: { reason: "scope-not-accepted", stuck: false, scope: "work" },
+            },
+        });
+    });
+
+    it("Supplied task of the personal scope on a work machine: launched, as a work machine accepts both", async () => {
+        const { ctx } = setup();
+        const work = {
+            ...ctx,
+            io: { ...ctx.io, chezmoi: fakeChezmoi({ machineType: "work" }, []) },
+        };
+
+        const result = await launchStep.run(work);
+        expect(result.data).toMatchObject({ input: "supplied", excluded: null });
+    });
+
+    it("is not evaluable when a supplied task's machine scope cannot be read", async () => {
+        const { ctx, calls } = setup();
+        const unread = {
+            ...ctx,
+            io: { ...ctx.io, chezmoi: fakeChezmoi("chezmoi: not found", calls) },
+        };
+
+        expect(await launchStep.run(unread)).toMatchObject({
+            outcome: "not-evaluable",
+            reasons: ["chezmoi data: chezmoi: not found"],
+        });
+    });
+
+    it("reads no machine scope for a selected task: select's is reused", async () => {
+        const { ctx, calls } = setup({ ...SELECTED_PATH, results: [selectResult()] });
+
+        const result = await launchStep.run(ctx);
+        expect(result.data).toMatchObject({ input: "selected", excluded: null });
+        expect(calls.filter((call) => call.startsWith("chezmoi"))).toEqual([]);
+    });
+
+    it("reuses select's machine scope for a selected task: a work task is launched where chezmoi says personal", async () => {
+        const selected = selectResult({ scope: "work" });
+        const { ctx, calls } = setup({
+            ...SELECTED_PATH,
+            tasks: [workTask("linear", "DOT-109", ["work", "grill-me"])],
+            results: [{ ...selected, data: { ...selected.data, machineScope: "work" } }],
+        });
+
+        const result = await launchStep.run(ctx);
+        expect(result.data).toMatchObject({ input: "selected", excluded: null });
+        expect(calls.filter((call) => call.startsWith("chezmoi"))).toEqual([]);
     });
 
     it("no-implementation: the stage, which the data names, has none", async () => {
