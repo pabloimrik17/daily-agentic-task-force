@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AttemptId } from "../attempts/record.ts";
 import { ATTEMPT, dispatched } from "../dispatch/test-fixtures.ts";
+import type { RunReport } from "../report.ts";
 import { main } from "../run.ts";
 import {
     holdPrerequisites,
@@ -86,6 +87,26 @@ describe("a task loop whose task's attempt is retained on another host", () => {
             state: "retained",
         });
         expect(await stopReason(listed(RUNNING_THERE))).toBe(STILL_ITERATING);
+    });
+});
+
+describe("a run given a task whose attempt is retained on another host", () => {
+    it.each([
+        ["still in its stage", RUNNING_THERE],
+        ["with two stage labels", TWO_STAGES],
+    ])("waits on the attempt and its host, with the task %s", async (_, labels) => {
+        await dispatched(machine.state, { state: "retained" });
+        const { deps, out } = loopEdges(machine, copyDir, {
+            tasks: () => listed(labels),
+            answering: () => LAUNCHED,
+        });
+
+        await main(["--task", "linear:DOT-9", "--json"], deps);
+
+        const { steps } = JSON.parse(out[0]!) as RunReport;
+        const reason = steps.find(({ step }) => step === "launch")?.reasons[0];
+        expect(reason).toContain(ATTEMPT);
+        expect(reason).toContain("studio");
     });
 });
 

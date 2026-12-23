@@ -490,13 +490,13 @@ async function readUnit(
     if (!records.ok) {
         return records;
     }
-    const early = stageMoved(unit, task) ?? retainedFirst(unit, task, records.value);
-    if (early !== null) {
-        return early;
-    }
     const hosts = await otherHosts(ctx, unit, records.value);
     if (!hosts.ok) {
         return hosts;
+    }
+    const early = stageMoved(unit, task) ?? retainedFirst(unit, task, records.value, hosts.value);
+    if (early !== null) {
+        return early;
     }
     const waits = stageWaits(ctx, config, task, records.value);
     const checked = await selectCandidates([task], {
@@ -571,9 +571,24 @@ async function unitScope(
 // A retained attempt keeps `taken`, which would exclude a supplied task first; the attempt is the
 // reason (spec task-loop, "The reason to end comes from the pass"), so a run given the task and a
 // task loop report the same. A running attempt keeps `taken` as the exclusion.
-function retainedFirst(unit: Unit, task: WorkTask, records: readonly AttemptRecord[]): Stop | null {
-    const open = unit.input === "supplied" ? holdingAttempt(records, task) : null;
-    return open?.state === "retained" ? wait(holdingReason(open), "open-attempt") : null;
+function retainedFirst(
+    unit: Unit,
+    task: WorkTask,
+    records: readonly AttemptRecord[],
+    hosts: HostChecks | undefined,
+): Stop | null {
+    if (unit.input !== "supplied") {
+        return null;
+    }
+    const here = holdingAttempt(records, task);
+    if (here !== null) {
+        return here.state === "retained" ? wait(holdingReason(here), "open-attempt") : null;
+    }
+    // The verdict on an attempt of another host names it.
+    const there = hosts?.openAttempt(task);
+    return there?.attempt?.state === "retained"
+        ? wait(there.detail ?? holdingReason(there.attempt), "open-attempt")
+        : null;
 }
 
 // A task loop's launch waits for the review bots, for replies in decision threads and for a person's
