@@ -107,7 +107,11 @@ export const quotaGateStep: Step<QuotaGateData> = {
             ? "advance"
             : local.outcome;
         const reasons = [...local.reasons, ...hosts.map(({ reason }) => reason)];
-        return result(outcome, reasons, { ...local.data, local: local.outcome, hosts });
+        const data: QuotaGateData = { ...local.data, local: local.outcome, hosts };
+        if (outcome !== "wait") {
+            delete data.accountsWithCapacity;
+        }
+        return result(outcome, reasons, data);
     },
     render: renderQuotaGate,
 };
