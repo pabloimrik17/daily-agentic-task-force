@@ -982,7 +982,9 @@ needs:
 
 That puts a host in. To be launched on, it also needs:
 
-- its own [configuration file](#configuration), with the task's source enabled;
+- its own [configuration file](#configuration), with the task's source enabled
+  and, for a GitHub task, its repository in `sources.github.repos`, written as
+  the loop's machine writes it, upper and lower case included;
 - `wt`, `gh`, `git`, `openspec` and the tools of the trackers it enables, each
   logged in where it has a login;
 - its session manager ready, as [Requirements](#requirements) says, with the

@@ -15,8 +15,10 @@ import {
 } from "../attempts/state.ts";
 import { fakeSessions, fakeWorkspace, record, resolverOf } from "../attempts/test-fixtures.ts";
 import type { AutonomousConfig, ConfigLoad } from "../config.ts";
+import type { Exec } from "../exec.ts";
 import { config, trackers } from "../label-triage/test-fixtures.ts";
 import type { RunContext } from "../runner.ts";
+import { githubWorkReader } from "../select/readers/github.ts";
 import {
     fakeChezmoi,
     holdPrerequisites,
@@ -27,7 +29,7 @@ import {
     selectWorkspace,
     workTask,
 } from "../select/test-fixtures.ts";
-import type { WorkTask } from "../select/types.ts";
+import type { WorkReader, WorkTask } from "../select/types.ts";
 import type { SessionManager, SessionSpec } from "../sessions/manager.ts";
 import { STAGES } from "../stages/registry.ts";
 import type { WorkspaceManager } from "../workspace/manager.ts";
@@ -63,6 +65,7 @@ interface Machine {
     sessions?: Partial<SessionManager>;
     prepare?: WorkspaceManager["prepare"];
     config?: (own: AutonomousConfig) => AutonomousConfig | ConfigLoad;
+    readers?: WorkReader[];
 }
 
 // A host that can launch DOT-9, a personal task in `implement`, in its own repository.
@@ -83,7 +86,7 @@ function host(options: Machine = {}) {
     const own = { ...config(), workspace: { root: machine.root } };
     const base = selectContext({
         calls,
-        readers: [locatedReader("linear", tasks, calls)],
+        readers: options.readers ?? [locatedReader("linear", tasks, calls)],
         workspace: machine,
         trackers: tracked,
         chezmoi: fakeChezmoi(options.chezmoi ?? { machineType: "personal" }, calls),
@@ -289,6 +292,47 @@ describe("What a host answers to a launch", () => {
         });
         expect(created()).toEqual([]);
         expect(await records()).toEqual([]);
+    });
+
+    it("fails when its configuration does not list the task's GitHub repository", async () => {
+        const issue = {
+            number: 9,
+            title: "A task",
+            body: "",
+            state: "OPEN",
+            updatedAt: "2026-01-01T00:00:00Z",
+            labels: LABELS.map((name) => ({ name })),
+            blockedBy: { nodes: [], totalCount: 0 },
+            blocking: { nodes: [], totalCount: 0 },
+        };
+        const gh: Exec = (args) => {
+            const open = args.includes("owner/repo") && args.includes("open");
+            return Promise.resolve({ ok: true, stdout: JSON.stringify(open ? [issue] : []) });
+        };
+        const github = { enabled: true, repos: ["owner/other"] };
+        const { ask } = host({
+            config: (c) => ({ ...c, sources: { ...c.sources, github } }),
+            readers: [githubWorkReader(gh, github)],
+        });
+
+        const answer = await ask({ ...LAUNCH, task: { source: "github", id: "owner/repo#9" } });
+
+        expect(answer).toMatchObject({ ok: false, op: "launch" });
+        expect(!answer.ok && answer.reason).toContain("owner/repo");
+        expect(await records()).toEqual([]);
+    });
+
+    it("waits when a task of a GitHub repository it lists is not open", async () => {
+        const gh: Exec = () => Promise.resolve({ ok: true, stdout: "[]" });
+        const github = { enabled: true, repos: ["owner/repo"] };
+        const { ask } = host({
+            config: (c) => ({ ...c, sources: { ...c.sources, github } }),
+            readers: [githubWorkReader(gh, github)],
+        });
+
+        const answer = await ask({ ...LAUNCH, task: { source: "github", id: "owner/repo#9" } });
+
+        expect(answer).toMatchObject({ ok: true, outcome: "waits", waited: "not-open" });
     });
 
     it("fails when the session cannot be created", async () => {

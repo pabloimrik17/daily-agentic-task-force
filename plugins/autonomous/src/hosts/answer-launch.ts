@@ -3,7 +3,9 @@
 import { type LaunchData, launchedAttempt, launchStepFor } from "../attempts/launch.ts";
 import { attemptOfLaunch } from "../attempts/record.ts";
 import { listRecords } from "../attempts/state.ts";
+import type { AutonomousConfig } from "../config.ts";
 import type { StepResult } from "../runner.ts";
+import { splitId } from "../select/readers/github.ts";
 import type { AnsweringHost } from "./answering-host.ts";
 import { type AnswerTo, failedAnswer, HOST_ANSWER_SCHEMA, type LaunchRequest } from "./request.ts";
 
@@ -22,10 +24,28 @@ export async function answerLaunch(
         return { ...DONE, outcome: "launched", attempt: launchedAttempt(made) };
     }
     // The launch step would say that the task is not open.
-    if (ctx.config.ok && !ctx.config.config.sources[task.source].enabled) {
-        return failedAnswer("launch", `${task.source} is not enabled`);
+    const unread = ctx.config.ok ? whyNotRead(ctx.config.config, task) : null;
+    if (unread !== null) {
+        return failedAnswer("launch", unread);
     }
     return answerOf(await launchStepFor({ launch, loopMachine }, { task, stage }).run(ctx));
+}
+
+// Why this host's readers would not list the task, whether or not it is open.
+function whyNotRead(
+    { sources }: AutonomousConfig,
+    { source, id }: LaunchRequest["task"],
+): string | null {
+    if (!sources[source].enabled) {
+        return `${source} is not enabled`;
+    }
+    if (source !== "github") {
+        return null;
+    }
+    const { repository } = splitId(id);
+    return sources.github.repos.includes(repository)
+        ? null
+        : `sources.github.repos does not list ${repository}`;
 }
 
 function answerOf({ outcome, reasons, data }: StepResult<LaunchData>): Answer {
