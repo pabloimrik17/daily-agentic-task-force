@@ -254,8 +254,9 @@ task that is complete.
 
     Pass one `--answer` per kept answer, each in single quotes because GitHub
     ids contain `#`. `<id>` is the question's `id`, verbatim, such as
-    `transition:<source>:<task>` for a transition question; `<value>` is its
-    kept value, or its kept values joined with `,`. Add `--json` when the user
+    `transition:<source>:<task>` for a transition question, which ends in `:<host>`
+    when another host asked it; `<value>` is its kept value, or its kept values
+    joined with `,`. Add `--json` when the user
     gave `--json`. Add nothing else, not even a `--force` the
     user typed: answer mode rejects it. For the merge question, the kept value is `merge@<head commit>` or `later`, passed as given. Relay the script's stdout and stderr
     verbatim, in a code block, followed by its exit code: 0 every answer

@@ -1951,7 +1951,8 @@ the first `:`, and that step or the transition validates and applies it under
 its own rules. Two take answers: the `label-triage` step (see
 [Applying an answer](#applying-an-answer)) and the transition, whose ids start
 with `transition:` (see [The transition answer](#the-transition-answer)). The
-answer for a task on another host is applied by that host, and its detail starts
+answer for a task on another host, or to a question another host asked, is
+applied by that host, and its detail starts
 with the host's label; when the host does not answer, it is `failed`. An
 answer whose id names neither is `rejected` with the detail
 `no step <name> takes answers`, as in `no step foo takes answers` for the id
@@ -2037,8 +2038,12 @@ For a task with a launch still open on a host, and otherwise for one whose
 reads its own workspace and receipts, writes the labels and marks the pull request
 ready. The report printed here is the host's, with a `host: <label>` line after its
 first line, or a `host` field with `--json`. Its question is asked here, and the
-answer goes back to the same host. When the host does not answer, nothing
-changes here and the run exits 3 with the reason.
+answer goes back to the same host: the question's id ends in that host's label,
+`transition:<source>:<task>:<host>` (with `%`, `=` and `'` in the label
+percent-encoded), and the answer goes to the host it names, even when the task's
+launch there was settled meanwhile. An id with no host goes where the transition
+would go now. When the host does not answer, nothing changes here and the run
+exits 3 with the reason.
 
 Transition mode can now write: with `--apply`, the `AFK` path adds and removes
 labels itself, as answer mode does for a human's answer.
@@ -2224,8 +2229,10 @@ not change the outcome or `applied`.
 ### The transition question
 
 The question for a task in `grill-me` has the id `transition:<source>:<task>`, the step `transition` and
-a single choice. The task is everything after the second `:`; task ids contain
-no `:`. The header is the task id when it has at most 12 characters, and
+a single choice. The task is what follows the second `:`; task ids contain no
+`:`. When [another host](#transition-mode) asks the question, the approval and
+merge questions included, a third `:` and the host's label follow the task. The
+header is the task id when it has at most 12 characters, and
 `autonomy` otherwise. The text has two lines:
 
 ```text
@@ -2324,7 +2331,8 @@ single `wrap-up` for a task in `external-review`, a single `ready-to-merge` for 
 task in `wrap-up`, and a single
 `merge@<head commit>` or `later` for a task in `ready-to-merge` (see
 [Merging](#merging)). It is passed to answer mode as
-`--apply --answer 'transition:<source>:<task>=<value>'`. Answer mode reads the
+`--apply --answer 'transition:<source>:<task>=<value>'`, with the question's id
+as it was asked. Answer mode reads the
 task again to know which row it answers, validates the value and reports one
 status for it:
 

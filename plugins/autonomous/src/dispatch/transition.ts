@@ -38,6 +38,41 @@ async function otherHost(ref: TaskRef, state: string): Promise<Result<string | n
     }
 }
 
+// The id of a question a host asked: `transition:<source>:<task>:<host>`. Task ids carry no `:`.
+const HOSTS_QUESTION = /^(?<question>[^:]+:[^:]+:[^:]+):(?<host>.+)$/;
+
+// A label is free text: `=` would end the id in `--answer`, `'` the quotes around it in a shell.
+function inId(host: string): string {
+    return host.replaceAll("%", "%25").replaceAll("=", "%3D").replaceAll("'", "%27");
+}
+
+// The question an id asks, and the host it names: undefined for none, null for one that does not
+// decode.
+function readId(id: string): { question: string; host: string | null | undefined } {
+    const named = HOSTS_QUESTION.exec(id)?.groups;
+    if (named?.question === undefined || named.host === undefined) {
+        return { question: id, host: undefined };
+    }
+    try {
+        return { question: named.question, host: decodeURIComponent(named.host) };
+    } catch {
+        return { question: named.question, host: null };
+    }
+}
+
+// The answer finds the host in the id, when the pointers may no longer name it.
+function namingHost(report: TransitionReport, host: string): TransitionReport {
+    const { handoff } = report;
+    if (handoff === undefined) {
+        return report;
+    }
+    const questions = handoff.questions.map((asked) => ({
+        ...asked,
+        id: `${asked.id}:${inId(host)}`,
+    }));
+    return { ...report, handoff: { ...handoff, questions } };
+}
+
 // null when the transition is this machine's own.
 export async function transitionOnHost(
     ref: TaskRef,
@@ -61,12 +96,12 @@ export async function transitionOnHost(
     });
     const report =
         asked.ok && asked.answer.action === "leave"
-            ? asked.answer.report
+            ? namingHost(asked.answer.report, host.value)
             : { ...blankTransition(startedAt), reasons: asked.ok ? [] : asked.reasons };
     return { host: host.value, report };
 }
 
-// The question's id names the task, and so the host that asked it.
+// An answer goes to the host its id names; with none, to the host the task is on now.
 export function answeringOnHost(local: AnswerHandler, asking: Asking): AnswerHandler {
     return {
         id: local.id,
@@ -82,24 +117,40 @@ export function answeringOnHost(local: AnswerHandler, asking: Asking): AnswerHan
 }
 
 async function settleOnHost(answer: Answer, { state, ask }: Asking): Promise<AnswerRecord | null> {
-    const parsed = parseTransitionId(answer.id);
+    const { question, host: named } = readId(answer.id);
+    const parsed = parseTransitionId(question);
     if (!parsed.ok) {
         return null;
     }
+    const unsent = (status: "failed" | "rejected", detail: string): AnswerRecord => ({
+        id: answer.id,
+        labels: [...answer.values],
+        status,
+        detail,
+    });
+    if (named === null) {
+        return unsent("rejected", `malformed transition id ${answer.id}: its host does not decode`);
+    }
+    const host: Result<string | null> =
+        named === undefined ? await otherHost(parsed.ref, state) : { ok: true, value: named };
+    if (!host.ok) {
+        return unsent("failed", host.error);
+    }
+    if (host.value === null) {
+        return null;
+    }
+    const record = await answeredBy(host.value, { ...answer, id: question }, ask);
+    return { ...record, id: answer.id };
+}
+
+async function answeredBy(host: string, answer: Answer, ask: Asking["ask"]): Promise<AnswerRecord> {
     const failed = (detail: string): AnswerRecord => ({
         id: answer.id,
         labels: [...answer.values],
         status: "failed",
         detail,
     });
-    const host = await otherHost(parsed.ref, state);
-    if (!host.ok) {
-        return failed(host.error);
-    }
-    if (host.value === null) {
-        return null;
-    }
-    const asked = await askFor(ask, host.value, {
+    const asked = await askFor(ask, host, {
         schema: HOST_REQUEST_SCHEMA,
         op: "transition",
         action: "answer",
@@ -111,6 +162,6 @@ async function settleOnHost(answer: Answer, { state, ask }: Asking): Promise<Ans
     const report = asked.answer.action === "answer" ? asked.answer.report : null;
     const record = report?.answers.find(({ id }) => id === answer.id);
     return record === undefined
-        ? failed(`${host.value}: ${report?.config?.error ?? "it says nothing of this answer"}`)
-        : { ...record, detail: `${host.value}: ${record.detail}` };
+        ? failed(`${host}: ${report?.config?.error ?? "it says nothing of this answer"}`)
+        : { ...record, detail: `${host}: ${record.detail}` };
 }

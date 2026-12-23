@@ -105,6 +105,58 @@ describe("Transition while a launch on another host has no answer", () => {
         expect(moves()).toEqual([]);
     });
 
+    it("sends the answer to the host that asked, once that host says it made no attempt", async () => {
+        const { run, asked, out, moves } = machine(carriesOut);
+        await run(...TRANSITION, "--json");
+        const { handoff } = JSON.parse(out[0] ?? "") as typeof LEFT.report;
+        const [question] = handoff?.questions ?? [];
+
+        await updatePointer(state, "launch-1", { open: false });
+        await run("--apply", "--answer", `${question?.id}=AFK`);
+
+        const answering = { op: "transition", action: "answer" };
+        expect(asked.slice(1)).toMatchObject([{ label: "studio", request: answering }]);
+        expect(moves()).toEqual([]);
+    });
+
+    it.each(["a=b", "o'brien", "50%"])(
+        "sends the answer back to a host labelled %s, by the id it printed",
+        async (label) => {
+            await updatePointer(state, "launch-1", { open: false });
+            await dispatched(state, {
+                launch: "launch-2",
+                host: label,
+                stage: "grill-me",
+                attempt: null,
+            });
+            const { run, asked, out } = machine(carriesOut);
+            await run(...TRANSITION, "--json");
+            const { handoff } = JSON.parse(out[0] ?? "") as typeof LEFT.report;
+            const id = handoff?.questions[0]?.id ?? "";
+
+            await updatePointer(state, "launch-2", { open: false });
+            const code = await run("--apply", "--answer", `${id}=AFK`);
+
+            expect(id).not.toMatch(/[=']/);
+            const answer = { id: QUESTION, values: ["AFK"] };
+            expect(asked.slice(1)).toMatchObject([{ label, request: { answer } }]);
+            expect(out.join("\n")).toContain(`applied   ${id}`);
+            expect(code).toBe(0);
+        },
+    );
+
+    it("rejects an id whose host does not decode, asking no host", async () => {
+        const { run, asked, out, moves } = machine(carriesOut);
+
+        const code = await run("--apply", "--answer", `${QUESTION}:%zz=AFK`);
+
+        expect(out.join("\n")).toContain("its host does not decode");
+        expect(out.join("\n")).toContain("rejected");
+        expect(code).toBe(3);
+        expect(asked).toEqual([]);
+        expect(moves()).toEqual([]);
+    });
+
     it.each([
         ["the transition", TRANSITION],
         ["the answer to its question", ANSWER],
