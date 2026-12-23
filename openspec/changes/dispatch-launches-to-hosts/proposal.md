@@ -53,7 +53,7 @@ Not in this change: `--host` for named launches and task loops (DOT-268), moving
 - `autonomous-run`: the `dispatch` step in the order of steps.
 - `autonomous-loop`: the `dispatch` step in an iteration, the host in the step, summary and detail lines, and the symbol of the host lines.
 - `task-loop`: a task loop ends when its task's host is another machine with no attempt open there, and attempts on other hosts count for how it ends.
-- `stage-sessions`: the title of a dispatched session, who checks a dispatched launch, which attempts a status request reconciles, the loop following its dispatched attempts of a task that a task loop follows, and discard on another host.
+- `stage-sessions`: the machine that an attempt's number is counted on, the title of a dispatched session, who checks a dispatched launch, which attempts a status request reconciles, the loop following its dispatched attempts of a task that a task loop follows, and discard on another host.
 
 ## Impact
 

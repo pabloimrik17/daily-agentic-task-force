@@ -9240,10 +9240,13 @@ is the one write `select` makes to a tracker. Without `--apply` it only reports 
 task. A failure is reported with its reason and tried again by the next run. To
 that end `select` also reads the closed tasks that still carry `ready-to-merge`,
 so a finish whose label removal failed after the close is tried again; only this
-rule looks at such a task, which is otherwise left out and never launched. A task
-with no attempt record on this machine is not looked up, because nothing names
-its branch: it reaches launch, where its prerequisites report a merged or missing
-pull request as failed, and a person closes it.
+rule looks at such a task, which is otherwise left out and never launched.
+
+For a task on [another host](#dispatch), the only run on this machine that does
+this is an iteration of the loop with `--apply`, through that host.
+Any other task with no attempt record on this machine is not looked up, because
+nothing names its branch: it reaches launch, where its prerequisites report a
+merged or missing pull request as failed, and a person closes it.
 
 ### The workspace after a merge
 

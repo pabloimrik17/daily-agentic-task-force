@@ -74,12 +74,17 @@ While a host with open dispatched attempts does not answer or cannot be read, th
 
 ### Requirement: Dispatched attempts exclude their task
 
-A task with an open pointer SHALL be excluded as open attempt, in the loop and in every other run on the loop's machine, with the attempt and its host. It SHALL be stuck when the last answer said the attempt is `retained`.
+A task with an open pointer SHALL be excluded as open attempt, in the loop and in every other run on the loop's machine, with the attempt and its host. It SHALL be stuck when the last answer said the attempt is `retained`. For "Stuck task notices" and "Stuck count in the summary line" of the `autonomous-loop` spec, the scope of a task stuck for that SHALL count as accepted, also while its host is out.
 
 #### Scenario: Running on a host
 
 - **WHEN** `linear:DOT-9:implement:1` is open on `studio`
 - **THEN** `linear:DOT-9` is excluded as open attempt, naming that attempt on `studio`
+
+#### Scenario: Retained work task while its host is out
+
+- **WHEN** the loop's machine is `personal`, the attempt of a `work` task is retained on `studio`, and `studio`, the only `work` host, does not answer in an iteration whose selection runs
+- **THEN** a stuck task notice names the task, unless the loop already told it with that reason, and the summary line's `need you` counts it
 
 ### Requirement: Checks of a task on its host
 
@@ -111,12 +116,17 @@ For a task whose host is another one and which has no open attempt, `select` SHA
 
 ### Requirement: Transition of a task on another host
 
-`--transition` on the loop's machine, for a task whose host is another one, SHALL be carried out by that host: its guards, the reading of its receipts, its writes and the marking of its pull request as ready. The loop's machine SHALL print the host's report, its question included, and SHALL send the answer to that question to the same host. When the host does not answer, nothing SHALL change and the run SHALL exit with code 3 and the reason.
+`--transition` on the loop's machine, for a task whose host is another one or whose launch on another host is still open, SHALL be carried out by that host: its guards, the reading of its receipts, its writes and the marking of its pull request as ready. The loop's machine SHALL print the host's report, its question included, and SHALL send the answer to that question to the same host. When the host does not answer, nothing SHALL change and the run SHALL exit with code 3 and the reason.
 
 #### Scenario: Leaving QA from the loop's machine
 
 - **WHEN** a person runs `/autonomous:run --apply --transition linear:DOT-9` on the loop's machine and the task's `qa` attempt is on `studio`
 - **THEN** the guards read the workspace and the receipts on `studio`, and once the person approves, `studio` moves the label and marks the pull request ready
+
+#### Scenario: Transition while the launch's answer is lost
+
+- **WHEN** a person runs `/autonomous:run --apply --transition linear:DOT-9` on the loop's machine, the answer of the task's launch on `studio` is lost, and `studio` does not answer
+- **THEN** the run asks `studio`, exits with code 3 and the reason, and nothing moves on the loop's machine
 
 ### Requirement: Stage commands of an attempt on another host
 

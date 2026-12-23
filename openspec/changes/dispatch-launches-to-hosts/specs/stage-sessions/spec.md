@@ -2,6 +2,20 @@
 
 ## MODIFIED Requirements
 
+### Requirement: An attempt
+
+An attempt SHALL be one launch of a managed session for one stage of one task, identified as `<source>:<task>:<stage>:<n>`, where `n` counts from 1 the attempts of that task and stage on record in the state directory of the machine that launches it. Two machines can therefore each hold an attempt of the same id.
+
+#### Scenario: Second attempt of a stage
+
+- **WHEN** Linear `DOT-109` was attempted once for `grill-me` and is launched again for it
+- **THEN** the new attempt is `linear:DOT-109:grill-me:2`
+
+#### Scenario: First attempt on another host
+
+- **WHEN** the loop's machine holds an ended `linear:DOT-9:implement:1` whose session was never created, and `studio` launches its first `implement` attempt of the task
+- **THEN** that attempt too is `linear:DOT-9:implement:1`
+
 ### Requirement: Session title and group
 
 A managed session SHALL be titled `auto <emoji> <name> (<task id>)`, where the emoji is the stage's, and the name is at most four English words inferred by an LLM from the task's title and description. When the LLM's answer is invalid (more or fewer than one to four words, characters outside letters, digits, apostrophes and hyphens, or an answer that does not match the schema), the runner SHALL ask the LLM once more, with the same prompt plus the rejected answer and its error inside the fenced untrusted-data block, and SHALL ask no more than once. The name SHALL fall back to the task title's first words when the inference fails or times out, without a second call, or when the second answer is also invalid or its call fails. The group SHALL be the project's, as the attempt's session manager places it. A session that a loop on another machine launched SHALL carry `⌂` right after `auto`, and SHALL be grouped like any other session of the project. The report SHALL say which of three paths the name took: the LLM's first answer (`llm`), the LLM's second answer (`llm-retry`) or the fallback (`fallback`), in text and in JSON, in the dry run and with `--apply`, and the attempt record SHALL keep that value as the title's source. A record saved with `llm` or `fallback` SHALL still load.
