@@ -5,7 +5,6 @@ const COMMENT = /^ {0,3}<!--/u;
 const OTHER_HTML = /^ {0,3}<(?!!--)[a-z/?!]/iu;
 const LIST_ITEM = /^ {0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)/u;
 
-// The line that closes what `line` opens, or null when it leaves nothing open.
 function closerFor(line: string): string | null {
     const comment = COMMENT.test(line) && !line.includes("-->");
     return FENCE.exec(line)?.[1] ?? (comment ? "-->" : null);

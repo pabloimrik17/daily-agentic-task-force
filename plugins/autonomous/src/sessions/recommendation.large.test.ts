@@ -16,8 +16,7 @@ const MARK = "inner-value";
 const ITEMS = Array.from({ length: 1_000 }, (_, index) => `${MARK}-${String(index)}`);
 
 // Serialising a deeply nested value is synchronous, so no time limit of a launch can interrupt it:
-// in Bun, which runs the plugin, 12 MB of nested arrays held one for over 60 s. The faults therefore
-// say what kind of value they found, not what it holds.
+// in Bun, which runs the plugin, 12 MB of nested arrays held one for over 60 s.
 describe.each([
     ["array", ITEMS],
     ["object", Object.fromEntries(ITEMS.map((item) => [item, item]))],

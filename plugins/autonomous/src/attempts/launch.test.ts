@@ -79,8 +79,7 @@ vi.mock("../select/stage.ts", async (importOriginal) => {
     };
 });
 
-// Counts the lookups of a recommendation. The lookup catches every fault of a file, so a test of
-// one that throws names the error here.
+// The lookup catches every fault of a file, so a test of one that throws names the error here.
 const lookup = vi.hoisted((): { error: Error | null; calls: number } => ({
     error: null,
     calls: 0,
@@ -1854,7 +1853,6 @@ describe("launch: the session recommendation", () => {
         vi.restoreAllMocks();
     });
 
-    // A closed, saved attempt 1 of `stage` whose session left `text`.
     async function left(stage: StageId, text: string, at = "2026-10-17T12:00:00.000Z") {
         const id: AttemptId = `linear:DOT-109:${stage}:1`;
         await writeRecord(

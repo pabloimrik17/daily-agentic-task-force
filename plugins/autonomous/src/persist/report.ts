@@ -21,7 +21,6 @@ export interface PersistReport {
     task: PersistTask | null; // null when the task was not read
     written: { description: boolean; comment: CommentWrite };
     readBack: { description: boolean; comment: boolean };
-    // What the attempt's session recommends for the next one; null when it left no valid one.
     recommendation: Recommendation | null;
     // What the operator should know although the persist went through, e.g. a re-serialised description.
     notes: string[];

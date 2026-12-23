@@ -25,14 +25,13 @@ afterEach(async () => {
 
 interface Left {
     minute: number; // of its first state
-    recommends?: StageId; // writes a valid file for that stage, its reason naming the attempt
-    text?: string; // writes this instead
-    saved?: boolean; // holds the receipt; true by default
+    recommends?: StageId;
+    text?: string;
+    saved?: boolean;
     task?: TaskRef;
     state?: AttemptState;
 }
 
-// An attempt of `stage`, with what its session left on disk.
 async function attempt(stage: StageId, n: number, left: Left): Promise<AttemptRecord> {
     const task = left.task ?? TASK;
     const id = attemptId(task, stage, n);

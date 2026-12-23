@@ -50,8 +50,6 @@ function closesFence(line: string, fence: string): boolean {
     return run !== undefined && run.startsWith(fence);
 }
 
-// What CommonMark still holds open where `target` begins: a fenced code block, or an HTML block
-// that a comment started. Either one takes the following lines as its own.
 function openBefore(markdown: string, target: number): Open {
     let fence: string | undefined;
     let comment = false;

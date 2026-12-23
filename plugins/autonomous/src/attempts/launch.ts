@@ -88,7 +88,7 @@ export interface LaunchData {
     group: string | null; // where the manager places the session; once created, where it landed
     title: { value: string; source: "llm" | "llm-retry" | "fallback"; error: string | null } | null;
     advice: Omit<AttemptAdvice, "inputs"> | null; // null for a stage with fixed arguments, or codex
-    recommendation: KeptRecommendation | null; // read for the judgement; null when there was none
+    recommendation: KeptRecommendation | null;
     agentArgs: string[] | null; // what the session is, or would be, created with
     workspace: { path: string; created: boolean } | null; // --apply only
     attempt: { id: AttemptId; state: AttemptState; session: string | null } | null; // --apply only; the record's last state
@@ -164,7 +164,7 @@ interface Plan {
     group: string;
     sessions: SessionManager;
     advice: AttemptAdvice | null; // null for a stage with fixed arguments, or a codex session
-    received: ReceivedRecommendation | null; // null when none was read
+    received: ReceivedRecommendation | null;
     agentArgs: string[]; // what the record keeps and the session is created with
 }
 
@@ -276,14 +276,12 @@ const NO_INPUTS: AdviceInputs = { tasks: null, diff: null, errors: [] };
 
 type Planned = Pick<Plan, "task" | "stage" | "context" | "records" | "repository" | "branch">;
 
-// What the judgement weighs besides the task.
 interface Given {
     inputs: AdviceInputs;
     received: ReceivedRecommendation | null;
 }
 
-// The two reads run side by side, each within its own limit, so neither loses the other's result
-// (design D6). `failed` is why the inputs' read threw.
+// Each read has its own limit, so a stalled one does not lose the other's result.
 async function readGiven(
     ctx: RunContext,
     { task, context, records, repository, branch }: Planned,
@@ -328,8 +326,7 @@ async function settledInputs(
     }
 }
 
-// No recommendation, whatever its state, stops a launch. The message of an unexpected failure is
-// left out, since it may name an absolute path.
+// The message of an unexpected failure is left out, since it may name an absolute path.
 async function lookUp(...request: Parameters<typeof findRecommendation>): Promise<Lookup> {
     try {
         return await findRecommendation(...request);
@@ -850,8 +847,7 @@ async function takeTask(launching: Launching): Promise<Result<void>> {
     return save(launching, { ...record, taken: { ...record.taken, added: at } });
 }
 
-// The prompt is text beside the record, never in the workspace. The recommendation the launch used
-// is kept beside it, apart from the one this attempt's session leaves (design D8).
+// The prompt is text beside the record, never in the workspace.
 async function writePrompt(launching: Launching): Promise<Result<void>> {
     const { plan, dir, record } = launching;
     await mkdir(dir, { recursive: true });

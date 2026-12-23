@@ -32,11 +32,10 @@ export interface AttemptOptions {
     status?: AttemptState;
     definition?: string | null; // null: no definition.md
     summary?: string | null; // null: no stage-summary.md
-    recommendation?: string; // recommendation.json as written; absent: none
+    recommendation?: string;
 }
 
-// An attempt record in `state` and, unless an option says null, the two documents the agent writes,
-// with its recommendation when one is given.
+// An attempt record in `state` and, unless an option says null, the two files the agent writes.
 export async function startAttempt(
     state: string,
     options: AttemptOptions = {},

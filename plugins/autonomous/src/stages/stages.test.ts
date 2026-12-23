@@ -220,7 +220,6 @@ const READY_TO_MERGE: ReadyToMergeContext = {
     change: CHANGE,
 };
 
-// What the prerequisites of every stage read, together, so that any stage's prompt can be written.
 const EVERY_CONTEXT: StageContext = {
     ...Object.fromEntries(GRILL_ME_SKILLS.map((skill) => [skill, `The ${skill} skill.`])),
     [LAST_DEFINITION_KEY]: JSON.stringify(LAST_DEFINITION),
@@ -242,7 +241,6 @@ const EVERY_CONTEXT: StageContext = {
     [READY_TO_MERGE_KEY]: JSON.stringify(READY_TO_MERGE),
 };
 
-// How many times each stage's prompt runs persist mode, each time after a stage summary.
 const PERSISTS: Record<StageId, Record<AutonomyLabel, number>> = {
     test: { AFK: 0, HITL: 0 },
     "grill-me": { AFK: 1, HITL: 1 },
@@ -269,7 +267,6 @@ const EVERY_PROMPT = [...STAGES.values()].flatMap((stage) =>
     }),
 );
 
-// The stages named by the sentence that has a step write the recommendation.
 const stepTargets = (text: string) =>
     [
         ...text.matchAll(/write your recommendation for (.*?),? to `[^`]*\/recommendation\.json`/g),

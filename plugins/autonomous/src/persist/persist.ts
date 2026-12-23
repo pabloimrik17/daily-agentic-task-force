@@ -46,10 +46,10 @@ interface Ready {
     dir: string;
     definition: string; // empty for a stage that persists none
     summary: string;
-    recommendation: Recommendation | null; // null: the session left none
+    recommendation: Recommendation | null;
 }
 
-// A refusal carries the recommendation when it was not what was refused, so that the report shows it.
+// The report shows a valid recommendation even when something else was refused.
 type Checked =
     | { ok: true; value: Ready; plan: Plan }
     | { ok: false; reasons: string[]; recommendation?: Recommendation | null };
@@ -216,7 +216,6 @@ async function readDocument(file: string): Promise<Result<string>> {
         : { ok: true, value: text };
 }
 
-// A missing recommendation refuses nothing; one that cannot be read, or is not one, refuses all.
 async function readRecommendation(
     dir: string,
     stage: StageId,
@@ -330,8 +329,8 @@ async function saveComment(persisting: Persisting): Promise<string | null> {
     return (await postComment(persisting)) ?? (await confirmComment(persisting));
 }
 
-// The recommendation goes last, so that the header and the summary keep their places. A code fence
-// or HTML comment that the summary leaves open would swallow it, so it is closed first.
+// A code fence or HTML comment that the summary leaves open would swallow the section, so it is
+// closed first.
 function commentBody({ header, summary, recommendation }: Persisting): string {
     if (recommendation === null) {
         return `${header}\n\n${summary}`;

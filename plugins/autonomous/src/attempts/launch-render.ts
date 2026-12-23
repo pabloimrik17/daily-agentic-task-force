@@ -67,7 +67,6 @@ function renderSession(agentArgs: string[], advice: LaunchData["advice"]): strin
     return `${args} (${advice.origin}${detail === null ? "" : `: ${detail}`})`;
 }
 
-// The recommended pair as the session's arguments, to compare with the line below it.
 function renderRecommendation(recommendation: NonNullable<LaunchData["recommendation"]>): string {
     const { from, reason } = recommendation;
     return `${adviceArgs(recommendation).join(" ")} (${from}: ${reason})`;

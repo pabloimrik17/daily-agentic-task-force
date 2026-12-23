@@ -1,7 +1,3 @@
-// Design D4 and D5 of recommend-next-session-model-and-effort (spec session-recommendation): one
-// text for the session recommendation in every prompt that asks for one, so they cannot drift. The
-// steps that run persist mode only name the file and point here.
-
 import { RECOMMENDATION_REASON_MAX, RECOMMENDATION_SCHEMA } from "../sessions/recommendation.ts";
 import { ADVICE_EFFORTS, ADVICE_MODELS } from "../sessions/advice.ts";
 import { type TransitionStage, transitionRow } from "../transition/table.ts";
@@ -9,11 +5,10 @@ import type { StageId } from "./stage.ts";
 
 const TITLE = "Session recommendation";
 
-// What a prompt says of the stages its recommendation may be for, besides the next one.
 export interface Recommends {
-    stage: Exclude<TransitionStage, "ready-to-merge">; // the prompt's own
+    stage: Exclude<TransitionStage, "ready-to-merge">;
     rounds?: true; // a round that acted ends without the transition, so the stage comes again
-    returnsTo?: StageId; // where the stage may return its task
+    returnsTo?: StageId;
 }
 
 const code = (value: string) => `\`${value}\``;
@@ -25,7 +20,6 @@ function anyOf(values: readonly string[]): string {
 
 const nextStage = ({ stage }: Recommends): StageId => transitionRow(stage).to;
 
-// The stages the closing's recommendation is for, as `writeRecommendation` takes them.
 export function closingTarget(recommends: Recommends): string {
     const next = code(nextStage(recommends));
     return recommends.rounds === true
@@ -33,7 +27,6 @@ export function closingTarget(recommends: Recommends): string {
         : next;
 }
 
-// The sentence of a step that writes the stage summary, right after it.
 export function writeRecommendation(path: string, target: string): string {
     return `Beside it, write your recommendation for ${target} to \`${path}\`, as "${TITLE}" in the stage summary section says.`;
 }
@@ -89,7 +82,6 @@ const REFUSED =
 const SAVED =
     "Once persist mode has posted the stage summary, even in a run that then failed, the recommendation is final: leave the file as it is, or absent, even when the transition is then refused or left for later.";
 
-// `path` is the file's; `blockedTitle` the title of the prompt's blocked section, null without one.
 export function recommendationLines(
     path: string,
     recommends: Recommends,

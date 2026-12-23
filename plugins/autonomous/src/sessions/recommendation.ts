@@ -1,7 +1,3 @@
-// The session recommendation (design D1, D2 of recommend-next-session-model-and-effort; spec
-// session-recommendation): what a stage's session proposes for the session that comes next on its
-// task. Persist mode checks it and `launch` hands it to the session advice, with this one parser.
-
 import type { StageId } from "../stages/stage.ts";
 import { isTransitionStage, transitionRow } from "../transition/table.ts";
 import { type Json, object } from "../validate.ts";
@@ -19,7 +15,6 @@ export interface Recommendation {
     reason: string;
 }
 
-// Every fault of a file that is not a recommendation, so that one correction is enough.
 type ParsedRecommendation = { ok: true; value: Recommendation } | { ok: false; faults: string[] };
 
 const KEYS = ["schema", "stage", "model", "effort", "reason"];
@@ -30,8 +25,6 @@ const QUOTE_MAX = 60;
 // A reason made of these alone shows nothing, though it is not an empty string.
 const UNSEEN = /^[\p{White_Space}\p{Default_Ignorable_Code_Point}]*$/u;
 
-// The stages an attempt of `stage` may recommend for: its own, the one its transition leads to and,
-// for a proposal that returns its task, `grill-me`.
 export function recommendableStages(stage: StageId): StageId[] {
     const next = isTransitionStage(stage) ? transitionRow(stage).to : null;
     return [
@@ -66,7 +59,6 @@ function fault(root: Json, key: string, expected: string): string {
     return `$.${key} must be ${expected} (${found})`;
 }
 
-// The value of `key` when it is one of `allowed`; otherwise null, and a fault that names them.
 function oneOf<T extends string>(
     root: Json,
     key: string,
@@ -82,7 +74,6 @@ function oneOf<T extends string>(
     return null;
 }
 
-// `attemptStage` is the stage of the attempt that left the file. Reading the file is the caller's.
 export function parseRecommendation(text: string, attemptStage: StageId): ParsedRecommendation {
     let root: Json;
     try {

@@ -74,7 +74,6 @@ const WRAP_UP: WrapUpContext = {
     rounds: { pushed: 0, limit: 3 },
 };
 
-// What the prerequisites of every stage with a blocked section read, together.
 const CONTEXT: StageContext = {
     [HANDOFF_SKILL]: "The handoff skill.",
     [LAST_DEFINITION_KEY]: JSON.stringify(LAST_DEFINITION),

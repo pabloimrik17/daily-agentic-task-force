@@ -419,8 +419,6 @@ export function promptSection(text: string, title: string): string {
     return rest.slice(0, rest.search(/^(?:### \d+\. |## Result marker)/m));
 }
 
-// The stages a prompt's session recommendation may be for, as the heading lists them: each case's
-// stage and when it applies.
 export function recommendationCases(text: string): string[] {
     const { index } = /^- `stage`: the stage of the session that comes next:$/m.exec(text) ?? {};
     expect(index, "the recommendation's stages").toBeDefined();
@@ -429,8 +427,6 @@ export function recommendationCases(text: string): string[] {
     return lines.slice(0, end).map((line) => line.slice("    - ".length));
 }
 
-// What a step that runs persist mode says of the recommendation, in order: the file, for `target`,
-// before the command, and the refusal after it. The step's own rule for a failure comes last.
 export function recommendationStep(target: string, attempt: AttemptId): string[] {
     return [
         `Beside it, write your recommendation for ${target} to \`${attemptDir("/state", attempt)}/recommendation.json\``,
@@ -439,7 +435,6 @@ export function recommendationStep(target: string, attempt: AttemptId): string[]
     ];
 }
 
-// That rule in an OpenSpec stage's closing.
 export const PERSIST_FAILED: Record<AutonomyLabel, string> = {
     AFK: 'If it exits non-zero for any other reason, do not run the transition: treat it as a blocker: follow the section "If you are blocked"',
     HITL: "If it exits non-zero for any other reason, do not run the transition: tell the human what it reported",

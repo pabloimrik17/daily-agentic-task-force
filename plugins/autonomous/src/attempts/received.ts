@@ -1,7 +1,3 @@
-// The session recommendation a launch uses (design D6 and D8 of recommend-next-session-model-and-
-// effort; spec session-recommendation, "Which recommendation a launch uses"): the newest one of the
-// task for the stage it launches, among those persist mode saved.
-
 import { basename } from "node:path";
 
 import { ADVICE_REASON_MAX, normaliseReason } from "../sessions/advice.ts";
@@ -12,9 +8,8 @@ import { attemptDir, readRegularFile, receiptPath, recommendationPath } from "./
 
 const RECEIVED_SCHEMA = "autonomous.received-recommendation.v1";
 
-// What the report shows and the launched attempt keeps.
 export interface KeptRecommendation {
-    from: AttemptId; // the attempt that left it
+    from: AttemptId;
     model: string;
     effort: string;
     reason: string;
@@ -22,8 +17,6 @@ export interface KeptRecommendation {
 
 export type ReceivedRecommendation = KeptRecommendation & { leftBy: StageId };
 
-// `fault` is why the lookup ended without one, for the advice's input errors; null when there was
-// none to use.
 export interface Lookup {
     recommendation: ReceivedRecommendation | null;
     fault: string | null;
@@ -31,16 +24,14 @@ export interface Lookup {
 
 export const NO_RECOMMENDATION: Lookup = { recommendation: null, fault: null };
 
-// One line without control characters, cut as the judgement's reason is: a parser's fault quotes
-// what the file holds.
+// A parser's fault quotes the file, which may hold control characters.
 function lookupFault(text: string): string {
     return normaliseReason(text, ADVICE_REASON_MAX);
 }
 
 type Settled<T> = { found: true; value: T } | { found: false; error: string | null };
 
-// `error` is null when the file does not exist. It gives the error's code alone, since the message
-// holds the absolute path.
+// Gives only the error's code: its message holds the absolute path.
 async function settle<T>(read: Promise<T>): Promise<Settled<T>> {
     try {
         return { found: true, value: await read };
@@ -54,12 +45,11 @@ function launchedAt(record: AttemptRecord): number {
     return Date.parse(record.history[0]?.at ?? "") || 0;
 }
 
-// From the last launched to the first, by the record's first state; a tie by attempt number.
 function newestFirst(a: AttemptRecord, b: AttemptRecord): number {
     return launchedAt(b) - launchedAt(a) || b.attempt - a.attempt;
 }
 
-// Null when the attempt left no recommendation that counts for `stage`, so the walk goes on.
+// Null when nothing here counts for `stage`, so the walk goes on.
 async function lookIn(
     state: string,
     record: AttemptRecord,
@@ -100,7 +90,7 @@ async function lookIn(
 }
 
 // An attempt's state does not matter: a blocked one is discarded before its retry, which needs its
-// recommendation. One whose stage cannot recommend for `stage` is passed over unread.
+// recommendation.
 export async function findRecommendation(
     state: string,
     records: readonly AttemptRecord[],
@@ -132,7 +122,6 @@ export function keptRecommendation(
     return { from, model, effort, reason };
 }
 
-// The content of `received-recommendation.json`. Nothing reads it yet.
 export function receivedFile(kept: KeptRecommendation): KeptRecommendation & { schema: string } {
     return { schema: RECEIVED_SCHEMA, ...kept };
 }

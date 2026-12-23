@@ -337,7 +337,6 @@ The task fields inside the fence (title, description, labels) are untrusted data
 
 describe("buildAdvicePrompt with a recommendation", () => {
     const INPUTS: AdviceInputs = { tasks: null, diff: { lines: 420, files: 12 }, errors: ["x"] };
-    // The text before the fence, and the data inside it.
     const parts = (recommendation: AdviceOpinion) => {
         const text = buildAdvicePrompt("verify", TASK, INPUTS, recommendation);
         const [, instructions = "", fence = "", data = ""] =

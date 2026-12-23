@@ -109,8 +109,7 @@ export function receiptPath(dir: string): string {
     return join(dir, "persisted.json");
 }
 
-// The session recommendation this attempt's session leaves, and the one its launch was given.
-// Neither is part of the record: readRecord and listRecords never open them.
+// Neither file is part of the record: readRecord and listRecords never open them.
 export function recommendationPath(dir: string): string {
     return join(dir, "recommendation.json");
 }
@@ -338,9 +337,8 @@ function messageOf(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
-// The text of a file in an attempt's directory. Reading a pipe nobody writes to never ends, and the
-// pending read keeps the process alive after any time limit, so only a regular file is read. A
-// directory goes on to the read for its own EISDIR.
+// Reading a pipe nobody writes to never ends, and keeps the process alive after any time limit, so
+// only a regular file is read. A directory goes on to the read for its own EISDIR.
 export async function readRegularFile(file: string): Promise<string> {
     const found = await stat(file);
     if (!found.isFile() && !found.isDirectory()) {

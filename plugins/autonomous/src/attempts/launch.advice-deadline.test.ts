@@ -25,8 +25,7 @@ import {
 } from "./state.ts";
 import { fakeSessions, fakeWorkspace, record, resolverOf, tempState } from "./test-fixtures.ts";
 
-// Settled lookups of the recommendation, so a test lets the faked time pass after a real file read.
-// `hangs` makes one that never settles.
+// Counts settled lookups, so a test lets the faked time pass only after a real file read.
 const lookups = vi.hoisted(() => ({ settled: 0, hangs: false }));
 
 vi.mock("./received.ts", async (importOriginal) => {
@@ -88,7 +87,6 @@ const answer =
             }),
         });
 
-// The judgement itself answers at once.
 const judging = answer({ model: "sonnet", effort: "medium", reason: "A small diff." });
 
 // `--apply --task linear:DOT-109 --stage verify`, with `defaultBranch` (gh repo view) as given.
@@ -189,10 +187,8 @@ describe("launch: a stalled read or judgement and the session recommendation", (
         effort: "low",
         reason: "The next session only checks.",
     };
-    // The share of the advice's limit that each of its reads gets.
     const READ_LIMIT_MS = 15_000;
 
-    // A closed, saved `implement` attempt; the path its recommendation goes to.
     async function saved(): Promise<string> {
         await writeRecord(state, record({ id: LEFT_BY, stage: "implement", state: "completed" }));
         const dir = attemptDir(state, LEFT_BY);
@@ -206,7 +202,6 @@ describe("launch: a stalled read or judgement and the session recommendation", (
         writeFileSync(await saved(), JSON.stringify(file));
     }
 
-    // Launches with the timers faked, and lets `ms` pass once `asked` holds.
     async function launchedAfter(ctx: RunContext, asked: () => boolean, ms: number) {
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
         const running = launchStep.run(ctx);
