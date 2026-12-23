@@ -31,6 +31,7 @@ import { stripFrontmatter } from "../skills.ts";
 import type { StageEnv, StagePrerequisites, StagePromptInput } from "../stage.ts";
 import {
     changeFiles,
+    expectClaudeOnlyOrchestration,
     findingThread,
     inOrder,
     installHandoff,
@@ -43,6 +44,7 @@ import {
     selectedLaunch,
     startedAttempt,
     temporaryDirectories,
+    withOfferedCodex,
 } from "../test-fixtures.ts";
 import { QA_SKILL_KEY } from "./prompt.ts";
 import { QA_PULL_REQUEST_KEY, type QaPullRequest } from "./read.ts";
@@ -450,6 +452,13 @@ describe("Findings passed on to QA are read at launch", () => {
 });
 
 describe("The QA prompt", () => {
+    it("Orchestration: with Codex teammates offered, the section is still as it always was", () => {
+        expectClaudeOnlyOrchestration(qaStage.prompt(withOfferedCodex(promptInput())), {
+            each: "a part of the QA: the plan, its check, a group of scenarios, the verdict check, or a phase of the adversarial review",
+            ends: "the QA ends",
+        });
+    });
+
     it("holds the shared frame, the handoff body, both skill bodies, the threads and the instructions' sections in order", () => {
         const text = prompt({ autonomy: "HITL" });
 

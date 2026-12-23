@@ -28,6 +28,7 @@ import { stripFrontmatter } from "../skills.ts";
 import type { StageEnv, StagePrerequisites, StagePromptInput } from "../stage.ts";
 import {
     changeFiles,
+    expectClaudeOnlyOrchestration,
     findingThread,
     inOrder,
     installHandoff,
@@ -40,6 +41,7 @@ import {
     selectedLaunch,
     startedAttempt,
     temporaryDirectories,
+    withOfferedCodex,
 } from "../test-fixtures.ts";
 import { ADVERSARIAL_REVIEW_KEY, PLANNOTATOR_KEY, REVIEW_TEAM_KEY } from "./prompt.ts";
 import { codeReviewStage } from "./stage.ts";
@@ -428,6 +430,13 @@ describe("Finding threads read at launch", () => {
 });
 
 describe("The code review prompt", () => {
+    it("Orchestration: with Codex teammates offered, the section is still as it always was", () => {
+        expectClaudeOnlyOrchestration(codeReviewStage.prompt(withOfferedCodex(promptInput())), {
+            each: "a part of a phase of the adversarial review",
+            ends: "the code review ends",
+        });
+    });
+
     it("holds the shared frame, the handoff body, both skill bodies, the threads and the instructions' sections in order", () => {
         const text = prompt({ autonomy: "HITL" });
 
