@@ -78,6 +78,21 @@ describe("sessionResolver", () => {
         expect(configs).toEqual([settings, settings]);
         expect(configs[0]).toBe(settings);
     });
+
+    it("builds a manager once per profile, and takes null as no profile", () => {
+        const { configs, factories } = counting();
+        const base = config();
+        const settings = { ...base, sessions: { ...base.sessions, profile: "work" } };
+        const resolve = sessionResolver(settings, factories);
+
+        resolve("aoe");
+        resolve("aoe", "work");
+        resolve("aoe", "main");
+        resolve("aoe", "main");
+        resolve("aoe", null);
+
+        expect(configs.map(({ sessions }) => sessions.profile)).toEqual(["work", "main", null]);
+    });
 });
 
 describe("selectedManager", () => {

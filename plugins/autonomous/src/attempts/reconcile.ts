@@ -286,7 +286,8 @@ async function save(
     return next;
 }
 
-// The recorded session and the manager that launched it, whichever one the run selects.
+// The recorded session and the manager that launched it, in the recorded profile, whichever ones
+// the run selects: AoE reports a session of another profile as gone.
 interface RecordedSession {
     id: string;
     sessions: SessionManager;
@@ -297,7 +298,7 @@ function recordedSession(r: Reconciler, record: AttemptRecord): RecordedSession 
     if (session === null || session.id === null) {
         return null;
     }
-    return { id: session.id, sessions: r.sessions(session.manager) };
+    return { id: session.id, sessions: r.sessions(session.manager, session.profile) };
 }
 
 const noSession = (record: AttemptRecord) => `record in state ${record.state} names no session`;

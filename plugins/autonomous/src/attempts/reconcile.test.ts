@@ -1,6 +1,6 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
-
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,6 +18,7 @@ import type { RunContext } from "../runner.ts";
 import { mapStatus } from "../sessions/aoe.ts";
 import type { Observed, SessionManager } from "../sessions/manager.ts";
 import type { SessionManagerName } from "../sessions/names.ts";
+import { sharedSessionResolver } from "../sessions/registry.ts";
 import { STAGES } from "../stages/registry.ts";
 import { selectCandidates } from "../select/candidates.ts";
 import { workTask } from "../select/test-fixtures.ts";
@@ -1544,6 +1545,38 @@ describe("reconcile: recovery of a pending attempt", () => {
         });
         expect(sessions.calls).toEqual([`start ${SESSION}`]);
         expect((await stored()).history.at(-1)).toEqual({ state: "started", at: AT });
+    });
+
+    // Agent of Empires 1.26.0 answers `Session not found` for an id of another profile. The fake
+    // `aoe` mimics that, and as the only one on PATH it keeps the real one out of reach.
+    it("starts a created attempt in the profile its record names, whatever the configuration names", async () => {
+        await given(created({ session: { ...record().session!, profile: "main" } }));
+        const bin = mkdtempSync(join(tmpdir(), "fake-aoe-"));
+        writeFileSync(
+            join(bin, "aoe"),
+            `#!/bin/sh\ncase "$*" in\n*"--profile main"*) ;;\n*) echo 'Error: Session not found: ${SESSION}' >&2; exit 1 ;;\nesac\n`,
+            { mode: 0o755 },
+        );
+        const settings = config();
+        const base = context({
+            sessions: fakeSessions({}),
+            trackers: linear([]),
+            config: { ...settings, sessions: { ...settings.sessions, profile: "work" } },
+        });
+        const ctx = { ...base, io: { ...base.io, sessions: sharedSessionResolver() } };
+        vi.stubEnv("PATH", bin);
+        try {
+            const result = await reconcileStep.run(ctx);
+            expect(result.data.attempts[0]).toMatchObject({
+                before: "created",
+                state: "started",
+                action: "started",
+            });
+            expect((await stored()).state).toBe("started");
+        } finally {
+            vi.unstubAllEnvs();
+            rmSync(bin, { recursive: true, force: true });
+        }
     });
 
     it("Launch cut short after the session was created: adopts and starts it without by-autonomous", async () => {

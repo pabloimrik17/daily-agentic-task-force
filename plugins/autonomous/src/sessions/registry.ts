@@ -17,14 +17,25 @@ export const SESSION_MANAGERS: Record<SessionManagerName, SessionManagerFactory>
     aoe: aoeSessions,
 };
 
-// Each manager is built the first time it is asked for and never again, so a run that neither
-// launches in a manager nor holds an attempt recorded in it never builds that manager.
+// Each manager is built the first time it is asked for in a profile and never again, so a run that
+// neither launches in a manager nor holds an attempt recorded in it never builds that manager.
 export function sessionResolver(
     config: AutonomousConfig,
     factories: Record<SessionManagerName, SessionManagerFactory> = SESSION_MANAGERS,
 ): SessionManagerResolver {
-    const built: Partial<Record<SessionManagerName, SessionManager>> = {};
-    return (name) => (built[name] ??= factories[name](config));
+    const built = new Map<string, SessionManager>();
+    return (name, profile = config.sessions.profile) => {
+        const key = JSON.stringify([name, profile]);
+        let manager = built.get(key);
+        if (manager === undefined) {
+            const own = profile === config.sessions.profile;
+            manager = factories[name](
+                own ? config : { ...config, sessions: { ...config.sessions, profile } },
+            );
+            built.set(key, manager);
+        }
+        return manager;
+    };
 }
 
 // One resolver per configuration object, so the reconcile and the launch of a run share the

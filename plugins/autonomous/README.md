@@ -4238,7 +4238,7 @@ blocks have defaults while `selection` stayed required. The shipped defaults:
 | ------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `sessions.tool`                             | `claude`             | The agent each session runs: `claude` or `codex`. Any other value is rejected                                                                                                              |
 | `sessions.manager`                          | `rex`                | The [session manager](#session-managers): `rex` or `aoe`. Optional. The `--session-manager` flag replaces it for a run. Any other value is rejected                                        |
-| `sessions.profile`                          | `null`               | A setting of AoE only: the profile passed to every `aoe` command; `null` leaves `aoe`'s default. Accepted and ignored with Rex                                                             |
+| `sessions.profile`                          | `null`               | A setting of AoE only: the default profile of `aoe` commands; `null` leaves `aoe`'s default. Accepted and ignored with Rex                                                                 |
 | `sessions.binary`                           | `null`               | The agent binary or wrapper, passed as `--cmd-override` in AoE and run as the terminal's command in Rex (`~` is expanded in both); `null` uses the tool's own                              |
 | `workspace.root`                            | `~/WebstormProjects` | The directory whose git repositories a task is inferred against; `~` uses `HOME`                                                                                                           |
 | `naming.model`                              | `haiku`              | `--model` of the `claude -p` call that names a session                                                                                                                                     |
@@ -9943,7 +9943,9 @@ launched the attempt, written before the session is created. Recovering,
 starting, observing, capturing and removing that session, in `reconcile` and in
 `--discard`, use the record's manager, whichever one the run selects. A run can
 therefore follow attempts of both. The flag changes nothing for the attempts
-already open.
+already open. When the record holds a session id, `reconcile` also uses the
+record's Agent of Empires profile, and no profile when it is `null`, whatever
+`sessions.profile` now names.
 
 **No fallback.** When the selected manager cannot be reached, `launch` creates
 no session, in that manager or in the other: the step is `not-evaluable` and
