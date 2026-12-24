@@ -5806,14 +5806,15 @@ decided, and a failed capture is only a note.
 
 The step is `not-evaluable` only when the configuration did not load or the
 attempt records cannot be listed or read. Otherwise it is `advance`, whatever
-failed on the attempts, and the run goes on. The reasons list each failed
-attempt first, as `<attempt>: <error>`, then the counts: attempts observed,
-adopted, aborted, retained as ambiguous, started, finalised, newly retained,
-cleanups cleared, then the totals retained, cleanups pending and attempts
-needing a person, and `nothing changed` when no attempt changed. With no record
-on disk the reason is `nothing to reconcile` and no session manager command is
-run. Without `--apply` the counts read `would-finalise`, `would-retain` and so
-on, and the attempt's `action` in the data is what would be done.
+failed on the attempts, and the run goes on. The reasons first list each attempt
+`reconcile` failed on, as `<attempt>: <error>`, then the counts: attempts
+observed, adopted, aborted, retained as ambiguous, started, finalised, newly
+retained, cleanups cleared, then the totals retained, cleanups pending and
+attempts needing a person, and `nothing changed` when no attempt changed. With
+no record on disk the reason is `nothing to reconcile` and no session manager
+command is run. Without `--apply` the counts read `would-finalise`,
+`would-retain` and so on, and the attempt's `action` in the data is what would
+be done.
 
 A manager that cannot be reached fails the attempts recorded in it only: the
 attempts recorded in the other manager are reconciled. The attempts already
@@ -5849,20 +5850,19 @@ With `--json`, the step's `data` carries the same information:
 | `errors`     | One `<attempt>: <error>` per attempt whose action is `reconcile-failed`                            |
 
 In an attempt, `manager` is the session manager recorded in the record, and is
-absent (not `null`) when the record names no session, and
-`before` is the state read from disk and `state` the state
-after the step (the same without `--apply`). `session` is
-`{ state, status, busy, needsHuman }`, or `null` when the session was not
-observed. `marker` is `{ ok: true }`, `{ ok: false, reason }`, or `null` when
-it was not checked. `action` is one of `none`, `adopted`, `aborted`,
-`ambiguous`, `started`, `observed`, `completing`, `finalised`, `retained`,
-`cleanup-pending`, `cleanup-cleared` and `reconcile-failed`, for an attempt a
-command failed on. `detail` is free text: the retention reason, the cleanup
-error, the adopted session id, the error of a failed attempt, or `null`. When a
-second command fails after a failed start, it holds both errors, the start's
-first. When a run finalises or retains an attempt after a failed start, its
-`detail` on that run also holds `start failed: <error>`, which neither the
-record's retention reason nor `errors` carries.
+absent (not `null`) when the record names no session, and `before` is the state
+read from disk and `state` the state after the step (the same without
+`--apply`). `session` is `{ state, status, busy, needsHuman }`, or `null` when
+the session was not observed. `marker` is `{ ok: true }`, `{ ok: false, reason
+}`, or `null` when it was not checked. `action` is one of `none`, `adopted`,
+`aborted`, `ambiguous`, `started`, `observed`, `completing`, `finalised`,
+`retained`, `cleanup-pending`, `cleanup-cleared` and `reconcile-failed`, for an
+attempt a command failed on. `detail` is free text: the retention reason, the
+cleanup error, the adopted session id, the error of an attempt `reconcile`
+failed on, or `null`. When a second command fails after a failed start, it holds
+both errors, the start's first. When a run finalises or retains an attempt after
+a failed start, its `detail` on that run also holds `start failed: <error>`,
+which neither the record's retention reason nor `errors` carries.
 
 ## Slots and the `capacity` step
 
