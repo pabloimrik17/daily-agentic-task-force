@@ -22,9 +22,9 @@ import { listRepositories } from "../workspace/infer.ts";
 import { repositoryChecks, selectCandidates, type SlotsFull } from "./candidates.ts";
 import { choose } from "./compare.ts";
 import { type Comparison, comparisonOf, dispatchingOf } from "./dispatching.ts";
+import { type HostChange, hostChanges, tellMarked, withoutLine } from "./host-changes.ts";
 import { type HostChecks, hostChecks } from "./host-checks.ts";
 import { readMachineScope } from "./machine-scope.ts";
-import { type MarkedDraft, markedDrafts, tellMarked, withoutLine } from "./marked-drafts.ts";
 import {
     dropRemembered,
     judgePrerequisites,
@@ -72,16 +72,16 @@ function result(
 export const selectStep: Step<SelectData> = {
     id: SELECT,
     async run(ctx) {
-        const marked = await markedDrafts(ctx.hosts);
-        const found = await evaluate(ctx, marked);
-        return { ...found, data: tellMarked(found.data, marked) };
+        const changes = await hostChanges(ctx.hosts, ctx.keptChanges);
+        const found = await evaluate(ctx, changes);
+        return { ...found, data: tellMarked(found.data, changes) };
     },
     render: renderSelect,
 };
 
 async function evaluate(
     ctx: RunContext,
-    marked: readonly MarkedDraft[],
+    changes: readonly HostChange[],
 ): Promise<StepResult<SelectData>> {
     if (!ctx.config.ok) {
         return result("not-evaluable", [ctx.config.error], EMPTY);
@@ -101,7 +101,7 @@ async function evaluate(
     }
     // Named as soon as the tasks are read, so a later failure still carries them.
     const withNoLoop = { ...known, noLoop: noLoopOf(read.value.tasks) };
-    return selectAmong(ctx, config, scope.scope, { ...read.value, marked }, withNoLoop);
+    return selectAmong(ctx, config, scope.scope, { ...read.value, changes }, withNoLoop);
 }
 
 // Only an iteration of the loop binds the slots, and only when `capacity` could tell; an iteration
@@ -257,7 +257,7 @@ async function selectAmong(
     ctx: RunContext,
     config: AutonomousConfig,
     machineScope: Scope,
-    { tasks, detail, marked }: Tasks & { marked: readonly MarkedDraft[] },
+    { tasks, detail, changes }: Tasks & { changes: readonly HostChange[] },
     given: SelectData,
 ): Promise<StepResult<SelectData>> {
     const loops = await liveTaskLoops(ctx.io.state);
@@ -291,7 +291,7 @@ async function selectAmong(
     }
     const judged = [...found.value.excluded, ...kept.value.excluded];
     const lines = [...judged, ...kept.value.candidates.map(({ task }) => task)];
-    const excluded = [...judged, ...withoutLine(marked, lines)];
+    const excluded = [...judged, ...withoutLine(changes, lines)];
     const data = { ...known, excluded, readyToClose: found.value.readyToClose };
     const election = {
         machineScope,

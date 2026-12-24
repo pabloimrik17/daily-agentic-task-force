@@ -17,6 +17,7 @@ import {
 } from "../hosts/inventory.ts";
 import type { LaunchRequest } from "../hosts/request.ts";
 import { targetVersion } from "../hosts/target-version.ts";
+import type { HostChange } from "../select/host-changes.ts";
 import { isInstalledCopy } from "../update/copy.ts";
 import { oneLine, readUserInstalls } from "../update/install.ts";
 import type { UpdateCheck } from "../update/types.ts";
@@ -39,12 +40,19 @@ export interface HostMemory {
     // The two by host label in lower case. `unread`: why, for a host a request found to be sticky.
     unread: ReadonlyMap<string, string>;
     waits: ReadonlyMap<string, Waits>; // since the last inventory
+    keptChanges: readonly HostChange[]; // of the hosts, that no iteration told yet
 }
 
 type Waits = HostEntry["waits"];
 
 export function hostMemory(): HostMemory {
-    return { hostInventory: null, sticky: new Map(), unread: new Map(), waits: new Map() };
+    return {
+        hostInventory: null,
+        sticky: new Map(),
+        unread: new Map(),
+        waits: new Map(),
+        keptChanges: [],
+    };
 }
 
 const keyOf = (label: string) => label.toLowerCase();

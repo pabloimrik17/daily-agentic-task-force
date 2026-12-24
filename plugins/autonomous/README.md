@@ -5550,9 +5550,9 @@ In order, the step:
     `studio: linear is not enabled`.
 
     When this step runs, its report tells each draft a host marked ready in that
-    iteration, with the pull request and the host: on the task's own line,
-    whatever the reason there, or as a task waiting for review bots when this
-    machine has no line for it.
+    iteration, or in an earlier one that ended before this step, with the pull
+    request and the host: on the task's own line, whatever the reason there, or as
+    a task waiting for review bots when this machine has no line for it.
 
     **Repository** comes after split, so a blocked or split task keeps that
     reason. Its reason is the one `launch` gives: the signals that matched
@@ -9368,7 +9368,10 @@ so a finish whose label removal failed after the close is tried again; only this
 rule looks at such a task, which is otherwise left out and never launched.
 
 For a task on [another host](#dispatch), the only run on this machine that does
-this is an iteration of the loop with `--apply`, through that host.
+this is an iteration of the loop with `--apply`, through that host. When that
+iteration ends before `select`, as when nobody has quota, the next one whose
+`select` runs tells the merge, unless the loop was restarted in between: the
+loop keeps what its hosts changed only in memory.
 Any other task with no attempt record on this machine is not looked up, because
 nothing names its branch: it reaches launch, where its prerequisites report a
 merged or missing pull request as failed, and a person closes it.

@@ -414,6 +414,5 @@ export async function selectCandidates(
             file(selection, task, verdict.value);
         }
     }
-    selection.excluded.push(...(deps.hosts?.finishedElsewhere(tasks) ?? []));
     return { ok: true, value: selection };
 }

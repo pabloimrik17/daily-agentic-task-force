@@ -17,7 +17,7 @@ import { type HostRef, openPointers, type Pointer, taskHost } from "../dispatch/
 import type { HostExclusion, HostTask } from "../hosts/request-host-task.ts";
 import type { ExclusionVerdict } from "./excluded.ts";
 import { acceptedScopes } from "./machine-scope.ts";
-import type { Candidate, Excluded } from "./types.ts";
+import type { Candidate } from "./types.ts";
 
 type Refusal = HostEligibility["refused"][number];
 type Unit = Pick<Candidate, "task" | "stage">;
@@ -40,9 +40,6 @@ export interface HostChecks {
     leaves(unit: Unit): boolean;
     // No host can take the task; null while one can, and in a run that does not dispatch.
     unplaced(unit: Unit): ExclusionVerdict | null;
-    // The tasks merged by hand that a host finished before the trackers were read, which no longer
-    // list them.
-    finishedElsewhere(listed: readonly TaskRef[]): Excluded[];
     scopes: (machine: Scope) => readonly Scope[];
     hostEligibility(unit: Unit): HostEligibility | null; // null in a run that does not dispatch
 }
@@ -125,15 +122,6 @@ function checkedThere(
     return exclusion === null ? null : excludedThere(label, exclusion);
 }
 
-function mergedOn(label: string, { task, scope, check }: HostTask): Excluded[] {
-    if (check.kind !== "excluded" || check.exclusion.reason !== "merged") {
-        return [];
-    }
-    const { source, id, title } = task;
-    const { reason, detail } = check.exclusion;
-    return [{ source, id, title, reason, detail: `${label}: ${detail}`, stuck: false, scope }];
-}
-
 type Judged = Omit<HostChecks, "openAttempt">;
 type HolderOf = (task: TaskRef) => HostRef | null;
 
@@ -146,7 +134,6 @@ function staying(holderOf: HolderOf): Judged {
         repositorySomewhere: () => false,
         leaves: () => false,
         unplaced: () => null,
-        finishedElsewhere: () => [],
         scopes: acceptedScopes,
         hostEligibility: () => null,
     };
@@ -187,14 +174,6 @@ function going({ hosts, open }: Dispatching, holderOf: HolderOf): Judged {
                 ? { reason: "prerequisites", detail: unmet.map(refusalText).join("; ") }
                 : { reason: "no-host", detail: refused.map(refusalText).join("; ") };
         },
-        finishedElsewhere: (listed) =>
-            hosts.flatMap(({ host, tasks }) =>
-                host.kind === "local" || tasks === null
-                    ? []
-                    : tasks
-                          .filter(({ task }) => !listed.some((each) => sameTask(each, task)))
-                          .flatMap((told) => mergedOn(host.label, told)),
-            ),
         scopes: (machine) => iterationScopes(machine, hosts),
         hostEligibility,
     };

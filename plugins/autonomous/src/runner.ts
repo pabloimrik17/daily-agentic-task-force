@@ -3,6 +3,7 @@ import type { AutonomousConfig, ConfigLoad } from "./config.ts";
 import type { ContextReaderFactory } from "./context/types.ts";
 import type { Asking } from "./dispatch/ask-for.ts";
 import type { IterationHost } from "./dispatch/iteration-hosts.ts";
+import type { HostChange } from "./select/host-changes.ts";
 import type { Exec } from "./exec.ts";
 import type { JudgementExec } from "./label-triage/judgement.ts";
 import type { BeadsSyncFactory } from "./label-triage/trackers/beads-sync.ts";
@@ -56,6 +57,8 @@ export interface RunContext {
     // --apply that has a host to know about: absent, the run asks no host.
     hosts?: readonly IterationHost[];
     askHost?: Asking["ask"]; // one request to one of them; set only beside `hosts`
+    // What they changed in earlier iterations of the loop that no `select` told.
+    keptChanges?: readonly HostChange[];
     io: {
         quota: QuotaSource;
         login: Exec; // claude, asked which account it is logged in as

@@ -123,11 +123,12 @@ import {
     runUpdate,
     USAGE_EXIT_CODE,
 } from "./report.ts";
-import { type RunContext, runSteps, type Step } from "./runner.ts";
+import { type RunContext, runSteps, type Step, type StepResult } from "./runner.ts";
 import { claudeSelection } from "./select/compare.ts";
 import { cliWork } from "./select/readers/cli.ts";
+import { hostChanges, untold } from "./select/host-changes.ts";
 import { selectStep } from "./select/step.ts";
-import type { SelectionExec, WorkReaderFactory } from "./select/types.ts";
+import type { SelectData, SelectionExec, WorkReaderFactory } from "./select/types.ts";
 import type { SessionResolverFactory } from "./sessions/manager.ts";
 import { ADVICE_TIMEOUT_MS } from "./sessions/advice.ts";
 import { NAMING_TIMEOUT_MS } from "./sessions/naming.ts";
@@ -483,7 +484,12 @@ function tellLaunch(steps: readonly Step[], deps: MainDeps): readonly Step[] {
     );
 }
 
-type AskHosts = (load: ConfigLoad, state: string) => Promise<Pick<RunContext, "hosts" | "askHost">>;
+type AskedHosts = Pick<RunContext, "hosts" | "askHost" | "keptChanges">;
+
+interface AsksHosts {
+    ask(load: ConfigLoad, state: string): Promise<AskedHosts>;
+    ended(asked: AskedHosts, results: readonly StepResult[]): Promise<void>;
+}
 
 // The steps run on the copy that runs whatever the check found; a failed check changes nothing.
 async function pipelineReport(
@@ -491,7 +497,7 @@ async function pipelineReport(
     steps: readonly Step[],
     deps: MainDeps,
     checked = false,
-    ask?: AskHosts,
+    others?: AsksHosts,
 ): Promise<RunReport> {
     const startedAt = deps.now();
     const load = loadConfig(deps.env);
@@ -505,8 +511,9 @@ async function pipelineReport(
                 ? await updateCheck(deps, { apply: args.apply, accept: [] }, true)
                 : null;
             const ctx = context(args, startedAt, load, state, deps);
-            const asked = (await ask?.(load, state)) ?? {};
+            const asked = (await others?.ask(load, state)) ?? {};
             const run = await runSteps(stepsFor(steps, ctx), { ...ctx, ...asked });
+            await others?.ended(asked, run.results);
             const report = buildReport(startedAt, run, args, defaulted);
             return check === null ? report : { ...report, update: runUpdate(check) };
         },
@@ -587,18 +594,29 @@ function asksHosts(
     { contract, runner, marketplace }: LoopHosts,
     memory: HostMemory,
     version: string | null,
-): AskHosts {
+): AsksHosts {
     const asker = { contract, runner, marketplace, version, inventory: memory.hostInventory };
-    return async (load, state) => {
-        const hosts = load.ok ? await askHosts(asker, load, args, state) : undefined;
-        return hosts === undefined
-            ? {}
-            : {
-                  hosts: rememberedHosts(memory, hosts),
-                  askHost: rememberingAsk(memory, (label, request) =>
-                      askHost(asker, label, request),
-                  ),
-              };
+    return {
+        async ask(load, state) {
+            const { keptChanges } = memory;
+            const hosts = load.ok ? await askHosts(asker, load, args, state) : undefined;
+            return hosts === undefined
+                ? { keptChanges }
+                : {
+                      keptChanges,
+                      hosts: rememberedHosts(memory, hosts),
+                      askHost: rememberingAsk(memory, (label, request) =>
+                          askHost(asker, label, request),
+                      ),
+                  };
+        },
+        async ended({ hosts, keptChanges }, results) {
+            const select = results.find(({ step }) => step === selectStep.id);
+            memory.keptChanges = untold(
+                await hostChanges(hosts, keptChanges),
+                select?.data as SelectData | undefined,
+            );
+        },
     };
 }
 
