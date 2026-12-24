@@ -18,8 +18,8 @@
 
 ## 4. Documentation
 
-- [ ] 4.1 Update `plugins/autonomous/README.md`: the attempt states table, "What it does to each attempt" (created attempts and retention), "Outcome and report" (outcome, reasons, the new action), the loop's list of detail lines, and the "No fallback" paragraph on session managers. Verify with `bun run lint:markdownlint` and `bunx oxfmt --check --no-error-on-unmatched-pattern plugins/autonomous/README.md`.
-- [ ] 4.2 Check that the entry "Retained attempt" in `plugins/autonomous/GLOSSARY.md` still agrees with the delta after the merge of `main`.
+- [x] 4.1 Update `plugins/autonomous/README.md`: the attempt states table, "What it does to each attempt" (created attempts and retention), "Outcome and report" (outcome, reasons, the new action), the loop's list of detail lines, and the "No fallback" paragraph on session managers. Verify with `bun run lint:markdownlint` and `bunx oxfmt --check --no-error-on-unmatched-pattern plugins/autonomous/README.md`.
+- [x] 4.2 Check that the entry "Retained attempt" in `plugins/autonomous/GLOSSARY.md` still agrees with the delta after the merge of `main`.
 
 ## 5. Integration
 
