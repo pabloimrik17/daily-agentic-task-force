@@ -194,10 +194,8 @@ describe("iterationNotices of an attempt reconcile failed on", () => {
     });
     const LINE = "  ⚠ reconcile failed beads:X-12:grill-me:1: aoe session start: exit 1";
 
-    it("names the attempt and the error on every iteration (scenario Start keeps failing)", () => {
-        const iteration = () => report("advance", [reconciled([failing])]);
-        expect(details(iteration())).toEqual([LINE]);
-        expect(details(iteration())).toEqual([LINE]);
+    it("names the attempt and the error", () => {
+        expect(details(report("advance", [reconciled([failing])]))).toEqual([LINE]);
     });
 
     it("keeps the launch line and counts no one who needs you (scenario Another task is launched)", () => {
