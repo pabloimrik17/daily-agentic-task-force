@@ -603,7 +603,9 @@ async function settle(
             ? reported(record, current, { ...parts, action: DRY_ACTIONS[decision] })
             : failed(current, startError, parts);
     }
-    const target = { record, current, id, sessions, observed, parts, outcome: proofs.outcome };
+    const notes = startError === null ? [] : [`start failed: ${startError}`];
+    const { outcome } = proofs;
+    const target = { record, current, id, sessions, observed, parts, outcome, notes };
     return decision === "finalise" ? finalise(r, target) : retain(r, target, proofs.failure);
 }
 
@@ -630,6 +632,7 @@ interface Target extends Seen {
     current: AttemptRecord; // with the observation written
     parts: Partial<ReconciledAttempt>;
     outcome: MarkerOutcome | null; // the marker's
+    notes: string[]; // for the detail only, never the record's reason
 }
 
 async function saveCapture(
@@ -671,7 +674,7 @@ function joined(notes: string[]): string | null {
 async function retain(r: Reconciler, target: Target, failure: string | null): Promise<Reconciled> {
     const { record, current, observed, parts } = target;
     const reason = `session ${observed.status}; ${failure ?? "stage not completed"}`;
-    const notes = await saveCapture(r, current, target);
+    const notes = [...target.notes, ...(await saveCapture(r, current, target))];
     const after = await save(r, current, { state: "retained", retained: { at: r.at, reason } });
     return reported(record, after, {
         ...parts,
@@ -686,6 +689,7 @@ async function retain(r: Reconciler, target: Target, failure: string | null): Pr
 async function finalise(r: Reconciler, target: Target): Promise<Reconciled> {
     const { record, observed, parts } = target;
     const notes = [
+        ...target.notes,
         ...(await saveCapture(r, target.current, target)),
         ...(await missingLogbook(r, record)),
     ];

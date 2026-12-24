@@ -1660,7 +1660,7 @@ describe("reconcile: a created attempt whose start fails", () => {
             before: "created",
             state: "retained",
             action: "retained",
-            detail: reason,
+            detail: expect.stringContaining(reason) as string,
         });
         expect(result.data.errors).toEqual([]);
         expect(calls).toEqual(START_AND_OBSERVE);
@@ -1675,6 +1675,23 @@ describe("reconcile: a created attempt whose start fails", () => {
             }),
         ]);
     });
+
+    it.each(["retained", "finalised"])(
+        "names the start's error in the detail when it is %s for a gone session",
+        async (action) => {
+            await given(created());
+            if (action === "finalised") {
+                await marker();
+            }
+            const calls: string[] = [];
+            const result = await startFails(gone, calls, linear(calls));
+            expect(result.data.attempts[0]).toMatchObject({
+                action,
+                detail: expect.stringContaining(START_ERROR) as string,
+            });
+            expect(result.data.errors).toEqual([]);
+        },
+    );
 
     it("stays created with both errors when its session is gone and the task cannot be read", async () => {
         await given(created());

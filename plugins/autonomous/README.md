@@ -5860,7 +5860,9 @@ it was not checked. `action` is one of `none`, `adopted`, `aborted`,
 command failed on. `detail` is free text: the retention reason, the cleanup
 error, the adopted session id, the error of a failed attempt, or `null`. When a
 second command fails after a failed start, it holds both errors, the start's
-first.
+first. When a run finalises or retains an attempt after a failed start, its
+`detail` on that run also holds `start failed: <error>`, which neither the
+record's retention reason nor `errors` carries.
 
 ## Slots and the `capacity` step
 
