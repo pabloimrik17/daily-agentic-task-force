@@ -5546,6 +5546,11 @@ In order, the step:
     another stage. In the last two cases, a host without exactly one repository for
     the task excludes it as **repository** instead.
 
+    When this step runs, its report tells each draft a host marked ready in that
+    iteration, with the pull request and the host: on the task's own line,
+    whatever the reason there, or as a task waiting for review bots when this
+    machine has no line for it.
+
     **Repository** comes after split, so a blocked or split task keeps that
     reason. Its reason is the one `launch` gives: the signals that matched
     nothing, or the repositories that matched (see
@@ -5794,7 +5799,10 @@ task and why each other one cannot. Each task set aside
 carries its `reason`, `lower-scope-tier` or `less-advanced-stage`, and the
 data carries no exception. Every excluded task carries
 `detail`, the reason text of its exclusion (`null` when it has none), and
-`stuck`, whether it is a stuck task; a task a live task loop follows has the reason
+`stuck`, whether it is a stuck task. A draft that another host marked ready is
+told by the `host` of a task waiting for review bots with that host's `wait`, and
+on any other task, candidates and those set aside included, by `markedReady`,
+`{ host, pullRequest }`. A task a live task loop follows has the reason
 `task-loop` and the detail `pid <pid>`. `taskLoopsUnreadable` lists the task loops
 that could not be read, and is absent when there are none. `unreadable` is the task whose prerequisites
 could not be read, `{ source, id, reason }`, when that made the step

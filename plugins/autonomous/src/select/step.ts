@@ -24,6 +24,7 @@ import { choose } from "./compare.ts";
 import { type Comparison, comparisonOf, dispatchingOf } from "./dispatching.ts";
 import { type HostChecks, hostChecks } from "./host-checks.ts";
 import { readMachineScope } from "./machine-scope.ts";
+import { type MarkedDraft, markedDrafts, tellMarked, withoutLine } from "./marked-drafts.ts";
 import {
     dropRemembered,
     judgePrerequisites,
@@ -71,28 +72,37 @@ function result(
 export const selectStep: Step<SelectData> = {
     id: SELECT,
     async run(ctx) {
-        if (!ctx.config.ok) {
-            return result("not-evaluable", [ctx.config.error], EMPTY);
-        }
-        const { config } = ctx.config;
-
-        // Design D5: the machine scope comes before any tracker, so a misconfigured
-        // machine fails fast and builds no reader.
-        const scope = await readMachineScope(ctx.io.chezmoi);
-        if (!scope.ok) {
-            return result("not-evaluable", [scope.error], EMPTY);
-        }
-        const read = await readTasks(ctx.io.work(config));
-        const known = { ...EMPTY, machineScope: scope.scope };
-        if (!read.ok) {
-            return result("not-evaluable", [read.error], known);
-        }
-        // Named as soon as the tasks are read, so a later failure still carries them.
-        const withNoLoop = { ...known, noLoop: noLoopOf(read.value.tasks) };
-        return selectAmong(ctx, config, scope.scope, read.value, withNoLoop);
+        const marked = await markedDrafts(ctx.hosts);
+        const found = await evaluate(ctx, marked);
+        return { ...found, data: tellMarked(found.data, marked) };
     },
     render: renderSelect,
 };
+
+async function evaluate(
+    ctx: RunContext,
+    marked: readonly MarkedDraft[],
+): Promise<StepResult<SelectData>> {
+    if (!ctx.config.ok) {
+        return result("not-evaluable", [ctx.config.error], EMPTY);
+    }
+    const { config } = ctx.config;
+
+    // Design D5: the machine scope comes before any tracker, so a misconfigured
+    // machine fails fast and builds no reader.
+    const scope = await readMachineScope(ctx.io.chezmoi);
+    if (!scope.ok) {
+        return result("not-evaluable", [scope.error], EMPTY);
+    }
+    const read = await readTasks(ctx.io.work(config));
+    const known = { ...EMPTY, machineScope: scope.scope };
+    if (!read.ok) {
+        return result("not-evaluable", [read.error], known);
+    }
+    // Named as soon as the tasks are read, so a later failure still carries them.
+    const withNoLoop = { ...known, noLoop: noLoopOf(read.value.tasks) };
+    return selectAmong(ctx, config, scope.scope, { ...read.value, marked }, withNoLoop);
+}
 
 // Only an iteration of the loop binds the slots, and only when `capacity` could tell; an iteration
 // of a task loop does not (design D6 of add-task-loop).
@@ -247,7 +257,7 @@ async function selectAmong(
     ctx: RunContext,
     config: AutonomousConfig,
     machineScope: Scope,
-    { tasks, detail }: Tasks,
+    { tasks, detail, marked }: Tasks & { marked: readonly MarkedDraft[] },
     given: SelectData,
 ): Promise<StepResult<SelectData>> {
     const loops = await liveTaskLoops(ctx.io.state);
@@ -279,7 +289,9 @@ async function selectAmong(
         const { unreadable } = kept;
         return result("not-evaluable", [unreadable.reason], { ...known, unreadable });
     }
-    const excluded = [...found.value.excluded, ...kept.value.excluded];
+    const judged = [...found.value.excluded, ...kept.value.excluded];
+    const lines = [...judged, ...kept.value.candidates.map(({ task }) => task)];
+    const excluded = [...judged, ...withoutLine(marked, lines)];
     const data = { ...known, excluded, readyToClose: found.value.readyToClose };
     const election = {
         machineScope,

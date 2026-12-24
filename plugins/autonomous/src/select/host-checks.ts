@@ -71,13 +71,17 @@ function openOn({ attempt, host, stage, state, task }: Pointer): ExclusionVerdic
     };
 }
 
-// The exclusions about the host's own disk name it.
+// The exclusions about the host's own disk, and a draft it marked ready, name it.
 function excludedThere(label: string, exclusion: HostExclusion): ExclusionVerdict {
     switch (exclusion.reason) {
         case "repository":
         case "repository-prerequisites":
         case "merged":
             return { ...exclusion, detail: `${label}: ${exclusion.detail}` };
+        case "waiting-for-review-bots":
+            return exclusion.wait.draft === "marked-ready"
+                ? { ...exclusion, host: label }
+                : exclusion;
         default:
             return exclusion;
     }

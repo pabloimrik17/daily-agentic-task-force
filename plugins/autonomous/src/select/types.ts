@@ -82,8 +82,17 @@ export interface Excluded {
     stuck: boolean; // only a person can remove the exclusion (isStuck)
     scope: Scope | null; // null only when the task fails classification
     wait?: ReviewBotsWait; // only under waiting-for-review-bots
+    host?: string; // only under waiting-for-review-bots: the other host that marked the draft ready
+    markedReady?: MarkedReady; // absent when `host` tells it
     until?: string; // only under asked-later: when the wait ends, ISO 8601
     retry?: true; // only under merged: finishing the task failed, so the next run tries again
+}
+
+// The other host that marked the task's draft ready in this iteration, told beside what this
+// machine says of the task.
+export interface MarkedReady {
+    host: string;
+    pullRequest: ReviewBotsWait["pullRequest"];
 }
 
 // Why a task in external-review waits (spec review-bots, "The wait is reported").
@@ -128,7 +137,14 @@ export interface Unreadable {
     reason: string;
 }
 
-type Summary = { source: Source; id: string; title: string; scope: Scope; stage: StageName };
+type Summary = {
+    source: Source;
+    id: string;
+    title: string;
+    scope: Scope;
+    stage: StageName;
+    markedReady?: MarkedReady;
+};
 
 export type SetAsideReason = "lower-scope-tier" | "less-advanced-stage";
 

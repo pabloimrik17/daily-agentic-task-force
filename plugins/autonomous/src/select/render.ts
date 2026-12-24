@@ -3,7 +3,15 @@ import { timeFormatter } from "../loop/time.ts";
 import type { StepResult } from "../runner.ts";
 import type { BotStatus } from "../review-bots/classify.ts";
 import { botStateText } from "../review-bots/render.ts";
-import type { Excluded, Exclusion, SelectData, SelectedUnit, SetAsideReason } from "./types.ts";
+import type {
+    Excluded,
+    Exclusion,
+    MarkedReady,
+    ReviewBotsWait,
+    SelectData,
+    SelectedUnit,
+    SetAsideReason,
+} from "./types.ts";
 
 // The exclusions in the order they are checked (design D3), as the report names them.
 const EXCLUSION_NAMES: Record<Exclusion, string> = {
@@ -87,7 +95,7 @@ function renderStuck(stuck: readonly Excluded[]): string[] {
     return [
         `  stuck: ${plural(stuck.length, "task")}`,
         ...stuck.flatMap((t) => [
-            `    ${t.source} → ${t.id} → ${t.title} (${t.scope ?? "no scope"}, ${EXCLUSION_NAMES[t.reason]})`,
+            `    ${t.source} → ${t.id} → ${t.title} (${t.scope ?? "no scope"}, ${EXCLUSION_NAMES[t.reason]})${markedLine(t)}`,
             ...(t.detail === null ? [] : [`      ${t.detail}`]),
         ]),
     ];
@@ -101,7 +109,9 @@ function renderExcluded(excluded: readonly Excluded[]): string[] {
         `  excluded: ${plural(excluded.length, "task")}`,
         ...byReason(excluded).flatMap((group) => [
             `    ${group.name}: ${group.tasks.length}`,
-            ...group.tasks.map((t) => `      ${t.source} → ${t.id} → ${t.title}${explanation(t)}`),
+            ...group.tasks.map(
+                (t) => `      ${t.source} → ${t.id} → ${t.title}${explanation(t)}${markedLine(t)}`,
+            ),
         ]),
     ];
 }
@@ -130,18 +140,28 @@ function explanation(task: Excluded): string {
 // The settled check's reasons name the bots still reviewing or waiting, with the minutes left, and
 // the checks still running; the bots that are done are added here (spec review-bots, "The wait is
 // reported").
-function waitLine({ wait }: Excluded): string {
+function waitLine({ wait, host }: Excluded): string {
     if (wait === undefined) {
         return "";
     }
     const parts = [
-        ...(wait.draft === "marked-ready" ? ["marked ready for review"] : []),
+        ...(wait.draft === "marked-ready" ? [MARKED_READY] : []),
         ...wait.reasons,
         ...wait.bots.flatMap(doneBot),
     ];
-    const { pullRequest } = wait;
-    const named = pullRequest === null ? "" : `pull request #${pullRequest.number}: `;
-    return ` → ${named}${parts.join("; ")}`;
+    const where = host === undefined ? "" : `${host}: `;
+    return ` → ${where}${pullRequestName(wait)}${parts.join("; ")}`;
+}
+
+const MARKED_READY = "marked ready for review";
+
+const pullRequestName = ({ pullRequest }: Pick<ReviewBotsWait, "pullRequest">) =>
+    pullRequest === null ? "" : `pull request #${pullRequest.number}: `;
+
+function markedLine({ markedReady }: { markedReady?: MarkedReady }): string {
+    return markedReady === undefined
+        ? ""
+        : ` → ${markedReady.host}: ${pullRequestName(markedReady)}${MARKED_READY}`;
 }
 
 function doneBot({ bot, state }: BotStatus): string[] {
@@ -156,7 +176,10 @@ function renderCandidates(heading: string, list: SelectData["candidates"]): stri
     }
     return [
         `  ${heading}: ${plural(list.length, "task")}`,
-        ...list.map((c) => `    ${c.source} → ${c.id} → ${c.title} (${c.scope}, ${c.stage})`),
+        ...list.map(
+            (c) =>
+                `    ${c.source} → ${c.id} → ${c.title} (${c.scope}, ${c.stage})${markedLine(c)}`,
+        ),
     ];
 }
 
@@ -173,7 +196,7 @@ function renderSetAside(list: SelectData["setAside"]): string[] {
         `  set aside: ${plural(list.length, "task")}`,
         ...list.map(
             (c) =>
-                `    ${c.source} → ${c.id} → ${c.title} (${c.scope}, ${c.stage}, ${SET_ASIDE_NAMES[c.reason]})`,
+                `    ${c.source} → ${c.id} → ${c.title} (${c.scope}, ${c.stage}, ${SET_ASIDE_NAMES[c.reason]})${markedLine(c)}`,
         ),
     ];
 }

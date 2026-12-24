@@ -40,7 +40,7 @@ import {
     type SelectWorkspace,
     workTask,
 } from "./test-fixtures.ts";
-import type { SelectionExec, WorkTask } from "./types.ts";
+import type { ReviewBotsWait, SelectionExec, WorkTask } from "./types.ts";
 
 let workspace: SelectWorkspace;
 
@@ -408,6 +408,96 @@ describe("Checks of a task on its host", () => {
             stuck: false,
         });
         expect(selectedId(result)).toBe("DOT-1");
+    });
+
+    const draftWait = (draft: ReviewBotsWait["draft"]) =>
+        excluded({
+            reason: "waiting-for-review-bots",
+            wait: {
+                pullRequest: { number: 12, url: "https://example.test/pull/12" },
+                draft,
+                bots: [],
+                running: [],
+                reasons: ["coderabbit is waiting, 10 minutes left"],
+            },
+        });
+    const inReview = linear("DOT-9", ["work", "AFK", "external-review"]);
+
+    it.each([
+        ["the loop does not list", [OTHER]],
+        ["the loop lists", [inReview]],
+    ])("tells the draft its host marked ready, of a task %s", async (_name, tasks) => {
+        await heldBy("studio");
+        const result = await select(tasks, { hosts: [holding(draftWait("marked-ready"))] });
+        expect(result.data.excluded).toMatchObject([{ id: "DOT-9", host: "studio" }]);
+        expect(selectStep.render(result)).toMatch(
+            /linear → DOT-9 → .* → studio: pull request #12: marked ready for review; coderabbit is waiting, 10 minutes left$/m,
+        );
+    });
+
+    it.each(["left-draft", null] as const)(
+        "leaves out an unlisted task whose host marked no draft ready: %s",
+        async (draft) => {
+            await heldBy("studio");
+            const result = await select([OTHER], { hosts: [holding(draftWait(draft))] });
+            expect(result.data.excluded).toEqual([]);
+        },
+    );
+
+    it("the task's host marked its draft ready and has no quota: told on the line that says it is out", async () => {
+        await heldBy("studio");
+        const tasks = [draftWait("marked-ready")];
+        const result = await select([inReview], { hosts: [studio({ quota: NO_QUOTA, tasks })] });
+        expect(result.data.excluded).toMatchObject([{ id: "DOT-9", reason: "host-out" }]);
+        expect(selectStep.render(result)).toMatch(
+            /→ studio is out: no quota: weekly window exhausted → studio: pull request #12: marked ready for review$/m,
+        );
+    });
+
+    it("a host marked the draft of a task launched by hand there: told on the line of this machine's own check", async () => {
+        const here = linear("DOT-9", ["personal", "AFK", "external-review"]);
+        const result = await select([here], { hosts: [holding(draftWait("marked-ready"))] });
+        expect(result.data.excluded).toMatchObject([
+            { id: "DOT-9", reason: "waiting-for-review-bots" },
+        ]);
+        expect(selectStep.render(result)).toMatch(
+            /→ there is no workspace to check: the task has no attempt → studio: pull request #12: marked ready for review$/m,
+        );
+    });
+
+    it("a host marked the draft of a task that is stuck here: told on its line", async () => {
+        const lost = { ...inReview, project: "lost" };
+        const result = await select([lost], { hosts: [holding(draftWait("marked-ready"))] });
+        expect(result.data.excluded).toMatchObject([{ reason: "repository", stuck: true }]);
+        expect(selectStep.render(result)).toMatch(
+            /\(work, repository\) → studio: pull request #12: marked ready for review$/m,
+        );
+    });
+
+    it("a host marked the draft of a task that is a candidate here: told on its line, with no exclusion", async () => {
+        const result = await select([personalDot9], {
+            hosts: [holding(draftWait("marked-ready"))],
+        });
+        expect(selectedId(result)).toBe("DOT-9");
+        expect(result.data.excluded).toEqual([]);
+        expect(selectStep.render(result)).toMatch(
+            /\(personal, implement\) → studio: pull request #12: marked ready for review$/m,
+        );
+    });
+
+    it("a host no longer listed marked a draft: told and counted", async () => {
+        const says = answered({ launches: [], tasks: [draftWait("marked-ready")] });
+        const result = await select([], { hosts: [iterationHost("studio", [], says, null)] });
+        expect(result.data.excluded).toMatchObject([{ id: "DOT-9", host: "studio" }]);
+        expect(result.reasons).toEqual(["1 waiting for review bots"]);
+    });
+
+    it("the step is not evaluable: the draft a host marked ready is told", async () => {
+        mkdirSync(join(workspace.state, "dispatched"));
+        writeFileSync(join(workspace.state, "dispatched", "launch-1.json"), "{");
+        const result = await select([inReview], { hosts: [holding(draftWait("marked-ready"))] });
+        expect(result.outcome).toBe("not-evaluable");
+        expect(result.data.excluded).toMatchObject([{ id: "DOT-9", host: "studio" }]);
     });
 
     it("tells a closed task its host could not finish, and leaves out one it does not tell", async () => {
