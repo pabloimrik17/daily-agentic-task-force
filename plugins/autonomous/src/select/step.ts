@@ -117,12 +117,12 @@ function inSource<T>(source: WorkReader["source"], read: TrackerResult<T>): Trac
     return read.ok ? read : { ok: false, error: `${source}: ${read.error}` };
 }
 
-// Lists every reader in order and returns the tasks with a `detail` that goes to
-// the reader of the task's own source.
+// Lists every reader in order and returns the tasks with a `details` that splits its
+// tasks by source.
 async function readTasks(readers: WorkReader[]): Promise<
     TrackerResult<{
         tasks: WorkTask[];
-        detail: (task: WorkTask) => Promise<TrackerResult<WorkTask>>;
+        details: WorkReader["details"];
     }>
 > {
     const tasks: WorkTask[] = [];
@@ -133,10 +133,28 @@ async function readTasks(readers: WorkReader[]): Promise<
         }
         tasks.push(...listed.value);
     }
-    const bySource = new Map(readers.map((reader) => [reader.source, reader]));
-    const detail = async (task: WorkTask) =>
-        inSource(task.source, await bySource.get(task.source)!.detail(task));
-    return { ok: true, value: { tasks, detail } };
+    return { ok: true, value: { tasks, details: (given) => detailsBySource(readers, given) } };
+}
+
+// One call per source with a task to detail, in the readers' order, and none for the others; the
+// first failure ends the read. The detailed tasks come back in the order given.
+async function detailsBySource(
+    readers: readonly WorkReader[],
+    tasks: readonly WorkTask[],
+): Promise<TrackerResult<WorkTask[]>> {
+    const detailed = new Map<WorkTask, WorkTask>();
+    for (const reader of readers) {
+        const own = tasks.filter((task) => task.source === reader.source);
+        if (own.length === 0) {
+            continue;
+        }
+        const read = inSource(reader.source, await reader.details(own));
+        if (!read.ok) {
+            return read;
+        }
+        own.forEach((task, index) => detailed.set(task, read.value[index]!));
+    }
+    return { ok: true, value: tasks.map((task) => detailed.get(task)!) };
 }
 
 function noLoopOf(tasks: readonly WorkTask[]): NonNullable<SelectData["noLoop"]> {
@@ -229,7 +247,7 @@ async function selectAmong(
     ctx: RunContext,
     config: AutonomousConfig,
     machineScope: Scope,
-    { tasks, detail }: Tasks,
+    { tasks, details }: Tasks,
     given: SelectData,
 ): Promise<StepResult<SelectData>> {
     const loops = await liveTaskLoops(ctx.io.state);
@@ -240,7 +258,7 @@ async function selectAmong(
     }
     const found = await selectCandidates(tasks, {
         config,
-        detail,
+        details,
         followed: loops.live,
         machineScope,
         ...slots(ctx),

@@ -316,17 +316,17 @@ unattended way is [the loop](#the-loop), which needs no `--no-handoff`.
 
 For `/autonomous:run [--force] [--json] [--apply] [--no-handoff]`:
 
-| Code | Outcome                                                                                                                                                                                                                                                                                                                                                |
-| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 0    | `advance` — every step advanced                                                                                                                                                                                                                                                                                                                        |
-| 2    | `wait` — a step says to wait (for example, a window exhausted, or no task is selectable)                                                                                                                                                                                                                                                               |
-| 3    | `not-evaluable` — no decision possible: no usable [active account](#the-active-account) (no login, a login with no email address, `claude auth status` unreadable, or no OpenUsage account or more than one with that email address), data missing, incomplete, invalid, outdated, stale or failed, or another run holds the [run lock](#the-run-lock) |
-| 1    | Invalid arguments or a failure of the runner itself                                                                                                                                                                                                                                                                                                    |
+| Code | Outcome                                                                                                                                                                                                                                                                                                                                                                            |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | `advance` — every step advanced                                                                                                                                                                                                                                                                                                                                                    |
+| 2    | `wait` — a step says to wait (for example, a window exhausted, or no task is selectable)                                                                                                                                                                                                                                                                                           |
+| 3    | `not-evaluable` — no decision possible: no usable [active account](#the-active-account) (no login, a login with no email address, `claude auth status` unreadable, or no OpenUsage account or more than one with that email address), data missing, incomplete, invalid, outdated, stale or failed, or another run still holds the [run lock](#the-run-lock) after the wait for it |
+| 1    | Invalid arguments or a failure of the runner itself                                                                                                                                                                                                                                                                                                                                |
 
 The outcome is that of the first step that did not advance. A `label-triage`
 that runs after a `select` or `launch` that did not advance does not change it.
 
-The same codes apply with `--task`. A run that finds the lock held runs no
+The same codes apply with `--task`. A run whose wait for the lock ran out runs no
 step: it prints a report with no steps, outcome `not-evaluable` and, after the
 header, the line `lock: <error>` (in JSON, the report's `lock` field,
 `{ "error": "<error>" }`), and exits 3.
@@ -437,11 +437,11 @@ For `/autonomous:run --apply --close <attempt-id> --as done|cancelled --reason <
 
 For `/autonomous:run --apply --discard <attempt-id|source:id> [--release-workspace] [--json]`:
 
-| Code | Outcome                                                                                                                                                   |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | `advance` — the attempt was discarded                                                                                                                     |
-| 3    | `not-evaluable` — it could not be: the attempt was not found or is ambiguous, a removal failed, the configuration could not be loaded or the lock is held |
-| 1    | Invalid arguments or a failure of the runner itself                                                                                                       |
+| Code | Outcome                                                                                                                                                                         |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | `advance` — the attempt was discarded                                                                                                                                           |
+| 3    | `not-evaluable` — it could not be: the attempt was not found or is ambiguous, a removal failed, the configuration could not be loaded or the lock was still held after the wait |
+| 1    | Invalid arguments or a failure of the runner itself                                                                                                                             |
 
 ## The handoff
 
@@ -565,8 +565,8 @@ copy it runs from, a read of its files that runs no `claude` command. No flag
 sets it, and when the configuration does not load, the shipped default applies.
 
 A check that installs holds the [run lock](#the-run-lock), so a manual run and a
-check never install at once. A check that finds the lock held is skipped; the
-loop tries again after its next iteration.
+check never install at once. The loop's check that finds the lock held does not
+wait: it is skipped, and the loop tries again after its next iteration.
 
 ### The `--update-check` mode
 
@@ -672,8 +672,9 @@ of every iteration starts (see [Start and step lines](#start-and-step-lines)). I
 a runner error, and 3 when another loop is alive or the copy it runs from
 declares a pending update hold; the message on standard error names that loop
 or the hold. Only one loop runs per state directory; [task loops](#the-task-loop) run beside it. A manual
-`/autonomous:run` may run between two iterations, and an iteration that starts
-while a manual run holds the run lock is `not-evaluable`.
+`/autonomous:run` may run between two iterations. An iteration that starts
+while a manual run holds the run lock [waits for it](#the-run-lock), and is
+`not-evaluable` only when it is still held after 5 minutes.
 
 **The loop outlives the session.** A loop started from an agent session is a
 background task of that session, and it keeps running after the session is
@@ -724,6 +725,8 @@ rounds and without the update check, and the dry iteration does not run `--triag
 Without `--apply`, `--loop` runs exactly one iteration that writes nothing,
 prints its report as a run does, and exits with the code of its outcome (see
 [Exit codes](#exit-codes)). It takes no loop lock and writes no log or notice.
+It waits for the [run lock](#the-run-lock) like a run started by hand, with its
+deadline after a wait.
 
 ```bash
 bun plugins/autonomous/src/run.ts --loop
@@ -732,8 +735,8 @@ bun plugins/autonomous/src/run.ts --loop
 ### What keeps it going
 
 An iteration ending in `advance`, `wait` or `not-evaluable` does not stop the
-loop: an exhausted quota, an unreachable tracker, full slots or a run lock held
-by a manual run all end in the next iteration after the interval. The loop
+loop: an exhausted quota, an unreachable tracker, full slots or a run lock still
+held after the wait all end in the next iteration after the interval. The loop
 stops only on a runner error or when its process is asked to stop.
 
 An iteration never waits for an answer. When `label-triage` leaves a scope or
@@ -1008,9 +1011,11 @@ unreadable`.
 ### Notices
 
 Every iteration records one summary line, whatever its outcome, and the
-detail lines of what it did, indented by two spaces. Besides these, the loop
-records a start line when it starts, and a step line for each step of its first
-iteration (see [Start and step lines](#start-and-step-lines)). The summary line
+detail lines of what it did, indented by two spaces. Only an iteration whose
+wait for the run lock a stop ended records none. Besides these, the loop
+records a start line when it starts, a step line for each step of its first
+iteration (see [Start and step lines](#start-and-step-lines)) and a
+[waiting line](#the-waiting-line). The summary line
 is:
 
 ```text
@@ -1025,7 +1030,7 @@ is due. What happened is one of:
 - nothing launched: `nothing to launch: <step>: <first reason>`, naming the
   first step that waited;
 - not evaluable: `not evaluable: <step>: <first reason>`, or
-  `not evaluable: <reason>` when the run lock is held by another process.
+  `not evaluable: <reason>` when the run lock was still held after the wait.
 
 `label-triage` runs after `select` and `launch`, so it does not replace what
 happened before it: after a launch the line still says `launched`, and after a
@@ -1098,7 +1103,7 @@ that ends by itself records `<time> ■ loop stopped: <source>:<id> <why>`.
 | `⏭`    | The tasks that carry `no-loop`                                                 |
 | `⌂`    | The host inventory, and a host that is in it                                   |
 | `▷`    | The loop started                                                               |
-| `⋯`    | A step of the first iteration started                                          |
+| `⋯`    | A step of the first iteration started, or a wait for the run lock              |
 
 Every time is the hour and minute in the user's locale and time zone, in the
 locale's short format. The locale is the first of `LC_ALL`, `LC_TIME` and
@@ -1156,14 +1161,32 @@ records that hold a task, only the task's own in a task loop, and no count when
 the records cannot be read. `launch` adds `<emoji> <stage> <source>:<id>` of the
 selected task. A task loop's `launch` names the task alone, because the stage is
 known only once the step reads the task. Later iterations record no step lines
-in the notices, and neither does an iteration that finds the run lock held. A
-restart starts a new process, so its first iteration records them again. The
-dry iteration (no `--apply`) and a manual run print none.
+in the notices, and neither does an iteration that gets no run lock, since it
+runs no step. A restart starts a new process, so its first iteration records
+them again. The dry iteration (no `--apply`) and a manual run print none.
 
 The loop's standard output carries every notice, and a step line for each step
 of every iteration. The same lines are in `loop.log`, where each step also has an
 end line (see [Files](#files)). The relay reads the notices, never the standard
 output.
+
+### The waiting line
+
+When an iteration of the loop or of a task loop has waited one minute for the
+[run lock](#the-run-lock), it records one line, in its own write:
+
+```text
+16:07 ⋯ busy: run lock held by the loop since 16:05 · waiting until 16:11
+```
+
+It names the holder at that moment, when that holder took the lock and when the
+wait runs out. A lock that names no holder is `another run (pid 1234)`, and one
+with no readable owner is `another run`, with no `since`. An iteration records
+at most one waiting line, also when the holder changes, and a shorter wait
+records none. The line goes to the notices and the standard output, and to
+`loop.log` in UTC or, with `--json`, as one object with `"event": "lock-wait"`,
+`holder`, `since` and `until`. A run started by hand and a discard wait in
+silence.
 
 ### Files
 
@@ -1173,7 +1196,7 @@ else `~/.local/state/autonomous`):
 | File             | Content                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `loop.lock`      | The loop's pid and start time, held from start to end                                                                                                                                                                                                                                                                                                                                                              |
-| `loop.log`       | The start line; a start line and an end line for every step of every iteration, the end line with its outcome and duration, times in UTC; and the report of every iteration with its start time, as text or, with `--json`, JSON; the only full report                                                                                                                                                             |
+| `loop.log`       | The start line; a start line and an end line for every step of every iteration, the end line with its outcome and duration, times in UTC; a waiting line; and the report of every iteration with its start time, as text or, with `--json`, JSON; the only full report                                                                                                                                             |
 | `loop.log.1`     | The log of the previous loop; a new loop renames the log to it, so the log is bounded to two loops                                                                                                                                                                                                                                                                                                                 |
 | `loop.notices`   | The notices of the current loop, one per line; emptied when a loop starts                                                                                                                                                                                                                                                                                                                                          |
 | `loop.args.json` | The arguments the live loop was started with and the plugin directory it runs from, as `{"args": [...], "root": "<directory>"}`: the flags after `--loop`, among `--apply`, `--force`, `--json`, `--grills`, `--parallel`, `--interval` and `--session-manager`. Written when the loop takes its lock, replacing an earlier loop's; read only by `--restart-loop`. A task loop also records `--task <source>:<id>` |
@@ -1206,6 +1229,10 @@ left in place; the next loop reclaims it. A lock with no readable owner is a
 loop still writing its lock, or a damaged file. For a loop that is starting, run
 the command again; a damaged lock is reclaimed by the next loop.
 
+A stop during an iteration's [wait for the run lock](#the-run-lock) ends the
+wait at once: the iteration runs no step and records no summary line, and the
+loop records its stop line and exits with 0. This holds for a task loop too.
+
 Stopping changes no session and no attempt. Launched sessions stay open, and
 open attempts that occupy slots keep them until the next `/autonomous:run` or loop.
 
@@ -1215,10 +1242,9 @@ does, and `<time> ■ loop stopped: received SIGTERM` in its notices confirms it
 signal kills the process and can cut a launch.
 
 Underneath, the command sends SIGTERM to the pid in `loop.lock`; SIGINT does the
-same. A stop sent to that pid
-during an iteration is honoured when the iteration ends, so a launch is never
-cut. A second identical signal kills the process, and the next loop reclaims
-the stale lock.
+same. A stop sent to that pid during an iteration that holds the run lock is
+honoured when the iteration ends, so a launch is never cut. A second identical
+signal kills the process, and the next loop reclaims the stale lock.
 
 Ctrl+C on a loop in the foreground of a shell is different: the shell sends
 SIGINT to the commands of the launch too, so a launch in progress can be cut.
@@ -1361,10 +1387,11 @@ session, for the task's next stage. Two things differ from that run:
 
 The slot limits never refuse its launch, and each of its attempts is a named
 launch, so it occupies no slot (see
-[Slots and the `capacity` step](#slots-and-the-capacity-step)). The interval, the log, the summary, detail and stop
-lines, the symbols and times, the update check before the start and between
-iterations, the restart and held lines, and the stop before its files are
-removed are those of the loop (see [Notices](#notices) and
+[Slots and the `capacity` step](#slots-and-the-capacity-step)). The interval,
+the log, the summary, detail, stop and [waiting](#the-waiting-line) lines, the
+symbols and times, the update check before the start and between iterations, the
+restart and held lines, and the stop before its files are removed are those of
+the loop (see [Notices](#notices) and
 [Updating and restarting](#updating-and-restarting)). A restart line goes into
 the task loop's own notices.
 
@@ -1411,9 +1438,9 @@ the wait reason names each one, so the summary line of every iteration does:
 `linear:DOT-120 is excluded: blocked by DOT-119, DOT-118`. The task loop goes on
 by itself once the blocker closes, and `/autonomous:loop-stop --task` ends it.
 A task that is no longer open also keeps it waiting while an attempt of it is open: the merge closes the task before its `ready-to-merge` session ends, and the iteration that finalises the attempt records `→ closed` and ends the task loop. A task a person closes by hand while a session waits for them keeps the task loop waiting until that session ends or `/autonomous:loop-stop --task` stops it.
-When an iteration is `not-evaluable` because another process holds the run lock,
-the next one starts one minute after it ended instead of the interval, and the
-summary line's next time says so.
+When an iteration is `not-evaluable` because another process still holds the run
+lock after the wait, the next one starts one minute after it ended instead of the
+interval, and the summary line's next time says so.
 
 **Beside the loop.** A task loop holds a lock of its own, named after its task,
 from its start to its end. It starts whether or not the loop or the task loops of
@@ -1425,9 +1452,10 @@ is reclaimed. The loop leaves a followed task alone: `select` excludes it as
 the loop with nothing to clean up.
 
 The loop and the task loops take turns with the [run lock](#the-run-lock). A pass
-of the loop can hold it for minutes while it judges tasks, so a task loop tries
-again after a minute. An iteration of the loop that meets a task loop's pass is
-`not-evaluable` and waits its whole interval.
+of the loop can hold it for minutes while it judges tasks, so a task loop whose
+wait ran out tries again after a minute. An iteration of the loop waits for a
+task loop's pass too; when its wait runs out it is `not-evaluable` and waits its
+whole interval.
 
 **Which runner reconciles which attempts.** Each attempt is brought up to date by
 one runner:
@@ -4868,8 +4896,8 @@ on git instead of the review.
 
 Last in the run, after `launch`, so the run's own launch does not wait for it.
 The run still holds the [run lock](#the-run-lock) during the triage, so another
-run, or an iteration of a loop or task loop, that starts meanwhile is
-`not-evaluable` and runs no step. The step also runs when `select` or `launch`
+run, or an iteration of a loop or task loop, that starts meanwhile waits for it.
+The step also runs when `select` or `launch`
 does not advance; `launch` is skipped when `select` does not. It does not run
 when `reconcile`, `capacity` or `quota-gate` does not advance, or with `--task`.
 
@@ -5254,10 +5282,20 @@ In order, the step:
    command. A Linear read is incomplete when the blocker relations of an open
    task (from `linear issue query --all-teams`) reach 100, the most
    `linear-cli` v4.0.0 returns; it counts as a failed read and the reason names
-   that command. The children (from `linear issue view <id>`) have no limit:
+   that command. The children (from `linear issue view`) have no limit:
    that command returns every child. The relations
    of a completed or canceled issue are not checked: such an issue reaches
    selection only for the merged-by-hand rule, which reads none.
+
+    Then it reads the details, in bulk, of the tasks that no check on the
+    listing alone excludes. For Beads, one `bd list --all --json --limit 0` of
+    every Beads task gives their children, open and closed. For Linear,
+    `linear issue view` takes up to 40 issues per call. GitHub takes one call per
+    task. A source with no task to detail gets no call. A failed call, or an
+    answer that lacks a task asked for, makes the step `not-evaluable`, naming
+    the source and the command: it is not retried, and no task merged by hand is
+    finished in that run.
+
 3. Excludes tasks, each reported once, under the first reason that applies:
 
     | Order | Exclusion                | When                                                                                                                                                                                                                                                    |
@@ -5494,10 +5532,10 @@ issues the task blocks, in any repository. A list is cut short when its
 blocker the token cannot see counts without a node. A cut-short list fails the
 read: the step is `not-evaluable` and the error names the task.
 
-For Beads, the children of a task in `proposal` are counted with one more
-read-only command, `bd -C <dir> list --json --limit 0 --all --parent <id>`,
-because the open-task listing excludes closed tasks. For Linear, every child the
-view returns counts. For GitHub, the step reads each task's sub-issues as its children, with
+For Beads, the children of a task in `proposal` are counted in the listing of
+every task, because the open-task listing excludes closed tasks. For Linear,
+every child the view returns counts. For GitHub, the step reads each task's
+sub-issues as its children, with
 `gh issue view <number> --repo <owner/name> --json subIssues`. A sub-issue is
 open unless its state is `CLOSED`, and each open one is a child with the id
 `<owner/name>#<number>`; a GitHub issue with an open sub-issue is excluded as
@@ -6249,18 +6287,46 @@ bun plugins/autonomous/src/run.ts --apply --task <source>:<id> --stage test
 ### The run lock
 
 A run holds `<state>/run.lock` for its whole duration. The file holds the
-process id and the start time. It is held even without `--apply`, because
-`reconcile` reads records that `--apply` runs rewrite, and discard mode holds it
-too. `--bootstrap-labels`, answer mode, transition mode and persist mode do not
-take it.
+process id, the start time and, as `holder`, who holds it: `the loop`,
+`the task loop of <source>:<id>`, `a run started by hand`, `a discard` or
+`an update check`. A lock with no `holder` is as valid as one with it. It is
+held even without `--apply`, because `reconcile` reads records that `--apply`
+runs rewrite, and discard mode holds it too. `--bootstrap-labels`, answer mode,
+transition mode and persist mode do not take it.
 
-A run that finds the lock held by a live process runs no step: it is
-`not-evaluable`, exits 3, and names the other run, as in
+A run that finds the lock held by a live process waits for it, looking every
+250 ms for up to 5 minutes, and goes on as soon as it gets it. This holds for an
+iteration of the loop or of a [task loop](#the-task-loop), for a run started by
+hand, with or without `--apply`, and for a discard. A lock left by a process
+that no longer exists is reclaimed, also during the wait. When the lock is still
+held after the wait, the run runs no step: it is `not-evaluable`, exits 3, and
+names the other run, as in
 `another run holds <state>/run.lock (pid 1234, started 2026-10-17T10:00:00.000Z)`.
-Nothing is written. A lock left by a process that no longer exists is
-reclaimed, and the run goes on. A run does not wait and does not retry. A
-[task loop](#the-task-loop) that finds the lock held starts its next iteration
-one minute later instead of after its interval.
+Nothing is written. A lock file that cannot be read or written is reported at
+once, without a wait. The [update check mode](#the---update-check-mode) waits up
+to 8 minutes. The loop's update check and the restart's checks do not wait.
+
+The steps of a run take the time at which it got the lock as the present, for
+the attempts they record and for every age or deadline they judge. The report's
+start time stays the time at which the run was started.
+
+A run started by hand that had to wait, a dry one or a dry iteration of the loop
+included, has a deadline 9 minutes after its start, inside the Bash tool's
+10-minute limit:
+
+- Each model call of its selection and triage gets at most the time left, and
+  none starts after the deadline. A judgement that gets no time leaves its tasks
+  not judged, and a comparison makes `select` `not-evaluable`.
+- Its update check gets the time left too, and with less than 30 s left it does
+  not install.
+- With less than 2 minutes left, `launch` starts nothing: no workspace, no
+  attempt and no `taken`. The step is `wait`, the run exits with 2 and the reason
+  is, for example,
+  `too little time left to launch: the run waited 4 min 50 s for the run lock; run it again`.
+  A dry run reports what it would launch.
+
+A launch sequence that has started is never cut by the deadline. A run that got
+the lock at once and an iteration of a running loop have no such deadline.
 
 ### The `taken` label
 
@@ -9821,8 +9887,9 @@ reasons:
   attempt linear:DOT-109:test:1 discarded
 ```
 
-When another run holds the [run lock](#the-run-lock), nothing changes: the
-report is `not-evaluable` with the lock's error as its only reason.
+When another run holds the [run lock](#the-run-lock), the discard waits for it,
+up to 5 minutes. When it is still held then, nothing changes: the report is
+`not-evaluable` with the lock's error as its only reason.
 
 The exit code is 0 for `advance` and 3 otherwise.
 

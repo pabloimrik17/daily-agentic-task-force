@@ -14,7 +14,7 @@ import topLevelView from "./fixtures/github-issue-toplevel.json";
 import listing from "./fixtures/github-list.json";
 import subIssues from "./fixtures/github-subissues.json";
 import { githubWorkReader } from "./github.ts";
-import type { WorkTask } from "../types.ts";
+import type { WorkReader, WorkTask } from "../types.ts";
 
 const CONFIG = { enabled: true, repos: ["demo/one", "demo/two"] };
 
@@ -36,6 +36,11 @@ const PARENT: WorkTask = {
     blocks: [],
     bug: false,
 };
+
+async function readOne(work: WorkReader, task: WorkTask) {
+    const read = await work.details([task]);
+    return read.ok ? { ...read, value: read.value[0]! } : read;
+}
 
 function reading(stdout: unknown) {
     const exec = vi.fn<Exec>().mockResolvedValue({ ok: true, stdout: JSON.stringify(stdout) });
@@ -230,7 +235,7 @@ it("reads the repository from each task id and no project", async () => {
 
 it("asks gh for the sub-issues of the task in its own repository", async () => {
     const { exec, work } = reading(subIssues);
-    await work.detail(PARENT);
+    await readOne(work, PARENT);
     expect(exec).toHaveBeenCalledExactlyOnceWith([
         "issue",
         "view",
@@ -244,7 +249,7 @@ it("asks gh for the sub-issues of the task in its own repository", async () => {
 
 it("keeps the open sub-issues as children, and the closed one out, leaving the task as listed", async () => {
     const { work } = reading(subIssues);
-    expect(await work.detail(PARENT)).toEqual({
+    expect(await readOne(work, PARENT)).toEqual({
         ok: true,
         value: {
             ...PARENT,
@@ -258,7 +263,7 @@ it("keeps the open sub-issues as children, and the closed one out, leaving the t
 
 it("reads the url and the parent of a sub-issue from gh", async () => {
     const { work } = reading(subIssueView);
-    expect(await work.detail({ ...PARENT, id: "ghrecon-ec0359/sv-issues#10" })).toMatchObject({
+    expect(await readOne(work, { ...PARENT, id: "ghrecon-ec0359/sv-issues#10" })).toMatchObject({
         ok: true,
         value: {
             url: "https://github.com/ghrecon-ec0359/sv-issues/issues/10",
@@ -272,7 +277,7 @@ it("reads the url and the parent of a sub-issue from gh", async () => {
 
 it("sets a null parent for an issue that is not a sub-issue", async () => {
     const { work } = reading(topLevelView);
-    expect(await work.detail(PARENT)).toMatchObject({
+    expect(await readOne(work, PARENT)).toMatchObject({
         ok: true,
         value: { url: "https://github.com/ghrecon-ec0359/sv-issues/issues/9", parent: null },
     });
@@ -280,7 +285,7 @@ it("sets a null parent for an issue that is not a sub-issue", async () => {
 
 it("GitHub issue of type Bug: detail reads it as a bug task", async () => {
     const { work } = reading(bugView);
-    expect(await work.detail(PARENT)).toMatchObject({ ok: true, value: { bug: true } });
+    expect(await readOne(work, PARENT)).toMatchObject({ ok: true, value: { bug: true } });
 });
 
 it("GitHub issue labelled bug without a type: neither the listing nor detail reads a bug task", async () => {
@@ -288,7 +293,7 @@ it("GitHub issue labelled bug without a type: neither the listing nor detail rea
     const listed = await reading(labelled).work.list();
     expect(listed.ok && listed.value.map(({ bug }) => bug)).toEqual([false, false]);
     const { work } = reading({ ...topLevelView, issueType: null });
-    expect(await work.detail({ ...PARENT, labels: ["personal", "bug"] })).toMatchObject({
+    expect(await readOne(work, { ...PARENT, labels: ["personal", "bug"] })).toMatchObject({
         ok: true,
         value: { bug: false },
     });
@@ -296,12 +301,12 @@ it("GitHub issue labelled bug without a type: neither the listing nor detail rea
 
 it("reads another issue type as no bug task", async () => {
     const { work } = reading({ ...bugView, issueType: { ...bugView.issueType, name: "Task" } });
-    expect(await work.detail(PARENT)).toMatchObject({ ok: true, value: { bug: false } });
+    expect(await readOne(work, PARENT)).toMatchObject({ ok: true, value: { bug: false } });
 });
 
 it("fails naming the path when the issue type has no name", async () => {
     const { work } = reading({ ...topLevelView, issueType: {} });
-    expect(await work.detail(PARENT)).toEqual({
+    expect(await readOne(work, PARENT)).toEqual({
         ok: false,
         error:
             "gh issue view 9 --repo ghrecon-ec0359/sv-issues --json subIssues,url,parent,issueType: " +
@@ -319,7 +324,7 @@ it("names a parent in another repository by that repository", async () => {
         },
     };
     const { work } = reading(elsewhere);
-    expect(await work.detail(PARENT)).toMatchObject({
+    expect(await readOne(work, PARENT)).toMatchObject({
         ok: true,
         value: { parent: { id: "other/repo#3", url: "https://github.com/other/repo/issues/3" } },
     });
@@ -327,7 +332,7 @@ it("names a parent in another repository by that repository", async () => {
 
 it("builds the url from the repository and the number when gh gives none", async () => {
     const { work } = reading(withNodes([]));
-    expect(await work.detail(PARENT)).toMatchObject({
+    expect(await readOne(work, PARENT)).toMatchObject({
         ok: true,
         value: {
             url: "https://github.com/ghrecon-ec0359/sv-issues/issues/9",
@@ -338,7 +343,7 @@ it("builds the url from the repository and the number when gh gives none", async
 
 it("fails naming the path when the parent has no url", async () => {
     const { work } = reading({ ...withNodes([]), parent: { number: 9 } });
-    expect(await work.detail(PARENT)).toEqual({
+    expect(await readOne(work, PARENT)).toEqual({
         ok: false,
         error:
             "gh issue view 9 --repo ghrecon-ec0359/sv-issues --json subIssues,url,parent,issueType: " +
@@ -350,7 +355,7 @@ it("gives a sub-issue of another repository the id of that repository", async ()
     const [first, ...rest] = subIssues.subIssues.nodes;
     const elsewhere = { ...first!, url: "https://github.com/other/repo/issues/10" };
     const { work } = reading(withNodes([elsewhere, ...rest]));
-    expect(await work.detail(PARENT)).toMatchObject({
+    expect(await readOne(work, PARENT)).toMatchObject({
         ok: true,
         value: { children: ["other/repo#10", "ghrecon-ec0359/sv-issues#11"] },
     });
@@ -359,7 +364,7 @@ it("gives a sub-issue of another repository the id of that repository", async ()
 it("gives a sub-issue without a url the repository of the task", async () => {
     const nodes = subIssues.subIssues.nodes.map(({ url: _url, ...node }) => node);
     const { work } = reading(withNodes(nodes));
-    expect(await work.detail(PARENT)).toMatchObject({
+    expect(await readOne(work, PARENT)).toMatchObject({
         ok: true,
         value: { children: ["ghrecon-ec0359/sv-issues#10", "ghrecon-ec0359/sv-issues#11"] },
     });
@@ -368,7 +373,7 @@ it("gives a sub-issue without a url the repository of the task", async () => {
 it("counts every sub-issue but has no open child when all of them are closed", async () => {
     const closed = subIssues.subIssues.nodes.map((node) => ({ ...node, state: "CLOSED" }));
     const { work } = reading(withNodes(closed));
-    expect(await work.detail(PARENT)).toMatchObject({
+    expect(await readOne(work, PARENT)).toMatchObject({
         ok: true,
         value: { children: [], childCount: 3 },
     });
@@ -376,7 +381,7 @@ it("counts every sub-issue but has no open child when all of them are closed", a
 
 it("has no children, open or in all, when the issue has no sub-issues", async () => {
     const { work } = reading(withNodes([]));
-    expect(await work.detail(PARENT)).toMatchObject({
+    expect(await readOne(work, PARENT)).toMatchObject({
         ok: true,
         value: { children: [], childCount: 0 },
     });
@@ -385,7 +390,7 @@ it("has no children, open or in all, when the issue has no sub-issues", async ()
 it("fails naming the command when gh fails", async () => {
     const exec = vi.fn<Exec>().mockResolvedValue({ ok: false, error: "gh failed: HTTP 502" });
     const work = githubWorkReader(exec, CONFIG);
-    expect(await work.detail(PARENT)).toEqual({
+    expect(await readOne(work, PARENT)).toEqual({
         ok: false,
         error: "gh issue view 9 --repo ghrecon-ec0359/sv-issues --json subIssues,url,parent,issueType: gh failed: HTTP 502",
     });
@@ -393,7 +398,7 @@ it("fails naming the command when gh fails", async () => {
 
 it("fails naming the command and the field when the sub-issues are missing from the output", async () => {
     const { work } = reading({});
-    expect(await work.detail(PARENT)).toEqual({
+    expect(await readOne(work, PARENT)).toEqual({
         ok: false,
         error:
             "gh issue view 9 --repo ghrecon-ec0359/sv-issues --json subIssues,url,parent,issueType: " +
@@ -403,10 +408,37 @@ it("fails naming the command and the field when the sub-issues are missing from 
 
 it("fails naming the node when a sub-issue has no state", async () => {
     const { work } = reading(withNodes([{ number: 10 }]));
-    expect(await work.detail(PARENT)).toEqual({
+    expect(await readOne(work, PARENT)).toEqual({
         ok: false,
         error:
             "gh issue view 9 --repo ghrecon-ec0359/sv-issues --json subIssues,url,parent,issueType: " +
             "output does not match the expected shape: $.subIssues.nodes[0].state must be a string",
     });
+});
+
+it("views one task per call and returns them in the order given", async () => {
+    const { exec, work } = reading(subIssues);
+    const read = await work.details([{ ...PARENT, id: "demo/two#2" }, PARENT]);
+    expect(read.ok && read.value.map((task) => task.id)).toEqual(["demo/two#2", PARENT.id]);
+    expect(exec.mock.calls.map(([args]) => args[2])).toEqual(["2", "9"]);
+});
+
+it("ends the read at the first call that fails", async () => {
+    const exec = vi
+        .fn<Exec>()
+        .mockResolvedValueOnce({ ok: true, stdout: JSON.stringify(subIssues) })
+        .mockResolvedValueOnce({ ok: false, error: "gh failed: HTTP 502" });
+    const work = githubWorkReader(exec, CONFIG);
+    const tasks = [PARENT, { ...PARENT, id: "demo/one#2" }, { ...PARENT, id: "demo/one#3" }];
+    expect(await work.details(tasks)).toEqual({
+        ok: false,
+        error: "gh issue view 2 --repo demo/one --json subIssues,url,parent,issueType: gh failed: HTTP 502",
+    });
+    expect(exec).toHaveBeenCalledTimes(2);
+});
+
+it("makes no call for an empty list", async () => {
+    const { exec, work } = reading(subIssues);
+    expect(await work.details([])).toEqual({ ok: true, value: [] });
+    expect(exec).not.toHaveBeenCalled();
 });

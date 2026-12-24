@@ -613,8 +613,8 @@ retries the removal and then removes the label.
 **Run lock**:
 The lock in the state directory that a run holds while it reads or writes
 attempts, so that only one run at a time uses a state directory. A run that
-finds it held by a live process is not evaluable. It has nothing to do with the
-taken label.
+finds it held by a live process waits for it a few minutes, and is not evaluable
+only when it is still held then. It has nothing to do with the taken label.
 _Avoid_: taken label
 
 ### Labels

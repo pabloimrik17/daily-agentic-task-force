@@ -1,7 +1,8 @@
 // The run lock (spec stage-sessions, "Run lock"; design D12) and the loop lock
-// (spec autonomous-loop, "Loop lock"), which differ only by file name. A live
-// holder fails the run at once; a lock whose process is gone is reclaimed by renaming
-// it aside, as ghd-aoe does.
+// (spec autonomous-loop, "Loop lock"), which differ by file name, and by the run lock
+// naming its holder. A live holder refuses the lock, and whether to wait for the run lock
+// is the caller's choice; a lock whose process is gone is reclaimed by renaming it aside,
+// as ghd-aoe does.
 
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
@@ -9,11 +10,21 @@ import { dirname, join } from "node:path";
 
 import { number, object, string } from "../validate.ts";
 
-export type LockResult = { ok: true; release: () => Promise<void> } | { ok: false; error: string };
+// Who holds a lock that refused; `since` is null when the lock does not say.
+interface LockHolder {
+    name: string;
+    since: Date | null;
+}
+
+// `held` is null when the refusal is not a held lock, which no wait fixes.
+export type LockResult =
+    | { ok: true; release: () => Promise<void> }
+    | { ok: false; error: string; held: LockHolder | null };
 
 interface LockOwner {
     pid: number;
     startedAt: string;
+    holder?: string;
 }
 
 interface Seen {
@@ -46,7 +57,14 @@ function parseOwner(text: string): LockOwner | null {
         const json = object(JSON.parse(text), "$");
         const pid = number(json, "pid", "$");
         const startedAt = string(json, "startedAt", "$");
-        return Number.isInteger(pid) && pid > 0 ? { pid, startedAt } : null;
+        if (!Number.isInteger(pid) || pid <= 0) {
+            return null;
+        }
+        // Read leniently: a holder that is no name leaves the owner valid.
+        const { holder } = json;
+        return typeof holder === "string" && holder !== ""
+            ? { pid, startedAt, holder }
+            : { pid, startedAt };
     } catch {
         return null;
     }
@@ -88,7 +106,10 @@ async function reclaim(file: string, observed: Seen): Promise<boolean> {
     try {
         await rename(file, aside);
     } catch (error) {
-        return (error as NodeJS.ErrnoException).code === "ENOENT";
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return true;
+        }
+        throw error;
     }
     const moved = await readFile(aside, "utf8").catch(() => "");
     const movedStat = await stat(aside).catch(() => null);
@@ -112,10 +133,25 @@ function holds(seen: Seen, now: Date): boolean {
         : now.getTime() - seen.mtimeMs <= OWNERLESS_GRACE_MS;
 }
 
+function lockHolder(owner: LockOwner | null): LockHolder {
+    if (!owner) {
+        return { name: "another run", since: null };
+    }
+    const since = new Date(owner.startedAt);
+    return {
+        name: owner.holder ?? `another run (pid ${owner.pid})`,
+        since: Number.isNaN(since.getTime()) ? null : since,
+    };
+}
+
 function heldBy(file: string, seen: Seen | null, holder: string): LockResult {
-    const owner = seen?.owner;
+    const owner = seen?.owner ?? null;
     const who = owner ? ` (pid ${owner.pid}, started ${owner.startedAt})` : "";
-    return { ok: false, error: `another ${holder} holds ${file}${who}` };
+    return {
+        ok: false,
+        error: `another ${holder} holds ${file}${who}`,
+        held: lockHolder(owner),
+    };
 }
 
 function releaser(file: string, pid: number): () => Promise<void> {
@@ -127,8 +163,14 @@ function releaser(file: string, pid: number): () => Promise<void> {
     };
 }
 
-async function acquire(file: string, pid: number, now: Date, holder: string): Promise<LockResult> {
-    const owner = { pid, startedAt: now.toISOString() };
+async function acquire(
+    file: string,
+    pid: number,
+    now: Date,
+    holder: string,
+    heldAs?: string,
+): Promise<LockResult> {
+    const owner = { pid, startedAt: now.toISOString(), ...(heldAs ? { holder: heldAs } : {}) };
     await mkdir(dirname(file), { recursive: true });
     if (await create(file, owner)) {
         return { ok: true, release: releaser(file, pid) };
@@ -151,17 +193,24 @@ export async function acquireLockAt(
     pid: number = process.pid,
     now: Date = new Date(),
     holder: string = "run",
+    heldAs?: string,
 ): Promise<LockResult> {
     try {
-        return await acquire(file, pid, now, holder);
+        return await acquire(file, pid, now, holder, heldAs);
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
-        return { ok: false, error: `cannot take ${file}: ${message}` };
+        return { ok: false, error: `cannot take ${file}: ${message}`, held: null };
     }
 }
 
-export function acquireLock(state: string, pid?: number, now?: Date): Promise<LockResult> {
-    return acquireLockAt(lockFile(state, RUN_LOCK), pid, now);
+// `heldAs` is written into the lock, for whoever it refuses to name.
+export function acquireLock(
+    state: string,
+    pid?: number,
+    now?: Date,
+    heldAs?: string,
+): Promise<LockResult> {
+    return acquireLockAt(lockFile(state, RUN_LOCK), pid, now, undefined, heldAs);
 }
 
 // `holder` names who holds it in a refusal: a task loop is "task loop of <source>:<id>" (design D2

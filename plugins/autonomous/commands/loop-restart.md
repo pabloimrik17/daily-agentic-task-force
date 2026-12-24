@@ -124,8 +124,9 @@ theirs. It is a usage error in the other modes.
       follows the batch (below). Then end the turn with a message that is the
       batch in one code block and nothing else: every line exactly as printed,
       with its indentation, and no text before or after the code block. Start
-      lines (`▷`), step lines (`⋯`), host inventory lines (`⌂`), summary
-      lines, their indented detail lines and the stop line are all shown
+      lines (`▷`), step lines (`⋯`), waiting lines (`⋯ busy: …`), host
+      inventory lines (`⌂`), summary lines, their indented detail lines and the
+      stop line are all shown
       this way, never described or summed up. Show each batch once, in the
       turn its command ended in, and never show a line again.
     - When any other command ends, the loop's own command of step 4 included

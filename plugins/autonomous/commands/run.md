@@ -127,6 +127,12 @@ task that is complete.
    Rules). A run cut during the triage prints no report, but a `▶ launched …`
    line on its stderr means that it launched a session: relay what was printed
    and do not run it again on your own.
+   When another run holds the run lock, the script first waits for it, up to
+   5 minutes, and prints nothing meanwhile. A run that waited gives the model
+   calls of its selection and triage only the time left of 9 minutes from its
+   start. With `--apply`, one that reaches the launch with less than 2 minutes
+   left launches nothing: it exits with code 2 and its reason says to run it
+   again. A dry run still reports what it would launch.
 
     ```bash
     bun "${CLAUDE_PLUGIN_ROOT}/src/run.ts" $ARGUMENTS

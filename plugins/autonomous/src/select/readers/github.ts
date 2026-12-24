@@ -166,6 +166,20 @@ async function listRepository(exec: Exec, repo: string): Promise<TrackerResult<W
     }
 }
 
+// Details one task after another; the first failure ends the read.
+async function oneByOne(
+    tasks: readonly WorkTask[],
+    read: (task: WorkTask) => Promise<TrackerResult<WorkTask>>,
+): Promise<TrackerResult<WorkTask[]>> {
+    const detailed: WorkTask[] = [];
+    for (const task of tasks) {
+        const result = await read(task);
+        if (!result.ok) return result;
+        detailed.push(result.value);
+    }
+    return { ok: true, value: detailed };
+}
+
 export function githubWorkReader(exec: Exec, config: GithubConfig): WorkReader {
     return {
         source: "github",
@@ -187,14 +201,16 @@ export function githubWorkReader(exec: Exec, config: GithubConfig): WorkReader {
             tasks.push(...closed.value.filter(leftToFinish).map(unfinishedTask));
             return { ok: true, value: tasks };
         },
-        detail(task) {
-            const { repository, number: issue } = splitId(task.id);
-            return runJson(
-                exec,
-                `gh issue view ${issue} --repo ${repository} --json ${FIELDS}`,
-                ["issue", "view", issue, "--repo", repository, "--json", FIELDS],
-                (value) => parseDetail(value, task, repository, issue),
-            );
+        details(tasks) {
+            return oneByOne(tasks, (task) => {
+                const { repository, number: issue } = splitId(task.id);
+                return runJson(
+                    exec,
+                    `gh issue view ${issue} --repo ${repository} --json ${FIELDS}`,
+                    ["issue", "view", issue, "--repo", repository, "--json", FIELDS],
+                    (value) => parseDetail(value, task, repository, issue),
+                );
+            });
         },
     };
 }
