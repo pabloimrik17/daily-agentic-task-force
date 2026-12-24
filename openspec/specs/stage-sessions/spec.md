@@ -320,7 +320,7 @@ An attempt SHALL be open when it is `pending`, `created`, `started` or `retained
 
 ### Requirement: The launch step
 
-`/autonomous:run` SHALL run a `launch` step last, after `select`. It SHALL take the selected work unit and first check that the stage has an implementation, a repository is inferred, the stage's prerequisites hold for the task and that repository, the task read again from its tracker carries no `taken`, and no attempt of the task is open. A failed precondition SHALL make the step `wait` with that reason. Without `--apply` the step SHALL report what it would launch and `advance`.
+`/autonomous:run` SHALL run a `launch` step after `select`. It SHALL take the selected work unit and first check that the stage has an implementation, a repository is inferred, the stage's prerequisites hold for the task and that repository, the task read again from its tracker carries no `taken`, and no attempt of the task is open. A failed precondition SHALL make the step `wait` with that reason. Without `--apply` the step SHALL report what it would launch and `advance`.
 
 #### Scenario: Stage without implementation
 
@@ -387,26 +387,56 @@ A managed session SHALL be identified by the id the session manager assigns at c
 
 ### Requirement: Session title and group
 
-A managed session SHALL be titled `auto <emoji> <name> (<task id>)`, where the emoji is the stage's, and the name is at most four English words inferred by an LLM from the task's title and description, falling back to the task title's first words when the inference fails, times out or returns something invalid. The group SHALL be the project's, as the attempt's session manager places it. The report SHALL say whether the name came from the LLM or the fallback.
+A managed session SHALL be titled `auto <emoji> <name> (<task id>)`, where the emoji is the stage's, and the name is at most four English words inferred by an LLM from the task's title and description. When the LLM's answer is invalid (more or fewer than one to four words, characters outside letters, digits, apostrophes and hyphens, or an answer that does not match the schema), the runner SHALL ask the LLM once more, with the same prompt plus the rejected answer and its error inside the fenced untrusted-data block, and SHALL ask no more than once. The name SHALL fall back to the task title's first words when the inference fails or times out, without a second call, or when the second answer is also invalid or its call fails. The group SHALL be the project's, as the attempt's session manager places it. The report SHALL say which of three paths the name took: the LLM's first answer (`llm`), the LLM's second answer (`llm-retry`) or the fallback (`fallback`), in text and in JSON, in the dry run and with `--apply`, and the attempt record SHALL keep that value as the title's source. A record saved with `llm` or `fallback` SHALL still load.
 
 #### Scenario: Name inferred
 
 - **WHEN** the LLM returns a valid name for Linear `DOT-109` at stage `test`
-- **THEN** the session is titled `auto 🧪 <name> (DOT-109)` and the report says the name was inferred
+- **THEN** the session is titled `auto 🧪 <name> (DOT-109)`, the report says the name was inferred and the source is `llm`
 
 #### Scenario: Inference times out
 
 - **WHEN** the LLM does not answer within its time limit
-- **THEN** the session is titled with the fallback name, the launch proceeds and the report says the fallback was used
+- **THEN** the session is titled with the fallback name, no second call is made, the launch proceeds and the report says the fallback was used
+
+#### Scenario: Failed call is not retried
+
+- **WHEN** the first `claude` call exits with an error
+- **THEN** exactly one call was made, the session is titled with the fallback name and the source is `fallback`
+
+#### Scenario: Invalid first answer, valid second
+
+- **WHEN** the LLM first answers with five words and, asked again with that answer and its error, answers with three
+- **THEN** exactly two calls were made, the session is titled with the second answer, the source is `llm-retry` and the report says the name came from the second try
+
+#### Scenario: Retry prompt carries the rejection
+
+- **WHEN** the first answer is invalid
+- **THEN** the second call's prompt holds the rejected answer and its error inside the fenced block that the prompt marks as untrusted data
+
+#### Scenario: Two invalid answers
+
+- **WHEN** both answers are invalid
+- **THEN** exactly two calls were made, the session is titled with the fallback name, the source is `fallback` and the reported error is the second answer's
+
+#### Scenario: Earlier record
+
+- **WHEN** an attempt record saved with title source `llm` or `fallback` is read
+- **THEN** it loads without error
 
 ### Requirement: Session creation arguments
 
-The session SHALL be created with the configured tool, in the workspace path, with the stage's agent arguments, and with an initial instruction that tells the agent to read the attempt's prompt file and follow it. The prompt file SHALL carry the attempt id, the task, the stage's instructions, and the absolute path and expected content of the result marker. The session SHALL never be created with the tool's permission bypass.
+The session SHALL be created with the configured tool, in the workspace path, with the agent arguments the launch settled, and with an initial instruction that tells the agent to read the attempt's prompt file and follow it. The agent arguments SHALL be the stage's fixed arguments, or, for the Claude session of an advised stage, its session advice's pair. The prompt file SHALL carry the attempt id, the task, the stage's instructions, and the absolute path and expected content of the result marker. The session SHALL never be created with the tool's permission bypass.
 
 #### Scenario: Prompt as a file
 
 - **WHEN** a session is created for an attempt
 - **THEN** the prompt file exists in the attempt directory before the session is created, and the initial instruction names its absolute path
+
+#### Scenario: Advised arguments
+
+- **WHEN** a `verify` attempt's session advice reads `sonnet` and `high`
+- **THEN** its session is created with `--model sonnet --effort high`
 
 ### Requirement: Supported session tools
 
@@ -437,7 +467,7 @@ The runner SHALL act only on sessions whose id is recorded in an attempt. It SHA
 
 ### Requirement: Stage contract
 
-A stage SHALL declare: its id, its emoji, its prerequisites, its prompt for a task, its agent arguments, and its completion check against the task's tracker. A stage MAY also declare a check for a round that ended without a transition; a stage that declares none never accepts the result marker outcome `round-ended`. A stage's prerequisites SHALL be checked by `launch` before anything is written, and what they read at launch MAY be given to its prompt.
+A stage SHALL declare: its id, its emoji, its prerequisites, its prompt for a task, either fixed agent arguments or that its Claude session is advised, and its completion check against the task's tracker. A stage MAY also declare a check for a round that ended without a transition; a stage that declares none never accepts the result marker outcome `round-ended`. A stage's prerequisites SHALL be checked by `launch` before anything is written, and what they read at launch MAY be given to its prompt.
 
 #### Scenario: Stage without prerequisites
 
@@ -448,6 +478,11 @@ A stage SHALL declare: its id, its emoji, its prerequisites, its prompt for a ta
 
 - **WHEN** the `external-review` stage is registered
 - **THEN** its contract declares both the completion check and the check of an ended round
+
+#### Scenario: Fixed arguments
+
+- **WHEN** the `test` stage is registered
+- **THEN** its contract declares the fixed arguments `--model haiku --effort low`
 
 ### Requirement: Registered stage implementations
 
@@ -607,12 +642,17 @@ Every session manager command SHALL be bounded by the plugin's CLI time limit, a
 
 ### Requirement: The attempt keeps its agent arguments
 
-The attempt's record SHALL hold the agent arguments its stage declared when the attempt was launched, so a later change to a stage does not change what an attempt reports. A record written before this requirement holds none and SHALL still be read.
+The attempt's record SHALL hold the agent arguments its session was created with, as the launch settled them, so a later change to a stage or to the configuration does not change what an attempt reports. A record written before this requirement holds none and SHALL still be read.
 
 #### Scenario: Grill-me attempt launched
 
-- **WHEN** a grill-me attempt is launched with the `claude` tool
+- **WHEN** a grill-me attempt is launched with the `claude` tool and the advice switched off
 - **THEN** its record holds `--model opus --effort high`
+
+#### Scenario: Advised attempt launched
+
+- **WHEN** a proposal attempt is launched and its advice reads `opus` and `xhigh`
+- **THEN** its record holds `--model opus --effort xhigh`
 
 #### Scenario: Older record
 

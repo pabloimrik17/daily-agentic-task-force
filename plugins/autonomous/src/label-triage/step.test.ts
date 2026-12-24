@@ -1,11 +1,20 @@
-import { describe, expect, it } from "vitest";
+import { chmodSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import type { RunArgs } from "../args.ts";
 import type { AutonomousConfig } from "../config.ts";
 import { type DecidedGroup, MEANINGS } from "../label-contract/contract.ts";
-import type { JudgementAnswer, JudgementRequest } from "./judgement.ts";
+import { NOW } from "../quota-gate/test-fixtures.ts";
+import { buildPrompt, type JudgementAnswer, type JudgementRequest } from "./judgement.ts";
 import { labelTriageStep } from "./step.ts";
+import { type FakeSyncOptions, fakeBeadsSync } from "./sync-fixtures.ts";
 import { config, triageContext, fakeJudgement, task, trackers } from "./test-fixtures.ts";
 import type { Trackers } from "./trackers/tracker.ts";
+import { readUnpushed, setUnpushed } from "./unpushed.ts";
 
 const EMPTY = {
     sources: [],
@@ -932,6 +941,44 @@ describe("label triage: the bug label", () => {
     });
 });
 
+describe("label triage: the by-autonomous label", () => {
+    const run = (labels: string[], judgement: ReturnType<typeof fakeJudgement>) =>
+        labelTriageStep.run(
+            triageContext({
+                trackers: trackers([], { linear: [task("linear", "DOT-1", labels)] }),
+                judgement,
+            }),
+        );
+
+    it("Triage of a task that carries by-autonomous: judges it as any task, shows the judge no by-autonomous and never proposes it", async () => {
+        const withoutMark = judgeAll();
+        const withMark = judgeAll();
+        const plain = await run(["personal"], withoutMark);
+        const marked = await run(["personal", "by-autonomous"], withMark);
+
+        expect(withMark.requests).toEqual(withoutMark.requests);
+        expect(withMark.requests).toHaveLength(1);
+        expect(buildPrompt(withMark.requests[0]!.tasks)).not.toContain("by-autonomous");
+        expect(marked.data.records.map((r) => [r.group, r.labels, r.status])).toEqual([
+            ["autonomy", ["AFK"], "proposed"],
+            ["stage", ["proposal"], "proposed"],
+        ]);
+        expect(marked.data).toEqual(plain.data);
+        expect(marked.reasons).toEqual(plain.reasons);
+    });
+
+    it("asks an unsure task that carries by-autonomous the same question as without it, none about by-autonomous", async () => {
+        const plain = await run(["personal"], judgeWith(UNSURE_HITL));
+        const marked = await run(["personal", "by-autonomous"], judgeWith(UNSURE_HITL));
+
+        const asked = (result: typeof marked) =>
+            result.questions?.map(({ id, options }) => ({ id, options }));
+        expect(asked(marked)).toEqual(asked(plain));
+        expect(asked(marked)?.map(({ id }) => id)).toEqual(["label-triage:linear:DOT-1:autonomy"]);
+        expect(marked.data).toEqual(plain.data);
+    });
+});
+
 describe("label triage: the autonomy decision depends on the stage", () => {
     it("Task with neither: its autonomy decision may be AFK, HITL or grill-me", async () => {
         const judgement = judgeWith(UNSURE_HITL);
@@ -1675,5 +1722,168 @@ describe("label triage: the state follows a stage it writes", () => {
         const calls: string[] = [];
         await run(calls, false);
         expect(calls.some((call) => call.includes(":writeState:"))).toBe(false);
+    });
+});
+
+// Spec triage-sync, "Pull in a run that hands off questions" and "No sync outside the triage
+// phase" (design D4).
+describe("label triage: the pull of a run that hands off questions", () => {
+    const failedPull: FakeSyncOptions = {
+        pull: { ok: false, kind: "pull", error: "bd dolt pull: exit 1: unreachable" },
+    };
+    const markedBoth = {
+        beads: [task("beads", "bd-1", ["triage-me", "work", "proposal"])],
+        github: [task("github", "owner/repo#1", ["triage-me", "AFK", "proposal"])],
+    };
+    let state = "";
+
+    beforeEach(async () => {
+        state = await mkdtemp(join(tmpdir(), "label-triage-step-"));
+        await setUnpushed(state, NOW);
+    });
+
+    afterEach(async () => {
+        await rm(state, { recursive: true, force: true });
+    });
+
+    async function runWith(
+        args: Partial<RunArgs>,
+        sync: FakeSyncOptions | null,
+        options: { listings?: Parameters<typeof trackers>[1]; cfg?: AutonomousConfig } = {},
+    ) {
+        const calls: string[] = [];
+        const context = triageContext({
+            ...(options.cfg === undefined ? {} : { config: options.cfg }),
+            trackers: trackers(calls, options.listings ?? markedBoth),
+            args,
+        });
+        const result = await labelTriageStep.run({
+            ...context,
+            io: {
+                ...context.io,
+                state,
+                ...(sync === null ? {} : { beadsSync: () => fakeBeadsSync(calls, sync) }),
+            },
+        });
+        return { result, calls };
+    }
+
+    const syncCalls = (calls: string[]) => calls.filter((call) => call.startsWith("beads-sync:"));
+    const questionIds = (result: { questions?: { id: string }[] }) =>
+        result.questions?.map((q) => q.id).toSorted();
+
+    it("pulls before the Beads tasks are listed, and keeps every question when it succeeds", async () => {
+        const { result, calls } = await runWith({ apply: true }, {});
+        expect(syncCalls(calls)).toEqual(["beads-sync:remotes", "beads-sync:pull"]);
+        expect(calls.indexOf("beads-sync:pull")).toBeLessThan(calls.indexOf("beads:listTasks"));
+        expect(questionIds(result)).toEqual([
+            "label-triage:beads:bd-1:autonomy",
+            "label-triage:github:owner/repo#1:scope",
+        ]);
+        expect(await readUnpushed(state)).toBe(false);
+    });
+
+    it("Pull fails in a run: the handoff carries only the GitHub question, the reasons say why and Beads is still triaged", async () => {
+        const { result, calls } = await runWith({ apply: true }, failedPull);
+        expect(result.outcome).toBe("advance");
+        expect(questionIds(result)).toEqual(["label-triage:github:owner/repo#1:scope"]);
+        expect(result.reasons).toContain(
+            "beads questions skipped: the pull failed: bd dolt pull: exit 1: unreachable",
+        );
+        // The step still read the Beads tasks and triaged them as it does today.
+        expect(calls).toContain("beads:listTasks");
+        expect(result.data.records.some((record) => record.source === "beads")).toBe(true);
+        expect(result.data.sources.map((s) => s.source)).toContain("beads");
+        expect(await readUnpushed(state)).toBe(false);
+    });
+
+    it("an unresolved conflict drops the Beads questions with its own reason", async () => {
+        const { result } = await runWith(
+            { apply: true },
+            { pull: { ok: false, kind: "conflict", error: "bd conflicts list --json: 1" } },
+        );
+        expect(questionIds(result)).toEqual(["label-triage:github:owner/repo#1:scope"]);
+        expect(result.reasons).toContain(
+            "beads questions skipped: a conflict is unresolved: bd conflicts list --json: 1",
+        );
+    });
+
+    it("a remote list that fails counts as a failed pull", async () => {
+        const { result, calls } = await runWith(
+            { apply: true },
+            { remotes: { ok: false, error: "bd dolt remote list --json: boom" } },
+        );
+        expect(calls).not.toContain("beads-sync:pull");
+        expect(result.reasons).toContain(
+            "beads questions skipped: the pull failed: bd dolt remote list --json: boom",
+        );
+        expect(questionIds(result)).toEqual(["label-triage:github:owner/repo#1:scope"]);
+    });
+
+    it("Single-machine tracker: no remote means no pull, no reason and every question", async () => {
+        const { result, calls } = await runWith(
+            { apply: true },
+            { remotes: { ok: true, value: false } },
+        );
+        expect(syncCalls(calls)).toEqual(["beads-sync:remotes"]);
+        expect(result.reasons.some((reason) => reason.includes("skipped"))).toBe(false);
+        expect(questionIds(result)).toHaveLength(2);
+    });
+
+    it("Only Beads has questions and the pull fails: no question, and the step still advances", async () => {
+        const { result } = await runWith({ apply: true }, failedPull, {
+            listings: { beads: markedBoth.beads },
+        });
+        expect(result.outcome).toBe("advance");
+        expect(result.questions).toEqual([]);
+    });
+
+    it("a failed pull keeps its skip reason when a source then fails to list", async () => {
+        const { result } = await runWith({ apply: true }, failedPull, {
+            listings: { beads: markedBoth.beads, github: "github is down" },
+        });
+        expect(result.outcome).toBe("not-evaluable");
+        expect(result.reasons).toContain(
+            "beads questions skipped: the pull failed: bd dolt pull: exit 1: unreachable",
+        );
+    });
+
+    it("Loop iteration: with --no-handoff no sync call is made and the record is kept", async () => {
+        const { result, calls } = await runWith({ apply: true, noHandoff: true }, {});
+        expect(syncCalls(calls)).toEqual([]);
+        expect(questionIds(result)).toHaveLength(2);
+        expect(await readUnpushed(state)).toBe(true);
+    });
+
+    it("Without --apply: no sync call is made and the record is kept", async () => {
+        const { result, calls } = await runWith({ apply: false }, {});
+        expect(syncCalls(calls)).toEqual([]);
+        expect(questionIds(result)).toHaveLength(2);
+        expect(await readUnpushed(state)).toBe(true);
+    });
+
+    it("Beads not enabled: no sync call, and the record is cleared", async () => {
+        const cfg = config();
+        cfg.sources.beads = { ...cfg.sources.beads, enabled: false };
+        const { calls } = await runWith({ apply: true }, {}, { cfg });
+        expect(syncCalls(calls)).toEqual([]);
+        expect(await readUnpushed(state)).toBe(false);
+    });
+
+    it("without a sync dependency the step reads Beads as before and clears the record", async () => {
+        const { result, calls } = await runWith({ apply: true }, null);
+        expect(syncCalls(calls)).toEqual([]);
+        expect(questionIds(result)).toHaveLength(2);
+        expect(await readUnpushed(state)).toBe(false);
+    });
+
+    it("a record that cannot be removed does not stop the questions of the other sources", async () => {
+        chmodSync(state, 0o555);
+        try {
+            const { result } = await runWith({ apply: true }, {});
+            expect(questionIds(result)).toContain("label-triage:github:owner/repo#1:scope");
+        } finally {
+            chmodSync(state, 0o755);
+        }
     });
 });

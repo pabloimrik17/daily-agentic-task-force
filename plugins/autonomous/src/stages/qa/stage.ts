@@ -16,7 +16,7 @@ import {
     pluginSkillCheck,
 } from "../openspec-stage.ts";
 import { ADVERSARIAL_REVIEW_SKILL, QA_SKILL } from "../plugin-skill.ts";
-import { opusHighArgs, type Stage } from "../stage.ts";
+import type { Stage } from "../stage.ts";
 import { QA_SKILL_KEY, qaPrompt } from "./prompt.ts";
 import { draftCheck } from "./read.ts";
 
@@ -35,7 +35,6 @@ export const qaStage: Stage = {
     emoji: "🧪",
     prerequisites: checkAll(CHECKS),
     repositoryPrerequisites: openspecRepository,
-    agentArgs: opusHighArgs,
     prompt: qaPrompt,
     completed: leftStage("qa"),
 };

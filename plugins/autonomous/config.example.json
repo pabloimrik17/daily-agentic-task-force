@@ -51,7 +51,7 @@
     },
     "runner": {
         "grills": 1,
-        "parallel": 2,
+        "parallel": 3,
         "merges": 2,
         "intervalMinutes": 10,
         "updateCheckMinutes": 60
@@ -120,5 +120,24 @@
     },
     "obsolescence": {
         "fullJudgementAfterDays": 30
+    },
+    "hosts": [{ "label": "studio" }],
+    "advice": {
+        "enabled": true,
+        "judge": { "model": "sonnet", "effort": "medium" },
+        "stages": {
+            "grill-me": { "model": "opus", "effort": "high", "pin": false },
+            "proposal": { "model": "opus", "effort": "high", "pin": false },
+            "implement": { "model": "opus", "effort": "high", "pin": false },
+            "verify": { "model": "opus", "effort": "high", "pin": false },
+            "code-review": { "model": "opus", "effort": "high", "pin": false },
+            "qa": { "model": "opus", "effort": "high", "pin": false },
+            "external-review": { "model": "opus", "effort": "high", "pin": false },
+            "wrap-up": { "model": "opus", "effort": "high", "pin": false },
+            "ready-to-merge": { "model": "sonnet", "effort": "low", "pin": false }
+        }
+    },
+    "teammates": {
+        "codex": { "mode": "auto", "minWeeklyRemainingPercent": 20 }
     }
 }

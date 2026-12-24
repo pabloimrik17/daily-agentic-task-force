@@ -41,21 +41,36 @@ import {
     renderBootstrapText,
     unconfiguredBootstrap,
 } from "./label-contract/bootstrap.ts";
+import type { HostContract } from "./hosts/contract.ts";
+import { readHostStatus } from "./hosts/host-status.ts";
+import { hostRunner } from "./hosts/inventory.ts";
+import { rexHostContract } from "./hosts/rex.ts";
 import { claudeJudgement, type JudgementExec } from "./label-triage/judgement.ts";
 import {
     renderTriageQuestionsJson,
+    renderTriageQuestionsSkipped,
     renderTriageQuestionsText,
     runTriageQuestions,
     unconfiguredTriageQuestions,
 } from "./label-triage/questions-mode.ts";
+import { LABEL_TRIAGE } from "./label-triage/question-id.ts";
 import { labelTriageStep } from "./label-triage/step.ts";
+import {
+    renderTriagePushJson,
+    renderTriagePushText,
+    runTriagePush,
+} from "./label-triage/triage-push.ts";
+import { recordUnpushedAnswers } from "./label-triage/unpushed.ts";
 import { runLog } from "./logbook/logbook.ts";
 import { renderLogJson, renderLogText, unconfiguredLog } from "./logbook/report.ts";
+import { type BeadsSyncFactory, cliBeadsSync } from "./label-triage/trackers/beads-sync.ts";
 import { cliTrackers } from "./label-triage/trackers/cli.ts";
 import type { TrackerFactory } from "./label-triage/trackers/tracker.ts";
+import { type LoopHosts, ownMarketplace } from "./loop/host-inventory.ts";
 import { intervalMs, updateCheckMinutes } from "./loop/interval.ts";
 import { loopFlags } from "./loop/loop-args.ts";
 import { type LoopIo, type LoopUpdate, runLoop } from "./loop/loop.ts";
+import { launchedLine } from "./loop/notices.ts";
 import { RESTART_POLL_MS, restartLoop, type RestartIo } from "./loop/restart.ts";
 import { sleep, stopOnSignals, type Wait } from "./loop/signals.ts";
 import { observeSteps } from "./loop/step-observer.ts";
@@ -101,8 +116,10 @@ import { cliWork } from "./select/readers/cli.ts";
 import { selectStep } from "./select/step.ts";
 import type { SelectionExec, WorkReaderFactory } from "./select/types.ts";
 import type { SessionResolverFactory } from "./sessions/manager.ts";
+import { ADVICE_TIMEOUT_MS } from "./sessions/advice.ts";
 import { NAMING_TIMEOUT_MS } from "./sessions/naming.ts";
 import { sharedSessionResolver } from "./sessions/registry.ts";
+import { localTeammatesIo } from "./stages/implement/codex-teammates.ts";
 import {
     applyStateMappings,
     renderStateMappingsJson,
@@ -139,9 +156,9 @@ const STEPS: readonly Step[] = [
     reconcileStep,
     capacityStep,
     quotaGateStep,
-    labelTriageStep,
     selectStep,
     launchStep,
+    labelTriageStep,
 ];
 
 // Spec stage-sessions, "Supplied task": with --task, triage and selection are
@@ -159,6 +176,8 @@ export interface MainDeps {
     quota: QuotaSource;
     login: Exec;
     trackers: TrackerFactory;
+    // The Beads database sync of the triage phase; absent, nothing is pulled or pushed.
+    beadsSync?: BeadsSyncFactory;
     judgement: JudgementExec;
     chezmoi: Exec;
     work: WorkReaderFactory;
@@ -166,12 +185,15 @@ export interface MainDeps {
     sessions: SessionResolverFactory; // the selected manager for launch, the record's for the rest
     workspace: WorkspaceManagerFactory;
     naming: Exec;
+    advice: Exec; // claude, bounded to the advice time limit
     pullRequests: PullRequestsFactory;
     context: ContextReaderFactory;
     openspec: Exec;
     // `openspec` finds its root from its working directory and has no flag to name another.
     openspecIn: (directory: string) => Exec;
     git: Exec; // run with `-C <directory>`
+    // Omit in tests to avoid probing the host's PATH and local model caches.
+    openusage?: Exec;
     plannotatorIn: (directory: string) => Exec; // `plannotator` reads git from its working directory
     stdout: (text: string) => void;
     stderr: (text: string) => void;
@@ -181,6 +203,7 @@ export interface MainDeps {
     claude: Exec; // the update check's `claude plugin` calls, with their output kept on a non-zero exit
     claudeWithin?: (timeoutMs: number) => Exec; // the same calls with their own timeout, for --update-check's deadline; absent, `claude`
     copyDir: string; // the plugin directory of the copy that runs
+    hostContract?: HostContract; // the host inventory's calls on the listed hosts; absent, the loop makes no inventory
     steps?: readonly Step[];
 }
 
@@ -211,6 +234,9 @@ function dispatch(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promis
     }
     if (args.triageQuestions) {
         return runTriageQuestionsMode(args, deps);
+    }
+    if (args.triagePush === true) {
+        return runTriagePushMode(args, deps);
     }
     if (args.transition !== undefined) {
         return runTransitionMode(args.transition, args, deps);
@@ -252,6 +278,9 @@ function dispatchRest(args: RunArgs, steps: readonly Step[], deps: MainDeps): Pr
     }
     if (args.updateCheck) {
         return runUpdateCheckMode(args, deps);
+    }
+    if (args.hostStatus === true) {
+        return runHostStatusMode(deps);
     }
     return dispatchLoop(args, steps, deps);
 }
@@ -389,11 +418,50 @@ async function runUpdateCheckMode(args: RunArgs, deps: MainDeps): Promise<number
     return 0;
 }
 
+// Spec host-inventory, "The host status mode": one JSON object about this machine, exit 0 whatever
+// it reports. It takes no run lock, runs no update check, reads no tracker and writes no state.
+// A copy whose own version cannot be read has no object to print, so it fails like a crashed run.
+async function runHostStatusMode(deps: MainDeps): Promise<number> {
+    const version = await readRunningVersion(deps.copyDir);
+    if (!version.ok) {
+        deps.stderr(`host status: the plugin version could not be read: ${version.error}`);
+        return USAGE_EXIT_CODE;
+    }
+    const status = await readHostStatus({
+        version: version.value,
+        login: deps.login,
+        chezmoi: deps.chezmoi,
+        quota: deps.quota,
+        now: deps.now(),
+    });
+    deps.stdout(JSON.stringify(status));
+    return 0;
+}
+
 // Design D3: the start check runs in the pipeline mode only, in the run's lock section.
 async function runPipeline(args: RunArgs, steps: readonly Step[], deps: MainDeps): Promise<number> {
-    const report = await pipelineReport(args, steps, deps, true);
+    const report = await pipelineReport(args, tellLaunch(steps, deps), deps, true);
     deps.stdout(args.json ? renderJson(report) : renderText(report, steps));
     return exitCodeFor(report.outcome);
+}
+
+// The report is printed once every step has ended, so a run cut during the triage would leave its
+// launch untold. Only here: the loop's notices tell a launch.
+function tellLaunch(steps: readonly Step[], deps: MainDeps): readonly Step[] {
+    return steps.map((step) =>
+        step.id === LABEL_TRIAGE
+            ? {
+                  ...step,
+                  run(ctx) {
+                      const launched = launchedLine({ steps: [...ctx.results] });
+                      if (launched !== null) {
+                          deps.stderr(`${launched} · ${LABEL_TRIAGE} follows`);
+                      }
+                      return step.run(ctx);
+                  },
+              }
+            : step,
+    );
 }
 
 // The steps run on the copy that runs whatever the check found; a failed check changes nothing.
@@ -481,7 +549,30 @@ async function runLoopMode(args: RunArgs, steps: readonly Step[], deps: MainDeps
         updateCheck: () => loopUpdateCheck(deps),
         orphanedAt: () => readOrphanedAt(deps.copyDir),
     };
-    return runLoop(args.task === undefined ? io : taskLoopIo(io, args.task, deps));
+    return runLoop(
+        args.task === undefined
+            ? { ...io, hosts: loopHosts(deps) }
+            : taskLoopIo(io, args.task, deps),
+    );
+}
+
+// Design D7 of add-host-inventory: the listed hosts are read at each inventory, and a
+// configuration that does not load lists none, as the shipped default does. The marketplace is
+// the one the update check follows.
+function loopHosts(deps: MainDeps): LoopHosts | undefined {
+    const contract = deps.hostContract;
+    if (contract === undefined) {
+        return undefined;
+    }
+    return {
+        listed: () => {
+            const load = loadConfig(deps.env);
+            return load.ok ? load.config.hosts : [];
+        },
+        marketplace: () => ownMarketplace(deps.claude, deps.copyDir),
+        runner: hostRunner(deps.env),
+        contract,
+    };
 }
 
 // Design D1 of add-task-loop: a task loop is the loop's driver with the loop files in its own
@@ -578,6 +669,7 @@ function context(
             quota: deps.quota,
             login: deps.login,
             trackers: deps.trackers,
+            beadsSync: deps.beadsSync,
             judgement: deps.judgement,
             chezmoi: deps.chezmoi,
             work: deps.work,
@@ -585,12 +677,16 @@ function context(
             sessions: deps.sessions,
             workspace: deps.workspace,
             naming: deps.naming,
+            advice: deps.advice,
             context: deps.context,
             pullRequests: deps.pullRequests,
             openspec: deps.openspec,
             git: deps.git,
             state,
             home: deps.env.HOME ?? homedir(),
+            ...(deps.openusage === undefined
+                ? {}
+                : { teammates: localTeammatesIo(deps.openusage, deps.env) }),
         },
     };
 }
@@ -628,7 +724,8 @@ async function runBootstrap(args: RunArgs, deps: MainDeps): Promise<number> {
 }
 
 // Design D7: like the bootstrap it needs the configuration and the trackers; it reads no
-// attempt and writes nothing, so it takes no lock, and it asks for no quota.
+// attempt and writes no task, so it takes no lock, and it asks for no quota. It starts a triage
+// phase: it clears the record of unpushed answers and pulls Beads.
 async function runTriageQuestionsMode(args: RunArgs, deps: MainDeps): Promise<number> {
     const startedAt = deps.now();
     const load = modeConfig(args, deps, (path, error) =>
@@ -639,11 +736,46 @@ async function runTriageQuestionsMode(args: RunArgs, deps: MainDeps): Promise<nu
     }
     const { config } = load;
     const report = await runTriageQuestions(
-        { config, trackers: deps.trackers(config), task: args.task },
+        {
+            config,
+            trackers: deps.trackers(config),
+            state: resolveStateDir(deps.env),
+            beadsSync: deps.beadsSync?.(config.sources.beads),
+            task: args.task,
+        },
         startedAt,
     );
+    for (const line of renderTriageQuestionsSkipped(report)) {
+        deps.stderr(line);
+    }
     deps.stdout(args.json ? renderTriageQuestionsJson(report) : renderTriageQuestionsText(report));
     return exitCodeFor(report.outcome);
+}
+
+// Design D6: the triage push reads the record of unpushed answers first and the configuration
+// only when there is something to push; it runs no step, takes no lock and asks for no quota.
+// Beads not enabled, or no sync wired, leaves nothing to push to, as a database with no remote.
+async function runTriagePushMode(args: RunArgs, deps: MainDeps): Promise<number> {
+    const report = await runTriagePush(
+        {
+            state: resolveStateDir(deps.env),
+            beads: () => {
+                const load = loadConfig(deps.env);
+                if (!load.ok) {
+                    return { ok: false, error: load.error };
+                }
+                const { beads } = load.config.sources;
+                return {
+                    ok: true,
+                    sync: beads.enabled ? (deps.beadsSync?.(beads) ?? null) : null,
+                };
+            },
+            stderr: deps.stderr,
+        },
+        deps.now(),
+    );
+    deps.stdout(args.json ? renderTriagePushJson(report) : renderTriagePushText(report));
+    return exitCodeFor(report.outcome === "failed" ? "not-evaluable" : "advance");
 }
 
 // Handoff design D3: answer mode, like the bootstrap, needs the configuration
@@ -664,11 +796,10 @@ async function runAnswers(args: RunArgs, steps: readonly Step[], deps: MainDeps)
         pullRequests: deps.pullRequests,
         bots: config.review.external.bots,
     };
-    const handlers = [
-        ...answeringSteps(steps),
-        transitionHandler(resolveStateDir(deps.env), tools),
-    ];
+    const state = resolveStateDir(deps.env);
+    const handlers = [...answeringSteps(steps), transitionHandler(state, tools)];
     const report = await applyAnswers(handlers, args.answers, ctx, startedAt);
+    await recordUnpushedAnswers(report.answers, state, deps.now(), deps.stderr);
     deps.stdout(args.json ? renderAnswersJson(report) : renderAnswersText(report));
     return exitCodeFor(report.outcome);
 }
@@ -948,6 +1079,10 @@ function ignoreClosedReader(error: NodeJS.ErrnoException): void {
     }
 }
 
+export function adviceExec(): Exec {
+    return execCommand("claude", ADVICE_TIMEOUT_MS);
+}
+
 function guardLoopOutput(argv: readonly string[]): void {
     const parsed = parseArgs(argv);
     if (parsed.ok && looping(parsed.args)) {
@@ -964,6 +1099,7 @@ if (import.meta.main) {
         // Exit 1 is the answer for "no login", so its output is kept.
         login: execCommand("claude", CLI_TIMEOUT_MS, { keepOutputOnExit: true }),
         trackers: cliTrackers,
+        beadsSync: cliBeadsSync,
         judgement: claudeJudgement(execCommand("claude", PRINT_TIMEOUT_MS)),
         chezmoi: execCommand("chezmoi"),
         work: cliWork,
@@ -971,11 +1107,13 @@ if (import.meta.main) {
         sessions: sharedSessionResolver(),
         workspace: worktrunkWorkspace,
         naming: execCommand("claude", NAMING_TIMEOUT_MS),
+        advice: adviceExec(),
         pullRequests: ghPullRequests,
         context: cliContext,
         openspec: execCommand("openspec"),
         openspecIn: (directory) => execCommand("openspec", CLI_TIMEOUT_MS, { cwd: directory }),
         git: execCommand("git"),
+        openusage: execOpenUsage,
         plannotatorIn: (directory) =>
             execCommand("plannotator", CLI_TIMEOUT_MS, { cwd: directory }),
         stdout: (text) => process.stdout.write(`${text}\n`),
@@ -986,5 +1124,6 @@ if (import.meta.main) {
         claude: execCommand("claude", CLI_TIMEOUT_MS, { keepOutputOnExit: true }),
         claudeWithin: (ms) => execCommand("claude", ms, { keepOutputOnExit: true }),
         copyDir: OWN_COPY_DIR,
+        hostContract: rexHostContract((ms) => execCommand("rex", ms)),
     });
 }

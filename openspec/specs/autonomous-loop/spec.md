@@ -33,6 +33,11 @@ An iteration SHALL run the steps of a run without a supplied task, in the same o
 - **WHEN** `label-triage` cannot decide the scope of a task during an iteration
 - **THEN** the iteration's report lists the group as left for the human and carries no handoff
 
+#### Scenario: Launch before the triage
+
+- **WHEN** an iteration launches a session and 20 tasks lack a label
+- **THEN** the session is launched before `label-triage` judges any of them
+
 ### Requirement: The interval
 
 The loop SHALL wait the interval between the end of one iteration and the start of the next. The interval SHALL be `runner.intervalMinutes`, an integer of 1 or more, and `--interval <minutes>` SHALL replace it for that loop.
@@ -138,12 +143,17 @@ When `--notices <n>` finds no live loop, it SHALL first wait up to 10 seconds fo
 
 ### Requirement: The command relays only notices
 
-`/autonomous:loop --apply` SHALL start the loop in the background, wait for notices in the background, show each notice verbatim, the start line and the step lines included, and wait again from the new count. Once the loop has started it SHALL NOT read the iteration log or add any text of its own, and SHALL stop waiting after a stop notice. The update check and the rounds of questions before the loop starts, and the restart that answers a restart line, are the only other things the command does.
+`/autonomous:loop --apply` SHALL start the loop in the background, wait for notices in the background, show each notice verbatim, the start line and the step lines included, and wait again from the new count. Once the loop has started it SHALL NOT read the iteration log or add any text of its own, and SHALL stop waiting after a stop notice. The update check, the rounds of questions and the triage push before the loop starts, and the restart that answers a restart line, are the only other things the command does. The restart runs the triage push after its own rounds of questions, unless it was given `--no-handoff`.
 
 #### Scenario: Quiet day
 
-- **WHEN** the loop runs for a day and no iteration launches, finalises, retains, marks or tells anything
+- **WHEN** the loop runs for a day with no hosts listed and no iteration launches, finalises, retains, marks or tells anything
 - **THEN** the agent that started it receives the start line, the step lines of the first iteration, one summary line per iteration and nothing else
+
+#### Scenario: Quiet day with hosts
+
+- **WHEN** the loop runs for a day with hosts listed and no iteration launches, finalises, retains, marks or tells anything
+- **THEN** the agent that started it receives the start line, the inventory's lines that follow it, the step lines of the first iteration, one summary line per iteration, the inventory's lines after each update check and nothing else
 
 #### Scenario: Notice relayed
 
@@ -159,6 +169,11 @@ When `--notices <n>` finds no live loop, it SHALL first wait up to 10 seconds fo
 
 - **WHEN** the wait prints `10:37 ▷ loop started · first iteration running` and `next: 1`, and the next wait prints `10:37 ⋯ reconcile · 4 open attempts` and `next: 2`
 - **THEN** the agent shows each line verbatim, adds no text of its own, and waits again with `--notices 1`, then `--notices 2`
+
+#### Scenario: Triage push before the loop starts
+
+- **WHEN** the user answered triage questions before the loop started
+- **THEN** the agent runs the triage push once, before it starts the loop
 
 ### Requirement: Loop flags
 
@@ -348,11 +363,11 @@ The loop SHALL read the active account again in every iteration. It SHALL NOT ke
 
 ### Requirement: Stuck task notices
 
-An iteration SHALL record, as detail lines, one notice per stuck task of the machine scope that the loop has not yet told with that reason, as `⚠ stuck <source>:<id>: <reason>`. When more than five are new in one iteration, it SHALL record the first five and one more line with the count of the rest and where the full list is. A stuck task outside the machine scope SHALL NOT produce a notice.
+An iteration SHALL record, as detail lines, one notice per stuck task of an accepted scope that the loop has not yet told with that reason, as `⚠ stuck <source>:<id>: <reason>`. When more than five are new in one iteration, it SHALL record the first five and one more line with the count of the rest and where the full list is. A stuck task of a scope the machine does not accept SHALL NOT produce a notice. A `work` machine accepts `work` and `personal`, a `personal` machine only `personal`.
 
 #### Scenario: First time
 
-- **WHEN** an iteration excludes `beads:X-12`, of the machine scope, as repository
+- **WHEN** an iteration excludes `beads:X-12`, of an accepted scope, as repository
 - **THEN** one detail line says `⚠ stuck beads:X-12:` followed by the reason
 
 #### Scenario: Same task and reason in the next iteration
@@ -367,8 +382,13 @@ An iteration SHALL record, as detail lines, one notice per stuck task of the mac
 
 #### Scenario: Many stuck tasks
 
-- **WHEN** the first iteration finds 56 stuck tasks of the machine scope
+- **WHEN** the first iteration finds 56 stuck tasks of an accepted scope
 - **THEN** five detail lines name one task each, and one says that 51 more are stuck and names the iteration log
+
+#### Scenario: Personal task on a work machine
+
+- **WHEN** the machine scope is `work` and a `personal` task is excluded as repository
+- **THEN** one detail line names it
 
 #### Scenario: Other scope
 
@@ -391,7 +411,7 @@ The stuck task notices of an iteration SHALL be ordered before the first five ar
 
 #### Scenario: Most actionable first
 
-- **WHEN** an iteration finds, new and of the machine scope, six tasks stuck as repository and then one stuck as prerequisites
+- **WHEN** an iteration finds, new and of an accepted scope, six tasks stuck as repository and then one stuck as prerequisites
 - **THEN** the first notice names the task stuck as prerequisites, four name tasks stuck as repository, and one says that 2 more are stuck
 
 ### Requirement: Unreadable prerequisites are remembered
@@ -405,7 +425,7 @@ When an iteration's selection is `not-evaluable` and names a task whose prerequi
 
 #### Scenario: Told when set aside
 
-- **WHEN** the next iteration excludes `linear:DOT-1` as unreadable prerequisites and the task is of the machine scope
+- **WHEN** the next iteration excludes `linear:DOT-1` as unreadable prerequisites and the task is of an accepted scope
 - **THEN** one notice says `stuck linear:DOT-1:` followed by the read error
 
 ### Requirement: Iteration summary line
@@ -432,14 +452,29 @@ Every iteration SHALL record exactly one summary line, whatever its outcome, in 
 - **WHEN** the loop waits out its interval
 - **THEN** no line is recorded
 
+#### Scenario: Triage after a launch
+
+- **WHEN** an iteration launches `beads:X-12` for `proposal` and its `label-triage` step is then not evaluable
+- **THEN** its summary line carries `▶ launched 📝 proposal beads:X-12`, and the log holds the outcome of `label-triage`
+
+#### Scenario: Triage after nothing to launch
+
+- **WHEN** an iteration waits at `select` and its `label-triage` step then runs
+- **THEN** its summary line names `select` and its first reason, or the full slots, and not `label-triage`
+
 ### Requirement: Stuck count in the summary line
 
-When the iteration's selection found stuck tasks of the machine scope, the summary line SHALL carry `· <n> need you` before the next iteration's time, counting all of them, told or not. With none, or when selection did not run, it SHALL carry no count.
+When the iteration's selection found stuck tasks of an accepted scope, the summary line SHALL carry `· <n> need you` before the next iteration's time, counting all of them, told or not. With none, or when selection did not run, it SHALL carry no count.
 
 #### Scenario: Three stuck tasks already told
 
-- **WHEN** an iteration launches a session and its selection excluded three stuck tasks of the machine scope, all told by an earlier iteration
+- **WHEN** an iteration launches a session and its selection excluded three stuck tasks of an accepted scope, all told by an earlier iteration
 - **THEN** the summary line carries `· 3 need you` and no detail line names them
+
+#### Scenario: Both scopes on a work machine
+
+- **WHEN** an iteration on a `work` machine excluded two stuck `work` tasks and one stuck `personal` task
+- **THEN** the summary line carries `· 3 need you`
 
 #### Scenario: Selection did not run
 
@@ -510,7 +545,7 @@ When the loop stops, it SHALL record one line `<time> ■ loop stopped: <reason>
 
 ### Requirement: Notice symbols
 
-Each line SHALL start, after its time when it has one, with the symbol of its kind: `▶` a launch, `⏸` nothing to launch, `✖` not evaluable, `✔` an attempt finalised, `⚠` something that needs the person, `■` the loop stopped, `↻` an update check that the person need not act on, `⏭` the tasks that carry `no-loop`. A stage named in a launch SHALL be preceded by the emoji that stage declares. Lines SHALL carry no colour or other terminal control sequence.
+Each line SHALL start, after its time when it has one, with the symbol of its kind: `▶` a launch, `⏸` nothing to launch, `✖` not evaluable, `✔` an attempt finalised, `⚠` something that needs the person, `■` the loop stopped, `↻` an update check that the person need not act on, `⏭` the tasks that carry `no-loop`, `⌂` the host inventory and a host that is in it. A stage named in a launch SHALL be preceded by the emoji that stage declares. Lines SHALL carry no colour or other terminal control sequence.
 
 #### Scenario: No control sequences
 
@@ -531,6 +566,11 @@ Each line SHALL start, after its time when it has one, with the symbol of its ki
 
 - **WHEN** the first iteration of a loop names the tasks that carry `no-loop`
 - **THEN** its detail line starts with `⏭`
+
+#### Scenario: Inventory lines
+
+- **WHEN** an inventory finds one host in and one out
+- **THEN** its line and the in host's detail line start with `⌂`, and the out host's detail line starts with `⚠`
 
 ### Requirement: Notice times
 
@@ -605,7 +645,7 @@ Before its first iteration, `--loop --apply` SHALL read the holds the copy it ru
 
 ### Requirement: Update check between iterations
 
-After an iteration and before its wait, the loop SHALL run an update check with `--apply` when none has run since the loop started, or when `runner.updateCheckMinutes` minutes have passed since the last one. It SHALL never run one during an iteration, and SHALL record the check's lines in the same record as that iteration's lines, after them. A check during which a stop is requested SHALL record none of its lines.
+After an iteration and before its wait, the loop SHALL run an update check with `--apply` when none has run since the loop started, or when `runner.updateCheckMinutes` minutes have passed since the last one. It SHALL never run one during an iteration, and SHALL record the check's lines in the same record as that iteration's lines, after them. When hosts are listed, the loop SHALL make the host inventory after the check, and record its lines in that same record, after the check's lines. A check or an inventory during which a stop is requested SHALL record none of its lines.
 
 #### Scenario: First iteration
 
@@ -626,6 +666,11 @@ After an iteration and before its wait, the loop SHALL run an update check with 
 
 - **WHEN** `/autonomous:loop-stop` signals the loop while its update check installs a new version
 - **THEN** the loop records the iteration's lines and its stop line, and no restart line
+
+#### Scenario: Inventory after the check
+
+- **WHEN** two hosts are listed, an iteration ends and the update check after it is due
+- **THEN** a wait for notices receives the iteration's lines, the check's lines and the inventory's lines together, in that order
 
 ### Requirement: The restart line
 
@@ -1019,12 +1064,12 @@ When an iteration's `select` waits and has excluded at least one task as no free
 
 #### Scenario: Work and grill slots full
 
-- **WHEN** an iteration that ends at 10:40 finds 1 of 1 grill slots, 2 of 2 work slots and 0 of 2 merge slots occupied, its `select` waits having excluded 242 tasks as no free slot and 368 as classification, no stuck task is of the machine scope, and the interval is 10 minutes
+- **WHEN** an iteration that ends at 10:40 finds 1 of 1 grill slots, 2 of 2 work slots and 0 of 2 merge slots occupied, its `select` waits having excluded 242 tasks as no free slot and 368 as classification, no stuck task is of an accepted scope, and the interval is 10 minutes
 - **THEN** its summary line is `10:40 ⏸ nothing to launch: slots full: grill 1/1, work 2/2 · 242 wait for a slot · next 10:50`
 
 #### Scenario: Stuck tasks as well
 
-- **WHEN** the same iteration's selection also excluded 3 stuck tasks of the machine scope
+- **WHEN** the same iteration's selection also excluded 3 stuck tasks of an accepted scope
 - **THEN** its summary line is `10:40 ⏸ nothing to launch: slots full: grill 1/1, work 2/2 · 242 wait for a slot · 3 need you · next 10:50`
 
 #### Scenario: No task held back by a slot
@@ -1034,7 +1079,7 @@ When an iteration's `select` waits and has excluded at least one task as no free
 
 ### Requirement: Start line
 
-Once the loop holds its lock and has emptied its notices, and before the first step of its first iteration runs, it SHALL record one line `<time> ▷ loop started · first iteration running`. A loop that does not start SHALL record no start line.
+Once the loop holds its lock and has emptied its notices, and before the first step of its first iteration runs, it SHALL record one line `<time> ▷ loop started · first iteration running`, or, when hosts are listed, `<time> ▷ loop started · host inventory running`, since the inventory runs before the first iteration. A loop that does not start SHALL record no start line.
 
 #### Scenario: First notice
 
@@ -1046,6 +1091,11 @@ Once the loop holds its lock and has emptied its notices, and before the first s
 - **WHEN** the loop's process exits at once because another loop holds the loop lock
 - **THEN** it records no start line, and the live loop's notices are unchanged
 
+#### Scenario: Hosts listed
+
+- **WHEN** `/autonomous:loop --apply` starts at 10:37 a loop with one host listed
+- **THEN** the first line of its notices is `10:37 ▷ loop started · host inventory running`, and the inventory's lines follow it before the `reconcile` step line
+
 ### Requirement: Step lines in the notices
 
 In the first iteration of the loop's process, the loop SHALL record a step line `<time> ⋯ <step>` in its notices as each step that runs starts, in step order. Later iterations of the same process SHALL record no step line in the notices. A restarted loop is a new process, so its first iteration records step lines again.
@@ -1053,7 +1103,7 @@ In the first iteration of the loop's process, the loop SHALL record a step line 
 #### Scenario: First iteration that launches
 
 - **WHEN** the first iteration of a loop runs every step and launches a session
-- **THEN** after the start line its notices hold, in order, the step lines of `reconcile`, `capacity`, `quota-gate`, `label-triage`, `select` and `launch`, then the summary line
+- **THEN** after the start line its notices hold, in order, the step lines of `reconcile`, `capacity`, `quota-gate`, `select`, `launch` and `label-triage`, then the summary line
 
 #### Scenario: Only the steps that run
 
@@ -1074,6 +1124,11 @@ In the first iteration of the loop's process, the loop SHALL record a step line 
 
 - **WHEN** the first iteration of a loop finds the run lock held by another process, so no step runs
 - **THEN** its notices hold the start line and its summary line, and the second iteration records no step line
+
+#### Scenario: First iteration with nothing to launch
+
+- **WHEN** the first iteration of a loop waits at `select`
+- **THEN** its notices hold the step lines of `reconcile`, `capacity`, `quota-gate`, `select` and `label-triage`, in that order, and none of `launch`
 
 ### Requirement: Facts on the step lines
 
@@ -1135,3 +1190,36 @@ The start line SHALL start, after its time, with `▷`, and a step line with `�
 
 - **WHEN** a loop starts and its first iteration runs `reconcile`
 - **THEN** the start line starts with `▷` after its time, the step line starts with `⋯` after its time, and neither holds an escape character
+
+### Requirement: The dry iteration's relay
+
+`/autonomous:loop` without `--apply` SHALL show the dry iteration's report as the requirement The relay of `autonomous-run` says: the runner's output as-is in one code block, the exit-code line after it, and at most one short sentence outside them. The relay of notices with `--apply` keeps its own rules.
+
+#### Scenario: Dry iteration relayed
+
+- **WHEN** `/autonomous:loop` runs without `--apply` and the dry iteration exits with code 2
+- **THEN** the reply holds the report as-is in a code block, then a line that gives exit code 2, and at most one short sentence besides
+
+#### Scenario: Notices unchanged
+
+- **WHEN** `/autonomous:loop --apply` relays a batch of notices
+- **THEN** the batch is shown with no text of the command's own, as before
+
+### Requirement: Scope counts in the summary line
+
+When the iteration's selection excluded tasks as scope not accepted on this machine, the summary line SHALL carry `· <n> scope not accepted`, and when it set candidates aside as lower scope tier, `· <n> lower scope tier`, in that order, before `need you`. A count of 0 SHALL be left out. These counts SHALL NOT raise a `⚠` notice or a detail line, and SHALL NOT count among the tasks that need the person.
+
+#### Scenario: Work tasks on a personal machine
+
+- **WHEN** an iteration on a `personal` machine launches a session and its selection excluded 12 tasks as scope not accepted on this machine
+- **THEN** the summary line carries `· 12 scope not accepted` and no detail line names them
+
+#### Scenario: Personal task behind a work task
+
+- **WHEN** an iteration on a `work` machine launches a `work` task and its selection set 2 candidates aside as lower scope tier
+- **THEN** the summary line carries `· 2 lower scope tier`
+
+#### Scenario: Nothing excluded for scope
+
+- **WHEN** an iteration's selection excluded no task for its scope and set none aside as lower scope tier
+- **THEN** the summary line carries neither count

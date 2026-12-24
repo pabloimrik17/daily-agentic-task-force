@@ -8,17 +8,22 @@ The grill-me stage: a managed session in which an agent refines a task with the 
 
 ### Requirement: The grill-me stage
 
-A stage `grill-me` with emoji 🔥 SHALL be registered. It SHALL run only with the `claude` session tool, with the agent arguments `--model opus --effort high`. A selected `grill-me` work unit, or one supplied with `--task … --stage grill-me`, SHALL be launched like any registered stage.
+A stage `grill-me` with emoji 🔥 SHALL be registered. It SHALL run only with the `claude` session tool, its session advised, with the shipped default pair `opus` and `high`. A selected `grill-me` work unit, or one supplied with `--task … --stage grill-me`, SHALL be launched like any registered stage.
 
 #### Scenario: Selected grill-me unit
 
 - **WHEN** selection picks Linear `DOT-121` for its `grill-me` stage and every launch precondition holds
-- **THEN** a managed session is created with `--model opus --effort high` and titled `auto 🔥 <name> (DOT-121)`
+- **THEN** a managed session is created with the pair of its advice and titled `auto 🔥 <name> (DOT-121)`
 
 #### Scenario: Supplied grill-me unit
 
 - **WHEN** the run is invoked with `--apply --task beads:<id> --stage grill-me`
 - **THEN** the arguments are accepted and `launch` launches the grill-me stage for that task
+
+#### Scenario: Advice switched off
+
+- **WHEN** `advice.enabled` is false, the stage's default is the shipped one, and a `grill-me` attempt is launched
+- **THEN** its session is created with `--model opus --effort high`
 
 ### Requirement: Grill-me prerequisites
 
@@ -69,7 +74,7 @@ The prompt SHALL tell the agent to close in this order:
 
 1. confirm the definition and any split with the human;
 2. commit and push documentation;
-3. write `definition.md` and `stage-summary.md`; create subtasks;
+3. write `definition.md`, `stage-summary.md` and `recommendation.json`, a recommendation for `proposal`; create subtasks;
 4. run persist mode;
 5. show the ticket's URL, or its id if it has none;
 6. run the transition;
@@ -96,6 +101,11 @@ The prompt SHALL tell the agent to close in this order:
 
 - **WHEN** a grill-me prompt is written
 - **THEN** it gives the path of `logbook-entry.md`, the four required sections, the limit of 300 words, and says that each decision is marked as the agent's or the human's and that Next stage links the task's stage summary without repeating it
+
+#### Scenario: Recommendation before persist mode
+
+- **WHEN** a grill-me prompt is written
+- **THEN** its closing tells the agent to write `recommendation.json`, for `proposal`, before the persist command
 
 ### Requirement: No proposal in the grill-me session
 

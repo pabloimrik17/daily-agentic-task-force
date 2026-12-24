@@ -7,6 +7,16 @@
 import type { AutonomyLabel } from "../../label-contract/contract.ts";
 import type { PullRequest } from "../../pull-request/port.ts";
 import {
+    array,
+    boolean,
+    type Json,
+    object,
+    ParseError,
+    rejectUnknownKeys,
+    string,
+    stringArray,
+} from "../../validate.ts";
+import {
     BLOCKED_TITLE,
     type Blocked,
     blockedSection,
@@ -32,7 +42,14 @@ import {
     summarySection,
     UPDATE_WORKFLOW_KEY,
 } from "../openspec-stage.ts";
+import type { Recommends } from "../recommendation-prompt.ts";
 import type { StageContext, StagePromptInput } from "../stage.ts";
+import {
+    type CatalogueRow,
+    type ModelCatalogue,
+    TEAMMATES_CONTEXT_KEY,
+    type Teammates,
+} from "../teammates.ts";
 
 export {
     CHANGE_KEY,
@@ -133,15 +150,54 @@ function implementationSection(work: Work, autonomy: Autonomy, deviation: string
     };
 }
 
-const ORCHESTRATION = orchestrationSection({
-    each: "a block of the change",
-    ends: "the implementation ends",
-});
+function catalogueRows(parent: Json, key: string, path: string): CatalogueRow[] {
+    return array(parent[key], `${path}.${key}`).map((value, index) => {
+        const row = object(value, `${path}.${key}[${index}]`);
+        rejectUnknownKeys(row, ["model", "efforts"], `${path}.${key}[${index}]`);
+        return {
+            model: string(row, "model", `${path}.${key}[${index}]`),
+            efforts: stringArray(row, "efforts", `${path}.${key}[${index}]`),
+        };
+    });
+}
+
+function modelCatalogue(parent: Json): ModelCatalogue {
+    const catalogue = object(parent["catalogue"], "teammates.catalogue");
+    rejectUnknownKeys(catalogue, ["claude", "codex"], "teammates.catalogue");
+    return {
+        claude: catalogueRows(catalogue, "claude", "teammates.catalogue"),
+        codex: catalogueRows(catalogue, "codex", "teammates.catalogue"),
+    };
+}
+
+// Older attempts lack this key. Keep their Claude-only prompt if the context is missing or invalid.
+function teammatesOf(context: StageContext): Teammates | undefined {
+    const text = context[TEAMMATES_CONTEXT_KEY];
+    if (text === undefined) return undefined;
+    try {
+        const root = object(JSON.parse(text), "teammates");
+        rejectUnknownKeys(root, ["codex", "catalogue"], "teammates");
+        const codex = object(root["codex"], "teammates.codex");
+        rejectUnknownKeys(codex, ["offered", "reason"], "teammates.codex");
+        return {
+            codex: {
+                offered: boolean(codex, "offered", "teammates.codex"),
+                reason: string(codex, "reason", "teammates.codex"),
+            },
+            catalogue: modelCatalogue(root),
+        };
+    } catch (error) {
+        if (error instanceof ParseError || error instanceof SyntaxError) return undefined;
+        throw error;
+    }
+}
 
 const COMMITS = commitsSection({
     unit: "one coherent unit of work at a time: its code, its tests, and the change's task checkboxes it completes",
     next: "the next unit of work",
 });
+
+const RECOMMENDS = { stage: "implement" } as const satisfies Recommends;
 
 function closing(paths: Paths, autonomy: Autonomy): Closing {
     return {
@@ -150,6 +206,7 @@ function closing(paths: Paths, autonomy: Autonomy): Closing {
             `Confirm that every check the repository defines passes, that every task of the change is checked in its \`tasks.md\`${autonomy.afterMerge}, that nothing is left uncommitted, and that every commit is pushed. If something is not, finish it first; if a check cannot be made to pass, or a push fails, ${autonomy.onFailure}.`,
             ...(autonomy.review === null ? [] : [autonomy.review]),
         ],
+        recommends: RECOMMENDS,
         transition: autonomy.transition(paths),
         onFailure: autonomy.onFailure,
         logbook: {
@@ -182,16 +239,20 @@ export function implementPrompt(input: StagePromptInput): string {
             "The proposal's stage summary, and a grill's when the task had one, are among the comments. Weigh it all with the description above and the change's artifacts before you implement.",
         ),
         implementationSection(work, autonomy, DEVIATION[label]),
-        ORCHESTRATION,
+        orchestrationSection({
+            each: "a block of the change",
+            ends: "the implementation ends",
+            teammates: teammatesOf(context),
+        }),
         COMMITS,
         autonomy.section(work),
         closingSection(paths, closing(paths, autonomy)),
-        summarySection(
-            context,
-            "implement",
-            paths.summary,
-            "Name in it the pull request's URL, the OpenSpec change, the commits, and each deviation from the proposal, with its reason.",
-        ),
+        summarySection(context, {
+            paths,
+            names: "Name in it the pull request's URL, the OpenSpec change, the commits, and each deviation from the proposal, with its reason.",
+            recommends: RECOMMENDS,
+            blocked: autonomy.blocked,
+        }),
         ...(autonomy.blocked ? [blockedSection(paths, BLOCKED)] : []),
         constraintsSection(autonomy.onFailure, "the commits, the change's artifacts"),
     ];

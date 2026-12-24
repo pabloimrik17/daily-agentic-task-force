@@ -362,10 +362,16 @@ _Avoid_: stage, run step
 ### Selection
 
 **Machine scope**:
-The scope, `work` or `personal`, that a machine prefers when work is selected
-on it. Work from the other scope is selected only as a visible, justified
-exception.
+The scope of a machine, `work` or `personal`. It decides which scopes the
+machine accepts and, on a `work` machine, which scope is considered first.
 _Avoid_: machine type, work-first
+
+**Accepted scopes**:
+The scopes whose tasks a machine may launch: only `personal` on a `personal`
+machine, and `work` and `personal` on a `work` machine, where `work` tasks
+are considered before `personal` ones. A task of another scope is never a
+candidate there, and nothing selects it as an exception.
+_Avoid_: allowed scopes, scope filter
 
 **Taken task**:
 A task that carries the taken label: an agent or a person has declared that
@@ -469,6 +475,19 @@ A session of the session manager whose id is recorded in an attempt. The runner
 acts only on managed sessions; a session made by hand is never touched, even
 when it shares a workspace path with an attempt.
 
+**Session advice**:
+The choice, made when a stage's session is launched, of the model and the
+effort that session runs with for its task, with where the choice came from
+and why. The stage's default model and effort, set in the configuration,
+are its fallback.
+_Avoid_: tier, level, profile
+
+**Session recommendation**:
+What a stage's session, as it closes, proposes for the session that comes next
+on its task: the stage it is for, a model, an effort and why. It is an opinion:
+the session advice weighs it at launch and decides.
+_Avoid_: advice, suggestion, next-stage advice
+
 **Slot**:
 The unit of capacity for managed sessions. An open attempt occupies one, until
 it is finalised or discarded, when selection chose its task; an attempt of a
@@ -495,7 +514,8 @@ _Avoid_: single-task run, full run, drive
 
 **Iteration**:
 One pass of a loop or a task loop: it brings its open attempts up to date and
-then launches at most one session, into a free slot for the loop.
+then launches at most one session, into a free slot for the loop. The loop's
+label triage comes last, so a launch never waits for it.
 _Avoid_: tick, cycle, round
 
 **Update check**:
@@ -542,13 +562,15 @@ code review and the QA each have one.
 _Avoid_: main agent, lead
 
 **Teammate**:
-An agent the orchestrator starts within its session for one block of work,
-with the model and effort that block needs. It never commits.
+An agent the orchestrator starts for one block of work, with the model and
+effort that block needs. It is a Claude agent started within the session or, in
+the implementation stage when Codex is offered, a headless Codex process. It
+never commits.
 _Avoid_: subagent, worker
 
 **Stage contract**:
 What a stage declares: its id, its emoji, its prerequisites, its prompt for a
-task, its agent arguments and its completion check against the task's tracker,
+task, either its fixed agent arguments or that its Claude session is advised, and its completion check against the task's tracker,
 and, optionally, a check for a round that ended without a transition and a
 check for a deferred merge. A stage that declares no check of an ended round
 never accepts the result marker's outcome `round-ended`, and one that declares
@@ -661,6 +683,14 @@ It belongs to no group: it is never required, never missing and never in
 conflict. Like the taken label, it is neither a property nor a stage.
 _Avoid_: Bug
 
+**By-autonomous label**:
+`by-autonomous`: marks a task the runner has launched at least one attempt of,
+whether selection or a named launch chose it and however the attempt ended. The
+runner adds it and never removes it, so it still tells the task apart from one
+done by hand once the task is closed. Only people read it: no stage, triage or
+selection rule does. Like the taken label, it is neither a property nor a stage.
+_Avoid_: autonomous (in Beads, the topic of tasks about this plugin)
+
 **Stage prompt**:
 The instructions the runner gives the agent session it opens for a task's
 stage. The runner writes them to a prompt file in the attempt's directory, and
@@ -714,6 +744,19 @@ A label group a step could not decide and lists in its report for a human to
 settle: an `asked` record, or a conflict between labels already on the task,
 in the report data. Only some of these become questions.
 _Avoid_: asked question, pending question
+
+**Triage phase**:
+The time in which the human is asked the questions about tasks' missing scope or
+autonomy, from reading which tasks to ask about to saving the last answer. It
+comes before a loop or a task loop starts, and at the end of a run that asks
+them. The label triage that every run does without the human is not part of it.
+_Avoid_: triage (alone), label triage
+
+**Triage push**:
+The one push of the Beads database that ends a triage phase, made only when the
+phase saved at least one answer to a Beads task. The pull that opens the phase
+has no name of its own. A failed push warns and never stops the loop.
+_Avoid_: sync (alone), Beads sync, triage sync
 
 **Round**:
 One asking of a handoff's questions, followed by at most one answer mode

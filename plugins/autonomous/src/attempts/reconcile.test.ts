@@ -613,7 +613,6 @@ describe("reconcile: an ended round completes its attempt", () => {
             ],
             {
                 config: config(),
-                labelledThisRun: new Set(),
                 detail: (each) => Promise.resolve({ ok: true, value: each }),
             },
         );
@@ -990,6 +989,17 @@ describe("reconcile: finalisation", () => {
         expect(readFileSync(captured(), "utf8")).toBe("the last lines");
         const labels = await fakes.linear.readTask("DOT-109");
         expect(labels.ok && labels.value.labels).toEqual(["grill-me"]);
+    });
+
+    it("finalisation removes taken and keeps by-autonomous", async () => {
+        await given(record());
+        await marker();
+        const sessions = fakeSessions({ observe: () => ok(seen("gone")) });
+        const fakes = linear([], ["taken", "grill-me", "by-autonomous"]);
+        await reconcileStep.run(context({ sessions, trackers: fakes }));
+        expect((await stored()).state).toBe("completed");
+        const read = await fakes.linear.readTask("DOT-109");
+        expect(read.ok && read.value.labels).toEqual(["grill-me", "by-autonomous"]);
     });
 
     it("finalises a gone session without capturing or removing it", async () => {
@@ -1481,6 +1491,26 @@ describe("reconcile: recovery of a pending attempt", () => {
         });
         expect(sessions.calls).toEqual([`start ${SESSION}`]);
         expect((await stored()).history.at(-1)).toEqual({ state: "started", at: AT });
+    });
+
+    it("Launch cut short after the session was created: adopts and starts it without by-autonomous", async () => {
+        await given(pending());
+        const calls: string[] = [];
+        const sessions = fakeSessions({
+            calls,
+            find: () => ok([listed(SESSION)]),
+            start: () => ok(undefined),
+        });
+        const fakes = linear(calls);
+
+        const adopted = await reconcileStep.run(context({ sessions, trackers: fakes }));
+        const started = await reconcileStep.run(context({ sessions, trackers: fakes }));
+
+        expect(adopted.data.attempts[0]).toMatchObject({ action: "adopted", state: "created" });
+        expect(started.data.attempts[0]).toMatchObject({ action: "started", state: "started" });
+        expect(calls.filter((call) => call.includes(":addLabel:"))).toEqual([]);
+        const read = await fakes.linear.readTask("DOT-109");
+        expect(read.ok && read.value.labels).toEqual(["taken", "grill-me"]);
     });
 });
 

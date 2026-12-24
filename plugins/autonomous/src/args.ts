@@ -52,10 +52,13 @@ export interface RunArgs {
     sessionManager?: SessionManagerName; // only with a run, --task, --loop or --restart-loop
     notices: number | undefined; // the count of notices already shown; combinable with --task only
     triageQuestions: boolean; // combinable with --json and --task only
+    // Optional, so the argument sets built before the triage push existed stay whole.
+    triagePush?: boolean; // only with --apply, combinable with --json only
     stopLoop: boolean; // combinable with --task only
     updateCheck: boolean; // combinable with --apply, --json and --accept-hold
     acceptHold: string[] | undefined; // hold ids; only with --update-check --apply
     restartLoop: boolean; // combinable with --apply, --force, --json, --task and the loop limits
+    hostStatus?: boolean; // combinable with no other flag
     stateMappings?: MappingAnswer[] | undefined; // only with --apply and --json
     // Optional, so the argument sets built before return and close mode existed stay whole.
     return?: AttemptId | undefined;
@@ -72,6 +75,7 @@ export const USAGE = [
     "Usage: /autonomous:run [--force] [--json] [--apply] [--no-handoff] [--session-manager <rex|aoe>]",
     "       /autonomous:run --bootstrap-labels [--json]",
     "       /autonomous:run --triage-questions [--task <source>:<id>] [--json]",
+    "       /autonomous:run --apply --triage-push [--json]",
     "       /autonomous:run --apply --answer <id>=<value>[,<value>]... [--json]",
     "       /autonomous:run --apply --state-mapping <id>=<answer> [--state-mapping <id>=<answer>]... [--json]",
     "       /autonomous:run --task <source>:<id> [--stage <stage>] [--force] [--json] [--apply] [--no-handoff] [--session-manager <rex|aoe>]",
@@ -89,6 +93,7 @@ export const USAGE = [
     "       bun plugins/autonomous/src/run.ts --notices <n> [--task <source>:<id>]",
     "       bun plugins/autonomous/src/run.ts --stop-loop [--task <source>:<id>]",
     "       bun plugins/autonomous/src/run.ts --update-check [--apply [--accept-hold <id>[,<id>]...]] [--json]",
+    "       bun plugins/autonomous/src/run.ts --host-status",
     "       bun plugins/autonomous/src/run.ts --restart-loop [--apply] [--force] [--json] [--grills <n>] [--parallel <n>] [--interval <minutes>] [--session-manager <rex|aoe>] [--task <source>:<id>]",
 ].join("\n");
 
@@ -107,9 +112,11 @@ const SWITCHES = new Map<string, (args: RunArgs) => void>([
     ["--release-workspace", (args) => (args.releaseWorkspace = true)],
     ["--loop", (args) => (args.loop = true)],
     ["--triage-questions", (args) => (args.triageQuestions = true)],
+    ["--triage-push", (args) => (args.triagePush = true)],
     ["--stop-loop", (args) => (args.stopLoop = true)],
     ["--update-check", (args) => (args.updateCheck = true)],
     ["--restart-loop", (args) => (args.restartLoop = true)],
+    ["--host-status", (args) => (args.hostStatus = true)],
 ]);
 
 // Flags that take the next argument as their value.
@@ -171,6 +178,7 @@ export function parseArgs(argv: readonly string[]): ParseArgsResult {
         updateCheck: false,
         acceptHold: undefined,
         restartLoop: false,
+        hostStatus: false,
         stateMappings: undefined,
         return: undefined,
         close: undefined,
@@ -612,8 +620,41 @@ const otherThanMapping = (args: RunArgs) =>
         args.stopLoop,
     ].some(Boolean);
 
+// Whether the flag was given: a switch turned on, a value read, or a list that is not empty.
+const given = (value: unknown) =>
+    value !== undefined && value !== false && !(Array.isArray(value) && value.length === 0);
+
+// Any flag but --host-status, which takes none.
+const otherThanHostStatus = (args: RunArgs) =>
+    Object.entries(args).some(([flag, value]) => flag !== "hostStatus" && given(value));
+// Every flag other than --apply and --json, for the triage push.
+const otherThanTriagePush = (args: RunArgs) =>
+    [
+        otherFlags(args),
+        otherModes(args),
+        args.title !== undefined,
+        args.from !== undefined,
+        closeFlags(args),
+        args.loop,
+        args.notices !== undefined,
+        limited(args),
+        updating(args),
+        args.restartLoop,
+        args.triageQuestions,
+        args.stopLoop,
+    ].some(Boolean);
+
 // Flag combinations that are usage errors, checked in order.
 const COMBINATIONS: readonly (readonly [(args: RunArgs) => boolean, string])[] = [
+    [(args) => args.triagePush === true && !args.apply, "--triage-push requires --apply"],
+    [
+        (args) => args.triagePush === true && otherThanTriagePush(args),
+        "--triage-push can only be combined with --apply and --json",
+    ],
+    [
+        (args) => args.hostStatus === true && otherThanHostStatus(args),
+        "--host-status cannot be combined with any other flag",
+    ],
     [
         (args) => args.stopLoop && (args.json || args.triageQuestions || otherThanJson(args)),
         "--stop-loop can only be combined with --task",

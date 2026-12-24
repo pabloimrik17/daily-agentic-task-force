@@ -6,12 +6,10 @@ import { join } from "node:path";
 import { writeRecord } from "../attempts/state.ts";
 import { record } from "../attempts/test-fixtures.ts";
 import type { Exec } from "../exec.ts";
-import type { LabelTriageData } from "../label-triage/step.ts";
 import { config } from "../label-triage/test-fixtures.ts";
 import { appendStuck, UNREAD_ONCE } from "../loop/files.ts";
 import { exitCodeFor } from "../report.ts";
 import { ALL_PASSED } from "../review-bots/test-fixtures.ts";
-import type { StepResult } from "../runner.ts";
 import { externalReviewStage } from "../stages/external-review/stage.ts";
 import { grillMeStage } from "../stages/grill-me/stage.ts";
 import { implementStage } from "../stages/implement/stage.ts";
@@ -101,7 +99,6 @@ const pickDot120 = () =>
             source: "linear",
             id: "DOT-120",
             explanation: "It unblocks two tasks.",
-            exception: null,
         },
     }));
 
@@ -174,7 +171,7 @@ describe("select: the machine scope", () => {
     });
 });
 
-describe("select: reading the tasks again", () => {
+describe("select: reading the tasks itself", () => {
     it("is not evaluable naming Linear and the command when linear issue view fails", async () => {
         const calls: string[] = [];
         const result = await selectStep.run(
@@ -246,48 +243,6 @@ describe("select: reading the tasks again", () => {
         expect(calls.filter((call) => call.includes(":detail:"))).toEqual([
             "beads:detail:B-7",
             "linear:detail:DOT-120",
-        ]);
-    });
-
-    it("excludes a task label-triage applied a label to in this run", async () => {
-        const calls: string[] = [];
-        const triage: StepResult<Pick<LabelTriageData, "records">> = {
-            step: "label-triage",
-            tier: "code",
-            outcome: "advance",
-            reasons: [],
-            data: {
-                records: [
-                    {
-                        source: "linear",
-                        taskId: "DOT-120",
-                        title: "Task DOT-120",
-                        group: "stage",
-                        labels: ["grill-me"],
-                        confidence: 1,
-                        reason: "rule",
-                        tier: "code",
-                        status: "applied",
-                        detail: null,
-                    },
-                ],
-            },
-        };
-        const result = await selectStep.run(
-            selectContext({ workspace, calls, readers: twoCandidates(calls), results: [triage] }),
-        );
-        expect(result.outcome).toBe("advance");
-        expect(result.data.selected?.id).toBe("B-7");
-        expect(result.data.excluded).toEqual([
-            {
-                source: "linear",
-                id: "DOT-120",
-                title: "Task DOT-120",
-                reason: "labelled-this-run",
-                detail: null,
-                stuck: false,
-                scope: "personal",
-            },
         ]);
     });
 });
@@ -377,7 +332,6 @@ describe("select: outcome", () => {
             autonomy: "HITL",
             scope: "personal",
             explanation: "It unblocks two tasks.",
-            exception: null,
         });
     });
 
@@ -391,7 +345,6 @@ describe("select: outcome", () => {
                     source: "linear" as const,
                     id: "DOT-999",
                     explanation: "Made up.",
-                    exception: null,
                 },
             },
         ],
@@ -592,7 +545,6 @@ describe("select: JSON data", () => {
                 autonomy: null,
                 scope: "personal",
                 explanation: "It was the only candidate.",
-                exception: null,
             },
             candidates: [
                 {
@@ -916,7 +868,7 @@ describe("select: the chosen task's prerequisites", () => {
         const calls: string[] = [];
         const selection = fakeSelection(() => ({
             ok: true,
-            answer: { source: "linear", id: "P-2", explanation: "Sooner.", exception: null },
+            answer: { source: "linear", id: "P-2", explanation: "Sooner." },
         }));
         const result = await selectStep.run(
             selectContext({
@@ -954,7 +906,6 @@ describe("select: the chosen task's prerequisites", () => {
                 source: "linear",
                 id: candidates[0]!.task.id,
                 explanation: "First.",
-                exception: null,
             },
         }));
         const result = await selectStep.run(
@@ -990,7 +941,6 @@ describe("select: the chosen task's prerequisites", () => {
                 source: "linear",
                 id: candidates[0]!.task.id,
                 explanation: "First.",
-                exception: null,
             },
         }));
         const result = await selectStep.run(
@@ -1159,7 +1109,7 @@ describe("select: prerequisites that failed earlier in the loop", () => {
         const calls: string[] = [];
         const selection = fakeSelection(() => ({
             ok: true,
-            answer: { source: "beads", id: "B-7", explanation: "Sooner.", exception: null },
+            answer: { source: "beads", id: "B-7", explanation: "Sooner." },
         }));
         await selectStep.run(
             selectContext({ workspace, calls, readers: twoCandidates(calls), selection }),
@@ -1421,7 +1371,6 @@ describe("select: a ready-to-merge task", () => {
                         source: "linear",
                         id: request.candidates[0]!.task.id,
                         explanation: "only one",
-                        exception: null,
                     },
                 })),
             }),
@@ -1551,7 +1500,6 @@ describe("select: a no-loop task", () => {
                 source: "linear",
                 id: request.candidates[0]!.task.id,
                 explanation: "only one",
-                exception: null,
             },
         }));
 

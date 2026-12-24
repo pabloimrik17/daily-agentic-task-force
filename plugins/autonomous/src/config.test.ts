@@ -42,6 +42,30 @@ const REVIEW = {
     },
 };
 
+const ADVICE_STAGE_NAMES = [
+    "grill-me",
+    "proposal",
+    "implement",
+    "verify",
+    "code-review",
+    "qa",
+    "external-review",
+    "wrap-up",
+    "ready-to-merge",
+];
+const ADVICE = {
+    enabled: true,
+    judge: { model: "sonnet", effort: "medium" },
+    stages: Object.fromEntries(
+        ADVICE_STAGE_NAMES.map((stage) => [
+            stage,
+            stage === "ready-to-merge"
+                ? { model: "sonnet", effort: "low", pin: false }
+                : { model: "opus", effort: "high", pin: false },
+        ]),
+    ),
+};
+
 const valid = () => ({
     schema: CONFIG_SCHEMA,
     sources: {
@@ -62,6 +86,9 @@ const valid = () => ({
     review: structuredClone(REVIEW),
     merge: { method: "squash", askAgainIterations: 10 },
     obsolescence: { fullJudgementAfterDays: 30 },
+    hosts: [],
+    advice: structuredClone(ADVICE),
+    teammates: { codex: { mode: "auto", minWeeklyRemainingPercent: 20 } },
 });
 
 const withoutOptional = (): Record<string, unknown> => {
@@ -73,6 +100,9 @@ const withoutOptional = (): Record<string, unknown> => {
     delete input.review;
     delete input.merge;
     delete input.obsolescence;
+    delete input.hosts;
+    delete input.advice;
+    delete input.teammates;
     return input;
 };
 
@@ -96,6 +126,12 @@ const ALL_DEFAULTED = [
     "merge.method",
     "merge.askAgainIterations",
     "obsolescence.fullJudgementAfterDays",
+    "hosts",
+    "advice.enabled",
+    "advice.judge",
+    "advice.stages",
+    "teammates.codex.mode",
+    "teammates.codex.minWeeklyRemainingPercent",
 ];
 const MISMATCH = "configuration does not match autonomous.config.v1: ";
 
@@ -229,6 +265,26 @@ describe("parseConfig", () => {
         });
     });
 
+    it("Alias for by-autonomous: rejects a Linear alias for by-autonomous with the alias's path", () => {
+        const input = valid();
+        (input.sources.linear.aliases as Record<string, string[]>)["by-autonomous"] = ["bot"];
+        const result = parseConfig(input);
+        expect(result).toEqual({
+            ok: false,
+            error: "configuration does not match autonomous.config.v1: $.sources.linear.aliases.by-autonomous is not a recognised field",
+        });
+    });
+
+    it("Alias value: rejects by-autonomous as an alias of AFK with the path of AFK's aliases", () => {
+        const input = valid();
+        (input.sources.linear.aliases as Record<string, string[]>).AFK = ["by-autonomous"];
+        const result = parseConfig(input);
+        expect(result).toEqual({
+            ok: false,
+            error: "configuration does not match autonomous.config.v1: $.sources.linear.aliases.AFK must hold legacy names, not contract labels",
+        });
+    });
+
     it("returns the selection settings", () => {
         const result = parseConfig(valid());
         expect(result.ok && result.value.selection).toEqual({ model: "sonnet", effort: "high" });
@@ -288,7 +344,7 @@ describe("optional blocks", () => {
         expect(result.ok && result.value.naming).toEqual({ model: "haiku", effort: "low" });
         expect(result.ok && result.value.runner).toEqual({
             grills: 1,
-            parallel: 2,
+            parallel: 3,
             merges: 2,
             intervalMinutes: 10,
             updateCheckMinutes: 60,
@@ -428,13 +484,16 @@ describe("optional blocks", () => {
             naming: { model: "haiku", effort: "low" },
             runner: {
                 grills: 1,
-                parallel: 2,
+                parallel: 3,
                 merges: 2,
                 intervalMinutes: 10,
                 updateCheckMinutes: 60,
             },
             merge: { method: "squash", askAgainIterations: 10 },
             obsolescence: { fullJudgementAfterDays: 30 },
+            hosts: [],
+            advice: ADVICE,
+            teammates: { codex: { mode: "auto", minWeeklyRemainingPercent: 20 } },
             review: {
                 tiers: { S: { maxLines: 150, maxFiles: 5 }, M: { maxLines: 600, maxFiles: 20 } },
                 team: {
@@ -555,6 +614,9 @@ describe("optional blocks", () => {
             review: REVIEW,
             merge: { method: "rebase", askAgainIterations: 3 },
             obsolescence: { fullJudgementAfterDays: 7 },
+            hosts: [{ label: "shipped" }],
+            advice: ADVICE,
+            teammates: { codex: { mode: "off", minWeeklyRemainingPercent: 5 } },
         };
         const result = parseConfig(withoutOptional(), defaults);
         expect(result.ok && result.value.sessions).toEqual({
@@ -1082,6 +1144,64 @@ describe("the obsolescence block", () => {
     });
 });
 
+describe("the hosts block", () => {
+    const withHosts = (hosts: unknown) => parseConfig({ ...valid(), hosts });
+
+    it("Hosts block omitted: takes [] and lists the key", () => {
+        const result = parseConfig(withoutOptional(), undefined, "/home/me");
+        expect(result.ok && result.value.hosts).toEqual([]);
+        expect(result.ok && result.defaulted.filter((key) => key.startsWith("hosts"))).toEqual([
+            "hosts",
+        ]);
+    });
+
+    it("Two hosts: accepts them in that order and does not list the key as defaulted", () => {
+        const result = withHosts([{ label: "studio" }, { label: "laptop" }]);
+        expect(result.ok && result.value.hosts).toEqual([{ label: "studio" }, { label: "laptop" }]);
+        expect(result.ok && result.defaulted).toEqual([]);
+    });
+
+    it("replaces the shipped list whole", () => {
+        const result = parseConfig(
+            { ...withoutOptional(), hosts: [{ label: "studio" }] },
+            undefined,
+            "/home/me",
+        );
+        expect(result.ok && result.value.hosts).toEqual([{ label: "studio" }]);
+    });
+
+    it("Unknown key in an entry: rejects hosts[0].enabled", () => {
+        const result = withHosts([{ label: "studio", enabled: true }]);
+        expect(result).toEqual({
+            ok: false,
+            error: `${MISMATCH}$.hosts[0].enabled is not a recognised field`,
+        });
+    });
+
+    it("Repeated label: rejects hosts[1].label ignoring case", () => {
+        const result = withHosts([{ label: "studio" }, { label: "Studio" }]);
+        expect(result.ok === false && result.error).toContain("$.hosts[1].label");
+    });
+
+    it("Empty label: rejects hosts[0].label", () => {
+        const result = withHosts([{ label: "" }]);
+        expect(result).toEqual({
+            ok: false,
+            error: `${MISMATCH}$.hosts[0].label must not be empty`,
+        });
+    });
+
+    it("rejects an entry that is not an object, a missing or non-string label, a non-array", () => {
+        expect(withHosts(["studio"]).ok).toBe(false);
+        expect(withHosts([{}])).toEqual({
+            ok: false,
+            error: `${MISMATCH}$.hosts[0].label must be a string`,
+        });
+        expect(withHosts([{ label: 3 }]).ok).toBe(false);
+        expect(withHosts({ label: "studio" }).ok).toBe(false);
+    });
+});
+
 describe("state mappings", () => {
     const withStates = (linear?: unknown, beads?: unknown) => {
         const input = valid();
@@ -1148,5 +1268,163 @@ describe("state mappings", () => {
         const result = withStates({ DOT: { qa: "Todo" } });
         expect(result.ok && result.value.judgement.threshold).toBe(0.95);
         expect(result.ok && result.value.sources.linear.states?.DOT?.qa).toBe("Todo");
+    });
+});
+
+describe("the advice block", () => {
+    const adviceKeys = (result: ReturnType<typeof parseConfig>) =>
+        result.ok ? result.defaulted.filter((key) => key.startsWith("advice.")) : [];
+
+    it("ships today's pairs, on, with every pin off", () => {
+        const result = parseConfig(withoutOptional(), undefined, "/home/me");
+        expect(result.ok && result.value.advice).toEqual(ADVICE);
+        expect(result.ok && result.value.advice.enabled).toBe(true);
+        expect(result.ok && result.value.advice.judge).toEqual({
+            model: "sonnet",
+            effort: "medium",
+        });
+        const stages = result.ok
+            ? result.value.advice.stages
+            : ({} as Record<string, { pin: boolean }>);
+        for (const stage of ADVICE_STAGE_NAMES.filter((name) => name !== "ready-to-merge")) {
+            expect(stages).toHaveProperty([stage], { model: "opus", effort: "high", pin: false });
+        }
+        expect(stages).toHaveProperty(["ready-to-merge"], {
+            model: "sonnet",
+            effort: "low",
+            pin: false,
+        });
+        expect(Object.values(stages).every((stage) => stage.pin === false)).toBe(true);
+    });
+
+    it("lists the block-level keys when the block is omitted", () => {
+        expect(adviceKeys(parseConfig(withoutOptional(), undefined, "/home/me"))).toEqual([
+            "advice.enabled",
+            "advice.judge",
+            "advice.stages",
+        ]);
+    });
+
+    it("lists nothing when the file sets every key", () => {
+        expect(adviceKeys(parseConfig(valid()))).toEqual([]);
+    });
+
+    it("fills a stage key by key: pin set alone keeps the shipped pair", () => {
+        const result = parseConfig({
+            ...valid(),
+            advice: { ...ADVICE, stages: { ...ADVICE.stages, implement: { pin: true } } },
+        });
+        expect(result.ok && result.value.advice.stages.implement).toEqual({
+            model: "opus",
+            effort: "high",
+            pin: true,
+        });
+        expect(adviceKeys(result)).toEqual([
+            "advice.stages.implement.model",
+            "advice.stages.implement.effort",
+        ]);
+    });
+
+    it("defaults an absent stage whole and lists it", () => {
+        const { qa: _qa, ...stages } = ADVICE.stages;
+        const result = parseConfig({ ...valid(), advice: { ...ADVICE, stages } });
+        expect(result.ok && result.value.advice.stages.qa).toEqual(ADVICE.stages.qa);
+        expect(adviceKeys(result)).toEqual(["advice.stages.qa"]);
+    });
+
+    it("rejects a stage outside the advised stages with its path", () => {
+        const result = parseConfig({
+            ...valid(),
+            advice: { ...ADVICE, stages: { test: { model: "opus", effort: "high", pin: false } } },
+        });
+        expect(result.ok === false && result.error).toContain("$.advice.stages");
+        expect(result.ok === false && result.error).toContain("test");
+    });
+
+    it("rejects an effort outside the accepted ones in the judge", () => {
+        const result = parseConfig({
+            ...valid(),
+            advice: { ...ADVICE, judge: { model: "sonnet", effort: "fast" } },
+        });
+        expect(result).toEqual({
+            ok: false,
+            error: `${MISMATCH}$.advice.judge.effort must be one of low, medium, high, xhigh, max`,
+        });
+    });
+
+    it("rejects an effort outside the accepted ones in a stage", () => {
+        const result = parseConfig({
+            ...valid(),
+            advice: {
+                ...ADVICE,
+                stages: { ...ADVICE.stages, verify: { model: "opus", effort: "fast", pin: false } },
+            },
+        });
+        expect(result.ok === false && result.error).toContain("$.advice.stages.verify.effort");
+    });
+
+    it("rejects an unknown advice key and a non-boolean pin", () => {
+        const extra = parseConfig({ ...valid(), advice: { ...ADVICE, extra: 1 } });
+        expect(extra.ok === false && extra.error).toContain("$.advice");
+        const pin = parseConfig({
+            ...valid(),
+            advice: {
+                ...ADVICE,
+                stages: {
+                    ...ADVICE.stages,
+                    "wrap-up": { model: "opus", effort: "high", pin: "yes" },
+                },
+            },
+        });
+        expect(pin.ok).toBe(false);
+    });
+});
+
+describe("parseConfig, the teammates.codex block", () => {
+    it("Block omitted: both keys take their shipped value", () => {
+        const result = parseConfig(withoutOptional());
+
+        expect(result.ok && result.value.teammates).toEqual({
+            codex: { mode: "auto", minWeeklyRemainingPercent: 20 },
+        });
+        expect(result.ok && result.defaulted).toEqual(
+            expect.arrayContaining([
+                "teammates.codex.mode",
+                "teammates.codex.minWeeklyRemainingPercent",
+            ]),
+        );
+    });
+
+    it("keeps the shipped share when only mode is set to off", () => {
+        const result = parseConfig({
+            ...withoutOptional(),
+            teammates: { codex: { mode: "off" } },
+        });
+
+        expect(result.ok && result.value.teammates).toEqual({
+            codex: { mode: "off", minWeeklyRemainingPercent: 20 },
+        });
+        expect(result.ok && result.defaulted).toEqual(
+            expect.arrayContaining(["teammates.codex.minWeeklyRemainingPercent"]),
+        );
+        expect(result.ok && result.defaulted).not.toContain("teammates.codex.mode");
+    });
+
+    it.each([
+        [{ codex: { mode: "always" } }, "$.teammates.codex.mode must be one of auto, off"],
+        [
+            { codex: { minWeeklyRemainingPercent: 101 } },
+            "$.teammates.codex.minWeeklyRemainingPercent must be between 0 and 100",
+        ],
+        [
+            { codex: { minWeeklyRemainingPercent: -1 } },
+            "$.teammates.codex.minWeeklyRemainingPercent must be between 0 and 100",
+        ],
+        [{ codex: { extra: true } }, "$.teammates.codex.extra is not a recognised field"],
+        [{ other: {} }, "$.teammates.other is not a recognised field"],
+    ])("rejects %j with its path", (teammates, message) => {
+        const result = parseConfig({ ...withoutOptional(), teammates });
+
+        expect(result).toEqual({ ok: false, error: `${MISMATCH}${message}` });
     });
 });

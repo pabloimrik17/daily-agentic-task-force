@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { attemptId } from "./record.ts";
 import {
+    ADVICE_SCHEMA,
+    advicePath,
     attemptDir,
     capturePath,
     LAUNCH_SCHEMA,
@@ -14,6 +16,8 @@ import {
     parseRecord,
     promptPath,
     readRecord,
+    receivedRecommendationPath,
+    recommendationPath,
     recordPath,
     resolveStateDir,
     resultPath,
@@ -28,6 +32,7 @@ let state: string;
 const recordFile = (r: AttemptRecord): Record<string, unknown> => {
     const copy = structuredClone(r) as unknown as Record<string, unknown>;
     delete copy.named;
+    delete copy.advice;
     return copy;
 };
 
@@ -431,6 +436,163 @@ describe("writeRecord and readRecord: the launch file", () => {
     });
 });
 
+describe("writeRecord and readRecord: the advice file", () => {
+    const ADVICE: NonNullable<AttemptRecord["advice"]> = {
+        model: "sonnet",
+        effort: "high",
+        origin: "fallback",
+        reason: null,
+        error: "claude: timed out after 60000 ms",
+        inputs: { tasks: null, diff: { lines: 420, files: 12 }, errors: ["reading x: failed"] },
+    };
+    // record.json's keys as a build without session advice accepts them.
+    const EARLIER_KEYS = [
+        "schema",
+        "id",
+        "task",
+        "stage",
+        "attempt",
+        "state",
+        "history",
+        "taken",
+        "workspace",
+        "session",
+        "observed",
+        "cleanup",
+        "retained",
+        "agentArgs",
+    ];
+    const PENDING_AT = record().history[0]!.at;
+    const write = async (written: AttemptRecord): Promise<string> => {
+        await writeRecord(state, written);
+        return attemptDir(state, written.id);
+    };
+    const exists = async (file: string): Promise<boolean> =>
+        readFile(file).then(
+            () => true,
+            () => false,
+        );
+
+    it("round-trips the advice through its file, bound to the record's first state", async () => {
+        const written = record({ advice: ADVICE });
+        const dir = await write(written);
+
+        expect(JSON.parse(await readFile(advicePath(dir), "utf8"))).toEqual({
+            schema: ADVICE_SCHEMA,
+            pendingAt: PENDING_AT,
+            ...ADVICE,
+        });
+        expect(await readRecord(recordPath(dir))).toEqual(written);
+        expect(await listRecords(state)).toEqual([written]);
+    });
+
+    it("keeps the advice through a later write, as when the attempt finishes", async () => {
+        const dir = await write(record({ advice: ADVICE }));
+        const finished = record({ advice: ADVICE, state: "completed" });
+        await writeRecord(state, finished);
+
+        expect(await readRecord(recordPath(dir))).toEqual(finished);
+    });
+
+    it("Earlier version: record.json holds no advice key, and only the keys an earlier build accepts", async () => {
+        const dir = await write(record({ advice: ADVICE, agentArgs: ["--model", "sonnet"] }));
+        const file = JSON.parse(await readFile(recordPath(dir), "utf8")) as Record<string, unknown>;
+
+        expect(Object.keys(file)).not.toContain("advice");
+        expect(EARLIER_KEYS).toEqual(expect.arrayContaining(Object.keys(file)));
+        expect(parseRecord(file)).toMatchObject({ advice: null });
+    });
+
+    it("Older attempt: no advice file reads as no advice, and writes none", async () => {
+        const written = record({ advice: null, agentArgs: ["--model", "opus"] });
+        const dir = await write(written);
+
+        expect(await exists(advicePath(dir))).toBe(false);
+        expect(await readRecord(recordPath(dir))).toEqual(written);
+    });
+
+    it("reads no advice when the advice file names another record's first state", async () => {
+        const dir = await write(record({ advice: null }));
+        const other = { schema: ADVICE_SCHEMA, pendingAt: "2026-10-17T11:00:00.000Z", ...ADVICE };
+        await writeFile(advicePath(dir), JSON.stringify(other));
+
+        expect((await readRecord(recordPath(dir))).advice).toBeNull();
+    });
+
+    const file = (change: (advice: Record<string, unknown>) => void): Record<string, unknown> => {
+        const content = structuredClone({
+            schema: ADVICE_SCHEMA,
+            pendingAt: PENDING_AT,
+            ...ADVICE,
+        }) as Record<string, unknown>;
+        change(content);
+        return content;
+    };
+
+    it.each([
+        [
+            "another schema",
+            file((a) => (a.schema = "autonomous.advice.v0")),
+            `$.schema must be ${ADVICE_SCHEMA}`,
+        ],
+        ["an unknown key", file((a) => (a.by = "x")), "$.by is not a recognised field"],
+        ["no record time", file((a) => delete a.pendingAt), "$.pendingAt"],
+        ["an unknown origin", file((a) => (a.origin = "guessed")), "$.origin"],
+        ["a model that is not a string", file((a) => (a.model = 3)), "$.model"],
+        ["no inputs", file((a) => delete a.inputs), "$.inputs"],
+        [
+            "a task count that is not a number",
+            file(
+                (a) =>
+                    (a.inputs = { tasks: { total: "24", unchecked: 1 }, diff: null, errors: [] }),
+            ),
+            "$.inputs.tasks.total",
+        ],
+    ])("rejects an advice file with %s, naming the file", async (_, content, message) => {
+        const dir = await write(record({ advice: null }));
+        await writeFile(advicePath(dir), JSON.stringify(content));
+
+        await expect(readRecord(recordPath(dir))).rejects.toThrow(
+            `advice file ${advicePath(dir)} does not match ${ADVICE_SCHEMA}: ${message}`,
+        );
+    });
+
+    it("rejects an advice file that is not JSON, naming the file", async () => {
+        const dir = await write(record({ advice: null }));
+        await writeFile(advicePath(dir), "{");
+
+        await expect(readRecord(recordPath(dir))).rejects.toThrow(
+            `advice file ${advicePath(dir)} does not match ${ADVICE_SCHEMA}`,
+        );
+    });
+});
+
+describe("the recommendation files", () => {
+    it("sit at the top of the attempt's directory", () => {
+        expect(recommendationPath("/a")).toBe("/a/recommendation.json");
+        expect(receivedRecommendationPath("/a")).toBe("/a/received-recommendation.json");
+    });
+
+    it("does not stop listRecords reading every attempt when both are damaged", async () => {
+        const written = [
+            record(),
+            record({
+                id: "linear:DOT-109:test:2",
+                attempt: 2,
+            }),
+        ];
+        for (const attempt of written) {
+            await writeRecord(state, attempt);
+            const dir = attemptDir(state, attempt.id);
+            await writeFile(recommendationPath(dir), "{ not json");
+            // A directory, so that opening it at all would fail.
+            await mkdir(receivedRecommendationPath(dir));
+        }
+
+        expect(await listRecords(state)).toEqual(written);
+    });
+});
+
 describe("parseRecord: session manager", () => {
     const withManager = (manager: string): Record<string, unknown> => {
         const copy = recordFile(record());
@@ -456,6 +618,22 @@ describe("parseRecord: session manager", () => {
 
     it("rejects any other manager, naming the path", () => {
         expect(() => parseRecord(withManager("tmux"))).toThrow("$.session.manager");
+    });
+});
+
+describe("parseRecord: session titleSource", () => {
+    const withSource = (titleSource: string): Record<string, unknown> => {
+        const copy = recordFile(record());
+        (copy.session as { titleSource: string }).titleSource = titleSource;
+        return copy;
+    };
+
+    it.each(["llm", "llm-retry", "fallback"])("accepts the source %s", (source) => {
+        expect(parseRecord(withSource(source)).session?.titleSource).toBe(source);
+    });
+
+    it("rejects any other source, naming the path", () => {
+        expect(() => parseRecord(withSource("retry"))).toThrow("$.session.titleSource");
     });
 });
 

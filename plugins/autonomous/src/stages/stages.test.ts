@@ -5,23 +5,63 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { launchStep } from "../attempts/launch.ts";
-import { ATTEMPT_SCHEMA, type AttemptRecord, parseAttemptId } from "../attempts/record.ts";
+import {
+    ATTEMPT_SCHEMA,
+    type AttemptId,
+    type AttemptRecord,
+    parseAttemptId,
+} from "../attempts/record.ts";
+import { attemptDir, resultPath } from "../attempts/state.ts";
 import { tempState } from "../attempts/test-fixtures.ts";
+import { ADVISED_STAGES } from "../config.ts";
+import { emptyContext } from "../context/shared.ts";
+import type { AutonomyLabel } from "../label-contract/contract.ts";
+import { LAST_DEFINITION_KEY, type LastDefinition } from "../obsolescence/definition.ts";
 import { workTask } from "../select/test-fixtures.ts";
 import type { SessionSpec } from "../sessions/manager.ts";
+import { recommendableStages } from "../sessions/recommendation.ts";
+import { AUTONOMY_OPTIONS } from "../transition/table.ts";
+import { ADVERSARIAL_REVIEW_KEY, PLANNOTATOR_KEY, REVIEW_TEAM_KEY } from "./code-review/prompt.ts";
 import { codeReviewStage } from "./code-review/stage.ts";
+import { THREADS_KEY } from "./code-review/threads.ts";
+import { EXTERNAL_REVIEW_KEY, type ExternalReviewContext } from "./external-review/read.ts";
 import { externalReviewStage } from "./external-review/stage.ts";
+import { GRILL_ME_SKILLS } from "./grill-me/prompt.ts";
 import { grillMeStage } from "./grill-me/stage.ts";
+import { APPLY_WORKFLOW_KEY } from "./implement/prompt.ts";
 import { implementStage } from "./implement/stage.ts";
+import {
+    CHANGE_KEY,
+    CONTEXT_KEY,
+    PULL_REQUEST_KEY,
+    UPDATE_WORKFLOW_KEY,
+} from "./openspec-stage.ts";
+import { WORKFLOW_KEY } from "./proposal/prompt.ts";
 import { proposalStage } from "./proposal/stage.ts";
+import { QA_SKILL_KEY } from "./qa/prompt.ts";
+import { QA_PULL_REQUEST_KEY } from "./qa/read.ts";
 import { qaStage } from "./qa/stage.ts";
+import { READY_TO_MERGE_KEY, type ReadyToMergeContext } from "./ready-to-merge/read.ts";
 import { readyToMergeStage } from "./ready-to-merge/stage.ts";
 import { expectedMarker } from "./prompt.ts";
 import { STAGES, stageFor } from "./registry.ts";
-import { isStageId, STAGE_IDS, type StagePromptInput } from "./stage.ts";
-import { selectedLaunch, stageEnv } from "./test-fixtures.ts";
+import {
+    isStageId,
+    STAGE_IDS,
+    type StageContext,
+    type StageId,
+    type StagePromptInput,
+} from "./stage.ts";
+import {
+    promptSection,
+    recommendationCases,
+    selectedLaunch,
+    stageEnv,
+    startedAttempt,
+} from "./test-fixtures.ts";
 import { testStage } from "./test.ts";
 import { verifyStage } from "./verify/stage.ts";
+import { WRAP_UP_KEY, type WrapUpContext } from "./wrap-up/read.ts";
 import { wrapUpStage } from "./wrap-up/stage.ts";
 
 const ID = "linear:DOT-109:test:1";
@@ -50,6 +90,7 @@ function attempt(): AttemptRecord {
         retained: null,
         agentArgs: null,
         named: false,
+        advice: null,
     };
 }
 
@@ -117,6 +158,179 @@ describe("the declared stages", () => {
         const declaring = [...STAGES.values()].filter((stage) => "deferred" in stage);
         expect(declaring.map((stage) => stage.id)).toEqual(["ready-to-merge"]);
     });
+
+    it("Fixed arguments: a stage declares fixed arguments exactly when its claude session is not advised", () => {
+        const advised = [...STAGES.values()].filter((stage) => stage.agentArgs === undefined);
+        expect(advised.map((stage) => stage.id)).toEqual(ADVISED_STAGES);
+    });
+});
+
+const PULL_REQUEST = { number: 90, url: "https://github.com/demo/repo/pull/90", title: "feat: x" };
+const CHANGE = { name: "x", archived: false, dir: "openspec/changes/x", unchecked: [] };
+
+const LAST_DEFINITION: LastDefinition = {
+    at: "2026-11-20T09:00:00.000Z",
+    from: "grill",
+    ageDays: 10,
+    fullJudgement: false,
+    fullJudgementAfterDays: 30,
+};
+
+const EXTERNAL_REVIEW: ExternalReviewContext = {
+    head: "0ddba11",
+    bots: [],
+    report: {
+        findings: [],
+        human: [],
+        failedChecks: [],
+        passedOn: [],
+        bodies: [],
+        accounted: [],
+        fixedRounds: 0,
+        quiet: true,
+    },
+    rounds: 3,
+};
+
+const WRAP_UP: WrapUpContext = {
+    head: "0ddba11",
+    bots: [],
+    report: {
+        findings: [],
+        failedChecks: [],
+        botRequests: [],
+        personRequests: [],
+        bodies: [],
+        conflict: null,
+        leftOut: [],
+        decisions: [],
+        waiting: [],
+        accounted: [],
+        fixedRounds: 0,
+        openBesidesRequests: false,
+        quiet: true,
+    },
+    change: CHANGE,
+    qa: null,
+    rounds: { pushed: 0, limit: 3 },
+};
+
+const READY_TO_MERGE: ReadyToMergeContext = {
+    pullRequest: { ...PULL_REQUEST, state: "OPEN", head: "0ddba11" },
+    change: CHANGE,
+};
+
+const EVERY_CONTEXT: StageContext = {
+    ...Object.fromEntries(GRILL_ME_SKILLS.map((skill) => [skill, `The ${skill} skill.`])),
+    [LAST_DEFINITION_KEY]: JSON.stringify(LAST_DEFINITION),
+    [CONTEXT_KEY]: JSON.stringify(emptyContext()),
+    [CHANGE_KEY]: CHANGE.name,
+    [PULL_REQUEST_KEY]: JSON.stringify(PULL_REQUEST),
+    [WORKFLOW_KEY]: "/opsx:propose",
+    [APPLY_WORKFLOW_KEY]: "/opsx:apply",
+    [UPDATE_WORKFLOW_KEY]: "/opsx:update",
+    verifyWorkflow: "/opsx:verify",
+    [ADVERSARIAL_REVIEW_KEY]: "The adversarial review.",
+    [REVIEW_TEAM_KEY]: "The review team.",
+    [PLANNOTATOR_KEY]: "",
+    [THREADS_KEY]: "[]",
+    [QA_SKILL_KEY]: "The QA.",
+    [QA_PULL_REQUEST_KEY]: JSON.stringify({ base: "main", head: "0ddba11" }),
+    [EXTERNAL_REVIEW_KEY]: JSON.stringify(EXTERNAL_REVIEW),
+    [WRAP_UP_KEY]: JSON.stringify(WRAP_UP),
+    [READY_TO_MERGE_KEY]: JSON.stringify(READY_TO_MERGE),
+};
+
+const PERSISTS: Record<StageId, Record<AutonomyLabel, number>> = {
+    test: { AFK: 0, HITL: 0 },
+    "grill-me": { AFK: 1, HITL: 1 },
+    proposal: { AFK: 3, HITL: 2 },
+    implement: { AFK: 2, HITL: 1 },
+    verify: { AFK: 2, HITL: 1 },
+    "code-review": { AFK: 2, HITL: 1 },
+    qa: { AFK: 2, HITL: 1 },
+    "external-review": { AFK: 2, HITL: 2 },
+    "wrap-up": { AFK: 2, HITL: 2 },
+    "ready-to-merge": { AFK: 0, HITL: 0 },
+};
+
+const EVERY_PROMPT = [...STAGES.values()].flatMap((stage) =>
+    AUTONOMY_OPTIONS.map((autonomy) => {
+        const id: AttemptId = `linear:DOT-121:${stage.id}:1`;
+        const text = stage.prompt({
+            attempt: startedAttempt(id, stage.id, 1, "feature/DOT-121-x"),
+            task: workTask("linear", "DOT-121", ["personal", autonomy, stage.id]),
+            resultPath: resultPath(attemptDir("/state", id)),
+            context: EVERY_CONTEXT,
+        });
+        return { stage: stage.id, autonomy, id, text, persists: PERSISTS[stage.id][autonomy] };
+    }),
+);
+
+const stepTargets = (text: string) =>
+    [
+        ...text.matchAll(/write your recommendation for (.*?),? to `[^`]*\/recommendation\.json`/g),
+    ].map(([, target = ""]) => [...target.matchAll(/`([^`]+)`/g)].map(([, stage]) => stage));
+
+describe("the session recommendation in every registered stage's prompt", () => {
+    const asked = EVERY_PROMPT.filter(({ persists }) => persists > 0);
+
+    it("the stages from grill-me to wrap-up ask for one", () => {
+        expect([...new Set(asked.map(({ stage }) => stage))]).toEqual(
+            STAGE_IDS.slice(STAGE_IDS.indexOf("grill-me"), STAGE_IDS.indexOf("wrap-up") + 1),
+        );
+    });
+
+    it.each(asked)(
+        "$stage ($autonomy): every persist command comes after recommendation.json in its own section",
+        ({ id, text, persists }) => {
+            const before = text.split(`/autonomous:run --apply --persist ${id}`).slice(0, -1);
+
+            expect(before).toHaveLength(persists);
+            for (const part of before) {
+                expect(part.slice(part.lastIndexOf("\n### "))).toContain("/recommendation.json`");
+            }
+        },
+    );
+
+    it.each(asked)(
+        "$stage ($autonomy): each stage it names is one persist mode accepts, and the steps and the list name the same",
+        ({ stage, text, persists }) => {
+            const steps = stepTargets(text);
+            const listed = recommendationCases(text).map((line) => line.split("`")[1]);
+
+            expect(steps).toHaveLength(persists);
+            expect(new Set(steps.flat())).toEqual(new Set(listed));
+            expect(recommendableStages(stage)).toEqual(expect.arrayContaining(listed));
+        },
+    );
+
+    it.each(asked)(
+        "$stage ($autonomy): the blocked case appears only with the blocked section",
+        ({ text }) => {
+            const blocked = recommendationCases(text).some((line) =>
+                line.includes('the section "If you are blocked"'),
+            );
+
+            expect(blocked).toBe(/^### \d+\. If you are blocked$/m.test(text));
+        },
+    );
+
+    it.each(asked)(
+        "$stage ($autonomy): the constraints section it cites holds the rule for the stage summary",
+        ({ text }) => {
+            expect(promptSection(text, "Constraints")).toMatch(
+                /write no absolute path and no other detail of this machine .* the stage summary or the logbook entry/,
+            );
+        },
+    );
+
+    it.each(EVERY_PROMPT.filter(({ persists }) => persists === 0))(
+        "$stage ($autonomy): names no recommendation and no persist mode",
+        ({ text }) => {
+            expect(text).not.toMatch(/recommend|--persist/i);
+        },
+    );
 });
 
 describe("expectedMarker", () => {
@@ -174,8 +388,8 @@ describe("the test stage", () => {
     });
 
     it("passes the model and effort for claude and the effort alone for codex", () => {
-        expect(testStage.agentArgs("claude")).toEqual(["--model", "haiku", "--effort", "low"]);
-        expect(testStage.agentArgs("codex")).toEqual(["-c", "model_reasoning_effort=low"]);
+        expect(testStage.agentArgs?.("claude")).toEqual(["--model", "haiku", "--effort", "low"]);
+        expect(testStage.agentArgs?.("codex")).toEqual(["-c", "model_reasoning_effort=low"]);
     });
 });
 

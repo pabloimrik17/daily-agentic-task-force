@@ -29,7 +29,14 @@ import { fakeReader, selectContext, workTask } from "../../select/test-fixtures.
 import type { SelectData, WorkTask } from "../../select/types.ts";
 import type { SessionSpec, SessionTool } from "../../sessions/manager.ts";
 import type { StagePromptInput } from "../stage.ts";
-import { stageEnv, unlagged } from "../test-fixtures.ts";
+import {
+    inOrder,
+    promptSection,
+    recommendationCases,
+    recommendationStep,
+    stageEnv,
+    unlagged,
+} from "../test-fixtures.ts";
 import {
     LAST_DEFINITION_KEY,
     type LastDefinition,
@@ -175,6 +182,7 @@ function attempt(id: AttemptId, ref: { source: "linear" | "github" | "beads"; id
         retained: null,
         agentArgs: null,
         named: false,
+        advice: null,
     };
     return record;
 }
@@ -222,9 +230,8 @@ describe("the grill-me stage", () => {
         expect(grillMeStage.emoji).toBe("🔥");
     });
 
-    it("passes opus at high effort to claude and no flag to codex", () => {
-        expect(grillMeStage.agentArgs("claude")).toEqual(["--model", "opus", "--effort", "high"]);
-        expect(grillMeStage.agentArgs("codex")).toEqual([]);
+    it("declares no fixed arguments: its claude session is advised", () => {
+        expect("agentArgs" in grillMeStage).toBe(false);
     });
 
     it("is accepted by --stage", () => {
@@ -483,7 +490,7 @@ describe("the grill-me prompt", () => {
 
     it("forbids the transition when persist exits non-zero", () => {
         expect(grillMeStage.prompt(linearInput())).toContain(
-            "If it exits non-zero, tell the human what it reported, and do not run the transition.",
+            "If it exits non-zero for any other reason, tell the human what it reported, and do not run the transition.",
         );
     });
 
@@ -677,7 +684,6 @@ describe("launch: a grill-me unit", () => {
                 autonomy: null,
                 scope: "personal",
                 explanation: "The only candidate.",
-                exception: null,
             },
             candidates: [],
             setAside: [],
@@ -732,6 +738,7 @@ describe("launch: a grill-me unit", () => {
                 sessions: () => resolverOf(sessions),
                 workspace: () => workspace,
                 naming: answering("Login fix"),
+                advice: () => Promise.resolve({ ok: false, error: "no advice in this test" }),
                 context: () => ({ beads: env.context, github: env.context, linear: env.context }),
                 pullRequests: () => env.pullRequests,
                 git: env.git,
@@ -980,5 +987,37 @@ describe("the obsolescence check in the grill-me prompt", () => {
         expect(prompt).toContain(
             "If close mode exits non-zero (exit 3), tell the human what it reported, write no result marker and stop",
         );
+    });
+});
+
+describe("The session recommendation of the grill-me prompt", () => {
+    const text = grillMeStage.prompt(linearInput());
+
+    it("Recommendation before persist mode: step 3 writes it for proposal, and a refusal is settled before the human is told of a failure", () => {
+        expect(
+            inOrder(promptSection(text, "Closing"), [
+                "3. Write the definition to",
+                ...recommendationStep("`proposal`", ATTEMPT),
+                "If it exits non-zero for any other reason, tell the human what it reported",
+                "5. Show the human",
+            ]),
+        ).toBe(true);
+    });
+
+    it("is described in section 4, for proposal only, with no blocked case", () => {
+        expect(recommendationCases(promptSection(text, "Stage summary"))).toEqual([
+            "`proposal`, for the next stage, when you close this one.",
+        ]);
+        expect(text).not.toContain("If you are blocked");
+    });
+
+    it("the sections its steps cite keep their numbers", () => {
+        expect(text.match(/^### \d+\. .+$/gm)).toEqual([
+            "### 1. Obsolescence check",
+            "### 2. Grill",
+            "### 3. Closing",
+            "### 4. Stage summary",
+            "### 5. Constraints",
+        ]);
     });
 });

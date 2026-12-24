@@ -7,16 +7,24 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 
 import type { RunArgs } from "../args.ts";
 import type { CapacityData } from "../capacity/step.ts";
-import type { ConfigLoad } from "../config.ts";
 import type { ContextReader } from "../context/types.ts";
 import type { Exec } from "../exec.ts";
+import {
+    type AdviceConfig,
+    type AutonomousConfig,
+    type ConfigLoad,
+    shippedAdvice,
+    type Source,
+} from "../config.ts";
 import { config, trackers } from "../label-triage/test-fixtures.ts";
 import { NOW } from "../quota-gate/test-fixtures.ts";
 import type { RunContext, StepResult } from "../runner.ts";
 import { taskLoopDir } from "../loop/task-loops.ts";
 import { writeLoopArgs } from "../loop/files.ts";
+import { renderJson, renderText, type RunReport } from "../report.ts";
 import {
     closingTrackers,
+    fakeChezmoi,
     fakePullRequests,
     fakeReader,
     type PullRequestFacts,
@@ -31,22 +39,29 @@ import type { PullRequests } from "../pull-request/port.ts";
 import type { StageId, StagePrerequisites } from "../stages/stage.ts";
 import { externalReviewStage } from "../stages/external-review/stage.ts";
 import { grillMeStage } from "../stages/grill-me/stage.ts";
+import { implementStage } from "../stages/implement/stage.ts";
 import { proposalStage } from "../stages/proposal/stage.ts";
 import { readyToMergeStage } from "../stages/ready-to-merge/stage.ts";
 import { withoutImplementation } from "../stages/test-fixtures.ts";
 import { testStage } from "../stages/test.ts";
+import { verifyStage } from "../stages/verify/stage.ts";
 import type { WorkspaceManager } from "../workspace/manager.ts";
 import { stateWithWorkspace } from "../transition/test-fixtures.ts";
 import { renderMarker } from "../publish/markers.ts";
 import { ALL_PASSED, comment, review, thread } from "../review-bots/test-fixtures.ts";
-import { launchStep } from "./launch.ts";
+import { type LaunchData, launchStep } from "./launch.ts";
 import { acquireLoopLock } from "./lock.ts";
 import { renderLaunch } from "./launch-render.ts";
 import type { AttemptId, AttemptRecord } from "./record.ts";
 import {
+    advicePath,
     attemptDir,
+    launchPath,
     promptPath,
     readRecord,
+    receiptPath,
+    receivedRecommendationPath,
+    recommendationPath,
     recordPath,
     resultPath,
     writeRecord,
@@ -63,6 +78,25 @@ vi.mock("../select/stage.ts", async (importOriginal) => {
     return {
         ...actual,
         isSupported: (stage: StageName) => !unsupported.has(stage) && actual.isSupported(stage),
+    };
+});
+
+// The lookup catches every fault of a file, so a test of one that throws names the error here.
+const lookup = vi.hoisted((): { error: Error | null; calls: number } => ({
+    error: null,
+    calls: 0,
+}));
+
+vi.mock("./received.ts", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("./received.ts")>();
+    return {
+        ...actual,
+        findRecommendation: (...args: Parameters<typeof actual.findRecommendation>) => {
+            lookup.calls += 1;
+            return lookup.error === null
+                ? actual.findRecommendation(...args)
+                : Promise.reject(lookup.error);
+        },
     };
 });
 
@@ -135,7 +169,6 @@ function selectResult(overrides: Partial<SelectedUnit> = {}): StepResult<SelectD
         autonomy: null,
         scope: "personal",
         explanation: "The only candidate.",
-        exception: null,
         ...overrides,
     };
     return {
@@ -176,6 +209,7 @@ function capacityResult(full: { grill: boolean; work: boolean }): StepResult<Cap
 }
 
 interface Setup {
+    source?: Source;
     tasks?: WorkTask[] | string;
     details?: Record<string, Partial<WorkTask>>;
     args?: Partial<RunArgs>;
@@ -184,15 +218,19 @@ interface Setup {
     rex?: Partial<SessionManager>;
     prepare?: WorkspaceManager["prepare"];
     naming?: Exec;
+    advice?: Exec;
     tracker?: Parameters<typeof trackers>[2];
     config?: ConfigLoad;
 }
+
+const trackedTasks = (tasks: WorkTask[] | string) => (typeof tasks === "string" ? [] : tasks);
 
 // `--apply --task linear:DOT-109 --stage test` by default, over a workspace
 // root holding `dotfiles`. Reader, tracker and Agent of Empires calls share `calls`;
 // Rex logs its own, and `resolved` the managers the launch asked for.
 function setup(options: Setup = {}) {
     const calls: string[] = [];
+    const source = options.source ?? "linear";
     const tasks = options.tasks ?? [TASK];
     const sessions = fakeSessions({
         calls,
@@ -207,14 +245,10 @@ function setup(options: Setup = {}) {
     const workspace = fakeWorkspace({
         prepare: options.prepare ?? ok({ path: worktree, created: true }),
     });
-    const tracked = trackers(
-        calls,
-        { linear: typeof tasks === "string" ? [] : tasks },
-        options.tracker,
-    );
+    const tracked = trackers(calls, { [source]: trackedTasks(tasks) }, options.tracker);
     const base = selectContext({
         calls,
-        readers: [fakeReader("linear", tasks, calls, { details: options.details ?? DETAILS })],
+        readers: [fakeReader(source, tasks, calls, { details: options.details ?? DETAILS })],
         config: options.config ?? { ...config(), workspace: { root } },
         results: options.results ?? [],
         args: {
@@ -226,7 +260,10 @@ function setup(options: Setup = {}) {
     });
     const readers = {
         context: { source: "linear", read: () => Promise.resolve({ ok: false, error: "unused" }) },
-        pullRequests: {} as PullRequests,
+        // The advice reads the default branch from `verify` on; unread, the diff is unknown.
+        pullRequests: {
+            defaultBranch: fail("no default branch here"),
+        } as Partial<PullRequests> as PullRequests,
         openspec: (() => Promise.resolve({ ok: true, stdout: "" })) as Exec,
         git: (() => Promise.resolve({ ok: true, stdout: "" })) as Exec,
     } satisfies { context: ContextReader; pullRequests: PullRequests; openspec: Exec; git: Exec };
@@ -242,6 +279,7 @@ function setup(options: Setup = {}) {
             },
             workspace: () => workspace,
             naming: options.naming ?? answering("Stage manager"),
+            advice: options.advice ?? timingOut,
             context: () => ({
                 beads: readers.context,
                 github: readers.context,
@@ -264,6 +302,16 @@ const SELECTED_PATH = { args: { task: undefined, stage: undefined } };
 // Session manager calls only: readers and trackers log to the same list.
 const sessionCalls = (calls: readonly string[]) =>
     calls.filter((call) => /^(?:placement|create|start)\b/.test(call));
+
+const markWrites = (calls: readonly string[]) =>
+    calls.filter((call) => call.includes(":addLabel:") && call.endsWith(":by-autonomous"));
+
+const reportOf = (result: StepResult): RunReport => ({
+    schema: "autonomous.run.v2",
+    startedAt: NOW.toISOString(),
+    steps: [result],
+    outcome: result.outcome,
+});
 
 const readAttempt = (id: AttemptId = ATTEMPT): Promise<AttemptRecord> =>
     readRecord(recordPath(attemptDir(state, id)));
@@ -811,6 +859,9 @@ describe("launch: dry run", () => {
                 manager: "aoe",
                 group: "Dotfiles",
                 title: { value: "auto 🧪 Stage manager (DOT-109)", source: "llm", error: null },
+                advice: null,
+                recommendation: null,
+                agentArgs: ["--model", "haiku", "--effort", "low"],
                 workspace: null,
                 attempt: null,
             },
@@ -822,7 +873,7 @@ describe("launch: dry run", () => {
 });
 
 describe("launch: the sequence", () => {
-    it("launches: taken on the task, the record started with the session id", async () => {
+    it("launches: taken and by-autonomous on the task, the record started with the session id", async () => {
         const { ctx, calls, workspace, trackers: tracked } = setup();
 
         const result = await launchStep.run(ctx);
@@ -837,6 +888,7 @@ describe("launch: the sequence", () => {
         });
         const read = await tracked.linear.readTask("DOT-109");
         expect(read.ok && read.value.labels).toContain("taken");
+        expect(read.ok && read.value.labels).toContain("by-autonomous");
         const launched = await readAttempt();
         expect(launched).toMatchObject({
             state: "started",
@@ -863,6 +915,7 @@ describe("launch: the sequence", () => {
             "linear:addLabel:DOT-109:taken",
             "create",
             "start",
+            "linear:addLabel:DOT-109:by-autonomous",
         ]);
     });
 
@@ -889,7 +942,7 @@ describe("launch: the sequence", () => {
     });
 
     it("creates no session and stays pending when taken cannot be written", async () => {
-        const { ctx, sessions } = setup({
+        const { ctx, calls, sessions } = setup({
             tracker: { linear: { addLabelError: "linear issue update DOT-109: 503" } },
         });
 
@@ -904,10 +957,11 @@ describe("launch: the sequence", () => {
             taken: { added: null },
             session: { id: null },
         });
+        expect(markWrites(calls)).toEqual([]);
     });
 
     it("stays pending when creating the session fails after taken was added", async () => {
-        const { ctx, sessions } = setup({ sessions: { create: fail("aoe add: exit 1") } });
+        const { ctx, calls, sessions } = setup({ sessions: { create: fail("aoe add: exit 1") } });
 
         expect(await launchStep.run(ctx)).toMatchObject({
             outcome: "not-evaluable",
@@ -919,10 +973,11 @@ describe("launch: the sequence", () => {
             taken: { added: NOW.toISOString() },
         });
         expect(sessions.calls.some((call) => call.startsWith("start"))).toBe(false);
+        expect(markWrites(calls)).toEqual([]);
     });
 
     it("stays created with the session id when starting fails", async () => {
-        const { ctx } = setup({
+        const { ctx, calls } = setup({
             sessions: { start: fail(`aoe session start ${SESSION}: exit 1`) },
         });
 
@@ -932,6 +987,7 @@ describe("launch: the sequence", () => {
             data: { attempt: { state: "created", session: SESSION } },
         });
         expect(await readAttempt()).toMatchObject({ state: "created", session: { id: SESSION } });
+        expect(markWrites(calls)).toEqual([]);
     });
 
     it("numbers the attempt after a discarded attempt 1", async () => {
@@ -958,6 +1014,316 @@ describe("launch: the sequence", () => {
             });
         },
     );
+});
+
+describe("launch: marks the task as worked on", () => {
+    const MARK = "linear:addLabel:DOT-109:by-autonomous";
+    const MARKED = { ...TASK, labels: [...TASK.labels, "by-autonomous"] };
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    function grilling(): void {
+        vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+        vi.spyOn(grillMeStage, "prompt").mockReturnValue("THE PROMPT");
+    }
+
+    it("First launch by selection: the task carries by-autonomous", async () => {
+        grilling();
+        const {
+            ctx,
+            calls,
+            trackers: tracked,
+        } = setup({ ...SELECTED_PATH, results: [selectResult()] });
+
+        const result = await launchStep.run(ctx);
+
+        expect(result).toMatchObject({ outcome: "advance", data: { input: "selected" } });
+        expect(result.reasons).toHaveLength(1);
+        expect(markWrites(calls)).toEqual([MARK]);
+        const read = await tracked.linear.readTask("DOT-109");
+        expect(read.ok && read.value.labels).toContain("by-autonomous");
+    });
+
+    it("Named launch: the task carries by-autonomous", async () => {
+        grilling();
+        const {
+            ctx,
+            calls,
+            trackers: tracked,
+        } = setup({
+            tasks: [workTask("linear", "DOT-142", ["personal", "grill-me"])],
+            details: { "DOT-142": { project: "Dotfiles" } },
+            args: { task: { source: "linear", id: "DOT-142" }, stage: "grill-me" },
+            tracker: { linear: { createsLabels: true } },
+        });
+
+        const result = await launchStep.run(ctx);
+
+        expect(result).toMatchObject({ outcome: "advance", data: { input: "supplied" } });
+        expect(result.reasons).toHaveLength(1);
+        const read = await tracked.linear.readTask("DOT-142");
+        expect(read.ok && read.value.labels).toContain("by-autonomous");
+        expect(calls).not.toContain("linear:listLabels");
+    });
+
+    it("Later launch: makes no tracker call for the label and gives no warning", async () => {
+        const { ctx, calls } = setup({
+            tasks: [MARKED],
+            tracker: {
+                linear: {
+                    createsLabels: true,
+                    addLabelErrors: { "by-autonomous": "not expected" },
+                },
+            },
+        });
+
+        const result = await launchStep.run(ctx);
+
+        expect(result.outcome).toBe("advance");
+        expect(result.reasons).toHaveLength(1);
+        const run = reportOf(result);
+        expect(renderText(run, [launchStep])).not.toContain("warning");
+        expect(renderJson(run)).not.toContain("warning");
+        expect(calls.filter((call) => /:(?:addLabel|readTask|listLabels)/.test(call))).toEqual([
+            "linear:addLabel:DOT-109:taken",
+            "linear:readTask:DOT-109",
+        ]);
+    });
+
+    it("Removed by a person: the next launch adds the label back", async () => {
+        await writeRecord(state, record({ state: "completed" }));
+        const { ctx, calls } = setup();
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "advance",
+            data: { attempt: { id: "linear:DOT-109:test:2", state: "started" } },
+        });
+        expect(markWrites(calls)).toEqual([MARK]);
+    });
+
+    it("adds the label to a task that carries it in another letter case", async () => {
+        const { ctx, calls } = setup({
+            tasks: [{ ...TASK, labels: [...TASK.labels, "By-Autonomous"] }],
+        });
+
+        expect((await launchStep.run(ctx)).reasons).toHaveLength(1);
+        expect(markWrites(calls)).toEqual([MARK]);
+    });
+
+    it("does not add the label in a dry run", async () => {
+        const { ctx, calls } = setup({ args: { apply: false } });
+
+        expect((await launchStep.run(ctx)).outcome).toBe("advance");
+        expect(markWrites(calls)).toEqual([]);
+    });
+});
+
+describe("launch: a failure to mark the task is a warning", () => {
+    const LAUNCHED = () =>
+        `launched ${ATTEMPT} as "auto 🧪 Stage manager (DOT-109)" in ${worktree}`;
+    const FAILED = "linear issue update DOT-109: 503";
+    const HINT = "; run /autonomous:run --bootstrap-labels to create it";
+    const LABEL = { scope: "workspace", name: "by-autonomous", colour: null };
+
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+    });
+
+    function expectWarned(result: StepResult<LaunchData>, launched: string, warning: string): void {
+        expect(result).toMatchObject({
+            outcome: "advance",
+            data: { attempt: { state: "started", session: SESSION } },
+        });
+        const run = reportOf(result);
+        const text = renderText(run, [launchStep]);
+        expect(text.endsWith(`\n  reasons:\n    - ${launched}\n    - ${warning}`)).toBe(true);
+        const [json] = (JSON.parse(renderJson(run)) as RunReport).steps;
+        expect(json?.reasons).toEqual([launched, warning]);
+    }
+
+    type LinearOptions = NonNullable<Setup["tracker"]>["linear"];
+
+    const refusing = (options: LinearOptions = {}) =>
+        setup({
+            tracker: {
+                linear: {
+                    createsLabels: true,
+                    addLabelErrors: { "by-autonomous": FAILED },
+                    ...options,
+                },
+            },
+        });
+
+    function marking(
+        { calls, trackers: tracked }: ReturnType<typeof setup>,
+        write: () => ReturnType<typeof tracked.linear.addLabel>,
+    ): void {
+        const addLabel = tracked.linear.addLabel.bind(tracked.linear);
+        vi.spyOn(tracked.linear, "addLabel").mockImplementation((id, label) => {
+            if (label !== "by-autonomous") {
+                return addLabel(id, label);
+            }
+            calls.push(`linear:addLabel:${id}:${label}`);
+            return write();
+        });
+    }
+
+    it("Label missing on the tracker: warns naming the failed write and --bootstrap-labels", async () => {
+        const error = "gh issue edit 12 --add-label by-autonomous: 'by-autonomous' not found";
+        const { ctx } = setup({
+            source: "github",
+            tasks: [
+                workTask("github", "owner/dotfiles#12", ["personal", "grill-me"], {
+                    title: "Stage session manager",
+                    repository: "owner/dotfiles",
+                }),
+            ],
+            args: { task: { source: "github", id: "owner/dotfiles#12" } },
+            tracker: {
+                github: {
+                    createsLabels: true,
+                    addLabelErrors: { "by-autonomous": error },
+                    labels: [{ ...LABEL, scope: "owner/other" }],
+                },
+            },
+        });
+
+        const result = await launchStep.run(ctx);
+
+        expect(result.reasons[0]).toMatch(/^launched github:owner\/dotfiles#12:test:1 as /);
+        expectWarned(result, result.reasons[0]!, `warning: by-autonomous: ${error}${HINT}`);
+    });
+
+    it("warns with the command's error alone when the task's GitHub repository has the label", async () => {
+        const error = "gh issue edit 12 --add-label by-autonomous: HTTP 503";
+        const { ctx } = setup({
+            source: "github",
+            tasks: [
+                workTask("github", "owner/dotfiles#12", ["personal", "grill-me"], {
+                    title: "Stage session manager",
+                    repository: "owner/dotfiles",
+                }),
+            ],
+            args: { task: { source: "github", id: "owner/dotfiles#12" } },
+            tracker: {
+                github: {
+                    createsLabels: true,
+                    addLabelErrors: { "by-autonomous": error },
+                    labels: [{ ...LABEL, scope: "owner/dotfiles" }],
+                },
+            },
+        });
+
+        const result = await launchStep.run(ctx);
+
+        expect(result.reasons[0]).toMatch(/^launched github:owner\/dotfiles#12:test:1 as /);
+        expectWarned(result, result.reasons[0]!, `warning: by-autonomous: ${error}`);
+    });
+
+    it("names --bootstrap-labels when neither the Linear workspace nor a team has the label", async () => {
+        const { ctx } = refusing({ labels: [] });
+
+        const result = await launchStep.run(ctx);
+
+        expectWarned(result, LAUNCHED(), `warning: by-autonomous: ${FAILED}${HINT}`);
+    });
+
+    it("Write fails for another reason: warns with the command's error alone", async () => {
+        const { ctx } = refusing({ labels: [LABEL] });
+
+        const result = await launchStep.run(ctx);
+
+        expectWarned(result, LAUNCHED(), `warning: by-autonomous: ${FAILED}`);
+        expect((await readAttempt()).state).toBe("started");
+    });
+
+    it("The tracker's labels cannot be read: warns with the error of the write alone", async () => {
+        const { ctx, calls } = refusing({ labels: "linear label list: 503" });
+
+        const result = await launchStep.run(ctx);
+
+        expectWarned(result, LAUNCHED(), `warning: by-autonomous: ${FAILED}`);
+        expect(calls).toContain("linear:listLabels");
+    });
+
+    it("warns with the error of the write alone when reading the labels throws", async () => {
+        const { ctx, trackers: tracked } = refusing();
+        const listing = vi
+            .spyOn(tracked.linear, "listLabels")
+            .mockRejectedValue(new Error("spawn linear EMFILE"));
+
+        const result = await launchStep.run(ctx);
+
+        expectWarned(result, LAUNCHED(), `warning: by-autonomous: ${FAILED}`);
+        expect(listing).toHaveBeenCalledOnce();
+    });
+
+    it("Next launch: tries again to add the label", async () => {
+        const first = await launchStep.run(refusing({ labels: [LABEL] }).ctx);
+        expect(first.reasons).toHaveLength(2);
+        await writeRecord(state, { ...(await readAttempt()), state: "completed" });
+        const { ctx, trackers: tracked } = setup();
+
+        const next = await launchStep.run(ctx);
+
+        expect(next).toMatchObject({
+            outcome: "advance",
+            data: { attempt: { id: "linear:DOT-109:test:2" } },
+        });
+        expect(next.reasons).toHaveLength(1);
+        const read = await tracked.linear.readTask("DOT-109");
+        expect(read.ok && read.value.labels).toContain("by-autonomous");
+    });
+
+    it("warns with the message when the write throws, and the launch still succeeds", async () => {
+        const run = setup({ tracker: { linear: { createsLabels: true, labels: [LABEL] } } });
+        marking(run, () => Promise.reject(new Error("spawn linear EMFILE")));
+
+        const result = await launchStep.run(run.ctx);
+
+        expectWarned(result, LAUNCHED(), "warning: by-autonomous: spawn linear EMFILE");
+        expect((await readAttempt()).state).toBe("started");
+    });
+
+    it("warns with the labels found when no read shows the label", async () => {
+        const run = setup({ tracker: { linear: { createsLabels: true, labels: [LABEL] } } });
+        marking(run, () => Promise.resolve({ ok: true, value: undefined }));
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+        const running = launchStep.run(run.ctx);
+        await vi.waitFor(
+            () => {
+                expect(markWrites(run.calls)).toHaveLength(1);
+            },
+            { timeout: 4_000 },
+        );
+        await vi.advanceTimersByTimeAsync(30_000);
+
+        expectWarned(
+            await running,
+            LAUNCHED(),
+            "warning: by-autonomous: by-autonomous missing from linear:DOT-109 after add: [personal, grill-me, taken] (read 6 times over 30 s)",
+        );
+    });
+
+    it("gives no bootstrap hint on Beads, which has no labels to create", async () => {
+        const error = "bd label add X-12 by-autonomous: exit 1";
+        const { ctx, calls } = setup({
+            source: "beads",
+            tasks: [workTask("beads", "X-12", ["personal", "grill-me", "dotfiles"])],
+            args: { task: { source: "beads", id: "X-12" } },
+            tracker: { beads: { addLabelErrors: { "by-autonomous": error } } },
+        });
+
+        const result = await launchStep.run(ctx);
+
+        expect(result.reasons[0]).toMatch(/^launched beads:X-12:test:1 as /);
+        expectWarned(result, result.reasons[0]!, `warning: by-autonomous: ${error}`);
+        expect(calls).not.toContain("beads:listLabels");
+    });
 });
 
 describe("launch: the branch of a task", () => {
@@ -1046,6 +1412,37 @@ describe("launch: session title and group", () => {
             titleSource: "llm",
         });
         expect(renderLaunch(result)).toContain("title       auto 🧪 Stage manager (DOT-109) (llm)");
+    });
+
+    it("titles with llm-retry when the second answer is the valid one, at the llm tier", async () => {
+        const answers = ["One two three four five", "Stage manager"];
+        const naming: Exec = (args, input) => answering(answers.shift()!)(args, input);
+        const { ctx } = setup({ naming });
+
+        const result = await launchStep.run(ctx);
+
+        expect(result).toMatchObject({
+            tier: "llm",
+            data: {
+                title: {
+                    value: "auto 🧪 Stage manager (DOT-109)",
+                    source: "llm-retry",
+                    error: null,
+                },
+            },
+        });
+        expect((await readAttempt()).session?.titleSource).toBe("llm-retry");
+        expect(renderLaunch(result)).toContain("(llm-retry)");
+    });
+
+    it("says in a dry run that the name came on the second try", async () => {
+        const answers = ["One two three four five", "Stage manager"];
+        const naming: Exec = (args, input) => answering(answers.shift()!)(args, input);
+        const { ctx } = setup({ naming, args: { apply: false } });
+
+        expect((await launchStep.run(ctx)).reasons[1]).toBe(
+            "name inferred by the LLM on the second try",
+        );
     });
 
     it("falls back to the title's words when the inference times out, at the code tier", async () => {
@@ -1205,13 +1602,14 @@ describe("launch: The attempt keeps its agent arguments", () => {
         vi.restoreAllMocks();
     });
 
-    it("Grill-me attempt launched: the record holds --model opus --effort high from the first write", async () => {
+    it("Grill-me attempt launched: with the advice switched off, the record holds --model opus --effort high from the first write", async () => {
         vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
         vi.spyOn(grillMeStage, "prompt").mockReturnValue("THE PROMPT");
         const grill = "linear:DOT-109:grill-me:1";
         const written: (string[] | null)[] = [];
         const { ctx } = setup({
             args: { stage: "grill-me" },
+            config: withAdvice({ enabled: false }),
             sessions: {
                 // the pending and taken writes are on disk before the session is created
                 create: async () => {
@@ -1237,7 +1635,312 @@ describe("launch: The attempt keeps its agent arguments", () => {
 
         await launchStep.run(ctx);
 
-        expect((await readAttempt()).agentArgs).toEqual(testStage.agentArgs("claude"));
+        expect((await readAttempt()).agentArgs).toEqual(["--model", "haiku", "--effort", "low"]);
+    });
+});
+
+// `claude -p` answering the advice schema, recording each call.
+function advising(
+    answer: object = { model: "fable", effort: "xhigh", reason: "A wide change." },
+): Exec & { calls: { args: string[]; input: string | undefined }[] } {
+    const calls: { args: string[]; input: string | undefined }[] = [];
+    const exec: Exec = (args, input) => {
+        calls.push({ args, input });
+        return Promise.resolve({
+            ok: true,
+            stdout: JSON.stringify({
+                type: "result",
+                subtype: "success",
+                is_error: false,
+                structured_output: answer,
+            }),
+        });
+    };
+    return Object.assign(exec, { calls });
+}
+
+function withAdvice(
+    advice: Partial<AdviceConfig>,
+    overrides: Partial<AutonomousConfig> = {},
+): ConfigLoad {
+    return {
+        ok: true,
+        path: "/c.json",
+        defaulted: [],
+        config: {
+            ...config(),
+            workspace: { root },
+            advice: { ...shippedAdvice(), ...advice },
+            ...overrides,
+        },
+    };
+}
+
+const GRILL = "linear:DOT-109:grill-me:1";
+
+describe("launch: session advice", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    function grilling(options: Setup = {}) {
+        vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+        vi.spyOn(grillMeStage, "prompt").mockReturnValue("THE PROMPT");
+        const specs: SessionSpec[] = [];
+        const set = setup({
+            args: { stage: "grill-me" },
+            sessions: {
+                create: (spec) => {
+                    specs.push(spec);
+                    return Promise.resolve({ ok: true, value: { id: SESSION, group: "Dotfiles" } });
+                },
+            },
+            ...options,
+        });
+        return { ...set, specs };
+    }
+
+    it("One call per launch: one claude -p call with the judge's pair, beside one naming call", async () => {
+        const advice = advising();
+        const naming = vi.fn(answering("Stage manager"));
+        const { ctx } = grilling({ advice, naming });
+
+        expect(await launchStep.run(ctx)).toMatchObject({ outcome: "advance" });
+
+        expect(advice.calls).toHaveLength(1);
+        expect(advice.calls[0]?.args.join(" ")).toContain("--model sonnet --effort medium");
+        expect(advice.calls[0]?.input).toContain('"stage": "grill-me"');
+        expect(naming).toHaveBeenCalledTimes(1);
+    });
+
+    it("Same pair: the record and the session get the advised pair", async () => {
+        const advice = advising();
+        const { ctx, specs } = grilling({ advice });
+
+        await launchStep.run(ctx);
+
+        const pair = ["--model", "fable", "--effort", "xhigh"];
+        expect(specs.map((spec) => spec.args)).toEqual([pair]);
+        expect((await readAttempt(GRILL)).agentArgs).toEqual(pair);
+    });
+
+    it("Advised attempt: the record keeps the advice, its origin, reason and inputs", async () => {
+        const { ctx } = grilling({ advice: advising() });
+
+        await launchStep.run(ctx);
+
+        expect((await readAttempt(GRILL)).advice).toEqual({
+            model: "fable",
+            effort: "xhigh",
+            origin: "advised",
+            reason: "A wide change.",
+            error: null,
+            inputs: { tasks: null, diff: null, errors: [] },
+        });
+    });
+
+    it("a test attempt keeps no advice and writes no advice file", async () => {
+        const { ctx } = setup({ advice: advising() });
+
+        await launchStep.run(ctx);
+
+        expect((await readAttempt()).advice).toBeNull();
+        expect(existsSync(advicePath(attemptDir(state, ATTEMPT)))).toBe(false);
+    });
+
+    it("Pinned stage: no call, and the stage's configured pair", async () => {
+        const advice = advising();
+        const stages = shippedAdvice().stages;
+        const { ctx, specs } = grilling({
+            advice,
+            config: withAdvice({
+                stages: { ...stages, "grill-me": { model: "sonnet", effort: "max", pin: true } },
+            }),
+        });
+
+        await launchStep.run(ctx);
+
+        expect(advice.calls).toEqual([]);
+        expect(specs[0]?.args).toEqual(["--model", "sonnet", "--effort", "max"]);
+        expect((await readAttempt(GRILL)).agentArgs).toEqual(specs[0]?.args);
+    });
+
+    it("Advice switched off: no call, and the stage's default pair", async () => {
+        const advice = advising();
+        const { ctx, specs } = grilling({ advice, config: withAdvice({ enabled: false }) });
+
+        await launchStep.run(ctx);
+
+        expect(advice.calls).toEqual([]);
+        expect(specs[0]?.args).toEqual(["--model", "opus", "--effort", "high"]);
+    });
+
+    it("Test stage: no call, and --model haiku --effort low", async () => {
+        const advice = advising();
+        const { ctx } = setup({ advice });
+
+        await launchStep.run(ctx);
+
+        expect(advice.calls).toEqual([]);
+        expect((await readAttempt()).agentArgs).toEqual(["--model", "haiku", "--effort", "low"]);
+    });
+
+    it("Codex session: no call, and no flags for an advised stage", async () => {
+        const advice = advising();
+        const { ctx, specs } = grilling({
+            advice,
+            config: withAdvice(
+                {},
+                { sessions: { tool: "codex", manager: "aoe", profile: null, binary: null } },
+            ),
+        });
+
+        await launchStep.run(ctx);
+
+        expect(advice.calls).toEqual([]);
+        expect(specs[0]?.args).toEqual([]);
+        expect((await readAttempt(GRILL)).agentArgs).toEqual([]);
+    });
+
+    it("Precondition fails: the step waits and makes no call", async () => {
+        const advice = advising();
+        const { ctx } = grilling({ advice });
+        vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({
+            ok: false,
+            reason: "no definition",
+        });
+
+        expect(await launchStep.run(ctx)).toMatchObject({ outcome: "wait" });
+        expect(advice.calls).toEqual([]);
+    });
+
+    it("a fallback still launches, with the stage's default pair", async () => {
+        const advice = Object.assign(vi.fn(timingOut), {});
+        const { ctx, specs } = grilling({ advice });
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "advance",
+            data: { attempt: { state: "started" } },
+        });
+        expect(advice).toHaveBeenCalledTimes(1);
+        expect(specs[0]?.args).toEqual(["--model", "opus", "--effort", "high"]);
+    });
+
+    it("a judgement that throws falls back to the stage's default pair, and the launch goes on", async () => {
+        const advice: Exec = () => Promise.reject(new Error("claude: spawn EACCES"));
+        const { ctx, specs } = grilling({ advice });
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "advance",
+            data: { attempt: { state: "started" } },
+        });
+        expect(specs[0]?.args).toEqual(["--model", "opus", "--effort", "high"]);
+        expect((await readAttempt(GRILL)).agentArgs).toEqual(specs[0]?.args);
+        expect((await readAttempt(GRILL)).advice).toMatchObject({
+            model: "opus",
+            effort: "high",
+            origin: "fallback",
+            reason: null,
+            error: "claude: spawn EACCES",
+        });
+    });
+
+    it("an inputs read that throws falls back without asking the judgement, and the launch goes on", async () => {
+        vi.spyOn(implementStage, "prerequisites").mockResolvedValue({
+            ok: true,
+            context: { change: "add-advice" },
+        });
+        vi.spyOn(implementStage, "prompt").mockReturnValue("THE PROMPT");
+        const advice = advising();
+        const specs: SessionSpec[] = [];
+        const { ctx } = setup({
+            args: { stage: "implement" },
+            advice,
+            sessions: {
+                create: (spec) => {
+                    specs.push(spec);
+                    return Promise.resolve({ ok: true, value: { id: SESSION, group: "Dotfiles" } });
+                },
+            },
+        });
+        ctx.io.git = () => Promise.reject(new Error("git: not found"));
+
+        expect(await launchStep.run(ctx)).toMatchObject({ outcome: "advance" });
+        expect(advice.calls).toEqual([]);
+        expect(specs[0]?.args).toEqual(["--model", "opus", "--effort", "high"]);
+        expect((await readAttempt("linear:DOT-109:implement:1")).advice).toMatchObject({
+            origin: "fallback",
+            reason: null,
+            error: "git: not found",
+        });
+    });
+
+    it("Implement inputs: the judgement is given the change's task counts, read on the branch", async () => {
+        vi.spyOn(implementStage, "prerequisites").mockResolvedValue({
+            ok: true,
+            context: { change: "add-advice" },
+        });
+        vi.spyOn(implementStage, "prompt").mockReturnValue("THE PROMPT");
+        const advice = advising();
+        const { ctx, readers } = setup({ args: { stage: "implement" }, advice });
+        const git: string[][] = [];
+        readers.git = (args) => {
+            git.push(args);
+            const shown = args.includes("show");
+            return Promise.resolve({
+                ok: true,
+                stdout: shown ? "- [x] 1.1 One\n- [ ] 1.2 Two\n- [ ] 1.3 Three\n" : "tasks.md\n",
+            });
+        };
+        ctx.io.git = readers.git;
+
+        await launchStep.run(ctx);
+
+        expect(git.map((args) => args.at(-1))).toContain(
+            "feature/DOT-109-stage-session-manager:openspec/changes/add-advice/tasks.md",
+        );
+        expect(advice.calls[0]?.input).toContain('"total": 3');
+        expect(advice.calls[0]?.input).toContain('"unchecked": 2');
+    });
+
+    it("Verify inputs: the diff measured against the default branch's merge base reaches the judgement and the record", async () => {
+        vi.spyOn(readyToMergeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+        vi.spyOn(readyToMergeStage, "prompt").mockReturnValue("THE PROMPT");
+        const advice = advising();
+        const merging = workTask("linear", "DOT-109", ["personal", "AFK", "ready-to-merge"]);
+        const { ctx, readers } = setup({
+            tasks: [merging],
+            args: { stage: "ready-to-merge" },
+            advice,
+        });
+        readers.pullRequests = {
+            defaultBranch: ok("trunk"),
+        } as Partial<PullRequests> as PullRequests;
+        const git: string[][] = [];
+        readers.git = (args) => {
+            git.push(args);
+            return Promise.resolve({
+                ok: true,
+                stdout: args.includes("merge-base") ? "abc123\n" : "5\t2\tsrc/a.ts\0",
+            });
+        };
+        ctx.io.git = readers.git;
+
+        await launchStep.run(ctx);
+
+        const repository = join(root, "dotfiles");
+        const branch = "feature/DOT-109-task-dot-109";
+        expect(git).toEqual([
+            ["-C", repository, "merge-base", "origin/trunk", branch],
+            ["-C", repository, "diff", "--numstat", "-z", "-M", "abc123", branch, "--"],
+        ]);
+        expect(advice.calls[0]?.input).toContain('"lines": 7');
+        expect(advice.calls[0]?.input).toContain('"files": 1');
+        expect((await readAttempt("linear:DOT-109:ready-to-merge:1")).advice?.inputs).toEqual({
+            tasks: null,
+            diff: { lines: 7, files: 1 },
+            errors: [],
+        });
     });
 });
 
@@ -1313,6 +2016,464 @@ describe("launch: session creation arguments", () => {
     });
 });
 
+describe("launch: the report shows the advice", () => {
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    const TIMEOUT = "claude: timed out after 60000 ms";
+    const stages = shippedAdvice().stages;
+
+    interface Case {
+        origin: string;
+        options: () => Setup;
+        advice: LaunchData["advice"];
+        args: string[];
+        session: string;
+        tier: "llm" | "code";
+    }
+
+    const CASES: Case[] = [
+        {
+            origin: "advised",
+            options: () => ({ advice: advising() }),
+            advice: {
+                model: "fable",
+                effort: "xhigh",
+                origin: "advised",
+                reason: "A wide change.",
+                error: null,
+            },
+            args: ["--model", "fable", "--effort", "xhigh"],
+            session: "--model fable --effort xhigh (advised: A wide change.)",
+            tier: "llm",
+        },
+        {
+            origin: "pinned",
+            options: () => ({
+                config: withAdvice({
+                    stages: {
+                        ...stages,
+                        "grill-me": { model: "sonnet", effort: "max", pin: true },
+                    },
+                }),
+            }),
+            advice: { model: "sonnet", effort: "max", origin: "pinned", reason: null, error: null },
+            args: ["--model", "sonnet", "--effort", "max"],
+            session: "--model sonnet --effort max (pinned)",
+            tier: "code",
+        },
+        {
+            origin: "disabled",
+            options: () => ({ config: withAdvice({ enabled: false }) }),
+            advice: {
+                model: "opus",
+                effort: "high",
+                origin: "disabled",
+                reason: null,
+                error: null,
+            },
+            args: ["--model", "opus", "--effort", "high"],
+            session: "--model opus --effort high (disabled)",
+            tier: "code",
+        },
+        {
+            origin: "fallback",
+            options: () => ({ advice: () => Promise.resolve({ ok: false, error: TIMEOUT }) }),
+            advice: {
+                model: "opus",
+                effort: "high",
+                origin: "fallback",
+                reason: null,
+                error: TIMEOUT,
+            },
+            args: ["--model", "opus", "--effort", "high"],
+            session: `--model opus --effort high (fallback: ${TIMEOUT})`,
+            tier: "code",
+        },
+    ];
+
+    // The title falls back, so the tier tells whether the advice came from the LLM.
+    function grillReport(options: Setup, apply: boolean) {
+        vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+        vi.spyOn(grillMeStage, "prompt").mockReturnValue("THE PROMPT");
+        return setup({
+            naming: timingOut,
+            ...options,
+            args: { stage: "grill-me", apply },
+        });
+    }
+
+    describe.each([
+        ["Dry run", false],
+        ["--apply", true],
+    ])("%s", (_, apply) => {
+        it.each(CASES)("shows the $origin advice in the text and the JSON", async (c) => {
+            const { ctx } = grillReport(c.options(), apply);
+
+            const result = await launchStep.run(ctx);
+
+            expect(result.outcome).toBe("advance");
+            expect(result.tier).toBe(c.tier);
+            const json = JSON.parse(JSON.stringify(result)) as { data: LaunchData };
+            expect(json.data.advice).toEqual(c.advice);
+            expect(json.data.agentArgs).toEqual(c.args);
+            expect(renderLaunch(result)).toContain(`\n  session     ${c.session}\n`);
+            if (apply) {
+                expect(result.data.attempt).toMatchObject({ state: "started" });
+            } else {
+                expect(result.reasons[2]).toBe(
+                    `session ${c.args.join(" ")} from the advice (${c.origin})`,
+                );
+                expect(await readdir(state)).toEqual([]);
+            }
+        });
+
+        it("shows the stage's fixed arguments alone when no advice is made", async () => {
+            const { ctx } = setup({ naming: timingOut, args: { apply } });
+
+            const result = await launchStep.run(ctx);
+
+            expect(result.tier).toBe("code");
+            const json = JSON.parse(JSON.stringify(result)) as { data: LaunchData };
+            expect(json.data.advice).toBeNull();
+            expect(json.data.agentArgs).toEqual(["--model", "haiku", "--effort", "low"]);
+            expect(renderLaunch(result)).toContain("\n  session     --model haiku --effort low\n");
+            expect(result.reasons.some((reason) => reason.startsWith("session "))).toBe(false);
+        });
+    });
+
+    it("shows a codex session of an advised stage with no flags", async () => {
+        const { ctx } = grillReport(
+            {
+                config: withAdvice(
+                    {},
+                    { sessions: { tool: "codex", manager: "aoe", profile: null, binary: null } },
+                ),
+            },
+            false,
+        );
+
+        const result = await launchStep.run(ctx);
+
+        expect(result.data).toMatchObject({ advice: null, agentArgs: [] });
+        expect(renderLaunch(result)).toContain("\n  session     no flags\n");
+    });
+});
+
+describe("launch: the session recommendation", () => {
+    const VERIFY: AttemptId = "linear:DOT-109:verify:1";
+    const LEFT_BY: AttemptId = "linear:DOT-109:implement:1";
+    const REASON = "The next session only checks.";
+    const RECOMMENDED = { from: LEFT_BY, model: "haiku", effort: "low", reason: REASON };
+    const ADVISED = { model: "sonnet", effort: "medium", reason: "A lock's recovery." };
+    const TIMEOUT = "claude: timed out after 60000 ms";
+
+    beforeEach(() => {
+        lookup.calls = 0;
+        vi.spyOn(verifyStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+        vi.spyOn(verifyStage, "prompt").mockReturnValue("THE PROMPT");
+    });
+
+    afterEach(() => {
+        lookup.error = null;
+        vi.restoreAllMocks();
+    });
+
+    async function left(stage: StageId, text: string, at = "2026-10-17T12:00:00.000Z") {
+        const id: AttemptId = `linear:DOT-109:${stage}:1`;
+        await writeRecord(
+            state,
+            record({ id, stage, state: "completed", history: [{ state: "pending", at }] }),
+        );
+        const dir = attemptDir(state, id);
+        writeFileSync(recommendationPath(dir), text);
+        writeFileSync(receiptPath(dir), "{}");
+    }
+
+    const recommending = (stage: StageId): string =>
+        JSON.stringify({
+            schema: "autonomous.recommendation.v1",
+            stage,
+            model: "haiku",
+            effort: "low",
+            reason: REASON,
+        });
+
+    const launching = (options: Setup = {}) =>
+        setup({
+            advice: advising(ADVISED),
+            ...options,
+            args: { stage: "verify", ...options.args },
+        });
+
+    const received = (id: AttemptId = VERIFY): unknown => {
+        const file = receivedRecommendationPath(attemptDir(state, id));
+        return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
+    };
+
+    const keysOf = (file: string): string[] =>
+        Object.keys(JSON.parse(readFileSync(file, "utf8")) as object).sort();
+
+    it("One call: the judgement is given the recommendation, and decides", async () => {
+        await left("implement", recommending("verify"));
+        const advice = advising(ADVISED);
+
+        const result = await launchStep.run(launching({ advice }).ctx);
+
+        expect(advice.calls).toHaveLength(1);
+        expect(advice.calls[0]?.input).toContain('"leftBy": "implement"');
+        expect(advice.calls[0]?.input).toContain(`"reason": "${REASON}"`);
+        expect(advice.calls[0]?.input).not.toContain(LEFT_BY);
+        expect(result.data.agentArgs).toEqual(["--model", "sonnet", "--effort", "medium"]);
+    });
+
+    it("Made for another stage: the judgement's prompt says nothing of a recommendation", async () => {
+        await left("implement", recommending("implement"));
+        const advice = advising(ADVISED);
+
+        const result = await launchStep.run(launching({ advice }).ctx);
+
+        expect(advice.calls[0]?.input).not.toContain("recommendation");
+        expect(result.data.recommendation).toBeNull();
+        expect(received()).toBeNull();
+    });
+
+    it("Both kept: the advice holds the chosen pair, received-recommendation.json the recommended one", async () => {
+        await left("implement", recommending("verify"));
+
+        await launchStep.run(launching().ctx);
+
+        expect((await readAttempt(VERIFY)).advice).toMatchObject({
+            model: "sonnet",
+            effort: "medium",
+            origin: "advised",
+        });
+        expect(received()).toEqual({
+            schema: "autonomous.received-recommendation.v1",
+            ...RECOMMENDED,
+        });
+    });
+
+    it.each([
+        ["with", "verify"],
+        ["without", "implement"],
+    ] as const)(
+        "Earlier version, %s a recommendation: the attempt's files hold the keys it accepts",
+        async (_, stage) => {
+            await left("implement", recommending(stage));
+
+            await launchStep.run(launching().ctx);
+
+            const dir = attemptDir(state, VERIFY);
+            expect(received() === null).toBe(stage === "implement");
+            expect(keysOf(recordPath(dir))).toEqual([
+                "agentArgs",
+                "attempt",
+                "cleanup",
+                "history",
+                "id",
+                "observed",
+                "retained",
+                "schema",
+                "session",
+                "stage",
+                "state",
+                "taken",
+                "task",
+                "workspace",
+            ]);
+            expect(keysOf(launchPath(dir))).toEqual(["named", "pendingAt", "schema"]);
+            expect(keysOf(advicePath(dir))).toEqual([
+                "effort",
+                "error",
+                "inputs",
+                "model",
+                "origin",
+                "pendingAt",
+                "reason",
+                "schema",
+            ]);
+            expect(Object.keys((await readAttempt(VERIFY)).advice!.inputs).sort()).toEqual([
+                "diff",
+                "errors",
+                "tasks",
+            ]);
+        },
+    );
+
+    // A damaged one would leave its fault in the inputs' errors, had it been read.
+    describe.each([
+        ["valid", recommending],
+        ["damaged", () => "{ not json"],
+    ] as const)("No judgement asked, with a %s recommendation", (_, text) => {
+        const verify = shippedAdvice().stages.verify;
+        const codex = { tool: "codex", manager: "aoe", profile: null, binary: null } as const;
+
+        it.each([
+            [
+                "pinned",
+                "verify",
+                () =>
+                    withAdvice({
+                        stages: { ...shippedAdvice().stages, verify: { ...verify, pin: true } },
+                    }),
+            ],
+            ["switched off", "verify", () => withAdvice({ enabled: false })],
+            ["codex", "verify", () => withAdvice({}, { sessions: codex })],
+            ["test", "test", () => withAdvice({})],
+        ] as const)("%s: none is read, reported or kept", async (_name, stage, configured) => {
+            await left(stage === "test" ? "test" : "implement", text(stage));
+            const advice = advising(ADVISED);
+            const { ctx } = launching({ advice, config: configured(), args: { stage } });
+
+            const result = await launchStep.run(ctx);
+
+            const id: AttemptId = `linear:DOT-109:${stage}:${stage === "test" ? 2 : 1}`;
+            expect(result.data).toMatchObject({
+                recommendation: null,
+                attempt: { id, state: "started" },
+            });
+            expect(advice.calls).toEqual([]);
+            expect((await readAttempt(id)).advice?.inputs.errors ?? []).toEqual([]);
+            expect(received(id)).toBeNull();
+            expect(lookup.calls).toBe(0);
+        });
+    });
+
+    it("Damaged file: launches, judges as without one, and the advice's input errors name it", async () => {
+        await left("proposal", recommending("implement"), "2026-10-17T10:00:00.000Z");
+        await left("implement", "{ not json", "2026-10-17T11:00:00.000Z");
+        vi.spyOn(implementStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+        vi.spyOn(implementStage, "prompt").mockReturnValue("THE PROMPT");
+        const advice = advising(ADVISED);
+
+        const result = await launchStep.run(
+            launching({ advice, args: { stage: "implement" } }).ctx,
+        );
+
+        expect(result).toMatchObject({
+            outcome: "advance",
+            data: { recommendation: null, advice: { origin: "advised" } },
+        });
+        expect(advice.calls[0]?.input).not.toContain("recommendation");
+        const id: AttemptId = "linear:DOT-109:implement:2";
+        const errors = (await readAttempt(id)).advice?.inputs.errors ?? [];
+        expect(errors.at(-1)).toContain(
+            `the recommendation of ${LEFT_BY} is not used: recommendation.json is invalid`,
+        );
+        expect(errors.join()).not.toContain(state);
+        expect(received(id)).toBeNull();
+    });
+
+    it("a lookup that throws still launches, judged without a recommendation", async () => {
+        lookup.error = new Error("boom");
+
+        const result = await launchStep.run(launching().ctx);
+
+        expect(result).toMatchObject({
+            outcome: "advance",
+            data: { recommendation: null, advice: { origin: "advised" } },
+        });
+        expect((await readAttempt(VERIFY)).advice?.inputs.errors).toContain(
+            "the lookup of the session recommendation failed (Error)",
+        );
+    });
+
+    it.each([
+        [
+            "its code",
+            Object.assign(new Error("EIO: i/o error, read '/Users/x/state'"), { code: "EIO" }),
+            "EIO",
+        ],
+        ["its name without one", new TypeError("cannot read /Users/x/state"), "TypeError"],
+    ])("a lookup that throws leaves %s, never its message", async (_, error, cause) => {
+        lookup.error = error;
+
+        await launchStep.run(launching().ctx);
+
+        const errors = (await readAttempt(VERIFY)).advice?.inputs.errors ?? [];
+        expect(errors).toContain(`the lookup of the session recommendation failed (${cause})`);
+        expect(errors.join()).not.toContain("/Users/x");
+    });
+
+    it("an inputs read that throws falls back, and does not lose the recommendation", async () => {
+        await left("implement", recommending("verify"));
+        const { ctx, readers } = launching();
+        readers.pullRequests = {
+            defaultBranch: () => Promise.reject(new Error("gh: not found")),
+        } as Partial<PullRequests> as PullRequests;
+
+        const result = await launchStep.run(ctx);
+
+        expect(result.data).toMatchObject({
+            recommendation: RECOMMENDED,
+            advice: { origin: "fallback", error: "gh: not found" },
+            attempt: { state: "started" },
+        });
+        expect(received()).toMatchObject(RECOMMENDED);
+    });
+
+    it("the file is written by the prompt's action, whose failure creates no session", async () => {
+        await left("implement", recommending("verify"));
+        mkdirSync(receivedRecommendationPath(attemptDir(state, VERIFY)), { recursive: true });
+        const { ctx, calls } = launching();
+
+        const result = await launchStep.run(ctx);
+
+        expect(result.outcome).toBe("not-evaluable");
+        expect(result.reasons[0]).toContain("write the prompt: ");
+        expect(result.data.attempt).toMatchObject({ state: "pending", session: null });
+        expect(sessionCalls(calls)).toEqual(["placement dotfiles"]);
+    });
+
+    describe.each([
+        ["Dry run", false],
+        ["--apply", true],
+    ])("%s", (_, apply) => {
+        const report = async (options: Setup) => {
+            const result = await launchStep.run(launching({ ...options, args: { apply } }).ctx);
+            const json = JSON.parse(JSON.stringify(result)) as { data: LaunchData };
+            return { text: renderLaunch(result), data: json.data };
+        };
+        const LINE = `\n  recommended --model haiku --effort low (${LEFT_BY}: ${REASON})\n`;
+
+        it("Recommended and chosen: shows both pairs, the recommended one above", async () => {
+            await left("implement", recommending("verify"));
+
+            const { text, data } = await report({});
+
+            expect(text).toContain(
+                `${LINE}  session     --model sonnet --effort medium (advised: ${ADVISED.reason})\n`,
+            );
+            expect(data.recommendation).toEqual(RECOMMENDED);
+            expect(data.advice).toMatchObject(ADVISED);
+        });
+
+        it("Fallback: shows the recommendation beside the default pair and the error", async () => {
+            await left("implement", recommending("verify"));
+            const { model, effort } = shippedAdvice().stages.verify;
+
+            const { text, data } = await report({
+                advice: () => Promise.resolve({ ok: false, error: TIMEOUT }),
+            });
+
+            expect(text).toContain(
+                `${LINE}  session     --model ${model} --effort ${effort} (fallback: ${TIMEOUT})\n`,
+            );
+            expect(data.recommendation).toEqual(RECOMMENDED);
+            expect(data.advice).toMatchObject({ model, effort, origin: "fallback" });
+        });
+
+        it("None: no line in the text, and null in the JSON", async () => {
+            const { text, data } = await report({});
+
+            expect(text).not.toContain("recommended");
+            expect(data.recommendation).toBeNull();
+        });
+    });
+});
+
 describe("renderLaunch", () => {
     it("renders a launched attempt", async () => {
         const { ctx } = setup();
@@ -1328,6 +2489,7 @@ describe("renderLaunch", () => {
                 "  manager     aoe",
                 "  group       Dotfiles",
                 "  title       auto 🧪 Stage manager (DOT-109) (llm)",
+                "  session     --model haiku --effort low",
                 `  workspace   ${worktree} (created)`,
                 `  attempt     ${ATTEMPT} started, session ${SESSION}`,
                 "  reasons:",
@@ -1372,6 +2534,64 @@ describe("launch: which check waited", () => {
             reasons: ["linear:DOT-109 is excluded: classification"],
             data: { waited: "excluded", excluded: { reason: "classification" } },
         });
+    });
+
+    it("Supplied task of a scope the machine does not accept: excluded as scope not accepted on this machine", async () => {
+        const { ctx } = setup({ tasks: [workTask("linear", "DOT-109", ["work", "grill-me"])] });
+
+        expect(await launchStep.run(ctx)).toMatchObject({
+            outcome: "wait",
+            reasons: ["linear:DOT-109 is excluded: scope not accepted on this machine"],
+            data: {
+                waited: "excluded",
+                excluded: { reason: "scope-not-accepted", stuck: false, scope: "work" },
+            },
+        });
+    });
+
+    it("Supplied task of the personal scope on a work machine: launched, as a work machine accepts both", async () => {
+        const { ctx } = setup();
+        const work = {
+            ...ctx,
+            io: { ...ctx.io, chezmoi: fakeChezmoi({ machineType: "work" }, []) },
+        };
+
+        const result = await launchStep.run(work);
+        expect(result.data).toMatchObject({ input: "supplied", excluded: null });
+    });
+
+    it("is not evaluable when a supplied task's machine scope cannot be read", async () => {
+        const { ctx, calls } = setup();
+        const unread = {
+            ...ctx,
+            io: { ...ctx.io, chezmoi: fakeChezmoi("chezmoi: not found", calls) },
+        };
+
+        expect(await launchStep.run(unread)).toMatchObject({
+            outcome: "not-evaluable",
+            reasons: ["chezmoi data: chezmoi: not found"],
+        });
+    });
+
+    it("reads no machine scope for a selected task: select's is reused", async () => {
+        const { ctx, calls } = setup({ ...SELECTED_PATH, results: [selectResult()] });
+
+        const result = await launchStep.run(ctx);
+        expect(result.data).toMatchObject({ input: "selected", excluded: null });
+        expect(calls.filter((call) => call.startsWith("chezmoi"))).toEqual([]);
+    });
+
+    it("reuses select's machine scope for a selected task: a work task is launched where chezmoi says personal", async () => {
+        const selected = selectResult({ scope: "work" });
+        const { ctx, calls } = setup({
+            ...SELECTED_PATH,
+            tasks: [workTask("linear", "DOT-109", ["work", "grill-me"])],
+            results: [{ ...selected, data: { ...selected.data, machineScope: "work" } }],
+        });
+
+        const result = await launchStep.run(ctx);
+        expect(result.data).toMatchObject({ input: "selected", excluded: null });
+        expect(calls.filter((call) => call.startsWith("chezmoi"))).toEqual([]);
     });
 
     it("no-implementation: the stage, which the data names, has none", async () => {
@@ -1655,7 +2875,7 @@ describe("launch: the waits of a task loop", () => {
             expect(sessionCalls(sessions.calls)).toEqual([]);
         });
 
-        it("Manual run: launches at once and reads no pull request", async () => {
+        it("Manual run: launches at once and reads no pull request, only the advice's default branch", async () => {
             vi.spyOn(externalReviewStage, "prerequisites").mockResolvedValue({
                 ok: true,
                 context: {},
@@ -1671,7 +2891,8 @@ describe("launch: the waits of a task loop", () => {
                 outcome: "advance",
                 data: { stage: "external-review" },
             });
-            expect(prCalls(calls)).toEqual([]);
+            // The advice measures the diff against the default branch; no wait reads the pull request.
+            expect(prCalls(calls)).toEqual(["pr defaultBranch"]);
         });
     });
 
@@ -1818,7 +3039,8 @@ describe("launch: the waits of a task loop", () => {
                 outcome: "advance",
                 data: { stage: "ready-to-merge" },
             });
-            expect(prCalls(calls)).toEqual([]);
+            // The advice measures the diff against the default branch; no merge check reads more.
+            expect(prCalls(calls)).toEqual(["pr defaultBranch"]);
         });
     });
 

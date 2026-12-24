@@ -35,6 +35,11 @@ import type { ContextReader } from "./context/types.ts";
 import { COLOURS, LABELS, STAGE_ORDER } from "./label-contract/contract.ts";
 import { grillMeStage } from "./stages/grill-me/stage.ts";
 import type { TriageQuestionsReport } from "./label-triage/questions-mode.ts";
+import type {
+    BeadsSyncFactory,
+    PullResult,
+    PushResult,
+} from "./label-triage/trackers/beads-sync.ts";
 import {
     config,
     fakeJudgement,
@@ -43,6 +48,7 @@ import {
     task,
     trackers,
 } from "./label-triage/test-fixtures.ts";
+import { fakeBeadsSync } from "./label-triage/sync-fixtures.ts";
 import type {
     Tracker,
     TrackerLabel,
@@ -60,6 +66,7 @@ import {
     trackersWith,
 } from "./persist/test-fixtures.ts";
 import type { Exec, ExecResult } from "./exec.ts";
+import type { TeammatesIo } from "./stages/stage.ts";
 import type { PullRequests, ReviewThread } from "./pull-request/port.ts";
 import { FINDINGS_FILE, PUBLISH_RECEIPT_FILE } from "./publish/receipt.ts";
 import { QA_RECEIPT_FILE } from "./qa-comment/receipt.ts";
@@ -205,6 +212,7 @@ function deps(steps: readonly Step[] | undefined, overrides: Partial<MainDeps> =
             throw new Error("unused");
         },
         naming: () => Promise.resolve({ ok: false, error: "unused" }),
+        advice: () => Promise.resolve({ ok: false, error: "unused" }),
         // Launch builds the stage's readers before its prerequisites, so these are inert.
         pullRequests: () => inertPullRequests,
         context: () => ({ beads: inertContext, github: inertContext, linear: inertContext }),
@@ -481,7 +489,7 @@ describe("main --bootstrap-labels", () => {
             [
                 `label bootstrap — started ${NOW.toISOString()}`,
                 "outcome: advance",
-                "  linear    workspace: created work, personal, AFK, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug",
+                "  linear    workspace: created work, personal, AFK, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug, by-autonomous",
             ].join("\n"),
         ]);
     });
@@ -529,7 +537,7 @@ describe("main --bootstrap-labels", () => {
             [
                 `label bootstrap — started ${NOW.toISOString()}`,
                 "outcome: not-evaluable",
-                `  linear    workspace: present work, personal, AFK, HITL, grill-me, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug; failed proposal (${error})`,
+                `  linear    workspace: present work, personal, AFK, HITL, grill-me, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug, by-autonomous; failed proposal (${error})`,
             ].join("\n"),
         ]);
     });
@@ -542,7 +550,7 @@ describe("main --bootstrap-labels", () => {
             [
                 `label bootstrap — started ${NOW.toISOString()}`,
                 "outcome: advance",
-                "  linear    workspace: recoloured AFK (was #000000); present work, personal, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug",
+                "  linear    workspace: recoloured AFK (was #000000); present work, personal, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug, by-autonomous",
             ].join("\n"),
         ]);
     });
@@ -571,7 +579,7 @@ describe("main --bootstrap-labels", () => {
             [
                 `label bootstrap — started ${NOW.toISOString()}`,
                 "outcome: not-evaluable",
-                `  linear    workspace: present work, personal, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug; failed AFK (${error})`,
+                `  linear    workspace: present work, personal, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug, by-autonomous; failed AFK (${error})`,
             ].join("\n"),
         ]);
     });
@@ -850,7 +858,6 @@ describe("main with the real steps", () => {
                 source: "linear",
                 id: "DOT-120",
                 explanation: "It unblocks two tasks.",
-                exception: null,
             },
         }));
         return {
@@ -906,10 +913,10 @@ describe("main with the real steps", () => {
             ["reconcile", "advance"],
             ["capacity", "advance"],
             ["quota-gate", "advance"],
-            ["label-triage", "advance"],
             ["select", "not-evaluable"],
+            ["label-triage", "advance"],
         ]);
-        const select = report.steps[4]!;
+        const select = report.steps.find((s) => s.step === "select")!;
         expect(select.tier).toBe("llm");
         expect(select.reasons).toEqual([expect.stringContaining(REGISTRY_REASON())]);
         expect(select.data.selected).toBeNull();
@@ -934,7 +941,7 @@ describe("main with the real steps", () => {
         expect(calls.filter((call) => call.includes("detail:B-7"))).toEqual(["beads:detail:B-7"]);
     });
 
-    it("runs reconcile, capacity, quota-gate, label-triage, select and launch, in that order", async () => {
+    it("runs reconcile, capacity, quota-gate, select, launch and label-triage, in that order", async () => {
         holdInSelectOnly();
         const { d, out } = deps(undefined, {
             env: { AUTONOMOUS_CONFIG: configPath, HOME: dir },
@@ -948,9 +955,9 @@ describe("main with the real steps", () => {
             "reconcile",
             "capacity",
             "quota-gate",
-            "label-triage",
             "select",
             "launch",
+            "label-triage",
         ]);
     });
 
@@ -971,25 +978,308 @@ describe("main with the real steps", () => {
         ]);
     });
 
-    it("does not run the select step when label-triage is not evaluable because bd cannot be executed", async () => {
-        const calls: string[] = [];
-        const { d, out } = deps(undefined, {
-            env: { AUTONOMOUS_CONFIG: configPath, HOME: dir },
+    interface TriagedReport {
+        outcome: string;
+        steps: { step: string; outcome: string; reasons: string[]; data: unknown }[];
+        handoff?: { questions: HandoffQuestion[] };
+    }
+
+    const outcomes = (report: TriagedReport) => report.steps.map((s) => [s.step, s.outcome]);
+
+    // What a single run that launches says on stderr before its triage.
+    const TOLD = "▶ launched 🔥 grill-me linear:DOT-120 · label-triage follows";
+
+    // The real steps over one Beads task that lacks its autonomy, for the triage to judge; the
+    // reads and writes of the triage, the judgement and the sessions share `calls`.
+    async function triaged(
+        argv: string[],
+        calls: string[],
+        overrides: Partial<MainDeps> = {},
+        listing: TrackerTask[] | string = [task("beads", "T-1", ["personal"])],
+    ) {
+        const stateDir = state();
+        const { d, out, err } = deps(undefined, {
+            env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, HOME: dir },
             ...capacity(),
-            trackers: () => trackers(calls, { beads: "bd list --json: bd CLI not found on PATH" }),
+            trackers: () =>
+                trackers(calls, {
+                    beads: listing,
+                    linear: [task("linear", "DOT-120", ["personal", "HITL", "grill-me"])],
+                }),
+            judgement: (request) => {
+                calls.push("judgement");
+                return Promise.resolve({
+                    ok: true,
+                    answers: request.tasks.map(({ id }) => ({
+                        id,
+                        autonomy: { labels: ["HITL"], confidence: 0.8, reason: "needs a decision" },
+                    })),
+                });
+            },
             ...selecting(calls),
+            ...overrides,
         });
-        expect(await main(["--json"], d)).toBe(3);
-        const report = JSON.parse(out[0] as string) as {
-            steps: { step: string; outcome: string }[];
+        const exit = await main([...argv, "--json"], d);
+        expect(err).toEqual(calls.some((call) => call.startsWith("start ")) ? [TOLD] : []);
+        return { exit, report: JSON.parse(out[0] as string) as TriagedReport, stateDir };
+    }
+
+    // What `launch` needs to start a session of the task `selecting` chooses.
+    function launching(calls: string[]): Partial<MainDeps> {
+        vi.spyOn(grillMeStage, "prerequisites").mockResolvedValue({ ok: true, context: {} });
+        vi.spyOn(grillMeStage, "prompt").mockReturnValue("the prompt");
+        const sessions = fakeSessions({
+            calls,
+            placement: () => Promise.resolve({ ok: true, value: "Dotfiles" }),
+            create: () =>
+                Promise.resolve({ ok: true, value: { id: "5f0c1d2e3a4b5c6d", group: "Dotfiles" } }),
+            start: () => Promise.resolve({ ok: true, value: undefined }),
+        });
+        const prepared = { path: join(dir, "WebstormProjects", "dotfiles"), created: true };
+        return {
+            sessions: () => resolverOf(sessions),
+            workspace: () =>
+                fakeWorkspace({ prepare: () => Promise.resolve({ ok: true, value: prepared }) }),
         };
-        expect(report.steps.map((s) => [s.step, s.outcome])).toEqual([
+    }
+
+    const LAUNCHED = ["reconcile", "capacity", "quota-gate", "select", "launch"].map((id) => [
+        id,
+        "advance",
+    ]);
+    const STARTED = { attempt: { state: "started" }, task: { id: "DOT-120" } };
+
+    it("Launch before the triage: starts the session before label-triage lists or judges a task", async () => {
+        const calls: string[] = [];
+        const { exit, report } = await triaged(["--apply"], calls, launching(calls));
+        expect(outcomes(report)).toEqual([...LAUNCHED, ["label-triage", "advance"]]);
+        expect(exit).toBe(0);
+        const started = calls.indexOf("start 5f0c1d2e3a4b5c6d");
+        expect(started).toBeGreaterThan(-1);
+        expect(calls.indexOf("beads:listTasks")).toBeGreaterThan(started);
+        expect(calls.indexOf("judgement")).toBeGreaterThan(started);
+    });
+
+    it("Questions after the launch: --apply hands off the triage's question with the launch in the report", async () => {
+        const calls: string[] = [];
+        const { report } = await triaged(["--apply"], calls, launching(calls));
+        expect(report.steps.find((s) => s.step === "launch")?.data).toMatchObject(STARTED);
+        expect(report.handoff?.questions.map((q) => q.id)).toEqual([
+            "label-triage:beads:T-1:autonomy",
+        ]);
+    });
+
+    it("Beads pull after the launch: pulls once, after the session starts", async () => {
+        const calls: string[] = [];
+        const { report } = await triaged(["--apply"], calls, {
+            ...launching(calls),
+            beadsSync: () => fakeBeadsSync(calls),
+        });
+        expect(outcomes(report)).toEqual([...LAUNCHED, ["label-triage", "advance"]]);
+        expect(calls.filter((call) => call === "beads-sync:pull")).toHaveLength(1);
+        const started = calls.indexOf("start 5f0c1d2e3a4b5c6d");
+        expect(started).toBeGreaterThan(-1);
+        expect(calls.indexOf("beads-sync:pull")).toBeGreaterThan(started);
+    });
+
+    it("Beads pull that fails after the launch: keeps the launch and says why no question is asked", async () => {
+        const calls: string[] = [];
+        const { exit, report } = await triaged(["--apply"], calls, {
+            ...launching(calls),
+            beadsSync: () =>
+                fakeBeadsSync(calls, { pull: { ok: false, kind: "pull", error: "exit 1" } }),
+        });
+        expect(exit).toBe(0);
+        expect(report.steps.find((s) => s.step === "launch")?.data).toMatchObject(STARTED);
+        expect(report.handoff).toBeUndefined();
+        expect(report.steps.at(-1)?.reasons).toContain(
+            "beads questions skipped: the pull failed: exit 1",
+        );
+    });
+
+    it("Triage not evaluable after a launch: exits 3 with the launch in the report and its attempt kept", async () => {
+        const calls: string[] = [];
+        const failure = "bd list --json: bd CLI not found on PATH";
+        const { exit, report, stateDir } = await triaged(
+            ["--apply"],
+            calls,
+            launching(calls),
+            failure,
+        );
+        expect(exit).toBe(3);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(outcomes(report)).toEqual([...LAUNCHED, ["label-triage", "not-evaluable"]]);
+        expect(report.steps.find((s) => s.step === "launch")?.data).toMatchObject(STARTED);
+        const path = recordPath(attemptDir(stateDir, "linear:DOT-120:grill-me:1"));
+        expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({ state: "started" });
+        expect(calls.filter((call) => call.startsWith("remove "))).toEqual([]);
+    });
+
+    it("Triage that throws after a launch: exits 1 with the error and keeps the started attempt", async () => {
+        const calls: string[] = [];
+        const stateDir = state();
+        const { d, err } = deps(undefined, {
+            env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: stateDir, HOME: dir },
+            ...capacity(),
+            trackers: () =>
+                trackers(calls, {
+                    beads: [task("beads", "T-1", ["personal"])],
+                    linear: [task("linear", "DOT-120", ["personal", "HITL", "grill-me"])],
+                }),
+            judgement: () => Promise.reject(new Error("boom")),
+            ...selecting(calls),
+            ...launching(calls),
+        });
+        expect(await main(["--apply", "--json"], d)).toBe(1);
+        expect(err).toEqual([TOLD, "autonomous run failed: boom"]);
+        const path = recordPath(attemptDir(stateDir, "linear:DOT-120:grill-me:1"));
+        expect(JSON.parse(readFileSync(path, "utf8"))).toMatchObject({ state: "started" });
+    });
+
+    it("Launch before the triage: has told which task it launched by the time label-triage starts", async () => {
+        const calls: string[] = [];
+        let toldBeforeTriage: string | undefined;
+        const { d, out, err } = deps(undefined, {
+            env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: state(), HOME: dir },
+            ...capacity(),
+            trackers: () => {
+                const listed = trackers(calls, {
+                    beads: [task("beads", "T-1", ["personal"])],
+                    linear: [task("linear", "DOT-120", ["personal", "HITL", "grill-me"])],
+                });
+                const listTasks = () => {
+                    toldBeforeTriage ??= [...out, ...err].join("\n");
+                    return listed.beads.listTasks();
+                };
+                return { ...listed, beads: { ...listed.beads, listTasks } };
+            },
+            ...selecting(calls),
+            ...launching(calls),
+        });
+        expect(await main(["--apply"], d)).toBe(0);
+        const started = calls.indexOf("start 5f0c1d2e3a4b5c6d");
+        expect(started).toBeGreaterThan(-1);
+        expect(calls.indexOf("beads:listTasks")).toBeGreaterThan(started);
+        expect([...out, ...err].join("\n")).toContain("DOT-120");
+        // A run cut during the triage prints nothing more.
+        expect(toldBeforeTriage).toContain("DOT-120");
+    });
+
+    it.each([
+        ["advances", undefined, "advance"],
+        ["is not evaluable", "bd list --json: bd CLI not found on PATH", "not-evaluable"],
+    ])(
+        "Nothing to launch: a select that waits keeps its outcome when the triage after it %s",
+        async (_, listing, triageOutcome) => {
+            const calls: string[] = [];
+            const { exit, report } = await triaged(
+                [],
+                calls,
+                { work: () => [fakeReader("beads", [], []), fakeReader("linear", [], [])] },
+                listing,
+            );
+            expect(exit).toBe(2);
+            expect(report.outcome).toBe("wait");
+            expect(outcomes(report).slice(3)).toEqual([
+                ["select", "wait"],
+                ["label-triage", triageOutcome],
+            ]);
+            expect(calls).toContain("beads:listTasks");
+        },
+    );
+
+    it("Selection not evaluable: the triage judges and the run stays not evaluable", async () => {
+        const calls: string[] = [];
+        const { exit, report } = await triaged([], calls);
+        expect(exit).toBe(3);
+        expect(report.outcome).toBe("not-evaluable");
+        expect(outcomes(report).slice(3)).toEqual([
+            ["select", "not-evaluable"],
+            ["label-triage", "advance"],
+        ]);
+        expect(calls).toContain("judgement");
+    });
+
+    it("Mark removed in this run: select excludes it, label-triage removes it, the next run does not", async () => {
+        let labels = ["work", "HITL", "proposal", "triage-me"];
+        const run = () => {
+            const marked = workTask("beads", "B-9", [...labels, "monolab"]);
+            return triaged(["--apply"], [], { work: () => [fakeReader("beads", [marked], [])] }, [
+                task("beads", "B-9", [...labels, "monolab"]),
+            ]);
+        };
+        const excludedOf = (report: TriagedReport) =>
+            (report.steps.find((s) => s.step === "select")!.data as SelectData).excluded.map(
+                ({ id, reason }) => [id, reason],
+            );
+
+        const first = (await run()).report;
+        expect(excludedOf(first)).toContainEqual(["B-9", "triage-me"]);
+        expect(first.steps.find((s) => s.step === "label-triage")?.data).toMatchObject({
+            unmarked: [{ taskId: "B-9", status: "applied" }],
+        });
+
+        labels = labels.filter((label) => label !== "triage-me");
+        // Past the triage-me check, it stops at a later one: its repository has no openspec directory.
+        expect(excludedOf((await run()).report)).toEqual([["B-9", "repository-prerequisites"]]);
+    });
+
+    it("Launch does not advance: the triage judges and the run still waits", async () => {
+        holdInSelectOnly();
+        const calls: string[] = [];
+        const { exit, report } = await triaged([], calls);
+        expect(exit).toBe(2);
+        expect(report.outcome).toBe("wait");
+        expect(outcomes(report).slice(3)).toEqual([
+            ["select", "advance"],
+            ["launch", "wait"],
+            ["label-triage", "advance"],
+        ]);
+        expect(calls).toContain("judgement");
+    });
+
+    it("Gate does not advance: no triage runs", async () => {
+        const calls: string[] = [];
+        const spent = limits({ claude: provider({ session: session(100), weekly: weekly(30) }) });
+        const { exit, report } = await triaged([], calls, capacity(fakeExec(spent)));
+        expect(exit).toBe(2);
+        expect(outcomes(report)).toEqual([
             ["reconcile", "advance"],
             ["capacity", "advance"],
-            ["quota-gate", "advance"],
-            ["label-triage", "not-evaluable"],
+            ["quota-gate", "wait"],
         ]);
-        expect(calls).toEqual(["beads:listTasks"]);
+        expect(calls).toEqual([]);
+    });
+
+    it("Full slots: no triage runs after a capacity that waits", async () => {
+        const calls: string[] = [];
+        const example = JSON.parse(readFileSync(EXAMPLE_PATH, "utf8")) as AutonomousConfig;
+        const full = join(dir, "full-slots.json");
+        const runner = { ...example.runner, grills: 0, parallel: 0, merges: 0 };
+        writeFileSync(full, JSON.stringify({ ...example, runner }));
+        // Only a loop's iteration is held back by full slots.
+        const { exit, report } = await triaged(["--loop"], calls, {
+            env: { AUTONOMOUS_CONFIG: full, AUTONOMOUS_STATE: state(), HOME: dir },
+        });
+        expect(exit).toBe(2);
+        expect(outcomes(report)).toEqual([
+            ["reconcile", "advance"],
+            ["capacity", "wait"],
+        ]);
+        expect(calls).toEqual([]);
+    });
+
+    it("Supplied task: runs no triage", async () => {
+        const calls: string[] = [];
+        const { report } = await triaged(["--task", "beads:B-7"], calls);
+        expect(report.steps.map((s) => s.step)).toEqual([
+            "reconcile",
+            "capacity",
+            "quota-gate",
+            "launch",
+        ]);
+        expect(calls).not.toContain("beads:listTasks");
+        expect(calls).not.toContain("judgement");
     });
 
     it("writes nothing and carries no question from the select step with --apply", async () => {
@@ -1023,8 +1313,7 @@ describe("main with the real steps", () => {
         const report = JSON.parse(out[0] as string) as {
             steps: { step: string; tier: string; outcome: string; data: unknown }[];
         };
-        const select = report.steps[4];
-        expect(select?.step).toBe("select");
+        const select = report.steps.find((s) => s.step === "select");
         expect(select?.tier).toBe("llm");
         expect(select?.data).toEqual({
             machineScope: "personal",
@@ -1036,7 +1325,6 @@ describe("main with the real steps", () => {
                 autonomy: "HITL",
                 scope: "personal",
                 explanation: "It unblocks two tasks.",
-                exception: null,
             },
             candidates: [
                 {
@@ -1783,6 +2071,7 @@ describe("main --persist", () => {
             task: { source: "linear", id: "DOT-121", title: "Fix the login" },
             written: { description: true, comment: "posted" },
             readBack: { description: true, comment: true },
+            recommendation: null,
             notes: [],
             reasons: [],
             receipt: receiptOf(stateDir),
@@ -1860,6 +2149,7 @@ describe("main --persist", () => {
             task: null,
             written: { description: false, comment: "none" },
             readBack: { description: false, comment: false },
+            recommendation: null,
             notes: [],
             reasons: [],
             receipt: null,
@@ -1896,7 +2186,7 @@ function named(id: string, outcome: StepOutcome, log: string[], data: unknown = 
     };
 }
 
-const FIVE = ["reconcile", "quota-gate", "label-triage", "select", "launch"];
+const FIVE = ["reconcile", "quota-gate", "select", "launch", "label-triage"];
 
 function fakePullRequests(log: string[]): PullRequests {
     const ok = <T>(name: string, value: T) => {
@@ -2692,6 +2982,42 @@ describe("main stage-session wiring", () => {
     });
 });
 
+describe("main gives the steps the Codex teammates I/O", () => {
+    function probe(seen: (TeammatesIo | undefined)[]): Step {
+        return {
+            id: "probe",
+            run: (ctx) => {
+                seen.push(ctx.io.teammates);
+                return Promise.resolve({
+                    step: "probe",
+                    tier: "code",
+                    outcome: "advance",
+                    reasons: [],
+                    data: {},
+                });
+            },
+            render: () => "",
+        };
+    }
+
+    it("builds it over the openusage dependency and the run's environment", async () => {
+        const seen: (TeammatesIo | undefined)[] = [];
+        const openusage = fakeExec(CAPACITY);
+        const { d } = deps([probe(seen)], { openusage, env: { PATH: "/probe/bin" } });
+        expect(await main([], d)).toBe(0);
+        expect(seen).toHaveLength(1);
+        expect(seen[0]?.openusage).toBe(openusage);
+        expect(seen[0]?.env["PATH"]).toBe("/probe/bin");
+    });
+
+    it("leaves it out without the openusage dependency", async () => {
+        const seen: (TeammatesIo | undefined)[] = [];
+        const { d } = deps([probe(seen)]);
+        expect(await main([], d)).toBe(0);
+        expect(seen).toEqual([undefined]);
+    });
+});
+
 describe("main --discard", () => {
     const dir = mkdtempSync(join(tmpdir(), "autonomous-discard-"));
     const configPath = join(dir, "config.json");
@@ -3003,6 +3329,26 @@ describe("main --loop", () => {
         );
         expect(out).toEqual([start, ...steps, summary, ...steps, summary, stop]);
         expect(existsSync(join(stateDir, "loop.lock"))).toBe(false);
+    });
+
+    it("keeps in loop.log why the triage failed after a select with nothing to launch", async () => {
+        const calls: string[] = [];
+        const stateDir = state();
+        const loop = looped(1);
+        // `select` reads the workspace root even with no candidate.
+        mkdirSync(join(dir, "WebstormProjects"), { recursive: true });
+        const { d, err } = deps(undefined, {
+            ...loop.overrides,
+            env: { AUTONOMOUS_STATE: stateDir, AUTONOMOUS_CONFIG: EXAMPLE_PATH, HOME: dir },
+            ...capacity(),
+            chezmoi: fakeChezmoi({ machineType: "personal" }, calls),
+            work: () => [fakeReader("beads", [], []), fakeReader("linear", [], [])],
+            trackers: () => trackers(calls, { beads: "bd list --json: bd CLI not found on PATH" }),
+        });
+        expect(await main(["--loop", "--apply"], d)).toBe(0);
+        expect(err).toEqual([]);
+        expect(read(stateDir, "loop.notices")).toContain("nothing to launch: select: no open task");
+        expect(read(stateDir, "loop.log")).toContain("bd CLI not found on PATH");
     });
 
     it("writes one JSON line per iteration with --json, without a handoff", async () => {
@@ -4052,5 +4398,301 @@ describe("main --state-mapping", () => {
             answers: [],
             config: { path: join(dir, "absent.json") },
         });
+    });
+});
+
+describe("main --apply --triage-push", () => {
+    const dir = mkdtempSync(join(tmpdir(), "autonomous-triage-push-"));
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+    function configAt(name: string, beadsEnabled: boolean): string {
+        const path = join(dir, name);
+        writeFileSync(
+            path,
+            JSON.stringify({
+                schema: CONFIG_SCHEMA,
+                sources: {
+                    linear: { enabled: false },
+                    beads: { enabled: beadsEnabled, directory: "/repo/.beads" },
+                    github: { enabled: false, repos: [] },
+                },
+                judgement: {
+                    model: "claude-sonnet-5",
+                    effort: "medium",
+                    threshold: 0.95,
+                    cap: 25,
+                    batch: 20,
+                },
+                selection: { model: "sonnet", effort: "high" },
+            }),
+        );
+        return path;
+    }
+    const CONFIG = configAt("config.json", true);
+
+    // The calls the fake sync saw, and the Beads directories it was built for.
+    function pushDeps(
+        answers: { remotes?: boolean; pushes?: PushResult[]; recorded?: boolean },
+        config = CONFIG,
+    ) {
+        const dirOfState = state();
+        if (answers.recorded ?? true) {
+            writeFileSync(join(dirOfState, "triage-unpushed.json"), "{}");
+        }
+        const calls: string[] = [];
+        const built: string[] = [];
+        const pushes = [...(answers.pushes ?? [])];
+        const beadsSync: BeadsSyncFactory = (beads) => {
+            built.push(beads.directory);
+            return {
+                remotes: () => {
+                    calls.push("remotes");
+                    return Promise.resolve({ ok: true, value: answers.remotes ?? true });
+                },
+                pull: () => {
+                    calls.push("pull");
+                    return Promise.resolve({ ok: true });
+                },
+                push: () => {
+                    calls.push("push");
+                    return Promise.resolve(pushes.shift() ?? { ok: true });
+                },
+            };
+        };
+        const counts = { steps: 0, quota: 0, trackers: 0 };
+        const step: Step = {
+            id: "counted",
+            run: () => {
+                counts.steps++;
+                return Promise.reject(new Error("a step ran"));
+            },
+            render: () => "",
+        };
+        const result = deps([step], {
+            env: { AUTONOMOUS_CONFIG: config, AUTONOMOUS_STATE: dirOfState },
+            quota: {
+                read: () => {
+                    counts.quota++;
+                    return Promise.resolve({ ok: false, error: "unused" });
+                },
+            },
+            trackers: () => {
+                counts.trackers++;
+                throw new Error("trackers were not expected");
+            },
+            beadsSync,
+        });
+        return { ...result, calls, built, counts, stateDir: dirOfState };
+    }
+
+    it("pushed: prints the text report, clears the record, runs no step, no quota and no tracker", async () => {
+        const { d, out, calls, built, counts, stateDir } = pushDeps({});
+        expect(await main(["--apply", "--triage-push"], d)).toBe(0);
+        expect(out[0]).toBe(
+            [`triage push — started ${NOW.toISOString()}`, "outcome: pushed", "retried: no"].join(
+                "\n",
+            ),
+        );
+        expect(calls).toEqual(["remotes", "push"]);
+        expect(built).toEqual(["/repo/.beads"]);
+        expect(counts).toEqual({ steps: 0, quota: 0, trackers: 0 });
+        expect(existsSync(join(stateDir, "triage-unpushed.json"))).toBe(false);
+        expect(existsSync(join(stateDir, "run.lock"))).toBe(false);
+    });
+
+    it("nothing to push: prints one autonomous.triage-push.v1 document with --json and makes no bd call", async () => {
+        const { d, out, calls, built } = pushDeps({ recorded: false });
+        expect(await main(["--apply", "--triage-push", "--json"], d)).toBe(0);
+        expect(JSON.parse(out[0] as string)).toEqual({
+            schema: "autonomous.triage-push.v1",
+            startedAt: NOW.toISOString(),
+            outcome: "nothing to push",
+            retried: false,
+        });
+        expect(calls).toEqual([]);
+        expect(built).toEqual([]);
+    });
+
+    it("no remote: exits 0 without a push", async () => {
+        const { d, out, calls } = pushDeps({ remotes: false });
+        expect(await main(["--apply", "--triage-push"], d)).toBe(0);
+        expect(out[0]).toContain("outcome: no remote");
+        expect(calls).toEqual(["remotes"]);
+    });
+
+    it("failed: exits 3 with the warning in the report", async () => {
+        const { d, out } = pushDeps({
+            pushes: [{ ok: false, behind: false, error: "bd dolt push: unreachable" }],
+        });
+        expect(await main(["--apply", "--triage-push", "--json"], d)).toBe(3);
+        const report = JSON.parse(out[0] as string) as { warning: string };
+        expect(report).toMatchObject({
+            outcome: "failed",
+            retried: false,
+            reason: "bd dolt push: unreachable",
+        });
+        expect(report.warning).toContain("this machine only");
+    });
+
+    it("Beads not enabled: treated as no remote, with the record cleared", async () => {
+        const { d, out, calls, built, stateDir } = pushDeps({}, configAt("beads-off.json", false));
+        expect(await main(["--apply", "--triage-push"], d)).toBe(0);
+        expect(out[0]).toContain("outcome: no remote");
+        expect(calls).toEqual([]);
+        expect(built).toEqual([]);
+        expect(existsSync(join(stateDir, "triage-unpushed.json"))).toBe(false);
+    });
+
+    it("a configuration that cannot be loaded: failed, exit 3, record cleared", async () => {
+        const { d, out, stateDir } = pushDeps({}, join(dir, "absent.json"));
+        expect(await main(["--apply", "--triage-push", "--json"], d)).toBe(3);
+        expect(JSON.parse(out[0] as string)).toMatchObject({ outcome: "failed" });
+        expect(existsSync(join(stateDir, "triage-unpushed.json"))).toBe(false);
+    });
+
+    it("without --apply: prints the usage and exits 1, touching nothing", async () => {
+        const { d, err, calls, stateDir } = pushDeps({});
+        expect(await main(["--triage-push"], d)).toBe(1);
+        expect(err[0]).toContain("--triage-push requires --apply");
+        expect(calls).toEqual([]);
+        expect(existsSync(join(stateDir, "triage-unpushed.json"))).toBe(true);
+    });
+});
+
+// The Beads sync of the triage phase reaches its consumers through `MainDeps`: the questions
+// mode builds it from the configuration, and the steps get the factory through the context.
+describe("main passes the Beads sync to the triage phase", () => {
+    const dir = mkdtempSync(join(tmpdir(), "autonomous-triage-pull-"));
+    const configPath = join(dir, "config.json");
+    writeFileSync(
+        configPath,
+        JSON.stringify({
+            schema: CONFIG_SCHEMA,
+            sources: {
+                linear: { enabled: false },
+                beads: { enabled: true, directory: "/repo/.beads" },
+                github: { enabled: false, repos: [] },
+            },
+            judgement: {
+                model: "claude-sonnet-5",
+                effort: "medium",
+                threshold: 0.95,
+                cap: 25,
+                batch: 20,
+            },
+            selection: { model: "sonnet", effort: "high" },
+        }),
+    );
+    afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+    function syncDeps(pull: PullResult, steps?: Step[]) {
+        const calls: string[] = [];
+        const built: string[] = [];
+        const beadsSync: BeadsSyncFactory = (beads) => {
+            built.push(beads.directory);
+            return {
+                remotes: () => {
+                    calls.push("remotes");
+                    return Promise.resolve({ ok: true, value: true });
+                },
+                pull: () => {
+                    calls.push("pull");
+                    return Promise.resolve(pull);
+                },
+                push: () => {
+                    calls.push("push");
+                    return Promise.resolve({ ok: true });
+                },
+            };
+        };
+        const trackerCalls: string[] = [];
+        const result = deps(steps, {
+            env: { AUTONOMOUS_CONFIG: configPath, AUTONOMOUS_STATE: dir },
+            trackers: () =>
+                trackers(trackerCalls, {
+                    beads: [task("beads", "bd-1", ["triage-me", "work", "proposal"])],
+                }),
+            beadsSync,
+            ...capacity(),
+        });
+        return { ...result, calls, built, trackerCalls, beadsSync };
+    }
+
+    it("--triage-questions pulls through the sync built for the Beads directory", async () => {
+        const { d, out, calls, built } = syncDeps({ ok: true });
+        expect(await main(["--triage-questions", "--json"], d)).toBe(0);
+        expect(built).toEqual(["/repo/.beads"]);
+        expect(calls).toEqual(["remotes", "pull"]);
+        const report = JSON.parse(out[0] ?? "") as TriageQuestionsReport;
+        expect(report.skipped).toEqual([]);
+        expect(report.questions).toHaveLength(1);
+    });
+
+    it("--triage-questions names beads in `skipped` when the pull fails, and still exits 0", async () => {
+        const { d, out, trackerCalls } = syncDeps({
+            ok: false,
+            kind: "pull",
+            error: "bd dolt pull: exit 1",
+        });
+        expect(await main(["--triage-questions", "--json"], d)).toBe(0);
+        const report = JSON.parse(out[0] ?? "") as TriageQuestionsReport;
+        expect(report.skipped).toEqual([
+            { source: "beads", reason: "the pull failed: bd dolt pull: exit 1" },
+        ]);
+        expect(report.questions).toEqual([]);
+        expect(trackerCalls).not.toContain("beads:listTasks");
+    });
+
+    // The agent's Bash preview shows only a command's first lines, and the JSON document fills
+    // them, so a skipped source goes to stderr, ahead of the document.
+    it("--triage-questions writes each skipped source to stderr before the report", async () => {
+        const { d } = syncDeps({ ok: false, kind: "pull", error: "bd dolt pull:\nexit 1" });
+        const order: string[] = [];
+        d.stdout = (text) => order.push(`stdout: ${text.slice(0, 1)}`);
+        d.stderr = (text) => order.push(`stderr: ${text}`);
+        expect(await main(["--triage-questions", "--json"], d)).toBe(0);
+        expect(order).toEqual([
+            "stderr: skipped: beads: the pull failed: bd dolt pull: exit 1",
+            "stdout: {",
+        ]);
+    });
+
+    it("--triage-questions writes nothing to stderr when no source is skipped", async () => {
+        const { d, out, err } = syncDeps({ ok: true });
+        expect(await main(["--triage-questions", "--json"], d)).toBe(0);
+        expect(err).toEqual([]);
+        expect(out).toHaveLength(1);
+    });
+
+    // A step that only looks at what the run's context carries.
+    function probe(seen: (string | undefined)[]): Step {
+        return {
+            id: "probe",
+            run: (ctx) => {
+                seen.push(
+                    ctx.io.beadsSync?.({ enabled: true, directory: "/probe" }) === undefined
+                        ? undefined
+                        : "sync",
+                );
+                return Promise.resolve({
+                    step: "probe",
+                    tier: "code",
+                    outcome: "advance",
+                    reasons: [],
+                    data: {},
+                });
+            },
+            render: () => "",
+        };
+    }
+
+    it("a run's steps get the sync through the context", async () => {
+        const seen: (string | undefined)[] = [];
+        const { d, built, calls } = syncDeps({ ok: true }, [probe(seen)]);
+        expect(await main(["--apply"], d)).toBe(0);
+        expect(seen).toEqual(["sync"]);
+        expect(built).toEqual(["/probe"]);
+        // The probe built the sync and did not use it: the run itself pulls nothing.
+        expect(calls).toEqual([]);
     });
 });

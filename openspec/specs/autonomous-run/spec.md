@@ -22,7 +22,7 @@ The `autonomous` plugin SHALL expose four commands: `/autonomous:run`, which adv
 
 ### Requirement: Ordered steps stop at the first non-advance
 
-The run SHALL execute its steps in a fixed order: `reconcile`, `capacity`, `quota-gate`, `label-triage`, `select`, `launch`. Each step SHALL produce an outcome of `advance`, `wait` or `not-evaluable`, a list of human-checkable reasons, and step-specific data. The run SHALL stop at the first step whose outcome is not `advance`, and the run outcome SHALL be that step's outcome, or `advance` when every step advanced.
+The run SHALL execute its steps in a fixed order: `reconcile`, `capacity`, `quota-gate`, `select`, `launch`, `label-triage`. Each step SHALL produce an outcome of `advance`, `wait` or `not-evaluable`, a list of human-checkable reasons, and step-specific data. The run SHALL stop at the first step whose outcome is not `advance`, except that `label-triage` SHALL still run when that step is `select` or `launch`. The run outcome SHALL be the outcome of the first step that did not advance, or `advance` when every step advanced.
 
 #### Scenario: Gate does not advance
 
@@ -48,6 +48,36 @@ The run SHALL execute its steps in a fixed order: `reconcile`, `capacity`, `quot
 
 - **WHEN** the run is invoked with `--task beads:agentic-task-2x0`
 - **THEN** `reconcile`, `capacity`, `quota-gate` and `launch` run, in that order
+
+#### Scenario: Launch before the triage
+
+- **WHEN** a run without `--task` reaches `launch` and `launch` advances
+- **THEN** `label-triage` starts only after `launch` has ended
+
+#### Scenario: Nothing to launch
+
+- **WHEN** `select` returns `wait`
+- **THEN** `launch` does not run, `label-triage` runs, and the run outcome is `wait` whatever `label-triage` returned
+
+#### Scenario: Selection not evaluable
+
+- **WHEN** `select` returns `not-evaluable`
+- **THEN** `launch` does not run, `label-triage` runs, and the run outcome is `not-evaluable`
+
+#### Scenario: Launch does not advance
+
+- **WHEN** `launch` returns `wait` and `label-triage` returns `advance`
+- **THEN** the run outcome is `wait` and the report holds the results of both steps
+
+#### Scenario: Triage not evaluable after a launch
+
+- **WHEN** `launch` advances with a session launched and `label-triage` returns `not-evaluable`
+- **THEN** the run outcome is `not-evaluable`, the report holds the launch, and the launched session and its attempt stay as `launch` left them
+
+#### Scenario: Questions after the launch
+
+- **WHEN** a run with `--apply` and without `--no-handoff` launches a session and `label-triage` leaves a question for the human
+- **THEN** the report carries the launch and a `handoff` with that question
 
 ### Requirement: Run report
 
@@ -98,7 +128,7 @@ The run SHALL exit with 0 for `advance`, 2 for `wait` and 3 for `not-evaluable`.
 
 ### Requirement: The command does not reinterpret the report
 
-The command SHALL relay the runner's output as-is and act only on a `handoff` or the mapping questions the report carries; otherwise it takes no further action. When no answer is kept or it cannot ask, it SHALL end after the first report. Outside the mapping round it SHALL NOT ask a second round, compose a question, retry an answer, or pass an answer the user did not give.
+The command SHALL relay the runner's output as The relay says, as-is in its code block, and act only on a `handoff`, the mapping questions the report carries, or the triage push that follows answer mode; otherwise it takes no further action. When no answer is kept or it cannot ask, it SHALL end after the first report. Outside the mapping round it SHALL NOT ask a second round, compose a question, retry an answer, or pass an answer the user did not give.
 
 #### Scenario: Report without handoff
 
@@ -112,12 +142,17 @@ The command SHALL relay the runner's output as-is and act only on a `handoff` or
 
 ### Requirement: Single handoff round
 
-When the report carries a `handoff` and the agent can ask the user, the agent SHALL run a single round. It SHALL ask every question of the handoff in one round, with the header, question text, option labels and descriptions, and multi-choice setting as given, never rewording, reordering or adding to them. When at least one answer was kept, it SHALL run the runner once with `--apply`, the kept answers, and `--json` when the user gave it, relay its output as-is, and end.
+When the report carries a `handoff` and the agent can ask the user, the agent SHALL run a single round. It SHALL ask every question of the handoff in one round, with the header, question text, option labels and descriptions, and multi-choice setting as given, never rewording, reordering or adding to them. When at least one answer was kept, it SHALL run the runner once with `--apply`, the kept answers, and `--json` when the user gave it, and relay its output as The relay says. It SHALL then run the triage push once and end. When the triage push runs, the command's last message SHALL relay the first report, answer mode's output and the triage push's output as The relay says, each in its own code block followed by its exit code (when the push reached the Bash tool's timeout, its one line stands in place of its code block), and SHALL hold at most one short sentence outside them.
 
 #### Scenario: Handoff answered
 
 - **WHEN** the report carries a handoff with two questions and the user picks an option for each
-- **THEN** the agent runs the runner once in answer mode with both answers, relays that report and ends
+- **THEN** the agent runs the runner once in answer mode with both answers, relays that report, runs the triage push once and ends
+
+#### Scenario: Last message after the triage push
+
+- **WHEN** the triage push ends a run's handoff round
+- **THEN** the last message holds the first report, answer mode's output and the triage push's output, each in its own code block followed by its exit code, and at most one short sentence outside them
 
 ### Requirement: Kept answers
 
@@ -219,7 +254,7 @@ With `--json` the handoff is the report's `handoff` field. Without `--json` the 
 
 ### Requirement: No-handoff flag
 
-The run SHALL accept `--no-handoff`, which prevents the report from carrying a `handoff` and changes nothing else about the run. It is meant for invocations with no human present, such as a `/loop`. The flag MAY be combined with every run flag, and SHALL NOT be combined with `--bootstrap-labels`, `--answer` or `--transition`.
+The run SHALL accept `--no-handoff`, which prevents the report from carrying a `handoff` and changes nothing else about the run, except that the `label-triage` step does not pull Beads and does not clear the record of unpushed answers. It is meant for invocations with no human present, such as a `/loop`. The flag MAY be combined with every run flag, and SHALL NOT be combined with `--bootstrap-labels`, `--answer` or `--transition`.
 
 #### Scenario: Loop invocation
 
@@ -622,7 +657,7 @@ With `--json`, transition mode SHALL print one JSON document identified by `sche
 
 ### Requirement: Persist mode
 
-With `--persist <attempt-id>`, the run SHALL run no step and SHALL persist what that attempt's stage defines: for `grill-me`, the definition and the stage summary; for `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` and `wrap-up`, the stage summary only. It SHALL require `--apply` and MAY be combined with `--json` only; any other flag with it, or a malformed attempt id, is a usage error. It SHALL exit 0 when the receipt is written and 3 otherwise. It takes no run lock.
+With `--persist <attempt-id>`, the run SHALL run no step and SHALL persist what that attempt's stage defines: for `grill-me`, the definition and the stage summary; for `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` and `wrap-up`, the stage summary only. It SHALL require `--apply` and MAY be combined with `--json` only; any other flag with it, or a malformed attempt id, is a usage error. It SHALL exit 0 when the receipt is written and 3 otherwise. It takes no run lock. The stage summary's comment SHALL also show a valid recommendation the attempt left, for `grill-me` too, as the session-recommendation spec says.
 
 #### Scenario: Persisted
 
@@ -669,9 +704,14 @@ With `--persist <attempt-id>`, the run SHALL run no step and SHALL persist what 
 - **WHEN** the run is invoked with `--apply --persist linear:DOT-121:wrap-up:2` for a started attempt whose directory holds `stage-summary.md`
 - **THEN** the comment is written and read back, the task's description is unchanged, the receipt is written and the process exits with code 0
 
+#### Scenario: Attempt with a recommendation persisted
+
+- **WHEN** the run is invoked with `--apply --persist linear:DOT-121:implement:1` for a started attempt whose directory holds `stage-summary.md` and a valid `recommendation.json`
+- **THEN** the comment shows the recommendation after the stage summary and is read back, the task's description is unchanged, the receipt is written and the process exits with code 0
+
 ### Requirement: Persist preconditions
 
-Persist mode SHALL write nothing when the attempt is unknown, is not open, or belongs to a stage other than `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` and `wrap-up`, or when its directory lacks a file its stage persists, or that file is empty: `definition.md` and `stage-summary.md` for `grill-me`, `stage-summary.md` for `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` and `wrap-up`. It SHALL report the reason and exit 3.
+Persist mode SHALL write nothing when the attempt is unknown, is not open, or belongs to a stage other than `grill-me`, `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` and `wrap-up`, or when its directory lacks a file its stage persists, or that file is empty: `definition.md` and `stage-summary.md` for `grill-me`, `stage-summary.md` for `proposal`, `implement`, `verify`, `code-review`, `qa`, `external-review` and `wrap-up`. It SHALL also write nothing when the directory holds a `recommendation.json` that the session-recommendation spec refuses; a missing one refuses nothing. It SHALL report the reason and exit 3.
 
 #### Scenario: Missing stage summary
 
@@ -718,9 +758,19 @@ Persist mode SHALL write nothing when the attempt is unknown, is not open, or be
 - **WHEN** a `wrap-up` attempt's directory holds no `stage-summary.md`
 - **THEN** nothing is written, the report names the missing file and the process exits with code 3
 
+#### Scenario: Invalid recommendation
+
+- **WHEN** an `implement` attempt's directory holds `stage-summary.md` and a `recommendation.json` that names the model `gpt-5`
+- **THEN** nothing is written, the report names the model and the accepted ones, and the process exits with code 3
+
+#### Scenario: No recommendation
+
+- **WHEN** an `implement` attempt's directory holds `stage-summary.md` and no `recommendation.json`
+- **THEN** persist mode goes on, and does not report the file as a reason
+
 ### Requirement: Persist report
 
-With `--json`, persist mode SHALL print one JSON document identified by `schema: "autonomous.persist.v1"`. It holds the start time, the outcome, the attempt id, the task, what was written and read back, the reasons, the notes, and the receipt's path when one was written. `notes` SHALL always be present, empty by default, and list what did not stop the persistence. Without `--json`, it is a text report of the same information. A configuration that cannot be loaded is reported as in answer mode.
+With `--json`, persist mode SHALL print one JSON document identified by `schema: "autonomous.persist.v1"`. It holds the start time, the outcome, the attempt id, the task, what was written and read back, the attempt's recommendation or `null`, the reasons, the notes, and the receipt's path when one was written. `notes` SHALL always be present, empty by default, and list what did not stop the persistence. Without `--json`, it is a text report of the same information. A configuration that cannot be loaded is reported as in answer mode.
 
 #### Scenario: Persist JSON report
 
@@ -736,6 +786,16 @@ With `--json`, persist mode SHALL print one JSON document identified by `schema:
 
 - **WHEN** persist mode writes the receipt and has no note
 - **THEN** the text report has no `notes:` line
+
+#### Scenario: Recommendation in the report
+
+- **WHEN** persist mode saves an attempt whose recommendation is for `verify`, `sonnet` and `high`
+- **THEN** the JSON report's `recommendation` holds the stage, the model, the effort and the reason, and the text report shows them in a `recommendation:` line
+
+#### Scenario: No recommendation in the report
+
+- **WHEN** persist mode saves an attempt that left no recommendation
+- **THEN** the JSON report's `recommendation` is `null`, the text report's `recommendation:` line reads `none`, and `notes` gains nothing for it
 
 ### Requirement: The transition waits for the persistence receipt
 
@@ -979,12 +1039,12 @@ The approval question's options SHALL be `Approve`, with the value of the next s
 
 ### Requirement: Triage questions mode
 
-With `--triage-questions`, the run SHALL read the open tasks of every enabled source as `label-triage` does, compose the questions of the marked tasks as that step does, print them and exit. For a marked task with a question whose listing carries no description, it SHALL read the task for its description; a read that fails SHALL leave the question without one. No step SHALL run, no judgement SHALL be requested and nothing SHALL be written. It needs no quota and takes no lock.
+With `--triage-questions`, the run SHALL read the open tasks of every enabled source as `label-triage` does, compose the questions of the marked tasks as that step does, print them and exit. Before it reads Beads, it SHALL pull Beads as the `triage-sync` capability defines; when that sync fails, it SHALL leave Beads out of the sources read and give the reason in the report. For a marked task with a question whose listing carries no description, it SHALL read the task for its description; a read that fails SHALL leave the question without one. No step SHALL run, no judgement SHALL be requested and no task SHALL be written. It needs no quota and takes no lock.
 
 #### Scenario: Marked tasks waiting
 
 - **WHEN** the run is invoked with `--triage-questions` and six marked tasks each lack one group
-- **THEN** no step runs, nothing is written and the report lists six questions
+- **THEN** no step runs, no task is written and the report lists six questions
 
 #### Scenario: Nothing marked
 
@@ -1000,6 +1060,16 @@ With `--triage-questions`, the run SHALL read the open tasks of every enabled so
 
 - **WHEN** the description of a marked Linear task cannot be read
 - **THEN** its question is listed without a description and the exit code is 0
+
+#### Scenario: Beads pulled first
+
+- **WHEN** the run is invoked with `--triage-questions`, Beads is enabled and its database has a remote
+- **THEN** the Beads database is pulled and checked for conflicts before the Beads tasks are listed
+
+#### Scenario: Beads sync failed
+
+- **WHEN** the run is invoked with `--triage-questions` and the Beads pull fails
+- **THEN** no Beads task is listed, the report gives the reason, and the questions of the other sources are listed
 
 ### Requirement: Triage questions report
 
@@ -1022,7 +1092,7 @@ The report of `--triage-questions` SHALL carry the count of marked tasks, every 
 
 ### Requirement: Triage questions flags and exit code
 
-`--triage-questions` MAY be combined with `--json` and `--task` only; any other flag SHALL be a usage error with exit code 1. The exit code SHALL be 0 when every enabled source was read (with `--task`, when that task's source was read or is not enabled), and 3 when a source or the configuration could not be read; in that case the report SHALL give the reason and print no question.
+`--triage-questions` MAY be combined with `--json` and `--task` only; any other flag SHALL be a usage error with exit code 1. The exit code SHALL be 0 when every enabled source was read (with `--task`, when that task's source was read or is not enabled), or when only Beads was left out because its sync failed, and 3 when a source or the configuration could not be read; in that case the report SHALL give the reason and print no question.
 
 #### Scenario: Source unreachable
 
@@ -1038,6 +1108,11 @@ The report of `--triage-questions` SHALL carry the count of marked tasks, every 
 
 - **WHEN** the run is invoked with `--triage-questions --task linear:DOT-120 --json`
 - **THEN** the flags are accepted and the report is one JSON document
+
+#### Scenario: Beads left out after a failed sync
+
+- **WHEN** the run is invoked with `--triage-questions`, the Beads pull fails and Linear is read
+- **THEN** the report gives the Beads reason, lists the Linear questions, and the process exits with code 0
 
 ### Requirement: No account flag
 
@@ -1849,3 +1924,42 @@ When the bootstrap report carries mapping questions and the agent can ask, it SH
 
 - **WHEN** a report carries nine stage questions
 - **THEN** the agent asks four, four and one, and does not run the runner until all three rounds are answered
+
+### Requirement: The relay
+
+Each time the command shows a runner's report, it SHALL put the runner's stdout and stderr in one code block, as-is: every line in full, however long, the `handoff:` and `mapping questions:` lines included. The line after the block SHALL give the runner's exit code and its meaning, and no sentence. Outside the block and that line, the reply SHALL hold at most one short sentence, which neither restates nor contradicts the report and is the only place for an explanation.
+
+#### Scenario: Block and exit code
+
+- **WHEN** the runner prints a report ending in a `handoff:` line and exits with code 2
+- **THEN** the reply holds a code block whose lines are the runner's output, the `handoff:` line in full, and the line after the block gives exit code 2
+
+#### Scenario: One sentence of the command's own
+
+- **WHEN** the session cannot ask and the reply opens with "AskUserQuestion is not available, so no question was asked." before the block and the exit-code line
+- **THEN** the reply follows the relay
+
+#### Scenario: Two sentences
+
+- **WHEN** the reply opens with "AskUserQuestion is not available. Full report:" before the block
+- **THEN** the reply breaks the relay: "Full report:" is a second sentence
+
+#### Scenario: A sentence on the exit-code line
+
+- **WHEN** the reply holds the block and the line after it reads "Exit code: 2. Nothing was asked."
+- **THEN** the reply breaks the relay: the exit-code line holds a sentence
+
+#### Scenario: A line changed
+
+- **WHEN** a line of the block differs from the runner's output, such as a `handoff:` line whose JSON was shortened, retyped or replaced by `[...]`
+- **THEN** the reply breaks the relay, whatever text surrounds the block
+
+#### Scenario: Exit code missing
+
+- **WHEN** the reply holds the block and no line after it gives the exit code
+- **THEN** the reply breaks the relay
+
+#### Scenario: Every relay of the command
+
+- **WHEN** the command shows the first report, the report of answer mode, the triage push's output in the last message, or a report of state mapping mode in the mapping round
+- **THEN** each of them follows the relay

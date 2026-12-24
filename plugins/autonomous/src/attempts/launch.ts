@@ -5,19 +5,31 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
 
-import type { AutonomousConfig, Source } from "../config.ts";
+import type { AdvisedStage, AutonomousConfig, Scope, Source } from "../config.ts";
 import type { Tracker } from "../label-triage/trackers/tracker.ts";
+import { labelCheckFor } from "../label-triage/write.ts";
 import type { Result } from "../result.ts";
 import type { RunContext, Step, StepResult } from "../runner.ts";
 import { inTaskLoop } from "../loop/task-loops.ts";
-import { labelledThisRun, selectCandidates } from "../select/candidates.ts";
+import { selectCandidates } from "../select/candidates.ts";
+import { excludedTask, scopeOf } from "../select/excluded.ts";
+import { acceptedScopes, readMachineScope } from "../select/machine-scope.ts";
 import { slots, stageWaitChecks } from "../select/step.ts";
 import type { Excluded, Exclusion, SelectData, WorkReader, WorkTask } from "../select/types.ts";
+import {
+    ADVICE_TIMEOUT_MS,
+    type AdviceInputs,
+    adviceArgs,
+    adviseSession,
+    isAdvisedStage,
+} from "../sessions/advice.ts";
+import { readAdviceInputs } from "../sessions/advice-inputs.ts";
 import type { SessionManager } from "../sessions/manager.ts";
 import type { SessionManagerName } from "../sessions/names.ts";
 import { type Naming, nameSession } from "../sessions/naming.ts";
 import { selectedManager } from "../sessions/registry.ts";
-import type { StageLabel } from "../label-contract/contract.ts";
+import { BY_AUTONOMOUS_LABEL, type StageLabel } from "../label-contract/contract.ts";
+import { CHANGE_KEY } from "../stages/openspec-stage.ts";
 import { STAGES } from "../stages/registry.ts";
 import {
     isStageId,
@@ -30,7 +42,17 @@ import { inferRepository, listRepositories } from "../workspace/infer.ts";
 import { exclusionName, renderLaunch } from "./launch-render.ts";
 import { holdingAttempt, holdingReason } from "./open-attempt.ts";
 import {
+    findRecommendation,
+    keptRecommendation,
+    type KeptRecommendation,
+    type Lookup,
+    NO_RECOMMENDATION,
+    receivedFile,
+    type ReceivedRecommendation,
+} from "./received.ts";
+import {
     ATTEMPT_SCHEMA,
+    type AttemptAdvice,
     type AttemptId,
     type AttemptRecord,
     type AttemptState,
@@ -42,10 +64,12 @@ import {
     listRecords,
     nextAttempt,
     promptPath,
+    receivedRecommendationPath,
     resultPath,
+    writeJsonAtomic,
     writeRecord,
 } from "./state.ts";
-import { addTaken, TAKEN } from "./taken.ts";
+import { addLabel, addTaken, TAKEN } from "./taken.ts";
 
 const LAUNCH = "launch";
 
@@ -63,7 +87,10 @@ export interface LaunchData {
     branch: string | null;
     manager: SessionManagerName | null;
     group: string | null; // where the manager places the session; once created, where it landed
-    title: { value: string; source: "llm" | "fallback"; error: string | null } | null;
+    title: { value: string; source: "llm" | "llm-retry" | "fallback"; error: string | null } | null;
+    advice: Omit<AttemptAdvice, "inputs"> | null; // null for a stage with fixed arguments, or codex
+    recommendation: KeptRecommendation | null;
+    agentArgs: string[] | null; // what the session is, or would be, created with
     workspace: { path: string; created: boolean } | null; // --apply only
     attempt: { id: AttemptId; state: AttemptState; session: string | null } | null; // --apply only; the record's last state
     waited?: LaunchWait; // set when a check below stopped the step with `wait`
@@ -90,6 +117,9 @@ const EMPTY: LaunchData = {
     manager: null,
     group: null,
     title: null,
+    advice: null,
+    recommendation: null,
+    agentArgs: null,
     workspace: null,
     attempt: null,
 };
@@ -134,10 +164,19 @@ interface Plan {
     manager: SessionManagerName;
     group: string;
     sessions: SessionManager;
+    advice: AttemptAdvice | null; // null for a stage with fixed arguments, or a codex session
+    received: ReceivedRecommendation | null;
+    agentArgs: string[]; // what the record keeps and the session is created with
 }
 
+type Advised = Pick<Plan, "advice" | "received" | "agentArgs">;
+
 function tierOf(data: LaunchData): StepResult["tier"] {
-    return data.title?.source === "llm" ? "llm" : "code";
+    return data.title?.source === "llm" ||
+        data.title?.source === "llm-retry" ||
+        data.advice?.origin === "advised"
+        ? "llm"
+        : "code";
 }
 
 function result(
@@ -172,7 +211,7 @@ export const launchStep: Step<LaunchData> = {
             return result("advance", dryRun(planned.value), data);
         }
         const launched = await launch(ctx, ctx.config.config, planned.value, data);
-        return launched.ok ? result("advance", [launched.value], data) : stopped(launched, data);
+        return launched.ok ? result("advance", launched.value, data) : stopped(launched, data);
     },
     render: renderLaunch,
 };
@@ -199,7 +238,7 @@ async function plan(
     if (!read.ok) {
         return read;
     }
-    const checked = await preconditions(ctx, config, read.value);
+    const checked = await preconditions(ctx, config, read.value, data);
     if (!checked.ok) {
         return checked;
     }
@@ -209,10 +248,172 @@ async function plan(
         return placed;
     }
     const { task, stage, records } = checked.value;
-    const naming = await nameSession(ctx.io.naming, config.naming, task, stage);
     const branch = branchOf(records, task);
-    Object.assign(data, { branch, title: titleOf(naming) });
-    return pass({ ...checked.value, ...placed.value, branch, naming });
+    // Design D1: the advice runs beside the naming, so a launch waits for the slower of the two.
+    const [naming, advised] = await Promise.all([
+        nameSession(ctx.io.naming, config.naming, task, stage),
+        adviceFor(ctx, config, { ...checked.value, branch }),
+    ]);
+    Object.assign(data, {
+        branch,
+        title: titleOf(naming),
+        advice: reportedAdvice(advised.advice),
+        recommendation: keptRecommendation(advised.received),
+        agentArgs: advised.agentArgs,
+    });
+    return pass({ ...checked.value, ...placed.value, ...advised, branch, naming });
+}
+
+// The report carries the advice without the inputs the record keeps (design D8).
+function reportedAdvice(advice: AttemptAdvice | null): LaunchData["advice"] {
+    if (advice === null) {
+        return null;
+    }
+    const { model, effort, origin, reason, error } = advice;
+    return { model, effort, origin, reason, error };
+}
+
+const NO_INPUTS: AdviceInputs = { tasks: null, diff: null, errors: [] };
+
+type Planned = Pick<Plan, "task" | "stage" | "context" | "records" | "repository" | "branch">;
+
+interface Given {
+    inputs: AdviceInputs;
+    received: ReceivedRecommendation | null;
+}
+
+// Each read has its own limit, so a stalled one does not lose the other's result.
+async function readGiven(
+    ctx: RunContext,
+    { task, context, records, repository, branch }: Planned,
+    stage: AdvisedStage,
+): Promise<{ given: Given; failed: string | null }> {
+    const limit = seconds(ADVICE_INPUTS_MS);
+    const [read, lookup] = await Promise.all([
+        settledInputs(
+            within(
+                readAdviceInputs({
+                    stage,
+                    repository: repository.path,
+                    branch,
+                    change: context[CHANGE_KEY] ?? null,
+                    defaultBranch: () => ctx.io.pullRequests(repository.path).defaultBranch(),
+                    git: ctx.io.git,
+                }),
+                ADVICE_INPUTS_MS,
+                () => ({
+                    ...NO_INPUTS,
+                    errors: [`reading the advice inputs timed out after ${limit} s`],
+                }),
+            ),
+        ),
+        within(lookUp(ctx.io.state, records, task, stage), ADVICE_INPUTS_MS, () => ({
+            ...NO_RECOMMENDATION,
+            fault: `reading the session recommendation timed out after ${limit} s`,
+        })),
+    ]);
+    const { inputs, failed } = read;
+    const errors = [...inputs.errors, ...(lookup.fault === null ? [] : [lookup.fault])];
+    return { given: { inputs: { ...inputs, errors }, received: lookup.recommendation }, failed };
+}
+
+async function settledInputs(
+    read: Promise<AdviceInputs>,
+): Promise<{ inputs: AdviceInputs; failed: string | null }> {
+    try {
+        return { inputs: await read, failed: null };
+    } catch (error) {
+        return { inputs: NO_INPUTS, failed: messageOf(error) };
+    }
+}
+
+// The message of an unexpected failure is left out, since it may name an absolute path.
+async function lookUp(...request: Parameters<typeof findRecommendation>): Promise<Lookup> {
+    try {
+        return await findRecommendation(...request);
+    } catch (error) {
+        const { code, name } = error as NodeJS.ErrnoException;
+        const fault = `the lookup of the session recommendation failed (${code ?? name})`;
+        return { ...NO_RECOMMENDATION, fault };
+    }
+}
+
+// Design D2 and D4: a stage's fixed arguments win; otherwise a `claude` session is advised and a
+// `codex` one gets no flags.
+async function adviceFor(
+    ctx: RunContext,
+    config: AutonomousConfig,
+    planned: Planned,
+): Promise<Advised> {
+    const { task, stage } = planned;
+    const tool = config.sessions.tool;
+    if (stage.agentArgs !== undefined) {
+        return { advice: null, received: null, agentArgs: stage.agentArgs(tool) };
+    }
+    if (tool !== "claude" || !isAdvisedStage(stage.id)) {
+        return { advice: null, received: null, agentArgs: [] };
+    }
+    // Narrowed here, for the closures below.
+    const stageId = stage.id;
+    // Neither a disabled nor a pinned advice asks the judgement, so neither reads what it weighs.
+    const { model, effort, pin } = config.advice.stages[stageId];
+    const settled = !config.advice.enabled || pin;
+    let given: Given = { inputs: NO_INPUTS, received: null };
+    // The advice never blocks a launch: a read or a call that throws, or the advice running past
+    // its time limit, falls back as a failed judgement does, and keeps what was read.
+    const fallback = (error: string): Advised => ({
+        advice: { model, effort, origin: "fallback", reason: null, error, inputs: given.inputs },
+        received: given.received,
+        agentArgs: adviceArgs({ model, effort }),
+    });
+    const advise = async (): Promise<Advised> => {
+        if (!settled) {
+            const read = await readGiven(ctx, planned, stageId);
+            given = read.given;
+            if (read.failed !== null) {
+                return fallback(read.failed);
+            }
+        }
+        const { inputs, received } = given;
+        const { advice, agentArgs } = await adviseSession({
+            stage: stageId,
+            task,
+            config: config.advice,
+            inputs,
+            recommendation: received,
+            exec: ctx.io.advice,
+        });
+        return { advice: { ...advice, inputs }, received, agentArgs };
+    };
+    try {
+        return await within(advise(), ADVICE_TIMEOUT_MS, () =>
+            fallback(`the advice timed out after ${seconds(ADVICE_TIMEOUT_MS)} s`),
+        );
+    } catch (error) {
+        return fallback(messageOf(error));
+    }
+}
+
+// Design D5: the input reads and the judgement together stay within the judgement's own limit.
+// The reads get a small share of it, so one that stalls is judged as unknown (D6) with time left.
+const ADVICE_INPUTS_MS = 15_000;
+
+const seconds = (ms: number): number => ms / 1_000;
+
+// `work`'s outcome, or `late()` once `ms` pass. Work that loses the race is not cancelled: its
+// child process runs on to its own limit.
+async function within<T>(work: Promise<T>, ms: number, late: () => T): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const expired = new Promise<T>((done) => {
+        timer = setTimeout(() => {
+            done(late());
+        }, ms);
+    });
+    try {
+        return await Promise.race([work, expired]);
+    } finally {
+        clearTimeout(timer);
+    }
 }
 
 // The selected manager places the session from the repository directory's name and creates
@@ -246,6 +447,7 @@ interface Read {
     task: WorkTask;
     stage: LaunchStage;
     records: AttemptRecord[];
+    machineScope: Scope;
 }
 
 type StageWaits = Pick<
@@ -279,7 +481,6 @@ async function readUnit(
     const waits = stageWaits(ctx, config, task, records.value);
     const checked = await selectCandidates([task], {
         config,
-        labelledThisRun: labelledThisRun(ctx.results),
         detail: (listed) => reader.detail(listed),
         stage: ctx.args.stage,
         named: ctx.args.task !== undefined,
@@ -289,7 +490,25 @@ async function readUnit(
     if (!checked.ok) {
         return broken(`${unit.source}: ${checked.error}`);
     }
-    return admitted(ctx, unit, checked.value, records.value, data);
+    const admission = admitted(ctx, unit, checked.value, data);
+    if (!admission.ok) {
+        return admission;
+    }
+    const machineScope = await unitScope(ctx, unit);
+    return machineScope.ok
+        ? pass({ ...admission.value, records: records.value, machineScope: machineScope.value })
+        : machineScope;
+}
+
+// Check admission first so a manual merge can finish even when chezmoi is unavailable.
+async function unitScope(ctx: RunContext, unit: Unit): Promise<Gate<Scope>> {
+    const select = ctx.results.find((r) => r.step === "select")?.data as SelectData | undefined;
+    const known = unit.input === "selected" ? (select?.machineScope ?? null) : null;
+    if (known !== null) {
+        return pass(known);
+    }
+    const read = await readMachineScope(ctx.io.chezmoi);
+    return read.ok ? pass(read.scope) : broken(read.error);
 }
 
 // A retained attempt keeps `taken`, which would exclude a supplied task first; the attempt is the
@@ -321,23 +540,26 @@ function admitted(
     ctx: RunContext,
     unit: Unit,
     selection: Selection,
-    records: AttemptRecord[],
     data: LaunchData,
-): Gate<Read> {
+): Gate<Pick<Read, "task" | "stage">> {
     const [excluded] = selection.excluded;
     if (excluded !== undefined) {
-        data.excluded = excluded;
-        return wait(
-            `${unit.source}:${unit.id} is excluded: ${exclusionText(excluded)}`,
-            "excluded",
-        );
+        return excludedWait(excluded, data);
     }
     const [candidate] = selection.candidates;
     if (candidate === undefined) {
         return wait(`${unit.source}:${unit.id} is not an open task`, "not-open");
     }
     data.stage = ctx.args.stage ?? candidate.stage;
-    return pass({ task: candidate.task, stage: data.stage, records });
+    return pass({ task: candidate.task, stage: data.stage });
+}
+
+function excludedWait(excluded: Excluded, data: LaunchData): Stop {
+    data.excluded = excluded;
+    return wait(
+        `${excluded.source}:${excluded.id} is excluded: ${exclusionText(excluded)}`,
+        "excluded",
+    );
 }
 
 const PERSON_WAITS: readonly Exclusion[] = ["waiting-for-replies", "waiting-for-review"];
@@ -384,13 +606,11 @@ async function readTask(
         : pass({ task, reader });
 }
 
-// The checks run in this order: the stage is registered, a repository is inferred, the
-// stage's prerequisites hold for the task and that repository, the task carries no `taken`
-// and no attempt of the task is open.
 async function preconditions(
     ctx: RunContext,
     config: AutonomousConfig,
     read: Read,
+    data: LaunchData,
 ): Promise<Gate<Pick<Plan, "task" | "stage" | "context" | "records" | "repository">>> {
     const { task } = read;
     const stage = isStageId(read.stage) ? STAGES.get(read.stage) : undefined;
@@ -400,6 +620,10 @@ async function preconditions(
     const repository = await inferFor(config.workspace.root, task);
     if (!repository.ok) {
         return repository;
+    }
+    const refused = await scopeRefusal(read, stage, repository.value.path, data);
+    if (refused !== null) {
+        return refused;
     }
     const { records } = read;
     const env = stageEnv(ctx, config, task, repository.value.path, records);
@@ -422,6 +646,22 @@ async function preconditions(
         records,
         repository: repository.value,
     });
+}
+
+// Report repository failures first so the task loop can stop instead of retrying a scope refusal.
+async function scopeRefusal(
+    { task, machineScope }: Read,
+    stage: Stage,
+    repository: string,
+    data: LaunchData,
+): Promise<Stop | null> {
+    if (acceptedScopes(machineScope).includes(scopeOf(task))) {
+        return null;
+    }
+    const held = await stage.repositoryPrerequisites?.(repository);
+    return held?.ok === false
+        ? unmet(held)
+        : excludedWait(excludedTask(task, { reason: "scope-not-accepted" }), data);
 }
 
 function unmet(failed: Extract<StagePrerequisites, { ok: false }>): Stop {
@@ -455,12 +695,17 @@ async function inferFor(
         : wait(inferred.reason, "repository");
 }
 
-function dryRun({ task, stage, repository, branch, naming }: Plan): string[] {
+function dryRun({ task, stage, repository, branch, naming, advice, agentArgs }: Plan): string[] {
     return [
         `would launch ${stage.id} for ${task.source}:${task.id} in ${repository.path} on ${branch} as "${naming.title}"`,
-        naming.source === "llm"
-            ? "name inferred by the LLM"
-            : `name from the fallback: ${naming.error}`,
+        naming.source === "fallback"
+            ? `name from the fallback: ${naming.error}`
+            : naming.source === "llm-retry"
+              ? "name inferred by the LLM on the second try"
+              : "name inferred by the LLM",
+        ...(advice === null
+            ? []
+            : [`session ${agentArgs.join(" ")} from the advice (${advice.origin})`]),
     ];
 }
 
@@ -492,7 +737,7 @@ async function launch(
     config: AutonomousConfig,
     plan: Plan,
     data: LaunchData,
-): Promise<Gate<string>> {
+): Promise<Gate<string[]>> {
     const prepared = await ctx.io.workspace(config).prepare(plan.repository.path, plan.branch);
     if (!prepared.ok) {
         return broken(prepared.error);
@@ -506,9 +751,44 @@ async function launch(
             return broken(done.error);
         }
     }
-    return pass(
+    const warning = await markTask(launching);
+    return pass([
         `launched ${launching.record.id} as "${plan.naming.title}" in ${prepared.value.path}`,
-    );
+        ...(warning === null ? [] : [warning]),
+    ]);
+}
+
+async function markTask({ plan, tracker }: Launching): Promise<string | null> {
+    const { id, labels } = plan.task;
+    if (labels.includes(BY_AUTONOMOUS_LABEL)) {
+        return null;
+    }
+    const error = await markError(tracker, id);
+    if (error === null) {
+        return null;
+    }
+    const hint = (await lacksMark(tracker, id))
+        ? "; run /autonomous:run --bootstrap-labels to create it"
+        : "";
+    return `warning: ${BY_AUTONOMOUS_LABEL}: ${error}${hint}`;
+}
+
+async function markError(tracker: Tracker, id: string): Promise<string | null> {
+    try {
+        const added = await addLabel(tracker, id, BY_AUTONOMOUS_LABEL);
+        return added.ok ? null : added.error;
+    } catch (error) {
+        return messageOf(error);
+    }
+}
+
+async function lacksMark(tracker: Tracker, id: string): Promise<boolean> {
+    try {
+        const check = await labelCheckFor(tracker);
+        return check.ok && !check.value(BY_AUTONOMOUS_LABEL, id);
+    } catch {
+        return false;
+    }
 }
 
 async function perform(name: string, action: Action, launching: Launching): Promise<Result<void>> {
@@ -565,8 +845,9 @@ function begin(ctx: RunContext, config: AutonomousConfig, plan: Plan, path: stri
         observed: null,
         cleanup: null,
         retained: null,
-        agentArgs: stage.agentArgs(config.sessions.tool),
+        agentArgs: plan.agentArgs,
         named: ctx.args.task !== undefined,
+        advice: plan.advice,
     };
     const tracker = ctx.io.trackers(config)[task.source];
     return {
@@ -605,6 +886,10 @@ async function takeTask(launching: Launching): Promise<Result<void>> {
 async function writePrompt(launching: Launching): Promise<Result<void>> {
     const { plan, dir, record } = launching;
     await mkdir(dir, { recursive: true });
+    const kept = keptRecommendation(plan.received);
+    if (kept !== null) {
+        await writeJsonAtomic(receivedRecommendationPath(dir), receivedFile(kept));
+    }
     const prompt = plan.stage.prompt({
         attempt: record,
         task: plan.task,
@@ -626,7 +911,7 @@ async function createSession(launching: Launching): Promise<Result<void>> {
         attempt: record.id,
         tool: session.tool,
         binary,
-        args: plan.stage.agentArgs(session.tool),
+        args: record.agentArgs!, // set by begin()
         instruction: `Read ${promptPath(dir)} and follow it.`,
     });
     if (!created.ok) {

@@ -2,8 +2,9 @@
 // summary line", "Detail lines", "Notice symbols"; design D3, D4): one summary line, then a detail
 // line for each thing that happened. A session waiting for a person has no detail line. Symbols:
 // ▶ launch, ⏸ nothing to launch, ✖ not evaluable, ✔ finalised, ⚠ needs the person, ■ stopped,
-// ↻ an update check the person need not act on, ⏭ the tasks that carry no-loop, ▷ the loop
-// started, ⋯ a step of the running iteration (design D4).
+// ↻ an update check the person need not act on, ⏭ the tasks that carry no-loop, ⌂ the host
+// inventory and a host that is in it, ▷ the loop started, ⋯ a step of the running iteration
+// (design D4).
 
 import { parseAttemptId } from "../attempts/record.ts";
 import type { LaunchData } from "../attempts/launch.ts";
@@ -12,10 +13,12 @@ import { LABEL_TRIAGE } from "../label-triage/question-id.ts";
 import type { LabelTriageData } from "../label-triage/step.ts";
 import type { RunReport } from "../report.ts";
 import type { StepResult } from "../runner.ts";
+import { acceptedScopes } from "../select/machine-scope.ts";
 import type { Excluded, Exclusion, SelectData } from "../select/types.ts";
 import { stageFor } from "../stages/registry.ts";
 import { isStageId } from "../stages/stage.ts";
 import type { CapacityData } from "../capacity/step.ts";
+import type { HostState } from "../hosts/inventory.ts";
 import { type StuckEntry, UNREAD_ONCE } from "./files.ts";
 import type { ObservedOutcome, StepFact } from "./step-observer.ts";
 
@@ -82,14 +85,14 @@ function stepData<D>(report: RunReport, step: string): D | undefined {
 }
 
 // Only a launch that recorded its attempt (design D3).
-function launchData(report: RunReport): Partial<LaunchData> | null {
+function launchData(report: Pick<RunReport, "steps">): Partial<LaunchData> | null {
     const launch = report.steps.find((result) => result.step === "launch");
     return launch?.outcome === "advance" && launch.data !== null
         ? (launch.data as Partial<LaunchData>)
         : null;
 }
 
-function launchedLine(report: RunReport): string | null {
+export function launchedLine(report: Pick<RunReport, "steps">): string | null {
     const { task, stage, attempt } = launchData(report) ?? {};
     if (!attempt || !task || !stage) {
         return null;
@@ -145,17 +148,29 @@ function whatHappened(report: RunReport): string {
     return launchedLine(report) ?? notLaunched(report);
 }
 
-// Told or not: the person is needed for every stuck task of the machine scope.
-function needYou(report: RunReport): string {
-    const data = stepData<SelectData>(report, "select");
-    const count = (data?.excluded ?? []).filter(
-        ({ stuck, scope }) => stuck && scope !== null && scope === data?.machineScope,
-    ).length;
-    return count === 0 ? "" : ` · ${count} need you`;
+function ofAcceptedScope({ scope }: Excluded, data: SelectData | undefined): boolean {
+    const machine = data?.machineScope ?? null;
+    return scope !== null && machine !== null && acceptedScopes(machine).includes(scope);
+}
+
+const counted = (count: number, what: string) => (count === 0 ? "" : ` · ${count} ${what}`);
+
+function needYou(data: SelectData | undefined): string {
+    const stuck = (data?.excluded ?? []).filter(
+        (task) => task.stuck && ofAcceptedScope(task, data),
+    );
+    return counted(stuck.length, "need you");
+}
+
+function scopeCounts(data: SelectData | undefined): string {
+    const excluded = (data?.excluded ?? []).filter(({ reason }) => reason === "scope-not-accepted");
+    const behind = (data?.setAside ?? []).filter(({ reason }) => reason === "lower-scope-tier");
+    return `${counted(excluded.length, "scope not accepted")}${counted(behind.length, "lower scope tier")}`;
 }
 
 function summaryLine(report: RunReport, { ended, next }: NoticeTimes): string {
-    return `${ended} ${whatHappened(report)}${needYou(report)} · next ${next}`;
+    const data = stepData<SelectData>(report, "select");
+    return `${ended} ${whatHappened(report)}${scopeCounts(data)}${needYou(data)} · next ${next}`;
 }
 
 // `null` when the select step did not read the tasks, so the loop keeps waiting to tell them.
@@ -251,8 +266,7 @@ function stuckLines(told: StuckEntry[]): string[] {
     return lines;
 }
 
-// An entry of another scope is recorded, never told: select reads the recorded
-// prerequisites entries back whatever their scope (design D6).
+// Record every scope because selection reuses prerequisite failures across scopes.
 export function stuckNotices(report: RunReport, recorded: readonly StuckEntry[]): StuckTold {
     const select = report.steps.find((result) => result.step === "select");
     const data = select?.data as SelectData | undefined;
@@ -260,9 +274,9 @@ export function stuckNotices(report: RunReport, recorded: readonly StuckEntry[])
         (data?.excluded ?? []).filter(({ stuck }) => stuck),
         recorded,
     );
-    const ofMachine = fresh.filter(({ scope }) => scope !== null && scope === data?.machineScope);
+    const accepted = fresh.filter((task) => ofAcceptedScope(task, data));
     return {
-        notices: stuckLines(byUrgency(ofMachine).map(entryOf)),
+        notices: stuckLines(byUrgency(accepted).map(entryOf)),
         entries: [...fresh.map(entryOf), ...unreadOnce(data, recorded)],
     };
 }
@@ -271,8 +285,9 @@ export function stopNotice(time: string, reason: string): string {
     return oneLine(`${time} ■ loop stopped: ${reason}`);
 }
 
-export function startNotice(time: string): string {
-    return oneLine(`${time} ▷ loop started · first iteration running`);
+export function startNotice(time: string, hosts = false): string {
+    const running = hosts ? "host inventory running" : "first iteration running";
+    return oneLine(`${time} ▷ loop started · ${running}`);
 }
 
 export function stepNotice(time: string, step: string, fact?: StepFact): string {
@@ -287,6 +302,48 @@ export function startLogLine(at: Date, json: boolean): string {
     return json
         ? JSON.stringify({ at: utc(at), event: "loop-started" })
         : oneLine(`${utc(at)} ▷ loop started`);
+}
+
+function inventoryHeader(hosts: readonly HostState[], runner: string | null): string {
+    const count = hosts.filter(({ state }) => state === "in").length;
+    const from = runner === null ? "" : ` · running from ${runner}`;
+    return `⌂ hosts: ${count} of ${hosts.length} in${from}`;
+}
+
+// A host's detail can be a whole usage text or a Rex error naming every endpoint it tried: the
+// notice keeps its start, and the JSON log entry keeps it whole.
+const DETAIL_CHARS = 160;
+
+function shortDetail(detail: string): string {
+    return detail.length <= DETAIL_CHARS
+        ? detail
+        : `${detail.slice(0, DETAIL_CHARS - 1).trimEnd()}…`;
+}
+
+function hostLine(host: HostState): string {
+    return host.state === "in"
+        ? `${DETAIL}⌂ ${host.label} in · autonomous ${host.version} · ${host.scope} · ${host.email}`
+        : `${DETAIL}⚠ ${host.label} out: ${host.reason}: ${shortDetail(host.detail)}`;
+}
+
+export function inventoryNotices(
+    time: string,
+    hosts: readonly HostState[],
+    runner: string | null,
+): string[] {
+    return [`${time} ${inventoryHeader(hosts, runner)}`, ...hosts.map(hostLine)].map(oneLine);
+}
+
+export function inventoryLogEntry(
+    at: Date,
+    hosts: readonly HostState[],
+    runner: string | null,
+    json: boolean,
+): string {
+    if (json) {
+        return JSON.stringify({ at: utc(at), event: "host-inventory", runner, hosts });
+    }
+    return inventoryNotices(utc(at), hosts, runner).join("\n");
 }
 
 export function stepStartedLogLine(

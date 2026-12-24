@@ -3,7 +3,7 @@
 // every candidate; `prerequisites` checks it too.
 
 import type { AttemptRecord } from "../attempts/record.ts";
-import type { AutonomousConfig } from "../config.ts";
+import type { AutonomousConfig, TeammatesConfig } from "../config.ts";
 import type { ContextReader } from "../context/types.ts";
 import type { Exec } from "../exec.ts";
 import type { TrackerTask } from "../label-triage/trackers/tracker.ts";
@@ -39,6 +39,15 @@ interface StageReaders {
     git: Exec; // run with `-C <directory>`
 }
 
+// File and directory reads must resolve to undefined on failure so launch can continue.
+export interface TeammatesIo {
+    openusage: Exec; // `openusage <provider>`, bounded by CLI_TIMEOUT_MS
+    env: Readonly<Record<string, string | undefined>>; // PATH and CODEX_HOME
+    readFile(path: string): Promise<string | undefined>;
+    listDirectory(path: string): Promise<string[] | undefined>;
+    isExecutable(path: string): Promise<boolean>; // Never run the binary.
+}
+
 export interface StageEnv {
     tool: SessionTool;
     home: string;
@@ -51,6 +60,8 @@ export interface StageEnv {
     // optional so that a stage reading neither is tested without it.
     externalReview?: { config: ExternalReviewConfig; now: Date };
     obsolescence?: { config: AutonomousConfig["obsolescence"]; now: Date };
+    // Selection and launch supply this. Without it, the prompt offers only Claude.
+    teammates?: { config: TeammatesConfig; io: TeammatesIo };
 }
 
 export type StageContext = Readonly<Record<string, string>>;
@@ -90,7 +101,9 @@ export interface Stage {
     emoji: string;
     prerequisites(env: StageEnv): Promise<StagePrerequisites>;
     repositoryPrerequisites?(repository: string): Promise<RepositoryPrerequisites>;
-    agentArgs(tool: SessionTool): string[]; // model and effort flags the stage wants
+    // Fixed model and effort flags, for every tool; a stage without them is advised for `claude`
+    // and passes no flags to `codex` (design D2).
+    agentArgs?(tool: SessionTool): string[];
     prompt(input: StagePromptInput): string; // the whole prompt file
     completed(task: TrackerTask): boolean; // the tracker check; reconcile checks the marker
     // The tracker check of an attempt whose marker reports `round-ended`; a stage without it never
@@ -101,12 +114,3 @@ export interface Stage {
     // that outcome.
     deferred?(task: TrackerTask): boolean;
 }
-
-// The model and effort of grill-me and the OpenSpec stages; DOT-119 replaces the fixed model. No
-// codex flags: their prerequisites never let a codex session start.
-const OPUS_HIGH: Record<SessionTool, readonly string[]> = {
-    claude: ["--model", "opus", "--effort", "high"],
-    codex: [],
-};
-
-export const opusHighArgs = (tool: SessionTool): string[] => [...OPUS_HIGH[tool]];

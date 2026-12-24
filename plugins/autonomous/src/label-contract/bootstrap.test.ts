@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
     type AutonomousConfig,
     CONFIG_SCHEMA,
+    shippedAdvice,
     shippedReview,
     type Source,
     type StageMapping,
@@ -113,6 +114,7 @@ function config(
 ): AutonomousConfig {
     return {
         schema: CONFIG_SCHEMA,
+        hosts: [],
         sources: {
             linear: {
                 enabled: enabled.linear ?? true,
@@ -139,6 +141,8 @@ function config(
         naming: { model: "haiku", effort: "low" },
         runner: { grills: 1, parallel: 2, merges: 2, intervalMinutes: 10, updateCheckMinutes: 60 },
         review: shippedReview(),
+        advice: shippedAdvice(),
+        teammates: { codex: { mode: "auto", minWeeklyRemainingPercent: 20 } },
         merge: { method: "squash", askAgainIterations: 10 },
     };
 }
@@ -169,6 +173,7 @@ const everyWorkspaceLabelExcept = (missing: string): TrackerLabel[] =>
             ["triage-me", "#f2c94c"],
             ["no-loop", "#374151"],
             ["bug", "#d73a4a"],
+            ["by-autonomous", "#7c3aed"],
         ] as const
     )
         .filter(([name]) => name !== missing)
@@ -324,6 +329,7 @@ describe("bootstrapLabels", () => {
             "triage-me",
             "no-loop",
             "bug",
+            "by-autonomous",
         ]);
         expect(github.recoloured).toEqual([[dotfiles, "#5e6ad2"]]);
         expect(report.sources[0]?.labels.find((label) => label.label === "AFK")).toEqual({
@@ -447,9 +453,9 @@ describe("bootstrapLabels", () => {
         );
         expect(linear.created).toEqual([]);
         expect(linear.recoloured).toEqual([]);
-        expect(report.sources[0]?.labels).toHaveLength(17);
+        expect(report.sources[0]?.labels).toHaveLength(18);
         expect(report.sources[0]?.labels.map((label) => label.status)).toEqual(
-            Array(17).fill("present"),
+            Array(18).fill("present"),
         );
     });
 
@@ -653,6 +659,69 @@ describe("bootstrapLabels", () => {
         expect(report.outcome).toBe("advance");
     });
 
+    it("by-autonomous bootstrapped: missing on Linear, it is created at workspace level with colour #7c3aed and reported created", async () => {
+        const linear = fake("linear", {
+            labelScopes: ["workspace"],
+            labels: { ok: true, value: everyWorkspaceLabelExcept("by-autonomous") },
+        });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github: fake("github"), linear }),
+            config({ beads: false, github: false }),
+            STARTED,
+        );
+        expect(linear.created).toEqual([["workspace", "by-autonomous", "#7c3aed"]]);
+        expect(report.sources[0]?.labels.find((label) => label.label === "by-autonomous")).toEqual({
+            scope: "workspace",
+            label: "by-autonomous",
+            status: "created",
+            colour: "#7c3aed",
+            expected: null,
+            note: null,
+        });
+        expect(report.outcome).toBe("advance");
+    });
+
+    it("Bootstrap of by-autonomous on GitHub: creates it with colour #7c3aed on a repository that lacks it and reports it created", async () => {
+        const github = fake("github", {
+            labelScopes: ["owner/repo"],
+            labels: {
+                ok: true,
+                value: everyWorkspaceLabelExcept("by-autonomous").map((label) => ({
+                    ...label,
+                    scope: "owner/repo",
+                })),
+            },
+        });
+        const report = await bootstrapLabels(
+            trackers({ beads: beads(), github, linear: fake("linear") }),
+            config({ beads: false, linear: false }),
+            STARTED,
+        );
+        expect(github.created).toEqual([["owner/repo", "by-autonomous", "#7c3aed"]]);
+        expect(report.sources[0]?.labels.find((label) => label.label === "by-autonomous")).toEqual({
+            scope: "owner/repo",
+            label: "by-autonomous",
+            status: "created",
+            colour: "#7c3aed",
+            expected: null,
+            note: null,
+        });
+    });
+
+    it("Bootstrap of by-autonomous on Beads: reports that Beads needs no label creation and writes nothing", async () => {
+        const source = beads();
+        const report = await bootstrapLabels(
+            trackers({ beads: source, github: fake("github"), linear: fake("linear") }),
+            config({ github: false, linear: false }),
+            STARTED,
+        );
+        expect(source.created).toEqual([]);
+        expect(source.recoloured).toEqual([]);
+        expect(report.sources[0]?.reason).toBe(
+            "Beads needs no label creation: labels exist by use",
+        );
+    });
+
     it("reports a GitHub case variant as failed and creates nothing", async () => {
         const variant = { scope: "owner/repo", name: "Bug", colour: "#d73a4a" };
         const github = fake("github", {
@@ -789,7 +858,7 @@ describe("bootstrapLabels", () => {
         expect(linear.recoloured).toEqual([]);
         expect(report.sources[0]?.labels.every((label) => label.note === null)).toBe(true);
         expect(report.sources[0]?.labels.map((label) => label.status)).toEqual(
-            Array(17).fill("present"),
+            Array(18).fill("present"),
         );
     });
 
@@ -813,7 +882,7 @@ describe("bootstrapLabels", () => {
         );
         expect(linear.recoloured).toEqual([]);
         expect(report.sources[0]?.labels.map((label) => label.status)).toEqual(
-            Array(17).fill("present"),
+            Array(18).fill("present"),
         );
     });
 
@@ -879,6 +948,7 @@ describe("bootstrapLabels", () => {
             "owner/a triage-me",
             "owner/a no-loop",
             "owner/a bug",
+            "owner/a by-autonomous",
             "owner/b work",
             "owner/b AFK",
             "owner/b HITL",
@@ -895,6 +965,7 @@ describe("bootstrapLabels", () => {
             "owner/b triage-me",
             "owner/b no-loop",
             "owner/b bug",
+            "owner/b by-autonomous",
         ]);
     });
 
@@ -932,7 +1003,7 @@ describe("bootstrapLabels", () => {
             STARTED,
         );
         expect(report.sources.map((entry) => entry.source)).toEqual(["beads", "github", "linear"]);
-        expect(github.created).toHaveLength(17);
+        expect(github.created).toHaveLength(18);
         expect(linear.created).toEqual([]);
         expect(report.sources[2]).toEqual({
             source: "linear",
@@ -959,7 +1030,7 @@ describe("bootstrapLabels", () => {
             config(),
             STARTED,
         );
-        expect(linear.created).toHaveLength(17);
+        expect(linear.created).toHaveLength(18);
         expect(report.sources[1]).toMatchObject({ source: "github", evaluable: false });
         expect(report.sources[2]).toMatchObject({ source: "linear", evaluable: true });
         expect(report.outcome).toBe("not-evaluable");
@@ -1056,7 +1127,7 @@ describe("bootstrapLabels", () => {
         expect(report.sources[0]?.labels.map((label) => label.label as string)).not.toContain(
             "enhancement",
         );
-        expect(report.sources[0]?.labels).toHaveLength(17);
+        expect(report.sources[0]?.labels).toHaveLength(18);
     });
 
     it("omits a disabled source and never calls its tracker", async () => {
@@ -1123,8 +1194,8 @@ describe("renderBootstrapText", () => {
                 "label bootstrap — started 2026-09-26T10:00:00.000Z",
                 "outcome: not-evaluable",
                 "  beads     not applicable — Beads needs no label creation: labels exist by use",
-                "  github    owner/repo: created work, personal, HITL, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug; recoloured AFK (was #000000); failed grill-me (gh label create grill-me --repo owner/repo: gh failed: HTTP 403)",
-                "  github    owner/other: present work, personal, AFK, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug",
+                "  github    owner/repo: created work, personal, HITL, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug, by-autonomous; recoloured AFK (was #000000); failed grill-me (gh label create grill-me --repo owner/repo: gh failed: HTTP 403)",
+                "  github    owner/other: present work, personal, AFK, HITL, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug, by-autonomous",
                 `  linear    not evaluable — ${UNAUTHENTICATED}`,
             ].join("\n"),
         );
@@ -1155,7 +1226,7 @@ describe("renderBootstrapText", () => {
             [
                 "label bootstrap — started 2026-09-26T10:00:00.000Z",
                 "outcome: not-evaluable",
-                "  github    owner/repo: present work, personal, AFK, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug; failed HITL (gh label edit HITL --repo owner/repo: gh failed: HTTP 403)",
+                "  github    owner/repo: present work, personal, AFK, grill-me, proposal, implement, verify, code-review, qa, external-review, wrap-up, ready-to-merge, taken, triage-me, no-loop, bug, by-autonomous; failed HITL (gh label edit HITL --repo owner/repo: gh failed: HTTP 403)",
             ].join("\n"),
         );
     });
@@ -1304,7 +1375,7 @@ describe("States unreadable", () => {
             ["github", true, null],
             ["linear", false, error],
         ]);
-        expect(github.created).toHaveLength(17);
+        expect(github.created).toHaveLength(18);
         expect(report.mappings?.map((entry) => entry.scope)).toEqual(["DOT"]);
         expect(report.outcome).toBe("not-evaluable");
     });
@@ -1612,10 +1683,14 @@ describe("Mapping section", () => {
             "utf8",
         ).replaceAll(/\s+/g, " ");
         expect(runMd).toContain(
-            "Verbatim means every line in full, however long, the `handoff:` and `mapping questions:` lines with all their JSON included: never shorten, elide or summarise a line, or put a placeholder such as `[...]` in its place.",
+            "Verbatim means every line in full, however long, the `handoff:` and `mapping questions:` lines with all their JSON included: never shorten, elide, retype or summarise a line, or put a placeholder such as `[...]` in its place.",
         );
         expect(runMd).toContain(
-            "end the command after relaying the report in full, its `mapping questions:` line included.",
+            "end the command after relaying the report as step 2 says, its `mapping questions:` line included.",
         );
+        expect(runMd).toContain(
+            "Outside them, write at most one short sentence, as in step 2 of Steps.",
+        );
+        expect(runMd).not.toContain("as in step 2. 4. When this report carries");
     });
 });

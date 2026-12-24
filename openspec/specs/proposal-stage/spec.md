@@ -7,17 +7,22 @@ Proposal preparation: a managed session in which an agent turns a task's definit
 
 ### Requirement: The proposal stage
 
-The system SHALL register a stage with the id `proposal` and the emoji 📝. Its agent arguments for the `claude` tool SHALL be `--model opus --effort high`, the same for every task.
+The system SHALL register a stage with the id `proposal` and the emoji 📝. Its Claude session SHALL be advised, with the shipped default pair `opus` and `high`, the same for every task.
 
 #### Scenario: Selected proposal unit
 
 - **WHEN** a work unit whose stage is `proposal` reaches `launch` and every precondition holds
-- **THEN** an attempt `<source>:<task>:proposal:<n>` is launched, and its session is created with `--model opus --effort high`
+- **THEN** an attempt `<source>:<task>:proposal:<n>` is launched, and its session is created with the pair of its advice
 
 #### Scenario: Supplied task
 
 - **WHEN** the run is invoked with `--apply --task linear:DOT-121 --stage proposal`
 - **THEN** `proposal` is accepted as a registered stage
+
+#### Scenario: Advice switched off
+
+- **WHEN** `advice.enabled` is false, the stage's default is the shipped one, and a `proposal` attempt is launched
+- **THEN** its session is created with `--model opus --effort high`
 
 ### Requirement: Proposal prerequisites
 
@@ -158,7 +163,7 @@ The prompt SHALL tell the agent to end the stage in this order:
 1. commit and push the proposal;
 2. run pull-request mode, with a title in the repository's conventions;
 3. for `HITL`, review the proposal with the human;
-4. write `stage-summary.md` and run persist mode;
+4. write `stage-summary.md` and `recommendation.json`, a recommendation for `implement`, and run persist mode;
 5. run the transition;
 6. write `logbook-entry.md` and run log mode;
 7. write the result marker.
@@ -182,6 +187,11 @@ The prompt SHALL tell the agent to end the stage in this order:
 
 - **WHEN** a proposal prompt is written
 - **THEN** it tells the agent to add a section `### Proposal` to the logbook entry, naming the OpenSpec change and its files
+
+#### Scenario: Recommendation before persist mode
+
+- **WHEN** a proposal prompt is written
+- **THEN** its closing tells the agent to write `recommendation.json`, for `implement`, before the persist command
 
 ### Requirement: A proposal's commits and pushes
 

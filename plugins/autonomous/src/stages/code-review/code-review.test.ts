@@ -28,15 +28,20 @@ import { stripFrontmatter } from "../skills.ts";
 import type { StageEnv, StagePrerequisites, StagePromptInput } from "../stage.ts";
 import {
     changeFiles,
+    expectClaudeOnlyOrchestration,
     findingThread,
     inOrder,
     installHandoff,
     loggingReaders,
+    PERSIST_FAILED,
     promptSection as section,
+    recommendationCases,
+    recommendationStep,
     repositoryAdding,
     selectedLaunch,
     startedAttempt,
     temporaryDirectories,
+    withOfferedCodex,
 } from "../test-fixtures.ts";
 import { ADVERSARIAL_REVIEW_KEY, PLANNOTATOR_KEY, REVIEW_TEAM_KEY } from "./prompt.ts";
 import { codeReviewStage } from "./stage.ts";
@@ -180,16 +185,10 @@ const finding = (attempt: string, id: string, addressed?: string) =>
     renderMarker({ kind: "finding", attempt, finding: id, ...(addressed && { for: addressed }) });
 
 describe("The code review stage", () => {
-    it("has its id and emoji, and passes opus at high effort to claude for every task", () => {
+    it("has its id and emoji, and declares no fixed arguments: its claude session is advised", () => {
         expect(codeReviewStage.id).toBe("code-review");
         expect(codeReviewStage.emoji).toBe("🧐");
-        expect(codeReviewStage.agentArgs("claude")).toEqual([
-            "--model",
-            "opus",
-            "--effort",
-            "high",
-        ]);
-        expect(codeReviewStage.agentArgs("codex")).toEqual([]);
+        expect("agentArgs" in codeReviewStage).toBe(false);
     });
 
     it("Supplied task: --stage code-review is accepted as a registered stage", () => {
@@ -431,6 +430,13 @@ describe("Finding threads read at launch", () => {
 });
 
 describe("The code review prompt", () => {
+    it("Orchestration: with Codex teammates offered, the section is still as it always was", () => {
+        expectClaudeOnlyOrchestration(codeReviewStage.prompt(withOfferedCodex(promptInput())), {
+            each: "a part of a phase of the adversarial review",
+            ends: "the code review ends",
+        });
+    });
+
     it("holds the shared frame, the handoff body, both skill bodies, the threads and the instructions' sections in order", () => {
         const text = prompt({ autonomy: "HITL" });
 
@@ -1009,5 +1015,37 @@ describe("Code review completion", () => {
         expect(codeReviewStage.completed(tracked(["personal", "HITL", "code-review"], true))).toBe(
             true,
         );
+    });
+});
+
+describe("The session recommendation of the code-review prompt", () => {
+    const NEXT = "`qa`, for the next stage, when you close this one.";
+    const RETRY =
+        '`code-review`, for a new attempt of this stage, when you follow the section "If you are blocked".';
+
+    it.each([
+        ["AFK", [NEXT, RETRY]],
+        ["HITL", [NEXT]],
+    ] as const)(
+        "Recommendation before persist mode: the %s closing writes it for qa, and settles a refusal before the rule for a failure",
+        (autonomy, cases) => {
+            const text = prompt({ autonomy });
+
+            expect(
+                inOrder(section(text, "Closing"), [
+                    ...recommendationStep("`qa`", ATTEMPT),
+                    PERSIST_FAILED[autonomy],
+                ]),
+            ).toBe(true);
+            expect(recommendationCases(section(text, "Stage summary"))).toEqual(cases);
+        },
+    );
+
+    it("Blocked session: the AFK blocked path writes it for a new attempt of code-review", () => {
+        const blocked = section(prompt({ autonomy: "AFK" }), "If you are blocked");
+
+        expect(
+            inOrder(blocked, recommendationStep("a new attempt of `code-review`", ATTEMPT)),
+        ).toBe(true);
     });
 });
