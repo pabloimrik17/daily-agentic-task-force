@@ -5798,7 +5798,9 @@ fails. It keeps its state, or its pending cleanup, and is reported as failed,
 and the other attempts are reconciled. It still counts as open: it keeps the
 slot it occupies, if any, its task is excluded for the open attempt, and the
 failure does not make the task stuck. A session or `taken` removal that fails
-during finalisation or a cleanup retry is a pending cleanup instead.
+during finalisation or a cleanup retry is a pending cleanup instead. A failed
+start whose session is `gone` finalises or retains the attempt when that can be
+decided, and a failed capture is only a note.
 
 ### Outcome and report
 

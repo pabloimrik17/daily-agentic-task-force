@@ -70,6 +70,7 @@ Made without a person, for the reviewer to check:
 - **A4.** An error of the state directory itself, such as a record that cannot be written, still ends the run as a runner error. It is not a session manager or tracker failure, and later steps write to the same directory.
 - **A5.** "Attempt records that cannot be listed" includes records that cannot be read, as today. agentic-task-18kh changes that part.
 - **A6.** In a task loop, only the ends that ask whether an attempt of the task is still open wait for one `reconcile` failed on: a task that is not open, lacks a label group or is taken. The other ends, such as `triage-me` or a split, keep the rule they have for any open attempt. They can end the loop only when the task lacks `taken`, and they need a person anyway. Task 3.2 first said that no end applies while `reconcile` fails; it was narrowed to these three during the implementation, because the `task-loop` spec defines the others without that condition.
+- **A7.** The verification narrowed the requirement "A failure of one attempt fails only that attempt", because as written it contradicted three cases: a failed capture ("Captures are never fatal"), a failed start with a gone session ("Created attempts are started") and a failed removal after both proofs ("Pending cleanup"). "Pending cleanup" names only the session, so the requirement itself now also covers `taken`. The behaviour did not change.
 
 ## Risks / Trade-offs
 

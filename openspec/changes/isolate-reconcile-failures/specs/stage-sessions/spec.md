@@ -4,7 +4,7 @@
 
 ### Requirement: A failure of one attempt fails only that attempt
 
-When a session manager or tracker command fails while `reconcile` handles an attempt, that attempt SHALL keep its state and be reported as failed, and the step's reasons SHALL name it with its error. `reconcile` SHALL go on with the other attempts, and the failure SHALL NOT change the step's outcome. An attempt that failed SHALL still count as open.
+Except as "Captures are never fatal", "Created attempts are started" and "Pending cleanup" define, when a session manager or tracker command fails in `reconcile`, its attempt SHALL keep its state, be reported as failed and named in the reasons with its error. Once both proofs hold, a failed `taken` removal SHALL leave a pending cleanup too. `reconcile` SHALL go on with the other attempts, and the failure SHALL NOT change the step's outcome. An attempt that failed SHALL still count as open.
 
 #### Scenario: One start fails and another attempt is ready
 
