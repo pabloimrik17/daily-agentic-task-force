@@ -18,6 +18,7 @@ import {
 import type { LaunchRequest } from "../hosts/request.ts";
 import { targetVersion } from "../hosts/target-version.ts";
 import type { HostChange } from "../select/host-changes.ts";
+import { MAX_UNREADABLE } from "../select/prerequisites.ts";
 import { isInstalledCopy } from "../update/copy.ts";
 import { oneLine, readUserInstalls } from "../update/install.ts";
 import type { UpdateCheck } from "../update/types.ts";
@@ -38,13 +39,18 @@ type OwnMarketplace = { ok: true; value: string | null } | { ok: false; error: s
 export interface HostMemory {
     hostInventory: HostState[] | null; // the last inventory that ended
     sticky: StickyHosts; // the hosts out until the process ends, for a schema one side cannot read
-    // The two by host label in lower case. `unread`: why, for a host a request found to be sticky.
+    // The three by host label in lower case. `unread`: why, for a host a request found to be sticky.
     unread: ReadonlyMap<string, string>;
     waits: ReadonlyMap<string, Waits>; // since the last inventory
+    // The tasks whose last launch there could not read the prerequisites; an inventory keeps them.
+    unreadable: ReadonlyMap<string, readonly Wait[]>;
     keptChanges: readonly HostChange[]; // of the hosts, that no iteration told yet
 }
 
-type Waits = HostEntry["waits"];
+type Wait = HostEntry["waits"][number];
+
+// `unreadable`: the prerequisites could not be read; absent when they are unmet.
+type Waits = readonly (Wait & { unreadable?: true })[];
 
 export function hostMemory(): HostMemory {
     return {
@@ -52,6 +58,7 @@ export function hostMemory(): HostMemory {
         sticky: new Map(),
         unread: new Map(),
         waits: new Map(),
+        unreadable: new Map(),
         keptChanges: [],
     };
 }
@@ -92,12 +99,49 @@ function noteUnread(
 
 type LaunchReply = Exclude<HostReply<LaunchRequest>, { kind: "other-schema" }>;
 
-function noteLaunch(
+function noteWait(memory: HostMemory, label: string, wait: Waits[number]): void {
+    const held = memory.waits.get(keyOf(label)) ?? [];
+    memory.waits = withEntry(memory.waits, label, [...held, wait]);
+}
+
+function unreadableReason(reply: LaunchReply): string | null {
+    const answer = reply.kind === "answered" && reply.answer.ok ? reply.answer : null;
+    return answer?.outcome === "waits" && answer.waited === "unreadable-prerequisites"
+        ? answer.reason
+        : null;
+}
+
+// The second in a row sets the task aside on the host, as on one machine. Its reason stays the
+// first one: a read error whose text changes would be told as stuck again.
+function noteUnreadable(
     memory: HostMemory,
     label: string,
     { task, stage }: LaunchRequest,
+    reason: string | null,
+): void {
+    const last = memory.unreadable.get(keyOf(label)) ?? [];
+    const same = (wait: Wait) => wait.task.source === task.source && wait.task.id === task.id;
+    const others = last.filter((wait) => !same(wait));
+    if (reason === null) {
+        memory.unreadable = withEntry(memory.unreadable, label, others);
+        return;
+    }
+    const before = last.find((wait) => same(wait) && wait.stage === stage);
+    const now = before ?? { task, stage, reason };
+    memory.unreadable = withEntry(memory.unreadable, label, [...others, now]);
+    const aside = memory.waits.get(keyOf(label))?.filter(({ unreadable }) => unreadable) ?? [];
+    if (before !== undefined && aside.length < MAX_UNREADABLE) {
+        noteWait(memory, label, { ...before, unreadable: true });
+    }
+}
+
+function noteLaunch(
+    memory: HostMemory,
+    label: string,
+    request: LaunchRequest,
     reply: LaunchReply,
 ): void {
+    noteUnreadable(memory, label, request, unreadableReason(reply));
     if (reply.kind !== "answered") {
         putOut(memory, label, "launch failed", reply.reason);
         return;
@@ -106,9 +150,8 @@ function noteLaunch(
     if (!answer.ok) {
         putOut(memory, label, "launch failed", answer.reason);
     } else if (answer.outcome === "waits" && answer.waited === "prerequisites") {
-        const held = memory.waits.get(keyOf(label)) ?? [];
-        const wait = { task, stage, reason: answer.reason };
-        memory.waits = withEntry(memory.waits, label, [...held, wait]);
+        const { task, stage } = request;
+        noteWait(memory, label, { task, stage, reason: answer.reason });
     }
 }
 

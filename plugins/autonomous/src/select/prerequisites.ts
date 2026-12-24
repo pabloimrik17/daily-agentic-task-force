@@ -73,8 +73,8 @@ async function check(env: PrerequisiteEnv, { task, stage }: Candidate): Promise<
 }
 
 // Design D9: while a read of the whole machine fails, every task would be excluded in turn; past
-// this many at once the step is not evaluable instead.
-const MAX_UNREADABLE = 3;
+// this many at once the step is not evaluable instead. The loop has the same limit for each host.
+export const MAX_UNREADABLE = 3;
 
 const UNREADABLE: Exclusion = "unreadable-prerequisites";
 

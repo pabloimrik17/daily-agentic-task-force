@@ -163,6 +163,74 @@ describe("A launch that waits on a host", () => {
     });
 });
 
+describe("Prerequisites that a host cannot read", () => {
+    const UNREAD = waits("unreadable-prerequisites");
+    const requestOf = (id: string, stage: LaunchRequest["stage"] = "implement"): LaunchRequest => ({
+        ...LAUNCH,
+        task: { source: "linear", id },
+        stage,
+    });
+    const ask = (memory: HostMemory, request: LaunchRequest, reply = UNREAD, label = "studio") =>
+        rememberingAsk(memory, replying(reply))(label, request);
+    const aside = (memory: HostMemory) =>
+        seen(memory).map((host) => (host.waits ?? []).map(({ task }) => task.id));
+
+    it("sets the task aside there at the second launch in a row, other tasks between them or not", async () => {
+        const memory = memoryOf(hostIn("studio"), hostIn("laptop"));
+        await ask(memory, requestOf("DOT-1"), UNREAD, "STUDIO");
+        await ask(memory, requestOf("DOT-2"), said({ outcome: "busy" }));
+        await ask(memory, requestOf("DOT-1"), UNREAD, "laptop");
+        expect(aside(memory)).toEqual([[], []]);
+        await ask(memory, requestOf("DOT-1"));
+        expect(aside(memory)).toEqual([["DOT-1"], []]);
+        expect(seen(memory)[0]?.waits?.[0]).toMatchObject({
+            stage: "implement",
+            reason: "no proposal",
+        });
+        expect(memory.hostInventory?.[0]?.state).toBe("in");
+    });
+
+    it.each<[string, HostReply<LaunchRequest>, LaunchRequest["stage"]]>([
+        ["busy", said({ outcome: "busy" }), "implement"],
+        ["another wait", waits("taken"), "implement"],
+        ["another stage", UNREAD, "verify"],
+    ])("starts the count again after %s", async (_, reply, stage) => {
+        const memory = memoryOf(hostIn("studio"));
+        await ask(memory, requestOf("DOT-1"));
+        await ask(memory, requestOf("DOT-1", stage), reply);
+        await ask(memory, requestOf("DOT-1"));
+        expect(aside(memory)).toEqual([[]]);
+        await ask(memory, requestOf("DOT-1"));
+        expect(aside(memory)).toEqual([["DOT-1"]]);
+    });
+
+    it("sets at most 3 aside at once on a host, the unmet prerequisites not counted", async () => {
+        const memory = memoryOf(hostIn("studio"), hostIn("laptop"));
+        await ask(memory, requestOf("DOT-0"), waits("prerequisites"));
+        for (const id of ["DOT-1", "DOT-2", "DOT-3", "DOT-4"]) {
+            await ask(memory, requestOf(id));
+            await ask(memory, requestOf(id));
+        }
+        await ask(memory, requestOf("DOT-4"), UNREAD, "laptop");
+        await ask(memory, requestOf("DOT-4"), UNREAD, "laptop");
+        expect(aside(memory)).toEqual([["DOT-0", "DOT-1", "DOT-2", "DOT-3"], ["DOT-4"]]);
+    });
+
+    it("is tried again after the next inventory, and set aside with the same reason if it fails again", async () => {
+        const failing = (reason: string) =>
+            said({ outcome: "waits", waited: "unreadable-prerequisites", reason });
+        const memory = memoryOf(hostIn("studio"), hostIn("laptop"));
+        await ask(memory, requestOf("DOT-1"), failing("gh: request 1"));
+        await ask(memory, requestOf("DOT-1"), failing("gh: request 2"));
+        const first = seen(memory)[0]?.waits;
+        expect(first).toHaveLength(1);
+        await inventory(memory);
+        expect(aside(memory)).toEqual([[], []]);
+        await ask(memory, requestOf("DOT-1"), failing("gh: request 3"));
+        expect(seen(memory)[0]?.waits).toEqual(first);
+    });
+});
+
 describe("A schema the other side does not read", () => {
     const asked = (request: HostRequest) => async (memory: HostMemory, reply: StatusReply) => {
         await rememberingAsk(memory, replying(reply))("studio", request);

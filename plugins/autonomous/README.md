@@ -5664,6 +5664,18 @@ sets one more task aside per iteration, up to 3 at once: when one more cannot be
 read, the step is `not-evaluable` again. They all come back when the read works.
 Outside the loop nothing is remembered.
 
+When the task goes to another host, that host reads its prerequisites. The first
+time it cannot, the iteration ends with the host and the read error, and the next
+iteration tries again. At the second launch in a row that ends so, the loop sets
+the task aside on that host until the next [inventory](#the-host-inventory), up
+to 3 tasks at once per host. Another host that can take the task gets it; while
+none can, it is stuck, excluded as **prerequisites** with the host and the read
+error, and the selection goes on with the other candidates. After the inventory
+the task is tried again, and one more failure sets it aside again. When
+`runner.updateCheckMinutes` is not longer than the interval, an inventory follows
+every iteration, so the task is tried in each one and can hold the loop. With
+`runner.updateCheckMinutes` at `0` the next inventory is the loop's next start.
+
 ### Stuck tasks
 
 A task is **stuck** when it is excluded as repository, repository
