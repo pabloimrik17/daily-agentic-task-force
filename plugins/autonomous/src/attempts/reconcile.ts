@@ -91,7 +91,7 @@ export interface ReconcileData {
     retained: AttemptId[];
     cleanups: AttemptId[]; // ids completed with cleanup still pending
     needsHuman: AttemptId[]; // ids whose session is open and needs a person
-    errors: string[]; // manager/tracker command failures, one per attempt that hit one
+    errors: string[]; // one `<attempt>: <error>` per attempt whose action is `reconcile-failed`
     leftOpen?: AttemptId[]; // open attempts this run left to another runner
     named?: AttemptId[]; // named attempts that held their task when read, taken or left open
 }

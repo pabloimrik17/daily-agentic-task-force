@@ -5846,7 +5846,7 @@ With `--json`, the step's `data` carries the same information:
 | `retained`   | The ids in state `retained` after the step                                                         |
 | `cleanups`   | The ids `completed` with a cleanup still pending after the step                                    |
 | `needsHuman` | The ids whose session is open and needs a person                                                   |
-| `errors`     | The failed manager or tracker commands, one per attempt that hit one                               |
+| `errors`     | One `<attempt>: <error>` per attempt whose action is `reconcile-failed`                            |
 
 In an attempt, `manager` is the session manager recorded in the record, and is
 absent (not `null`) when the record names no session, and
