@@ -281,6 +281,27 @@ describe("reconcile: the step", () => {
         expect(rawRecord()).toBe(before);
     });
 
+    it.each([
+        ["created", created],
+        ["started", record],
+    ])("fails only the attempt when a %s record names no session", async (recorded, attemptIn) => {
+        await given(attemptIn({ session: { ...record().session!, id: null } }));
+        const before = rawRecord();
+        const sessions = fakeSessions({});
+        const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
+        expect(result.outcome).toBe("advance");
+        expect(result.reasons).toEqual([
+            `${ID}: record in state ${recorded} names no session`,
+            "nothing changed",
+        ]);
+        expect(result.data.attempts[0]).toMatchObject({
+            state: recorded,
+            action: "reconcile-failed",
+        });
+        expect(sessions.calls).toEqual([]);
+        expect(rawRecord()).toBe(before);
+    });
+
     it("writes nothing without --apply and reports what it would do", async () => {
         await given(record());
         await marker();
