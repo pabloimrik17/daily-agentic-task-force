@@ -376,6 +376,51 @@ describe("Checks of a task on its host", () => {
         expect(exclusionOf(result)).toEqual(expected);
     });
 
+    describe("a task that the configuration of its host leaves out", () => {
+        const detail = "sources.github.repos does not list acme/shop";
+        const told = waiting(
+            { kind: "excluded", exclusion: { reason: "repository", detail } },
+            { scope: null, stage: "verify" },
+        );
+
+        it.each(["verify", "external-review"])(
+            "in %s: excluded as repository with the host and the setting, stuck",
+            async (stage) => {
+                await heldBy("studio");
+                const task = linear("DOT-9", ["work", "AFK", stage]);
+                const result = await select([task], { hosts: [holding(told)] });
+                expect(exclusionOf(result)).toEqual({
+                    reason: "repository",
+                    detail: `studio: ${detail}`,
+                    stuck: true,
+                });
+                expect(selectStep.render(result)).not.toContain("its host is out");
+            },
+        );
+
+        it("keeps the loop's own exclusion of a taken task", async () => {
+            await heldBy("studio");
+            const task = linear("DOT-9", ["work", "AFK", "verify", "taken"]);
+            const result = await select([task], { hosts: [holding(told)] });
+            expect(exclusionOf(result)?.reason).toBe("taken");
+        });
+
+        it("is not told when the loop does not list the task", async () => {
+            await heldBy("studio");
+            const result = await select([OTHER], { hosts: [holding(told)] });
+            expect(result.data.excluded).toEqual([]);
+        });
+
+        it("still says that its host is out when it has no quota", async () => {
+            await heldBy("studio");
+            const task = linear("DOT-9", ["work", "AFK", "verify"]);
+            const result = await select([task], {
+                hosts: [studio({ quota: NO_QUOTA, tasks: [told] })],
+            });
+            expect(exclusionOf(result)?.reason).toBe("host-out");
+        });
+    });
+
     it.each<[string, HostTask[] | null, string]>([
         ["a task the host did not list", [], "studio does not offer the task in this iteration"],
         [

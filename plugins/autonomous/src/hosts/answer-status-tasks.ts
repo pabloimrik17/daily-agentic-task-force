@@ -10,7 +10,7 @@ import {
 } from "../attempts/record.ts";
 import { listRecords } from "../attempts/state.ts";
 import type { AutonomousConfig } from "../config.ts";
-import { isScope } from "../label-contract/contract.ts";
+import { isScope, isStageLabel } from "../label-contract/contract.ts";
 import { liveTaskLoops } from "../loop/task-loops.ts";
 import type { RunContext } from "../runner.ts";
 import { repositoryChecks, selectCandidates } from "../select/candidates.ts";
@@ -19,6 +19,7 @@ import { stageWaitChecks } from "../select/step.ts";
 import type { Excluded, WorkReader, WorkTask } from "../select/types.ts";
 import { errorText } from "../update/copy.ts";
 import type { HostExclusion, HostTask } from "./request-host-task.ts";
+import { whyNotRead } from "./why-not-read.ts";
 
 export type Repositories = { ok: true; paths: string[] } | { ok: false; reason: string };
 
@@ -41,16 +42,47 @@ export async function waitingTasks(
     if (!ctx.config.ok) {
         return unread(waiting, ctx.config.error);
     }
+    const { config } = ctx.config;
+    const leftOut = waiting.flatMap((task) => leftOutBy(config, task, records));
+    const read = waiting.filter((task) => whyNotRead(config, task) === null);
     try {
-        return await judgeAll(ctx, ctx.config.config, {
-            waiting,
-            records,
-            askAgainMinutes,
-            folders: await repositories,
-        });
+        const folders = await repositories;
+        const held = { waiting: read, records, askAgainMinutes, folders };
+        return [...leftOut, ...(await judgeAll(ctx, config, held))];
     } catch (error) {
-        return unread(waiting, errorText(error));
+        return [...leftOut, ...unread(read, errorText(error))];
     }
+}
+
+// A task that this host's configuration leaves out is not read, so its stage is the one of its
+// latest attempt here, and whether it is still open is unknown.
+function leftOutBy(
+    config: AutonomousConfig,
+    task: AttemptTask,
+    records: readonly AttemptRecord[],
+): HostTask[] {
+    const detail = whyNotRead(config, task);
+    if (detail === null) {
+        return [];
+    }
+    const { source, id, title } = task;
+    const madeAt = ({ history }: AttemptRecord) => history[0]?.at ?? "";
+    const stage = records
+        .filter((record) => isTaskRecord(record, task))
+        .sort((a, b) => madeAt(b).localeCompare(madeAt(a)))
+        .map((record) => record.stage)
+        .find(isStageLabel);
+    if (stage === undefined) {
+        return unread([task], detail);
+    }
+    return [
+        {
+            task: { source, id, title },
+            scope: null,
+            stage,
+            check: { kind: "excluded", exclusion: { reason: "repository", detail } },
+        },
+    ];
 }
 
 // Each one told, never left out, which the loop would take for nothing to tell. Whether it is still

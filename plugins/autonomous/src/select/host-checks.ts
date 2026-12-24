@@ -104,13 +104,25 @@ function answeredFor(
     if (refused?.reason === "repository") {
         return { reason: "repository", detail: refusalText(refused) };
     }
-    if (told === undefined) {
-        return hostOut(`${label} does not offer the task in this iteration`);
+    return told === undefined
+        ? hostOut(`${label} does not offer the task in this iteration`)
+        : checkedThere(label, stage, told);
+}
+
+function checkedThere(
+    label: string,
+    stage: Unit["stage"],
+    told: HostTask,
+): ExclusionVerdict | null {
+    const exclusion = told.check.kind === "excluded" ? told.check.exclusion : null;
+    // Whatever the stage: the host's configuration may leave the task out, and then it reads none.
+    if (exclusion?.reason === "repository") {
+        return excludedThere(label, exclusion);
     }
     if (told.stage !== stage) {
         return hostOut(`${label} checked the task for ${told.stage}, and it is now in ${stage}`);
     }
-    return told.check.kind === "excluded" ? excludedThere(label, told.check.exclusion) : null;
+    return exclusion === null ? null : excludedThere(label, exclusion);
 }
 
 function mergedOn(label: string, { task, scope, check }: HostTask): Excluded[] {

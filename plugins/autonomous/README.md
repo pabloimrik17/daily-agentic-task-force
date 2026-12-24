@@ -5544,7 +5544,10 @@ In order, the step:
     is out** for this iteration when its host could not check it (another run held
     its run lock, or a read failed), left it out of its answer, or checked it for
     another stage. In the last two cases, a host without exactly one repository for
-    the task excludes it as **repository** instead.
+    the task excludes it as **repository** instead. So does a host whose
+    configuration leaves the task out, with the host and the reason, as in
+    `studio: sources.github.repos does not list acme/shop` or
+    `studio: linear is not enabled`.
 
     When this step runs, its report tells each draft a host marked ready in that
     iteration, with the pull request and the host: on the task's own line,
@@ -5666,6 +5669,8 @@ A person releases a stuck task by removing what excludes it:
 
 - **Repository:** give the task a repository label equal to the name of a
   directory under `workspace.root` (for Linear, set the project to that name).
+  When the reason names a setting of the task's [host](#dispatch), mend it in that
+  host's configuration file.
 - **Repository prerequisites:** add an OpenSpec root to the repository.
 - **Prerequisites:** fix what the reason names, the same reason `launch` would
   wait with.

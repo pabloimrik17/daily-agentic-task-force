@@ -32,7 +32,9 @@ import { attemptTask, scope, stageLabel } from "./request-task.ts";
 export interface HostTask {
     task: AttemptTask;
     scope: Scope | null; // null when the task carries no single one, or could not be read
-    stage: StageLabel | null; // the one the check is for; null only when `unreadable`, the task itself unread
+    // The one the check is for: null only when `unreadable`, the task itself unread, and the latest
+    // attempt's when the host's configuration leaves the task out.
+    stage: StageLabel | null;
     check:
         | { kind: "clear" } // nothing stops a launch
         | { kind: "excluded"; exclusion: HostExclusion }

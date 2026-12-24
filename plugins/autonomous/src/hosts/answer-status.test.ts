@@ -593,6 +593,86 @@ describe("one part that fails", () => {
         expect(answer.launches).toMatchObject([{ attempt: { state: "completed" } }]);
     });
 
+    describe("a task that its configuration leaves out", () => {
+        const HELD = { source: "github", id: "acme/shop#8", title: "Sell" } as const;
+        const held = (stage: "verify" | "qa", at: string) =>
+            ended({
+                id: `github:acme/shop#8:${stage}:1`,
+                task: HELD,
+                stage,
+                history: [{ state: "created", at }],
+            });
+        const github =
+            (enabled: boolean, ...repos: string[]) =>
+            (own: AutonomousConfig): AutonomousConfig => ({
+                ...own,
+                sources: { ...own.sources, github: { enabled, repos } },
+            });
+        const leftOut = (detail: string) => ({
+            task: HELD,
+            scope: null,
+            stage: "qa",
+            check: { kind: "excluded", exclusion: { reason: "repository", detail } },
+        });
+        const NOT_LISTED = leftOut("sources.github.repos does not list acme/shop");
+
+        beforeEach(() =>
+            keep(held("verify", "2026-01-01T10:00:00Z"), held("qa", "2026-01-02T10:00:00Z")),
+        );
+
+        it("GitHub repository not listed: says so, once, with the stage of its latest attempt, and reads no tracker", async () => {
+            const list = vi.fn(() => Promise.resolve({ ok: true as const, value: [] }));
+            const { ask } = host({
+                config: github(true, "acme/other"),
+                readers: [{ ...locatedReader("github", [], []), list }],
+            });
+
+            expect((await ask()).tasks).toEqual([NOT_LISTED]);
+            expect(list).not.toHaveBeenCalled();
+        });
+
+        it.each<[string, WorkTask[] | string, object]>([
+            [
+                "judges those of the repositories it lists",
+                [workTask("github", "acme/other#1", ["personal", "AFK", "verify"])],
+                { stage: "verify" },
+            ],
+            [
+                "keeps the reason when the others cannot be listed",
+                "no access",
+                { check: { kind: "unreadable", error: "github: no access" } },
+            ],
+        ])("%s", async (_name, tasks, other) => {
+            const task = { source: "github", id: "acme/other#1", title: "Other" } as const;
+            await keep(ended({ id: "github:acme/other#1:verify:1", task, stage: "verify" }));
+            const { ask } = host({
+                config: github(true, "acme/other"),
+                readers: [locatedReader("github", tasks, [])],
+            });
+
+            const answered = (await ask()).tasks;
+
+            expect(answered).toHaveLength(2);
+            expect(answered).toContainEqual(NOT_LISTED);
+            expect(answered?.find(({ task: { id } }) => id === task.id)).toMatchObject(other);
+        });
+
+        it("source not enabled: says so", async () => {
+            const { ask } = host({ config: github(false, "acme/shop"), readers: [] });
+
+            expect((await ask()).tasks).toEqual([leftOut("github is not enabled")]);
+        });
+
+        it("repository listed and the task not open: leaves it out", async () => {
+            const { ask } = host({
+                config: github(true, "acme/shop"),
+                readers: [locatedReader("github", [], [])],
+            });
+
+            expect((await ask()).tasks).toEqual([]);
+        });
+    });
+
     it("tells the waiting tasks when judging them throws", async () => {
         await keep(ended());
         const list = () => Promise.reject(new Error("no space left"));
