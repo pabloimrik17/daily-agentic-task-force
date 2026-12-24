@@ -9,6 +9,7 @@ import type { ReconciledAttempt, ReconcileData } from "../attempts/reconcile.ts"
 import { OPEN_STATES, parseAttemptId, type TaskRef } from "../attempts/record.ts";
 import type { RunReport } from "../report.ts";
 import type { Exclusion } from "../select/types.ts";
+import { finalisedThisRun } from "./notices.ts";
 
 // Design D4: whether the last iteration's launch waited on unreadable prerequisites. One per task
 // loop process, so a restart starts from nothing.
@@ -72,11 +73,8 @@ const merged: Row = (pass) =>
 // exclusion's detail names it, else the stage the iteration's finalised attempt left the task at.
 function reachedStage(pass: Pass): string {
     const finalised = pass.attempts.find(
-        ({ before, state, stageNow }) =>
-            (before === "created" || before === "started") &&
-            state === "completed" &&
-            stageNow !== null &&
-            stageNow !== "closed",
+        (attempt) =>
+            finalisedThisRun(attempt) && attempt.stageNow !== null && attempt.stageNow !== "closed",
     );
     return detailOf(pass) ?? pass.launch.stage ?? finalised?.stageNow ?? "its next stage";
 }

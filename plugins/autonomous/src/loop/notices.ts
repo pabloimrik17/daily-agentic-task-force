@@ -35,12 +35,15 @@ function withQa(line: string, { qa }: ReconciledAttempt): string {
     return qa === undefined ? line : `${line} · ${qa}`;
 }
 
+// `completed` before is a cleared cleanup, told when the attempt was finalised.
+export function finalisedThisRun({ before, state }: ReconciledAttempt): boolean {
+    return (before === "created" || before === "started") && state === "completed";
+}
+
 function finalised(attempt: ReconciledAttempt): string[] {
-    const { id, before, state, stageNow } = attempt;
+    const { id, stageNow } = attempt;
     const parsed = parseAttemptId(id);
-    // `completed` before is a cleared cleanup, told when the attempt was finalised.
-    const open = before === "created" || before === "started";
-    if (!open || state !== "completed" || parsed === null) {
+    if (!finalisedThisRun(attempt) || parsed === null) {
         return [];
     }
     const { task, stage } = parsed;
