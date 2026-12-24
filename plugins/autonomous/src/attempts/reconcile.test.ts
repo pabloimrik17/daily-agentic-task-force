@@ -30,6 +30,7 @@ import { RESULT_SCHEMA } from "./result.ts";
 import {
     attemptDir,
     capturePath,
+    listRecords,
     readRecord,
     recordPath,
     logbookReceiptPath,
@@ -144,6 +145,9 @@ const pending = (overrides: Partial<AttemptRecord> = {}) =>
         session: { ...record().session!, id: null },
         ...overrides,
     });
+
+const created = (overrides: Partial<AttemptRecord> = {}) =>
+    record({ state: "created", history: record().history.slice(0, 2), ...overrides });
 
 describe("reconcile: the step", () => {
     it("is advance with nothing to reconcile and builds no session manager", async () => {
@@ -1530,7 +1534,7 @@ describe("reconcile: recovery of a pending attempt", () => {
     });
 
     it("starts a created attempt", async () => {
-        await given(record({ state: "created", history: record().history.slice(0, 2) }));
+        await given(created());
         const sessions = fakeSessions({ start: () => ok(undefined) });
         const result = await reconcileStep.run(context({ sessions, trackers: linear([]) }));
         expect(result.data.attempts[0]).toMatchObject({
@@ -1560,6 +1564,198 @@ describe("reconcile: recovery of a pending attempt", () => {
         expect(calls.filter((call) => call.includes(":addLabel:"))).toEqual([]);
         const read = await fakes.linear.readTask("DOT-109");
         expect(read.ok && read.value.labels).toEqual(["taken", "grill-me"]);
+    });
+});
+
+describe("reconcile: a created attempt whose start fails", () => {
+    const START_ERROR = "aoe session start: daemon down";
+    const GONE = { state: "gone" as const, status: "not found", needsHuman: false, at: AT };
+    const START_AND_OBSERVE = [`start ${SESSION}`, `observe ${SESSION}`];
+
+    // One run in which the start fails and the session then reads as `observe` says.
+    async function startFails(
+        observe: SessionManager["observe"],
+        calls: string[],
+        fakes: Trackers,
+    ) {
+        const sessions = fakeSessions({ calls, start: () => fail(START_ERROR), observe });
+        const result = await reconcileStep.run(context({ sessions, trackers: fakes }));
+        expect(result.outcome).toBe("advance");
+        return result;
+    }
+
+    const gone = () => ok(seen("gone"));
+    const labelsOf = async (fakes: Trackers, id = "DOT-109") => {
+        const read = await fakes.linear.readTask(id);
+        return read.ok && read.value.labels;
+    };
+
+    it("is finalised when its session is gone and both proofs are present", async () => {
+        await given(created());
+        await marker();
+        const calls: string[] = [];
+        const fakes = linear(calls);
+        const result = await startFails(gone, calls, fakes);
+        expect(result.data.attempts[0]).toMatchObject({
+            before: "created",
+            state: "completed",
+            action: "finalised",
+            session: { state: "gone" },
+            marker: { ok: true },
+        });
+        expect(result.data.errors).toEqual([]);
+        expect(result.reasons).toEqual(["1 attempt observed", "1 finalised"]);
+        expect(calls.filter((call) => !call.startsWith("linear:"))).toEqual(START_AND_OBSERVE);
+        expect(await labelsOf(fakes)).toEqual(["grill-me"]);
+        expect(await listRecords(state)).toEqual([
+            created({
+                state: "completed",
+                history: [...created().history, { state: "completed", at: AT }],
+                observed: GONE,
+                taken: { ...created().taken, removed: AT },
+            }),
+        ]);
+    });
+
+    it("is retained when its session is gone without a result, keeping taken", async () => {
+        await given(created());
+        const calls: string[] = [];
+        const fakes = linear(calls);
+        const result = await startFails(gone, calls, fakes);
+        const reason = "session not found; no result marker";
+        expect(result.data.attempts[0]).toMatchObject({
+            before: "created",
+            state: "retained",
+            action: "retained",
+            detail: reason,
+        });
+        expect(result.data.errors).toEqual([]);
+        expect(calls).toEqual(START_AND_OBSERVE);
+        expect(existsSync(captured())).toBe(false);
+        expect(await labelsOf(fakes)).toEqual(["taken", "grill-me"]);
+        expect(await listRecords(state)).toEqual([
+            created({
+                state: "retained",
+                history: [...created().history, { state: "retained", at: AT }],
+                observed: GONE,
+                retained: { at: AT, reason },
+            }),
+        ]);
+    });
+
+    it("stays created with both errors when its session is gone and the task cannot be read", async () => {
+        await given(created());
+        await marker();
+        const calls: string[] = [];
+        const result = await startFails(gone, calls, trackers(calls, { linear: [] }));
+        const error = `${START_ERROR}; DOT-109 not found`;
+        expect(result.data.attempts[0]).toMatchObject({
+            state: "created",
+            action: "reconcile-failed",
+            detail: error,
+            session: { state: "gone" },
+            marker: { ok: true },
+        });
+        expect(result.data.errors).toEqual([`${ID}: ${error}`]);
+        expect(calls).toEqual([...START_AND_OBSERVE, "linear:readTask:DOT-109"]);
+        expect(await listRecords(state)).toEqual([created({ observed: GONE })]);
+    });
+
+    it("stays created with the start's error when this build does not implement its stage", async () => {
+        withoutImplementation("code-review");
+        const review = created({
+            id: "linear:DOT-121:code-review:1",
+            task: { source: "linear", id: "DOT-121", title: "Code review stage" },
+            stage: "code-review",
+        });
+        await given(review);
+        await marker(review.id);
+        const calls: string[] = [];
+        const fakes = trackers(calls, {
+            linear: [task("linear", "DOT-121", ["taken", "code-review"])],
+        });
+        const result = await startFails(gone, calls, fakes);
+        expect(result.data.attempts[0]).toMatchObject({
+            state: "created",
+            action: "reconcile-failed",
+            detail: START_ERROR,
+            session: { state: "gone" },
+        });
+        expect(result.data.errors).toEqual([`${review.id}: ${START_ERROR}`]);
+        expect(calls).toEqual([...START_AND_OBSERVE, "linear:readTask:DOT-121"]);
+        expect(await labelsOf(fakes, "DOT-121")).toEqual(["taken", "code-review"]);
+        expect(await listRecords(state)).toEqual([{ ...review, observed: GONE }]);
+    });
+
+    // Both proofs are present, so only the session's state keeps the attempt from being finalised.
+    it.each([
+        ["open", "running"],
+        ["exited", "stopped"],
+    ])("stays created when its session is %s, writing nothing", async (sessionState, status) => {
+        await given(created());
+        await marker();
+        const before = rawRecord();
+        const calls: string[] = [];
+        const result = await startFails(() => ok(seen(status)), calls, linear(calls));
+        expect(result.data.attempts[0]).toMatchObject({
+            state: "created",
+            action: "reconcile-failed",
+            detail: START_ERROR,
+            session: { state: sessionState, status },
+        });
+        expect(result.data.errors).toEqual([`${ID}: ${START_ERROR}`]);
+        expect(calls).toEqual(START_AND_OBSERVE);
+        expect(rawRecord()).toBe(before);
+    });
+
+    it("stays created with both errors when the observation fails too", async () => {
+        await given(created());
+        const before = rawRecord();
+        const calls: string[] = [];
+        const result = await startFails(() => fail("aoe show: daemon down"), calls, linear(calls));
+        const error = `${START_ERROR}; aoe show: daemon down`;
+        expect(result.data.attempts[0]).toMatchObject({
+            state: "created",
+            action: "reconcile-failed",
+            detail: error,
+            session: null,
+        });
+        expect(result.reasons).toEqual([`${ID}: ${error}`, "nothing changed"]);
+        expect(calls).toEqual(START_AND_OBSERVE);
+        expect(rawRecord()).toBe(before);
+    });
+
+    it.each([
+        ["its session is open", () => ok(seen("running"))],
+        ["its observation failed", () => fail("aoe show: daemon down")],
+    ])("is started again by the next run when %s", async (_, observe) => {
+        await given(created());
+        const calls: string[] = [];
+        const fakes = linear(calls);
+        await startFails(observe, calls, fakes);
+        await startFails(observe, calls, fakes);
+        const sessions = fakeSessions({ calls, start: () => ok(undefined) });
+        const result = await reconcileStep.run(context({ sessions, trackers: fakes }));
+        expect(calls).toEqual([...START_AND_OBSERVE, ...START_AND_OBSERVE, `start ${SESSION}`]);
+        expect(result.data.attempts[0]).toMatchObject({ state: "started", action: "started" });
+        expect((await stored()).state).toBe("started");
+    });
+
+    it("is neither started nor observed without --apply", async () => {
+        await given(created());
+        const before = rawRecord();
+        const calls: string[] = [];
+        const result = await reconcileStep.run(
+            context({ sessions: fakeSessions({ calls }), trackers: linear(calls), apply: false }),
+        );
+        expect(result.data.attempts[0]).toMatchObject({
+            state: "created",
+            action: "started",
+            session: null,
+        });
+        expect(result.reasons).toEqual(["1 would-start", "nothing changed"]);
+        expect(calls).toEqual([]);
+        expect(rawRecord()).toBe(before);
     });
 });
 
@@ -1687,8 +1883,8 @@ describe("reconcile: each attempt uses the session manager in its record", () =>
         expect(rex.calls).toEqual([`observe ${BLOCK}`, `capture ${BLOCK} 200`, `remove ${BLOCK}`]);
     });
 
-    it("One start fails and another attempt is ready: the other is finalised", async () => {
-        await given(record({ state: "created", history: record().history.slice(0, 2) }), inRex());
+    it("one start fails and another attempt is ready: the other is finalised", async () => {
+        await given(created(), inRex());
         await marker(REX_ID);
         const aoe = fakeSessions({
             start: () => fail("aoe session start: daemon down"),
@@ -1705,11 +1901,16 @@ describe("reconcile: each attempt uses the session manager in its record", () =>
         expect(result.outcome).toBe("advance");
         expect(result.reasons).toEqual([
             `${ID}: aoe session start: daemon down`,
-            "1 attempt observed",
+            "2 attempts observed",
             "1 finalised",
         ]);
         expect(result.data.attempts).toMatchObject([
-            { id: ID, state: "created", action: "reconcile-failed" },
+            {
+                id: ID,
+                state: "created",
+                action: "reconcile-failed",
+                session: { state: "open", status: "running" },
+            },
             { id: REX_ID, state: "completed", action: "finalised" },
         ]);
         expect((await stored()).state).toBe("created");

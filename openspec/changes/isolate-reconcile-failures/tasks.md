@@ -7,8 +7,8 @@
 
 ## 2. Created attempts whose start fails
 
-- [ ] 2.1 In `reconcile.ts`, extract the part of `reconcileStarted` after the observation into a function both paths call (D4), with no change in behaviour. Verify that the existing started, finalisation and retention tests pass unchanged.
-- [ ] 2.2 In `reconcileCreated`, observe the session only after a failed start, and take the shared path when it is `gone` (D3, D4). Verify with tests for: gone with both proofs (finalised, `taken` removed); gone without a marker (retained, `taken` kept); gone with an unreadable task; gone in an unimplemented stage; open; exited; a failed observation (both errors, the start's first); a second run that tries the start again; a successful start that observes nothing; and a dry run that neither starts nor observes.
+- [x] 2.1 In `reconcile.ts`, extract the part of `reconcileStarted` after the observation into a function both paths call (D4), with no change in behaviour. Verify that the existing started, finalisation and retention tests pass unchanged.
+- [x] 2.2 In `reconcileCreated`, observe the session only after a failed start, and take the shared path when it is `gone` (D3, D4). Verify with tests for: gone with both proofs (finalised, `taken` removed); gone without a marker (retained, `taken` kept); gone with an unreadable task; gone in an unimplemented stage; open; exited; a failed observation (both errors, the start's first); a second run that tries the start again; a successful start that observes nothing; and a dry run that neither starts nor observes.
 
 ## 3. Loop
 

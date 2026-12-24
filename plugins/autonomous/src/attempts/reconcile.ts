@@ -375,10 +375,29 @@ async function reconcileCreated(r: Reconciler, record: AttemptRecord): Promise<R
     }
     const started = await recorded.sessions.start(recorded.id);
     if (!started.ok) {
-        return failed(record, started.error);
+        return startFailed(r, record, recorded, started.error);
     }
     const after = await save(r, record, { state: "started" });
     return reported(record, after, { action: "started" });
+}
+
+// Design D3: a session created but never started can read as exited, so only a gone one is
+// conclusive.
+async function startFailed(
+    r: Reconciler,
+    record: AttemptRecord,
+    recorded: RecordedSession,
+    startError: string,
+): Promise<Reconciled> {
+    const seen = await recorded.sessions.observe(recorded.id);
+    if (!seen.ok) {
+        return failed(record, afterStart(startError, seen.error));
+    }
+    const observed = seen.value;
+    if (observed.state !== "gone") {
+        return failed(record, startError, { session: sessionView(observed) });
+    }
+    return settle(r, record, { ...recorded, observed }, startError);
 }
 
 interface Proofs {
@@ -557,6 +576,17 @@ async function reconcileStarted(r: Reconciler, record: AttemptRecord): Promise<R
     if (!seen.ok) {
         return seen.failure;
     }
+    return settle(r, record, seen, null);
+}
+
+// What an observed session leads to: finalised, retained, or only reported. `startError` is that
+// of a created attempt whose start failed (design D4), which is failed when it stays `created`.
+async function settle(
+    r: Reconciler,
+    record: AttemptRecord,
+    seen: Seen,
+    startError: string | null,
+): Promise<Reconciled> {
     const { id, sessions, observed } = seen;
     const current = r.apply
         ? await save(r, record, { observed: observation(r, observed) })
@@ -565,13 +595,19 @@ async function reconcileStarted(r: Reconciler, record: AttemptRecord): Promise<R
     const decision = decideFor(record, observed, proofs.holds);
     const parts = viewParts(observed, proofs, decision);
     if (proofs.error !== null) {
-        return failed(current, proofs.error, parts);
+        return failed(current, afterStart(startError, proofs.error), parts);
     }
     if (!r.apply || decision === "completing" || decision === "observe") {
-        return reported(record, current, { ...parts, action: DRY_ACTIONS[decision] });
+        return startError === null
+            ? reported(record, current, { ...parts, action: DRY_ACTIONS[decision] })
+            : failed(current, startError, parts);
     }
     const target = { record, current, id, sessions, observed, parts, outcome: proofs.outcome };
     return decision === "finalise" ? finalise(r, target) : retain(r, target, proofs.failure);
+}
+
+function afterStart(startError: string | null, error: string): string {
+    return startError === null ? error : `${startError}; ${error}`;
 }
 
 function viewParts(
