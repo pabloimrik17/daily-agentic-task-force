@@ -69,7 +69,7 @@ Made without a person, for the reviewer to check:
 - **A3.** A created attempt with a gone session stays `created` when the tracker cannot be read, or when this build does not implement its stage. The definition does not say; a started attempt keeps its state in both cases.
 - **A4.** An error of the state directory itself, such as a record that cannot be written, still ends the run as a runner error. It is not a session manager or tracker failure, and later steps write to the same directory.
 - **A5.** "Attempt records that cannot be listed" includes records that cannot be read, as today. agentic-task-18kh changes that part.
-- **A6.** In a task loop, only the ends that ask whether an attempt of the task is still open wait for one `reconcile` failed on: a task that is not open, lacks a label group or is taken. The other ends, such as `triage-me` or a split, keep the rule they have for any open attempt. They can end the loop only when the task lacks `taken`, and they need a person anyway.
+- **A6.** In a task loop, only the ends that ask whether an attempt of the task is still open wait for one `reconcile` failed on: a task that is not open, lacks a label group or is taken. The other ends, such as `triage-me` or a split, keep the rule they have for any open attempt. They can end the loop only when the task lacks `taken`, and they need a person anyway. Task 3.2 first said that no end applies while `reconcile` fails; it was narrowed to these three during the implementation, because the `task-loop` spec defines the others without that condition.
 
 ## Risks / Trade-offs
 

@@ -30,7 +30,7 @@ export interface NoticeTimes {
     next: string;
 }
 
-// A QA attempt's announcement ends its line, so the loop tells it with the attempt.
+// A QA attempt's announcement ends its line, so the loop tells it once, with the attempt.
 function withQa(line: string, { qa }: ReconciledAttempt): string {
     return qa === undefined ? line : `${line} · ${qa}`;
 }
@@ -57,15 +57,13 @@ function retained(attempt: ReconciledAttempt): string[] {
     return [withQa(`${DETAIL}⚠ retained ${id}: ${detail ?? "no reason recorded"}`, attempt)];
 }
 
-// Told by every iteration in which reconcile fails on the attempt.
+// Told by every iteration in which reconcile fails on the attempt, so without its QA announcement.
 function reconcileFailed(attempt: ReconciledAttempt): string[] {
     const { id, action, detail } = attempt;
     if (action !== "reconcile-failed") {
         return [];
     }
-    return [
-        withQa(`${DETAIL}⚠ reconcile failed ${id}: ${detail ?? "no reason recorded"}`, attempt),
-    ];
+    return [`${DETAIL}⚠ reconcile failed ${id}: ${detail ?? "no reason recorded"}`];
 }
 
 // A proposed or failed mark changed nothing, and a task that already carried the label is

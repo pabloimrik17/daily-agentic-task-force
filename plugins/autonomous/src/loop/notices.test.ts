@@ -214,15 +214,13 @@ describe("iterationNotices of an attempt reconcile failed on", () => {
         expect(stuckNotices(iteration, []).notices).toEqual([]);
     });
 
-    it("keeps a multi-line error on one line and ends it with what a QA attempt left out", () => {
+    it("keeps a multi-line error on one line, without what a QA attempt left out", () => {
         const qa = {
             ...failing,
             detail: "aoe session start:\n  exit 1",
             qa: "QA skip: an iOS device",
         };
-        expect(details(report("advance", [reconciled([qa])]))).toEqual([
-            `${LINE} · QA skip: an iOS device`,
-        ]);
+        expect(details(report("advance", [reconciled([qa])]))).toEqual([LINE]);
     });
 
     it("tells a failed pending cleanup as a failure only", () => {
