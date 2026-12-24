@@ -2,8 +2,8 @@
 
 ## 1. Isolate per-attempt failures
 
-- [ ] 1.1 Merge `origin/main` into the branch, and check that the MODIFIED blocks of both deltas still start from the text in `openspec/specs/`. Verify with `openspec validate isolate-reconcile-failures --strict`.
-- [ ] 1.2 In `plugins/autonomous/src/attempts/reconcile.ts`, make `summarise` always `advance`, with the errors before the counts (D1), and make `failed()` report the action `reconcile-failed` (D2). In `reconcile.test.ts`, change the existing per-attempt cases from `not-evaluable` to `advance` (manager unreadable, task unreadable for the check, task unreadable or `taken` not removed on abort, one manager down). Add cases for a failed session search, a failed observation of a pending cleanup, and attempt A failing while B is finalised. Verify that the configuration and unreadable-record cases still pass unchanged as `not-evaluable`.
+- [x] 1.1 Merge `origin/main` into the branch, and check that the MODIFIED blocks of both deltas still start from the text in `openspec/specs/`. Verify with `openspec validate isolate-reconcile-failures --strict`.
+- [x] 1.2 In `plugins/autonomous/src/attempts/reconcile.ts`, make `summarise` always `advance`, with the errors before the counts (D1), and make `failed()` report the action `reconcile-failed` (D2). In `reconcile.test.ts`, change the existing per-attempt cases from `not-evaluable` to `advance` (manager unreadable, task unreadable for the check, task unreadable or `taken` not removed on abort, one manager down). Add cases for a failed session search, a failed observation of a pending cleanup, and attempt A failing while B is finalised. Verify that the configuration and unreadable-record cases still pass unchanged as `not-evaluable`.
 
 ## 2. Created attempts whose start fails
 

@@ -50,6 +50,7 @@ const CAPTURE_LINES = 200;
 
 type ReconcileAction =
     | "none"
+    | "reconcile-failed"
     | "adopted"
     | "aborted"
     | "ambiguous"
@@ -267,7 +268,7 @@ function failed(
     return reported(
         record,
         record,
-        { ...parts, action: "none", detail: error },
+        { ...parts, action: "reconcile-failed", detail: error },
         `${record.id}: ${error}`,
     );
 }
@@ -780,10 +781,8 @@ function summarise(
         errors: done.flatMap((entry) => (entry.error === null ? [] : [entry.error])),
         ...carried,
     };
-    if (data.errors.length > 0) {
-        return result("not-evaluable", data.errors, data);
-    }
-    return result("advance", counts(data, ctx.args.apply), data);
+    // An attempt reconcile failed on is named first and never changes the outcome.
+    return result("advance", [...data.errors, ...counts(data, ctx.args.apply)], data);
 }
 
 // The third element is what a dry run says instead.
