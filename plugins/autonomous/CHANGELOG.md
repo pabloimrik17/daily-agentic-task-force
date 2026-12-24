@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.13.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.12.0...autonomous--v3.13.0) (2026-12-24)
+
+
+### Features
+
+* **autonomous:** let a session recommend the next one's model and effort (DOT-274) ([#223](https://github.com/pabloimrik17/daily-agentic-task-force/issues/223)) ([1dd96d9](https://github.com/pabloimrik17/daily-agentic-task-force/commit/1dd96d934d76f1dbfedcd720cedb83b5dc358911))
+* **autonomous:** read task details in bulk and wait up to 5 minutes for a held run lock (DOT-247) ([#199](https://github.com/pabloimrik17/daily-agentic-task-force/issues/199)) ([03a9625](https://github.com/pabloimrik17/daily-agentic-task-force/commit/03a9625f8032e84a581a1e37858d54a539a345c0))
+
 ## [3.12.0](https://github.com/pabloimrik17/daily-agentic-task-force/compare/autonomous--v3.11.0...autonomous--v3.12.0) (2026-12-23)
 
 
