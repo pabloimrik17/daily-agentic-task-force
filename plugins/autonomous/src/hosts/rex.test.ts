@@ -828,6 +828,29 @@ describe("rexHostContract", () => {
             expect(host.calls).toHaveLength(1);
         });
 
+        it("says that the command never started only when it was not sent", async () => {
+            const time = clock();
+            const late = server({
+                get create() {
+                    time.advance(60_000);
+                    return undefined;
+                },
+            });
+            const cases = [
+                [server({ create: UNREACHABLE }), clock()],
+                [late, time],
+                [server({ block: () => UNREACHABLE }), clock()],
+                [server({ wait: () => UNREACHABLE }), clock()],
+            ] as const;
+            const told = await Promise.all(
+                cases.map(async ([host, at]) => {
+                    const result = await contract(host, at).run(LABEL, PROBE, 60_000);
+                    return "started" in result ? result.started : undefined;
+                }),
+            );
+            expect(told).toEqual([false, false, undefined, undefined]);
+        });
+
         it("reports a known host whose network is gone as unreachable", async () => {
             const host = server({ create: HOST_AWAY });
 
@@ -865,6 +888,7 @@ describe("rexHostContract", () => {
             expect(result).toEqual({
                 kind: "error",
                 reason: "host-a: run claude: rex api call session.create: 500 internal",
+                started: false,
             });
             expect(host.calls).toHaveLength(1);
         });

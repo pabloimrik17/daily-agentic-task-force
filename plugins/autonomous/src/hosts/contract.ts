@@ -2,10 +2,17 @@
 // creates, observes or removes the loop's sessions.
 
 // Each reason names the host.
-export type HostFailure =
+export type HostFailure = (
     | { kind: "unreachable"; reason: string }
     | { kind: "timed-out"; reason: string } // names the operation and the caller's limit
-    | { kind: "error"; reason: string };
+    | { kind: "error"; reason: string }
+) &
+    NotStarted;
+
+// `false` when the command certainly never started on the host; absent when it may have.
+export interface NotStarted {
+    started?: false;
+}
 
 export type HostRunResult =
     | { kind: "succeeded"; stdout: string; stderr: string }

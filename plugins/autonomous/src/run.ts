@@ -14,6 +14,7 @@ import {
     type DiscardReport,
     renderDiscardJson,
     renderDiscardText,
+    type ToldDiscard,
     unconfiguredDiscard,
     withDefaults,
 } from "./attempts/discard.ts";
@@ -1114,7 +1115,7 @@ async function runDiscard(args: RunArgs, deps: MainDeps): Promise<number> {
     }
     const { config, defaulted } = load;
     const state = resolveStateDir(deps.env);
-    const print = (done: DiscardReport) => {
+    const print = (done: ToldDiscard) => {
         const report = withDefaults(done, defaulted);
         deps.stdout(args.json ? renderDiscardJson(report) : renderDiscardText(report));
         return exitCodeFor(report.outcome);
@@ -1151,7 +1152,8 @@ function asking(deps: MainDeps): Asking {
         ask: async (label, request) => {
             const contract = deps.hostContract;
             if (contract === undefined) {
-                return { kind: "failed", reason: `${label}: this run cannot reach another host` };
+                const reason = `${label}: this run cannot reach another host`;
+                return { kind: "failed", reason, started: false };
             }
             const version = await readRunningVersion(deps.copyDir);
             const asker = {

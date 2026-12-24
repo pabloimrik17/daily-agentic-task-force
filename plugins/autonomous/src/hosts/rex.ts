@@ -332,6 +332,9 @@ async function work(
     argv: readonly string[],
     blocks: string[],
 ): Promise<Worked> {
+    if (left(op) <= 0) {
+        return { result: { ...timedOut(op), started: false }, leftover: undefined };
+    }
     const dir = `${WORK_ROOT}/${op.deps.newId()}`;
     const made = parsed(
         op,
@@ -377,7 +380,7 @@ async function run(
     const op = operation(deps, label, `run ${argv[0] ?? ""}`.trim(), limitMs);
     const created = await createSession(op);
     if (!created.ok) {
-        return created.failure;
+        return { ...created.failure, started: false };
     }
     const blocks: string[] = [];
     let worked: Worked;

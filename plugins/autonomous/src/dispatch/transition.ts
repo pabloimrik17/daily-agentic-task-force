@@ -3,7 +3,7 @@
 
 import type { AnswerHandler } from "../answer-mode.ts";
 import type { Answer } from "../args.ts";
-import { isTaskRecord, type TaskRef } from "../attempts/record.ts";
+import { isTaskRecord, taskKey, type TaskRef } from "../attempts/record.ts";
 import { listRecords } from "../attempts/state.ts";
 import { HOST_REQUEST_SCHEMA } from "../hosts/request.ts";
 import type { Result } from "../result.ts";
@@ -73,6 +73,17 @@ function namingHost(report: TransitionReport, host: string): TransitionReport {
     return { ...report, handoff: { ...handoff, questions } };
 }
 
+// Repeated as typed, a transition that was done moves the task on from the stage it reached. The
+// open attempt's stage is no help: a person may have put the task back in an earlier one.
+function mayHaveMoved(host: string, ref: TaskRef, from: TransitionStage | undefined): string {
+    const key = taskKey(ref.source, ref.id);
+    const moved = `${host} may have moved ${key} all the same`;
+    const repeat = `--apply --transition ${key} --from`;
+    return from === undefined
+        ? `${moved}: look at its stage label first, since there is nothing to repeat if it has already moved; if it has not: ${repeat} <the stage it was in before this command>`
+        : `${moved}: repeat it only with the stage the task was in, which refuses a task that has moved: ${repeat} ${from}`;
+}
+
 // null when the transition is this machine's own.
 export async function transitionOnHost(
     ref: TaskRef,
@@ -87,18 +98,24 @@ export async function transitionOnHost(
     if (host.value === null) {
         return null;
     }
-    const asked = await askFor(ask, host.value, {
+    const label = host.value;
+    const asked = await askFor(ask, label, {
         schema: HOST_REQUEST_SCHEMA,
         op: "transition",
         action: "leave",
         task: { source: ref.source, id: ref.id },
         from: from ?? null,
     });
+    if (!asked.ok) {
+        const warning = asked.mayHaveDone ? [mayHaveMoved(label, ref, from)] : [];
+        const reasons = [...asked.reasons, ...warning];
+        return { host: label, report: { ...blankTransition(startedAt), reasons } };
+    }
     const report =
-        asked.ok && asked.answer.action === "leave"
-            ? namingHost(asked.answer.report, host.value)
-            : { ...blankTransition(startedAt), reasons: asked.ok ? [] : asked.reasons };
-    return { host: host.value, report };
+        asked.answer.action === "leave"
+            ? namingHost(asked.answer.report, label)
+            : blankTransition(startedAt);
+    return { host: label, report };
 }
 
 // An answer goes to the host its id names; with none, to the host the task is on now.
@@ -157,7 +174,9 @@ async function answeredBy(host: string, answer: Answer, ask: Asking["ask"]): Pro
         answer,
     });
     if (!asked.ok) {
-        return failed(asked.reasons.join("; "));
+        // Each value answers one stage's question, so a repeated answer never moves a task on.
+        const warning = `${host} may have applied it all the same: the same --answer can be given again, and leaves alone a task that has moved on`;
+        return failed([...asked.reasons, ...(asked.mayHaveDone ? [warning] : [])].join("; "));
     }
     const report = asked.answer.action === "answer" ? asked.answer.report : null;
     const record = report?.answers.find(({ id }) => id === answer.id);

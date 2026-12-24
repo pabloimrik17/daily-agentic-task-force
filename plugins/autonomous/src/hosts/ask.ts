@@ -9,7 +9,13 @@ import { join } from "node:path";
 import type { Result } from "../result.ts";
 import { errorText } from "../update/copy.ts";
 import { oneLine } from "../update/install.ts";
-import type { CopyResult, HostContract, HostFailure, HostRunResult } from "./contract.ts";
+import type {
+    CopyResult,
+    HostContract,
+    HostFailure,
+    HostRunResult,
+    NotStarted,
+} from "./contract.ts";
 import { type HostState, underHome } from "./inventory.ts";
 import {
     type AnswerTo,
@@ -43,13 +49,13 @@ export interface HostAsker {
     version: string | null;
 }
 
-// Each reason names the host.
+// Each reason names the host. With no answer, `started` says whether it may have done the request.
 export type HostReply<R extends HostRequest> =
     | { kind: "answered"; answer: AnswerTo<R> } // the host's own `ok: false` included
-    | { kind: "unreachable"; reason: string } // no connection, or no answer within the limit
-    | { kind: "other-schema"; schema: string; reason: string } // out until the loop's process ends
+    | ({ kind: "unreachable"; reason: string } & NotStarted) // no connection, or no answer within the limit
+    | ({ kind: "other-schema"; schema: string; reason: string } & NotStarted) // out until the loop's process ends
     // The runner failed, or what it printed is no answer. It may have done its work all the same.
-    | { kind: "failed"; reason: string };
+    | ({ kind: "failed"; reason: string } & NotStarted);
 
 // Where the runner is: words for the host's shell, and the line there that sets `run` from them.
 interface Locator {
@@ -60,6 +66,10 @@ interface Locator {
 
 const CLAUDE_FAILED = 90;
 const NOT_INSTALLED = 91;
+
+// All that a host with no `bun` prints: the line of its shell, which exits with this code.
+const NOT_FOUND = 127;
+const NO_BUN = /^sh: (?:(?:line )?\d+: )?bun: (?:command )?not found$/;
 
 const KNOWN = 'case "$1" in /*) run="$1" ;; *) run="$HOME/$1" ;; esac';
 
@@ -130,6 +140,10 @@ function failed(label: string, what: string): { kind: "failed"; reason: string }
     return { kind: "failed", reason: `${label}: ${what}` };
 }
 
+function notStarted(label: string, what: string) {
+    return { ...failed(label, what), started: false } as const;
+}
+
 // The contract's reasons already name the host.
 function withoutHost(label: string, reason: string): string {
     return reason.startsWith(label) ? reason.slice(label.length).replace(/^:?\s+/, "") : reason;
@@ -137,14 +151,15 @@ function withoutHost(label: string, reason: string): string {
 
 function noAnswer(label: string, failure: HostFailure, limitMs: number) {
     const detail = withoutHost(label, failure.reason);
+    const known: NotStarted = failure.started === false ? { started: false } : {};
     if (failure.kind === "error") {
-        return failed(label, withDetail("the request got no answer", detail));
+        return { ...failed(label, withDetail("the request got no answer", detail)), ...known };
     }
     const what =
         failure.kind === "timed-out"
             ? `no answer within ${limitMs / 1000} s`
             : withDetail("no connection", detail);
-    return { kind: "unreachable", reason: `${label}: ${what}` } as const;
+    return { kind: "unreachable", reason: `${label}: ${what}`, ...known } as const;
 }
 
 function firstLine(text: string): string {
@@ -157,13 +172,16 @@ function runnerFailed(
     located: Locator,
 ) {
     if (located.line === FIND && result.code === NOT_INSTALLED) {
-        return failed(label, located.missing);
+        return notStarted(label, located.missing);
     }
     if (located.line === FIND && result.code === CLAUDE_FAILED) {
-        return failed(label, withDetail("claude plugin list failed", firstLine(result.stderr)));
+        return notStarted(label, withDetail("claude plugin list failed", firstLine(result.stderr)));
     }
     const printed = firstLine(result.stderr) || firstLine(result.stdout);
-    return failed(label, withDetail(`the runner failed with exit code ${result.code}`, printed));
+    const what = withDetail(`the runner failed with exit code ${result.code}`, printed);
+    const noBun =
+        result.code === NOT_FOUND && result.stdout === "" && NO_BUN.test(result.stderr.trim());
+    return noBun ? notStarted(label, what) : failed(label, what);
 }
 
 function readAnswer<R extends HostRequest>(
@@ -179,10 +197,11 @@ function readAnswer<R extends HostRequest>(
         return failed(label, withDetail("its answer cannot be read", parsed.error));
     }
     const { schema } = parsed;
-    const reason =
-        schema === HOST_REQUEST_SCHEMA
-            ? `${label} does not read ${schema}, which this loop asks with`
-            : `${label} answers with ${schema}, which this loop does not read`;
+    if (schema === HOST_REQUEST_SCHEMA) {
+        const reason = `${label} does not read ${schema}, which this loop asks with`;
+        return { kind: "other-schema", schema, reason, started: false };
+    }
+    const reason = `${label} answers with ${schema}, which this loop does not read`;
     return { kind: "other-schema", schema, reason };
 }
 
@@ -249,7 +268,7 @@ async function sendBefore(
 ): Promise<HostRunResult> {
     const left = deadline - Date.now();
     return left <= 0
-        ? { kind: "timed-out", reason: `${label}: no time left for the request` }
+        ? { kind: "timed-out", reason: `${label}: no time left for the request`, started: false }
         : contract.run(label, argv, left);
 }
 
@@ -278,7 +297,7 @@ async function ask<R extends HostRequest>(
     const deadline = Date.now() + limitMs;
     const located = await locator(asker, label);
     if (!located.ok) {
-        return failed(label, located.error);
+        return notStarted(label, located.error);
     }
     const json = JSON.stringify(request);
     const { result, mayRemain } = await send(contract, label, json, located.value, deadline);

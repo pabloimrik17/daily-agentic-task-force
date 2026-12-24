@@ -2057,7 +2057,11 @@ answer goes back to the same host: the question's id ends in that host's label,
 percent-encoded), and the answer goes to the host it names, even when the task's
 launch there was settled meanwhile. An id with no host goes where the transition
 would go now. When the host does not answer, nothing changes here and the run
-exits 3 with the reason.
+exits 3 with the reason. The host may have moved the task all the same, unless
+the request never reached it: the reason then says so. Look at the task's stage
+label before you repeat a transition, and repeat it with `--from` and the stage
+the task was in before. An answer can be given again as it was, since its value
+fits only the stage it was asked for.
 
 Transition mode can now write: with `--apply`, the `AFK` path adds and removes
 labels itself, as answer mode does for a human's answer.
@@ -2070,7 +2074,7 @@ review, QA, external review and ready to merge stages pass it, so that a second
 run after a first that moved the task but lost its read-back cannot move the
 task on out of the stage the first run reached: an `AFK` task moved from
 `implement` to `verify` is refused, not moved to `code-review` without a
-verification.
+verification. Pass it too when you repeat a transition whose host did not answer.
 
 `<source>` is `linear`, `beads` or `github`, split at the first `:`. These are
 usage errors (exit 1):
@@ -9928,8 +9932,13 @@ host, in the order below, `--release-workspace` included. The report is the
 host's, with a `host: <label>` line after its first line, or a `host` field with
 `--json`, and the attempt's slot is free. When the host does not answer, is busy
 or fails, the loop still counts the attempt as open, and the run exits 3 with
-the reason. An attempt here and one on a host that both match are several:
-nothing changes, and the reason names each with its place.
+the reason. When the host may have discarded it all the same, because its answer
+was lost, the report says so and `removed: not known`, which is `null` in
+`--json`. The loop's next iteration settles it. When the attempt's id is known,
+the reason also gives the command that repeats the discard by that id: by the
+task, it could discard a newer attempt.
+An attempt here and one on a host that both match are several: nothing changes,
+and the reason names each with its place.
 Nothing changes either, and the reason names the host, when this machine has no
 record of the id and it is of an attempt that ended on a host, or of a task and
 stage whose launch on a host has no answer yet.
@@ -9987,7 +9996,8 @@ With `--json` the report is one document identified by
 otherwise. `attempt` and `task` are `null` when nothing was resolved; `found`
 holds the attempt ids a task reference matched when it resolved to none or to
 several; `removed` says which of the session, `taken` and worktree were
-removed; `reasons` says what was done or why it stopped. When the configuration
+removed, and is `null` when another host's answer was lost; `reasons` says what
+was done or why it stopped. When the configuration
 cannot be loaded, the error is printed on stderr and, with `--json`, the
 document also holds `config: { path, error }` and removes nothing. Without
 `--json` the text report holds the same information:

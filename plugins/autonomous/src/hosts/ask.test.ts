@@ -197,6 +197,7 @@ describe("Time limits of host requests", () => {
         expect(reply).toEqual({
             kind: "unreachable",
             reason: "studio: no answer within 330 s",
+            started: false,
         });
         expect(calls.map((call) => call.argv)).toEqual([
             ["sh", "-c", 'rm -f "$HOME/$1"', "sh", copies[0]?.remote],
@@ -263,6 +264,7 @@ describe("What a host's reply means", () => {
             kind: "other-schema",
             schema: HOST_REQUEST_SCHEMA,
             reason: `studio does not read ${HOST_REQUEST_SCHEMA}, which this loop asks with`,
+            started: false,
         });
     });
 
@@ -312,6 +314,51 @@ describe("What a host's reply means", () => {
     });
 });
 
+describe("Whether the host may have done the request", () => {
+    const started = async (run: Run, fields: Partial<HostAsker> = {}) => {
+        const reply = await askHost(asker(fakeContract(run).contract, fields), "studio", LEAVE);
+        return "started" in reply ? reply.started : undefined;
+    };
+    const exits =
+        (code: number, stderr = "", stdout = ""): Run =>
+        () => ({ kind: "failed", code, stdout, stderr });
+
+    it.each<[string, Run, Partial<HostAsker>]>([
+        [
+            "the call never left",
+            () => ({ kind: "unreachable", reason: "studio", started: false }),
+            {},
+        ],
+        ["autonomous is not installed there", exits(91), { inventory: null }],
+        ["claude cannot list the installs there", exits(90), { inventory: null }],
+        ["bash has no bun", exits(127, "sh: line 3: bun: command not found\n"), {}],
+        ["dash has no bun", exits(127, "sh: 3: bun: not found\n"), {}],
+        [
+            "the loop's own install cannot be read",
+            exits(0),
+            {
+                inventory: null,
+                marketplace: () => Promise.resolve({ ok: false, error: "no claude" }),
+            },
+        ],
+    ])("it did nothing when %s", async (_, run, fields) => {
+        expect(await started(run, fields)).toBe(false);
+    });
+
+    it.each<[string, Run]>([
+        ["the link is cut", () => ({ kind: "unreachable", reason: "studio" })],
+        ["the limit passes", () => ({ kind: "timed-out", reason: "studio" })],
+        ["the runner fails", exits(1)],
+        ["127 comes with nothing printed", exits(127)],
+        ["127 comes with another line", exits(127, "sh: line 3: bun: command not found\nmoved\n")],
+        ["127 comes with an error of the runner's", exits(127, "git: command not found\n")],
+        ["127 comes with output", exits(127, "sh: 3: bun: not found\n", "moved")],
+        ["the answer cannot be read", () => ok("hello")],
+    ])("it may have when %s", async (_, run) => {
+        expect(await started(run)).toBeUndefined();
+    });
+});
+
 describe("The path of the host's runner", () => {
     const words = (calls: readonly Call[]) => calls[0]?.argv.slice(3);
 
@@ -346,6 +393,7 @@ describe("The path of the host's runner", () => {
         expect(reply).toEqual({
             kind: "failed",
             reason: "laptop: the loop's own install cannot be read: plugin list: exit code 1",
+            started: false,
         });
         expect(calls).toEqual([]);
     });
@@ -559,11 +607,24 @@ console.log(JSON.stringify({ schema: "${HOST_ANSWER_SCHEMA}", op, ok: false, rea
         expect(await asked({})).toEqual({
             kind: "failed",
             reason: `studio: autonomous is not installed from the marketplace ${MARKETPLACE} there`,
+            started: false,
         });
         expect(await asked({ marketplace: checkout })).toEqual({
             kind: "failed",
             reason: "studio: autonomous 3.9.0 is not installed there",
+            started: false,
         });
+    });
+
+    it("knows that nothing started on a host with no bun", async () => {
+        const bare: HostContract = {
+            ...contract,
+            run: (_, argv) => shell(["env", "PATH=/usr/bin:/bin", ...argv]),
+        };
+
+        const reply = await askHost(asker(bare, { runner: "src/run.ts" }), "studio", LEAVE);
+
+        expect(reply).toMatchObject({ kind: "failed", started: false });
     });
 
     it("says that claude failed", async () => {
@@ -572,6 +633,7 @@ console.log(JSON.stringify({ schema: "${HOST_ANSWER_SCHEMA}", op, ok: false, rea
         expect(await asked({})).toEqual({
             kind: "failed",
             reason: "studio: claude plugin list failed: not today",
+            started: false,
         });
     });
 

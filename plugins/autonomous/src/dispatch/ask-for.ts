@@ -18,23 +18,31 @@ export interface HostedReport<T> {
 
 type Done<R extends HostRequest> = Extract<AnswerTo<R>, { ok: true }>;
 
+interface NotDone {
+    ok: false;
+    reasons: string[];
+    mayHaveDone: boolean; // no answer says what the host did
+}
+
 // Every reason names the host.
 export async function askFor<R extends HostRequest>(
     ask: AskHost,
     host: string,
     request: R,
-): Promise<{ ok: true; answer: Done<R> } | { ok: false; reasons: string[] }> {
+): Promise<{ ok: true; answer: Done<R> } | NotDone> {
     const reply = await ask(host, request);
-    if (reply.kind === "unreachable") {
-        return { ok: false, reasons: [`${host} could not be reached`, reply.reason] };
-    }
     if (reply.kind !== "answered") {
-        return { ok: false, reasons: [reply.reason] };
+        const unreachable = reply.kind === "unreachable" ? [`${host} could not be reached`] : [];
+        return {
+            ok: false,
+            reasons: [...unreachable, reply.reason],
+            mayHaveDone: reply.started !== false,
+        };
     }
     const { answer } = reply;
     return answer.ok
         ? { ok: true, answer: answer as Done<R> }
-        : { ok: false, reasons: [`${host}: ${answer.reason}`] };
+        : { ok: false, reasons: [`${host}: ${answer.reason}`], mayHaveDone: false };
 }
 
 // The report as the local mode prints it, with the host after its first line or as one more field.

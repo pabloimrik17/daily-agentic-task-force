@@ -164,7 +164,9 @@ task that is complete.
    `AFK` transition was not applied, the task's host did not answer or could not
    carry it out, or the configuration could not be loaded. With `--discard`, 0
    means the attempt was discarded and 3 means it was not, the host that holds it
-   not answering or being busy included.
+   not answering or being busy included. When the report says that a host may
+   have done it all the same, never run the command again on your own: the report
+   says how the user can repeat it, if that is safe.
    With `--persist`, 0 means the receipt was written and 3 means it was not:
    the attempt is unknown, not open or not a `grill-me`, `proposal`,
    `implement`, `verify`, `code-review`, `qa`, `external-review` or `wrap-up` attempt, a file is missing or empty, a tracker call or read-back
@@ -262,7 +264,7 @@ task that is complete.
     verbatim, in a code block, followed by its exit code: 0 every answer
     applied or skipped, 3 an answer rejected or failed (such as a `verify`,
     `code-review`, `qa`, `external-review` or `wrap-up` approval the guards, the publish
-    receipt or the QA comment receipt refuse because the work is unfinished, or a `merge@<head commit>` whose guards, head commit or merge failed, or a transition answer whose host did not answer) or the
+    receipt or the QA comment receipt refuse because the work is unfinished, or a `merge@<head commit>` whose guards, head commit or merge failed, or a transition answer whose host did not answer, which that host may have applied all the same) or the
     configuration could not be loaded, 1 usage or runner error. Outside them,
     write at most one short sentence, as in step 2. Then, when step 7 does not
     run, end the command.

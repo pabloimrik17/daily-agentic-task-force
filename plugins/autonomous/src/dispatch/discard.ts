@@ -3,7 +3,7 @@
 
 import { existsSync } from "node:fs";
 
-import { blankDiscard, type DiscardReport } from "../attempts/discard.ts";
+import { blankDiscard, type DiscardReport, type ToldDiscard } from "../attempts/discard.ts";
 import {
     type AttemptId,
     holdsTask,
@@ -75,7 +75,7 @@ export async function discardOnHost(
     releaseWorkspace: boolean,
     { state, ask }: Asking,
     startedAt: Date,
-): Promise<HostedReport<DiscardReport> | null> {
+): Promise<HostedReport<ToldDiscard> | null> {
     const named = parseNamed(reference);
     if (named === null) {
         return null;
@@ -119,12 +119,21 @@ export async function discardOnHost(
 const noneOpen = (host: string) =>
     `${host} has no such open attempt; the loop's next iteration settles it here`;
 
+// The repeat names the attempt: by then the task may have a new one.
+function mayBeDone({ host, attempt }: Pointer, releaseWorkspace: boolean): string {
+    const what = `${host} may have discarded it all the same, so what was removed is not known: the loop's next iteration settles it here`;
+    const release = releaseWorkspace ? " --release-workspace" : "";
+    return attempt === null
+        ? what
+        : `${what}; to repeat it: --apply --discard ${attempt}${release}`;
+}
+
 async function askDiscard(
     pointer: Pointer,
     releaseWorkspace: boolean,
     { state, ask }: Asking,
     startedAt: Date,
-): Promise<DiscardReport> {
+): Promise<ToldDiscard> {
     const { host, launch, attempt, task } = pointer;
     const undone = (reasons: string[]): DiscardReport => ({
         ...blankDiscard(startedAt),
@@ -139,7 +148,14 @@ async function askDiscard(
         releaseWorkspace,
     });
     if (!asked.ok) {
-        return undone(asked.reasons);
+        const report = undone(asked.reasons);
+        return asked.mayHaveDone
+            ? {
+                  ...report,
+                  removed: null,
+                  reasons: [...asked.reasons, mayBeDone(pointer, releaseWorkspace)],
+              }
+            : report;
     }
     const { answer } = asked;
     if (answer.outcome === "busy") {

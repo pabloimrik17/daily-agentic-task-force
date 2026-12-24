@@ -43,7 +43,12 @@ const succeeded = (answer: object): HostRunResult => ({
     stdout: JSON.stringify(answer),
     stderr: "",
 });
-const NO_CONNECTION: HostRunResult = { kind: "unreachable", reason: "studio: no Rex server" };
+// The request never left.
+const NO_CONNECTION: HostRunResult = {
+    kind: "unreachable",
+    reason: "studio: no Rex server",
+    started: false,
+};
 
 // The loop's machine, whose other hosts reply with `reply`. Each request they get is recorded.
 function machine(
@@ -468,6 +473,146 @@ describe("Transition of a task on another host", () => {
     });
 });
 
+describe("An answer that is lost, when the host may have done it", () => {
+    const LOST: [string, HostRunResult][] = [
+        ["the link is cut", { kind: "unreachable", reason: "studio: connection closed" }],
+        ["the time limit passes", { kind: "timed-out", reason: "studio: run sh did not end" }],
+        ["Rex loses the output", { kind: "error", reason: "studio: run sh: 500 internal" }],
+        ["the runner breaks", { kind: "failed", code: 1, stdout: "", stderr: "out of memory" }],
+        ["the answer cannot be read", { kind: "succeeded", stdout: "hello", stderr: "" }],
+        ["the answer has another schema", succeeded({ schema: "autonomous.host-answer.v2" })],
+    ];
+    const MAY = "studio may have";
+
+    it.each(LOST)("a transition says how to repeat it safely when %s", async (_, reply) => {
+        await dispatched();
+        const { run, out, writes } = machine(() => reply);
+
+        expect(await run(...TRANSITION)).toBe(3);
+
+        expect(out[0]).toContain(`${MAY} moved linear:DOT-9 all the same`);
+        expect(out[0]).toContain("look at its stage label first");
+        expect(out[0]).toMatch(
+            /--apply --transition linear:DOT-9 --from <the stage it was in before this command>$/,
+        );
+        expect(writes).toEqual([]);
+    });
+
+    // A person put the task back in an earlier stage than its open attempt's.
+    it("a transition names no stage that was not typed, the open attempt's neither", async () => {
+        await dispatched({ stage: "qa" });
+        const { run, out } = machine(() => LOST[0]![1], ["work", "AFK", "implement"]);
+
+        await run(...TRANSITION);
+        await run(...TRANSITION, "--from", "implement");
+
+        expect(out[0]).not.toContain("--from qa");
+        expect(out[0]).toMatch(/--from <the stage it was in before this command>$/);
+        expect(out[1]).toMatch(/--apply --transition linear:DOT-9 --from implement$/);
+    });
+
+    it.each(LOST)("an answer says that it can be given again when %s", async (_, reply) => {
+        await dispatched();
+        const { run, out } = machine(() => reply);
+
+        expect(await run(...APPROVE, "--json")).toBe(3);
+
+        const { answers: told } = documentOf(out[0]) as { answers: object[] };
+        expect(told).toMatchObject([
+            {
+                id: QUESTION,
+                status: "failed",
+                detail: expect.stringMatching(
+                    /^studio.*; studio may have applied it all the same: the same --answer can be given again/,
+                ) as string,
+            },
+        ]);
+    });
+
+    it.each(LOST)("a discard does not say what was removed when %s", async (_, reply) => {
+        await dispatched();
+        const before = await pointer();
+        const { run, out } = machine(() => reply);
+
+        expect(await run(...DISCARD)).toBe(3);
+        expect(await run(...DISCARD, "--json")).toBe(3);
+
+        const text = out[0] ?? "";
+        expect(text).toContain("removed: not known\n");
+        expect(text).toContain(`${MAY} discarded it all the same`);
+        expect(text).toContain("the loop's next iteration settles it");
+        const document = documentOf(out[1]);
+        expect(document).toMatchObject({
+            outcome: "not-evaluable",
+            attempt: ATTEMPT,
+            task: TASK,
+            removed: null,
+        });
+        expect((document.reasons as string[]).at(-1)).toContain(`${MAY} discarded it`);
+        expect(await pointer()).toEqual(before);
+    });
+
+    it("a discard is repeated by the attempt's id, never by its task", async () => {
+        await dispatched();
+        const { run, out } = machine(() => LOST[0]![1]);
+        const byTask = ["--apply", "--discard", "linear:DOT-9"];
+
+        await run(...byTask);
+        await run(...byTask, "--release-workspace");
+
+        expect(out[0]).toMatch(/--apply --discard linear:DOT-9:implement:1$/);
+        expect(out[1]).toMatch(/--apply --discard linear:DOT-9:implement:1 --release-workspace$/);
+    });
+
+    it("a discard gives no repeat when the attempt is not known", async () => {
+        await dispatched({ attemptKnown: false });
+        const { run, out } = machine(() => LOST[0]![1]);
+
+        await run("--apply", "--discard", "linear:DOT-9");
+
+        expect(out[0]).toMatch(/the loop's next iteration settles it here$/);
+        expect(out[0]).not.toContain("--discard");
+    });
+
+    const refusal = (op: "discard" | "transition") =>
+        succeeded({ ...answers, op, ok: false, reason: "no state folder" });
+    const unread = (op: "discard" | "transition") =>
+        succeeded({
+            ...answers,
+            op,
+            ok: false,
+            reason: "not read",
+            unread: "autonomous.host-request.v1",
+        });
+
+    it.each<[string, (op: "discard" | "transition") => HostRunResult]>([
+        ["the request never left", () => NO_CONNECTION],
+        ["the host refuses", refusal],
+        ["the host does not read the request", unread],
+    ])("warns of nothing when %s", async (_, reply) => {
+        await dispatched();
+        const { run, out } = machine(({ op }) => reply(op === "discard" ? op : "transition"));
+
+        expect(await run(...TRANSITION)).toBe(3);
+        expect(await run(...APPROVE)).toBe(3);
+        expect(await run(...DISCARD)).toBe(3);
+
+        expect(out.join("\n")).not.toContain("may have");
+        expect(out[2]).toContain("removed: session no, taken no, workspace no");
+    });
+
+    it("warns of nothing when the host is busy", async () => {
+        await dispatched();
+        const busy = { ...answers, op: "discard", outcome: "busy" };
+        const { run, out } = machine(() => succeeded(busy));
+
+        expect(await run(...DISCARD)).toBe(3);
+
+        expect(out[0]).not.toContain("may have");
+        expect(out[0]).toContain("removed: session no, taken no, workspace no");
+    });
+});
+
 describe("Stage commands of an attempt on another host", () => {
     it.each<[string, "grill-me" | "implement", string, string[]]>([
         ["Persist on the wrong machine", "implement", "--persist", []],
@@ -670,6 +815,11 @@ describe("The two machines together", () => {
         expect(await run("--apply", "--answer", answer)).toBe(0);
 
         expect(out[1]).toContain("studio: ");
+        expect(await labelsNow()).toEqual(["personal", "HITL", "external-review"]);
+
+        // As after an answer that was lost.
+        expect(await run("--apply", "--answer", answer)).toBe(0);
+        expect(out[2]).toContain("already moved on");
         expect(await labelsNow()).toEqual(["personal", "HITL", "external-review"]);
         expect(read).toContain(`pr ready ${PULL_REQUEST}`);
         expect(writes).toEqual([]);

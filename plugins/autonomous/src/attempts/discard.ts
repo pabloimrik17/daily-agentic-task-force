@@ -62,6 +62,11 @@ export interface DiscardReport {
     config?: { path?: string; error?: string; defaulted?: string[] };
 }
 
+// A discard asked of another host whose answer was lost says nothing of what was removed.
+export type ToldDiscard = Omit<DiscardReport, "removed"> & {
+    removed: DiscardReport["removed"] | null;
+};
+
 type Resolved =
     | { ok: true; record: AttemptRecord }
     | { ok: false; reason: string; found: AttemptId[] };
@@ -146,7 +151,7 @@ export function unconfiguredDiscard(path: string, error: string, startedAt: Date
     return { ...blankDiscard(startedAt), reasons: [error], config: { path, error } };
 }
 
-export function withDefaults(report: DiscardReport, defaulted: string[]): DiscardReport {
+export function withDefaults<T extends ToldDiscard>(report: T, defaulted: string[]): T {
     return defaulted.length === 0 ? report : { ...report, config: { defaulted } };
 }
 
@@ -407,13 +412,20 @@ async function commentDiscard(
     return pullRequests.comment(number, file);
 }
 
-export function renderDiscardJson(report: DiscardReport): string {
+export function renderDiscardJson(report: ToldDiscard): string {
     return JSON.stringify(report, null, 2);
 }
 
-export function renderDiscardText(report: DiscardReport): string {
-    const { session, taken, workspace } = report.removed;
+function removedLine(removed: ToldDiscard["removed"]): string {
+    if (removed === null) {
+        return "removed: not known";
+    }
+    const { session, taken, workspace } = removed;
     const yesNo = (done: boolean) => (done ? "yes" : "no");
+    return `removed: session ${yesNo(session)}, taken ${yesNo(taken)}, workspace ${yesNo(workspace)}`;
+}
+
+export function renderDiscardText(report: ToldDiscard): string {
     return [
         `autonomous discard — started ${report.startedAt}`,
         `outcome: ${report.outcome}`,
@@ -422,7 +434,7 @@ export function renderDiscardText(report: DiscardReport): string {
             : [`defaults: ${report.config.defaulted.join(", ")}`]),
         ...(report.attempt === null ? [] : [`attempt: ${report.attempt}`]),
         ...(report.task === null ? [] : [`task: ${report.task.source}:${report.task.id}`]),
-        `removed: session ${yesNo(session)}, taken ${yesNo(taken)}, workspace ${yesNo(workspace)}`,
+        removedLine(report.removed),
         ...(report.found.length === 0 ? [] : ["found:", ...report.found.map((id) => `  ${id}`)]),
         "reasons:",
         ...report.reasons.map((reason) => `  ${reason}`),
